@@ -234,3 +234,15 @@ export async function redDone(repo: StoryRepo): Promise<string> {
   }
   return join(repo.worktrees, "REQ-010-S-1");
 }
+
+export const MATH_FILE = "packages/kernel/src/math.ts";
+export const MATH_GOOD = "export function double(n: number): number { return n * 2; }\nexport function half(n: number): number { return n / 2; }\n";
+
+/** Starts REQ-010/S-1 and makes its red and green commits with fake agents; returns the worktree. */
+export async function greenDone(repo: StoryRepo): Promise<string> {
+  const worktree = await redDone(repo);
+  const fake = await fakeClaude(join(repo.root, "..", "fake-green"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+  const result = await fx(["story", "green", TARGET], repo.root, fake.env);
+  if (result.code !== 0) throw new Error(`green failed: ${result.stdout}${result.stderr}`);
+  return worktree;
+}
