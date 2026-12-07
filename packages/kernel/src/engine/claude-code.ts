@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
+import { checkCostCaps } from "../measure/caps.ts";
 import { nextRunId, RAW_DIR } from "../measure/record.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { readCostCaps } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
 
@@ -125,6 +127,9 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
   const version = await checkVersion(bin, input.workdir);
   if (version.length > 0) return { ok: false, problems: version };
+  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
+  const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
+  if (capped !== null) return { ok: false, problems: [capped] };
   const invocation = buildInvocation({ ...input, bin });
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin);
   const at = new Date().toISOString();
