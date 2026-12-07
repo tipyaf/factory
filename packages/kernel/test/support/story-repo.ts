@@ -213,3 +213,24 @@ export async function fakeClaude(dir: string, runs: readonly FakeRun[], version 
     prompts: async () => (await calls()).filter((call) => "prompt" in call).map((call) => String(call["prompt"])),
   };
 }
+
+export const RED_TEST_FILE = "packages/kernel/test/unit/math.test.ts";
+
+/** A red test file for REQ-010/S-1: both ACs, importing the predicted, missing `math.ts`. */
+export const RED_TEST = [
+  'import { expect, it } from "vitest";',
+  'import { double, half } from "../../src/math.ts";',
+  'it("REQ-010/S-1/AC-1 doubles", () => { expect(double(2)).toBe(4); });',
+  'it("REQ-010/S-1/AC-2 halves", () => { expect(half(4)).toBe(2); });',
+  "",
+].join("\n");
+
+/** Starts REQ-010/S-1 and makes its red commit with a fake test author; returns the worktree. */
+export async function redDone(repo: StoryRepo): Promise<string> {
+  const fake = await fakeClaude(join(repo.root, "..", "fake-red"), [{ write: { [RED_TEST_FILE]: RED_TEST } }]);
+  for (const step of ["start", "red"]) {
+    const result = await fx(["story", step, TARGET], repo.root, fake.env);
+    if (result.code !== 0) throw new Error(`${step} failed: ${result.stdout}${result.stderr}`);
+  }
+  return join(repo.worktrees, "REQ-010-S-1");
+}
