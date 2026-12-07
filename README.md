@@ -77,4 +77,4 @@ Notable changes are listed in the [changelog](CHANGELOG.md).
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved.
+[MIT](LICENSE).

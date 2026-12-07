@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - `README.md` and this changelog.
+- MIT `LICENSE`.
 
 ## W0 — Bootstrap kernel (2026-12-07)
 
