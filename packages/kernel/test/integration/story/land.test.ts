@@ -62,7 +62,7 @@ describe("REQ-004/S-6 commit order check and landing", () => {
       expect(result.stdout).toContain(MATH_FILE);
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(before);
       expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "defect", kind: "conflict", target: TARGET });
-      expect(await git(["status", "--porcelain", "--untracked-files=no"], repo.root)).toBe("");
+      expect(await git(["status", "--porcelain", "--", "packages"], repo.root)).toBe("");
     });
   });
 });
