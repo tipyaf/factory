@@ -14,8 +14,8 @@ describe("REQ-004/S-6 commit order check and landing", () => {
       const before = await git(["rev-parse", INTEGRATION], repo.root);
       const result = await fx(["story", "land", TARGET], repo.root);
       expect(result.code, result.stdout + result.stderr).toBe(0);
-      expect(await git(["log", "-1", "--format=%s", INTEGRATION], repo.root)).toBe("land(REQ-010/S-1)");
-      expect(await git(["log", "-1", "--format=%P", INTEGRATION], repo.root)).toBe(`${before} ${await git(["rev-parse", STORY_BRANCH], repo.root)}`);
+      expect(await git(["log", "-1", "--format=%s", `${INTEGRATION}^`], repo.root)).toBe("land(REQ-010/S-1)");
+      expect(await git(["log", "-1", "--format=%P", `${INTEGRATION}^`], repo.root)).toBe(`${before} ${await git(["rev-parse", STORY_BRANCH], repo.root)}`);
       expect(await git(["show", `${INTEGRATION}:${MATH_FILE}`], repo.root)).toBe(MATH_GOOD.trim());
       const gates = await jsonLines(repo.root, ".factory/state/gates.jsonl");
       expect(gates.at(-1)).toMatchObject({ stage: "build", target: TARGET, result: "pass", problems: [] });
