@@ -13,6 +13,10 @@ export interface RunRecordInput {
   /** Path of the raw output file, relative to the project root, under `.factory/state/raw/`. */
   readonly rawRef: string;
   readonly output: RunOutput;
+  /** Model the run asked for; `null` when the engine default was used. */
+  readonly requestedModel?: string | null;
+  /** Effort the run asked for; `null` when the engine default was used. */
+  readonly effort?: string | null;
 }
 
 export interface RunRecordContext {
@@ -34,6 +38,9 @@ export interface RunRecord {
   readonly engine: "claude-code";
   readonly engine_version: string | null;
   readonly models: Readonly<Record<string, Tokens>>;
+  /** Absent from records written before REQ-006/S-4; read as `null`. */
+  readonly requested_model?: string | null;
+  readonly effort?: string | null;
   readonly tokens: Tokens;
   readonly duration_ms: number | null;
   readonly turns: number | null;
@@ -81,6 +88,8 @@ export function buildRunRecord(input: RunRecordInput, context: RunRecordContext)
     engine: "claude-code",
     engine_version: output.engineVersion ?? null,
     models: output.models,
+    requested_model: input.requestedModel ?? null,
+    effort: input.effort ?? null,
     tokens: output.tokens,
     duration_ms: output.durationMs,
     turns: output.turns,
@@ -90,4 +99,9 @@ export function buildRunRecord(input: RunRecordInput, context: RunRecordContext)
     raw_ref: input.rawRef,
   };
   return { record, problems };
+}
+
+/** A record as read from `runs.jsonl`: fields added after it was written read as `null` (REQ-006/S-4). Pure. */
+export function normalizeRunRecord(record: RunRecord): RunRecord {
+  return { ...record, requested_model: record.requested_model ?? null, effort: record.effort ?? null };
 }

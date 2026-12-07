@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { loadPriceTables, priceRun } from "../measure/pricing.ts";
-import { buildRunRecord, nextRunId, type RunRecord, type RunRecordInput } from "../measure/record.ts";
+import { buildRunRecord, nextRunId, normalizeRunRecord, type RunRecord, type RunRecordInput } from "../measure/record.ts";
 import { readProjectLevel } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, parseJsonLines } from "./records.ts";
@@ -18,7 +18,7 @@ export interface RecordRunInput extends RunRecordInput {
 }
 
 export async function readRunRecords(root: string): Promise<RunRecord[]> {
-  return parseJsonLines<RunRecord>((await nodeFs.readText(join(root, RUNS_FILE))) ?? "");
+  return parseJsonLines<RunRecord>((await nodeFs.readText(join(root, RUNS_FILE))) ?? "").map(normalizeRunRecord);
 }
 
 /** Prices a run and appends its record to `runs.jsonl` (REQ-005/S-3). Nothing is appended when inputs are invalid. */
