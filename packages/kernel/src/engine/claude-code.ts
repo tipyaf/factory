@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
+import { checkCostCaps } from "../measure/caps.ts";
 import { nextRunId, RAW_DIR } from "../measure/record.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { readCostCaps } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
 
@@ -17,6 +19,7 @@ export interface InvocationInput {
   readonly readOnlyPaths: readonly string[];
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
 export interface Invocation {
@@ -24,7 +27,11 @@ export interface Invocation {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly stdin: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
 }
+
+/** Credentials that would replace the subscription login (ADR-0065). */
+const CREDENTIALS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
 const READ_TOOLS = ["Read", "Glob", "Grep", "Bash"];
 
@@ -74,6 +81,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
     ],
     cwd: input.workdir,
     stdin: input.prompt,
+    env: Object.fromEntries(Object.entries(input.env ?? {}).filter(([name]) => !CREDENTIALS.includes(name))),
   };
 }
 
@@ -83,9 +91,9 @@ interface Spawned {
   readonly stderr: string;
 }
 
-function execute(command: string, args: readonly string[], cwd: string, stdin: string): Promise<Spawned> {
+function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>): Promise<Spawned> {
   return new Promise((resolve) => {
-    const child = spawn(command, [...args], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
@@ -110,7 +118,7 @@ const checked = new Set<string>();
 async function checkVersion(bin: string, cwd: string): Promise<Problem[]> {
   if (checked.has(bin)) return [];
   const pinned = await pinnedVersion();
-  const result = await execute(bin, ["--version"], cwd, "");
+  const result = await execute(bin, ["--version"], cwd, "", process.env);
   const installed = /^\s*(\S+)/.exec(result.stdout)?.[1] ?? "none";
   if (result.code !== 0 || installed !== pinned) {
     const message = `Claude Code ${installed} is installed (${bin}); the factory is pinned to ${pinned}`;
@@ -125,8 +133,11 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
   const version = await checkVersion(bin, input.workdir);
   if (version.length > 0) return { ok: false, problems: version };
-  const invocation = buildInvocation({ ...input, bin });
-  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin);
+  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
+  const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
+  if (capped !== null) return { ok: false, problems: [capped] };
+  const invocation = buildInvocation({ ...input, bin, env: process.env });
+  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env);
   const at = new Date().toISOString();
   const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
   const rawRef = `${RAW_DIR}${runId}.jsonl`;

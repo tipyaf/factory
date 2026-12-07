@@ -61,6 +61,36 @@ function isEffort(value: unknown): value is Effort {
   return typeof value === "string" && (EFFORTS as readonly string[]).includes(value);
 }
 
+export interface CostCaps {
+  /** USD cap of one story, or null when absent. */
+  readonly story: number | null;
+  /** USD cap of one request, or null when absent. */
+  readonly request: number | null;
+  readonly problems: readonly Problem[];
+}
+
+/** Reads `cost_caps:` of `project.yaml`: the USD caps and the invalid values (ADR-0066). Pure. */
+export function readCostCaps(text: string): CostCaps {
+  let data: Record<string, unknown>;
+  try {
+    data = record(parse(text));
+  } catch {
+    data = {};
+  }
+  const caps = record(data["cost_caps"]);
+  const problems: Problem[] = [];
+  const read = (key: "story" | "request"): number | null => {
+    if (!(key in caps) || caps[key] === null) return null;
+    const value = caps[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+    problems.push(problem("COST_CAP_INVALID", `cost_caps.${key} must be a number greater than 0, got \`${JSON.stringify(value)}\``, 1));
+    return null;
+  };
+  const story = read("story");
+  const request = read("request");
+  return { story, request, problems };
+}
+
 /** Reads `agents:` of `project.yaml`: the model and effort of each agent, and the invalid values. Pure. */
 export function readAgentSettings(text: string): AgentSettings {
   let data: Record<string, unknown>;
