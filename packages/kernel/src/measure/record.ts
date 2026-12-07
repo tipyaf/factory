@@ -1,0 +1,93 @@
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import type { RunOutput, RunStatus, Tokens } from "./claude-code-output.ts";
+
+export const RAW_DIR = ".factory/state/raw/";
+
+/** What the caller knows about a run; the rest comes from the project and the clock. */
+export interface RunRecordInput {
+  readonly target: string;
+  readonly step: string;
+  readonly agent: string;
+  readonly attempt: number;
+  /** Path of the raw output file, relative to the project root, under `.factory/state/raw/`. */
+  readonly rawRef: string;
+  readonly output: RunOutput;
+}
+
+export interface RunRecordContext {
+  readonly runId: string;
+  readonly at: string;
+  readonly level: string;
+  readonly cost: number | null;
+}
+
+/** One line of `runs.jsonl`. */
+export interface RunRecord {
+  readonly run_id: string;
+  readonly at: string;
+  readonly level: string;
+  readonly target: string;
+  readonly step: string;
+  readonly agent: string;
+  readonly attempt: number;
+  readonly engine: "claude-code";
+  readonly engine_version: string | null;
+  readonly models: Readonly<Record<string, Tokens>>;
+  readonly tokens: Tokens;
+  readonly duration_ms: number | null;
+  readonly turns: number | null;
+  readonly cost_reported: number | null;
+  readonly cost_computed: number | null;
+  readonly status: RunStatus;
+  readonly raw_ref: string;
+}
+
+const RUN_ID = /^run-(\d{8}T\d{9}Z)-(\d{4})$/;
+
+/** A run ID after `last`: the time of `at`, then a counter that keeps IDs unique and sorted. */
+export function nextRunId(at: string, last: string | undefined): string {
+  const stamp = at.replace(/[-:.]/g, "");
+  const previous = RUN_ID.exec(last ?? "");
+  if (previous === null) return `run-${stamp}-0000`;
+  const [, lastStamp = "", lastCount = "0"] = previous;
+  if (stamp > lastStamp) return `run-${stamp}-0000`;
+  return `run-${lastStamp}-${String(Number(lastCount) + 1).padStart(4, "0")}`;
+}
+
+function required(value: string, key: string): Problem[] {
+  return value.trim() === "" ? [problem("RUN_RECORD_INVALID", `\`${key}\` is required`, 1)] : [];
+}
+
+/** Checks the inputs and builds the record. Pure. */
+export function buildRunRecord(input: RunRecordInput, context: RunRecordContext): { record?: RunRecord; problems: Problem[] } {
+  const problems = [...required(input.target, "target"), ...required(input.step, "step"), ...required(input.agent, "agent")];
+  if (!Number.isInteger(input.attempt) || input.attempt < 1) {
+    problems.push(problem("RUN_RECORD_INVALID", "`attempt` must be a whole number of 1 or more", 1));
+  }
+  if (!input.rawRef.startsWith(RAW_DIR) || input.rawRef.length === RAW_DIR.length) {
+    problems.push(problem("RUN_RECORD_INVALID", `\`raw_ref\` must be a file under ${RAW_DIR}`, 1));
+  }
+  if (problems.length > 0) return { problems };
+  const { output } = input;
+  const record: RunRecord = {
+    run_id: context.runId,
+    at: context.at,
+    level: context.level,
+    target: input.target,
+    step: input.step,
+    agent: input.agent,
+    attempt: input.attempt,
+    engine: "claude-code",
+    engine_version: output.engineVersion ?? null,
+    models: output.models,
+    tokens: output.tokens,
+    duration_ms: output.durationMs,
+    turns: output.turns,
+    cost_reported: output.costReported,
+    cost_computed: context.cost,
+    status: output.status,
+    raw_ref: input.rawRef,
+  };
+  return { record, problems };
+}
