@@ -18,5 +18,8 @@
   },
   "dependencies": {
     "yaml": "2.9.1"
+  },
+  "fx": {
+    "claudeCodeVersion": "2.1.307"
   }
 }

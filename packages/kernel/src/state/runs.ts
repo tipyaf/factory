@@ -13,6 +13,8 @@ export interface RecordRunInput extends RunRecordInput {
   readonly root: string;
   /** ISO time of the record; now by default. */
   readonly at?: string;
+  /** Run ID chosen by the caller, for example to name the raw output file first; the next free one by default. */
+  readonly runId?: string;
 }
 
 export async function readRunRecords(root: string): Promise<RunRecord[]> {
@@ -26,7 +28,7 @@ export async function recordRun(input: RecordRunInput): Promise<{ record?: RunRe
   const level = readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "unknown";
   const pricing = await loadPriceTables(root, nodeFs);
   const price = priceRun(input.output.models, at, pricing.tables);
-  const runId = nextRunId(at, (await readRunRecords(root)).at(-1)?.run_id);
+  const runId = input.runId ?? nextRunId(at, (await readRunRecords(root)).at(-1)?.run_id);
   const built = buildRunRecord(input, { runId, at, level, cost: price.cost });
   const warnings = [...pricing.warnings, ...price.warnings];
   if (built.record === undefined) return { problems: built.problems, warnings };

@@ -1,0 +1,138 @@
+import { spawn } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseRunOutput } from "../measure/claude-code-output.ts";
+import { nextRunId, RAW_DIR } from "../measure/record.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { readRunRecords, recordRun } from "../state/runs.ts";
+import type { AgentInput, AgentResult, Engine } from "./engine.ts";
+
+export interface InvocationInput {
+  readonly bin: string;
+  readonly playbook: string;
+  readonly prompt: string;
+  readonly workdir: string;
+  readonly writablePaths: readonly string[];
+  readonly readOnlyPaths: readonly string[];
+}
+
+export interface Invocation {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly stdin: string;
+}
+
+const READ_TOOLS = ["Read", "Glob", "Grep", "Bash"];
+
+function fileRules(paths: readonly string[]): string[] {
+  return paths.flatMap((path) => [`Edit(${path})`, `Write(${path})`]);
+}
+
+/**
+ * The headless Claude Code call for one agent run. With the `dontAsk` mode, a tool call no rule
+ * allows is refused, so edits are possible only on `writablePaths`, and never on `readOnlyPaths`. Pure.
+ */
+export function buildInvocation(input: InvocationInput): Invocation {
+  const settings = {
+    permissions: {
+      defaultMode: "dontAsk",
+      allow: [...READ_TOOLS, ...fileRules(input.writablePaths)],
+      deny: fileRules(input.readOnlyPaths),
+    },
+  };
+  return {
+    command: input.bin,
+    args: [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--permission-mode",
+      "dontAsk",
+      "--settings",
+      JSON.stringify(settings),
+      "--append-system-prompt",
+      input.playbook,
+      "--strict-mcp-config",
+      "--setting-sources",
+      "project",
+    ],
+    cwd: input.workdir,
+    stdin: input.prompt,
+  };
+}
+
+interface Spawned {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+function execute(command: string, args: readonly string[], cwd: string, stdin: string): Promise<Spawned> {
+  return new Promise((resolve) => {
+    const child = spawn(command, [...args], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on("error", (error) => {
+      resolve({ code: 127, stdout, stderr: stderr + error.message });
+    });
+    child.on("close", (code) => {
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+    child.stdin.end(stdin);
+  });
+}
+
+async function pinnedVersion(): Promise<string> {
+  const manifest = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")) as { fx?: { claudeCodeVersion?: string } };
+  return manifest.fx?.claudeCodeVersion ?? "";
+}
+
+const checked = new Set<string>();
+
+async function checkVersion(bin: string, cwd: string): Promise<Problem[]> {
+  if (checked.has(bin)) return [];
+  const pinned = await pinnedVersion();
+  const result = await execute(bin, ["--version"], cwd, "");
+  const installed = /^\s*(\S+)/.exec(result.stdout)?.[1] ?? "none";
+  if (result.code !== 0 || installed !== pinned) {
+    const message = `Claude Code ${installed} is installed (${bin}); the factory is pinned to ${pinned}`;
+    return [problem("ENGINE_VERSION_MISMATCH", message, 1)];
+  }
+  checked.add(bin);
+  return [];
+}
+
+/** Runs one agent through headless Claude Code, saves its raw output and records the run. */
+export async function runAgent(input: AgentInput): Promise<AgentResult> {
+  const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
+  const version = await checkVersion(bin, input.workdir);
+  if (version.length > 0) return { ok: false, problems: version };
+  const invocation = buildInvocation({ ...input, bin });
+  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin);
+  const at = new Date().toISOString();
+  const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
+  const rawRef = `${RAW_DIR}${runId}.jsonl`;
+  await mkdir(join(input.root, RAW_DIR), { recursive: true });
+  await writeFile(join(input.root, rawRef), result.stdout);
+  const output = parseRunOutput(result.stdout);
+  const recorded = await recordRun({
+    root: input.root,
+    at,
+    runId,
+    target: input.target,
+    step: input.step,
+    agent: input.agent,
+    attempt: input.attempt,
+    rawRef,
+    output,
+  });
+  if (recorded.problems.length > 0) return { ok: false, problems: recorded.problems };
+  return { ok: true, runId, exitCode: result.code, status: output.status, output };
+}
+
+export const claudeCodeEngine: Engine = { run: runAgent };
