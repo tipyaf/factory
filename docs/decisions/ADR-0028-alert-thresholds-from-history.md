@@ -1,0 +1,16 @@
+# ADR-0028 — Alert thresholds relative to history
+
+- Status: Accepted
+- Date: 2026-12-07
+
+## Decision
+- Threshold = **deviation from the recent median** of the same agent, same stage and same request type (price-weighted tokens, time, iterations, re-reads).
+- **Minimum sample** of about 10 comparable runs before any alert.
+- **One alert per cause**, deduplicated.
+- **Immediate** only for a loop or a strong anomaly; everything else in a **daily digest**.
+- Every alert carries: finding, figures, stage or agent concerned, one or more **proposed solutions** with their expected effect. It enters the factory's improvement backlog.
+- Computed **by script** from logs, never by an LLM.
+
+## Consequences
+- No hand-tuned thresholds; thresholds follow the factory's evolution.
+- An alert never stops work (no blocking budget).

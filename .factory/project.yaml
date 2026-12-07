@@ -1,0 +1,19 @@
+format: 1
+project:
+  id: factory
+  confidentiality: internal
+  autonomy_level: L0            # ADR-0052
+  repositories:
+    - { url: TO_BE_SET, main_branch: main }
+paths:
+  decisions: docs/decisions     # the factory keeps its ADRs with its design (ADR-0055)
+components:
+  kernel:
+    path: packages/kernel
+    stack_profile: profiles/node-ts.yaml
+    business_logic: ["src/spec/**", "src/gate/**", "src/story/**", "src/measure/**"]
+tests:
+  budget: { max_tests_per_ac: 3 }                 # ADR-0012
+  mutation: { threshold: 0.8, blocking: false }   # ADR-0014; blocking for W0 exit only (ADR-0052)
+story_loop:
+  max_green_runs: 3                               # until W2 calibrates stuck detection

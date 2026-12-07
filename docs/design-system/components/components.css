@@ -1,0 +1,69 @@
+/* Factory components — classes prefixed fx-, values from tokens only */
+.fx-root{font-family:var(--font-sans);font-size:13px;line-height:20px;color:var(--ink);background:var(--surface-page)}
+.fx-root *{box-sizing:border-box}
+.fx-root button,.fx-root input{font:inherit;color:inherit}
+.fx-root :focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.fx-meta{font-size:12px;line-height:16px;color:var(--ink-muted)}
+/* Button */
+.fx-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:var(--control-md);padding:0 var(--space-3);border-radius:var(--radius-sm);border:1px solid transparent;background:transparent;cursor:pointer;font-weight:500;transition:background-color 120ms ease-out}
+.fx-btn--primary{background:var(--accent);color:var(--accent-ink)}
+.fx-btn--secondary{background:var(--surface-panel);border-color:var(--line-strong)}
+.fx-btn--quiet{color:var(--accent);padding:0 var(--space-2)}
+.fx-btn--block{width:100%}
+.fx-btn--touch{min-height:var(--touch-target);font-size:15px}
+.fx-btn:disabled{opacity:.5;cursor:not-allowed}
+/* StatusBadge */
+.fx-status{display:inline-flex;align-items:center;gap:var(--space-1);font-size:12px;line-height:16px;font-weight:500}
+.fx-status::before{content:"";width:8px;height:8px;border-radius:50%;flex:none;box-sizing:border-box}
+.fx-status--done{color:var(--status-done)}.fx-status--done::before{background:var(--status-done)}
+.fx-status--running{color:var(--status-running)}.fx-status--running::before{border:2px solid var(--status-running);background:radial-gradient(circle,var(--status-running) 0 40%,transparent 41%)}
+.fx-status--waiting{color:var(--status-waiting)}.fx-status--waiting::before{border:2px solid var(--status-waiting)}
+.fx-status--blocked{color:var(--status-blocked)}.fx-status--blocked::before{background:var(--status-blocked);border-radius:2px}
+.fx-status--todo{color:var(--ink-muted)}.fx-status--todo::before{border:1px solid var(--status-todo)}
+/* StageProgress */
+.fx-progress{display:flex;gap:2px}
+.fx-progress>span{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.fx-progress>.is-done{background:var(--status-done)}.fx-progress>.is-running{background:var(--status-running)}
+.fx-progress>.is-waiting{background:var(--status-waiting)}.fx-progress>.is-blocked{background:var(--status-blocked)}
+/* StageStrip */
+.fx-stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.fx-stage{width:100%;text-align:left;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-panel);cursor:pointer}
+.fx-stage[aria-current="step"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.fx-stage__bar{height:3px;border-radius:2px;background:var(--line)}
+.fx-stage__num{font-size:11px;line-height:16px;color:var(--ink-muted)}
+.fx-stage__name{font-weight:600;font-size:12px}
+.fx-stages--chips{display:flex;overflow-x:auto;scrollbar-width:none;gap:var(--space-2)}
+.fx-stages--chips .fx-stage{flex-direction:row;align-items:center;width:auto;flex:none;min-height:40px;padding:0 var(--space-3)}
+/* RequestCard */
+.fx-card{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-panel);cursor:pointer}
+.fx-card:hover{border-color:var(--line-strong)}
+.fx-card__title{font-weight:600}
+/* QuestionCard */
+.fx-question{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-panel)}
+.fx-question__head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.fx-question__rec{color:var(--ink-muted)}
+.fx-question__actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+/* DecisionRow */
+.fx-decision{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--line)}
+.fx-decision__text{flex:1}
+/* DetailList */
+.fx-details{margin:0;display:grid;grid-template-columns:180px 1fr;gap:var(--space-2) var(--space-4)}
+.fx-details dt{color:var(--ink-muted)}.fx-details dd{margin:0}
+.fx-details--stacked{display:block}.fx-details--stacked dd{margin:0 0 10px}
+/* Dock */
+.fx-dock{display:flex;align-items:center;gap:6px;height:var(--dock-height);padding:0 var(--space-4);border-top:1px solid var(--line);background:var(--surface-panel)}
+.fx-dock__tab{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:transparent}
+.fx-dock__tab[aria-current="page"]{background:var(--accent-soft);border-color:var(--accent)}
+.fx-dock__tab button{border:0;background:transparent;padding:4px var(--space-2);cursor:pointer}
+/* BottomTabs */
+.fx-tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--surface-panel);padding-bottom:env(safe-area-inset-bottom)}
+.fx-tabs button{min-height:var(--tab-bar-height);border:0;background:transparent;color:var(--ink-muted);font-size:13px;font-weight:500;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.fx-tabs button[aria-current="page"]{color:var(--accent);font-weight:600}
+.fx-tabs__badge{font-size:11px;line-height:14px;color:var(--status-waiting);font-weight:600}
+/* CommandPalette */
+.fx-scrim{background:var(--scrim);display:flex;justify-content:center;align-items:flex-start;padding:48px 16px}
+.fx-palette{width:min(560px,100%);background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-xl);box-shadow:var(--shadow-overlay);overflow:hidden}
+.fx-palette input{width:100%;border:0;border-bottom:1px solid var(--line);padding:14px 16px;font-size:15px;background:transparent;outline:none}
+.fx-palette__item{display:flex;justify-content:space-between;width:100%;border:0;background:transparent;padding:9px 16px;text-align:left;cursor:pointer}
+.fx-palette__item[aria-selected="true"]{background:var(--accent-soft)}
+@media (prefers-reduced-motion:reduce){.fx-root *{transition:none!important}}

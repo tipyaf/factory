@@ -1,0 +1,22 @@
+# ADR-0011 — TDD: tests written before code by a dedicated agent, off-limits to the dev
+
+- Status: Accepted
+- Date: 2026-12-06
+- Amends: ADR-0003 (adds the "test author" agent)
+
+## Context
+A dev who can modify tests can bend them to fit their code instead of the reverse. Tests must prove the spec, not the implementation.
+
+## Decision
+1. **"Test author" agent**, distinct from the dev. It writes tests from the spec, the AC and the interfaces of the architecture plan, **without reading the implementation**. It never touches production code.
+2. **Red phase checked by script**: tests exist, cover every AC, **fail**, and fail for the right reason (no import or syntax error, no trivial failure such as `assert False`). Dedicated red commit.
+3. **Physical lock**: test files are mounted **read-only** in the dev container (ADR-0008).
+4. **Integrity check**: at the gate, a script compares the test fingerprints of the red commit and the green commit. Any difference means refusal. Commit order is checked: red precedes green.
+5. **The dev writes no tests.** Any test need goes through the test author.
+6. **Dispute**: if the dev considers a test wrong, it returns an evidenced dispute (AC, spec, test output). The test author or the independent verifier decides; **only the test author fixes**, through a new red commit. Beyond 2 disputes on a story, human escalation.
+7. **The full suite is run by scripts, never by agents.** Agents only run their story's tests.
+
+## Consequences
+- A wrong test does not block the night as long as the dispute resolves it.
+- Test quality rests on the test author: a good-quality model by default.
+- Review checks consistency between tests and AC, not their existence (guaranteed by script).

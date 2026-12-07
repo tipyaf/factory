@@ -1,0 +1,9 @@
+format: 1
+runners:
+  unit:        { command: "pnpm vitest run {files}" }
+  integration: { command: "pnpm vitest run -c vitest.integration.config.ts {files}" }
+  full_suite:  { command: "pnpm test" }
+mutation: { tool: stryker, command: "pnpm mutation" }
+rules:
+  - { id: CODE-001, check: "pnpm typecheck && pnpm lint" }
+forbidden_patterns: ["eslint-disable", "@ts-ignore", "@ts-expect-error", "\\.skip\\(", "\\.only\\(", "\\.todo\\("]
