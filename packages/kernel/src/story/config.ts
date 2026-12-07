@@ -1,6 +1,6 @@
 import { parse } from "yaml";
 import { problem } from "../spec/common.ts";
-import type { Problem } from "../spec/read.ts";
+import { parseSpecText, type Problem } from "../spec/read.ts";
 
 /** What the story loop reads from `.factory/project.yaml`. */
 export interface LoopConfig {
@@ -117,4 +117,25 @@ export function readAgentSettings(text: string): AgentSettings {
     settings[agent] = setting;
   }
   return { settings, problems };
+}
+
+export interface PlaybookParts {
+  readonly header: Readonly<Record<string, unknown>>;
+  readonly body: string;
+}
+
+/** Splits a playbook text into its front matter values and its body; a text without front matter is all body. Pure. */
+export function splitPlaybook(text: string): PlaybookParts {
+  const read = parseSpecText(text);
+  if (!read.ok) return { header: {}, body: text };
+  return { header: read.file.frontMatter, body: read.file.body.replace(/^(?:[ \t]*\r?\n)+/, "") };
+}
+
+/** The settings of a run: the project setting wins over the playbook header's effort (ADR-0063). Pure. */
+export function resolveAgentSettings(header: Readonly<Record<string, unknown>>, project: AgentSetting | undefined): AgentSetting {
+  const effort = project?.effort ?? (isEffort(header["effort"]) ? header["effort"] : undefined);
+  return {
+    ...(project?.model === undefined ? {} : { model: project.model }),
+    ...(effort === undefined ? {} : { effort }),
+  };
 }
