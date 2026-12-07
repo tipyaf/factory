@@ -1,0 +1,81 @@
+import { join } from "node:path";
+import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../../check/coverage.ts";
+import { coverageLines, fullCriterionIds } from "../../check/report.ts";
+import { parseSpecText } from "../../spec/read.ts";
+import { checkStorySource } from "../../spec/story.ts";
+import { findFactoryRoot } from "../../spec/project.ts";
+import { readLoopConfig, readProjectBudget, readTestBudget, testBudget } from "../../story/config.ts";
+import { nodeFs } from "../node-fs.ts";
+import { EXIT, type Command } from "../registry.ts";
+
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...]\n";
+
+async function testFiles(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const name of await nodeFs.list(dir)) {
+    const path = join(dir, name);
+    if (await nodeFs.isDirectory(path)) found.push(...(await testFiles(path)));
+    else if (name.endsWith(".test.ts")) found.push(path);
+  }
+  return found;
+}
+
+/** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
+export const checkCommand: Command = {
+  name: "check",
+  summary: "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]",
+  async run(context) {
+    const json = context.json || context.args.includes("--json");
+    const [action, ...requested] = context.args.filter((arg) => arg !== "--json");
+    if (action !== "coverage") {
+      context.stderr(USAGE);
+      return EXIT.usage;
+    }
+    const cwd = process.cwd();
+    const root = await findFactoryRoot(cwd, nodeFs);
+    if (root === undefined) {
+      context.stderr(`no .factory folder found in ${cwd} or above\n`);
+      return EXIT.usage;
+    }
+    const requestsDir = join(root, ".factory", "requests");
+    const all = (await nodeFs.list(requestsDir)).filter((name) => /^REQ-\d+$/.test(name)).sort();
+    const unknown = requested.filter((id) => !all.includes(id));
+    if (unknown.length > 0) {
+      context.stderr(`not a request of the project: ${unknown.join(", ")}\n`);
+      return EXIT.usage;
+    }
+    const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
+    const projectBudget = readProjectBudget(projectText);
+    const stories: CoverageStory[] = [];
+    for (const request of requested.length === 0 ? all : requested) {
+      const dir = join(requestsDir, request, "stories");
+      for (const fileName of (await nodeFs.list(dir)).filter((name) => /^S-\d+\.md$/.test(name)).sort()) {
+        const text = (await nodeFs.readText(join(dir, fileName))) ?? "";
+        const summary = checkStorySource({ fileName, requestFolder: request, text }).summary;
+        if (summary === undefined) continue;
+        const parsed = parseSpecText(text);
+        const own = readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined);
+        stories.push({
+          id: `${request}/${summary.id}`,
+          criteria: fullCriterionIds(request, summary.id, summary.criteria.map((criterion) => criterion.number)),
+          budget: testBudget(own, projectBudget),
+        });
+      }
+    }
+    const titles: TestTitle[] = [];
+    for (const component of Object.values(readLoopConfig(projectText).components)) {
+      for (const file of await testFiles(join(root, component.path, "test"))) {
+        const source = (await nodeFs.readText(file)) ?? "";
+        titles.push(...testTitles(source).map((title) => ({ file, title })));
+      }
+    }
+    const summary = {
+      problems: checkCoverage({ stories, titles }),
+      criteria: stories.reduce((total, story) => total + story.criteria.length, 0),
+      tests: titles.length,
+    };
+    if (json) context.stdout(JSON.stringify(summary) + "\n");
+    else context.stdout(coverageLines(summary).join("\n") + "\n");
+    return summary.problems.length === 0 ? EXIT.ok : EXIT.problems;
+  },
+};
