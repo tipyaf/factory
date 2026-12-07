@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "lint": "eslint . --max-warnings 0",
-    "test": "node scripts/check-tests.ts && vitest run && vitest run -c vitest.integration.config.ts"
+    "test": "node scripts/check-tests.ts && vitest run && vitest run -c vitest.integration.config.ts",
+    "mutation": "node scripts/mutation.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
