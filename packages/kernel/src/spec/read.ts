@@ -41,7 +41,8 @@ function failure(code: string, message: string, line: number): ReadResult {
   return { ok: false, problems: [{ code, message, line }] };
 }
 
-function findHeadings(lines: readonly string[], fromIndex: number): Heading[] {
+/** Headings of `lines` from `fromIndex`, skipping fenced code blocks. */
+export function findHeadings(lines: readonly string[], fromIndex: number): Heading[] {
   const headings: Heading[] = [];
   let fence: string | undefined;
   for (let index = fromIndex; index < lines.length; index++) {
