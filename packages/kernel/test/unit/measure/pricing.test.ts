@@ -97,7 +97,9 @@ describe("REQ-005/S-2 cost from the pricing table", () => {
     const tables = parsed.table === undefined ? [] : [parsed.table];
     for (const name of ["success-2.1.307.jsonl", "two-models-2.1.307.jsonl"]) {
       const run = parseRunOutput(readFileSync(join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code", name), "utf8"));
-      expect(priceRun(run.models, "2026-12-07T08:51:38.355Z", tables).cost, name).toBe(run.costReported);
+      // Claude Code does not round; the computed cost is rounded to 6 decimals.
+      const reported = Math.round((run.costReported ?? Number.NaN) * 1_000_000) / 1_000_000;
+      expect(priceRun(run.models, "2026-12-07T08:51:38.355Z", tables).cost, name).toBe(reported);
     }
   });
 });
