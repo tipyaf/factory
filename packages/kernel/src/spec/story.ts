@@ -11,6 +11,7 @@ import {
   problem,
   type Cited,
 } from "./common.ts";
+import { checkAcceptanceSection, type Criterion } from "./acceptance.ts";
 import { parseSpecText, type Problem, type SpecFile } from "./read.ts";
 
 export const STORY_ID = /^S-[1-9]\d*$/;
@@ -26,6 +27,7 @@ export interface StorySummary {
   readonly component?: Cited;
   readonly dependsOn: readonly Cited[];
   readonly rules: readonly Cited[];
+  readonly criteria: readonly Criterion[];
 }
 
 export interface StoryCheck {
@@ -74,13 +76,19 @@ function checkBehaviour(file: SpecFile): Problem[] {
   return [problem("SECTION_EMPTY", "section `Behaviour` is empty", section.heading)];
 }
 
-function summarize(file: SpecFile, id: string): StorySummary {
+function checkCriteria(file: SpecFile): { problems: readonly Problem[]; criteria: readonly Criterion[] } {
+  const section = findSection(file, "Acceptance criteria");
+  if (section === undefined) return { problems: [], criteria: [] };
+  return checkAcceptanceSection(section.lines, section.startLine);
+}
+
+function summarize(file: SpecFile, id: string, criteria: readonly Criterion[]): StorySummary {
   const component = file.frontMatter["component"];
   const dependsOn = citedList(file, "depends_on");
   const rules = citedList(file, "rules");
   return isNonEmptyString(component)
-    ? { id, component: { id: component, line: keyLine(file, "component") }, dependsOn, rules }
-    : { id, dependsOn, rules };
+    ? { id, component: { id: component, line: keyLine(file, "component") }, dependsOn, rules, criteria }
+    : { id, dependsOn, rules, criteria };
 }
 
 /** Checks the text of one story file against format 1. Pure. */
@@ -89,6 +97,7 @@ export function checkStorySource(source: StorySource): StoryCheck {
   if (!read.ok) return { problems: read.problems };
   const file = read.file;
   const id = source.fileName.replace(/\.md$/, "");
+  const acceptance = checkCriteria(file);
   const problems = [
     ...checkKeys(file, KEYS),
     ...checkFormat(file),
@@ -102,6 +111,7 @@ export function checkStorySource(source: StorySource): StoryCheck {
     ...checkValue(file, "test_budget", isTestBudget, "`{ max_tests_per_ac: <positive integer> }`"),
     ...checkSections(file, SECTIONS),
     ...checkBehaviour(file),
+    ...acceptance.problems,
   ];
-  return { problems, summary: summarize(file, id) };
+  return { problems, summary: summarize(file, id, acceptance.criteria) };
 }
