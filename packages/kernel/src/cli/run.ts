@@ -1,0 +1,50 @@
+import { EXIT, type CommandIo, type Registry } from "./registry.ts";
+
+export interface RunCliOptions {
+  readonly registry: Registry;
+  readonly io: CommandIo;
+  readonly version: string;
+}
+
+const HELP_SUMMARY = "List the commands";
+
+function helpText(registry: Registry): string {
+  const entries = [{ name: "help", summary: HELP_SUMMARY }, ...registry.list()];
+  const width = Math.max(...entries.map((entry) => entry.name.length));
+  const lines = entries.map((entry) => `  ${entry.name.padEnd(width)}  ${entry.summary}`);
+  return ["Usage: fx [--json] <command> [arguments]", "", "Commands:", ...lines, ""].join("\n");
+}
+
+/** Parses global flags, dispatches to the command, and turns any uncaught error into exit code 2. */
+export async function runCli(argv: readonly string[], options: RunCliOptions): Promise<number> {
+  const { registry, io, version } = options;
+  const args = [...argv];
+  let json = false;
+  while (args[0]?.startsWith("--") === true) {
+    const flag = args.shift();
+    if (flag === "--json") json = true;
+    else if (flag === "--version") {
+      io.stdout(version + "\n");
+      return EXIT.ok;
+    } else {
+      io.stderr(`unknown option: ${String(flag)}\n`);
+      return EXIT.usage;
+    }
+  }
+  const name = args.shift();
+  if (name === undefined || name === "help") {
+    io.stdout(helpText(registry));
+    return EXIT.ok;
+  }
+  const command = registry.get(name);
+  if (command === undefined) {
+    io.stderr(`unknown command: ${name}\n${helpText(registry)}`);
+    return EXIT.usage;
+  }
+  try {
+    return await command.run({ args, json, stdout: io.stdout, stderr: io.stderr });
+  } catch (error) {
+    io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+    return EXIT.usage;
+  }
+}

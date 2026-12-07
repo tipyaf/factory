@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "fx": "./src/cli/main.ts"
+  },
   "engines": {
     "node": ">=26.14.0 <27"
   },
