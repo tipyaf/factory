@@ -1,0 +1,178 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
+
+export const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
+export const TARGET = "REQ-010/S-1";
+export const REQ = ".factory/requests/REQ-010";
+export const STORY = `${REQ}/stories/S-1.md`;
+export const STEPS = ".factory/state/steps.jsonl";
+
+const SPECS_ITEMS = ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"];
+
+function story(id: string, title: string, extra: readonly string[], criteria: readonly string[]): string {
+  return [
+    "---",
+    "format: 1",
+    `id: ${id}`,
+    "request: REQ-010",
+    `title: ${title}`,
+    "component: kernel",
+    ...extra,
+    "rules: [TST-001]",
+    "---",
+    "## Behaviour",
+    `${title}.`,
+    "## Acceptance criteria",
+    ...criteria,
+  ].join("\n");
+}
+
+function criterion(number: number, title: string): string[] {
+  return [`### AC-${String(number)} — ${title}`, "Given a number", "When it is used", "Then it works", "Level: unit", ""];
+}
+
+function checklist(storyId: string): string {
+  const path = `${REQ}/stories/${storyId}.md`;
+  return [
+    "format: 1",
+    "stage: specs",
+    `target: REQ-010/${storyId}`,
+    "items:",
+    ...SPECS_ITEMS.flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${path}#AC-1`]),
+  ].join("\n");
+}
+
+/** The files of a small project with one request, REQ-010, of two stories; S-2 depends on S-1. */
+export const PROJECT_FILES: Readonly<Record<string, string>> = {
+  ".gitignore": "node_modules/\n",
+  "package.json": JSON.stringify(
+    { name: "demo", private: true, type: "module", scripts: { typecheck: "tsc -p tsconfig.json", lint: "node -e 0" } },
+    null,
+    2,
+  ),
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      module: "nodenext",
+      target: "es2024",
+      noEmit: true,
+      allowImportingTsExtensions: true,
+      skipLibCheck: true,
+      types: [],
+    },
+    include: ["packages/kernel/src"],
+  }),
+  "vitest.config.ts": 'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["packages/*/test/unit/**/*.test.ts"], passWithNoTests: true } });\n',
+  "vitest.integration.config.ts":
+    'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["packages/*/test/integration/**/*.test.ts"], passWithNoTests: true } });\n',
+  "packages/kernel/src/index.ts": "export const name = \"kernel\";\n",
+  "packages/kernel/test/support/helper.ts": "export const helper = 1;\n",
+  ".factory/project.yaml": [
+    "format: 1",
+    "project:",
+    "  id: demo",
+    "  autonomy_level: L0",
+    "  repositories:",
+    "    - { url: TO_BE_SET, main_branch: main }",
+    "components:",
+    "  kernel:",
+    "    path: packages/kernel",
+    "    stack_profile: profiles/node-ts.yaml",
+    "story_loop:",
+    "  max_green_runs: 3",
+    "",
+  ].join("\n"),
+  ".factory/rules/TST-001.md": "---\nformat: 1\nid: TST-001\nkind: mandatory\n---\nEvery test names the full ID of the AC it proves.\n",
+  [`${REQ}/request.md`]: [
+    "---",
+    "format: 1",
+    "id: REQ-010",
+    "type: feature",
+    "title: Arithmetic",
+    "wave: W0",
+    "components: [kernel]",
+    "---",
+    "## Need",
+    "Numbers.",
+    "## Scope",
+    "- Double and half.",
+    "## Stories",
+    "- S-1 — Double and half",
+    "- S-2 — Square",
+  ].join("\n"),
+  [STORY]: story(
+    "S-1",
+    "Double and half",
+    ["predicted_files:", "  - packages/kernel/src/math.ts"],
+    [...criterion(1, "Doubles"), ...criterion(2, "Halves")],
+  ),
+  [`${REQ}/stories/S-2.md`]: story("S-2", "Square", ["depends_on: [S-1]", "predicted_files:", "  - packages/kernel/src/square.ts"], criterion(1, "Squares")),
+  [`${REQ}/checklists/specs-S-1.yaml`]: checklist("S-1"),
+  [`${REQ}/checklists/specs-S-2.yaml`]: checklist("S-2"),
+};
+
+export interface StoryRepo {
+  /** The main checkout. */
+  readonly root: string;
+  /** Where story worktrees go. */
+  readonly worktrees: string;
+}
+
+export async function git(args: readonly string[], cwd: string): Promise<string> {
+  const result = await run("git", args, cwd);
+  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+export function fx(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<RunResult> {
+  return run(process.execPath, [MAIN, ...args], cwd, env);
+}
+
+async function writeFiles(root: string, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), text);
+  }
+}
+
+/**
+ * Creates a git repository of the project in a fresh temporary folder, with passing `specs` gates
+ * for both stories, and removes everything afterwards (worktrees included).
+ */
+export async function withStoryRepo<T>(fn: (repo: StoryRepo) => Promise<T>, files: Readonly<Record<string, string>> = {}): Promise<T> {
+  const parent = await mkdtemp(join(tmpdir(), "fx-story-"));
+  const root = join(parent, "demo");
+  try {
+    const profile = await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8");
+    await writeFiles(root, { ...PROJECT_FILES, ".factory/profiles/node-ts.yaml": profile, ...files });
+    await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
+    await git(["init", "-q", "-b", "main"], root);
+    await git(["config", "user.name", "Ada"], root);
+    await git(["config", "user.email", "ada@example.com"], root);
+    for (const id of ["S-1", "S-2"]) {
+      const gate = await fx(["gate", "specs", `REQ-010/${id}`], root);
+      if (gate.code !== 0) throw new Error(`specs gate for ${id} failed: ${gate.stdout}${gate.stderr}`);
+    }
+    await git(["add", "-A"], root);
+    await git(["commit", "-q", "-m", "initial"], root);
+    return await fn({ root, worktrees: join(parent, "demo.worktrees") });
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+}
+
+export async function jsonLines(root: string, file: string): Promise<Record<string, unknown>[]> {
+  const text = await readFile(join(root, file), "utf8").catch(() => "");
+  return text
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+export async function appendLine(root: string, file: string, record: Readonly<Record<string, unknown>>): Promise<void> {
+  await mkdir(dirname(join(root, file)), { recursive: true });
+  const before = await readFile(join(root, file), "utf8").catch(() => "");
+  await writeFile(join(root, file), before + JSON.stringify(record) + "\n");
+}

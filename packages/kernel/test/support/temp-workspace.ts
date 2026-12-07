@@ -61,11 +61,12 @@ export interface RunResult {
 }
 
 /** Runs a command and collects its output. Vitest's own environment variables are not passed on. */
-export function run(command: string, args: readonly string[], cwd: string): Promise<RunResult> {
+export function run(command: string, args: readonly string[], cwd: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<RunResult> {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.startsWith("VITEST") && key !== "NODE_OPTIONS" && key !== "TEST") env[key] = value;
   }
+  Object.assign(env, extraEnv);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env });
     let stdout = "";
