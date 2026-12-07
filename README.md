@@ -1,9 +1,32 @@
-# Software Factory
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <img alt="Software Factory: from a human request to delivered software, under its own specs, tests and gates." src="docs/assets/banner-light.svg" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F5BD3"></a>
+  <a href="docs/bootstrap/03-waves.md"><img alt="Wave: W0 done" src="https://img.shields.io/badge/wave-W0%20done-2F5BD3"></a>
+  <a href="docs/decisions/ADR-0052-autonomy-ladder.md"><img alt="Autonomy: L1" src="https://img.shields.io/badge/autonomy-L1-2F5BD3"></a>
+  <a href=".nvmrc"><img alt="Node 26" src="https://img.shields.io/badge/node-26-5C6B80"></a>
+  <img alt="pnpm 10" src="https://img.shields.io/badge/pnpm-10-5C6B80">
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-5C6B80">
+</p>
+
+<p align="center">
+  <a href="docs/design/00-vision-glossary.md">Vision</a> ·
+  <a href="docs/bootstrap/03-waves.md">Waves</a> ·
+  <a href="docs/decisions/README.md">Decisions</a> ·
+  <a href="docs/design-system/README.md">Design system</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
 A factory that turns a human request into delivered software, under its own spec, test and gate rules.
 
 A person describes what they want: a new application, a feature, a bug fix or an improvement. The factory helps define the request, and once the design is validated it builds the software on its own, request after request. It obeys its own rules from the first line of code, starting with its own construction.
 
+> [!NOTE]
 > **Status: wave 0 (bootstrap kernel) is done, autonomy level L1.** The factory is being built by waves, each wave building the tool that builds the next one. Only the kernel and its `fx` command line exist today. No UI, no API, no database yet. See [the waves](docs/bootstrap/03-waves.md).
 
 ## Principles
