@@ -25,6 +25,7 @@ Built with Claude Code in interactive mode; every story validated by the user. S
 
 Order: 0.1 → 0.2 → 0.3; 0.5 can start after 0.1; 0.4 needs 0.2, 0.3 and 0.5.
 **Exit**: kernel suite green, mutation ≥ 80 % on `spec/` and `gate/` code, one demo story run end to end by `fx story run` → promotion to L1.
+**Review**: [reviews/W0.md](reviews/W0.md) — exit criteria met; promotion to L1 waits for the user's validation; W1 adjusted there (new lot 1.0, disputes early).
 
 ## W1 — One complete, measured story loop (outline)
 | Lot | Content |
