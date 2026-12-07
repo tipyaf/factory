@@ -31,15 +31,23 @@ export function runCommand(line: string, extraArgs: readonly string[], cwd: stri
   });
 }
 
-/** Test runner command lines of the story's component, from its stack profile; `{files}` stands for the test files. */
-export async function testRunners(context: StoryContext): Promise<string[]> {
+/** Named test runners of the story's component, from its stack profile; `{files}` stands for the test files. */
+export async function namedTestRunners(context: StoryContext): Promise<{ name: string; command: string }[]> {
   const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
   if (component?.profile === undefined) return [];
   const text = (await nodeFs.readText(join(context.root, ".factory", component.profile))) ?? "";
   const runners = (parse(text) as { runners?: Record<string, { command?: unknown }> } | null)?.runners ?? {};
-  return ["unit", "integration"]
-    .map((name) => runners[name]?.command)
-    .filter((command): command is string => typeof command === "string");
+  const found: { name: string; command: string }[] = [];
+  for (const name of ["unit", "integration"]) {
+    const command = runners[name]?.command;
+    if (typeof command === "string") found.push({ name, command });
+  }
+  return found;
+}
+
+/** Test runner command lines of the story's component, from its stack profile. */
+export async function testRunners(context: StoryContext): Promise<string[]> {
+  return (await namedTestRunners(context)).map((runner) => runner.command);
 }
 
 /** Test files of the component that name the story, relative to the worktree, with their text. */

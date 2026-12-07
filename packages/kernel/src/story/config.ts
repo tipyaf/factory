@@ -43,6 +43,30 @@ export function readLoopConfig(text: string): LoopConfig {
   };
 }
 
+export interface TestBudget {
+  readonly max_tests_per_ac?: number;
+}
+
+/** The test budget per AC: the story's, else the project's, else 3. Pure. */
+export function testBudget(story: TestBudget | undefined, project: TestBudget | undefined): number {
+  return story?.max_tests_per_ac ?? project?.max_tests_per_ac ?? 3;
+}
+
+/** Reads a `{ max_tests_per_ac }` value; anything else is absent. Pure. */
+export function readTestBudget(value: unknown): TestBudget | undefined {
+  const max = record(value)["max_tests_per_ac"];
+  return Number.isInteger(max) && (max as number) > 0 ? { max_tests_per_ac: max as number } : undefined;
+}
+
+/** Reads `tests.budget` of `project.yaml`. Pure. */
+export function readProjectBudget(text: string): TestBudget | undefined {
+  try {
+    return readTestBudget(record(record(parse(text))["tests"])["budget"]);
+  } catch {
+    return undefined;
+  }
+}
+
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 

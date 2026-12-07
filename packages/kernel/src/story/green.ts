@@ -1,5 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { factSections, type PromptRunner } from "./prompts.ts";
 import type { TestFileResult } from "./red.ts";
 
 /** One check run after a developer run: its name, whether it passed, and its output. */
@@ -48,6 +49,8 @@ export interface GreenPromptInput {
   readonly failingTests: string;
   /** Failed checks of the previous run; empty on the first run. */
   readonly failures: readonly CheckResult[];
+  readonly component?: string;
+  readonly runners?: readonly PromptRunner[];
 }
 
 function block(title: string, text: string): string[] {
@@ -66,6 +69,7 @@ export function greenPrompt(input: GreenPromptInput): string {
     "## Rules",
   ];
   for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
+  lines.push(...factSections(input.component, input.runners));
   lines.push("", "## Predicted files", "", ...(input.predictedFiles.length === 0 ? ["(none)"] : input.predictedFiles.map((path) => `- ${path}`)));
   if (input.failures.length === 0) {
     lines.push("", "## Failing story tests", ...block("story tests", input.failingTests));
