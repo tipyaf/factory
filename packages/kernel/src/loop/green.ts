@@ -8,11 +8,11 @@ import { checkProblems, greenPrompt, greenWritablePaths, storyTestsPass, type Ch
 import { redFingerprints } from "../story/integrity.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
-import { playbook } from "./red.ts";
+import { loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { runCommand, runStoryTests, storyTestPaths } from "./story-tests.ts";
+import { namedTestRunners, runCommand, runStoryTests, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -42,13 +42,15 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   const srcDir = `${context.componentPath}/src`;
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
-  const developer = await playbook("developer");
+  const developer = await loadPlaybook("developer", context.agents["developer"]);
+  if (!developer.ok) return { ok: false, problems: [...developer.problems] };
   const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
   const paths = { ...(await protectTests(context)), writablePaths: greenWritablePaths(context.componentPath, context.predictedFiles) };
+  const runners = await namedTestRunners(context);
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures });
-    const run = await runAgent({ root, agent: "developer", playbook: developer, prompt, workdir: worktree, ...paths, target, step: "green", attempt, ...context.agents["developer"] });
+    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners });
+    const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: "green", attempt, ...developer.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {

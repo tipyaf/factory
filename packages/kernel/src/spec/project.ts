@@ -44,3 +44,15 @@ export function readProjectLevel(text: string): string | undefined {
   const level = document.getIn(["project", "autonomy_level"]);
   return typeof level === "string" && /^L[0-4]$/.test(level) ? level : undefined;
 }
+
+/** The `path` of each component declared in the text of `.factory/project.yaml`; empty when the file is invalid. Pure. */
+export function readComponentPaths(text: string): string[] {
+  const document = parseDocument(text);
+  if (document.errors.length > 0 || !isMap(document.contents)) return [];
+  const components = document.contents.get("components", true);
+  if (!isMap(components)) return [];
+  return components.items.flatMap((pair) => {
+    const path = isMap(pair.value) ? pair.value.get("path") : undefined;
+    return typeof path === "string" && path !== "" ? [path] : [];
+  });
+}
