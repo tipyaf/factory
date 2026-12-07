@@ -4,7 +4,7 @@ import { runAgent } from "../engine/claude-code.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
-import { checkProblems, greenPrompt, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
@@ -44,7 +44,7 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const developer = await playbook("developer");
   const failingTests = (await runStoryTests(context, worktree, Object.keys(await storyTestSources(context, worktree)))).output;
-  const paths = await protectTests(context);
+  const paths = { ...(await protectTests(context)), writablePaths: greenWritablePaths(context.componentPath, context.predictedFiles) };
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
     const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures });
