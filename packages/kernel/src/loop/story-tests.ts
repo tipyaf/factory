@@ -1,0 +1,94 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { parse } from "yaml";
+import { nodeFs } from "../cli/node-fs.ts";
+import type { TestFileResult } from "../story/red.ts";
+import type { StoryContext } from "./story-context.ts";
+import { filesUnder } from "./worktree.ts";
+
+export interface CommandResult {
+  readonly code: number;
+  readonly output: string;
+}
+
+/** Runs a command line split on spaces, without a shell. */
+export function runCommand(line: string, extraArgs: readonly string[], cwd: string): Promise<CommandResult> {
+  const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
+  return new Promise((resolve) => {
+    const child = spawn(command, [...args, ...extraArgs], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.on("error", (error) => {
+      resolve({ code: 127, output: output + error.message });
+    });
+    child.on("close", (code) => {
+      resolve({ code: code ?? 1, output });
+    });
+  });
+}
+
+/** Test runner command lines of the story's component, from its stack profile; `{files}` stands for the test files. */
+export async function testRunners(context: StoryContext): Promise<string[]> {
+  const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
+  if (component?.profile === undefined) return [];
+  const text = (await nodeFs.readText(join(context.root, ".factory", component.profile))) ?? "";
+  const runners = (parse(text) as { runners?: Record<string, { command?: unknown }> } | null)?.runners ?? {};
+  return ["unit", "integration"]
+    .map((name) => runners[name]?.command)
+    .filter((command): command is string => typeof command === "string");
+}
+
+/** Test files of the component that name the story, relative to the worktree, with their text. */
+export async function storyTestSources(context: StoryContext, worktree: string): Promise<Record<string, string>> {
+  const sources: Record<string, string> = {};
+  for (const path of await filesUnder(worktree, `${context.componentPath}/test`)) {
+    if (!/\.test\.[cm]?[jt]sx?$/.test(path)) continue;
+    const text = await readFile(join(worktree, path), "utf8").catch(() => "");
+    if (text.includes(`${context.target}/AC-`)) sources[path] = text;
+  }
+  return sources;
+}
+
+interface JsonReport {
+  readonly testResults?: readonly {
+    readonly name: string;
+    readonly status: string;
+    readonly message?: string;
+    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[];
+  }[];
+}
+
+/** Runs the given test files with every runner and returns one result per file; `output` is the runners' text. */
+export async function runStoryTests(
+  context: StoryContext,
+  worktree: string,
+  files: readonly string[],
+): Promise<{ results: TestFileResult[]; output: string }> {
+  const results: TestFileResult[] = [];
+  let output = "";
+  if (files.length === 0) return { results, output };
+  const real = await realpath(worktree);
+  const scratch = await mkdtemp(join(tmpdir(), "fx-tests-"));
+  try {
+    for (const [index, line] of (await testRunners(context)).entries()) {
+      const report = join(scratch, `report-${String(index)}.json`);
+      const command = line.replace("{files}", files.join(" "));
+      const run = await runCommand(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree);
+      output += run.output;
+      const text = await readFile(report, "utf8").catch(() => "{}");
+      for (const file of (JSON.parse(text) as JsonReport).testResults ?? []) {
+        const path = relative(real, file.name);
+        const tests = (file.assertionResults ?? []).map((test) => ({ title: test.fullName ?? test.title ?? "", status: test.status }));
+        const message = file.message ?? "";
+        results.push(tests.length === 0 && file.status === "failed" && message !== "" ? { file: path, loadError: message, tests } : { file: path, tests });
+      }
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+    await rm(join(worktree, ".vitest"), { recursive: true, force: true });
+  }
+  return { results, output };
+}

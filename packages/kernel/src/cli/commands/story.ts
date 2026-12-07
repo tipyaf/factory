@@ -1,16 +1,18 @@
 import { TARGET } from "../../gate/checklist.ts";
+import { redStep } from "../../loop/red.ts";
 import { startStory, type StepOutcome } from "../../loop/start.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start <REQ-nnn/S-n>", ""].join("\n");
+const USAGE = ["usage: fx story start|red <REQ-nnn/S-n>", ""].join("\n");
 
 type Step = (story: StoryContext, at: string) => Promise<StepOutcome>;
 
 const STEPS: Readonly<Record<string, Step>> = {
   start: startStory,
+  red: redStep,
 };
 
 function report(context: CommandContext, name: string, target: string, outcome: StepOutcome): number {
@@ -27,7 +29,7 @@ function report(context: CommandContext, name: string, target: string, outcome: 
 /** `fx story <step> <target>` (REQ-004). */
 export const storyCommand: Command = {
   name: "story",
-  summary: "Run the story loop: story start <REQ-nnn/S-n>",
+  summary: "Run the story loop: story start|red <REQ-nnn/S-n>",
   async run(context) {
     const [name = "", target, ...rest] = context.args;
     const step = STEPS[name];

@@ -1,0 +1,45 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fingerprintText } from "../gate/fingerprint.ts";
+import { git, gitOk } from "../git/git.ts";
+
+/** Paths changed in the worktree since its last commit, untracked files included. */
+export async function changedFiles(worktree: string): Promise<string[]> {
+  const output = (await git(["status", "--porcelain=v1", "-uall", "-z"], worktree)).stdout;
+  const paths: string[] = [];
+  const entries = output.split("\0").filter((entry) => entry !== "");
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index] ?? "";
+    paths.push(entry.slice(3));
+    if (entry.startsWith("R") || entry.startsWith("C")) index += 1;
+  }
+  return paths.sort();
+}
+
+/** Throws away every uncommitted change; returns the paths that were changed. */
+export async function discardChanges(worktree: string): Promise<string[]> {
+  const paths = await changedFiles(worktree);
+  await gitOk(["reset", "--hard", "--quiet"], worktree);
+  await gitOk(["clean", "-fd", "--quiet"], worktree);
+  return paths;
+}
+
+/** Files of a folder known to git (tracked or untracked, not ignored), relative to the worktree. */
+export async function filesUnder(worktree: string, folder: string): Promise<string[]> {
+  const output = await gitOk(["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", folder], worktree);
+  return output === "" ? [] : output.split("\n").sort();
+}
+
+export async function fingerprintFiles(worktree: string, paths: readonly string[]): Promise<Record<string, string>> {
+  const fingerprints: Record<string, string> = {};
+  for (const path of paths) {
+    const text = await readFile(join(worktree, path), "utf8").catch(() => undefined);
+    if (text !== undefined) fingerprints[path] = fingerprintText(text);
+  }
+  return fingerprints;
+}
+
+export async function commitAll(worktree: string, message: string): Promise<void> {
+  await gitOk(["add", "-A"], worktree);
+  await gitOk(["commit", "--quiet", "--no-verify", "-m", message], worktree);
+}

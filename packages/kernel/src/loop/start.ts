@@ -1,4 +1,4 @@
-import { appendFile, readdir, readFile, stat, symlink } from "node:fs/promises";
+import { appendFile, readdir, readFile, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { gateStatus } from "../gate/run.ts";
@@ -8,15 +8,9 @@ import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts
 import { appendStep, readSteps } from "../state/steps.ts";
 import { startProblems } from "../story/workspace.ts";
 import type { StoryContext } from "./story-context.ts";
+import { exists } from "./util.ts";
 
 export type StepOutcome = { readonly ok: true; readonly detail: string } | { readonly ok: false; readonly problems: readonly Problem[] };
-
-async function exists(path: string): Promise<boolean> {
-  return stat(path).then(
-    () => true,
-    () => false,
-  );
-}
 
 /** Links the main checkout's installed dependencies into the worktree and keeps the links out of git. */
 async function linkDependencies(root: string, worktree: string): Promise<void> {
@@ -31,7 +25,8 @@ async function linkDependencies(root: string, worktree: string): Promise<void> {
   }
   const exclude = join(await gitOk(["rev-parse", "--git-common-dir"], root).then((dir) => join(root, dir)), "info", "exclude");
   const text = await readFile(exclude, "utf8").catch(() => "");
-  if (!text.split("\n").includes("node_modules")) await appendFile(exclude, `${text === "" || text.endsWith("\n") ? "" : "\n"}node_modules\n`);
+  const missing = ["node_modules", ".vitest"].filter((pattern) => !text.split("\n").includes(pattern));
+  if (missing.length > 0) await appendFile(exclude, `${text === "" || text.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
 }
 
 /** Creates or reuses the story's branches and worktree (REQ-004/S-1). */
