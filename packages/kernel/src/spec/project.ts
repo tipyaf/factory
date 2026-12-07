@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { isMap, isScalar, LineCounter, parseDocument } from "yaml";
 import { problem } from "./common.ts";
 import type { Problem } from "./read.ts";
@@ -22,4 +24,22 @@ export function readProjectComponents(text: string): ProjectComponents {
   }
   const ids = components.items.flatMap((pair) => (isScalar(pair.key) ? [String(pair.key.value)] : []));
   return { ids, problems: [] };
+}
+
+export async function isDirectory(path: string): Promise<boolean> {
+  return stat(path).then(
+    (info) => info.isDirectory(),
+    () => false,
+  );
+}
+
+/** The nearest directory, from `start` upwards, that holds a `.factory/` folder. */
+export async function findFactoryRoot(start: string): Promise<string | undefined> {
+  let dir = resolve(start);
+  for (;;) {
+    if (await isDirectory(join(dir, ".factory"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
 }
