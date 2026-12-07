@@ -84,7 +84,7 @@ Level: unit
 - Required sections: `Behaviour`, `Acceptance criteria`. Optional: `Out of scope`, `Notes`.
 - **AC heading**: `### AC-<n> — <title>`, numbered from 1 without gaps.
 - **AC body**: at least one `Given`, exactly one `When`, at least one `Then`; extra lines start with `And`. Then `Level: unit | integration | e2e`. Optional `Source: need | mockup:<screen>/<state> | rule:<RULE-ID>` (default `need`).
-- **IDs**: request `REQ-<3+ digits>`; story `S-<n>`; full forms `REQ-002/S-2` and `REQ-002/S-2/AC-1`.
+- **IDs**: request `REQ-<3+ digits>`; story `S-<n>`; full forms `REQ-002/S-2` and `REQ-002/S-2/AC-1`. `REQ-010` is reserved for test fixtures of the kernel and is never a real request: the loop finds a story's tests by their AC IDs, and kernel tests already use `REQ-010/S-1/AC-…` in their sources.
 - **Tests** name the full AC ID at the start of their title: `it("REQ-002/S-2/AC-1 rejects an unknown format version", …)`.
 - `depends_on` lists stories of the same request; cross-request dependencies go through the request's `Notes` until W2.
 - No status, step or date in spec files: those are state records.
@@ -121,4 +121,99 @@ Every test names the full ID of the AC it proves at the start of its title.
 
 ## State records (L0–L2)
 
-JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`. Each record carries `at` (ISO time), `level`, and the full ID of its target. Records are never rewritten; the current state is the last record per target.
+JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`. Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. Records are never rewritten; the current state is the last record per target.
+
+They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored.
+
+## Playbook file (from W1)
+
+One file per agent, `packages/kernel/playbooks/<agent>.md`, engine-independent (ADR-0057). Front matter declares the agent (design section 02); the body is the instructions passed to the engine, without the front matter.
+
+```markdown
+---
+format: 1
+agent: test-author          # equals the file name
+stage: build                # design | breakdown | architecture | specs | build | acceptance
+tier: standard              # frontier | standard | small
+effort: medium              # low | medium | high | xhigh | max; default, overridden by project.yaml agents.<agent>.effort (ADR-0063)
+capabilities: [tool_calls]  # what the model must support
+tools: [Read, Glob, Grep, Bash, Write, Edit]
+fallback: []                # ordered model IDs (ADR-0026); empty until W3
+data_ceiling: internal      # public | internal | confidential | restricted (ADR-0027)
+---
+## Mission
+## Inputs
+## Steps
+## Outputs
+## Never
+```
+
+Required sections, in this order: `Mission`, `Inputs`, `Steps`, `Outputs`, `Never`. Other `##` sections may follow them.
+
+## Agent output files (from W1, ADR-0064)
+
+A structured output is one YAML file under `.fx/` in the agent's working folder (git-ignored). The script reads it after the run, validates it, records it, and deletes it. Every file carries `format: 1`; unknown keys are refused.
+
+**Dispute** — `.fx/dispute.yaml`, written by the developer when a protected test contradicts its AC (ADR-0011 point 6):
+
+```yaml
+format: 1
+test: packages/kernel/test/unit/story/retry.test.ts   # file of the disputed test
+title: "REQ-006/S-2/AC-1 plans the records"           # full title of the disputed test
+criterion: REQ-006/S-2/AC-1                           # the AC the test claims to prove
+claim: The AC expects the reason trimmed; the test expects it unchanged.
+evidence: |                                            # story test output that shows it
+  expected "  playbook fixed " to be "playbook fixed"
+```
+
+**Ruling** — `.fx/ruling.yaml`, written by the test author on a dispute. On `accepted` it also fixes the test in the same run.
+
+```yaml
+format: 1
+verdict: accepted          # accepted | rejected
+reason: The AC says the reason is trimmed; the test was wrong.
+```
+
+**Review** — `.fx/review.yaml`, written by the reviewer. At most 8 findings, most severe first; an empty list when nothing was found.
+
+```yaml
+format: 1
+findings:
+  - title: Retry accepts a reason of spaces only
+    severity: high                      # high | medium | low
+    criterion: REQ-006/S-2/AC-2         # the AC the bug breaks, and/or
+    rule: CODE-002                      # the rule it breaks
+    proof:
+      command: node packages/kernel/src/cli/main.ts story retry REQ-006/S-1 --reason "          "
+      output: |                         # what the reviewer saw; the command exits non-zero while the bug exists
+        retry REQ-006/S-1: done (defect cleared)
+```
+
+**Verdict** — `.fx/verdict.yaml`, written by the verifier on a gate (layer 3, ADR-0001). One entry per semantic item of the stage.
+
+```yaml
+format: 1
+items:
+  - id: ac-verifiable
+    verdict: refuse            # pass | refuse
+    reason: AC-3 has no observable result.   # required on refuse
+```
+
+**Diagnosis** — `.fx/diagnosis.yaml`, written by the verifier before a story stops with a defect (ADR-0042).
+
+```yaml
+format: 1
+cause: test                    # test | code | spec | environment
+summary: The test author named AC-2 in no test title because AC-2 is a duplicate of AC-1.
+recommendation: Merge AC-1 and AC-2 in the story, then retry.
+```
+
+**Question** — `.fx/question.yaml`, written by any build agent that cannot go on without a human answer (ADR-0020).
+
+```yaml
+format: 1
+question: Should an empty pricing table be a warning or an error?
+blocks: REQ-005/S-2/AC-3       # the AC or rule ID that cannot be met without the answer
+recommended: A warning, as for an invalid table.
+why: REQ-005 notes treat an invalid table as a warning.
+```

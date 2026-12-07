@@ -25,18 +25,34 @@ Built with Claude Code in interactive mode; every story validated by the user. S
 
 Order: 0.1 → 0.2 → 0.3; 0.5 can start after 0.1; 0.4 needs 0.2, 0.3 and 0.5.
 **Exit**: kernel suite green, mutation ≥ 80 % on `spec/` and `gate/` code, one demo story run end to end by `fx story run` → promotion to L1.
-**Review**: [reviews/W0.md](reviews/W0.md) — exit criteria met; promotion to L1 waits for the user's validation; W1 adjusted there (new lot 1.0, disputes early).
+**Review**: [reviews/W0.md](reviews/W0.md) — exit criteria met; promoted to L1 on 2026-12-07; W1 adjusted there (new lot 1.0, disputes early).
 
-## W1 — One complete, measured story loop (outline)
-| Lot | Content |
-|---|---|
-| 1.1 | Playbooks v1: spec writer, test author, developer, reviewer (engine-independent, header per design section 02) |
-| 1.2 | Build checks: stack profile rules on the diff (ADR-0022), forbidden patterns, test budget (ADR-0012), AC ↔ test coverage |
-| 1.3 | Review step: reviewer proves each bug by a run, one fix round (ADR-0017); disputes (ADR-0011) |
-| 1.4 | Independent verifier (gate layer 3), escalation ladder (ADR-0042), defects and blocking questions as files, `fx level check` |
-| 1.5 | Spike ADR-0046: Vercel AI SDK on each MVP provider; ADR-0046 accepted or amended |
+## W1 — One complete, measured story loop (specified)
+Built at L1: every story by `fx story run` (kernel scripts + headless Claude Code), the human validating gate results only; each human correction is an override record. Specs: [`/.factory/requests`](../../.factory/requests), REQ-006 to REQ-014. Plan from the [W0 review](reviews/W0.md#6-w1-plan-adjustments), decisions in [section 7](reviews/W0.md#7-decisions).
 
-**Exit**: 10 consecutive stories with no human correction of a gate → L2.
+| Lot | Request | Stories |
+|---|---|---|
+| 1.0 | REQ-006 Kernel fixes from W0 (record times, retry gate record, model and effort per agent, predicted files writable, state records committed, `fx state sync`, changed tests run) | 8 |
+| 1.0b | REQ-014 Cost caps per story and per request, engine on the subscription login (ADR-0066, ADR-0065) | 4 |
+| 1.1 | REQ-007 Playbooks v1 (header and check, project facts in prompts, test author, developer, spec writer, reviewer) | 7 |
+| 1.2 | REQ-008 Build checks (AC ↔ test coverage, test budget at red, forbidden patterns and profile rules, decision and I/O folders, unit AC for decisions, equivalent mutants) | 8 |
+| 1.3a | REQ-009 Disputes (ADR-0011 point 6) | 6 |
+| 1.3b | REQ-011 Review step (ADR-0017) | 5 |
+| 1.4 | REQ-012 Verifier, escalation, questions and `fx level check` | 8 |
+| 1.5 | REQ-013 Spike ADR-0046 on the subscription-backed engine (component `spike`, set up by hand first; ADR-0065) | 4 |
+
+Order: 1.0 → 1.0b → 1.1 → 1.2 → 1.3a → 1.3b → 1.4 → 1.5, one lot after the other: lots in parallel would conflict on the state files at their second merge. Lot 1.0b comes right after 1.0 so that every later lot runs under the cost caps. Lot 1.3 is split in two requests because disputes and review together exceed 8 stories; disputes come first (W0 review, finding 3). `REQ-010` is skipped: it is reserved for test fixtures (`02-spec-format.md`).
+
+Process per lot (decisions 2 and 3 of the W0 review; ADR-0016, ADR-0062):
+- One integration branch `fx/REQ-<nnn>/integration` and **one PR to `main`** per lot. Stories run in `depends_on` order.
+- The loop runs the kernel of the main checkout, so a lot's kernel changes take effect only once its PR is merged: **merge each lot before starting the next**. After the merge, `fx state sync` (from lot 1.0) brings `main` into the main checkout and keeps its records.
+- State records are committed with each landing (from lot 1.0; by hand for lot 1.0's own landings); specs gate records are committed with the specs.
+- Before the PR, on the integration branch, by script or by hand until W2: `pnpm typecheck`, `pnpm lint`, `pnpm test` (the full suite, ADR-0016), and from lot 1.2 `fx check coverage`. A failure goes back to its story for one fix round.
+- Models and efforts per agent come from `.factory/project.yaml` (ADR-0063); from lot 1.0b, so do the cost caps (`cost_caps`, ADR-0066). The engine runs on the user's subscription login, never on an API key (ADR-0065).
+
+Chore outside the story loop: a GitHub Actions workflow running `pnpm lint`, `pnpm typecheck` and `pnpm test` on every PR and on `main` (decision 7 of the W1 specs review). It belongs to no component, so it is written by hand, in its own small PR, after the W1 specs PR is merged and before lot 1.0 starts; from then on it replaces the full suite run by hand before each lot's PR.
+
+**Exit**: 10 consecutive stories with no human correction of a gate → L2, computed by `fx level check` (lot 1.4) and confirmed at the W1 review.
 
 ## W2 — Chained stages (outline)
 Design dossier files and a command-line design session; breakdown, architecture and specs stages with their gates; per-request integration branch, full suite once, PR; a file-based scheduler that chains stages and serializes predicted overlaps (ADR-0024). Stuck-detection thresholds calibrated from W1 data.

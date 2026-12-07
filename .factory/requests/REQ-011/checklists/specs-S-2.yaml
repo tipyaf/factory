@@ -1,0 +1,16 @@
+format: 1
+stage: specs
+target: REQ-011/S-2
+items:
+  - id: behaviour-described
+    state: covered
+    anchor: .factory/requests/REQ-011/stories/S-2.md#behaviour
+  - id: ac-verifiable
+    state: covered
+    anchor: .factory/requests/REQ-011/stories/S-2.md#acceptance-criteria
+  - id: rules-listed
+    state: covered
+    anchor: .factory/requests/REQ-011/stories/S-2.md#S-2
+  - id: files-predicted
+    state: covered
+    anchor: .factory/requests/REQ-011/stories/S-2.md#S-2
