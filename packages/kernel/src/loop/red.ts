@@ -7,7 +7,7 @@ import { appendStep } from "../state/steps.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed } from "../story/red.ts";
 import { discardLeftovers } from "./discard.ts";
-import type { StepOutcome } from "./start.ts";
+import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { runStoryTests, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
@@ -35,11 +35,11 @@ export async function redGate(context: StoryContext): Promise<Problem[]> {
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */
-export async function redStep(context: StoryContext, at: string): Promise<StepOutcome> {
+export async function redStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [{ code: "STORY_NOT_STARTED", message: `${target} has no worktree; run fx story start`, line: 1 }] };
-  await discardLeftovers(context, at);
+  await discardLeftovers(context, clock);
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const helpers = (await filesUnder(worktree, testDir)).filter((path) => !/\.test\.[cm]?[jt]sx?$/.test(path));
@@ -54,10 +54,10 @@ export async function redStep(context: StoryContext, at: string): Promise<StepOu
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
-      await appendStep(root, { at, level: config.level, target, step: "red", fingerprints });
+      await appendStep(root, { at: clock(), level: config.level, target, step: "red", fingerprints });
       return { ok: true, detail: `red committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
-  await appendStep(root, { at, level: config.level, target, step: "defect", kind: "red_failed", problems: problems.map((item) => recorded(item)) });
+  await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "red_failed", problems: problems.map((item) => recorded(item)) });
   return { ok: false, problems };
 }
