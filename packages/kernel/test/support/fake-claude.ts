@@ -1,0 +1,50 @@
+/**
+ * A fake `claude` executable for integration tests: it never calls a model.
+ * It reads the scenario named by FX_FAKE_CLAUDE and, for the n-th run, applies that run's file
+ * changes in its working folder, prints that run's output file and exits with its code.
+ * `--version` prints the scenario's version. Every call is logged to the scenario's log file.
+ */
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+interface FakeRun {
+  /** Files to write, relative to the working folder. */
+  readonly write?: Readonly<Record<string, string>>;
+  readonly delete?: readonly string[];
+  /** Make written files writable first, as an agent working around permissions would. */
+  readonly force?: boolean;
+  /** Path of the stream-JSON output to print. */
+  readonly output?: string;
+  readonly exit?: number;
+}
+
+interface Scenario {
+  readonly version: string;
+  readonly runs: readonly FakeRun[];
+  readonly log: string;
+}
+
+const scenario = JSON.parse(readFileSync(process.env["FX_FAKE_CLAUDE"] ?? "", "utf8")) as Scenario;
+const args = process.argv.slice(2);
+if (args.includes("--version")) {
+  appendFileSync(scenario.log, JSON.stringify({ version: true }) + "\n");
+  process.stdout.write(`${scenario.version} (Claude Code)\n`);
+  process.exit(0);
+}
+const prompt = readFileSync(0, "utf8");
+const previous = existsSync(scenario.log)
+  ? readFileSync(scenario.log, "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith('{"args"')).length
+  : 0;
+appendFileSync(scenario.log, JSON.stringify({ args, prompt, cwd: process.cwd() }) + "\n");
+const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
+for (const [path, text] of Object.entries(run.write ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  if (run.force === true && existsSync(full)) chmodSync(full, 0o644);
+  writeFileSync(full, text);
+}
+for (const path of run.delete ?? []) rmSync(join(process.cwd(), path), { force: true });
+if (run.output !== undefined) process.stdout.write(readFileSync(run.output, "utf8"));
+process.exit(run.exit ?? 0);

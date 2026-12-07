@@ -176,3 +176,40 @@ export async function appendLine(root: string, file: string, record: Readonly<Re
   const before = await readFile(join(root, file), "utf8").catch(() => "");
   await writeFile(join(root, file), before + JSON.stringify(record) + "\n");
 }
+
+export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code");
+export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
+
+export interface FakeRun {
+  readonly write?: Readonly<Record<string, string>>;
+  readonly delete?: readonly string[];
+  readonly force?: boolean;
+  readonly output?: string;
+  readonly exit?: number;
+}
+
+export interface FakeClaude {
+  /** Environment that makes fx use the fake. */
+  readonly env: Readonly<Record<string, string>>;
+  /** The prompts of the runs so far, in order. */
+  prompts(): Promise<string[]>;
+  /** Every logged call, `--version` checks included. */
+  calls(): Promise<Record<string, unknown>[]>;
+}
+
+/** Writes a fake `claude` in `dir` that plays `runs` in order (the last one repeats). */
+export async function fakeClaude(dir: string, runs: readonly FakeRun[], version = "2.1.307"): Promise<FakeClaude> {
+  await mkdir(dir, { recursive: true });
+  const log = join(dir, "claude-calls.jsonl");
+  const scenario = join(dir, "scenario.json");
+  const bin = join(dir, "claude");
+  const script = join(repoRoot, "packages", "kernel", "test", "support", "fake-claude.ts");
+  await writeFile(scenario, JSON.stringify({ version, log, runs: runs.map((item) => ({ output: SUCCESS_OUTPUT, ...item })) }));
+  await writeFile(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
+  const calls = async (): Promise<Record<string, unknown>[]> => jsonLines(dir, "claude-calls.jsonl");
+  return {
+    env: { FX_CLAUDE_BIN: bin, FX_FAKE_CLAUDE: scenario },
+    calls,
+    prompts: async () => (await calls()).filter((call) => "prompt" in call).map((call) => String(call["prompt"])),
+  };
+}
