@@ -134,6 +134,8 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     attempt: input.attempt,
     rawRef,
     output,
+    requestedModel: input.model ?? null,
+    effort: input.effort ?? null,
   });
   if (recorded.problems.length > 0) return { ok: false, problems: recorded.problems };
   return { ok: true, runId, exitCode: result.code, status: output.status, output };
