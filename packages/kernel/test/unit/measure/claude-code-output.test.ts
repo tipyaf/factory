@@ -47,6 +47,20 @@ describe("REQ-005/S-1 read a headless run's output", () => {
     });
   });
 
+  it("REQ-005/S-1/AC-2 values that are not numbers or objects count as nothing", () => {
+    const text = fixture("two-models-2.1.307.jsonl")
+      .replace('"inputTokens":1200', '"inputTokens":"1200"')
+      .replace('"duration_ms":2237', '"duration_ms":"2237"')
+      .replace('"num_turns":1', '"num_turns":null')
+      .replace('"modelUsage":{', '"modelUsage":{"broken":5,');
+    const result = parseRunOutput(text);
+    expect(Object.keys(result.models)).toEqual(["claude-opus-5-5", "claude-haiku-5-5"]);
+    expect(result.models["claude-haiku-5-5"]?.input).toBe(0);
+    expect([result.durationMs, result.turns]).toEqual([null, null]);
+    const init = text.replace('"session_id":"a12cbb26-27d8-4079-8235-1c602665df6f","tools"', '"session_id":7,"tools"');
+    expect(parseRunOutput(init).sessionId).toBeUndefined();
+  });
+
   it("REQ-005/S-1/AC-2 keeps tokens per model and splits cache writes by the run's 1-hour share", () => {
     const result = parseRunOutput(fixture("two-models-2.1.307.jsonl"));
     expect(result.models).toEqual({
@@ -83,5 +97,13 @@ describe("REQ-005/S-1 read a headless run's output", () => {
     expect(result.status).toBe("success");
     expect(result.warnings.map((item) => item.line)).toEqual([6, 7, 8]);
     expect(result.warnings.every((item) => item.code === "OUTPUT_LINE_INVALID")).toBe(true);
+    expect(result.warnings[0]?.message).toBe("line 6 is not a JSON event");
+    const others = [
+      '{"type":"system","subtype":"hook_started","model":"hook"}',
+      '{"type":"user","subtype":"init","model":"user"}',
+      fixture("success-2.1.307.jsonl").trim(),
+      '{"type":"system","subtype":"init","model":"second"}',
+    ].join("\n");
+    expect(parseRunOutput(others).model).toBe("claude-opus-5-5");
   });
 });

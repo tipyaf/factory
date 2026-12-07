@@ -31,6 +31,8 @@ describe("REQ-005/S-3 run records, pure parts", () => {
       "RUN_RECORD_INVALID `raw_ref` must be a file under .factory/state/raw/",
     ]);
     expect(buildRunRecord({ ...INPUT, attempt: 1.5 }, CONTEXT).problems).toHaveLength(1);
+    expect(buildRunRecord({ ...INPUT, rawRef: ".factory/state/raw/" }, CONTEXT).problems).toHaveLength(1);
+    expect(buildRunRecord({ ...INPUT, attempt: 1 }, CONTEXT).problems).toEqual([]);
     expect(buildRunRecord(INPUT, CONTEXT).record).toEqual({
       run_id: CONTEXT.runId,
       at: CONTEXT.at,
@@ -64,5 +66,7 @@ describe("REQ-005/S-3 run records, pure parts", () => {
     expect(skewed).toBe("run-20261207T100001000Z-0001");
     expect([skewed, first, third, second].sort()).toEqual([first, second, third, skewed]);
     expect(nextRunId(at, "not-a-run-id")).toBe(first);
+    expect(nextRunId(at, `x${third}`)).toBe(first);
+    expect(nextRunId(at, `${third}x`)).toBe(first);
   });
 });

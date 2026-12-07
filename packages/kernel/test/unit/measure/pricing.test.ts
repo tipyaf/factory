@@ -34,6 +34,8 @@ describe("REQ-005/S-2 cost from the pricing table", () => {
 
   it("REQ-005/S-2/AC-1 reads a pricing table", () => {
     expect(parsePriceTable("2026-12", yamlTable(M_LINE))).toEqual({ table: table("2026-12"), problems: [] });
+    const free = parsePriceTable("2026-12", yamlTable(M_LINE.replace("input: 3", "input: 0")).replace(/\n/g, "\r\n"));
+    expect(free).toEqual({ table: table("2026-12", { m: { ...M_PRICES, input: 0 } }), problems: [] });
   });
 
   it("REQ-005/S-2/AC-2 picks the latest table not after the run's month", async () => {
@@ -60,6 +62,13 @@ describe("REQ-005/S-2 cost from the pricing table", () => {
       { code: "PRICE_TABLE_INVALID", message: "`models` must be a mapping of model IDs to prices", line: 2, path: ".factory/pricing/2026-11.yaml" },
     ]);
     expect(pickTable(loaded.tables, "2026-11-15")?.month).toBe("2026-10");
+    expect(pickTable([table("2026-09"), table("2026-10"), table("2026-11")], "2026-12-01")?.month).toBe("2026-11");
+    const names = ["x2026-10.yaml", "2026-10.yaml.bak", "2026-00.yaml", "2026-1.yaml"];
+    const ignored = await loadPriceTables("/w", memoryFs(Object.fromEntries(names.map((name) => [`/w/.factory/pricing/${name}`, yamlTable(M_LINE)]))));
+    expect(ignored).toEqual({ tables: [], warnings: [] });
+    const broken = await loadPriceTables("/w", memoryFs({ "/w/.factory/pricing/2026-12.yaml": "format: 1\nmodels:\n  m: [\n" }));
+    expect(broken.warnings.map((item) => [item.code, item.line, item.path])).toEqual([["PRICE_TABLE_INVALID", 3, ".factory/pricing/2026-12.yaml"]]);
+    expect(broken.warnings[0]?.message).toMatch(/^Flow sequence .*line 3, column 7:$/);
   });
 
   it("REQ-005/S-2/AC-2 an invalid table is a warning", () => {
@@ -72,6 +81,11 @@ describe("REQ-005/S-2 cost from the pricing table", () => {
       [yamlTable(M_LINE.replace("output: 15", "output: -1")), "3 PRICE_TABLE_INVALID model `m` needs input, cache_write_5m, cache_write_1h, cache_read and output, as numbers of 0 or more"],
       [yamlTable(M_LINE.replace("output: 15", "output: '15'")), "3 PRICE_TABLE_INVALID model `m` needs input, cache_write_5m, cache_write_1h, cache_read and output, as numbers of 0 or more"],
       [yamlTable(M_LINE.replace(" }", ", batch: 1 }")), "3 PRICE_TABLE_INVALID model `m` has unknown price `batch`"],
+      [yamlTable("  m: [1]"), "3 PRICE_TABLE_INVALID model `m` needs input, cache_write_5m, cache_write_1h, cache_read and output, as numbers of 0 or more"],
+      [yamlTable("  m: ~"), "3 PRICE_TABLE_INVALID model `m` needs input, cache_write_5m, cache_write_1h, cache_read and output, as numbers of 0 or more"],
+      [yamlTable(M_LINE.replace("output: 15", "output: .inf")), "3 PRICE_TABLE_INVALID model `m` needs input, cache_write_5m, cache_write_1h, cache_read and output, as numbers of 0 or more"],
+      ["# prices\nmodels: {}\nformat: 2\n", "3 PRICE_TABLE_INVALID `format` must be 1"],
+      ["format: 1\n", "1 PRICE_TABLE_INVALID `models` must be a mapping of model IDs to prices"],
       [yamlTable("  m: 3"), "3 PRICE_TABLE_INVALID model `m` needs input, cache_write_5m, cache_write_1h, cache_read and output, as numbers of 0 or more"],
     ];
     for (const [text, expected] of cases) {

@@ -72,7 +72,7 @@ describe("REQ-005/S-4 the runs report, pure parts", () => {
   });
 
   it("REQ-005/S-4/AC-2 keeps runs of the target and groups by target", () => {
-    const records = [run({ target: "REQ-010/S-1" }), run({ target: "REQ-010/S-2" }), run({ target: "REQ-011/S-1" }), run({ target: "REQ-0101/S-1" })];
+    const records = [run({ target: "REQ-010/S-2" }), run({ target: "REQ-010/S-1" }), run({ target: "REQ-011/S-1" }), run({ target: "REQ-0101/S-1" })];
     const byRequest = buildReport(records, { by: "target", target: "REQ-010" });
     expect(byRequest.groups.map((group) => [group.key, group.runs])).toEqual([
       ["REQ-010/S-1", 1],
@@ -87,6 +87,7 @@ describe("REQ-005/S-4 the runs report, pure parts", () => {
     const report = buildReport([run({ tokens: tokens({ input: 100, cache_write_5m: 60, cache_write_1h: 40, cache_read: 800 }) })], { by: "agent" });
     expect(report.groups[0]?.cache_read_share).toBe(0.8);
     expect(formatReport(report).split("\n")[0]).toBe("developer: 1 run, cost 0.4 USD, median duration 1000 ms, cache read share 0.80");
+    expect(formatReport(report).split("\n").slice(-2)).toEqual(["  output: total 0, median 0", ""]);
     expect(formatReport(buildReport([], { by: "agent" }))).toBe("No runs.\n");
   });
 });
