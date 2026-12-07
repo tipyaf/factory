@@ -4,7 +4,7 @@ project:
   confidentiality: internal
   autonomy_level: L1            # ADR-0052; promoted at the W0 review (docs/bootstrap/reviews/W0.md)
   repositories:
-    - { url: TO_BE_SET, main_branch: main }
+    - { url: https://github.com/tipyaf/factory, main_branch: main }
 paths:
   decisions: docs/decisions     # the factory keeps its ADRs with its design (ADR-0055)
 components:
