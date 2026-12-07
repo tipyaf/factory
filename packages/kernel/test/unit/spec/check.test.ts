@@ -1,24 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkProjectSpecs } from "../../../src/spec/check.ts";
-import type { SpecFs } from "../../../src/spec/fs.ts";
 import { findFactoryRoot } from "../../../src/spec/project.ts";
-
-/** An in-memory file system: keys are absolute POSIX paths of files; folders are implied. */
-function memoryFs(files: Readonly<Record<string, string>>): SpecFs {
-  const paths = Object.keys(files);
-  const isFolder = (path: string): boolean => paths.some((file) => file.startsWith(path + "/"));
-  return {
-    readText: (path) => Promise.resolve(files[path]),
-    list: (dir) => {
-      const names = new Set<string>();
-      for (const file of paths) {
-        if (file.startsWith(dir + "/")) names.add(file.slice(dir.length + 1).split("/")[0] ?? "");
-      }
-      return Promise.resolve([...names].reverse());
-    },
-    isDirectory: (path) => Promise.resolve(isFolder(path)),
-  };
-}
+import { memoryFs } from "../../support/memory-fs.ts";
 
 const PROJECT = "format: 1\ncomponents:\n  kernel:\n    path: packages/kernel\n";
 const RULE = "---\nformat: 1\nid: TST-001\nkind: mandatory\n---\nTests name their AC.\n";
