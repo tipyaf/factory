@@ -10,6 +10,8 @@ import { startProblems } from "../story/workspace.ts";
 import type { StoryContext } from "./story-context.ts";
 import { exists } from "./util.ts";
 
+export type Clock = () => string;
+
 export type StepOutcome = { readonly ok: true; readonly detail: string } | { readonly ok: false; readonly problems: readonly Problem[] };
 
 /** Links the main checkout's installed dependencies into the worktree and keeps the links out of git. */
@@ -30,7 +32,7 @@ async function linkDependencies(root: string, worktree: string): Promise<void> {
 }
 
 /** Creates or reuses the story's branches and worktree (REQ-004/S-1). */
-export async function startStory(context: StoryContext, at: string): Promise<StepOutcome> {
+export async function startStory(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const status = await gateStatus(records, target, root, nodeFs);
@@ -46,6 +48,6 @@ export async function startStory(context: StoryContext, at: string): Promise<Ste
     await gitOk(["worktree", "add", "--quiet", names.worktree, names.storyBranch], root);
   }
   await linkDependencies(root, names.worktree);
-  if (created) await appendStep(root, { at, level: config.level, target, step: "started" });
+  if (created) await appendStep(root, { at: clock(), level: config.level, target, step: "started" });
   return { ok: true, detail: names.worktree };
 }

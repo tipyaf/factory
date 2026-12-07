@@ -10,7 +10,7 @@ import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
 import { playbook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
-import type { StepOutcome } from "./start.ts";
+import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { runCommand, runStoryTests, storyTestSources } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
@@ -31,14 +31,14 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
 }
 
 /** Runs the developer until the checks pass, at most `max_green_runs` times (REQ-004/S-5). */
-export async function greenStep(context: StoryContext, at: string): Promise<StepOutcome> {
+export async function greenStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
   if (redFingerprints(await readSteps(root), target) === undefined) {
     return { ok: false, problems: [problem("RED_MISSING", `${target} has no red step record; run fx story red`, 1)] };
   }
-  await discardLeftovers(context, at);
+  await discardLeftovers(context, clock);
   const srcDir = `${context.componentPath}/src`;
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
@@ -52,21 +52,21 @@ export async function greenStep(context: StoryContext, at: string): Promise<Step
     if (!run.ok) return { ok: false, problems: run.problems };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
-      await appendDefect(context, at, "test_tampering", tampering);
+      await appendDefect(context, clock, "test_tampering", tampering);
       return { ok: false, problems: tampering };
     }
     failures = (await runChecks(context)).filter((check) => !check.ok);
     if (failures.length === 0) {
       await commitAll(worktree, `feat(${target}): green`);
-      await appendStep(root, { at, level: config.level, target, step: "green" });
+      await appendStep(root, { at: clock(), level: config.level, target, step: "green" });
       return { ok: true, detail: `green committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
   const problems = checkProblems(failures);
-  await appendDefect(context, at, "stuck", problems);
+  await appendDefect(context, clock, "stuck", problems);
   return { ok: false, problems };
 }
 
-async function appendDefect(context: StoryContext, at: string, kind: DefectKind, problems: readonly Problem[]): Promise<void> {
-  await appendStep(context.root, { at, level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)) });
+async function appendDefect(context: StoryContext, clock: Clock, kind: DefectKind, problems: readonly Problem[]): Promise<void> {
+  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)) });
 }

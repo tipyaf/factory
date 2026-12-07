@@ -11,7 +11,7 @@ import { redFingerprints } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
 import { checkIntegrity, restoreTests } from "./integrity.ts";
-import type { StepOutcome } from "./start.ts";
+import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { exists, recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
@@ -40,7 +40,7 @@ function item(id: string, problems: readonly Problem[]): BuildItem {
 }
 
 /** Runs the checks, writes the `build` checklist and runs the `build` gate; returns its problems. */
-async function buildGate(context: StoryContext, at: string, order: readonly Problem[], integrity: readonly Problem[]): Promise<Problem[]> {
+async function buildGate(context: StoryContext, clock: Clock, order: readonly Problem[], integrity: readonly Problem[]): Promise<Problem[]> {
   const { root, target, config } = context;
   const checks = await runChecks(context);
   const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
@@ -57,7 +57,7 @@ async function buildGate(context: StoryContext, at: string, order: readonly Prob
   await mkdir(dirname(checklist), { recursive: true });
   await writeFile(checklist, buildChecklist(target, context.storyPath, items));
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
-  const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at });
+  const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at: clock() });
   if (outcome.kind === "missing-checklist") return [problem("CHECKLIST_MISSING", `checklist not found: ${outcome.checklist}`, 1)];
   await appendRecord(join(root, GATES_FILE), outcome.record);
   return outcome.record.problems.map((entry) => ({ ...problem(entry.code, entry.message, entry.line), path: entry.path }));
@@ -77,7 +77,7 @@ async function merge(context: StoryContext): Promise<{ ok: true } | { ok: false;
 }
 
 /** Commit order, integrity, `build` gate, then the merge into the integration branch (REQ-004/S-6). */
-export async function landStep(context: StoryContext, at: string): Promise<StepOutcome> {
+export async function landStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
@@ -87,15 +87,15 @@ export async function landStep(context: StoryContext, at: string): Promise<StepO
   }
   const order = await checkStoryCommitOrder(context);
   const integrity = await checkIntegrity(context);
-  const gate = await buildGate(context, at, order, integrity);
+  const gate = await buildGate(context, clock, order, integrity);
   if (gate.length > 0) return { ok: false, problems: [...order, ...integrity, ...gate] };
   const merged = await merge(context);
   if (!merged.ok) {
     const problems = merged.files.map((file) => ({ ...problem("MERGE_CONFLICT", `${file} conflicts with ${names.integrationBranch}`, 1), path: file }));
-    await appendStep(root, { at, level: config.level, target, step: "defect", kind: "conflict", problems: problems.map((entry) => recorded(entry)) });
+    await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "conflict", problems: problems.map((entry) => recorded(entry)) });
     return { ok: false, problems };
   }
-  await appendStep(root, { at, level: config.level, target, step: "landed" });
+  await appendStep(root, { at: clock(), level: config.level, target, step: "landed" });
   await restoreTests(context);
   await gitOk(["worktree", "remove", "--force", worktree], root);
   return { ok: true, detail: `landed on ${names.integrationBranch}` };
