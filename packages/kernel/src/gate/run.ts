@@ -1,0 +1,123 @@
+import { join } from "node:path";
+import { checkProjectSpecs } from "../spec/check.ts";
+import { problem } from "../spec/common.ts";
+import type { SpecFs } from "../spec/fs.ts";
+import type { Problem } from "../spec/read.ts";
+import { checkStorySource } from "../spec/story.ts";
+import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { resolveAnchor } from "./anchor.ts";
+import { checkChecklistText } from "./checklist.ts";
+import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
+import { STAGES, type Stage } from "./required-items.ts";
+
+export interface GateInput {
+  /** Directory holding `.factory/`. */
+  readonly root: string;
+  readonly stage: Stage;
+  /** Full story ID, already validated, for example `REQ-010/S-1`. */
+  readonly target: string;
+  readonly fs: SpecFs;
+  /** Every gate record so far, oldest first. */
+  readonly records: readonly GateRecord[];
+  readonly level: string;
+  readonly at: string;
+}
+
+export type GateOutcome =
+  | { readonly kind: "missing-checklist"; readonly checklist: string }
+  | { readonly kind: "done"; readonly record: GateRecord };
+
+/** The latest record of a stage for a target, if any. */
+export function latestRecord(records: readonly GateRecord[], stage: Stage, target: string): GateRecord | undefined {
+  return records.findLast((record) => record.stage === stage && record.target === target);
+}
+
+function recorded(item: Problem, path: string): RecordedProblem {
+  return { path: item.path ?? path, line: item.line, code: item.code, message: item.message };
+}
+
+async function earlierStages(input: GateInput, storyPath: string): Promise<Problem[]> {
+  const problems: Problem[] = [];
+  for (const stage of STAGES.slice(0, STAGES.indexOf(input.stage))) {
+    const latest = latestRecord(input.records, stage, input.target);
+    if (latest?.result !== "pass") {
+      const message = `stage ${stage} has no passing gate for ${input.target}`;
+      problems.push({ ...problem("STAGE_NOT_PASSED", message, 1), path: storyPath });
+    } else {
+      problems.push(...(await checkGateRecord(latest, input.root, input.fs)));
+    }
+  }
+  return problems;
+}
+
+/**
+ * Runs gate layers 1 and 2 for one stage of one story: spec checks, checklist, anchors, earlier stages.
+ * Reads through `fs` and writes nothing; the caller appends the record.
+ */
+export async function runGate(input: GateInput): Promise<GateOutcome> {
+  const { root, stage, target, fs } = input;
+  const [request = "", story = ""] = target.split("/");
+  const folder = `.factory/requests/${request}`;
+  const checklistPath = `${folder}/checklists/${stage}-${story}.yaml`;
+  const storyPath = `${folder}/stories/${story}.md`;
+  const checklistText = await fs.readText(join(root, checklistPath));
+  if (checklistText === undefined) return { kind: "missing-checklist", checklist: checklistPath };
+
+  const problems: RecordedProblem[] = [];
+  const specs = await checkProjectSpecs(root, join(root, folder), fs);
+  problems.push(...specs.problems.map((item) => recorded(item, "")));
+
+  const checked = checkChecklistText(checklistText);
+  problems.push(...checked.problems.map((item) => recorded(item, checklistPath)));
+  const checklist = checked.checklist;
+  if (checklist !== undefined && (checklist.stage !== stage || checklist.target !== target)) {
+    const message = `the checklist is for ${checklist.stage} ${checklist.target}, not ${stage} ${target}`;
+    problems.push(recorded(problem("CHECKLIST_MISMATCH", message, 1), checklistPath));
+  }
+  const anchors: string[] = [];
+  for (const item of checklist?.items ?? []) {
+    if (item.anchor === undefined) continue;
+    anchors.push(item.anchor);
+    const resolved = await resolveAnchor(root, item.anchor, fs);
+    if (!resolved.ok) problems.push(recorded(problem(resolved.code, resolved.message, item.line), checklistPath));
+  }
+
+  problems.push(...(await earlierStages(input, storyPath)).map((item) => recorded(item, storyPath)));
+
+  const storyText = (await fs.readText(join(root, storyPath))) ?? "";
+  const summary = checkStorySource({ fileName: `${story}.md`, requestFolder: request, text: storyText }).summary;
+  const upstream = upstreamSet({
+    request,
+    story,
+    dependsOn: summary?.dependsOn.map((cited) => cited.id) ?? [],
+    rules: summary?.rules.map((cited) => cited.id) ?? [],
+    anchors,
+  });
+  const record: GateRecord = {
+    at: input.at,
+    level: input.level,
+    stage,
+    target,
+    result: problems.length === 0 ? "pass" : "fail",
+    problems,
+    fingerprints: await fingerprintAll(root, upstream, fs),
+    overridden: false,
+  };
+  return { kind: "done", record };
+}
+
+/** For each stage, the latest record of the target when it passed and its upstream files are unchanged. */
+export async function gateStatus(
+  records: readonly GateRecord[],
+  target: string,
+  root: string,
+  fs: SpecFs,
+): Promise<Record<Stage, GateRecord | null>> {
+  const status = {} as Record<Stage, GateRecord | null>;
+  for (const stage of STAGES) {
+    const latest = latestRecord(records, stage, target);
+    const valid = latest?.result === "pass" && (await checkGateRecord(latest, root, fs)).length === 0;
+    status[stage] = valid ? latest : null;
+  }
+  return status;
+}

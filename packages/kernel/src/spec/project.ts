@@ -36,3 +36,11 @@ export async function findFactoryRoot(start: string, fs: SpecFs): Promise<string
     dir = parent;
   }
 }
+
+/** `project.autonomy_level` from the text of `.factory/project.yaml`, or undefined when absent or invalid. */
+export function readProjectLevel(text: string): string | undefined {
+  const document = parseDocument(text);
+  if (document.errors.length > 0) return undefined;
+  const level = document.getIn(["project", "autonomy_level"]);
+  return typeof level === "string" && /^L[0-4]$/.test(level) ? level : undefined;
+}

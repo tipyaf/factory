@@ -1,3 +1,4 @@
+import { gateCommand } from "./commands/gate.ts";
 import { specCommand } from "./commands/spec-check.ts";
 import { createRegistry, type Registry } from "./registry.ts";
 
@@ -5,5 +6,6 @@ import { createRegistry, type Registry } from "./registry.ts";
 export function defaultRegistry(): Registry {
   const registry = createRegistry();
   registry.register(specCommand);
+  registry.register(gateCommand);
   return registry;
 }

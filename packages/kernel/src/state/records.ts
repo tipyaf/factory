@@ -1,0 +1,56 @@
+import { appendFile, mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { Stage } from "../gate/required-items.ts";
+
+export const GATES_FILE = ".factory/state/gates.jsonl";
+export const OVERRIDES_FILE = ".factory/state/overrides.jsonl";
+
+export interface RecordedProblem {
+  readonly path: string;
+  readonly line: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+/** One line of `gates.jsonl` (docs/bootstrap/02-spec-format.md, state records). */
+export interface GateRecord {
+  readonly at: string;
+  readonly level: string;
+  readonly stage: Stage;
+  readonly target: string;
+  readonly result: "pass" | "fail";
+  readonly problems: readonly RecordedProblem[];
+  readonly fingerprints: Readonly<Record<string, string>>;
+  readonly overridden: boolean;
+}
+
+/** One line of `overrides.jsonl`. */
+export interface OverrideRecord {
+  readonly at: string;
+  readonly level: string;
+  readonly stage: Stage;
+  readonly target: string;
+  readonly by: string;
+  readonly reason: string;
+  readonly previous_result: "pass" | "fail";
+}
+
+/** Parses JSON Lines; blank lines are skipped, a malformed line throws with its number. */
+export function parseJsonLines<T>(text: string): T[] {
+  const records: T[] = [];
+  text.split("\n").forEach((line, index) => {
+    if (line.trim() === "") return;
+    try {
+      records.push(JSON.parse(line) as T);
+    } catch {
+      throw new Error(`invalid JSON on line ${String(index + 1)}`);
+    }
+  });
+  return records;
+}
+
+/** Appends one record as a line; records are never rewritten. */
+export async function appendRecord(path: string, record: unknown): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await appendFile(path, JSON.stringify(record) + "\n");
+}
