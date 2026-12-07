@@ -3,15 +3,15 @@ import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { checkPlaybook } from "../spec/playbook.ts";
-import type { Problem } from "../spec/read.ts";
+import { parseSpecText, type Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
-import { resolveAgentSettings, splitPlaybook, type AgentSetting } from "../story/config.ts";
+import { readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed } from "../story/red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { namedTestRunners, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -58,10 +58,13 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const helpers = (await filesUnder(worktree, testDir)).filter((path) => !/\.test\.[cm]?[jt]sx?$/.test(path));
   const author = await loadPlaybook("test-author", context.agents["test-author"]);
   if (!author.ok) return { ok: false, problems: [...author.problems] };
+  const runners = await namedTestRunners(context);
+  const parsed = parseSpecText(context.storyText);
+  const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
   let problems: Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems });
+    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     problems = await redGate(context);
