@@ -9,7 +9,7 @@ import { checkRed } from "../story/red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { runStoryTests, storyTestSources } from "./story-tests.ts";
+import { runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -23,7 +23,7 @@ export async function playbook(name: string): Promise<string> {
 export async function redGate(context: StoryContext): Promise<Problem[]> {
   const worktree = context.names.worktree;
   const sources = await storyTestSources(context, worktree);
-  const { results } = await runStoryTests(context, worktree, Object.keys(sources));
+  const { results } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   return checkRed({
     changed: await changedFiles(worktree),
     testDir: `${context.componentPath}/test`,
