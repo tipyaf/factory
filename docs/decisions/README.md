@@ -68,7 +68,9 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0062](ADR-0062-state-records-committed-with-landing.md) | State records are committed with the landing | Accepted |
 | [0063](ADR-0063-model-and-effort-per-agent.md) | Model and effort per agent, in configuration and on run records | Accepted |
 | [0064](ADR-0064-agent-output-files.md) | Structured agent outputs as files under `.fx/` | Proposed |
+| [0065](ADR-0065-anthropic-through-subscription.md) | MVP model provider: Anthropic, through the user's subscription | Accepted |
+| [0066](ADR-0066-configurable-cost-caps.md) | Configurable cost caps per story and per request | Accepted |
 
 ## Open (proposed, not decided)
-- ADR-0046 pending its wave-1 spike.
-- ADR-0064 pending the review of the W1 specs.
+- ADR-0046 pending its wave-1 spike, narrowed by ADR-0065 to the subscription-backed engine.
+- ADR-0064 pending the review of the W1 specs: the user asked for more information before deciding.

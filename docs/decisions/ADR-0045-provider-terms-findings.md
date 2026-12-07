@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- Amended by: ADR-0065 (MVP: Anthropic only, through the user's subscription)
 
 ## Findings (checked 2026-12-07, to re-check before each integration)
 - **OpenRouter**: API use is the intended use; users must comply with each model's terms. Zero-data-retention routing can be enforced globally or per request, which maps onto confidentiality levels (ADR-0027).
