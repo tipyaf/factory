@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - `README.md` and this changelog.
 - MIT `LICENSE`.
+- CI workflow (`.github/workflows/ci.yml`): lint, typecheck and tests on every pull request and on `main`.
 - README banner in light and dark themes (`docs/assets/`), badges and quick links.
 
 ## W0 — Bootstrap kernel (2026-12-07)

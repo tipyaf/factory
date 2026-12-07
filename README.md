@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tipyaf/factory/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipyaf/factory/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F5BD3"></a>
   <a href="docs/bootstrap/03-waves.md"><img alt="Wave: W0 done" src="https://img.shields.io/badge/wave-W0%20done-2F5BD3"></a>
   <a href="docs/decisions/ADR-0052-autonomy-ladder.md"><img alt="Autonomy: L1" src="https://img.shields.io/badge/autonomy-L1-2F5BD3"></a>
