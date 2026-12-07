@@ -1,0 +1,153 @@
+import { readFile } from "node:fs/promises";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+
+/** Token counts per category, as priced (REQ-005/S-2). */
+export interface Tokens {
+  readonly input: number;
+  readonly cache_write_5m: number;
+  readonly cache_write_1h: number;
+  readonly cache_read: number;
+  readonly output: number;
+}
+
+export type RunStatus = "success" | "error" | "incomplete";
+
+export interface RunOutput {
+  readonly status: RunStatus;
+  readonly sessionId: string | undefined;
+  readonly model: string | undefined;
+  readonly engineVersion: string | undefined;
+  readonly durationMs: number | null;
+  readonly turns: number | null;
+  readonly costReported: number | null;
+  /** Run totals: the sums over models. */
+  readonly tokens: Tokens;
+  readonly models: Readonly<Record<string, Tokens>>;
+  readonly problems: readonly Problem[];
+  readonly warnings: readonly Problem[];
+}
+
+export const NO_TOKENS: Tokens = { input: 0, cache_write_5m: 0, cache_write_1h: 0, cache_read: 0, output: 0 };
+
+type Json = Readonly<Record<string, unknown>>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+export function addTokens(left: Tokens, right: Tokens): Tokens {
+  return {
+    input: left.input + right.input,
+    cache_write_5m: left.cache_write_5m + right.cache_write_5m,
+    cache_write_1h: left.cache_write_1h + right.cache_write_1h,
+    cache_read: left.cache_read + right.cache_read,
+    output: left.output + right.output,
+  };
+}
+
+/** The share of cache writes made with the 1-hour duration, from the run's `usage.cache_creation`. */
+function oneHourShare(result: Json): number {
+  const usage = isObject(result["usage"]) ? result["usage"] : {};
+  const split = isObject(usage["cache_creation"]) ? usage["cache_creation"] : {};
+  const oneHour = count(split["ephemeral_1h_input_tokens"]);
+  const total = oneHour + count(split["ephemeral_5m_input_tokens"]);
+  return total === 0 ? 0 : oneHour / total;
+}
+
+function modelTokens(usage: Json, share: number): Tokens {
+  const writes = count(usage["cacheCreationInputTokens"]);
+  const oneHour = Math.round(writes * share);
+  return {
+    input: count(usage["inputTokens"]),
+    cache_write_5m: writes - oneHour,
+    cache_write_1h: oneHour,
+    cache_read: count(usage["cacheReadInputTokens"]),
+    output: count(usage["outputTokens"]),
+  };
+}
+
+function perModel(result: Json): Record<string, Tokens> {
+  const usage = isObject(result["modelUsage"]) ? result["modelUsage"] : {};
+  const share = oneHourShare(result);
+  const models: Record<string, Tokens> = {};
+  for (const [model, entry] of Object.entries(usage)) {
+    if (isObject(entry)) models[model] = modelTokens(entry, share);
+  }
+  return models;
+}
+
+/** Reads the stream-JSON output of a headless Claude Code run, one event per line. */
+export function parseRunOutput(output: string): RunOutput {
+  const warnings: Problem[] = [];
+  let init: Json | undefined;
+  let result: Json | undefined;
+  let lastLine = 1;
+  output.split("\n").forEach((raw, index) => {
+    const line = raw.trim();
+    if (line === "") return;
+    const number = index + 1;
+    lastLine = number;
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      warnings.push(problem("OUTPUT_LINE_INVALID", `line ${String(number)} is not JSON`, number));
+      return;
+    }
+    if (!isObject(event)) {
+      warnings.push(problem("OUTPUT_LINE_INVALID", `line ${String(number)} is not a JSON event`, number));
+      return;
+    }
+    if (event["type"] === "system" && event["subtype"] === "init") init ??= event;
+    if (event["type"] === "result") result = event;
+  });
+
+  const identity = {
+    sessionId: text(init?.["session_id"]),
+    model: text(init?.["model"]),
+    engineVersion: text(init?.["claude_code_version"]),
+  };
+  if (result === undefined) {
+    return {
+      status: "incomplete",
+      ...identity,
+      durationMs: null,
+      turns: null,
+      costReported: null,
+      tokens: NO_TOKENS,
+      models: {},
+      problems: [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)],
+      warnings,
+    };
+  }
+  const models = perModel(result);
+  return {
+    status: result["is_error"] === true ? "error" : "success",
+    ...identity,
+    durationMs: numberOrNull(result["duration_ms"]),
+    turns: numberOrNull(result["num_turns"]),
+    costReported: numberOrNull(result["total_cost_usd"]),
+    tokens: Object.values(models).reduce(addTokens, NO_TOKENS),
+    models,
+    problems: [],
+    warnings,
+  };
+}
+
+/** Reads a run output file; see `parseRunOutput`. */
+export async function readRunOutput(path: string): Promise<RunOutput> {
+  return parseRunOutput(await readFile(path, "utf8"));
+}
