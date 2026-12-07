@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { nextRunId, RAW_DIR } from "../measure/record.ts";
 import { problem } from "../spec/common.ts";
@@ -28,20 +28,29 @@ export interface Invocation {
 
 const READ_TOOLS = ["Read", "Glob", "Grep", "Bash"];
 
-function fileRules(paths: readonly string[]): string[] {
-  return paths.flatMap((path) => [`Edit(${path})`, `Write(${path})`]);
+/**
+ * Rules on paths under `workdir`, written as absolute paths (`//<workdir>/<path>`). Claude Code resolves a relative
+ * rule against the session's current directory, which a `cd` in the agent's Bash moves: the agent would then lose
+ * its writable paths and escape its read-only ones.
+ */
+function fileRules(workdir: string, paths: readonly string[]): string[] {
+  return paths.flatMap((path) => {
+    const absolute = `/${posix.join(workdir, path)}`;
+    return [`Edit(${absolute})`, `Write(${absolute})`];
+  });
 }
 
 /**
  * The headless Claude Code call for one agent run. With the `dontAsk` mode, a tool call no rule
- * allows is refused, so edits are possible only on `writablePaths`, and never on `readOnlyPaths`. Pure.
+ * allows is refused, so edits are possible only on `writablePaths`, and never on `readOnlyPaths`, both relative to
+ * `workdir`. Pure.
  */
 export function buildInvocation(input: InvocationInput): Invocation {
   const settings = {
     permissions: {
       defaultMode: "dontAsk",
-      allow: [...READ_TOOLS, ...fileRules(input.writablePaths)],
-      deny: fileRules(input.readOnlyPaths),
+      allow: [...READ_TOOLS, ...fileRules(input.workdir, input.writablePaths)],
+      deny: fileRules(input.workdir, input.readOnlyPaths),
     },
   };
   return {
