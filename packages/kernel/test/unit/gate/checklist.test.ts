@@ -16,12 +16,12 @@ function checklist(items: readonly string[][], stage = "specs", target = "REQ-00
 const SPECS_ITEMS = ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"];
 
 function brief(problems: readonly Problem[]): string[] {
-  return problems.map((problem) => `${String(problem.line)} ${problem.code}`);
+  return problems.map((problem) => `${String(problem.line)} ${problem.code} ${problem.message}`);
 }
 
 describe("REQ-003/S-1 read a checklist against the required items", () => {
   it("REQ-003/S-1/AC-1 a complete checklist has no problems", () => {
-    const result = checkChecklistText(checklist(SPECS_ITEMS.map((id) => item(id))));
+    const result = checkChecklistText(checklist(SPECS_ITEMS.map((id) => item(id))) + "\r\n\r\n");
     expect(result.problems).toEqual([]);
     expect(result.checklist?.stage).toBe("specs");
     expect(result.checklist?.target).toBe("REQ-003/S-2");
@@ -38,30 +38,29 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
       specs: ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"],
       build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "typecheck-lint-clean"],
     });
-    const build = checkChecklistText(checklist(REQUIRED_ITEMS.build.map((id) => item(id)), "build"));
+    const build = checkChecklistText(checklist(REQUIRED_ITEMS.build.map((id) => item(id)), "build", "REQ-1234/S-10"));
     expect(build.problems).toEqual([]);
+    expect(build.checklist?.target).toBe("REQ-1234/S-10");
   });
 
   it("REQ-003/S-1/AC-2 a missing required item", () => {
     const result = checkChecklistText(checklist(SPECS_ITEMS.filter((id) => id !== "rules-listed").map((id) => item(id))));
-    expect(brief(result.problems)).toEqual(["4 CHECKLIST_ITEM_MISSING"]);
-    expect(result.problems[0]?.message).toContain("rules-listed");
+    expect(brief(result.problems)).toEqual(["4 CHECKLIST_ITEM_MISSING required item `rules-listed` is missing"]);
   });
 
   it("REQ-003/S-1/AC-2 unknown and repeated items", () => {
     const items = [...SPECS_ITEMS.map((id) => item(id)), item("extra"), item("ac-verifiable")];
-    const result = checkChecklistText(checklist(items));
-    expect(brief(result.problems)).toEqual(["17 CHECKLIST_ITEM_UNKNOWN", "20 CHECKLIST_ITEM_DUPLICATE"]);
-    expect(result.problems[0]?.message).toContain("extra");
-    expect(result.problems[1]?.message).toContain("ac-verifiable");
+    expect(brief(checkChecklistText(checklist(items)).problems)).toEqual([
+      "17 CHECKLIST_ITEM_UNKNOWN item `extra` is not required by stage specs",
+      "20 CHECKLIST_ITEM_DUPLICATE item `ac-verifiable` is listed twice",
+    ]);
   });
 
   it("REQ-003/S-1/AC-3 an item the agent marked missing", () => {
     const items = SPECS_ITEMS.map((id) => (id === "files-predicted" ? item(id, "missing", "reason: architecture not done") : item(id)));
     const result = checkChecklistText(checklist(items));
-    expect(brief(result.problems)).toEqual(["14 ITEM_NOT_COVERED"]);
-    expect(result.problems[0]?.message).toContain("files-predicted");
-    expect(result.problems[0]?.message).toContain("architecture not done");
+    expect(brief(result.problems)).toEqual(["14 ITEM_NOT_COVERED item `files-predicted` is not covered: architecture not done"]);
+    expect(result.checklist?.items[3]).toEqual({ id: "files-predicted", state: "missing", reason: "architecture not done", line: 14 });
   });
 
   it("REQ-003/S-1/AC-4 covered item without anchor", () => {
@@ -69,28 +68,57 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
     items[0] = item("behaviour-described", "covered", "note: none");
     items[1] = item("ac-verifiable", "missing", "reason: ''");
     items[2] = item("rules-listed", "done");
-    const result = checkChecklistText(checklist(items));
-    expect(brief(result.problems)).toEqual(["5 ITEM_INVALID", "8 ITEM_INVALID", "11 ITEM_INVALID"]);
+    items[3] = ["  - id: files-predicted", "    state: covered"];
+    const extra = [["  - [a]"], ["  - state: covered"], ["  - null"], ["  - id: ''"]];
+    expect(brief(checkChecklistText(checklist([...items, ...extra])).problems)).toEqual([
+      "5 ITEM_INVALID unknown item key `note`",
+      "8 ITEM_INVALID item `ac-verifiable` is missing but has no `reason`",
+      '11 ITEM_INVALID item `rules-listed` has state "done"; use covered or missing',
+      "14 ITEM_INVALID item `files-predicted` is covered but has no `anchor`",
+      "16 ITEM_INVALID an item must be a mapping",
+      "17 ITEM_INVALID an item needs an `id`",
+      "18 ITEM_INVALID an item must be a mapping",
+      "19 ITEM_INVALID an item needs an `id`",
+    ]);
   });
 
   it("REQ-003/S-1/AC-4 a checklist that is not a mapping or whose items are not a list is invalid", () => {
-    expect(brief(checkChecklistText("- a\n- b\n").problems)).toEqual(["1 CHECKLIST_INVALID"]);
-    expect(brief(checkChecklistText("format: 1\nstage: specs\ntarget: REQ-003/S-2\nitems: none\n").problems)).toEqual([
-      "4 CHECKLIST_INVALID",
-    ]);
-    expect(brief(checkChecklistText("format: 1\nstage: [unclosed\n").problems)).toEqual(["2 YAML_INVALID"]);
+    const notMap = checkChecklistText("- a\n- b\n");
+    expect(brief(notMap.problems)).toEqual(["1 CHECKLIST_INVALID a checklist must be a mapping of keys to values"]);
+    expect(notMap.checklist).toBeUndefined();
+    const notList = checkChecklistText("format: 1\nstage: specs\ntarget: REQ-003/S-2\nitems: none\n");
+    expect(brief(notList.problems)).toEqual(["4 CHECKLIST_INVALID `items` must be a list"]);
+    expect(notList.checklist).toBeUndefined();
+    const yaml = checkChecklistText("format: 1\nstage: [unclosed\n").problems;
+    expect(yaml.map((problem) => [problem.line, problem.code])).toEqual([[2, "YAML_INVALID"]]);
+    expect(yaml[0]?.message).not.toContain("\n");
+    expect(yaml[0]?.message.length).toBeGreaterThan(20);
   });
 
   it("REQ-003/S-1/AC-5 unknown stage", () => {
     const result = checkChecklistText(checklist([item("anything")], "deploy"));
-    expect(brief(result.problems)).toEqual(["2 STAGE_UNKNOWN"]);
-    expect(result.problems[0]?.message).toContain("deploy");
+    expect(brief(result.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use specs or build']);
+    expect(result.checklist).toBeUndefined();
   });
 
   it("REQ-003/S-1/AC-5 invalid target, format and keys", () => {
     const text = checklist(SPECS_ITEMS.map((id) => item(id)), "specs", "REQ-3/S-2")
       .replace("format: 1", "format: 2")
       .concat("\nowner: me");
-    expect(brief(checkChecklistText(text).problems)).toEqual(["17 UNKNOWN_KEY", "1 FORMAT_UNSUPPORTED", "3 TARGET_INVALID"]);
+    expect(brief(checkChecklistText(text).problems)).toEqual([
+      "17 UNKNOWN_KEY unknown key `owner`",
+      "1 FORMAT_UNSUPPORTED format 2 is not supported; use 1",
+      "3 TARGET_INVALID `target` must be a full story ID such as `REQ-002/S-1`",
+    ]);
+    for (const target of ["xREQ-003/S-2", "REQ-003/S-2x", "REQ-003/S-0", "REQ-003/S-", "7"]) {
+      const result = checkChecklistText(checklist(SPECS_ITEMS.map((id) => item(id)), "specs", target));
+      expect(result.problems.map((problem) => problem.code), target).toEqual(["TARGET_INVALID"]);
+    }
+    expect(checkChecklistText(checklist(SPECS_ITEMS.map((id) => item(id)), "specs", "7")).checklist).toBeUndefined();
+    expect(brief(checkChecklistText("format: 1\n").problems)).toEqual([
+      "1 KEY_MISSING missing key `stage`",
+      "1 KEY_MISSING missing key `target`",
+      "1 KEY_MISSING missing key `items`",
+    ]);
   });
 });

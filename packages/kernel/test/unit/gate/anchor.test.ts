@@ -9,7 +9,7 @@ function storyText(): string {
   const lines = ["---", "format: 1", "id: S-1", "request: REQ-001", "---", "## Behaviour", "Text."];
   while (lines.length < 27) lines.push("");
   lines.push("## Acceptance criteria", "### AC-1 — Works", "### AC-2 — Rejects X", "Given a", "When b", "Then c", "Level: unit");
-  lines.push("", "```", "## Hidden heading", "```", "## Out of scope", "## What's new: v2 (beta)");
+  lines.push("", "```", "## Hidden heading", "```", "## Out of scope", "## What's new: v2 (beta)", "### AC-12 — Twelve");
   return lines.join("\n");
 }
 
@@ -23,6 +23,7 @@ describe("REQ-003/S-2 resolve anchors", () => {
   it("REQ-003/S-2/AC-1 resolves an AC", async () => {
     expect(await resolveAnchor(ROOT, `${STORY_PATH}#AC-2`, FS)).toEqual({ ok: true, path: STORY_PATH, line: 30 });
     expect(await resolveAnchor(ROOT, `${STORY_PATH}#AC-1`, FS)).toEqual({ ok: true, path: STORY_PATH, line: 29 });
+    expect(await resolveAnchor(ROOT, `${STORY_PATH}#AC-12`, FS)).toEqual({ ok: true, path: STORY_PATH, line: 41 });
   });
 
   it("REQ-003/S-2/AC-1 resolves the front matter id and a bare path", async () => {
@@ -46,9 +47,12 @@ describe("REQ-003/S-2 resolve anchors", () => {
   });
 
   it("REQ-003/S-2/AC-3 missing target", async () => {
-    const result = await resolveAnchor(ROOT, `${STORY_PATH}#AC-9`, FS);
-    expect(result).toMatchObject({ ok: false, code: "ANCHOR_TARGET_MISSING" });
-    expect(result.ok ? "" : result.message).toContain("AC-9");
+    expect(await resolveAnchor(ROOT, `${STORY_PATH}#AC-9`, FS)).toEqual({
+      ok: false,
+      code: "ANCHOR_TARGET_MISSING",
+      message: `\`AC-9\` not found in ${STORY_PATH}`,
+    });
+    expect(await resolveAnchor(ROOT, "docs/x.md#AC-1", FS)).toMatchObject({ ok: false, code: "ANCHOR_TARGET_MISSING" });
     expect(await resolveAnchor(ROOT, `${STORY_PATH}#hidden-heading`, FS)).toMatchObject({ ok: false, code: "ANCHOR_TARGET_MISSING" });
   });
 
@@ -56,11 +60,19 @@ describe("REQ-003/S-2 resolve anchors", () => {
     for (const anchor of ["../outside.md#x", "/etc/passwd#x", "docs/../../x.md"]) {
       expect(await resolveAnchor(ROOT, anchor, FS), anchor).toMatchObject({ ok: false, code: "ANCHOR_OUTSIDE_REPO" });
     }
+    expect(await resolveAnchor(ROOT, "../outside.md#x", FS)).toEqual({
+      ok: false,
+      code: "ANCHOR_OUTSIDE_REPO",
+      message: "`../outside.md` is outside the repository",
+    });
+    expect(await resolveAnchor(ROOT, "..notes/x.md", FS)).toMatchObject({ ok: false, code: "ANCHOR_FILE_MISSING" });
   });
 
   it("REQ-003/S-2/AC-5 missing file", async () => {
-    const result = await resolveAnchor(ROOT, ".factory/requests/REQ-001/stories/S-99.md#AC-1", FS);
-    expect(result).toMatchObject({ ok: false, code: "ANCHOR_FILE_MISSING" });
-    expect(result.ok ? "" : result.message).toContain("S-99.md");
+    expect(await resolveAnchor(ROOT, ".factory/requests/REQ-001/stories/S-99.md#AC-1", FS)).toEqual({
+      ok: false,
+      code: "ANCHOR_FILE_MISSING",
+      message: "file not found: .factory/requests/REQ-001/stories/S-99.md",
+    });
   });
 });

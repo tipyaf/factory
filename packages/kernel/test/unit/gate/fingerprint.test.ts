@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { compareUpstream, fingerprintText, upstreamSet } from "../../../src/gate/fingerprint.ts";
+import { checkGateRecord, compareUpstream, fingerprintAll, fingerprintText, isGateValid, upstreamSet } from "../../../src/gate/fingerprint.ts";
+import { memoryFs } from "../../support/memory-fs.ts";
 
 const REQ = ".factory/requests/REQ-003";
 
@@ -38,5 +39,24 @@ describe("REQ-003/S-3 fingerprints and invalidation", () => {
     expect(problems[0]?.message).toContain("b.md");
     expect(problems[1]?.message).toContain("deleted");
     expect(compareUpstream(recorded, { ...recorded, "d.md": "sha256:4" })).toEqual([]);
+  });
+
+  it("REQ-003/S-3/AC-3 fingerprints are read through the file system", async () => {
+    const fs = memoryFs({ "/w/a.md": "A\r\n", "/w/b.md": "B\n" });
+    const fingerprints = await fingerprintAll("/w", ["a.md", "b.md", "gone.md"], fs);
+    expect(fingerprints).toEqual({ "a.md": fingerprintText("A\n"), "b.md": fingerprintText("B\n") });
+    expect(await isGateValid({ fingerprints }, "/w", fs)).toBe(true);
+    const edited = memoryFs({ "/w/a.md": "A2\n", "/w/b.md": "B\n" });
+    expect(await checkGateRecord({ fingerprints }, "/w", edited)).toEqual([
+      { code: "UPSTREAM_CHANGED", message: "a.md changed after the gate", line: 1, path: "a.md" },
+    ]);
+    expect(await isGateValid({ fingerprints }, "/w", edited)).toBe(false);
+  });
+
+  it("REQ-003/S-3/AC-4 a deleted file is named as deleted", async () => {
+    const fingerprints = { "a.md": fingerprintText("A\n") };
+    expect(await checkGateRecord({ fingerprints }, "/w", memoryFs({}))).toEqual([
+      { code: "UPSTREAM_CHANGED", message: "a.md was deleted after the gate", line: 1, path: "a.md" },
+    ]);
   });
 });
