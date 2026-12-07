@@ -19,11 +19,6 @@ export interface StepRecord {
   readonly problems?: readonly RecordedProblem[];
 }
 
-/** The records of one target, oldest first. */
-export function stepsOf(records: readonly StepRecord[], target: string): StepRecord[] {
-  return records.filter((record) => record.target === target);
-}
-
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {
   return records.some((record) => record.target === target && record.step === step);
 }
