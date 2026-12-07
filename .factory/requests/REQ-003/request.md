@@ -30,4 +30,4 @@ A stage is done when a script says so (ADR-0001). The gate script reads the chec
 - S-5 — Human override with a reason
 
 ## Notes
-Depends on REQ-002 (spec checks run inside the gate). Required items in W0: `specs` stage: `behaviour-described`, `ac-verifiable`, `rules-listed`, `files-predicted`; `build` stage: `red-gate-passed`, `tests-intact`, `commit-order`, `story-tests-green`, `typecheck-lint-clean`.
+Depends on REQ-002 (spec checks run inside the gate). File reads go through the file system interface of REQ-002/S-6, so the gate logic is unit-tested in memory; records are written by the command. Required items in W0: `specs` stage: `behaviour-described`, `ac-verifiable`, `rules-listed`, `files-predicted`; `build` stage: `red-gate-passed`, `tests-intact`, `commit-order`, `story-tests-green`, `typecheck-lint-clean`.
