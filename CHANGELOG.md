@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is not versioned yet: entries are grouped by wave until a first release.
+
+## [Unreleased]
+
+### Added
+- `README.md` and this changelog.
+
+## W0 — Bootstrap kernel (2026-12-07)
+
+Wave review: [docs/bootstrap/reviews/W0.md](docs/bootstrap/reviews/W0.md). Autonomy level promoted from L0 to L1.
+
+### Added
+- **REQ-001 Toolchain and CLI**: pnpm workspace, strict TypeScript, ESLint, Vitest, Stryker, and the `fx` command with its command registry.
+- **REQ-002 Spec format and validator**: `fx spec check`, with an in-memory file system for tests.
+- **REQ-003 Gate script (layers 1 and 2)**: `fx gate <stage>`, `gate status` and `gate override`; checklist, anchors, fingerprints and gate records.
+- **REQ-004 Story loop on headless Claude Code**: `fx story start|red|green|land|run|status|retry`; worktree per story, red gate, protected tests with integrity check, green step with the developer agent, commit order check, landing on the integration branch, resumable from git and state records.
+- **REQ-005 Run measurement**: `fx runs report`; tokens per category, duration and computed cost per run, from dated price tables in `.factory/pricing`.
+- Design (`docs/design`), 61 architecture decision records (`docs/decisions`), design system and bootstrap specs (`docs/bootstrap`).
+- First end-to-end demo: one story run by `fx story run` with the real headless Claude Code, landed at the first attempt for $0.43.
+
+### Quality
+- 26 stories, 121 acceptance criteria, each covered by tests naming its ID.
+- Mutation score above 80 % on `spec/` and `gate/`, above 95 % on `story/`.
+
+## Repository
+
+### Added
+- Public GitHub repository, `main` published. History rewritten before publication so that every commit carries the GitHub noreply address.
