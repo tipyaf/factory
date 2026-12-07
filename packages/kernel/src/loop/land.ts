@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runGate } from "../gate/run.ts";
@@ -8,7 +9,7 @@ import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { redFingerprints } from "../story/integrity.ts";
-import { buildChecklist, checkCommitOrder, type BuildItem, type StoryCommit } from "../story/land.ts";
+import { buildChecklist, checkCommitOrder, stateCommitFiles, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
 import { checkIntegrity, restoreTests } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -64,7 +65,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
 }
 
 /** Merges the story branch into the integration branch without checking it out; the conflicting files on a conflict. */
-async function merge(context: StoryContext): Promise<{ ok: true } | { ok: false; files: string[] }> {
+async function merge(context: StoryContext): Promise<{ ok: true; commit: string } | { ok: false; files: string[] }> {
   const { root, target, names } = context;
   const base = await gitOk(["rev-parse", names.integrationBranch], root);
   const story = await gitOk(["rev-parse", names.storyBranch], root);
@@ -73,7 +74,36 @@ async function merge(context: StoryContext): Promise<{ ok: true } | { ok: false;
   if (result.code !== 0) return { ok: false, files: files.length > 0 ? files : [result.stderr.trim()] };
   const commit = await gitOk(["commit-tree", tree, "-p", base, "-p", story, "-m", `land(${target})`], root);
   await gitOk(["update-ref", `refs/heads/${names.integrationBranch}`, commit, base], root);
-  return { ok: true };
+  return { ok: true, commit };
+}
+
+/** Files of the main checkout the state commit may take: the state directory and the target's `build` checklist. */
+async function candidateFiles(root: string, target: string): Promise<string[]> {
+  const state = await readdir(join(root, ".factory", "state"), { withFileTypes: true }).catch(() => []);
+  const records = state.filter((entry) => entry.isFile()).map((entry) => `.factory/state/${entry.name}`);
+  const [request = "", story = ""] = target.split("/");
+  const checklist = `.factory/requests/${request}/checklists/build-${story}.yaml`;
+  return (await exists(join(root, checklist))) ? [...records, checklist] : records;
+}
+
+/** Commits the state records on top of the merge commit through a temporary index, then moves the integration branch (REQ-006/S-6). */
+async function commitState(context: StoryContext, merged: string): Promise<void> {
+  const { root, target, names } = context;
+  const files = stateCommitFiles(target, await candidateFiles(root, target));
+  const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
+  try {
+    const env = { GIT_INDEX_FILE: join(scratch, "index") };
+    await gitOk(["read-tree", merged], root, env);
+    for (const file of files) {
+      const blob = await gitOk(["hash-object", "-w", "--", file], root);
+      await gitOk(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], root, env);
+    }
+    const tree = await gitOk(["write-tree"], root, env);
+    const commit = await gitOk(["commit-tree", tree, "-p", merged, "-m", `state(${target}): records`], root);
+    await gitOk(["update-ref", `refs/heads/${names.integrationBranch}`, commit, merged], root);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
 
 /** Commit order, integrity, `build` gate, then the merge into the integration branch (REQ-004/S-6). */
@@ -96,6 +126,7 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
     return { ok: false, problems };
   }
   await appendStep(root, { at: clock(), level: config.level, target, step: "landed" });
+  await commitState(context, merged.commit);
   await restoreTests(context);
   await gitOk(["worktree", "remove", "--force", worktree], root);
   return { ok: true, detail: `landed on ${names.integrationBranch}` };
