@@ -1,7 +1,7 @@
-import { readdir, readFile } from "node:fs/promises";
 import { basename, join, relative, sep } from "node:path";
 import { problem } from "./common.ts";
-import { isDirectory, readProjectComponents } from "./project.ts";
+import type { SpecFs } from "./fs.ts";
+import { readProjectComponents } from "./project.ts";
 import type { Problem } from "./read.ts";
 import { checkRequestSpecs } from "./references.ts";
 import { checkRuleSource } from "./rules.ts";
@@ -13,17 +13,9 @@ export interface SpecReport {
   readonly files: number;
 }
 
-async function readText(path: string): Promise<string | undefined> {
-  return readFile(path, "utf8").then(
-    (text) => text,
-    () => undefined,
-  );
-}
-
-async function listNames(dir: string, keep: (name: string) => Promise<boolean> | boolean): Promise<string[]> {
-  const names = await readdir(dir).catch(() => []);
+async function listNames(fs: SpecFs, dir: string, keep: (name: string) => Promise<boolean> | boolean): Promise<string[]> {
   const kept: string[] = [];
-  for (const name of names.sort()) if (await keep(name)) kept.push(name);
+  for (const name of [...(await fs.list(dir))].sort()) if (await keep(name)) kept.push(name);
   return kept;
 }
 
@@ -38,7 +30,7 @@ function byPathThenLine(a: Problem, b: Problem): number {
  * Checks the project file, every rule, and the given request folder, or every folder under
  * `.factory/requests/` when none is given. `root` is the directory holding `.factory/`.
  */
-export async function checkProjectSpecs(root: string, requestFolder?: string): Promise<SpecReport> {
+export async function checkProjectSpecs(root: string, requestFolder: string | undefined, fs: SpecFs): Promise<SpecReport> {
   const factory = join(root, ".factory");
   const shown = (path: string): string => relative(root, path).split(sep).join("/");
   const problems: Problem[] = [];
@@ -48,7 +40,7 @@ export async function checkProjectSpecs(root: string, requestFolder?: string): P
   };
 
   const projectPath = join(factory, "project.yaml");
-  const projectText = await readText(projectPath);
+  const projectText = await fs.readText(projectPath);
   let componentIds = new Set<string>();
   if (projectText === undefined) missing(projectPath);
   else {
@@ -60,10 +52,10 @@ export async function checkProjectSpecs(root: string, requestFolder?: string): P
 
   const rulesDir = join(factory, "rules");
   const ruleIds = new Set<string>();
-  for (const name of await listNames(rulesDir, (entry) => entry.endsWith(".md"))) {
+  for (const name of await listNames(fs, rulesDir, (entry) => entry.endsWith(".md"))) {
     const path = join(rulesDir, name);
     files++;
-    const result = checkRuleSource({ fileName: name, text: (await readText(path)) ?? "" });
+    const result = checkRuleSource({ fileName: name, text: (await fs.readText(path)) ?? "" });
     if (result.id !== undefined) ruleIds.add(result.id);
     problems.push(...result.problems.map((item) => ({ ...item, path: shown(path) })));
   }
@@ -71,19 +63,19 @@ export async function checkProjectSpecs(root: string, requestFolder?: string): P
   const requestsDir = join(factory, "requests");
   const folders =
     requestFolder === undefined
-      ? (await listNames(requestsDir, (entry) => isDirectory(join(requestsDir, entry)))).map((entry) => join(requestsDir, entry))
+      ? (await listNames(fs, requestsDir, (entry) => fs.isDirectory(join(requestsDir, entry)))).map((entry) => join(requestsDir, entry))
       : [requestFolder];
   for (const folder of folders) {
     const requestPath = join(folder, "request.md");
-    const requestText = await readText(requestPath);
+    const requestText = await fs.readText(requestPath);
     if (requestText === undefined) {
       missing(requestPath);
       continue;
     }
     const storiesDir = join(folder, "stories");
     const stories = [];
-    for (const name of await listNames(storiesDir, (entry) => entry.endsWith(".md"))) {
-      stories.push({ fileName: name, text: (await readText(join(storiesDir, name))) ?? "" });
+    for (const name of await listNames(fs, storiesDir, (entry) => entry.endsWith(".md"))) {
+      stories.push({ fileName: name, text: (await fs.readText(join(storiesDir, name))) ?? "" });
     }
     files += 1 + stories.length;
     const found = checkRequestSpecs({ folder: basename(folder), requestText, stories, ruleIds, componentIds });

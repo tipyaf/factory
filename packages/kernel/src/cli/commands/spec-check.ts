@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { checkProjectSpecs } from "../../spec/check.ts";
-import { findFactoryRoot, isDirectory } from "../../spec/project.ts";
+import { findFactoryRoot } from "../../spec/project.ts";
+import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command } from "../registry.ts";
 
 const USAGE = "usage: fx spec check [request-folder]\n";
@@ -16,17 +17,17 @@ export const specCommand: Command = {
       return EXIT.usage;
     }
     const cwd = process.cwd();
-    const root = await findFactoryRoot(cwd);
+    const root = await findFactoryRoot(cwd, nodeFs);
     if (root === undefined) {
       context.stderr(`no .factory folder found in ${cwd} or above\n`);
       return EXIT.usage;
     }
     const folder = path === undefined ? undefined : resolve(cwd, path);
-    if (folder !== undefined && !(await isDirectory(folder))) {
+    if (folder !== undefined && !(await nodeFs.isDirectory(folder))) {
       context.stderr(`path not found: ${String(path)}\n`);
       return EXIT.usage;
     }
-    const report = await checkProjectSpecs(root, folder);
+    const report = await checkProjectSpecs(root, folder, nodeFs);
     const problems = report.problems.map(({ path: file, line, code, message }) => ({ path: file ?? "", line, code, message }));
     if (context.json) {
       context.stdout(JSON.stringify({ problems }) + "\n");
