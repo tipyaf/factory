@@ -1,7 +1,8 @@
 import { basename, join, relative, sep } from "node:path";
 import { problem } from "./common.ts";
 import type { SpecFs } from "./fs.ts";
-import { readProjectComponents } from "./project.ts";
+import { readComponentPaths, readProjectComponents } from "./project.ts";
+import { checkPlaybook } from "./playbook.ts";
 import type { Problem } from "./read.ts";
 import { checkRequestSpecs } from "./references.ts";
 import { checkRuleSource } from "./rules.ts";
@@ -42,11 +43,13 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
   const projectPath = join(factory, "project.yaml");
   const projectText = await fs.readText(projectPath);
   let componentIds = new Set<string>();
+  let componentPaths: readonly string[] = [];
   if (projectText === undefined) missing(projectPath);
   else {
     files++;
     const components = readProjectComponents(projectText);
     componentIds = new Set(components.ids);
+    componentPaths = readComponentPaths(projectText);
     problems.push(...components.problems.map((item) => ({ ...item, path: shown(projectPath) })));
   }
 
@@ -58,6 +61,18 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
     const result = checkRuleSource({ fileName: name, text: (await fs.readText(path)) ?? "" });
     if (result.id !== undefined) ruleIds.add(result.id);
     problems.push(...result.problems.map((item) => ({ ...item, path: shown(path) })));
+  }
+
+  if (requestFolder === undefined) {
+    for (const componentPath of componentPaths) {
+      const playbooksDir = join(root, componentPath, "playbooks");
+      for (const name of await listNames(fs, playbooksDir, (entry) => entry.endsWith(".md"))) {
+        const path = join(playbooksDir, name);
+        files++;
+        const found = checkPlaybook({ fileName: name, text: (await fs.readText(path)) ?? "" });
+        problems.push(...found.map((item) => ({ ...item, path: shown(path) })));
+      }
+    }
   }
 
   const requestsDir = join(factory, "requests");
