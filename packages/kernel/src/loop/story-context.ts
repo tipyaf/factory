@@ -4,7 +4,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
-import { readLoopConfig, type LoopConfig } from "../story/config.ts";
+import { readAgentSettings, readLoopConfig, type AgentSetting, type LoopConfig } from "../story/config.ts";
 import { storyNames, type StoryNames } from "../story/workspace.ts";
 
 /** What every step needs to know about one story, read from the main checkout. */
@@ -14,6 +14,8 @@ export interface StoryContext {
   readonly target: string;
   readonly names: StoryNames;
   readonly config: LoopConfig;
+  /** Agent name → model and effort (ADR-0063). */
+  readonly agents: Readonly<Record<string, AgentSetting>>;
   /** Story file path, relative to the root. */
   readonly storyPath: string;
   readonly storyText: string;
@@ -29,7 +31,10 @@ export interface StoryContext {
 }
 
 export async function openStory(root: string, target: string): Promise<StoryContext | Problem[]> {
-  const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
+  const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
+  const config = readLoopConfig(projectText);
+  const agents = readAgentSettings(projectText);
+  if (agents.problems.length > 0) return [...agents.problems];
   const names = storyNames(target, root);
   const storyPath = `.factory/requests/${names.request}/stories/${names.story}.md`;
   const storyText = await nodeFs.readText(join(root, storyPath));
@@ -43,6 +48,7 @@ export async function openStory(root: string, target: string): Promise<StoryCont
     target,
     names,
     config,
+    agents: agents.settings,
     storyPath,
     storyText,
     dependsOn: (summary?.dependsOn ?? []).map((cited) => `${names.request}/${cited.id}`),

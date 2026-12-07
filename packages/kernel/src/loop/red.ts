@@ -48,7 +48,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems });
-    const run = await runAgent({ root, agent: "test-author", playbook: author, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "red", attempt });
+    const run = await runAgent({ root, agent: "test-author", playbook: author, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "red", attempt, ...context.agents["test-author"] });
     if (!run.ok) return { ok: false, problems: run.problems };
     problems = await redGate(context);
     if (problems.length === 0) {

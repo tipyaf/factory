@@ -1,4 +1,6 @@
 import { parse } from "yaml";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
 
 /** What the story loop reads from `.factory/project.yaml`. */
 export interface LoopConfig {
@@ -39,4 +41,50 @@ export function readLoopConfig(text: string): LoopConfig {
     maxGreenRuns: Number.isInteger(max) && (max as number) > 0 ? (max as number) : 3,
     components,
   };
+}
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+/** The model and effort one agent runs with (ADR-0063). */
+export interface AgentSetting {
+  readonly model?: string;
+  readonly effort?: Effort;
+}
+
+export interface AgentSettings {
+  readonly settings: Readonly<Record<string, AgentSetting>>;
+  readonly problems: readonly Problem[];
+}
+
+function isEffort(value: unknown): value is Effort {
+  return typeof value === "string" && (EFFORTS as readonly string[]).includes(value);
+}
+
+/** Reads `agents:` of `project.yaml`: the model and effort of each agent, and the invalid values. Pure. */
+export function readAgentSettings(text: string): AgentSettings {
+  let data: Record<string, unknown>;
+  try {
+    data = record(parse(text));
+  } catch {
+    data = {};
+  }
+  const settings: Record<string, AgentSetting> = {};
+  const problems: Problem[] = [];
+  for (const [agent, value] of Object.entries(record(data["agents"]))) {
+    const entry = record(value);
+    const setting: { model?: string; effort?: Effort } = {};
+    if ("model" in entry) {
+      const model = entry["model"];
+      if (typeof model === "string" && model.trim() !== "") setting.model = model;
+      else problems.push(problem("AGENT_MODEL_INVALID", `agent \`${agent}\`: model must be a non-empty text`, 1));
+    }
+    if ("effort" in entry) {
+      const effort = entry["effort"];
+      if (isEffort(effort)) setting.effort = effort;
+      else problems.push(problem("AGENT_EFFORT_INVALID", `agent \`${agent}\`: effort \`${String(effort)}\` is not one of ${EFFORTS.join(", ")}`, 1));
+    }
+    settings[agent] = setting;
+  }
+  return { settings, problems };
 }

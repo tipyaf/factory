@@ -48,7 +48,7 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
     const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures });
-    const run = await runAgent({ root, agent: "developer", playbook: developer, prompt, workdir: worktree, ...paths, target, step: "green", attempt });
+    const run = await runAgent({ root, agent: "developer", playbook: developer, prompt, workdir: worktree, ...paths, target, step: "green", attempt, ...context.agents["developer"] });
     if (!run.ok) return { ok: false, problems: run.problems };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {

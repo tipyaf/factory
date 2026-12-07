@@ -1,5 +1,6 @@
 import type { RunOutput } from "../measure/claude-code-output.ts";
 import type { Problem } from "../spec/read.ts";
+import type { Effort } from "../story/config.ts";
 
 /** One agent run (REQ-004/S-2). Paths are relative to `workdir`. */
 export interface AgentInput {
@@ -15,6 +16,8 @@ export interface AgentInput {
   readonly target: string;
   readonly step: string;
   readonly attempt: number;
+  readonly model?: string;
+  readonly effort?: Effort;
 }
 
 export type AgentResult =
