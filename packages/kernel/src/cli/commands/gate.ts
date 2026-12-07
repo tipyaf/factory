@@ -1,13 +1,21 @@
+import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { TARGET } from "../../gate/checklist.ts";
+import { planOverride } from "../../gate/override.ts";
 import { isStage, STAGES } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
-import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
+import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx gate <stage> <REQ-nnn/S-n>", "       fx gate status <REQ-nnn/S-n>", ""].join("\n");
+const USAGE = [
+  "usage: fx gate <stage> <REQ-nnn/S-n>",
+  "       fx gate status <REQ-nnn/S-n>",
+  '       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>"',
+  "",
+].join("\n");
 
 interface Workspace {
   readonly root: string;
@@ -40,6 +48,48 @@ async function status(context: CommandContext, target: string): Promise<number> 
   return EXIT.ok;
 }
 
+async function projectLevel(root: string): Promise<string> {
+  return readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "unknown";
+}
+
+async function gitUser(cwd: string): Promise<string> {
+  try {
+    const { stdout } = await promisify(execFile)("git", ["config", "user.name"], { cwd });
+    return stdout.trim() === "" ? "unknown" : stdout.trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+async function override(context: CommandContext, args: readonly string[]): Promise<number> {
+  const [stage, target, flag, reason, ...rest] = args;
+  if (!isStage(stage) || target === undefined || !TARGET.test(target) || flag !== "--reason" || reason === undefined || rest.length > 0) {
+    context.stderr(USAGE);
+    return EXIT.usage;
+  }
+  const workspace = await openWorkspace(context);
+  if (workspace === undefined) return EXIT.usage;
+  const plan = planOverride({
+    records: workspace.records,
+    stage,
+    target,
+    reason,
+    by: await gitUser(workspace.root),
+    level: await projectLevel(workspace.root),
+    at: new Date().toISOString(),
+  });
+  if (!plan.ok) {
+    if (context.json) context.stdout(JSON.stringify({ problems: plan.problems }) + "\n");
+    else context.stdout(plan.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+    return EXIT.problems;
+  }
+  await appendRecord(join(workspace.root, OVERRIDES_FILE), plan.override);
+  await appendRecord(join(workspace.root, GATES_FILE), plan.gate);
+  if (context.json) context.stdout(JSON.stringify({ override: plan.override, gate: plan.gate }) + "\n");
+  else context.stdout(`gate ${stage} ${target}: overridden by ${plan.override.by}\n`);
+  return EXIT.ok;
+}
+
 async function gate(context: CommandContext, stage: string, target: string): Promise<number> {
   if (!isStage(stage)) {
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
@@ -47,14 +97,13 @@ async function gate(context: CommandContext, stage: string, target: string): Pro
   }
   const workspace = await openWorkspace(context);
   if (workspace === undefined) return EXIT.usage;
-  const project = (await nodeFs.readText(join(workspace.root, ".factory", "project.yaml"))) ?? "";
   const outcome = await runGate({
     root: workspace.root,
     stage,
     target,
     fs: nodeFs,
     records: workspace.records,
-    level: readProjectLevel(project) ?? "unknown",
+    level: await projectLevel(workspace.root),
     at: new Date().toISOString(),
   });
   if (outcome.kind === "missing-checklist") {
@@ -72,11 +121,12 @@ async function gate(context: CommandContext, stage: string, target: string): Pro
   return record.result === "pass" ? EXIT.ok : EXIT.problems;
 }
 
-/** `fx gate <stage> <target>` and `fx gate status <target>` (REQ-003/S-4). */
+/** `fx gate <stage> <target>`, `fx gate status <target>` (REQ-003/S-4) and `fx gate override` (REQ-003/S-5). */
 export const gateCommand: Command = {
   name: "gate",
-  summary: "Run a stage gate: gate <stage> <REQ-nnn/S-n> | gate status <REQ-nnn/S-n>",
+  summary: "Run, show or override a stage gate: gate <stage>|status|override ...",
   async run(context) {
+    if (context.args[0] === "override") return override(context, context.args.slice(1));
     const [first, target, ...rest] = context.args;
     if (first === undefined || target === undefined || rest.length > 0 || !TARGET.test(target)) {
       context.stderr(USAGE);
