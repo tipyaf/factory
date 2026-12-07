@@ -12,7 +12,7 @@ import { playbook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { runCommand, runStoryTests, storyTestSources } from "./story-tests.ts";
+import { runCommand, runStoryTests, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -21,7 +21,7 @@ const SCRIPTS = ["pnpm typecheck", "pnpm lint"];
 /** Story tests, then typecheck and lint, on the worktree as it is. */
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
-  const tests = await runStoryTests(context, worktree, Object.keys(await storyTestSources(context, worktree)));
+  const tests = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const checks: CheckResult[] = [{ name: "story tests", ok: storyTestsPass(tests.results), output: tests.output }];
   for (const script of SCRIPTS) {
     const run = await runCommand(script, [], worktree);
@@ -43,7 +43,7 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const developer = await playbook("developer");
-  const failingTests = (await runStoryTests(context, worktree, Object.keys(await storyTestSources(context, worktree)))).output;
+  const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
   const paths = { ...(await protectTests(context)), writablePaths: greenWritablePaths(context.componentPath, context.predictedFiles) };
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {

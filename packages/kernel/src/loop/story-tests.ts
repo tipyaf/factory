@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
-import type { TestFileResult } from "../story/red.ts";
+import { git } from "../git/git.ts";
+import { storyTestFiles, type TestFileResult } from "../story/red.ts";
 import type { StoryContext } from "./story-context.ts";
-import { filesUnder } from "./worktree.ts";
+import { changedFiles, filesUnder } from "./worktree.ts";
 
 export interface CommandResult {
   readonly code: number;
@@ -52,6 +53,21 @@ export async function storyTestSources(context: StoryContext, worktree: string):
   return sources;
 }
 
+/** Files the story changed since its integration branch, committed or not. */
+export async function storyChangedFiles(context: StoryContext, worktree: string): Promise<string[]> {
+  const committed = (await git(["diff", "--name-only", "-z", `${context.names.integrationBranch}...HEAD`], worktree)).stdout;
+  return [...committed.split("\0").filter((path) => path !== ""), ...(await changedFiles(worktree))];
+}
+
+/** Test files the story runs: those naming the story and the existing test files it changed, when they still exist. */
+export async function storyTestPaths(context: StoryContext, worktree: string): Promise<string[]> {
+  const testDir = `${context.componentPath}/test`;
+  const existing = new Set(await filesUnder(worktree, testDir));
+  const naming = Object.keys(await storyTestSources(context, worktree));
+  const changed = await storyChangedFiles(context, worktree);
+  return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path));
+}
+
 interface JsonReport {
   readonly testResults?: readonly {
     readonly name: string;
@@ -81,7 +97,7 @@ export async function runStoryTests(
       const text = await readFile(report, "utf8").catch(() => "{}");
       for (const file of (JSON.parse(text) as JsonReport).testResults ?? []) {
         const path = relative(real, file.name);
-        const tests = (file.assertionResults ?? []).map((test) => ({ title: test.fullName ?? test.title ?? "", status: test.status }));
+        const tests = (file.assertionResults ?? []).map((test) => ({ title: test.title ?? test.fullName ?? "", status: test.status }));
         const message = file.message ?? "";
         results.push(tests.length === 0 && file.status === "failed" && message !== "" ? { file: path, loadError: message, tests } : { file: path, tests });
       }
