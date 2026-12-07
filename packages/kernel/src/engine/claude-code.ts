@@ -15,6 +15,8 @@ export interface InvocationInput {
   readonly workdir: string;
   readonly writablePaths: readonly string[];
   readonly readOnlyPaths: readonly string[];
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
 }
 
 export interface Invocation {
@@ -58,6 +60,8 @@ export function buildInvocation(input: InvocationInput): Invocation {
       "--strict-mcp-config",
       "--setting-sources",
       "project",
+      ...(input.model === undefined ? [] : ["--model", input.model]),
+      ...(input.effort === undefined ? [] : ["--effort", input.effort]),
     ],
     cwd: input.workdir,
     stdin: input.prompt,
