@@ -1,0 +1,102 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { nodeFs } from "../cli/node-fs.ts";
+import { runGate } from "../gate/run.ts";
+import { git, gitOk } from "../git/git.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
+import { redFingerprints } from "../story/integrity.ts";
+import { buildChecklist, checkCommitOrder, type BuildItem, type StoryCommit } from "../story/land.ts";
+import { runChecks } from "./green.ts";
+import { checkIntegrity, restoreTests } from "./integrity.ts";
+import type { StepOutcome } from "./start.ts";
+import type { StoryContext } from "./story-context.ts";
+import { exists, recorded } from "./util.ts";
+import { changedFiles } from "./worktree.ts";
+
+/** Commits of the story branch since the integration branch, oldest first, merges left out. */
+export async function storyCommits(context: StoryContext): Promise<StoryCommit[]> {
+  const { root, names } = context;
+  const range = `${names.integrationBranch}..${names.storyBranch}`;
+  const shas = (await gitOk(["rev-list", "--reverse", "--no-merges", range], root)).split("\n").filter((sha) => sha !== "");
+  const commits: StoryCommit[] = [];
+  for (const sha of shas) {
+    const subject = await gitOk(["log", "-1", "--format=%s", sha], root);
+    const files = (await gitOk(["diff-tree", "--no-commit-id", "--name-only", "-r", sha], root)).split("\n").filter((path) => path !== "");
+    commits.push({ sha, subject, files });
+  }
+  return commits;
+}
+
+/** The commit order problems of the story branch (REQ-004/S-6). */
+export async function checkStoryCommitOrder(context: StoryContext): Promise<Problem[]> {
+  return checkCommitOrder({ target: context.target, testDir: `${context.componentPath}/test`, commits: await storyCommits(context) });
+}
+
+function item(id: string, problems: readonly Problem[]): BuildItem {
+  return problems.length === 0 ? { id } : { id, reason: problems.map((entry) => `${entry.code} ${entry.message}`).join("; ") };
+}
+
+/** Runs the checks, writes the `build` checklist and runs the `build` gate; returns its problems. */
+async function buildGate(context: StoryContext, at: string, order: readonly Problem[], integrity: readonly Problem[]): Promise<Problem[]> {
+  const { root, target, config } = context;
+  const checks = await runChecks(context);
+  const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
+  const red = redFingerprints(await readSteps(root), target) === undefined ? [problem("RED_MISSING", `${target} has no red step record`, 1)] : [];
+  const items = [
+    item("red-gate-passed", red),
+    item("tests-intact", integrity),
+    item("commit-order", order),
+    item("story-tests-green", failed("story tests")),
+    item("typecheck-lint-clean", [...failed("pnpm typecheck"), ...failed("pnpm lint")]),
+  ];
+  const [request = "", story = ""] = target.split("/");
+  const checklist = join(root, ".factory", "requests", request, "checklists", `build-${story}.yaml`);
+  await mkdir(dirname(checklist), { recursive: true });
+  await writeFile(checklist, buildChecklist(target, context.storyPath, items));
+  const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+  const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at });
+  if (outcome.kind === "missing-checklist") return [problem("CHECKLIST_MISSING", `checklist not found: ${outcome.checklist}`, 1)];
+  await appendRecord(join(root, GATES_FILE), outcome.record);
+  return outcome.record.problems.map((entry) => ({ ...problem(entry.code, entry.message, entry.line), path: entry.path }));
+}
+
+/** Merges the story branch into the integration branch without checking it out; the conflicting files on a conflict. */
+async function merge(context: StoryContext): Promise<{ ok: true } | { ok: false; files: string[] }> {
+  const { root, target, names } = context;
+  const base = await gitOk(["rev-parse", names.integrationBranch], root);
+  const story = await gitOk(["rev-parse", names.storyBranch], root);
+  const result = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", base, story], root);
+  const [tree = "", ...files] = result.stdout.split("\n").filter((line) => line !== "");
+  if (result.code !== 0) return { ok: false, files: files.length > 0 ? files : [result.stderr.trim()] };
+  const commit = await gitOk(["commit-tree", tree, "-p", base, "-p", story, "-m", `land(${target})`], root);
+  await gitOk(["update-ref", `refs/heads/${names.integrationBranch}`, commit, base], root);
+  return { ok: true };
+}
+
+/** Commit order, integrity, `build` gate, then the merge into the integration branch (REQ-004/S-6). */
+export async function landStep(context: StoryContext, at: string): Promise<StepOutcome> {
+  const { root, target, names, config } = context;
+  const worktree = names.worktree;
+  if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
+  const uncommitted = await changedFiles(worktree);
+  if (uncommitted.length > 0) {
+    return { ok: false, problems: [problem("STORY_UNCOMMITTED", `${target} has uncommitted changes: ${uncommitted.join(", ")}`, 1)] };
+  }
+  const order = await checkStoryCommitOrder(context);
+  const integrity = await checkIntegrity(context);
+  const gate = await buildGate(context, at, order, integrity);
+  if (gate.length > 0) return { ok: false, problems: [...order, ...integrity, ...gate] };
+  const merged = await merge(context);
+  if (!merged.ok) {
+    const problems = merged.files.map((file) => ({ ...problem("MERGE_CONFLICT", `${file} conflicts with ${names.integrationBranch}`, 1), path: file }));
+    await appendStep(root, { at, level: config.level, target, step: "defect", kind: "conflict", problems: problems.map((entry) => recorded(entry)) });
+    return { ok: false, problems };
+  }
+  await appendStep(root, { at, level: config.level, target, step: "landed" });
+  await restoreTests(context);
+  await gitOk(["worktree", "remove", "--force", worktree], root);
+  return { ok: true, detail: `landed on ${names.integrationBranch}` };
+}

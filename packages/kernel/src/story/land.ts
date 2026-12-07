@@ -1,0 +1,59 @@
+import { stringify } from "yaml";
+import { REQUIRED_ITEMS } from "../gate/required-items.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { isUnder } from "./red.ts";
+
+/** One commit of a story branch since the integration branch. */
+export interface StoryCommit {
+  readonly sha: string;
+  readonly subject: string;
+  /** Paths the commit changes, relative to the repository. */
+  readonly files: readonly string[];
+}
+
+export interface CommitOrderInput {
+  readonly target: string;
+  readonly testDir: string;
+  /** Oldest first. */
+  readonly commits: readonly StoryCommit[];
+}
+
+function order(message: string): Problem {
+  return problem("COMMIT_ORDER", message, 1);
+}
+
+function named(commit: StoryCommit): string {
+  return `${commit.sha.slice(0, 7)} "${commit.subject}"`;
+}
+
+/** One red commit first, touching only tests; no later commit touches tests; a green commit (REQ-004/S-6). Pure. */
+export function checkCommitOrder(input: CommitOrderInput): Problem[] {
+  const { target, testDir, commits } = input;
+  const red = `test(${target}): red`;
+  const green = `feat(${target}): green`;
+  const [first, ...rest] = commits;
+  if (first === undefined) return [order(`${target} has no commit since the integration branch`)];
+  const problems: Problem[] = [];
+  if (first.subject !== red) problems.push(order(`${named(first)} comes first; the first commit must be "${red}"`));
+  else for (const file of first.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(first)} changes ${file}, outside ${testDir}/`));
+  for (const commit of rest) {
+    if (commit.subject === red) problems.push(order(`${named(commit)} is a second red commit`));
+    for (const file of commit.files.filter((path) => isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file} after the red commit`));
+  }
+  if (!commits.some((commit) => commit.subject === green)) problems.push(order(`${target} has no green commit "${green}"`));
+  return problems;
+}
+
+/** The result of one `build` checklist item: covered, or missing with the reason. */
+export type BuildItem = { readonly id: string; readonly reason?: string };
+
+/** The `build` checklist the landing writes from its own checks, every item anchored to the story file. Pure. */
+export function buildChecklist(target: string, storyPath: string, results: readonly BuildItem[]): string {
+  const items = REQUIRED_ITEMS.build.map((id) => {
+    const reason = results.find((item) => item.id === id)?.reason ?? "not checked";
+    const covered = results.some((item) => item.id === id && item.reason === undefined);
+    return covered ? { id, state: "covered", anchor: storyPath } : { id, state: "missing", reason };
+  });
+  return stringify({ format: 1, stage: "build", target, items });
+}

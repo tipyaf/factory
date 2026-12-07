@@ -18,7 +18,7 @@ import { exists, recorded } from "./util.ts";
 const SCRIPTS = ["pnpm typecheck", "pnpm lint"];
 
 /** Story tests, then typecheck and lint, on the worktree as it is. */
-async function runChecks(context: StoryContext): Promise<CheckResult[]> {
+export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const tests = await runStoryTests(context, worktree, Object.keys(await storyTestSources(context, worktree)));
   const checks: CheckResult[] = [{ name: "story tests", ok: storyTestsPass(tests.results), output: tests.output }];
