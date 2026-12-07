@@ -65,6 +65,10 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0059](ADR-0059-improvement-values.md) | Continuous improvement values | Accepted |
 | [0060](ADR-0060-ui-libraries.md) | UI libraries | Accepted |
 | [0061](ADR-0061-pwa-push-wave.md) | PWA and web push in wave 4 | Accepted |
+| [0062](ADR-0062-state-records-committed-with-landing.md) | State records are committed with the landing | Accepted |
+| [0063](ADR-0063-model-and-effort-per-agent.md) | Model and effort per agent, in configuration and on run records | Accepted |
+| [0064](ADR-0064-agent-output-files.md) | Structured agent outputs as files under `.fx/` | Proposed |
 
 ## Open (proposed, not decided)
 - ADR-0046 pending its wave-1 spike.
+- ADR-0064 pending the review of the W1 specs.
