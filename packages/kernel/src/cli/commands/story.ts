@@ -3,7 +3,7 @@ import { greenStep } from "../../loop/green.ts";
 import { landStep } from "../../loop/land.ts";
 import { redStep } from "../../loop/red.ts";
 import { retryStory, runStory, storyStatus } from "../../loop/run.ts";
-import { startStory, type StepOutcome } from "../../loop/start.ts";
+import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -11,7 +11,9 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 const USAGE = ["usage: fx story start|red|green|land|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
 
-type Step = (story: StoryContext, at: string) => Promise<StepOutcome>;
+type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
+
+const systemClock: Clock = () => new Date().toISOString();
 
 const STEPS: Readonly<Record<string, Step>> = {
   start: startStory,
@@ -36,7 +38,7 @@ function report(context: CommandContext, name: string, target: string, outcome: 
 }
 
 async function run(context: CommandContext, story: StoryContext): Promise<number> {
-  const result = await runStory(story, new Date().toISOString());
+  const result = await runStory(story, systemClock);
   if (result.landed) {
     context.stdout(context.json ? JSON.stringify({ step: "run", target: story.target, ok: true, detail: "already landed" }) + "\n" : `run ${story.target}: already landed\n`);
   }
@@ -71,15 +73,14 @@ export const storyCommand: Command = {
     }
     const story = await openStory(root, target);
     if (Array.isArray(story)) return report(context, name, target, { ok: false, problems: story });
-    const at = new Date().toISOString();
     if (name === "run") return run(context, story);
-    if (name === "retry") return report(context, name, target, await retryStory(story, rest[1] ?? "", at));
+    if (name === "retry") return report(context, name, target, await retryStory(story, rest[1] ?? "", systemClock));
     if (name === "status") {
       const lines = await storyStatus(story);
       context.stdout(context.json ? JSON.stringify({ target, status: lines }) + "\n" : lines.join("\n") + "\n");
       return EXIT.ok;
     }
     const step = STEPS[name];
-    return step === undefined ? EXIT.usage : report(context, name, target, await step(story, at));
+    return step === undefined ? EXIT.usage : report(context, name, target, await step(story, systemClock));
   },
 };

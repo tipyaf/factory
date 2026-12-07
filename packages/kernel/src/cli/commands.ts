@@ -1,6 +1,7 @@
 import { gateCommand } from "./commands/gate.ts";
 import { runsCommand } from "./commands/runs.ts";
 import { specCommand } from "./commands/spec-check.ts";
+import { stateCommand } from "./commands/state.ts";
 import { storyCommand } from "./commands/story.ts";
 import { createRegistry, type Registry } from "./registry.ts";
 
@@ -11,5 +12,6 @@ export function defaultRegistry(): Registry {
   registry.register(gateCommand);
   registry.register(runsCommand);
   registry.register(storyCommand);
+  registry.register(stateCommand);
   return registry;
 }

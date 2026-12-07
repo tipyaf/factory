@@ -36,6 +36,17 @@ export function namesCriterion(source: string, criterion: string): boolean {
   return new RegExp(`\\b(?:it|test)\\s*\\(\\s*["'\`]${escape(criterion)}(?!\\d)`).test(source);
 }
 
+/** True when a test's own title starts with the full AC ID. */
+export function titleNamesCriterion(title: string, criterion: string): boolean {
+  return title.startsWith(criterion) && !/^\d/.test(title.slice(criterion.length));
+}
+
+/** Files the story's tests run: the naming files and the changed test files under `testDir`, sorted, without duplicates. Pure. */
+export function storyTestFiles(input: { readonly naming: readonly string[]; readonly changed: readonly string[]; readonly testDir: string }): string[] {
+  const changed = input.changed.filter((path) => isUnder(path, input.testDir) && path.endsWith(".test.ts"));
+  return [...new Set([...input.naming, ...changed])].sort();
+}
+
 /** The worktree path of a module the load error says is missing, if that is the error. */
 export function missingModule(message: string, file: string): string | undefined {
   const spec = /Cannot find module '([^']+)'/.exec(message)?.[1];
@@ -68,6 +79,7 @@ export function checkRed(check: RedCheck): Problem[] {
       continue;
     }
     for (const test of result.tests) {
+      if (!check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion))) continue;
       if (test.status === "failed") failing += 1;
       if (test.status === "passed") {
         problems.push({ ...problem("RED_NOT_FAILING", `${result.file}: "${test.title}" passes before any code is written`, 1), path: result.file });

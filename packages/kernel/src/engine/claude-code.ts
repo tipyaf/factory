@@ -15,6 +15,8 @@ export interface InvocationInput {
   readonly workdir: string;
   readonly writablePaths: readonly string[];
   readonly readOnlyPaths: readonly string[];
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
 }
 
 export interface Invocation {
@@ -58,6 +60,8 @@ export function buildInvocation(input: InvocationInput): Invocation {
       "--strict-mcp-config",
       "--setting-sources",
       "project",
+      ...(input.model === undefined ? [] : ["--model", input.model]),
+      ...(input.effort === undefined ? [] : ["--effort", input.effort]),
     ],
     cwd: input.workdir,
     stdin: input.prompt,
@@ -130,6 +134,8 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     attempt: input.attempt,
     rawRef,
     output,
+    requestedModel: input.model ?? null,
+    effort: input.effort ?? null,
   });
   if (recorded.problems.length > 0) return { ok: false, problems: recorded.problems };
   return { ok: true, runId, exitCode: result.code, status: output.status, output };

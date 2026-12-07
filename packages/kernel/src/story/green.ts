@@ -26,6 +26,16 @@ export function checkProblems(checks: readonly CheckResult[]): Problem[] {
   return checks.filter((check) => !check.ok).map((check) => problem("GREEN_CHECK_FAILED", `${check.name} fails`, 1));
 }
 
+/**
+ * The paths a developer run may write (REQ-006/S-5): the component's `src/` folder, then each predicted file
+ * under neither `src/` nor `test/`, once, in order. A predicted test file never becomes writable (TST-002). Pure.
+ */
+export function greenWritablePaths(componentPath: string, predictedFiles: readonly string[]): string[] {
+  const inside = [`${componentPath}/src/`, `${componentPath}/test/`];
+  const outside = predictedFiles.filter((path) => !inside.some((prefix) => path.startsWith(prefix)));
+  return [`${componentPath}/src/**`, ...new Set(outside)];
+}
+
 export interface GreenPromptInput {
   readonly target: string;
   readonly storyPath: string;
@@ -47,7 +57,7 @@ function block(title: string, text: string): string[] {
 /** The prompt of a developer run (REQ-004/S-5). Pure. */
 export function greenPrompt(input: GreenPromptInput): string {
   const lines = [
-    `Make the failing tests of story ${input.target} pass. You may only change files under ${input.srcDir}/; the tests under ${input.testDir}/ are read-only.`,
+    `Make the failing tests of story ${input.target} pass. You may change files under ${input.srcDir}/; the predicted files outside it may also be changed; the tests under ${input.testDir}/ are read-only.`,
     "",
     `## Story (${input.storyPath})`,
     "",

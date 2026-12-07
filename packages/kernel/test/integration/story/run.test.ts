@@ -18,7 +18,7 @@ describe("REQ-004/S-7 fx story run, resumable", () => {
       const result = await fx(["story", "run", TARGET], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       for (const step of ["start", "red", "green", "land"]) expect(result.stdout).toMatch(line(step, "done"));
-      expect(await git(["log", "-1", "--format=%s", INTEGRATION], repo.root)).toBe("land(REQ-010/S-1)");
+      expect(await git(["log", "-1", "--format=%s", `${INTEGRATION}^`], repo.root)).toBe("land(REQ-010/S-1)");
       expect((await fake.prompts()).length).toBe(2);
       const status = await fx(["story", "status", TARGET], repo.root);
       expect(status.stdout).toContain("landed");

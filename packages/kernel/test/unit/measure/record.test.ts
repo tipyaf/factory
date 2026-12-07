@@ -43,6 +43,8 @@ describe("REQ-005/S-3 run records, pure parts", () => {
       attempt: 2,
       engine: "claude-code",
       engine_version: "2.1.307",
+      requested_model: null,
+      effort: null,
       models: OUTPUT.models,
       tokens: OUTPUT.tokens,
       duration_ms: 2237,

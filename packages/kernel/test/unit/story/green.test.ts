@@ -15,7 +15,7 @@ const INPUT: GreenPromptInput = {
 };
 
 const HEAD = [
-  "Make the failing tests of story REQ-010/S-1 pass. You may only change files under p/src/; the tests under p/test/ are read-only.",
+  "Make the failing tests of story REQ-010/S-1 pass. You may change files under p/src/; the predicted files outside it may also be changed; the tests under p/test/ are read-only.",
   "",
   "## Story (s.md)",
   "",

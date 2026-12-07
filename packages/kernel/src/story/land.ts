@@ -57,3 +57,13 @@ export function buildChecklist(target: string, storyPath: string, results: reado
   });
   return stringify({ format: 1, stage: "build", target, items });
 }
+
+const STATE_DIR = ".factory/state/";
+
+/** The state records and the target's `build` checklist the landing commits, from the files that exist (REQ-006/S-6). Pure. */
+export function stateCommitFiles(target: string, existing: readonly string[]): string[] {
+  const records = existing.filter((path) => path.startsWith(STATE_DIR) && !path.slice(STATE_DIR.length).includes("/") && path.endsWith(".jsonl")).sort();
+  const [request = "", story = ""] = target.split("/");
+  const checklist = `.factory/requests/${request}/checklists/build-${story}.yaml`;
+  return existing.includes(checklist) ? [...records, checklist] : records;
+}
