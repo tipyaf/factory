@@ -1,0 +1,84 @@
+import { spawn } from "node:child_process";
+import { cp, mkdtemp, readdir, rm, symlink, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+
+const SKIPPED_NAMES = new Set(["node_modules", ".git", "reports", ".stryker-tmp", ".DS_Store"]);
+
+export interface TempWorkspaceOptions {
+  /** Repository-relative paths left out of the copy, for example `packages/kernel/test`. */
+  readonly omit?: readonly string[];
+}
+
+/** Copies the repository into a fresh temporary directory and links its installed dependencies. */
+export async function createTempWorkspace(options: TempWorkspaceOptions = {}): Promise<string> {
+  const omit = (options.omit ?? []).map((path) => path.split("/").join(sep));
+  const dir = await mkdtemp(join(tmpdir(), "fx-ws-"));
+  await cp(repoRoot, dir, {
+    recursive: true,
+    filter: (source) => {
+      const rel = relative(repoRoot, source);
+      if (rel === "") return true;
+      if (rel.split(sep).some((part) => SKIPPED_NAMES.has(part))) return false;
+      return !omit.some((path) => rel === path || rel.startsWith(path + sep));
+    },
+  });
+  await linkNodeModules(repoRoot, dir);
+  const packagesDir = join(repoRoot, "packages");
+  for (const name of await readdir(packagesDir)) {
+    await linkNodeModules(join(packagesDir, name), join(dir, "packages", name));
+  }
+  return dir;
+}
+
+async function linkNodeModules(fromDir: string, toDir: string): Promise<void> {
+  const source = join(fromDir, "node_modules");
+  const exists = await stat(source).then(() => true, () => false);
+  const targetParentExists = await stat(toDir).then(() => true, () => false);
+  if (exists && targetParentExists) await symlink(source, join(toDir, "node_modules"), "dir");
+}
+
+/** Runs `fn` in a temporary workspace and always removes it afterwards, whether `fn` succeeds or throws. */
+export async function withTempWorkspace<T>(
+  fn: (dir: string) => Promise<T>,
+  options: TempWorkspaceOptions = {},
+): Promise<T> {
+  const dir = await createTempWorkspace(options);
+  try {
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export interface RunResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Runs a command and collects its output. Vitest's own environment variables are not passed on. */
+export function run(command: string, args: readonly string[], cwd: string): Promise<RunResult> {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith("VITEST") && key !== "NODE_OPTIONS" && key !== "TEST") env[key] = value;
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+  });
+}
