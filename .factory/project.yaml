@@ -2,7 +2,7 @@ format: 1
 project:
   id: factory
   confidentiality: internal
-  autonomy_level: L0            # ADR-0052
+  autonomy_level: L1            # ADR-0052; promoted at the W0 review (docs/bootstrap/reviews/W0.md)
   repositories:
     - { url: TO_BE_SET, main_branch: main }
 paths:
