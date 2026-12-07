@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
-import { MIN_REASON_LENGTH } from "../gate/override.ts";
 import { branchExists, git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
-import { appendRecord, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
+import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
 import { readSteps } from "../state/steps.ts";
+import { planRetry } from "../story/retry.ts";
 import { openDefect, planRun } from "../story/run.ts";
 import { hasStep, type StepRecord } from "../story/steps.ts";
 import { greenStep } from "./green.ts";
@@ -78,18 +78,21 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
   return lines;
 }
 
-/** Clears the open defect with a `build` override record (REQ-004/S-7, REQ-003/S-5 format). */
+/** Clears the open defect with a `build` override record and an overridden gate record (REQ-004/S-7, REQ-006/S-2). */
 export async function retryStory(context: StoryContext, reason: string, clock: Clock): Promise<StepOutcome> {
   const { root, target, config } = context;
-  const trimmed = reason.trim();
-  if (trimmed.length < MIN_REASON_LENGTH) {
-    return { ok: false, problems: [problem("OVERRIDE_REASON", `the reason must have at least ${String(MIN_REASON_LENGTH)} characters`, 1)] };
-  }
-  if (openDefect(await readSteps(root), await readOverrides(root), target) === undefined) {
-    return { ok: false, problems: [problem("RETRY_NOTHING", `${target} has no open defect`, 1)] };
-  }
   const name = (await git(["config", "user.name"], root)).stdout.trim();
-  const record: OverrideRecord = { at: clock(), level: config.level, stage: "build", target, by: name === "" ? "unknown" : name, reason: trimmed, previous_result: "fail" };
-  await appendRecord(join(root, OVERRIDES_FILE), record);
+  const plan = planRetry({
+    steps: await readSteps(root),
+    overrides: await readOverrides(root),
+    target,
+    reason,
+    by: name === "" ? "unknown" : name,
+    level: config.level,
+    at: clock(),
+  });
+  if (!plan.ok) return { ok: false, problems: plan.problems };
+  await appendRecord(join(root, OVERRIDES_FILE), plan.override);
+  await appendRecord(join(root, GATES_FILE), plan.gate);
   return { ok: true, detail: "defect cleared" };
 }
