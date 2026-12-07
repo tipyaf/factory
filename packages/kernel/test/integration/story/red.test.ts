@@ -37,7 +37,7 @@ describe("REQ-004/S-3 red step and red gate", () => {
       expect(await git(["status", "--porcelain"], result.worktree)).toBe("");
       const steps = await jsonLines(repo.root, STEPS);
       expect(steps.map((record) => record["step"])).toEqual(["started", "red"]);
-      expect(Object.keys(steps[1]?.["fingerprints"] as Record<string, string>).sort()).toEqual([TEST_FILE, "packages/kernel/test/support/helper.ts"]);
+      expect(Object.keys(steps[1]?.["fingerprints"] as Record<string, string>).sort()).toEqual(["packages/kernel/test/support/helper.ts", TEST_FILE]);
       expect(result.prompts).toHaveLength(1);
       expect(result.prompts[0]).toContain("### AC-2 — Halves");
       expect(result.prompts[0]).toContain("Every test names the full ID of the AC it proves.");
