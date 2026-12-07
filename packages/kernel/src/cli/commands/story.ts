@@ -2,13 +2,14 @@ import { TARGET } from "../../gate/checklist.ts";
 import { greenStep } from "../../loop/green.ts";
 import { landStep } from "../../loop/land.ts";
 import { redStep } from "../../loop/red.ts";
+import { retryStory, runStory, storyStatus } from "../../loop/run.ts";
 import { startStory, type StepOutcome } from "../../loop/start.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land <REQ-nnn/S-n>", ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
 
 type Step = (story: StoryContext, at: string) => Promise<StepOutcome>;
 
@@ -19,7 +20,7 @@ const STEPS: Readonly<Record<string, Step>> = {
   land: landStep,
 };
 
-function report(context: CommandContext, name: string, target: string, outcome: StepOutcome): number {
+function print(context: CommandContext, name: string, target: string, outcome: StepOutcome): void {
   if (context.json) {
     context.stdout(JSON.stringify({ step: name, target, ...outcome }) + "\n");
   } else if (outcome.ok) {
@@ -27,17 +28,39 @@ function report(context: CommandContext, name: string, target: string, outcome: 
   } else {
     context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join("") + `${name} ${target}: failed\n`);
   }
+}
+
+function report(context: CommandContext, name: string, target: string, outcome: StepOutcome): number {
+  print(context, name, target, outcome);
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }
 
-/** `fx story <step> <target>` (REQ-004). */
+async function run(context: CommandContext, story: StoryContext): Promise<number> {
+  const result = await runStory(story, new Date().toISOString());
+  if (result.landed) {
+    context.stdout(context.json ? JSON.stringify({ step: "run", target: story.target, ok: true, detail: "already landed" }) + "\n" : `run ${story.target}: already landed\n`);
+  }
+  for (const entry of result.entries) {
+    if ("outcome" in entry) print(context, entry.name, story.target, entry.outcome);
+    else if (context.json) context.stdout(JSON.stringify({ step: entry.name, target: story.target, skipped: entry.skipped }) + "\n");
+    else context.stdout(`${entry.name} ${story.target}: skipped (${entry.skipped})\n`);
+  }
+  return result.ok ? EXIT.ok : EXIT.problems;
+}
+
+function valid(name: string, target: string | undefined, rest: readonly string[]): target is string {
+  if (target === undefined || !TARGET.test(target)) return false;
+  if (name === "retry") return rest.length === 2 && rest[0] === "--reason";
+  return rest.length === 0 && (name in STEPS || name === "run" || name === "status");
+}
+
+/** `fx story <step> <target>`, `fx story run|status <target>` and `fx story retry` (REQ-004). */
 export const storyCommand: Command = {
   name: "story",
-  summary: "Run the story loop: story start|red|green|land <REQ-nnn/S-n>",
+  summary: "Run the story loop: story start|red|green|land|run|status|retry <REQ-nnn/S-n>",
   async run(context) {
     const [name = "", target, ...rest] = context.args;
-    const step = STEPS[name];
-    if (step === undefined || target === undefined || !TARGET.test(target) || rest.length > 0) {
+    if (!valid(name, target, rest)) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
@@ -48,6 +71,15 @@ export const storyCommand: Command = {
     }
     const story = await openStory(root, target);
     if (Array.isArray(story)) return report(context, name, target, { ok: false, problems: story });
-    return report(context, name, target, await step(story, new Date().toISOString()));
+    const at = new Date().toISOString();
+    if (name === "run") return run(context, story);
+    if (name === "retry") return report(context, name, target, await retryStory(story, rest[1] ?? "", at));
+    if (name === "status") {
+      const lines = await storyStatus(story);
+      context.stdout(context.json ? JSON.stringify({ target, status: lines }) + "\n" : lines.join("\n") + "\n");
+      return EXIT.ok;
+    }
+    const step = STEPS[name];
+    return step === undefined ? EXIT.usage : report(context, name, target, await step(story, at));
   },
 };

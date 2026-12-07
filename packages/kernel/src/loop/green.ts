@@ -9,6 +9,7 @@ import { redFingerprints } from "../story/integrity.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
 import { playbook } from "./red.ts";
+import { discardLeftovers } from "./discard.ts";
 import type { StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { runCommand, runStoryTests, storyTestSources } from "./story-tests.ts";
@@ -37,6 +38,7 @@ export async function greenStep(context: StoryContext, at: string): Promise<Step
   if (redFingerprints(await readSteps(root), target) === undefined) {
     return { ok: false, problems: [problem("RED_MISSING", `${target} has no red step record; run fx story red`, 1)] };
   }
+  await discardLeftovers(context, at);
   const srcDir = `${context.componentPath}/src`;
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));

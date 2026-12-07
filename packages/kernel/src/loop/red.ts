@@ -6,6 +6,7 @@ import type { Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed } from "../story/red.ts";
+import { discardLeftovers } from "./discard.ts";
 import type { StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { runStoryTests, storyTestSources } from "./story-tests.ts";
@@ -38,6 +39,7 @@ export async function redStep(context: StoryContext, at: string): Promise<StepOu
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [{ code: "STORY_NOT_STARTED", message: `${target} has no worktree; run fx story start`, line: 1 }] };
+  await discardLeftovers(context, at);
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const helpers = (await filesUnder(worktree, testDir)).filter((path) => !/\.test\.[cm]?[jt]sx?$/.test(path));
