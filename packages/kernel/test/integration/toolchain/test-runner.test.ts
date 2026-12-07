@@ -1,0 +1,83 @@
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { run, withTempWorkspace } from "../../support/temp-workspace.ts";
+
+// The copies leave out the real kernel tests, so `pnpm test` inside a copy runs only the files written here.
+const OMIT = { omit: ["packages/kernel/test"] } as const;
+
+async function write(dir: string, path: string, content: string): Promise<void> {
+  const full = join(dir, path);
+  await mkdir(dirname(full), { recursive: true });
+  await writeFile(full, content);
+}
+
+const passingTest = (title: string): string =>
+  `import { expect, it } from "vitest";\n\nit("${title}", () => {\n  expect(1 + 1).toBe(2);\n});\n`;
+
+describe("REQ-001/S-2 test runner with tests under test/ only", () => {
+  it("REQ-001/S-2/AC-1 runs unit and integration tests", async () => {
+    await withTempWorkspace(async (dir) => {
+      await write(dir, "packages/kernel/test/unit/sample.test.ts", passingTest("unit sample"));
+      await write(dir, "packages/kernel/test/integration/sample.test.ts", passingTest("integration sample"));
+      const result = await run("pnpm", ["test"], dir);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain("unit sample");
+      expect(output).toContain("integration sample");
+      expect(result.code).toBe(0);
+    }, OMIT);
+  });
+
+  it("REQ-001/S-2/AC-2 a test file under src fails the run", async () => {
+    await withTempWorkspace(async (dir) => {
+      await write(dir, "packages/kernel/test/unit/sample.test.ts", passingTest("unit sample"));
+      await write(dir, "packages/kernel/src/x.test.ts", passingTest("misplaced"));
+      const result = await run("pnpm", ["test"], dir);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("tests must live under test/: packages/kernel/src/x.test.ts");
+    }, OMIT);
+  });
+
+  it("REQ-001/S-2/AC-3 a focused test fails the run", async () => {
+    await withTempWorkspace(async (dir) => {
+      const focused = passingTest("focused").replace('it("', ["it", "only"].join(".") + '("');
+      await write(dir, "packages/kernel/test/unit/focused.test.ts", focused);
+      const result = await run("pnpm", ["test"], dir);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("packages/kernel/test/unit/focused.test.ts");
+    }, OMIT);
+  });
+
+  it("REQ-001/S-2/AC-3 a skipped test fails the run", async () => {
+    await withTempWorkspace(async (dir) => {
+      const skipped = passingTest("skipped").replace('it("', ["it", "skip"].join(".") + '("');
+      await write(dir, "packages/kernel/test/unit/sample.test.ts", passingTest("unit sample"));
+      await write(dir, "packages/kernel/test/unit/skipped.test.ts", skipped);
+      const result = await run("pnpm", ["test"], dir);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("packages/kernel/test/unit/skipped.test.ts");
+    }, OMIT);
+  });
+
+  it("REQ-001/S-2/AC-4 a temporary workspace is removed after a passing test", async () => {
+    let seen = "";
+    await withTempWorkspace(async (dir) => {
+      seen = dir;
+      await Promise.resolve();
+    }, OMIT);
+    await expect(stat(seen)).rejects.toThrow();
+  });
+
+  it("REQ-001/S-2/AC-4 a temporary workspace is removed after a failing test", async () => {
+    let seen = "";
+    await expect(
+      withTempWorkspace(async (dir) => {
+        seen = dir;
+        await Promise.resolve();
+        throw new Error("failing on purpose");
+      }, OMIT),
+    ).rejects.toThrow("failing on purpose");
+    expect(seen).not.toBe("");
+    await expect(stat(seen)).rejects.toThrow();
+  });
+});
