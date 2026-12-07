@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { checkCommitOrder, type StoryCommit } from "../../../src/story/land.ts";
+import { parse } from "yaml";
+import { checkChecklistText } from "../../../src/gate/checklist.ts";
+import { buildChecklist, checkCommitOrder, type StoryCommit } from "../../../src/story/land.ts";
 
 const T = "REQ-010/S-1";
 const TEST_DIR = "packages/kernel/test";
@@ -30,5 +32,24 @@ describe("REQ-004/S-6 commit order check", () => {
     ]);
     expect(check([RED])).toEqual([`COMMIT_ORDER ${T} has no green commit "feat(${T}): green"`]);
     expect(check([RED, { ...GREEN, subject: `feat(REQ-010/S-2): green` }])).toEqual([`COMMIT_ORDER ${T} has no green commit "feat(${T}): green"`]);
+  });
+});
+
+describe("REQ-004/S-6 build checklist", () => {
+  it("REQ-004/S-6/AC-1 the landing writes a build checklist from its own checks", () => {
+    const story = ".factory/requests/REQ-010/stories/S-1.md";
+    const all = ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "typecheck-lint-clean"].map((id) => ({ id }));
+    const clean = buildChecklist(T, story, all);
+    expect(parse(clean)).toEqual({ format: 1, stage: "build", target: T, items: all.map(({ id }) => ({ id, state: "covered", anchor: story })) });
+    expect(checkChecklistText(clean).problems).toEqual([]);
+    const partial = buildChecklist(T, story, [{ id: "tests-intact", reason: "TEST_CHANGED a" }, { id: "commit-order" }, { id: "extra" }]);
+    expect((parse(partial) as { items: unknown[] }).items).toEqual([
+      { id: "red-gate-passed", state: "missing", reason: "not checked" },
+      { id: "tests-intact", state: "missing", reason: "TEST_CHANGED a" },
+      { id: "commit-order", state: "covered", anchor: story },
+      { id: "story-tests-green", state: "missing", reason: "not checked" },
+      { id: "typecheck-lint-clean", state: "missing", reason: "not checked" },
+    ]);
+    expect(checkChecklistText(partial).problems.map((item) => item.code)).toEqual(Array(4).fill("ITEM_NOT_COVERED"));
   });
 });

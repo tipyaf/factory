@@ -36,5 +36,7 @@ describe("REQ-004/S-7 resume decisions", () => {
     expect(openDefect([first], [override("2026-12-07T10:30:00.000Z", { stage: "specs" })], T)).toBe(first);
     expect(openDefect([first], [override("2026-12-07T10:30:00.000Z", { target: "REQ-010/S-2" })], T)).toBe(first);
     expect(openDefect([{ ...first, step: "green" }], [], T)).toBeUndefined();
+    expect(openDefect([first, defect("2026-12-07T12:00:00.000Z", "REQ-010/S-2")], [], T)).toBe(first);
+    expect(openDefect([], [override("2026-12-07T10:30:00.000Z")], T)).toBeUndefined();
   });
 });
