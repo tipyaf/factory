@@ -22,7 +22,7 @@ describe("REQ-004/S-2 the restricted invocation", () => {
     expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
     const { permissions } = settingsOf(args);
     expect(permissions.defaultMode).toBe("dontAsk");
-    expect(permissions.allow.filter((rule) => /^(Edit|Write)/.test(rule))).toEqual(["Edit(packages/kernel/test/**)", "Write(packages/kernel/test/**)"]);
+    expect(permissions.allow.filter((rule) => /^(Edit|Write)/.test(rule))).toEqual(["Edit(//w/packages/kernel/test/**)", "Write(//w/packages/kernel/test/**)"]);
     expect(permissions.allow).toEqual(expect.arrayContaining(["Read", "Glob", "Grep", "Bash"]));
     expect(permissions.deny).toEqual([]);
   });
@@ -30,7 +30,7 @@ describe("REQ-004/S-2 the restricted invocation", () => {
   it("REQ-004/S-2/AC-2 read-only paths are denied", () => {
     const invocation = buildInvocation({ ...BASE, writablePaths: ["packages/kernel/src/**"], readOnlyPaths: ["packages/kernel/test/**"] });
     const { permissions } = settingsOf(invocation.args);
-    expect(permissions.deny).toEqual(["Edit(packages/kernel/test/**)", "Write(packages/kernel/test/**)"]);
-    expect(permissions.allow.filter((rule) => /^(Edit|Write)/.test(rule))).toEqual(["Edit(packages/kernel/src/**)", "Write(packages/kernel/src/**)"]);
+    expect(permissions.deny).toEqual(["Edit(//w/packages/kernel/test/**)", "Write(//w/packages/kernel/test/**)"]);
+    expect(permissions.allow.filter((rule) => /^(Edit|Write)/.test(rule))).toEqual(["Edit(//w/packages/kernel/src/**)", "Write(//w/packages/kernel/src/**)"]);
   });
 });

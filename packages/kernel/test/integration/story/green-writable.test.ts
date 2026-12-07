@@ -1,5 +1,6 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { storyNames } from "../../../src/story/workspace.ts";
 import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STORY, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
 const EXTRA = "packages/kernel/playbooks/extra.md";
@@ -21,8 +22,11 @@ describe("REQ-006/S-5 green step with predicted files outside src", () => {
       expect(result.code, result.stdout + result.stderr).toBe(0);
       const runs = (await fake.calls()).filter((call) => "prompt" in call).map((call) => call["args"] as string[]);
       expect(runs).toHaveLength(1);
-      expect(allowed(runs[0] ?? [])).toContain(`Write(${EXTRA})`);
-      expect(allowed(runs[0] ?? [])).toContain("Write(packages/kernel/src/**)");
+      // Absolute rules under the worktree; the temp root may be reached through a symlink (/var → /private/var).
+      const worktree = basename(storyNames(TARGET, repo.root).worktree);
+      const rules = allowed(runs[0] ?? []).filter((rule) => rule.startsWith("Write(//"));
+      expect(rules.some((rule) => rule.endsWith(`/${worktree}/${EXTRA})`))).toBe(true);
+      expect(rules.some((rule) => rule.endsWith(`/${worktree}/packages/kernel/src/**)`))).toBe(true);
       const files = (await git(["show", "--name-only", "--format=", "fx/REQ-010/S-1"], repo.root)).split("\n");
       expect(files).toContain(EXTRA);
       expect(files).toContain(MATH_FILE);
