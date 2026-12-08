@@ -1,4 +1,5 @@
 import { TARGET } from "../../gate/checklist.ts";
+import { arbitrateStep } from "../../loop/arbitrate.ts";
 import { greenStep } from "../../loop/green.ts";
 import { landStep } from "../../loop/land.ts";
 import { redStep } from "../../loop/red.ts";
@@ -9,7 +10,7 @@ import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -20,6 +21,7 @@ const STEPS: Readonly<Record<string, Step>> = {
   red: redStep,
   green: greenStep,
   land: landStep,
+  arbitrate: arbitrateStep,
 };
 
 function print(context: CommandContext, name: string, target: string, outcome: StepOutcome): void {
