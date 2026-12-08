@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
+import { readProfileChecks, type ProfileChecks } from "../story/green.ts";
 import { storyTestFiles, type TestFileResult } from "../story/red.ts";
 import type { StoryContext } from "./story-context.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
@@ -43,6 +44,18 @@ export async function namedTestRunners(context: StoryContext): Promise<{ name: s
     if (typeof command === "string") found.push({ name, command });
   }
   return found;
+}
+
+/** The checkable rules and forbidden patterns of the story's component stack profile. */
+export async function profileChecks(context: StoryContext): Promise<ProfileChecks> {
+  const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
+  if (component?.profile === undefined) return { rules: [], forbidden: [] };
+  const text = (await nodeFs.readText(join(context.root, ".factory", component.profile))) ?? "";
+  try {
+    return readProfileChecks(parse(text));
+  } catch {
+    return { rules: [], forbidden: [] };
+  }
 }
 
 /** Test runner command lines of the story's component, from its stack profile. */

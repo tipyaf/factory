@@ -51,7 +51,9 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
     item("tests-intact", integrity),
     item("commit-order", order),
     item("story-tests-green", failed("story tests")),
-    item("typecheck-lint-clean", [...failed("pnpm typecheck"), ...failed("pnpm lint")]),
+    item("profile-rules-pass", checks.filter((check) => check.name.startsWith("rule ")).flatMap((check) => failed(check.name))),
+    item("no-forbidden-pattern", failed("forbidden patterns")),
+    item("sources-classified", failed("source folders")),
   ];
   const [request = "", story = ""] = target.split("/");
   const checklist = join(root, ".factory", "requests", request, "checklists", `build-${story}.yaml`);

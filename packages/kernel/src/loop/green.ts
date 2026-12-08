@@ -1,10 +1,13 @@
 import { join } from "node:path";
+import { classifySources } from "../check/decisions.ts";
+import { findForbidden } from "../check/forbidden.ts";
+import { git, gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
-import { checkProblems, greenPrompt, greenWritablePaths, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
@@ -12,21 +15,28 @@ import { loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, runCommand, runStoryTests, storyTestPaths } from "./story-tests.ts";
+import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
-const SCRIPTS = ["pnpm typecheck", "pnpm lint"];
-
-/** Story tests, then typecheck and lint, on the worktree as it is. */
+/** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const tests = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const checks: CheckResult[] = [{ name: "story tests", ok: storyTestsPass(tests.results), output: tests.output }];
-  for (const script of SCRIPTS) {
-    const run = await runCommand(script, [], worktree);
-    checks.push({ name: script, ok: run.code === 0, output: run.output });
+  const profile = await profileChecks(context);
+  const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
+  for (const rule of profile.rules) {
+    const run = await runCommand("sh", ["-c", ruleCommand(rule.check, changed)], worktree);
+    checks.push({ name: `rule ${rule.id}`, ok: run.code === 0, output: run.output });
   }
+  await gitOk(["add", "--all", "--intent-to-add"], worktree);
+  const diff = (await git(["diff", context.names.integrationBranch], worktree)).stdout;
+  const forbidden = findForbidden({ diff, patterns: profile.forbidden, testDir: `${context.componentPath}/test` });
+  checks.push({ name: "forbidden patterns", ok: forbidden.length === 0, output: problemLines(forbidden) });
+  const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
+  const sources = classifySources({ changed, componentPath: context.componentPath, businessLogic: component?.businessLogic ?? [], io: component?.io ?? [] });
+  checks.push({ name: "source folders", ok: sources.length === 0, output: problemLines(sources) });
   return checks;
 }
 
