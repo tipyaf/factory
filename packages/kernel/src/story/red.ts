@@ -1,4 +1,4 @@
-import { dirname, join, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -90,4 +90,69 @@ export function checkRed(check: RedCheck): Problem[] {
     problems.push(problem("RED_NOT_FAILING", "no story test fails", 1));
   }
   return problems;
+}
+
+/** One linter message, its file relative to the worktree. */
+export interface LintMessage {
+  readonly file: string;
+  readonly line: number;
+  readonly rule: string;
+  readonly message: string;
+}
+
+interface EslintFileReport {
+  readonly filePath?: unknown;
+  readonly messages?: readonly { readonly line?: unknown; readonly ruleId?: unknown; readonly message?: unknown }[];
+}
+
+/** The messages of an ESLint JSON report, files made relative to `root`; undefined when the text is not such a report. Pure. */
+export function parseEslintReport(text: string, root: string): LintMessage[] | undefined {
+  let report: unknown;
+  try {
+    report = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(report)) return undefined;
+  const messages: LintMessage[] = [];
+  for (const file of report as readonly EslintFileReport[]) {
+    if (typeof file.filePath !== "string") continue;
+    const path = isAbsolute(file.filePath) ? relative(root, file.filePath) : file.filePath;
+    for (const item of file.messages ?? []) {
+      messages.push({
+        file: path,
+        line: typeof item.line === "number" ? item.line : 0,
+        rule: typeof item.ruleId === "string" ? item.ruleId : "eslint",
+        message: typeof item.message === "string" ? item.message : "",
+      });
+    }
+  }
+  return messages;
+}
+
+/**
+ * Messages about a type that cannot be resolved yet: a red test imports a file or an export the story predicts and the
+ * developer has not written. They go away with the code, so the red gate leaves them out.
+ */
+const UNRESOLVED_TYPE = /error typed|could not be resolved|cannot be resolved/;
+
+/** In a test file that imports a missing file, values from it are `any` until the code exists. */
+const ANY_TYPE = /`any`/;
+
+const RELATIVE_IMPORT = /^\s*(?:import|export)\s[^;]*?\bfrom\s*["'](\.{1,2}\/[^"']+)["']|^\s*import\s*["'](\.{1,2}\/[^"']+)["']/gm;
+
+/** Worktree paths of the relative modules a source imports or re-exports at the start of a line. Pure. */
+export function relativeImports(file: string, source: string): string[] {
+  return [...source.matchAll(RELATIVE_IMPORT)].map((match) => normalize(join(dirname(file), match[1] ?? match[2] ?? "")));
+}
+
+/**
+ * Problems of the linter on the story's test files at red (hotfix after REQ-008/S-3, S-7); empty when they are clean.
+ * `missing` lists the test files that import a file that does not exist yet: their `any` messages are left out too. Pure.
+ */
+export function redLintProblems(messages: readonly LintMessage[], testDir: string, missing: readonly string[]): Problem[] {
+  return messages
+    .filter((item) => isUnder(item.file, testDir) && !UNRESOLVED_TYPE.test(item.message))
+    .filter((item) => !(missing.includes(item.file) && (ANY_TYPE.test(item.message) || item.rule.startsWith("@typescript-eslint/no-unsafe-"))))
+    .map((item) => ({ ...problem("RED_LINT", `${item.file}:${String(item.line)} ${item.rule}: ${item.message}`, 1), path: item.file }));
 }
