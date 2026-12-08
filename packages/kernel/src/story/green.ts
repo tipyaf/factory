@@ -79,3 +79,31 @@ export function greenPrompt(input: GreenPromptInput): string {
   }
   return lines.join("\n") + "\n";
 }
+
+/** The checkable rules and forbidden patterns of a stack profile. */
+export interface ProfileChecks {
+  readonly rules: readonly { readonly id: string; readonly check: string }[];
+  readonly forbidden: readonly string[];
+}
+
+/** Reads the checkable rules and forbidden patterns of a stack profile text; anything else is left out. Pure. */
+export function readProfileChecks(data: unknown): ProfileChecks {
+  const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+  const rules: { id: string; check: string }[] = [];
+  for (const rule of Array.isArray(record["rules"]) ? (record["rules"] as unknown[]) : []) {
+    const entry = typeof rule === "object" && rule !== null ? (rule as Record<string, unknown>) : {};
+    if (typeof entry["id"] === "string" && typeof entry["check"] === "string") rules.push({ id: entry["id"], check: entry["check"] });
+  }
+  const patterns = record["forbidden_patterns"];
+  return { rules, forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [] };
+}
+
+/** A rule check command with `{changed}` replaced by the changed files, space-separated. Pure. */
+export function ruleCommand(check: string, changed: readonly string[]): string {
+  return check.split("{changed}").join(changed.join(" "));
+}
+
+/** One line per problem, `path:line CODE message`. Pure. */
+export function problemLines(problems: readonly { readonly code: string; readonly message: string; readonly path?: string; readonly line?: number }[]): string {
+  return problems.map((item) => `${item.path === undefined ? "" : `${item.path}${item.line === undefined ? "" : `:${String(item.line)}`} `}${item.code} ${item.message}`).join("\n");
+}

@@ -46,7 +46,7 @@ function checklist(stage: string, items: readonly string[], target = "REQ-010/S-
 }
 
 const SPECS_ITEMS = ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"];
-const BUILD_ITEMS = ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "typecheck-lint-clean"];
+const BUILD_ITEMS = ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified"];
 
 const FILES: Readonly<Record<string, string>> = {
   [`${ROOT}/.factory/project.yaml`]: "format: 1\ncomponents:\n  kernel: {}\n",

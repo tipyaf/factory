@@ -8,7 +8,20 @@ export interface LoopConfig {
   readonly mainBranch: string;
   readonly maxGreenRuns: number;
   /** Component ID → path and stack profile (relative to `.factory/`). */
-  readonly components: Readonly<Record<string, { readonly path: string; readonly profile?: string }>>;
+  readonly components: Readonly<Record<string, ComponentConfig>>;
+}
+
+export interface ComponentConfig {
+  readonly path: string;
+  readonly profile?: string;
+  /** Globs (relative to the component) of decision files. */
+  readonly businessLogic: readonly string[];
+  /** Globs (relative to the component) of I/O files. */
+  readonly io: readonly string[];
+}
+
+function textList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -28,12 +41,13 @@ export function readLoopConfig(text: string): LoopConfig {
   const repositories = Array.isArray(project["repositories"]) ? (project["repositories"] as unknown[]) : [];
   const branch = record(repositories[0])["main_branch"];
   const max = record(data["story_loop"])["max_green_runs"];
-  const components: Record<string, { path: string; profile?: string }> = {};
+  const components: Record<string, ComponentConfig> = {};
   for (const [id, value] of Object.entries(record(data["components"]))) {
     const path = record(value)["path"];
     const profile = record(value)["stack_profile"];
     if (typeof path !== "string") continue;
-    components[id] = typeof profile === "string" ? { path, profile } : { path };
+    const lists = { businessLogic: textList(record(value)["business_logic"]), io: textList(record(value)["io"]) };
+    components[id] = typeof profile === "string" ? { path, profile, ...lists } : { path, ...lists };
   }
   return {
     level: typeof level === "string" && /^L[0-4]$/.test(level) ? level : "unknown",

@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { testTitles } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -21,6 +22,8 @@ export interface RedCheck {
   readonly sources: Readonly<Record<string, string>>;
   readonly results: readonly TestFileResult[];
   readonly predictedFiles: readonly string[];
+  /** Most tests that may name one AC (ADR-0012); no budget check when absent. */
+  readonly budget?: number;
 }
 
 function escape(text: string): string {
@@ -64,6 +67,15 @@ export function checkRed(check: RedCheck): Problem[] {
   for (const criterion of check.criteria) {
     if (!sources.some((source) => namesCriterion(source, criterion))) {
       problems.push(problem("RED_AC_UNCOVERED", `${criterion} is named by no test title`, 1));
+    }
+  }
+  if (check.budget !== undefined) {
+    const titles = sources.flatMap((source) => testTitles(source));
+    for (const criterion of check.criteria) {
+      const count = titles.filter((title) => titleNamesCriterion(title, criterion)).length;
+      if (count > check.budget) {
+        problems.push(problem("RED_OVER_BUDGET", `${criterion} is named by ${String(count)} test titles, over the budget of ${String(check.budget)}`, 1));
+      }
     }
   }
   let failing = 0;
