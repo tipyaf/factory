@@ -7,6 +7,8 @@ export interface LoopConfig {
   readonly level: string;
   readonly mainBranch: string;
   readonly maxGreenRuns: number;
+  /** `story_loop.review` (absent: off): `fx story run` runs the review and the fix round. */
+  readonly review?: boolean;
   /** Component ID → path and stack profile (relative to `.factory/`). */
   readonly components: Readonly<Record<string, ComponentConfig>>;
 }
@@ -54,6 +56,7 @@ export function readLoopConfig(text: string): LoopConfig {
     mainBranch: typeof branch === "string" && branch !== "" ? branch : "main",
     maxGreenRuns: Number.isInteger(max) && (max as number) > 0 ? (max as number) : 3,
     components,
+    ...(record(data["story_loop"])["review"] === true ? { review: true } : {}),
   };
 }
 

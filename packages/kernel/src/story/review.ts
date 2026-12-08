@@ -1,6 +1,7 @@
 import { parse } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import type { StepRecord } from "./steps.ts";
 
 export type Severity = "high" | "medium" | "low";
 
@@ -132,4 +133,13 @@ export function classifyFindings(
     const mine = item.criterion !== undefined && criteria.includes(item.criterion);
     return { ...item, class: mine ? "fix" : "advisory" };
   });
+}
+
+/** True when the target has a `review` record and either none of its findings is `fix` or a `review_fixed` record follows it. Pure. */
+export function reviewClosed(steps: readonly StepRecord[], target: string): boolean {
+  const mine = steps.filter((record) => record.target === target);
+  const review = mine.findLast((record) => record.step === "review");
+  if (review === undefined) return false;
+  if (!(review.findings ?? []).some((item) => item.class === "fix")) return true;
+  return mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_fixed");
 }

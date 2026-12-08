@@ -39,8 +39,23 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   const problems: Problem[] = [];
   if (first.subject !== red) problems.push(order(`${named(first)} comes first; the first commit must be "${red}"`));
   else for (const file of first.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(first)} changes ${file}, outside ${testDir}/`));
+  const review = `test(${target}): review`;
+  const reviewFix = `feat(${target}): review fix`;
   let afterGreen = false;
+  let reviews = 0;
   for (const commit of rest) {
+    if (commit.subject === review) {
+      if (!afterGreen) problems.push(order(`${named(commit)} comes before the green commit`));
+      else if (reviews > 0) problems.push(order(`${named(commit)} is a second review commit`));
+      else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
+      reviews += 1;
+      continue;
+    }
+    if (commit.subject === reviewFix) {
+      const tests = commit.files.filter((path) => isUnder(path, testDir));
+      if (tests.length > 0) problems.push(order(`${named(commit)} changes ${tests.join(", ")}; a review fix changes no test`));
+      continue;
+    }
     if (DISPUTE_SUBJECT.test(commit.subject) && commit.subject.startsWith(`test(${target}): dispute `)) {
       if (afterGreen) problems.push(order(`${named(commit)} comes after a green commit`));
       else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
@@ -55,14 +70,14 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
 }
 
 /** The result of one `build` checklist item: covered, or missing with the reason. */
-export type BuildItem = { readonly id: string; readonly reason?: string };
+export type BuildItem = { readonly id: string; readonly reason?: string; /** Anchor of a covered item, instead of the story file. */ readonly anchor?: string };
 
 /** The `build` checklist the landing writes from its own checks, every item anchored to the story file. Pure. */
 export function buildChecklist(target: string, storyPath: string, results: readonly BuildItem[]): string {
   const items = REQUIRED_ITEMS.build.map((id) => {
     const reason = results.find((item) => item.id === id)?.reason ?? "not checked";
-    const covered = results.some((item) => item.id === id && item.reason === undefined);
-    return covered ? { id, state: "covered", anchor: storyPath } : { id, state: "missing", reason };
+    const covered = results.find((item) => item.id === id && item.reason === undefined);
+    return covered !== undefined ? { id, state: "covered", anchor: covered.anchor ?? storyPath } : { id, state: "missing", reason };
   });
   return stringify({ format: 1, stage: "build", target, items });
 }
