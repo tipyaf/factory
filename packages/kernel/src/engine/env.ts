@@ -1,10 +1,36 @@
 /** Credentials that would replace the subscription login (ADR-0065). */
 const CREDENTIALS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
-/**
- * The environment a process started for an agent runs with: `env` without the credentials. Used for the agent
- * itself and for the commands the kernel runs on an agent's behalf, such as a reviewer's proofs. Pure.
- */
+/** The environment the Claude Code process of an agent runs with: `env` without the credentials. Pure. */
 export function agentEnv(env: Readonly<Record<string, string | undefined>> | undefined): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(env ?? {}).filter(([name]) => !CREDENTIALS.includes(name)));
+}
+
+/**
+ * Variables a proof command may see: what a test or lint command (`pnpm test`, `pnpm exec vitest run`,
+ * `pnpm lint`) needs, and nothing that can carry a secret.
+ */
+const PROOF_VARIABLES = [
+  "PATH", // finds sh, node and pnpm
+  "HOME", // pnpm's store and config, git's config
+  "TMPDIR", // the user's temporary directory on macOS
+  "LANG", // locale of tool messages and string ordering
+  "TERM", // terminal type for tools that format their output
+  "USER", // the user's name, read by os.userInfo fallbacks and git
+  "LOGNAME", // the same, for tools that read it instead of USER
+  "SHELL", // the shell pnpm runs scripts with
+  "TZ", // time zone of dates in test output
+  "CI", // tools switch to non-interactive output, as in CI
+];
+
+/** Locale categories (`LC_ALL`, `LC_CTYPE`…), kept with LANG. */
+const LOCALE_PREFIX = "LC_";
+
+/** The environment a reviewer's proof command runs with: only the allowlisted variables of `env`. Pure. */
+export function proofEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined && (PROOF_VARIABLES.includes(name) || name.startsWith(LOCALE_PREFIX))) kept[name] = value;
+  }
+  return kept;
 }

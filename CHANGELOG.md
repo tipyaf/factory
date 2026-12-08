@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 - Red gate: ESLint runs on the test files a red changed (`RED_LINT`), so a lint error in a red test goes back to the test author instead of blocking the developer, who cannot edit tests. Messages about types the story has not written yet are left to green.
-- Review: a finding's proof command is replayed with the environment agents run with, so the `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` of `fx` no longer reach it.
+- Review: a finding's proof command is replayed with only an allowlisted environment (`PATH`, `HOME`, `TMPDIR`, locale, `TERM`, `USER`, `LOGNAME`, `SHELL`, `TZ`, `CI`), so the tokens and credentials in the environment of `fx` (`GH_TOKEN`, `ANTHROPIC_API_KEY`…) no longer reach it.
 - Review: a proof command runs in its own process group, and the whole group is killed at the 120 s timeout, so a child such as `pnpm test` no longer outlives it.
 
 ## W0 — Bootstrap kernel (2026-12-07)

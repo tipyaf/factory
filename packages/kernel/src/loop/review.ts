@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
-import { agentEnv } from "../engine/env.ts";
+import { proofEnv } from "../engine/env.ts";
 import { git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -34,14 +34,14 @@ function killGroup(pid: number | undefined): void {
 }
 
 /**
- * Runs a finding's proof command with `sh -c` from the worktree, with the environment agents run with (no
- * credentials). The command runs in its own process group: at the timeout the whole group is killed, so a child such
- * as a test runner does not outlive it.
+ * Runs a finding's proof command with `sh -c` from the worktree, with only the allowlisted variables of the
+ * environment (`proofEnv`), so no token of `fx` reaches it. The command runs in its own process group: at the timeout
+ * the whole group is killed, so a child such as a test runner does not outlive it.
  */
 export function replayProof(command: string, worktree: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
   return new Promise((resolve) => {
     let timedOut = false;
-    const child = spawn("sh", ["-c", command], { cwd: worktree, env: agentEnv(process.env), stdio: "ignore", detached: true });
+    const child = spawn("sh", ["-c", command], { cwd: worktree, env: proofEnv(process.env), stdio: "ignore", detached: true });
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);

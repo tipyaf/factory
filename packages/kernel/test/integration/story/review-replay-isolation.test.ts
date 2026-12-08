@@ -1,10 +1,12 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { replayProof } from "../../../src/loop/review.ts";
 
-const SET = { ANTHROPIC_API_KEY: "sk-ant-fake-key", ANTHROPIC_AUTH_TOKEN: "fake-token", FX_REPLAY_PROBE: "visible" };
+const SET = { GH_TOKEN: "ghp_fake_token", ANTHROPIC_API_KEY: "sk-ant-fake-key", ANTHROPIC_AUTH_TOKEN: "fake-token", FX_REPLAY_PROBE: "set" };
+const REPO = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 function alive(pid: number): boolean {
   try {
@@ -47,13 +49,17 @@ describe("review proof replay isolation", () => {
     await rm(worktree, { recursive: true, force: true });
   });
 
-  it("keeps the credentials of fx out of the proof's environment", async () => {
+  it("keeps the tokens and credentials of fx out of the proof's environment", async () => {
+    expect(await replayProof('test -z "$GH_TOKEN"', worktree)).toEqual({ exitCode: 0, timedOut: false });
     expect(await replayProof('test -z "$ANTHROPIC_API_KEY"', worktree)).toEqual({ exitCode: 0, timedOut: false });
     expect(await replayProof('test -z "$ANTHROPIC_AUTH_TOKEN"', worktree)).toEqual({ exitCode: 0, timedOut: false });
+    expect(await replayProof('test -z "$FX_REPLAY_PROBE"', worktree)).toEqual({ exitCode: 0, timedOut: false });
   });
 
-  it("gives the proof the environment agents run with", async () => {
-    expect(await replayProof('test "$FX_REPLAY_PROBE" = visible', worktree)).toEqual({ exitCode: 0, timedOut: false });
+  it("keeps PATH and HOME, so a pnpm proof still runs", async () => {
+    const home = process.env["HOME"] ?? "";
+    expect(await replayProof(`test "$HOME" = '${home}'`, worktree)).toEqual({ exitCode: 0, timedOut: false });
+    expect(await replayProof("pnpm exec vitest --version", REPO, 60_000)).toEqual({ exitCode: 0, timedOut: false });
   });
 
   it("kills the proof's children at the timeout, even one that ignores SIGTERM", async () => {
