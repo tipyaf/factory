@@ -1,12 +1,15 @@
 import { join } from "node:path";
 import { checkProjectSpecs } from "../spec/check.ts";
 import { problem } from "../spec/common.ts";
+import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { readLoopConfig } from "../story/config.ts";
 import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
+import { decisionWithoutUnit } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
 import { STAGES, type Stage } from "./required-items.ts";
 
@@ -50,6 +53,27 @@ async function earlierStages(input: GateInput, storyPath: string): Promise<Probl
   return problems;
 }
 
+async function decisionProblem(
+  root: string,
+  storyText: string,
+  summary: ReturnType<typeof checkStorySource>["summary"],
+  fs: SpecFs,
+): Promise<Problem | undefined> {
+  const read = parseSpecText(storyText);
+  const projectText = await fs.readText(join(root, ".factory/project.yaml"));
+  const componentId = summary?.component?.id;
+  if (!read.ok || projectText === undefined || componentId === undefined) return undefined;
+  const component = readLoopConfig(projectText).components[componentId];
+  const predicted = read.file.frontMatter["predicted_files"];
+  if (component === undefined || !Array.isArray(predicted)) return undefined;
+  return decisionWithoutUnit({
+    predictedFiles: predicted.filter((item): item is string => typeof item === "string"),
+    componentPath: component.path,
+    businessLogic: component.businessLogic,
+    levels: summary?.criteria.map((criterion) => criterion.level) ?? [],
+  });
+}
+
 /**
  * Runs gate layers 1 and 2 for one stage of one story: spec checks, checklist, anchors, earlier stages.
  * Reads through `fs` and writes nothing; the caller appends the record.
@@ -86,6 +110,10 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
 
   const storyText = (await fs.readText(join(root, storyPath))) ?? "";
   const summary = checkStorySource({ fileName: `${story}.md`, requestFolder: request, text: storyText }).summary;
+  if (stage === "specs") {
+    const found = await decisionProblem(root, storyText, summary, fs);
+    if (found !== undefined) problems.push(recorded(found, storyPath));
+  }
   const upstream = upstreamSet({
     request,
     story,
