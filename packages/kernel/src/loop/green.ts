@@ -23,6 +23,7 @@ import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists } from "./util.ts";
+import { handleQuestion, QUESTION_FILE } from "./question.ts";
 
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
@@ -77,7 +78,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
   const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
-  const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE] };
+  const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE, QUESTION_FILE] };
   const runners = await namedTestRunners(context);
   const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
   const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
@@ -93,9 +94,14 @@ export async function developerStep(context: StoryContext, clock: Clock, options
       await appendDefect(context, clock, "test_tampering", tampering);
       return { ok: false, problems: tampering };
     }
+    const asked = await handleQuestion(context, clock, "developer");
+    if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
     const disputed = await handleDispute(context, clock);
     if (disputed.outcome !== undefined) return disputed.outcome;
-    failures = disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok);
+    failures = [
+      ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
+      ...(disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok)),
+    ];
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree));

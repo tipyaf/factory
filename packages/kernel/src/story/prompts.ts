@@ -40,6 +40,8 @@ export interface RedPromptInput {
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
   readonly budget?: number;
+  /** Problems of an invalid `.fx/question.yaml`, shown as a failed check named `question file`. */
+  readonly questionProblems?: readonly Problem[];
 }
 
 function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
@@ -63,6 +65,9 @@ export function redPrompt(input: RedPromptInput): string {
   lines.push("", "## Existing test helpers", "", ...(input.helpers.length === 0 ? ["(none)"] : input.helpers.map((path) => `- ${path}`)));
   if (input.problems.length > 0) {
     lines.push("", "## The previous attempt failed the red gate", "", ...problemLines(input.problems));
+  }
+  if (input.questionProblems !== undefined && input.questionProblems.length > 0) {
+    lines.push("", "## The previous attempt failed the check: question file", "", ...problemLines(input.questionProblems));
   }
   return lines.join("\n") + "\n";
 }
