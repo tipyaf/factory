@@ -1,4 +1,5 @@
 import type { Problem } from "../spec/read.ts";
+import { tail } from "./green.ts";
 
 export interface PromptRunner {
   readonly name: string;
@@ -112,6 +113,41 @@ export function disputePrompt(input: DisputePromptInput): string {
   lines.push(...factSections(input.component, input.runners));
   if (input.problems.length > 0) {
     lines.push("", "## The previous ruling was refused", "", ...problemLines(input.problems));
+  }
+  return lines.join("\n") + "\n";
+}
+
+export interface ReviewPromptInput {
+  readonly target: string;
+  readonly storyPath: string;
+  readonly storyText: string;
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  /** The diff of the story branch against the integration branch. */
+  readonly diff: string;
+  /** Problems of the previous attempt's review file. */
+  readonly problems: readonly Problem[];
+  readonly component?: string;
+  readonly runners?: readonly PromptRunner[];
+}
+
+const DIFF_LIMIT = 12_000;
+
+/** The prompt of a reviewer run (REQ-011/S-3). Pure. */
+export function reviewPrompt(input: ReviewPromptInput): string {
+  const lines = [
+    `Review the work of story ${input.target}. Write at most 8 proven findings in \`.fx/review.yaml\`; change no other file.`,
+    "",
+    `## Story (${input.storyPath})`,
+    "",
+    input.storyText.trim(),
+    "",
+    "## Rules",
+  ];
+  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
+  lines.push(...factSections(input.component, input.runners));
+  lines.push("", "## Diff of the story branch", "", "```diff", tail(input.diff, DIFF_LIMIT).trimEnd(), "```");
+  if (input.problems.length > 0) {
+    lines.push("", "## The previous review file was refused", "", ...problemLines(input.problems));
   }
   return lines.join("\n") + "\n";
 }
