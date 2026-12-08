@@ -35,6 +35,33 @@ describe("REQ-004/S-6 commit order check", () => {
   });
 });
 
+describe("REQ-009/S-3 commit order with dispute commits", () => {
+  const DISPUTE: StoryCommit = { sha: "ddddddd4444", subject: `test(${T}): dispute 1`, files: [`${TEST_DIR}/unit/math.test.ts`] };
+
+  function expectOneProblem(commits: readonly StoryCommit[], reason: RegExp | string): void {
+    const problems = checkCommitOrder({ target: T, testDir: TEST_DIR, commits });
+    expect(problems.map((item) => item.code)).toEqual(["COMMIT_ORDER"]);
+    const message = problems[0]?.message ?? "";
+    expect(message).toContain("ddddddd");
+    expect(message).toContain(DISPUTE.subject);
+    if (typeof reason === "string") expect(message).toContain(reason);
+    else expect(message).toMatch(reason);
+  }
+
+  it("REQ-009/S-3/AC-1 accepts dispute commits between red and green", () => {
+    expect(check([RED, DISPUTE, GREEN])).toEqual([]);
+    expect(check([RED, DISPUTE, { ...DISPUTE, sha: "eeeeeee5555", subject: `test(${T}): dispute 12` }, GREEN])).toEqual([]);
+  });
+
+  it("REQ-009/S-3/AC-2 refuses a dispute commit after a green commit", () => {
+    expectOneProblem([RED, GREEN, DISPUTE], /after (a|the) (first )?green commit/);
+  });
+
+  it("REQ-009/S-3/AC-2 refuses a dispute commit changing a file outside the test folder", () => {
+    expectOneProblem([RED, { ...DISPUTE, files: [...DISPUTE.files, "packages/kernel/src/other.ts"] }, GREEN], "packages/kernel/src/other.ts");
+  });
+});
+
 describe("REQ-004/S-6 build checklist", () => {
   it("REQ-004/S-6/AC-1 the landing writes a build checklist from its own checks", () => {
     const story = ".factory/requests/REQ-010/stories/S-1.md";
