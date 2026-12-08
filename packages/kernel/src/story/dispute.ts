@@ -1,6 +1,7 @@
 import { parse } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import type { StepRecord } from "./steps.ts";
 
 export interface Dispute {
   readonly test: string;
@@ -100,4 +101,20 @@ export function readRuling(text: string): RulingRead {
     ruling: { verdict: values["verdict"] === "accepted" ? "accepted" : "rejected", reason: values["reason"] ?? "" },
     problems,
   };
+}
+
+export type DisputePlan = { readonly action: "record"; readonly n: number } | { readonly action: "limit" };
+
+/** Number the next dispute of the target, or stop at the limit (ADR-0011). Pure. */
+export function planDispute(records: readonly StepRecord[], target: string, max: number): DisputePlan {
+  const k = records.filter((record) => record.target === target && record.step === "dispute").length;
+  return k < max ? { action: "record", n: k + 1 } : { action: "limit" };
+}
+
+/** The latest dispute of the target when no ruling of the target has the same number. Pure. */
+export function openDispute(records: readonly StepRecord[], target: string): StepRecord | undefined {
+  const latest = records.findLast((record) => record.target === target && record.step === "dispute");
+  if (latest === undefined) return undefined;
+  const ruled = records.some((record) => record.target === target && record.step === "ruling" && record.n === latest.n);
+  return ruled ? undefined : latest;
 }
