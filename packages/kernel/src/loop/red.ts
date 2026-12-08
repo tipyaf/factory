@@ -100,9 +100,10 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
   let problems: Problem[] = [];
   let output = "";
+  let questionProblems: Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget });
+    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, questionProblems });
     const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
     const infra = await infraDefect(context, clock, run);
@@ -110,10 +111,12 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     const asked = await handleQuestion(context, clock, "test-author");
     if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
     if (asked.invalid !== undefined) {
-      problems = [...asked.invalid];
+      problems = [];
+      questionProblems = [...asked.invalid];
       output = "";
       continue;
     }
+    questionProblems = [];
     ({ problems, output } = await redGate(context, budget));
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
@@ -122,6 +125,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       return { ok: true, detail: `red committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
-  await appendDefect(context, clock, "red_failed", problems, output);
-  return { ok: false, problems };
+  const failed = [...problems, ...questionProblems];
+  await appendDefect(context, clock, "red_failed", failed, output);
+  return { ok: false, problems: failed };
 }
