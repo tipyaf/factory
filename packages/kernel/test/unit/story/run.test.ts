@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverrideRecord } from "../../../src/state/records.ts";
+import { answersOf } from "../../../src/story/question.ts";
 import { openDefect, planRun } from "../../../src/story/run.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
@@ -62,5 +63,19 @@ describe("REQ-012/S-7 answered questions", () => {
     expect(openDefect([open], [], T, [answer("2026-12-07T10:30:00.000Z", "Q-2")])).toBe(open);
     const stuck = defect("2026-12-07T10:00:00.000Z");
     expect(openDefect([stuck], [], T, [answer("2026-12-07T10:30:00.000Z", "Q-1")])).toBe(stuck);
+  });
+
+  it("REQ-012/S-7/AC-1 an answer never clears a defect of another kind, even when its problem names the question", () => {
+    const stuck: StepRecord = { ...questionDefect("2026-12-07T10:00:00.000Z", "Q-1"), kind: "stuck" };
+    expect(openDefect([stuck], [], T, [answer("2026-12-07T10:30:00.000Z", "Q-1")])).toBe(stuck);
+  });
+
+  it("REQ-012/S-7/AC-1 answers read from questions.jsonl keep their at, so an answer before the defect does not clear it", () => {
+    const open = questionDefect("2026-12-07T10:00:00.000Z", "Q-1");
+    const asked = { record: "question", at: "2026-12-07T08:00:00.000Z", level: "L0", id: "Q-1", target: T, agent: "developer", question: "Round?", blocks: "AC-2", recommended: "Down.", why: "silent" };
+    const before = answersOf([asked, answer("2026-12-07T09:00:00.000Z", "Q-1")]);
+    expect(before).toMatchObject([{ id: "Q-1", at: "2026-12-07T09:00:00.000Z" }]);
+    expect(openDefect([open], [], T, before)).toBe(open);
+    expect(openDefect([open], [], T, answersOf([asked, answer("2026-12-07T10:30:00.000Z", "Q-1")]))).toBeUndefined();
   });
 });

@@ -81,4 +81,28 @@ describe("REQ-012/S-7 fx question answer", () => {
       expect(await jsonLines(repo.root, QUESTIONS)).toEqual([]);
     });
   });
+
+  it("REQ-012/S-7/AC-3 two concurrent answers to Q-1 record exactly one answer and refuse the other with QUESTION_ANSWERED", async () => {
+    await withStoryRepo(async (repo) => {
+      await stoppedByQuestion(repo);
+      const results = await Promise.all([fx(["question", "answer", "Q-1", "--text", "A warning."], repo.root), fx(["question", "answer", "Q-1", "--text", "An error."], repo.root)]);
+      expect(results.map((r) => r.code).sort()).toEqual([0, 1]);
+      expect(results.map((r) => r.stdout + r.stderr).join("\n")).toContain("QUESTION_ANSWERED");
+      expect((await jsonLines(repo.root, QUESTIONS)).filter((r) => r["record"] === "answer")).toHaveLength(1);
+    });
+  });
+});
+
+describe("REQ-012/S-7 fx inbox", () => {
+  it("REQ-012/S-7/AC-2 fx inbox prints a question holding a newline on one line", async () => {
+    await withStoryRepo(async (repo) => {
+      await appendLine(repo.root, QUESTIONS, { record: "question", at: ASKED, level: "L0", id: "Q-1", target: TARGET, agent: "developer", question: "Warn or error?\nSee half(3).", blocks: "AC-2", recommended: "A warning.", why: "silent" });
+      const result = await fx(["inbox"], repo.root);
+      expect(result.code).toBe(0);
+      const lines = result.stdout.split("\n").filter((line) => line.trim() !== "");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("Q-1");
+      expect(lines[0]).toContain("See half(3).");
+    });
+  });
 });
