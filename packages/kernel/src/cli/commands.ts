@@ -1,5 +1,6 @@
 import { checkCommand } from "./commands/check.ts";
 import { gateCommand } from "./commands/gate.ts";
+import { levelCommand } from "./commands/level.ts";
 import { runsCommand } from "./commands/runs.ts";
 import { specCommand } from "./commands/spec-check.ts";
 import { stateCommand } from "./commands/state.ts";
@@ -15,5 +16,6 @@ export function defaultRegistry(): Registry {
   registry.register(runsCommand);
   registry.register(storyCommand);
   registry.register(stateCommand);
+  registry.register(levelCommand);
   return registry;
 }
