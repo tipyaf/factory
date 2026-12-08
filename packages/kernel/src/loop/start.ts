@@ -27,7 +27,7 @@ async function linkDependencies(root: string, worktree: string): Promise<void> {
   }
   const exclude = join(await gitOk(["rev-parse", "--git-common-dir"], root).then((dir) => join(root, dir)), "info", "exclude");
   const text = await readFile(exclude, "utf8").catch(() => "");
-  const missing = ["node_modules", ".vitest"].filter((pattern) => !text.split("\n").includes(pattern));
+  const missing = ["node_modules", ".vitest", ".fx"].filter((pattern) => !text.split("\n").includes(pattern));
   if (missing.length > 0) await appendFile(exclude, `${text === "" || text.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
 }
 
