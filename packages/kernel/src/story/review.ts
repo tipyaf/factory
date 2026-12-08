@@ -1,0 +1,112 @@
+import { parse } from "yaml";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+
+export type Severity = "high" | "medium" | "low";
+
+export interface Finding {
+  readonly title: string;
+  readonly severity: Severity;
+  readonly criterion?: string;
+  readonly rule?: string;
+  readonly proof: { readonly command: string; readonly output: string };
+}
+
+export interface ReviewRead {
+  readonly findings?: readonly Finding[];
+  readonly problems: readonly Problem[];
+}
+
+const CODE = "REVIEW_INVALID";
+const MAX_FINDINGS = 8;
+const SEVERITIES: readonly Severity[] = ["high", "medium", "low"];
+const FULL_AC_ID = /^REQ-\d+\/S-\d+\/AC-\d+$/;
+const RULE_ID = /^[A-Z]+-\d+$/;
+const KEYS = ["title", "severity", "criterion", "rule", "proof"];
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isMap(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function checkFinding(raw: unknown, position: number): { finding?: Finding; problems: Problem[] } {
+  const where = `finding ${String(position)}`;
+  const bad = (message: string): Problem => problem(CODE, `${where}: ${message}`, 1);
+  if (!isMap(raw)) return { problems: [bad("must be a mapping")] };
+  const problems: Problem[] = [];
+  if (!isText(raw["title"])) problems.push(bad("`title` must be a non-empty text"));
+  const severity = SEVERITIES.find((item) => item === raw["severity"]);
+  if (severity === undefined) problems.push(bad("`severity` must be `high`, `medium` or `low`"));
+  const hasCriterion = Object.hasOwn(raw, "criterion");
+  const hasRule = Object.hasOwn(raw, "rule");
+  if (!hasCriterion && !hasRule) problems.push(bad("needs at least one of `criterion` and `rule`"));
+  const criterion = raw["criterion"];
+  if (hasCriterion && !(typeof criterion === "string" && FULL_AC_ID.test(criterion))) {
+    problems.push(bad("`criterion` must be a full AC ID (REQ-<n>/S-<n>/AC-<n>)"));
+  }
+  const rule = raw["rule"];
+  if (hasRule && !(typeof rule === "string" && RULE_ID.test(rule))) {
+    problems.push(bad("`rule` must be a rule ID such as CODE-002"));
+  }
+  const proof = raw["proof"];
+  if (!isMap(proof)) {
+    problems.push(bad("`proof` must be a mapping with `command` and `output`"));
+  } else {
+    if (!isText(proof["command"])) problems.push(bad("`proof.command` must be a non-empty text"));
+    if (typeof proof["output"] !== "string") problems.push(bad("`proof.output` must be a text"));
+    for (const key of Object.keys(proof)) {
+      if (key !== "command" && key !== "output") problems.push(bad(`unknown key \`proof.${key}\``));
+    }
+  }
+  for (const key of Object.keys(raw)) {
+    if (!KEYS.includes(key)) problems.push(bad(`unknown key \`${key}\``));
+  }
+  if (problems.length > 0 || !isText(raw["title"]) || severity === undefined || !isMap(proof)) return { problems };
+  return {
+    finding: {
+      title: raw["title"],
+      severity,
+      ...(hasCriterion ? { criterion: criterion as string } : {}),
+      ...(hasRule ? { rule: rule as string } : {}),
+      proof: { command: proof["command"] as string, output: proof["output"] as string },
+    },
+    problems,
+  };
+}
+
+/** Reads the text of `.fx/review.yaml`: the findings, most severe first, or the problems. Pure. */
+export function readReview(text: string): ReviewRead {
+  let data: unknown;
+  try {
+    data = parse(text);
+  } catch {
+    data = undefined;
+  }
+  if (!isMap(data)) return { problems: [problem(CODE, "the file is not a YAML mapping", 1)] };
+  const problems: Problem[] = [];
+  if (data["format"] !== 1) problems.push(problem(CODE, "`format` must be 1", 1));
+  for (const key of Object.keys(data)) {
+    if (key !== "format" && key !== "findings") problems.push(problem(CODE, `unknown key \`${key}\``, 1));
+  }
+  const list = data["findings"];
+  if (!Array.isArray(list)) {
+    problems.push(problem(CODE, "`findings` must be a list", 1));
+    return { problems };
+  }
+  if (list.length > MAX_FINDINGS) {
+    problems.push(problem(CODE, `${String(list.length)} findings; at most ${String(MAX_FINDINGS)} are allowed`, 1));
+    return { problems };
+  }
+  const findings: Finding[] = [];
+  list.forEach((raw: unknown, index) => {
+    const checked = checkFinding(raw, index + 1);
+    problems.push(...checked.problems);
+    if (checked.finding !== undefined) findings.push(checked.finding);
+  });
+  if (problems.length > 0) return { problems };
+  const sorted = SEVERITIES.flatMap((severity) => findings.filter((item) => item.severity === severity));
+  return { findings: sorted, problems };
+}
