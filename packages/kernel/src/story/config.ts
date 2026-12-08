@@ -7,6 +7,8 @@ export interface LoopConfig {
   readonly level: string;
   readonly mainBranch: string;
   readonly maxGreenRuns: number;
+  /** `story_loop.infra_retry_delays_ms` (absent: `DEFAULT_INFRA_DELAYS`): the wait before each retry of an infrastructure failure (ADR-0042). */
+  readonly infraRetryDelays?: readonly number[];
   /** `story_loop.review` (absent: off): `fx story run` runs the review and the fix round. */
   readonly review?: boolean;
   /** Component ID → path and stack profile (relative to `.factory/`). */
@@ -30,6 +32,8 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+export const DEFAULT_INFRA_DELAYS: readonly number[] = [1000, 4000, 16000];
+
 /** Reads the loop settings of `project.yaml`, with defaults for what is absent. Pure. */
 export function readLoopConfig(text: string): LoopConfig {
   let data: Record<string, unknown>;
@@ -43,6 +47,7 @@ export function readLoopConfig(text: string): LoopConfig {
   const repositories = Array.isArray(project["repositories"]) ? (project["repositories"] as unknown[]) : [];
   const branch = record(repositories[0])["main_branch"];
   const max = record(data["story_loop"])["max_green_runs"];
+  const delays = record(data["story_loop"])["infra_retry_delays_ms"];
   const components: Record<string, ComponentConfig> = {};
   for (const [id, value] of Object.entries(record(data["components"]))) {
     const path = record(value)["path"];
@@ -56,6 +61,7 @@ export function readLoopConfig(text: string): LoopConfig {
     mainBranch: typeof branch === "string" && branch !== "" ? branch : "main",
     maxGreenRuns: Number.isInteger(max) && (max as number) > 0 ? (max as number) : 3,
     components,
+    ...(Array.isArray(delays) && delays.every((item) => Number.isInteger(item) && (item as number) >= 0) ? { infraRetryDelays: delays as number[] } : {}),
     ...(record(data["story_loop"])["review"] === true ? { review: true } : {}),
   };
 }
