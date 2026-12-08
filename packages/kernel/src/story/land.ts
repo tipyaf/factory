@@ -27,6 +27,8 @@ function named(commit: StoryCommit): string {
   return `${commit.sha.slice(0, 7)} "${commit.subject}"`;
 }
 
+const DISPUTE_SUBJECT = /^test\(.*\): dispute \d+$/;
+
 /** One red commit first, touching only tests; no later commit touches tests; a green commit (REQ-004/S-6). Pure. */
 export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   const { target, testDir, commits } = input;
@@ -37,7 +39,14 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   const problems: Problem[] = [];
   if (first.subject !== red) problems.push(order(`${named(first)} comes first; the first commit must be "${red}"`));
   else for (const file of first.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(first)} changes ${file}, outside ${testDir}/`));
+  let afterGreen = false;
   for (const commit of rest) {
+    if (DISPUTE_SUBJECT.test(commit.subject) && commit.subject.startsWith(`test(${target}): dispute `)) {
+      if (afterGreen) problems.push(order(`${named(commit)} comes after a green commit`));
+      else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
+      continue;
+    }
+    if (commit.subject === green) afterGreen = true;
     if (commit.subject === red) problems.push(order(`${named(commit)} is a second red commit`));
     for (const file of commit.files.filter((path) => isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file} after the red commit`));
   }
