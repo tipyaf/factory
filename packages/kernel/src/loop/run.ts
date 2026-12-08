@@ -6,12 +6,15 @@ import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type Override
 import { readSteps } from "../state/steps.ts";
 import { planRetry } from "../story/retry.ts";
 import { openDispute } from "../story/dispute.ts";
-import { openDefect, planRun } from "../story/run.ts";
+import { nextAfterGreen, openDefect, planRun } from "../story/run.ts";
+import { reviewClosed } from "../story/review.ts";
 import { hasStep, type StepRecord } from "../story/steps.ts";
 import { arbitrateStep } from "./arbitrate.ts";
+import { fixStep } from "./fix.ts";
 import { greenStep } from "./green.ts";
 import { landStep, storyCommits } from "./land.ts";
 import { redStep } from "./red.ts";
+import { reviewStep } from "./review.ts";
 import { startStory, type Clock, type StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
@@ -63,8 +66,12 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [
     ["red", plan.red, "red commit found", redStep],
     ["green", plan.green, "green commit found", greenStep],
-    ["land", true, "", landStep],
   ];
+  if (context.config.review) {
+    later.push(["review", !hasStep(steps, target, "review"), "review record found", reviewStep]);
+    later.push(["fix", !reviewClosed(steps, target), "review closed", fixStep]);
+  }
+  later.push(["land", true, "", landStep]);
   for (const [name, needed, reason, step] of later) {
     if (!needed) {
       entries.push({ name, skipped: reason });
@@ -82,13 +89,13 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
 
 /** Lines of `fx story status`: the current step and the open defect, if any. */
 export async function storyStatus(context: StoryContext): Promise<string[]> {
-  const { root, target, names } = context;
+  const { root, target, names, config } = context;
   const steps = await readSteps(root);
   if (hasStep(steps, target, "landed")) return [`${target}: landed`];
   let next = "start";
   if (await branchExists(root, names.storyBranch)) {
     const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
-    next = plan.red ? "red" : plan.green ? "green" : "land";
+    next = plan.red ? "red" : plan.green ? "green" : config.review ? nextAfterGreen(steps, target) : "land";
   }
   const lines = [`${target}: next step ${next}`];
   const defect = openDefect(steps, await readOverrides(root), target);

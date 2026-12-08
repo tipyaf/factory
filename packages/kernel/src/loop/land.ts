@@ -8,6 +8,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import { reviewClosed } from "../story/review.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, stateCommitFiles, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
@@ -40,12 +41,19 @@ function item(id: string, problems: readonly Problem[]): BuildItem {
   return problems.length === 0 ? { id } : { id, reason: problems.map((entry) => `${entry.code} ${entry.message}`).join("; ") };
 }
 
+/** The `review-closed` item: with the review on, covered when it is closed; with it off, covered by the setting that waives it. */
+function reviewItem(on: boolean, closed: boolean, target: string): BuildItem {
+  if (!on) return { id: "review-closed", anchor: ".factory/project.yaml" };
+  return closed ? { id: "review-closed" } : item("review-closed", [problem("REVIEW_OPEN", `${target} has no closed review`, 1)]);
+}
+
 /** Runs the checks, writes the `build` checklist and runs the `build` gate; returns its problems. */
 async function buildGate(context: StoryContext, clock: Clock, order: readonly Problem[], integrity: readonly Problem[]): Promise<Problem[]> {
   const { root, target, config } = context;
   const checks = await runChecks(context);
   const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
-  const red = redFingerprints(await readSteps(root), target) === undefined ? [problem("RED_MISSING", `${target} has no red step record`, 1)] : [];
+  const steps = await readSteps(root);
+  const red = redFingerprints(steps, target) === undefined ? [problem("RED_MISSING", `${target} has no red step record`, 1)] : [];
   const items = [
     item("red-gate-passed", red),
     item("tests-intact", integrity),
@@ -54,6 +62,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
     item("profile-rules-pass", checks.filter((check) => check.name.startsWith("rule ")).flatMap((check) => failed(check.name))),
     item("no-forbidden-pattern", failed("forbidden patterns")),
     item("sources-classified", failed("source folders")),
+    reviewItem(config.review === true,reviewClosed(steps, target), target),
   ];
   const [request = "", story = ""] = target.split("/");
   const checklist = join(root, ".factory", "requests", request, "checklists", `build-${story}.yaml`);
