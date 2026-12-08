@@ -2,10 +2,10 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StepRecord } from "./steps.ts";
 
-/** Fingerprints of the test files at the latest red commit or accepted ruling of the target, if any. */
+/** Fingerprints of the test files at the latest red commit, accepted ruling or fix round red of the target, if any. */
 export function redFingerprints(records: readonly StepRecord[], target: string): Readonly<Record<string, string>> | undefined {
   return records.findLast(
-    (record) => record.target === target && (record.step === "red" || (record.step === "ruling" && record.verdict === "accepted")),
+    (record) => record.target === target && (record.step === "red" || record.step === "review_red" || (record.step === "ruling" && record.verdict === "accepted")),
   )?.fingerprints;
 }
 

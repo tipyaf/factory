@@ -1,8 +1,9 @@
 import type { RecordedProblem } from "../state/records.ts";
+import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed";
 
-export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed";
+export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed";
 
 export type RulingVerdict = "accepted" | "rejected";
 
@@ -30,6 +31,8 @@ export interface StepRecord {
   /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `fingerprints`. */
   readonly verdict?: RulingVerdict;
   readonly reason?: string;
+  /** `review`: the findings with their class. */
+  readonly findings?: readonly ClassifiedFinding[];
 }
 
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {

@@ -65,7 +65,7 @@ describe("REQ-009/S-3 commit order with dispute commits", () => {
 describe("REQ-004/S-6 build checklist", () => {
   it("REQ-004/S-6/AC-1 the landing writes a build checklist from its own checks", () => {
     const story = ".factory/requests/REQ-010/stories/S-1.md";
-    const all = ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified"].map((id) => ({ id }));
+    const all = ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified", "review-closed"].map((id) => ({ id }));
     const clean = buildChecklist(T, story, all);
     expect(parse(clean)).toEqual({ format: 1, stage: "build", target: T, items: all.map(({ id }) => ({ id, state: "covered", anchor: story })) });
     expect(checkChecklistText(clean).problems).toEqual([]);
@@ -78,7 +78,32 @@ describe("REQ-004/S-6 build checklist", () => {
       { id: "profile-rules-pass", state: "missing", reason: "not checked" },
       { id: "no-forbidden-pattern", state: "missing", reason: "not checked" },
       { id: "sources-classified", state: "missing", reason: "not checked" },
+      { id: "review-closed", state: "missing", reason: "not checked" },
     ]);
-    expect(checkChecklistText(partial).problems.map((item) => item.code)).toEqual(Array(6).fill("ITEM_NOT_COVERED"));
+    expect(checkChecklistText(partial).problems.map((item) => item.code)).toEqual(Array(7).fill("ITEM_NOT_COVERED"));
+  });
+});
+
+describe("REQ-011/S-5 commit order with review commits", () => {
+  const REVIEW: StoryCommit = { sha: "eeeeeee5555", subject: `test(${T}): review`, files: [`${TEST_DIR}/unit/math-fix.test.ts`] };
+  const FIX: StoryCommit = { sha: "fffffff6666", subject: `feat(${T}): review fix`, files: ["packages/kernel/src/math.ts"] };
+
+  it("REQ-011/S-5/AC-1 accepts a review commit and a review fix after green", () => {
+    expect(check([RED, GREEN, REVIEW, FIX])).toEqual([]);
+  });
+
+  it("REQ-011/S-5/AC-1 refuses a review fix that changes a test file", () => {
+    const problems = checkCommitOrder({ target: T, testDir: TEST_DIR, commits: [RED, GREEN, REVIEW, { ...FIX, files: [...FIX.files, `${TEST_DIR}/unit/math.test.ts`] }] });
+    expect(problems.map((item) => item.code)).toEqual(["COMMIT_ORDER"]);
+    expect(problems[0]?.message).toContain("fffffff");
+    expect(problems[0]?.message).toContain(FIX.subject);
+  });
+
+  it("REQ-011/S-5/AC-1 refuses a review commit before green and a second review commit", () => {
+    expect(checkCommitOrder({ target: T, testDir: TEST_DIR, commits: [RED, REVIEW, GREEN] }).map((item) => item.code)).toEqual(["COMMIT_ORDER"]);
+    const second = { ...REVIEW, sha: "ggggggg7777" };
+    const problems = checkCommitOrder({ target: T, testDir: TEST_DIR, commits: [RED, GREEN, REVIEW, FIX, second] });
+    expect(problems.map((item) => item.code)).toEqual(["COMMIT_ORDER"]);
+    expect(problems[0]?.message).toContain("ggggggg");
   });
 });

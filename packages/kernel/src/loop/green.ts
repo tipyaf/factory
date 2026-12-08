@@ -11,6 +11,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { planDispute, readDispute } from "../story/dispute.ts";
 import { redFingerprints } from "../story/integrity.ts";
+import type { ClassifiedFinding } from "../story/review.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
 import { loadPlaybook } from "./red.ts";
@@ -45,8 +46,20 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   return checks;
 }
 
+/** What differs between the green step and the developer step of the fix round. */
+export interface DeveloperOptions {
+  readonly step: "green" | "review_fixed";
+  readonly subject: string;
+  readonly findings?: readonly ClassifiedFinding[];
+}
+
 /** Runs the developer until the checks pass, at most `max_green_runs` times (REQ-004/S-5). */
-export async function greenStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
+export function greenStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
+  return developerStep(context, clock, { step: "green", subject: `feat(${context.target}): green` });
+}
+
+/** The developer loop shared by the green step and the fix round (REQ-011/S-4). */
+export async function developerStep(context: StoryContext, clock: Clock, options: DeveloperOptions): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
@@ -66,8 +79,8 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners, ...(ruling === undefined ? {} : { ruling }) });
-    const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: "green", attempt, ...developer.settings });
+    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
+    const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
@@ -78,9 +91,9 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
     if (disputed.outcome !== undefined) return disputed.outcome;
     failures = disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok);
     if (failures.length === 0) {
-      await commitAll(worktree, `feat(${target}): green`);
-      await appendStep(root, { at: clock(), level: config.level, target, step: "green" });
-      return { ok: true, detail: `green committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
+      await commitAll(worktree, options.subject);
+      await appendStep(root, { at: clock(), level: config.level, target, step: options.step });
+      return { ok: true, detail: `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
   const problems = checkProblems(failures);
