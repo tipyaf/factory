@@ -37,7 +37,10 @@ describe("REQ-004/S-1 story workspace decisions", () => {
       level: "L2",
       mainBranch: "trunk",
       maxGreenRuns: 5,
-      components: { kernel: { path: "packages/kernel", profile: "profiles/node-ts.yaml" }, web: { path: "apps/web" } },
+      components: {
+        kernel: { path: "packages/kernel", profile: "profiles/node-ts.yaml", businessLogic: [], io: [] },
+        web: { path: "apps/web", businessLogic: [], io: [] },
+      },
     });
     for (const broken of ["a: [", "- a", "", "project: 3\ncomponents: []\nstory_loop: 1"]) expect(readLoopConfig(broken), broken).toEqual(DEFAULTS);
     for (const level of ["L5", "L0x", "xL1", "3", "[L1]"]) expect(readLoopConfig(`project: { autonomy_level: ${level} }`).level, level).toBe("unknown");
