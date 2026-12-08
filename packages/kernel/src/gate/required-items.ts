@@ -8,6 +8,12 @@ export const REQUIRED_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
   build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified", "review-closed"],
 };
 
+/** The items only the verifier can judge (gate layer 3, ADR-0001); the build stage has none, its review step covers it. */
+export const SEMANTIC_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
+  specs: ["behaviour-described", "ac-verifiable"],
+  build: [],
+};
+
 export function isStage(value: unknown): value is Stage {
   return (STAGES as readonly unknown[]).includes(value);
 }

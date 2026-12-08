@@ -238,3 +238,38 @@ export function diagnosisPrompt(input: DiagnosisPromptInput): string {
   if (input.checkOutput.trim() !== "") lines.push("", "## Last check output", "", "```text", tail(input.checkOutput).trimEnd(), "```");
   return lines.join("\n") + "\n";
 }
+
+export interface VerdictPromptInput {
+  readonly target: string;
+  readonly storyPath: string;
+  readonly storyText: string;
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+}
+
+/** The prompt of a verifier run that judges the semantic items of a gate (REQ-012/S-5). Pure. */
+export function verdictPrompt(input: VerdictPromptInput): string {
+  const lines = [
+    `Judge the semantic items of the gate of story ${input.target}, independently of the producer, and write \`.fx/verdict.yaml\`; change no other file.`,
+    "",
+    "The file is a YAML mapping with `format: 1` and `items`, a list with one entry per item below, each with:",
+    "",
+    "- `id`: the item",
+    "- `verdict`: `pass` or `refuse`",
+    "- `reason`: a non-empty text, required when the verdict is `refuse`",
+    "",
+    "## Items to judge",
+    "",
+    ...input.items.map((item) => `- ${item}`),
+    "",
+    `## Story (${input.storyPath})`,
+    "",
+    input.storyText.trim(),
+    "",
+    "## Rules",
+  ];
+  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
+  lines.push("", "## Checklist", "", "```yaml", input.checklistText.trim(), "```");
+  return lines.join("\n") + "\n";
+}

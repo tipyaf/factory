@@ -1,10 +1,18 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { TARGET } from "../../gate/checklist.ts";
 import { planOverride } from "../../gate/override.ts";
-import { isStage, STAGES } from "../../gate/required-items.ts";
+import { isStage, SEMANTIC_ITEMS, STAGES, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
+import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
+import { runAgent } from "../../engine/claude-code.ts";
+import { loadPlaybook } from "../../loop/red.ts";
+import { problem } from "../../spec/common.ts";
+import { parseSpecText } from "../../spec/read.ts";
+import { readAgentSettings, readGateVerify } from "../../story/config.ts";
+import { verdictPrompt } from "../../story/prompts.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -90,6 +98,44 @@ async function override(context: CommandContext, args: readonly string[]): Promi
   return EXIT.ok;
 }
 
+const VERDICT_FILE = ".fx/verdict.yaml";
+
+function invalidVerdict(record: GateRecord, message: string): GateRecord {
+  const { code, line } = problem("VERDICT_INVALID", message, 1);
+  return { ...record, result: "fail", problems: [...record.problems, { path: VERDICT_FILE, line, code, message }] };
+}
+
+/** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
+async function verify(root: string, stage: Stage, target: string, record: GateRecord): Promise<GateRecord> {
+  const items = SEMANTIC_ITEMS[stage];
+  const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
+  if (record.result !== "pass" || items.length === 0 || !readGateVerify(projectText).includes(stage)) return record;
+  const [request = "", story = ""] = target.split("/");
+  const folder = `.factory/requests/${request}`;
+  const storyPath = `${folder}/stories/${story}.md`;
+  const storyText = (await nodeFs.readText(join(root, storyPath))) ?? "";
+  const checklistText = (await nodeFs.readText(join(root, folder, "checklists", `${stage}-${story}.yaml`))) ?? "";
+  const parsed = parseSpecText(storyText);
+  const cited = parsed.ok ? parsed.file.frontMatter["rules"] : undefined;
+  const ids = Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
+  const rules = await Promise.all(ids.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
+  const verifier = await loadPlaybook("verifier", readAgentSettings(projectText).settings["verifier"]);
+  if (!verifier.ok) return invalidVerdict(record, `the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`);
+  const file = join(root, VERDICT_FILE);
+  await rm(file, { force: true });
+  const prompt = verdictPrompt({ target, storyPath, storyText, rules, items, checklistText });
+  const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
+  const text = await nodeFs.readText(file);
+  await rm(file, { force: true });
+  if (!run.ok) return invalidVerdict(record, `the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`);
+  if (text === undefined) return invalidVerdict(record, "the verifier wrote no verdict");
+  const read = readVerdict(text, items);
+  if (read.entries === undefined) {
+    return { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: VERDICT_FILE, line: item.line, code: item.code, message: item.message }))] };
+  }
+  return applyVerdict(record, read.entries, run.runId);
+}
+
 async function gate(context: CommandContext, stage: string, target: string): Promise<number> {
   if (!isStage(stage)) {
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
@@ -110,7 +156,7 @@ async function gate(context: CommandContext, stage: string, target: string): Pro
     context.stderr(`checklist not found: ${outcome.checklist}\n`);
     return EXIT.usage;
   }
-  const record = outcome.record;
+  const record = await verify(workspace.root, stage, target, outcome.record);
   await appendRecord(join(workspace.root, GATES_FILE), record);
   if (context.json) {
     context.stdout(JSON.stringify(record) + "\n");
