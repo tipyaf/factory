@@ -4,10 +4,11 @@ import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
 import { git, gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
-import { runAgent } from "../engine/claude-code.ts";
+import { infraDefect, runAgentWithRetry } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { planDispute, readDispute } from "../story/dispute.ts";
 import { redFingerprints } from "../story/integrity.ts";
@@ -80,8 +81,10 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
     const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
-    const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings });
+    const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
+    const infra = await infraDefect(context, clock, run);
+    if (infra.length > 0) return { ok: false, problems: infra };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
       await appendDefect(context, clock, "test_tampering", tampering);
