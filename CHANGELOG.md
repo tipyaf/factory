@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Red gate: ESLint runs on the test files a red changed (`RED_LINT`), so a lint error in a red test goes back to the test author instead of blocking the developer, who cannot edit tests. Messages about types the story has not written yet are left to green.
 - Review: a finding's proof command is replayed with only an allowlisted environment (`PATH`, `HOME`, `TMPDIR`, locale, `TERM`, `USER`, `LOGNAME`, `SHELL`, `TZ`, `CI`), so the tokens and credentials in the environment of `fx` (`GH_TOKEN`, `ANTHROPIC_API_KEY`…) no longer reach it.
 - Review: a proof command runs in its own process group, and the whole group is killed at the 120 s timeout, so a child such as `pnpm test` no longer outlives it.
+- Review: a fix finding that is a test gap (a surviving mutant, a missing test) no longer stops the story with `review_red_failed`. When the fix round's new tests all pass on the green code, each finding's proof is replayed with them, the developer checks run without an agent, and the review closes on tests alone (`test(<target>): review`, then `review_fixed`); a proof that still fails gets the test author's second attempt, then the defect as before.
 
 ## W0 — Bootstrap kernel (2026-12-07)
 
