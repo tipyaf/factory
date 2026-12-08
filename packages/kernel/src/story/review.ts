@@ -110,3 +110,26 @@ export function readReview(text: string): ReviewRead {
   const sorted = SEVERITIES.flatMap((severity) => findings.filter((item) => item.severity === severity));
   return { findings: sorted, problems };
 }
+
+export type FindingClass = "fix" | "unproven" | "advisory";
+
+export interface Replay {
+  readonly exitCode: number;
+  readonly timedOut: boolean;
+}
+
+export type ClassifiedFinding = Finding & { readonly class: FindingClass };
+
+/** Classes each finding by its replayed proof: only a failing proof on one of the story's criteria is a fix. Pure. */
+export function classifyFindings(
+  findings: readonly Finding[],
+  replays: readonly Replay[],
+  criteria: readonly string[],
+): readonly ClassifiedFinding[] {
+  return findings.map((item, index) => {
+    const replay = replays[index];
+    if (replay === undefined || replay.timedOut || replay.exitCode === 0) return { ...item, class: "unproven" };
+    const mine = item.criterion !== undefined && criteria.includes(item.criterion);
+    return { ...item, class: mine ? "fix" : "advisory" };
+  });
+}
