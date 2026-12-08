@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
+import { agentEnv } from "../engine/env.ts";
 import { git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -22,22 +23,38 @@ const ATTEMPTS = 2;
 
 const REPLAY_TIMEOUT_MS = 120_000;
 
-/** Runs a finding's proof command with `sh -c` from the worktree. */
-export function replayProof(command: string, worktree: string): Promise<Replay> {
+/** Kills a process group; it may be gone already. */
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // The group has exited since the timer fired.
+  }
+}
+
+/**
+ * Runs a finding's proof command with `sh -c` from the worktree, with the environment agents run with (no
+ * credentials). The command runs in its own process group: at the timeout the whole group is killed, so a child such
+ * as a test runner does not outlive it.
+ */
+export function replayProof(command: string, worktree: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
   return new Promise((resolve) => {
     let timedOut = false;
-    const child = spawn("sh", ["-c", command], { cwd: worktree, stdio: "ignore" });
+    const child = spawn("sh", ["-c", command], { cwd: worktree, env: agentEnv(process.env), stdio: "ignore", detached: true });
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
-    }, REPLAY_TIMEOUT_MS);
-    child.on("error", () => {
+      killGroup(child.pid);
+    }, timeoutMs);
+    const finish = (replay: Replay): void => {
       clearTimeout(timer);
-      resolve({ exitCode: 127, timedOut: false });
+      resolve(replay);
+    };
+    child.on("error", () => {
+      finish({ exitCode: 127, timedOut: false });
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ exitCode: code ?? 1, timedOut });
+      finish({ exitCode: code ?? 1, timedOut });
     });
   });
 }
