@@ -15,7 +15,7 @@ const REVIEW = [
   "    severity: high",
   `    criterion: ${TARGET}/AC-1`,
   "    proof:",
-  '      command: "false"',
+  `      command: grep -q Math.round ${MATH_FILE}`,
   "      output: expected 3, got 2.5",
   "",
 ].join("\n");

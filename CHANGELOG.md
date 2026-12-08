@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Review: a finding's proof command is replayed with only an allowlisted environment (`PATH`, `HOME`, `TMPDIR`, locale, `TERM`, `USER`, `LOGNAME`, `SHELL`, `TZ`, `CI`), so the tokens and credentials in the environment of `fx` (`GH_TOKEN`, `ANTHROPIC_API_KEY`…) no longer reach it.
 - Review: a proof command runs in its own process group, and the whole group is killed at the 120 s timeout, so a child such as `pnpm test` no longer outlives it.
 - Review: a fix finding that is a test gap (a surviving mutant, a missing test) no longer stops the story with `review_red_failed`. When the fix round's new tests all pass on the green code, each finding's proof is replayed with them, the developer checks run without an agent, and the review closes on tests alone (`test(<target>): review`, then `review_fixed`); a proof that still fails gets the test author's second attempt, then the defect as before.
+- Review: the fix round's red gate judges only the tests the round added, not the unchanged tests of a test file it edited. The round's tests are committed before the proofs are replayed (a proof may read the committed tree), and a failed round's commit is taken back with a `discard` record. In a round mixing a bug and a test gap, a finding whose proof now passes is closed by the tests, the others go to the developer when a new failing test names their criterion, and the review closes only once every proof succeeds after the fix.
 
 ## W0 — Bootstrap kernel (2026-12-07)
 
