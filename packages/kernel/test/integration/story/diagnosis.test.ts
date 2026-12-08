@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { fakeClaude, fx, jsonLines, PROJECT_FILES, RED_TEST_FILE, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
 const ONE_RUN = PROJECT.replace("max_green_runs: 3", "max_green_runs: 1");
 const DIAGNOSE = ONE_RUN.replace("max_green_runs: 1", "max_green_runs: 1\n  diagnose: true");
+const RED_DIAGNOSE = PROJECT.replace("max_green_runs: 3", "max_green_runs: 3\n  diagnose: true");
 
 const MATH = "packages/kernel/src/math.ts";
 const HALF_WRONG: FakeRun = {
@@ -45,5 +46,32 @@ describe("REQ-012/S-4 a stuck story carries its diagnosis", () => {
       expect(defect).toMatchObject({ step: "defect", kind: "stuck", target: TARGET });
       expect(defect).not.toHaveProperty("diagnosis");
     }, { ".factory/project.yaml": ONE_RUN });
+  });
+
+  const ONE_PASSES: FakeRun = {
+    write: {
+      [RED_TEST_FILE]: [
+        'import { expect, it } from "vitest";',
+        'it("REQ-010/S-1/AC-1 already true", () => { expect(1).toBe(1); });',
+        'it("REQ-010/S-1/AC-2 not yet", () => { expect(1).toBe(2); });',
+        "",
+      ].join("\n"),
+    },
+  };
+
+  it("REQ-012/S-4/AC-2 the verifier of a red_failed defect gets the red gate's check output", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await fakeClaude(join(repo.root, "..", "fake-red"), [ONE_PASSES, ONE_PASSES, DIAGNOSIS]);
+      const start = await fx(["story", "start", TARGET], repo.root, fake.env);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const result = await fx(["story", "red", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const defect = (await jsonLines(repo.root, STEPS)).at(-1);
+      expect(defect).toMatchObject({ step: "defect", kind: "red_failed", target: TARGET });
+      expect(defect?.["diagnosis"]).toMatchObject({ cause: "test" });
+      const verifier = (await fake.prompts()).at(-1) ?? "";
+      expect(verifier).toContain(".fx/diagnosis.yaml");
+      expect(verifier).toContain("expected 1 to be 2");
+    }, { ".factory/project.yaml": RED_DIAGNOSE });
   });
 });

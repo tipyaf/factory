@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readDiagnosis } from "../../../src/story/diagnosis.ts";
+import { needsDiagnosis, readDiagnosis } from "../../../src/story/diagnosis.ts";
 import { diagnosisPrompt } from "../../../src/story/prompts.ts";
 
 interface Problem {
@@ -68,5 +68,20 @@ describe("REQ-012/S-4 the verifier's diagnosis", () => {
     expect(text).toContain("END-OF-OUTPUT");
     expect(text).not.toContain("START-OF-OUTPUT");
     expect(text).toContain("characters cut]");
+  });
+
+  const DIAGNOSED = ["red_failed", "stuck", "ruling_failed", "review_red_failed"] as const;
+  const NOT_DIAGNOSED = ["test_tampering", "conflict", "dispute_limit", "review_failed", "infrastructure"] as const;
+
+  it("REQ-012/S-4/AC-3 with story_loop.diagnose, red_failed, stuck, ruling_failed and review_red_failed defects get a diagnosis", () => {
+    for (const kind of DIAGNOSED) expect(needsDiagnosis(true, kind), kind).toBe(true);
+  });
+
+  it("REQ-012/S-4/AC-3 other defect kinds, and projects without story_loop.diagnose, get no diagnosis", () => {
+    for (const kind of NOT_DIAGNOSED) expect(needsDiagnosis(true, kind), kind).toBe(false);
+    for (const kind of DIAGNOSED) {
+      expect(needsDiagnosis(false, kind), `${kind} diagnose false`).toBe(false);
+      expect(needsDiagnosis(undefined, kind), `${kind} diagnose unset`).toBe(false);
+    }
   });
 });
