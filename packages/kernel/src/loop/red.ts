@@ -1,17 +1,19 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { checkPlaybook } from "../spec/playbook.ts";
+import { problem } from "../spec/common.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
 import { readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { redPrompt } from "../story/prompts.ts";
-import { checkRed } from "../story/red.ts";
+import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports } from "../story/red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { namedTestRunners, runCommand, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -32,19 +34,52 @@ export async function loadPlaybook(name: string, project: AgentSetting | undefin
   return { ok: true, body, settings: resolveAgentSettings(header, project) };
 }
 
-/** The red gate on the worktree as it is (REQ-004/S-3). */
+const LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"];
+
+/**
+ * ESLint on the test files the red changed, when the worktree has an ESLint flat config (hotfix after REQ-008/S-3, S-7):
+ * green lints the whole worktree and the developer cannot edit tests, so a lint error in a red test would block the story.
+ */
+export async function redLint(worktree: string, changed: readonly string[], testDir: string): Promise<Problem[]> {
+  const files: string[] = [];
+  for (const path of changed) {
+    if (isUnder(path, testDir) && /\.[cm]?[jt]sx?$/.test(path) && (await exists(join(worktree, path)))) files.push(path);
+  }
+  if (files.length === 0) return [];
+  let configured = false;
+  for (const name of LINT_CONFIGS) configured ||= await exists(join(worktree, name));
+  if (!configured) return [];
+  const scratch = await mkdtemp(join(tmpdir(), "fx-lint-"));
+  try {
+    const report = join(scratch, "eslint.json");
+    const run = await runCommand("pnpm exec eslint --no-warn-ignored --format json --output-file", [report, ...files], worktree);
+    const messages = parseEslintReport(await readFile(report, "utf8").catch(() => ""), await realpath(worktree));
+    if (messages === undefined) return [problem("RED_LINT", `the linter did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
+    const missing: string[] = [];
+    for (const file of files) {
+      const imports = relativeImports(file, await readFile(join(worktree, file), "utf8"));
+      for (const path of imports) {
+        if (!(await exists(join(worktree, path)))) {
+          missing.push(file);
+          break;
+        }
+      }
+    }
+    return redLintProblems(messages, testDir, missing);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
 export async function redGate(context: StoryContext): Promise<Problem[]> {
   const worktree = context.names.worktree;
+  const testDir = `${context.componentPath}/test`;
+  const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
   const { results } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  return checkRed({
-    changed: await changedFiles(worktree),
-    testDir: `${context.componentPath}/test`,
-    criteria: context.criteria,
-    sources,
-    results,
-    predictedFiles: context.predictedFiles,
-  });
+  const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles });
+  return [...problems, ...(await redLint(worktree, changed, testDir))];
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */

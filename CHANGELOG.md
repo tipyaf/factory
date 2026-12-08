@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - CI workflow (`.github/workflows/ci.yml`): lint, typecheck and tests on every pull request and on `main`.
 - README banner in light and dark themes (`docs/assets/`), badges and quick links.
 
+### Fixed
+- Red gate: ESLint runs on the test files a red changed (`RED_LINT`), so a lint error in a red test goes back to the test author instead of blocking the developer, who cannot edit tests. Messages about types the story has not written yet are left to green.
+
 ## W0 — Bootstrap kernel (2026-12-07)
 
 Wave review: [docs/bootstrap/reviews/W0.md](docs/bootstrap/reviews/W0.md). Autonomy level promoted from L0 to L1.
