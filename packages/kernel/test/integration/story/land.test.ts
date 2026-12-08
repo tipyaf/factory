@@ -1,6 +1,7 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { exists } from "../../../src/loop/util.ts";
 import { fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, redDone, RED_TEST, RED_TEST_FILE, REQ, STEPS, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
@@ -63,6 +64,22 @@ describe("REQ-004/S-6 commit order check and landing", () => {
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(before);
       expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "defect", kind: "conflict", target: TARGET });
       expect(await git(["status", "--porcelain", "--", "packages"], repo.root)).toBe("");
+    });
+  });
+});
+
+describe("REQ-008/S-6 build checks at landing", () => {
+  it("REQ-008/S-6/AC-5 the landing records the profile, forbidden pattern and source folder items", async () => {
+    await withStoryRepo(async (repo) => {
+      await greenDone(repo);
+      const result = await fx(["story", "land", TARGET], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const checklist = parse(await readFile(join(repo.root, REQ, "checklists", "build-S-1.yaml"), "utf8")) as { items: { id: string; state: string }[] };
+      const states = Object.fromEntries(checklist.items.map((item) => [item.id, item.state]));
+      expect(states).toMatchObject({ "profile-rules-pass": "covered", "no-forbidden-pattern": "covered", "sources-classified": "covered" });
+      expect(states).not.toHaveProperty("typecheck-lint-clean");
+      const gates = await jsonLines(repo.root, ".factory/state/gates.jsonl");
+      expect(gates.at(-1)).toMatchObject({ stage: "build", target: TARGET, result: "pass", problems: [] });
     });
   });
 });

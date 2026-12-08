@@ -36,11 +36,25 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
   it("REQ-003/S-1/AC-1 the required items are defined for specs and build", () => {
     expect(REQUIRED_ITEMS).toEqual({
       specs: ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"],
-      build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "typecheck-lint-clean"],
+      build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified"],
     });
     const build = checkChecklistText(checklist(REQUIRED_ITEMS.build.map((id) => item(id)), "build", "REQ-1234/S-10"));
     expect(build.problems).toEqual([]);
     expect(build.checklist?.target).toBe("REQ-1234/S-10");
+  });
+
+  it("REQ-008/S-6/AC-1 the build items replace the type check and lint with the profile checks", () => {
+    expect(REQUIRED_ITEMS.build).toEqual([
+      "red-gate-passed",
+      "tests-intact",
+      "commit-order",
+      "story-tests-green",
+      "profile-rules-pass",
+      "no-forbidden-pattern",
+      "sources-classified",
+    ]);
+    const old = checkChecklistText(checklist([...REQUIRED_ITEMS.build, "typecheck-lint-clean"].map((id) => item(id)), "build", "REQ-010/S-1"));
+    expect(old.problems.map((problem) => problem.code)).toEqual(["CHECKLIST_ITEM_UNKNOWN"]);
   });
 
   it("REQ-003/S-1/AC-2 a missing required item", () => {
