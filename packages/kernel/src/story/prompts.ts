@@ -64,3 +64,54 @@ export function redPrompt(input: RedPromptInput): string {
   }
   return lines.join("\n") + "\n";
 }
+
+export interface DisputePromptInput {
+  readonly target: string;
+  readonly storyPath: string;
+  readonly storyText: string;
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly testDir: string;
+  readonly n: number;
+  readonly dispute: {
+    readonly test: string;
+    readonly title: string;
+    readonly criterion: string;
+    readonly claim: string;
+    readonly evidence: string;
+  };
+  /** Problems of the previous attempt's ruling. */
+  readonly problems: readonly Problem[];
+  readonly component?: string;
+  readonly runners?: readonly PromptRunner[];
+}
+
+/** The prompt of a test author arbitration run (REQ-009/S-5). Pure. */
+export function disputePrompt(input: DisputePromptInput): string {
+  const { dispute } = input;
+  const lines = [
+    `The developer disputed a test of story ${input.target}: rule on dispute ${String(input.n)}.`,
+    `Write \`.fx/ruling.yaml\` with \`format: 1\`, \`verdict\` (\`accepted\` or \`rejected\`) and \`reason\`.`,
+    `- \`accepted\`: the test is wrong; fix it. You may only change files under ${input.testDir}/ and the fixed test must still fail for the right reason.`,
+    "- `rejected`: the test matches its criterion; change no file.",
+    "",
+    "## The dispute",
+    "",
+    `- Test: ${dispute.test}`,
+    `- Title: ${dispute.title}`,
+    `- Criterion: ${dispute.criterion}`,
+    `- Claim: ${dispute.claim}`,
+    `- Evidence: ${dispute.evidence}`,
+    "",
+    `## Story (${input.storyPath})`,
+    "",
+    input.storyText.trim(),
+    "",
+    "## Rules",
+  ];
+  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
+  lines.push(...factSections(input.component, input.runners));
+  if (input.problems.length > 0) {
+    lines.push("", "## The previous ruling was refused", "", ...problemLines(input.problems));
+  }
+  return lines.join("\n") + "\n";
+}

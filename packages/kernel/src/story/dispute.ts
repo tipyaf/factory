@@ -118,3 +118,14 @@ export function openDispute(records: readonly StepRecord[], target: string): Ste
   const ruled = records.some((record) => record.target === target && record.step === "ruling" && record.n === latest.n);
   return ruled ? undefined : latest;
 }
+
+/** What a verdict may not change: a rejection touches nothing, an acceptance touches only the test folder. Pure. */
+export function rulingProblems(input: { readonly verdict: Verdict; readonly changed: readonly string[]; readonly testDir: string }): Problem[] {
+  const { verdict, changed, testDir } = input;
+  if (verdict === "rejected") {
+    return changed.length > 0 ? [problem("RULING_TOUCHED_TESTS", `a rejected dispute must change no file; changed: ${changed.join(", ")}`, 1)] : [];
+  }
+  if (changed.length === 0) return [problem("RULING_NO_CHANGE", "an accepted dispute must change the disputed test, but no file changed", 1)];
+  const outside = changed.filter((path) => !path.startsWith(`${testDir}/`));
+  return outside.length > 0 ? [problem("RULING_TOUCHED_CODE", `an accepted dispute may only change files under ${testDir}/; changed: ${outside.join(", ")}`, 1)] : [];
+}
