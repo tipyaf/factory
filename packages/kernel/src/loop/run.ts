@@ -102,6 +102,9 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
   if (defect !== undefined) {
     lines.push(`open defect: ${defect.kind ?? "unknown"} from ${defect.at}`);
     for (const item of defect.problems ?? []) lines.push(`  ${item.code} ${item.message}`);
+    if (defect.diagnosis !== undefined && defect.diagnosis !== null) {
+      lines.push(`  diagnosis: ${defect.diagnosis.cause}`, `    ${defect.diagnosis.summary}`, `    recommendation: ${defect.diagnosis.recommendation}`);
+    }
   }
   const dispute = openDispute(steps, target);
   if (dispute !== undefined) lines.push(`open dispute ${String(dispute.n)}: ${dispute.criterion ?? "unknown"}`);

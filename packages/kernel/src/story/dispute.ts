@@ -35,7 +35,7 @@ function isText(value: unknown): value is string {
 }
 
 /** Checks an agent output file against its keys; returns the values and the problems. Pure. */
-function readKeys(
+export function readKeys(
   text: string,
   code: string,
   keys: readonly string[],

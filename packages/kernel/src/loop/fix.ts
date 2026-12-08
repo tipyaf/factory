@@ -14,12 +14,13 @@ import { developerStep, runChecks } from "./green.ts";
 import { replayProof } from "./review.ts";
 import { restoreTests } from "./integrity.ts";
 import { discardLeftovers } from "./discard.ts";
+import { appendDefect } from "./diagnose.ts";
 import { loadPlaybook, redLint } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
-import { exists, recorded } from "./util.ts";
+import { exists } from "./util.ts";
 
 const ATTEMPTS = 2;
 
@@ -85,7 +86,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     }
   }
   if (!red && !gap) {
-    await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "review_red_failed", problems: problems.map((item) => recorded(item)) });
+    await appendDefect(context, clock, "review_red_failed", problems);
     return { ok: false, problems };
   }
   const subject = `test(${target}): review`;

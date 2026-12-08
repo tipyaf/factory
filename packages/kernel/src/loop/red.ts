@@ -7,6 +7,7 @@ import { checkPlaybook } from "../spec/playbook.ts";
 import { problem } from "../spec/common.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
+import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports } from "../story/red.ts";
@@ -15,7 +16,7 @@ import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runCommand, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
-import { exists, recorded } from "./util.ts";
+import { exists } from "./util.ts";
 
 const ATTEMPTS = 2;
 
@@ -112,6 +113,6 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       return { ok: true, detail: `red committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
-  await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "red_failed", problems: problems.map((item) => recorded(item)) });
+  await appendDefect(context, clock, "red_failed", problems);
   return { ok: false, problems };
 }

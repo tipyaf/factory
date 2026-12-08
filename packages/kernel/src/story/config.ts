@@ -11,6 +11,8 @@ export interface LoopConfig {
   readonly infraRetryDelays?: readonly number[];
   /** `story_loop.review` (absent: off): `fx story run` runs the review and the fix round. */
   readonly review?: boolean;
+  /** `story_loop.diagnose` (absent: off): a verifier diagnoses a defect before it is recorded (ADR-0042). */
+  readonly diagnose?: boolean;
   /** Component ID → path and stack profile (relative to `.factory/`). */
   readonly components: Readonly<Record<string, ComponentConfig>>;
 }
@@ -63,6 +65,7 @@ export function readLoopConfig(text: string): LoopConfig {
     components,
     ...(Array.isArray(delays) && delays.every((item) => Number.isInteger(item) && (item as number) >= 0) ? { infraRetryDelays: delays as number[] } : {}),
     ...(record(data["story_loop"])["review"] === true ? { review: true } : {}),
+    ...(record(data["story_loop"])["diagnose"] === true ? { diagnose: true } : {}),
   };
 }
 

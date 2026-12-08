@@ -42,7 +42,7 @@ export interface RedPromptInput {
   readonly budget?: number;
 }
 
-function problemLines(problems: readonly Problem[]): string[] {
+function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
   return problems.map((item) => `- ${item.code} ${item.message}`);
 }
 
@@ -203,5 +203,38 @@ export function fixRedPrompt(input: FixRedPromptInput): string {
   if (input.problems.length > 0) {
     lines.push("", "## The previous attempt failed the red gate", "", ...problemLines(input.problems));
   }
+  return lines.join("\n") + "\n";
+}
+
+export interface DiagnosisPromptInput {
+  readonly target: string;
+  readonly storyPath: string;
+  readonly storyText: string;
+  readonly kind: string;
+  readonly problems: readonly Pick<Problem, "code" | "message">[];
+  readonly checkOutput: string;
+}
+
+/** The prompt of a verifier run that diagnoses a defect (REQ-012/S-4). Pure. */
+export function diagnosisPrompt(input: DiagnosisPromptInput): string {
+  const lines = [
+    `Story ${input.target} is about to stop on a \`${input.kind}\` defect. Diagnose why, independently of the producer, and write \`.fx/diagnosis.yaml\`; change no other file.`,
+    "",
+    "The file is a YAML mapping with exactly these keys:",
+    "",
+    "- `format`: 1",
+    "- `cause`: one of `test`, `code`, `spec`, `environment`",
+    "- `summary`: what went wrong, in a non-empty text",
+    "- `recommendation`: what the human should do first, in a non-empty text",
+    "",
+    `## Story (${input.storyPath})`,
+    "",
+    input.storyText.trim(),
+    "",
+    `## Defect: ${input.kind}`,
+    "",
+    ...problemLines(input.problems),
+  ];
+  if (input.checkOutput.trim() !== "") lines.push("", "## Last check output", "", "```text", tail(input.checkOutput).trimEnd(), "```");
   return lines.join("\n") + "\n";
 }

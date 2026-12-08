@@ -7,6 +7,7 @@ import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { openDispute, readRuling, rulingProblems, type Ruling } from "../story/dispute.ts";
 import { disputePrompt } from "../story/prompts.ts";
+import { appendDefect } from "./diagnose.ts";
 import { discardLeftovers } from "./discard.ts";
 import { restoreTests } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
@@ -14,7 +15,7 @@ import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
-import { exists, recorded } from "./util.ts";
+import { exists } from "./util.ts";
 
 const RULING_FILE = ".fx/ruling.yaml";
 const ATTEMPTS = 2;
@@ -72,6 +73,6 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     return { ok: true, detail: `dispute ${String(n)} accepted` };
   }
   await discardChanges(worktree);
-  await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "ruling_failed", problems: problems.map((item) => recorded(item)) });
+  await appendDefect(context, clock, "ruling_failed", problems);
   return { ok: false, problems };
 }
