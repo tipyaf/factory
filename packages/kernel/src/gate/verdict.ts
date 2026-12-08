@@ -61,11 +61,16 @@ export function readVerdict(text: string, items: readonly string[]): VerdictRead
   return problems.length > 0 ? { problems } : { entries, problems };
 }
 
+function refusedPath(target: string): string {
+  const [request = "", story] = target.split("/");
+  return story === undefined ? `.factory/requests/${request}/request.md` : `.factory/requests/${request}/stories/${story}.md`;
+}
+
 /** Adds the verifier's judgement to a gate record; a refused item fails it. Pure. */
 export function applyVerdict(record: GateRecord, entries: readonly VerdictEntry[], runId: string): GateRecord & { readonly verifier: NonNullable<GateRecord["verifier"]> } {
   const refused = entries
     .filter((entry) => entry.verdict === "refuse")
-    .map((entry) => ({ path: "", line: 1, code: "VERIFIER_REFUSED", message: `${entry.id}: ${entry.reason ?? ""}` }));
+    .map((entry) => ({ path: refusedPath(record.target), line: 1, code: "VERIFIER_REFUSED", message: `${entry.id}: ${entry.reason ?? ""}` }));
   return {
     ...record,
     result: refused.length > 0 ? "fail" : record.result,
