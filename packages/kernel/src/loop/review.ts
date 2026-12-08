@@ -59,6 +59,13 @@ export function replayProof(command: string, worktree: string, timeoutMs = REPLA
   });
 }
 
+/** Replays every finding's proof on the worktree as it is, in order. */
+export async function replayAll(findings: readonly { readonly proof: { readonly command: string } }[], worktree: string): Promise<Replay[]> {
+  const replays: Replay[] = [];
+  for (const item of findings) replays.push(await replayProof(item.proof.command, worktree));
+  return replays;
+}
+
 /** Reads and deletes the review file. */
 async function takeReview(worktree: string): Promise<ReturnType<typeof readReview>> {
   const file = join(worktree, REVIEW_FILE);

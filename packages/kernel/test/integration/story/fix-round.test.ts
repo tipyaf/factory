@@ -28,7 +28,7 @@ function finding(kind: string): Record<string, unknown> {
     title: "Double is not a whole number",
     severity: "high",
     criterion: `${TARGET}/AC-1`,
-    proof: { command: "false", output: "expected 3, got 2.5" },
+    proof: { command: `grep -q Math.round ${MATH_FILE}`, output: "expected 3, got 2.5" },
     class: kind,
   };
 }

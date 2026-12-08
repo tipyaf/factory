@@ -1,5 +1,7 @@
+import { testTitles } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { titleNamesCriterion, type TestFileResult } from "./red.ts";
 import type { ClassifiedFinding, Replay } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -12,19 +14,74 @@ export function fixFindings(records: readonly StepRecord[], target: string): rea
 }
 
 /**
- * True when every problem of the fix round's red gate is a test naming a finding's criterion that already passes on
- * the green code: the findings are test gaps (a surviving mutant, a missing test), fixed by tests only. Pure.
+ * The tests a fix round added: in each result file, only the tests whose title is not in the file's text at the
+ * story branch's last commit (`head`, by path; absent for a new file). Load errors are kept. Pure.
  */
-export function isTestGap(problems: readonly Problem[]): boolean {
-  return problems.length > 0 && problems.every((item) => item.code === "RED_NOT_FAILING" && item.path !== undefined);
+export function roundResults(results: readonly TestFileResult[], head: Readonly<Record<string, string>>): TestFileResult[] {
+  return results.map((result) => {
+    const before = head[result.file];
+    if (before === undefined) return result;
+    const titles = new Set(testTitles(before));
+    return { ...result, tests: result.tests.filter((test) => !titles.has(test.title)) };
+  });
 }
 
-/** Problems of a test gap's closing: one `PROOF_STILL_FAILS` per finding whose proof, replayed after the new tests, does not succeed. Pure. */
-export function gapProblems(findings: readonly ClassifiedFinding[], replays: readonly Replay[]): Problem[] {
+/**
+ * The fix round's red-gate problems that stop the round. A new test that passes is not one: it may close a test gap,
+ * which the replayed proofs decide. Pure.
+ */
+export function blockingRedProblems(problems: readonly Problem[]): Problem[] {
+  return problems.filter((item) => item.code !== "RED_NOT_FAILING");
+}
+
+function proofFailure(item: ClassifiedFinding, replay: Replay | undefined): string | undefined {
+  if (replay !== undefined && !replay.timedOut && replay.exitCode === 0) return undefined;
+  return replay === undefined ? "was not replayed" : replay.timedOut ? "timed out" : `exits with ${String(replay.exitCode)}`;
+}
+
+/** One `PROOF_STILL_FAILS` per finding whose replayed proof does not succeed (exit 0, in time). Pure. */
+export function openProofs(findings: readonly ClassifiedFinding[], replays: readonly Replay[]): Problem[] {
   return findings.flatMap((item, index) => {
-    const replay = replays[index];
-    if (replay !== undefined && !replay.timedOut && replay.exitCode === 0) return [];
-    const how = replay === undefined ? "was not replayed" : replay.timedOut ? "timed out" : `exits with ${String(replay.exitCode)}`;
-    return [problem("PROOF_STILL_FAILS", `the proof of "${item.title}" ${how} with the new tests: ${item.proof.command}`, 1)];
+    const how = proofFailure(item, replays[index]);
+    return how === undefined ? [] : [problem("PROOF_STILL_FAILS", `the proof of "${item.title}" ${how}: ${item.proof.command}`, 1)];
   });
+}
+
+export interface FixRoundPlan {
+  /** Findings whose proof succeeds with the round's tests: closed by tests alone. */
+  readonly closed: readonly ClassifiedFinding[];
+  /** Findings left to the developer: their proof still fails and a new failing test names their criterion. */
+  readonly developer: readonly ClassifiedFinding[];
+  /** Set when the round fails: a finding whose proof still fails has no new failing test. */
+  readonly problems: readonly Problem[];
+}
+
+/**
+ * What a fix round does after its tests are committed and every proof replayed (hotfix after REQ-012/S-4). A finding
+ * whose proof now succeeds is closed; the others go to the developer only when each has a new failing test naming its
+ * criterion; otherwise the round fails. Pure.
+ */
+export function fixRoundPlan(input: {
+  readonly findings: readonly ClassifiedFinding[];
+  readonly replays: readonly Replay[];
+  readonly tests: readonly { readonly title: string; readonly status: string }[];
+}): FixRoundPlan {
+  const closed: ClassifiedFinding[] = [];
+  const developer: ClassifiedFinding[] = [];
+  const problems: Problem[] = [];
+  input.findings.forEach((item, index) => {
+    const how = proofFailure(item, input.replays[index]);
+    if (how === undefined) {
+      closed.push(item);
+      return;
+    }
+    const criterion = item.criterion;
+    if (criterion !== undefined && input.tests.some((test) => test.status === "failed" && titleNamesCriterion(test.title, criterion))) {
+      developer.push(item);
+      return;
+    }
+    const named = criterion ?? "its criterion";
+    problems.push(problem("PROOF_STILL_FAILS", `the proof of "${item.title}" ${how} with the new tests, and no new failing test names ${named}: ${item.proof.command}`, 1));
+  });
+  return problems.length > 0 ? { closed, developer: [], problems } : { closed, developer, problems };
 }
