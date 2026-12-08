@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
@@ -8,6 +9,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { planDispute, readDispute } from "../story/dispute.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
@@ -18,6 +20,9 @@ import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
+
+const DISPUTE_FILE = ".fx/dispute.yaml";
+const MAX_DISPUTES = 2;
 
 /** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
@@ -55,11 +60,13 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
   const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
-  const paths = { ...(await protectTests(context)), writablePaths: greenWritablePaths(context.componentPath, context.predictedFiles) };
+  const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE] };
   const runners = await namedTestRunners(context);
+  const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
+  const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners });
+    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners, ...(ruling === undefined ? {} : { ruling }) });
     const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: "green", attempt, ...developer.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const tampering = await checkIntegrity(context);
@@ -67,7 +74,9 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
       await appendDefect(context, clock, "test_tampering", tampering);
       return { ok: false, problems: tampering };
     }
-    failures = (await runChecks(context)).filter((check) => !check.ok);
+    const disputed = await handleDispute(context, clock);
+    if (disputed.outcome !== undefined) return disputed.outcome;
+    failures = disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok);
     if (failures.length === 0) {
       await commitAll(worktree, `feat(${target}): green`);
       await appendStep(root, { at: clock(), level: config.level, target, step: "green" });
@@ -81,4 +90,25 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
 
 async function appendDefect(context: StoryContext, clock: Clock, kind: DefectKind, problems: readonly Problem[]): Promise<void> {
   await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)) });
+}
+
+/** Reads and deletes `.fx/dispute.yaml`: an outcome when the story stops, failures when the file is invalid (REQ-009/S-4). */
+async function handleDispute(context: StoryContext, clock: Clock): Promise<{ outcome?: StepOutcome; failures?: CheckResult[] }> {
+  const { root, target, config } = context;
+  const file = join(context.names.worktree, DISPUTE_FILE);
+  const text = await nodeFs.readText(file);
+  if (text === undefined) return {};
+  await rm(file, { force: true });
+  const read = readDispute(text);
+  if (read.dispute === undefined) return { failures: [{ name: "dispute file", ok: false, output: problemLines(read.problems) }] };
+  const plan = planDispute(await readSteps(root), target, MAX_DISPUTES);
+  if (plan.action === "limit") {
+    const limit = [problem("DISPUTE_LIMIT", `${target} has reached ${String(MAX_DISPUTES)} disputes; criterion ${read.dispute.criterion}: ${read.dispute.claim}`, 1)];
+    await appendDefect(context, clock, "dispute_limit", limit);
+    return { outcome: { ok: false, problems: limit } };
+  }
+  await appendStep(root, { at: clock(), level: config.level, target, step: "dispute", n: plan.n, ...read.dispute });
+  await discardLeftovers(context, clock);
+  const open = problem("DISPUTE_OPEN", `dispute ${String(plan.n)} is open; run fx story arbitrate ${target}`, 1);
+  return { outcome: { ok: false, problems: [open] } };
 }

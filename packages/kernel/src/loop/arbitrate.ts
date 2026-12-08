@@ -1,0 +1,77 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { nodeFs } from "../cli/node-fs.ts";
+import { runAgent } from "../engine/claude-code.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
+import { openDispute, readRuling, rulingProblems, type Ruling } from "../story/dispute.ts";
+import { disputePrompt } from "../story/prompts.ts";
+import { discardLeftovers } from "./discard.ts";
+import { restoreTests } from "./integrity.ts";
+import { loadPlaybook, redGate } from "./red.ts";
+import type { Clock, StepOutcome } from "./start.ts";
+import type { StoryContext } from "./story-context.ts";
+import { namedTestRunners } from "./story-tests.ts";
+import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
+import { exists, recorded } from "./util.ts";
+
+const RULING_FILE = ".fx/ruling.yaml";
+const ATTEMPTS = 2;
+
+/** Reads and deletes the ruling file. */
+async function takeRuling(worktree: string): Promise<{ ruling?: Ruling; problems: readonly Problem[] }> {
+  const file = join(worktree, RULING_FILE);
+  const text = await nodeFs.readText(file);
+  if (text === undefined) return { problems: [problem("RULING_INVALID", `${RULING_FILE} was not written`, 1)] };
+  await rm(file, { force: true });
+  return readRuling(text);
+}
+
+/** Runs the test author on the open dispute; one retry, then a defect (REQ-009/S-5). */
+export async function arbitrateStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
+  const { root, target, names, config } = context;
+  const worktree = names.worktree;
+  if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
+  const dispute = openDispute(await readSteps(root), target);
+  if (dispute?.n === undefined || dispute.test === undefined || dispute.title === undefined || dispute.criterion === undefined || dispute.claim === undefined || dispute.evidence === undefined) {
+    return { ok: false, problems: [problem("DISPUTE_NONE", `${target} has no open dispute`, 1)] };
+  }
+  const n = dispute.n;
+  const input = { test: dispute.test, title: dispute.title, criterion: dispute.criterion, claim: dispute.claim, evidence: dispute.evidence };
+  await restoreTests(context);
+  await discardLeftovers(context, clock);
+  const testDir = `${context.componentPath}/test`;
+  const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
+  const author = await loadPlaybook("test-author", context.agents["test-author"]);
+  if (!author.ok) return { ok: false, problems: [...author.problems] };
+  const runners = await namedTestRunners(context);
+  let problems: Problem[] = [];
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    if (attempt > 1) await discardChanges(worktree);
+    const prompt = disputePrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
+    const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, RULING_FILE], readOnlyPaths: [], target, step: "arbitrate", attempt, ...author.settings });
+    if (!run.ok) return { ok: false, problems: run.problems };
+    const read = await takeRuling(worktree);
+    if (read.ruling === undefined) {
+      problems = [...read.problems];
+      continue;
+    }
+    const { ruling } = read;
+    const changed = await changedFiles(worktree);
+    problems = rulingProblems({ verdict: ruling.verdict, changed, testDir });
+    if (problems.length === 0 && ruling.verdict === "accepted") problems = await redGate(context);
+    if (problems.length > 0) continue;
+    if (ruling.verdict === "rejected") {
+      await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "rejected", reason: ruling.reason });
+      return { ok: true, detail: `dispute ${String(n)} rejected` };
+    }
+    await commitAll(worktree, `test(${target}): dispute ${String(n)}`);
+    const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
+    await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, fingerprints });
+    return { ok: true, detail: `dispute ${String(n)} accepted` };
+  }
+  await discardChanges(worktree);
+  await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "ruling_failed", problems: problems.map((item) => recorded(item)) });
+  return { ok: false, problems };
+}
