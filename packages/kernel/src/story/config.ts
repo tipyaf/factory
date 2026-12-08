@@ -34,6 +34,15 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+/** The stages listed in `gates.verify` of `project.yaml`. Pure. */
+export function readGateVerify(text: string): readonly string[] {
+  try {
+    return textList(record(record(parse(text))["gates"])["verify"]);
+  } catch {
+    return [];
+  }
+}
+
 export const DEFAULT_INFRA_DELAYS: readonly number[] = [1000, 4000, 16000];
 
 /** Reads the loop settings of `project.yaml`, with defaults for what is absent. Pure. */
