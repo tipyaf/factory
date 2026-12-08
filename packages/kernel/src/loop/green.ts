@@ -10,10 +10,12 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { planDispute, readDispute } from "../story/dispute.ts";
+import { openProofs } from "../story/fix.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
+import { replayAll } from "./review.ts";
 import { loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -51,6 +53,8 @@ export interface DeveloperOptions {
   readonly step: "green" | "review_fixed";
   readonly subject: string;
   readonly findings?: readonly ClassifiedFinding[];
+  /** Findings whose proofs must succeed after the commit, or the commit is taken back and the run counts as failed. */
+  readonly proofs?: readonly ClassifiedFinding[];
 }
 
 /** Runs the developer until the checks pass, at most `max_green_runs` times (REQ-004/S-5). */
@@ -94,6 +98,12 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     failures = disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok);
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
+      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree));
+      if (open.length > 0) {
+        await gitOk(["reset", "--soft", "HEAD~1"], worktree);
+        failures = [{ name: "review proofs", ok: false, output: problemLines(open) }];
+        continue;
+      }
       await appendStep(root, { at: clock(), level: config.level, target, step: options.step });
       return { ok: true, detail: `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
