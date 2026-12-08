@@ -6,14 +6,13 @@ import { git, gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry } from "./agent.ts";
 import { problem } from "../spec/common.ts";
-import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { planDispute, readDispute } from "../story/dispute.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
-import type { DefectKind } from "../story/steps.ts";
+import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
 import { loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
@@ -21,7 +20,7 @@ import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
-import { exists, recorded } from "./util.ts";
+import { exists } from "./util.ts";
 
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
@@ -100,12 +99,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     }
   }
   const problems = checkProblems(failures);
-  await appendDefect(context, clock, "stuck", problems);
+  await appendDefect(context, clock, "stuck", problems, failures.map((check) => `${check.name}\n${check.output}`).join("\n"));
   return { ok: false, problems };
-}
-
-async function appendDefect(context: StoryContext, clock: Clock, kind: DefectKind, problems: readonly Problem[]): Promise<void> {
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)) });
 }
 
 /** Reads and deletes `.fx/dispute.yaml`: an outcome when the story stops, failures when the file is invalid (REQ-009/S-4). */
