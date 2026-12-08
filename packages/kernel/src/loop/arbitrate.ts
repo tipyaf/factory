@@ -8,6 +8,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { openDispute, readRuling, rulingProblems, type Ruling } from "../story/dispute.ts";
 import { disputePrompt } from "../story/prompts.ts";
 import { discardLeftovers } from "./discard.ts";
+import { restoreTests } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -38,6 +39,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   }
   const n = dispute.n;
   const input = { test: dispute.test, title: dispute.title, criterion: dispute.criterion, claim: dispute.claim, evidence: dispute.evidence };
+  await restoreTests(context);
   await discardLeftovers(context, clock);
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
