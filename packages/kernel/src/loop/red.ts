@@ -72,13 +72,13 @@ export async function redLint(worktree: string, changed: readonly string[], test
 }
 
 /** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
-export async function redGate(context: StoryContext): Promise<Problem[]> {
+export async function redGate(context: StoryContext, budget?: number): Promise<Problem[]> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
   const { results } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles });
+  const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
   return [...problems, ...(await redLint(worktree, changed, testDir))];
 }
 
@@ -102,7 +102,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
-    problems = await redGate(context);
+    problems = await redGate(context, budget);
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
