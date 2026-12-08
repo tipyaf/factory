@@ -1,8 +1,10 @@
 import type { RecordedProblem } from "../state/records.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling";
 
-export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict";
+export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed";
+
+export type RulingVerdict = "accepted" | "rejected";
 
 /** One line of `steps.jsonl` (REQ-004 notes). */
 export interface StepRecord {
@@ -17,6 +19,17 @@ export interface StepRecord {
   /** `defect`. */
   readonly kind?: DefectKind;
   readonly problems?: readonly RecordedProblem[];
+  /** `dispute` and `ruling` (REQ-009 notes): the number of the dispute, from 1. */
+  readonly n?: number;
+  /** `dispute`: the contested test, its title, the criterion, the claim and the evidence. */
+  readonly test?: string;
+  readonly title?: string;
+  readonly criterion?: string;
+  readonly claim?: string;
+  readonly evidence?: string;
+  /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `fingerprints`. */
+  readonly verdict?: RulingVerdict;
+  readonly reason?: string;
 }
 
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {
