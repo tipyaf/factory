@@ -40,3 +40,27 @@ describe("REQ-004/S-7 resume decisions", () => {
     expect(openDefect([], [override("2026-12-07T10:30:00.000Z")], T)).toBeUndefined();
   });
 });
+
+const QUESTIONS_FILE = ".factory/state/questions.jsonl";
+
+function questionDefect(at: string, id: string): StepRecord {
+  return { at, level: "L0", target: T, step: "defect", kind: "question", problems: [{ path: QUESTIONS_FILE, line: 1, code: "QUESTION_OPEN", message: `question ${id} is open: Should half round down?` }] };
+}
+
+function answer(at: string, id: string): { record: "answer"; at: string; level: string; id: string; by: string; text: string } {
+  return { record: "answer", at, level: "L0", id, by: "Ada", text: "Round down." };
+}
+
+describe("REQ-012/S-7 answered questions", () => {
+  it("REQ-012/S-7/AC-1 an answer at or after a question defect clears it; without one it stays open, and answers never clear other kinds", () => {
+    const open = questionDefect("2026-12-07T10:00:00.000Z", "Q-1");
+    expect(openDefect([open], [], T, [answer("2026-12-07T10:30:00.000Z", "Q-1")])).toBeUndefined();
+    expect(openDefect([open], [], T, [answer("2026-12-07T10:00:00.000Z", "Q-1")])).toBeUndefined();
+    expect(openDefect([open], [], T)).toBe(open);
+    expect(openDefect([open], [], T, [])).toBe(open);
+    expect(openDefect([open], [], T, [answer("2026-12-07T09:00:00.000Z", "Q-1")])).toBe(open);
+    expect(openDefect([open], [], T, [answer("2026-12-07T10:30:00.000Z", "Q-2")])).toBe(open);
+    const stuck = defect("2026-12-07T10:00:00.000Z");
+    expect(openDefect([stuck], [], T, [answer("2026-12-07T10:30:00.000Z", "Q-1")])).toBe(stuck);
+  });
+});
