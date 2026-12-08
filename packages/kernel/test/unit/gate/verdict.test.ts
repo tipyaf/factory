@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyVerdict, readVerdict } from "../../../src/gate/verdict.ts";
 
 interface Problem {
+  readonly path?: string;
   readonly code: string;
   readonly message: string;
 }
@@ -68,6 +69,23 @@ describe("REQ-012/S-5 the verifier's verdict on the specs gate", () => {
     expect(messages.some((message) => message.includes("reason"))).toBe(true);
   });
 
+  it("REQ-012/S-5/AC-1 boundary: refuses a wrong format, an unknown or duplicate item, a wrong verdict and a blank reason", () => {
+    const valid = ["  - id: behaviour-described", "    verdict: pass"];
+    const cases: Record<string, string> = {
+      format: lines("format: 2", "items:", ...valid, "  - id: ac-verifiable", "    verdict: pass"),
+      unknown: lines("format: 1", "items:", ...valid, "  - id: ac-verifiable", "    verdict: pass", "  - id: rules-listed", "    verdict: pass"),
+      duplicate: lines("format: 1", "items:", ...valid, "  - id: ac-verifiable", "    verdict: pass", "  - id: ac-verifiable", "    verdict: pass"),
+      verdict: lines("format: 1", "items:", ...valid, "  - id: ac-verifiable", "    verdict: maybe"),
+      blank: lines("format: 1", "items:", ...valid, "  - id: ac-verifiable", "    verdict: refuse", '    reason: "   "'),
+    };
+    for (const [name, text] of Object.entries(cases)) {
+      const result = parts(readVerdict(text, ITEMS));
+      expect(result.entries, name).toBeUndefined();
+      expect(result.problems.length, name).toBeGreaterThan(0);
+      expect(result.problems.every((problem) => problem.code === "VERDICT_INVALID"), name).toBe(true);
+    }
+  });
+
   it("REQ-012/S-5/AC-2 a refused item fails a passing record with its reason", () => {
     const entries = [
       { id: "behaviour-described", verdict: "pass" as const },
@@ -92,5 +110,11 @@ describe("REQ-012/S-5 the verifier's verdict on the specs gate", () => {
     expect(record.result).toBe("pass");
     expect(record.problems).toEqual([]);
     expect(record.verifier.run_id).toBe("run-43");
+  });
+
+  it("REQ-012/S-5/AC-2 a VERIFIER_REFUSED problem names the refused story file", () => {
+    const record = applyVerdict(PASSING, [{ id: "ac-verifiable", verdict: "refuse" as const, reason: REASON }], "run-44");
+    const refused = record.problems.find((problem) => problem.code === "VERIFIER_REFUSED");
+    expect(refused?.path).toBe(".factory/requests/REQ-010/stories/S-1.md");
   });
 });

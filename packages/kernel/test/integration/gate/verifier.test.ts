@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { fakeClaude, fx, jsonLines, PROJECT_FILES, STORY, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
@@ -66,6 +66,32 @@ describe("REQ-012/S-5 the verifier on the specs gate", () => {
       expect(record).toMatchObject({ stage: "specs", target: TARGET, result: "fail" });
       const codes = ((record?.["problems"] ?? []) as { code: string }[]).map((problem) => problem.code);
       expect(codes).toContain("VERDICT_INVALID");
+    });
+    await withStoryRepo(async (repo) => {
+      await writeFile(join(repo.root, ".factory", "project.yaml"), VERIFY);
+      const invalid: FakeRun = { write: { ".fx/verdict.yaml": "format: 2\nitems:\n  - id: behaviour-described\n    verdict: pass\n  - id: ac-verifiable\n    verdict: pass\n" } };
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [invalid]);
+      const result = await fx(["gate", "specs", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const record = (await jsonLines(repo.root, GATES)).at(-1);
+      expect(record).toMatchObject({ stage: "specs", target: TARGET, result: "fail" });
+      const codes = ((record?.["problems"] ?? []) as { code: string }[]).map((problem) => problem.code);
+      expect(codes).toContain("VERDICT_INVALID");
+    });
+  });
+
+  it("REQ-012/S-5/AC-3 no verifier runs when layers 1-2 already fail", async () => {
+    await withStoryRepo(async (repo) => {
+      await writeFile(join(repo.root, ".factory", "project.yaml"), VERIFY);
+      const story = await readFile(join(repo.root, STORY), "utf8");
+      await writeFile(join(repo.root, STORY), story.replaceAll("Level: unit", ""));
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [REFUSE]);
+      const result = await fx(["gate", "specs", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const record = (await jsonLines(repo.root, GATES)).at(-1);
+      expect(record).toMatchObject({ stage: "specs", target: TARGET, result: "fail" });
+      expect(record).not.toHaveProperty("verifier");
+      expect(await fake.prompts()).toHaveLength(0);
     });
   });
 });
