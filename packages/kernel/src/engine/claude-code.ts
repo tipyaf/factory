@@ -9,6 +9,7 @@ import type { Problem } from "../spec/read.ts";
 import { readCostCaps } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
+import { agentEnv } from "./env.ts";
 
 export interface InvocationInput {
   readonly bin: string;
@@ -29,9 +30,6 @@ export interface Invocation {
   readonly stdin: string;
   readonly env: Readonly<Record<string, string | undefined>>;
 }
-
-/** Credentials that would replace the subscription login (ADR-0065). */
-const CREDENTIALS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
 const READ_TOOLS = ["Read", "Glob", "Grep", "Bash"];
 
@@ -81,7 +79,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
     ],
     cwd: input.workdir,
     stdin: input.prompt,
-    env: Object.fromEntries(Object.entries(input.env ?? {}).filter(([name]) => !CREDENTIALS.includes(name))),
+    env: agentEnv(input.env),
   };
 }
 
