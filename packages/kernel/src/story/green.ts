@@ -51,6 +51,8 @@ export interface GreenPromptInput {
   readonly failures: readonly CheckResult[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
+  /** The test author's ruling on the developer's last dispute, when it is the latest dispute step (REQ-009/S-6). */
+  readonly ruling?: { readonly n: number; readonly verdict: string; readonly reason: string };
 }
 
 function block(title: string, text: string): string[] {
@@ -71,6 +73,9 @@ export function greenPrompt(input: GreenPromptInput): string {
   for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
   lines.push(...factSections(input.component, input.runners));
   lines.push("", "## Predicted files", "", ...(input.predictedFiles.length === 0 ? ["(none)"] : input.predictedFiles.map((path) => `- ${path}`)));
+  if (input.ruling !== undefined) {
+    lines.push("", "## Ruling on your dispute", "", `Dispute ${String(input.ruling.n)} was ${input.ruling.verdict}.`, "", input.ruling.reason.trim());
+  }
   if (input.failures.length === 0) {
     lines.push("", "## Failing story tests", ...block("story tests", input.failingTests));
   } else {

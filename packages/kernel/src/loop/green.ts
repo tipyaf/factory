@@ -62,9 +62,11 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
   const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
   const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE] };
   const runners = await namedTestRunners(context);
+  const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
+  const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners });
+    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners, ...(ruling === undefined ? {} : { ruling }) });
     const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: "green", attempt, ...developer.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const tampering = await checkIntegrity(context);
@@ -72,9 +74,9 @@ export async function greenStep(context: StoryContext, clock: Clock): Promise<St
       await appendDefect(context, clock, "test_tampering", tampering);
       return { ok: false, problems: tampering };
     }
-    const ruling = await handleDispute(context, clock);
-    if (ruling.outcome !== undefined) return ruling.outcome;
-    failures = ruling.failures ?? (await runChecks(context)).filter((check) => !check.ok);
+    const disputed = await handleDispute(context, clock);
+    if (disputed.outcome !== undefined) return disputed.outcome;
+    failures = disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok);
     if (failures.length === 0) {
       await commitAll(worktree, `feat(${target}): green`);
       await appendStep(root, { at: clock(), level: config.level, target, step: "green" });

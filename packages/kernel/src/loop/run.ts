@@ -5,8 +5,10 @@ import { problem } from "../spec/common.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
 import { readSteps } from "../state/steps.ts";
 import { planRetry } from "../story/retry.ts";
+import { openDispute } from "../story/dispute.ts";
 import { openDefect, planRun } from "../story/run.ts";
 import { hasStep, type StepRecord } from "../story/steps.ts";
+import { arbitrateStep } from "./arbitrate.ts";
 import { greenStep } from "./green.ts";
 import { landStep, storyCommits } from "./land.ts";
 import { redStep } from "./red.ts";
@@ -28,6 +30,22 @@ async function readOverrides(root: string): Promise<OverrideRecord[]> {
 function defectProblem(target: string, defect: StepRecord): StepOutcome {
   const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>"`;
   return { ok: false, problems: [problem("DEFECT_OPEN", message, 1)] };
+}
+
+/** Runs a step; before green, an open dispute goes to the arbitration first (REQ-009/S-6). */
+async function runWithDisputes(
+  context: StoryContext,
+  clock: Clock,
+  name: string,
+  step: (story: StoryContext, clock: Clock) => Promise<StepOutcome>,
+  entries: RunEntry[],
+): Promise<StepOutcome> {
+  if (name === "green" && openDispute(await readSteps(context.root), context.target) !== undefined) {
+    const arbitration = await arbitrateStep(context, clock);
+    entries.push({ name: "arbitrate", outcome: arbitration });
+    if (!arbitration.ok) return arbitration;
+  }
+  return step(context, clock);
 }
 
 /** Start, red, green and land, resuming from git and state records only (REQ-004/S-7). */
@@ -52,7 +70,10 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
       entries.push({ name, skipped: reason });
       continue;
     }
-    const outcome = await step(context, clock);
+    let outcome = await runWithDisputes(context, clock, name, step, entries);
+    while (!outcome.ok && name === "green" && outcome.problems.some((item) => item.code === "DISPUTE_OPEN")) {
+      outcome = await runWithDisputes(context, clock, name, step, entries);
+    }
     entries.push({ name, outcome });
     if (!outcome.ok) return { ok: false, landed: false, entries };
   }
@@ -75,6 +96,8 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
     lines.push(`open defect: ${defect.kind ?? "unknown"} from ${defect.at}`);
     for (const item of defect.problems ?? []) lines.push(`  ${item.code} ${item.message}`);
   }
+  const dispute = openDispute(steps, target);
+  if (dispute !== undefined) lines.push(`open dispute ${String(dispute.n)}: ${dispute.criterion ?? "unknown"}`);
   return lines;
 }
 
