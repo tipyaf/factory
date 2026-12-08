@@ -48,6 +48,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
   let problems: Problem[] = [];
+  let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = disputePrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
@@ -61,7 +62,9 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     const { ruling } = read;
     const changed = await changedFiles(worktree);
     problems = rulingProblems({ verdict: ruling.verdict, changed, testDir });
-    if (problems.length === 0 && ruling.verdict === "accepted") problems = await redGate(context);
+    if (problems.length === 0 && ruling.verdict === "accepted") {
+      ({ problems, output } = await redGate(context));
+    }
     if (problems.length > 0) continue;
     if (ruling.verdict === "rejected") {
       await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "rejected", reason: ruling.reason });
@@ -73,6 +76,6 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     return { ok: true, detail: `dispute ${String(n)} accepted` };
   }
   await discardChanges(worktree);
-  await appendDefect(context, clock, "ruling_failed", problems);
+  await appendDefect(context, clock, "ruling_failed", problems, output);
   return { ok: false, problems };
 }

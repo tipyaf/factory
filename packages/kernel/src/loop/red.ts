@@ -73,14 +73,14 @@ export async function redLint(worktree: string, changed: readonly string[], test
 }
 
 /** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
-export async function redGate(context: StoryContext, budget?: number): Promise<Problem[]> {
+export async function redGate(context: StoryContext, budget?: number): Promise<{ problems: Problem[]; output: string }> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
-  const { results } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
-  return [...problems, ...(await redLint(worktree, changed, testDir))];
+  return { problems: [...problems, ...(await redLint(worktree, changed, testDir))], output };
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */
@@ -98,6 +98,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
   let problems: Problem[] = [];
+  let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget });
@@ -105,7 +106,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     if (!run.ok) return { ok: false, problems: run.problems };
     const infra = await infraDefect(context, clock, run);
     if (infra.length > 0) return { ok: false, problems: infra };
-    problems = await redGate(context, budget);
+    ({ problems, output } = await redGate(context, budget));
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
@@ -113,6 +114,6 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       return { ok: true, detail: `red committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
-  await appendDefect(context, clock, "red_failed", problems);
+  await appendDefect(context, clock, "red_failed", problems, output);
   return { ok: false, problems };
 }

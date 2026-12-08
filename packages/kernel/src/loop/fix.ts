@@ -25,7 +25,7 @@ import { exists } from "./util.ts";
 const ATTEMPTS = 2;
 
 /** The red gate of the fix round: the fix findings' criteria, the test files this run changed. */
-async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFinding[]): Promise<Problem[]> {
+async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFinding[]): Promise<{ problems: Problem[]; output: string }> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
@@ -33,10 +33,10 @@ async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFi
   const files = storyTestFiles({ naming: [], changed, testDir }).filter((path) => existing.has(path));
   const sources: Record<string, string> = {};
   for (const path of files) sources[path] = (await nodeFs.readText(join(worktree, path))) ?? "";
-  const { results } = await runStoryTests(context, worktree, files);
+  const { results, output } = await runStoryTests(context, worktree, files);
   const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))];
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
-  return [...problems, ...(await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir))];
+  return { problems: [...problems, ...(await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir))], output };
 }
 
 /**
@@ -71,6 +71,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
   let problems: Problem[] = [];
+  let output = "";
   let red = false;
   let gap = false;
   for (let attempt = 1; attempt <= ATTEMPTS && !red && !gap; attempt += 1) {
@@ -78,7 +79,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = fixRedPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
-    problems = await fixRedGate(context, findings);
+    ({ problems, output } = await fixRedGate(context, findings));
     red = problems.length === 0;
     if (!red && isTestGap(problems)) {
       problems = await closeTestGap(context, findings);
@@ -86,7 +87,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     }
   }
   if (!red && !gap) {
-    await appendDefect(context, clock, "review_red_failed", problems);
+    await appendDefect(context, clock, "review_red_failed", problems, output);
     return { ok: false, problems };
   }
   const subject = `test(${target}): review`;

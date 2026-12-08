@@ -15,6 +15,13 @@ export interface DiagnosisRead {
   readonly problems: readonly Problem[];
 }
 
+export const DIAGNOSED_KINDS: readonly string[] = ["red_failed", "stuck", "ruling_failed", "review_red_failed"];
+
+/** True when a defect of this kind gets a verifier diagnosis: `story_loop.diagnose` is on and the kind calls for it. Pure. */
+export function needsDiagnosis(enabled: boolean | undefined, kind: string): boolean {
+  return enabled === true && DIAGNOSED_KINDS.includes(kind);
+}
+
 /** Reads the text of `.fx/diagnosis.yaml`: the diagnosis or its problems. Pure. */
 export function readDiagnosis(text: string): DiagnosisRead {
   const { values, problems } = readKeys(text, "DIAGNOSIS_INVALID", ["cause", "summary", "recommendation"], (key, value) =>
