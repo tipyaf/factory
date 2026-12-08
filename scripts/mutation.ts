@@ -3,16 +3,13 @@
  * Never blocking: exits with 0 whatever the score, and with the tool's code only if the tool fails.
  */
 import { spawnSync } from "node:child_process";
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
+import { EQUIVALENT_FILE, readEquivalents, scoreMutants, type MutationReport } from "../packages/kernel/src/measure/mutation.ts";
 
 interface ProjectFile {
   readonly components?: Record<string, { readonly path: string; readonly business_logic?: readonly string[] }>;
-}
-
-interface MutationReport {
-  readonly files: Record<string, { readonly mutants: readonly { readonly status: string }[] }>;
 }
 
 const root = process.cwd();
@@ -29,16 +26,6 @@ function mutateGlobs(project: ProjectFile): string[] {
   return globs;
 }
 
-function mutationScore(report: MutationReport): { score: number; counts: Record<string, number> } {
-  const counts: Record<string, number> = {};
-  for (const file of Object.values(report.files)) {
-    for (const mutant of file.mutants) counts[mutant.status] = (counts[mutant.status] ?? 0) + 1;
-  }
-  const detected = (counts["Killed"] ?? 0) + (counts["Timeout"] ?? 0);
-  const valid = detected + (counts["Survived"] ?? 0) + (counts["NoCoverage"] ?? 0);
-  return { score: valid === 0 ? 100 : (detected / valid) * 100, counts };
-}
-
 const project = parse(readFileSync(join(root, ".factory", "project.yaml"), "utf8")) as ProjectFile;
 const globs = mutateGlobs(project);
 if (globs.every((glob) => globSync(glob, { cwd: root }).length === 0)) {
@@ -51,8 +38,13 @@ const stryker = spawnSync(join(root, "node_modules", ".bin", "stryker"), ["run",
 });
 if (stryker.status !== 0) process.exit(stryker.status ?? 2);
 
-const { score, counts } = mutationScore(JSON.parse(readFileSync(REPORT, "utf8")) as MutationReport);
+const equivalentPath = join(root, EQUIVALENT_FILE);
+const read = existsSync(equivalentPath) ? readEquivalents(readFileSync(equivalentPath, "utf8")) : { entries: [], problems: [] };
+const { score, counts, equivalents, problems } = scoreMutants(JSON.parse(readFileSync(REPORT, "utf8")) as MutationReport, read.entries);
 const detail = Object.entries(counts)
   .map(([status, count]) => `${status} ${String(count)}`)
   .join(", ");
-process.stdout.write(`Mutation score: ${score.toFixed(2)}% (${detail})\n`);
+process.stdout.write(`Mutation score: ${score.toFixed(2)}% (${detail}), ${String(equivalents)} equivalent\n`);
+for (const found of [...read.problems.map((p) => ({ ...p, path: EQUIVALENT_FILE })), ...problems]) {
+  process.stdout.write(`warning: ${found.path ?? ""}:${String(found.line)} ${found.code} ${found.message}\n`);
+}
