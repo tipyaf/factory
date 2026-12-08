@@ -1,5 +1,6 @@
 import { TARGET } from "../../gate/checklist.ts";
 import { arbitrateStep } from "../../loop/arbitrate.ts";
+import { fixStep } from "../../loop/fix.ts";
 import { greenStep } from "../../loop/green.ts";
 import { landStep } from "../../loop/land.ts";
 import { reviewStep } from "../../loop/review.ts";
@@ -11,7 +12,7 @@ import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -24,6 +25,7 @@ const STEPS: Readonly<Record<string, Step>> = {
   land: landStep,
   arbitrate: arbitrateStep,
   review: reviewStep,
+  fix: fixStep,
 };
 
 function print(context: CommandContext, name: string, target: string, outcome: StepOutcome): void {
@@ -63,7 +65,7 @@ function valid(name: string, target: string | undefined, rest: readonly string[]
 /** `fx story <step> <target>`, `fx story run|status <target>` and `fx story retry` (REQ-004). */
 export const storyCommand: Command = {
   name: "story",
-  summary: "Run the story loop: story start|red|green|land|review|run|status|retry <REQ-nnn/S-n>",
+  summary: "Run the story loop: story start|red|green|land|review|fix|run|status|retry <REQ-nnn/S-n>",
   async run(context) {
     const [name = "", target, ...rest] = context.args;
     if (!valid(name, target, rest)) {

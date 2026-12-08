@@ -1,5 +1,6 @@
 import type { Problem } from "../spec/read.ts";
 import { tail } from "./green.ts";
+import type { ClassifiedFinding } from "./review.ts";
 
 export interface PromptRunner {
   readonly name: string;
@@ -148,6 +149,58 @@ export function reviewPrompt(input: ReviewPromptInput): string {
   lines.push("", "## Diff of the story branch", "", "```diff", tail(input.diff, DIFF_LIMIT).trimEnd(), "```");
   if (input.problems.length > 0) {
     lines.push("", "## The previous review file was refused", "", ...problemLines(input.problems));
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** One block per finding: title, criterion, proof command and output. Pure. */
+export function findingLines(findings: readonly ClassifiedFinding[]): string[] {
+  return findings.flatMap((item, index) => [
+    "",
+    `### Finding ${String(index + 1)}: ${item.title}`,
+    "",
+    `- Criterion: ${item.criterion ?? "(none)"}`,
+    `- Proof command: ${item.proof.command}`,
+    "",
+    "```text",
+    tail(item.proof.output).trimEnd(),
+    "```",
+  ]);
+}
+
+export interface FixRedPromptInput {
+  readonly target: string;
+  readonly storyPath: string;
+  readonly storyText: string;
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly findings: readonly ClassifiedFinding[];
+  readonly testDir?: string;
+  /** Problems of the previous attempt's red gate. */
+  readonly problems: readonly Problem[];
+  readonly component?: string;
+  readonly runners?: readonly PromptRunner[];
+}
+
+/** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
+export function fixRedPrompt(input: FixRedPromptInput): string {
+  const folder = input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`);
+  const lines = [
+    `Write failing tests that prove the review findings of story ${input.target}. You may only change files under ${folder}/.`,
+    "Each test title must start with the full ID of the finding's criterion and must fail now.",
+    "",
+    "## Findings to prove",
+    ...findingLines(input.findings),
+    "",
+    `## Story (${input.storyPath})`,
+    "",
+    input.storyText.trim(),
+    "",
+    "## Rules",
+  ];
+  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
+  lines.push(...factSections(input.component, input.runners));
+  if (input.problems.length > 0) {
+    lines.push("", "## The previous attempt failed the red gate", "", ...problemLines(input.problems));
   }
   return lines.join("\n") + "\n";
 }
