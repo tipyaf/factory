@@ -47,6 +47,8 @@ When a protected test contradicts its acceptance criterion, do not work around i
 - `claim`: what is wrong in the test.
 - `evidence`: the output or reasoning that shows it.
 
+When only the linter fails, on a story test, the factory opens the dispute itself.
+
 ## Questions
 When the story cannot be built without a human answer (a contradiction, or a gap that changes an acceptance criterion or a mandatory rule), write `.fx/question.yaml` with these fields, then stop:
 - `format`: the format version.

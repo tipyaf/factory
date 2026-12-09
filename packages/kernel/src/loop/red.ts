@@ -10,7 +10,7 @@ import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { redPrompt } from "../story/prompts.ts";
-import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports } from "../story/red.ts";
+import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -43,31 +43,48 @@ const LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cj
  * green lints the whole worktree and the developer cannot edit tests, so a lint error in a red test would block the story.
  */
 export async function redLint(worktree: string, changed: readonly string[], testDir: string): Promise<Problem[]> {
-  const files: string[] = [];
-  for (const path of changed) {
-    if (isUnder(path, testDir) && /\.[cm]?[jt]sx?$/.test(path) && (await exists(join(worktree, path)))) files.push(path);
+  const files = await lintable(worktree, changed.filter((path) => isUnder(path, testDir)));
+  const lint = await lintFiles(worktree, files);
+  if (lint === undefined) return [];
+  const { messages } = lint;
+  if (messages === undefined) return [problem("RED_LINT", `the linter did not run on the story's tests: ${lint.output.trim().split("\n")[0] ?? ""}`, 1)];
+  const missing: string[] = [];
+  for (const file of files) {
+    const imports = relativeImports(file, await readFile(join(worktree, file), "utf8"));
+    for (const path of imports) {
+      if (!(await exists(join(worktree, path)))) {
+        missing.push(file);
+        break;
+      }
+    }
   }
-  if (files.length === 0) return [];
+  return redLintProblems(messages, testDir, missing);
+}
+
+/** The script and type files among `paths` that exist in the worktree. */
+export async function lintable(worktree: string, paths: readonly string[]): Promise<string[]> {
+  const files: string[] = [];
+  for (const path of new Set(paths)) {
+    if (/\.[cm]?[jt]sx?$/.test(path) && (await exists(join(worktree, path)))) files.push(path);
+  }
+  return files;
+}
+
+/**
+ * ESLint's messages on `files`, relative to the worktree; undefined when there is no file or no ESLint flat config.
+ * `messages` is undefined when the linter gave no report; `output` is what it printed.
+ */
+export async function lintFiles(worktree: string, files: readonly string[]): Promise<{ messages?: LintMessage[]; output: string } | undefined> {
+  if (files.length === 0) return undefined;
   let configured = false;
   for (const name of LINT_CONFIGS) configured ||= await exists(join(worktree, name));
-  if (!configured) return [];
+  if (!configured) return undefined;
   const scratch = await mkdtemp(join(tmpdir(), "fx-lint-"));
   try {
     const report = join(scratch, "eslint.json");
     const run = await runCommand("pnpm exec eslint --no-warn-ignored --format json --output-file", [report, ...files], worktree);
     const messages = parseEslintReport(await readFile(report, "utf8").catch(() => ""), await realpath(worktree));
-    if (messages === undefined) return [problem("RED_LINT", `the linter did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
-    const missing: string[] = [];
-    for (const file of files) {
-      const imports = relativeImports(file, await readFile(join(worktree, file), "utf8"));
-      for (const path of imports) {
-        if (!(await exists(join(worktree, path)))) {
-          missing.push(file);
-          break;
-        }
-      }
-    }
-    return redLintProblems(messages, testDir, missing);
+    return messages === undefined ? { output: run.output } : { messages, output: run.output };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

@@ -9,18 +9,19 @@ import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
-import { planDispute, readDispute } from "../story/dispute.ts";
+import { lintDispute, planDispute, readDispute, type Dispute } from "../story/dispute.ts";
+import { isUnder } from "../story/red.ts";
 import { openProofs } from "../story/fix.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
 import { replayAll } from "./review.ts";
-import { loadPlaybook } from "./red.ts";
+import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
+import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -103,6 +104,10 @@ export async function developerStep(context: StoryContext, clock: Clock, options
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
       ...(disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok)),
     ];
+    if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
+      const automatic = await lintDisputeOf(context, failures);
+      if (automatic !== undefined) return openDisputeStep(context, clock, automatic);
+    }
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree));
@@ -122,21 +127,53 @@ export async function developerStep(context: StoryContext, clock: Clock, options
 
 /** Reads and deletes `.fx/dispute.yaml`: an outcome when the story stops, failures when the file is invalid (REQ-009/S-4). */
 async function handleDispute(context: StoryContext, clock: Clock): Promise<{ outcome?: StepOutcome; failures?: CheckResult[] }> {
-  const { root, target, config } = context;
   const file = join(context.names.worktree, DISPUTE_FILE);
   const text = await nodeFs.readText(file);
   if (text === undefined) return {};
   await rm(file, { force: true });
   const read = readDispute(text);
   if (read.dispute === undefined) return { failures: [{ name: "dispute file", ok: false, output: problemLines(read.problems) }] };
+  return { outcome: await openDisputeStep(context, clock, read.dispute) };
+}
+
+/** Records the dispute and discards the developer's changes, or opens a `dispute_limit` defect (REQ-009/S-4). */
+async function openDisputeStep(context: StoryContext, clock: Clock, dispute: Dispute): Promise<StepOutcome> {
+  const { root, target, config } = context;
   const plan = planDispute(await readSteps(root), target, MAX_DISPUTES);
   if (plan.action === "limit") {
-    const limit = [problem("DISPUTE_LIMIT", `${target} has reached ${String(MAX_DISPUTES)} disputes; criterion ${read.dispute.criterion}: ${read.dispute.claim}`, 1)];
+    const limit = [problem("DISPUTE_LIMIT", `${target} has reached ${String(MAX_DISPUTES)} disputes; criterion ${dispute.criterion}: ${dispute.claim}`, 1)];
     await appendDefect(context, clock, "dispute_limit", limit);
-    return { outcome: { ok: false, problems: limit } };
+    return { ok: false, problems: limit };
   }
-  await appendStep(root, { at: clock(), level: config.level, target, step: "dispute", n: plan.n, ...read.dispute });
+  await appendStep(root, { at: clock(), level: config.level, target, step: "dispute", n: plan.n, ...dispute });
   await discardLeftovers(context, clock);
   const open = problem("DISPUTE_OPEN", `dispute ${String(plan.n)} is open; run fx story arbitrate ${target}`, 1);
-  return { outcome: { ok: false, problems: [open] } };
+  return { ok: false, problems: [open] };
+}
+
+/**
+ * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
+ * lints the story's test files and the changed source files with the code in place. Undefined when the linter is not
+ * configured or does not run, or when `lintDispute` keeps the problem with the developer.
+ */
+async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[]): Promise<Dispute | undefined> {
+  if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
+  const worktree = context.names.worktree;
+  const testDir = `${context.componentPath}/test`;
+  const testLint = (await lintFiles(worktree, await lintable(worktree, await storyTestPaths(context, worktree))))?.messages;
+  if (testLint === undefined || testLint.length === 0) return undefined;
+  const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
+  const sources = await lintable(worktree, changed);
+  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources))?.messages;
+  if (sourceLint === undefined) return undefined;
+  return lintDispute({
+    target: context.target,
+    testDir,
+    failures,
+    testLint,
+    sourceLint,
+    sources: await storyTestSources(context, worktree),
+    records: await readSteps(context.root),
+    max: MAX_DISPUTES,
+  });
 }
