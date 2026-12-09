@@ -31,6 +31,15 @@ describe("readEngineUsage", () => {
     expect(readEngineUsage(result)).toMatchObject({ code: "USAGE_UNREADABLE" });
   });
 
+  it("REQ-013/S-2/AC-2 reports a cache count that is present but not a number instead of counting it as 0", () => {
+    const result = {
+      type: "result",
+      is_error: false,
+      usage: { input_tokens: 5, output_tokens: 3, cache_read_input_tokens: "40" },
+    };
+    expect(readEngineUsage(result)).toMatchObject({ code: "USAGE_UNREADABLE" });
+  });
+
   it("REQ-013/S-2/AC-3 returns ENGINE_ERROR with the result's text when the run failed", () => {
     const result = { type: "result", is_error: true, result: "Not logged in" };
     const outcome: unknown = readEngineUsage(result);
@@ -49,5 +58,23 @@ describe("readEngineUsage", () => {
     expect((outcome as { message: unknown }).message).toEqual(
       expect.stringContaining("Failed to authenticate: OAuth session expired and could not be refreshed"),
     );
+  });
+
+  it("REQ-013/S-2/AC-3 returns USAGE_UNREADABLE when the usage lacks output_tokens", () => {
+    const result = { type: "result", is_error: false, usage: { input_tokens: 5 } };
+    expect(readEngineUsage(result)).toMatchObject({ code: "USAGE_UNREADABLE" });
+  });
+
+  it("REQ-013/S-2/AC-3 returns USAGE_UNREADABLE when the usage is null, without throwing", () => {
+    const result = { type: "result", is_error: false, usage: null };
+    expect(readEngineUsage(result)).toMatchObject({ code: "USAGE_UNREADABLE" });
+  });
+
+  it("REQ-013/S-2/AC-3 gives ENGINE_ERROR a message when the result is not a text", () => {
+    const outcome: unknown = readEngineUsage({ type: "result", is_error: true });
+    expect(outcome).toMatchObject({ code: "ENGINE_ERROR" });
+    const message = (outcome as { message: unknown }).message;
+    expect(typeof message).toBe("string");
+    expect((message as string).length).toBeGreaterThan(0);
   });
 });
