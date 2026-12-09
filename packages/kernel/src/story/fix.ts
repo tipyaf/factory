@@ -85,3 +85,21 @@ export function fixRoundPlan(input: {
   });
   return problems.length > 0 ? { closed, developer: [], problems } : { closed, developer, problems };
 }
+
+/** How a fix round starts, from the state records and the story branch's commit subjects, oldest first. */
+export type FixRoundStart = "fresh" | "resume" | "reset";
+
+/**
+ * Resuming a fix round from git and state records (hotfix after REQ-012/S-7): `resume` when a `review_red` record
+ * follows the latest review and the review commit is on the story branch (the round's tests are in: skip the test
+ * author); `reset` when the review commit is the branch's last commit but was never recorded (the round stopped
+ * while its proofs were replayed: take the commit back); `fresh` otherwise. Pure.
+ */
+export function planFixRound(records: readonly StepRecord[], target: string, subjects: readonly string[]): FixRoundStart {
+  const mine = records.filter((record) => record.target === target);
+  const review = mine.findLast((record) => record.step === "review");
+  if (review === undefined) return "fresh";
+  const subject = `test(${target}): review`;
+  if (mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return subjects.includes(subject) ? "resume" : "fresh";
+  return subjects.at(-1) === subject ? "reset" : "fresh";
+}
