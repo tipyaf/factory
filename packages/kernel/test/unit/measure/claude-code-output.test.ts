@@ -27,6 +27,7 @@ describe("REQ-005/S-1 read a headless run's output", () => {
       models: { "claude-opus-5-5": SUCCESS_TOKENS },
       problems: [],
       warnings: [],
+      usageLimit: null,
     });
   });
 

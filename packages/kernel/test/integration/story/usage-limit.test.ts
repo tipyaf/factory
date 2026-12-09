@@ -42,6 +42,29 @@ describe("REQ-015/S-1 usage-limit pause", () => {
     }, NO_DELAYS);
   });
 
+  it("REQ-015/S-1/AC-3 a refused diagnosis run pauses the story without a defect", async () => {
+    const diagnose = `${PROJECT.replace("max_green_runs: 3", "max_green_runs: 3\n  diagnose: true")}  infra_retry_delays_ms: [0, 0, 0]\n`;
+    await withStoryRepo(async (repo) => {
+      const passing = [
+        'import { expect, it } from "vitest";',
+        'it("REQ-010/S-1/AC-1 already true", () => { expect(1).toBe(1); });',
+        'it("REQ-010/S-1/AC-2 already true", () => { expect(2).toBe(2); });',
+        "",
+      ].join("\n");
+      const writes = { write: { [RED_TEST_FILE]: passing } };
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [writes, writes, { output: USAGE_LIMIT_OUTPUT, exit: 1 }]);
+      const start = await fx(["story", "start", TARGET], repo.root, fake.env);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const result = await fx(["story", "red", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("USAGE_LIMIT");
+      expect(await fake.prompts()).toHaveLength(3);
+      const steps = (await jsonLines(repo.root, STEPS)).filter((record) => record["target"] === TARGET);
+      expect(steps.at(-1)).toMatchObject({ step: "paused", target: TARGET, until: "2026-12-07T23:50:00.000Z" });
+      expect(steps.some((record) => record["step"] === "defect")).toBe(false);
+    }, { ".factory/project.yaml": diagnose });
+  });
+
   it("REQ-015/S-1/AC-4 fx story run waits while the story is paused, then resumes", async () => {
     await withStoryRepo(async (repo) => {
       await pausedStory(repo, "2999-01-01T00:00:00.000Z");
