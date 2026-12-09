@@ -7,13 +7,25 @@ type Entry = Parameters<typeof buildReport>[0];
 const MODEL = "claude-sonnet-5-5";
 const DATE = "2026-12-09";
 
-/** The cells of a Markdown table row, trimmed, without the outer pipes. */
+const HEADER = [
+  "engine",
+  "model",
+  "tool call",
+  "streaming",
+  "structured output",
+  "input",
+  "cache write",
+  "cache read",
+  "output",
+];
+
+/** The cells of a Markdown table row, trimmed, without the outer pipes; an escaped pipe (`\\|`) stays in its cell. */
 function cells(row: string): string[] {
   return row
     .trim()
     .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
     .map((cell) => cell.trim());
 }
 
@@ -49,8 +61,9 @@ describe("buildReport", () => {
     expect(rows).toHaveLength(2);
     const header = cells(rows[0] ?? "");
     const row = cells(rows[1] ?? "");
-    expect(header).toHaveLength(9);
+    expect(header).toEqual(HEADER);
     expect(row).toHaveLength(9);
+    expect(row[0]).toBe("claude-code");
     expect(row[1]).toBe(MODEL);
     expect(row.slice(2, 5)).toEqual(["pass", "pass", "pass"]);
     expect(row.slice(5)).toEqual(["match", "match", "mismatch", "match"]);
@@ -65,11 +78,14 @@ describe("buildReport", () => {
     expect(document).toEqual({ date: DATE, engine: entry });
   });
 
-  it("REQ-013/S-4/AC-2 shows skipped in every result column when the engine was skipped", () => {
-    const entry: Entry = { status: "skipped", model: MODEL };
+  it("REQ-013/S-4/AC-2 shows skipped in every result column when the engine was skipped, keeping a pipe in the model inside its cell", () => {
+    const entry: Entry = { status: "skipped", model: "claude|sonnet" };
     const { document, table } = buildReport(entry, DATE);
     const row = cells(contentRows(table)[1] ?? "");
     expect(row).toHaveLength(9);
+    expect(row[0]).toBe("claude-code");
+    expect(row[1]).toContain("claude");
+    expect(row[1]).toContain("sonnet");
     expect(row.slice(2)).toEqual(Array<string>(7).fill("skipped"));
     expect(document).toEqual({ date: DATE, engine: entry });
   });

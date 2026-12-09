@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const CLI = join(import.meta.dirname, "..", "..", "src", "cli.ts");
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
 let folder: string;
 
@@ -59,5 +60,60 @@ describe("probe command", () => {
     const document: unknown = JSON.parse(result.stdout);
     expect(engineOf(document)).toHaveProperty("status", "skipped");
     expect(todays()).toContain((document as { date: string }).date);
+  });
+});
+
+describe("probe command, engine credentials", () => {
+  it("REQ-013/S-4/AC-1 never runs the engine command with an API credential, not even to check that it exists", () => {
+    const leaked = join(folder, "leaked");
+    const engine = join(folder, "fake-engine");
+    writeFileSync(
+      engine,
+      `#!/bin/sh\nenv | grep -qE "^ANTHROPIC_(API_KEY|AUTH_TOKEN)=" && echo "$*" >> "${leaked}"\nexit 1\n`,
+    );
+    chmodSync(engine, 0o755);
+    writeFileSync(join(folder, "probe.yaml"), `engine:\n  model: claude-sonnet-5-5\n  command: ${engine}\n`);
+    const result = spawnSync(process.execPath, [CLI, "--config", "probe.yaml", "--out", "."], {
+      cwd: folder,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ANTHROPIC_API_KEY: "sk-ant-REQ-010-fixture",
+        ANTHROPIC_AUTH_TOKEN: "token-REQ-010-fixture",
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(leaked) ? readFileSync(leaked, "utf8") : "").toBe("");
+  });
+});
+
+describe("probe command through pnpm", () => {
+  let here: string;
+
+  beforeEach(() => {
+    here = mkdtempSync(join(ROOT, ".spike-probe-"));
+    writeFileSync(
+      join(here, "probe.yaml"),
+      "engine:\n  model: claude-sonnet-5-5\n  command: req-010-no-such-engine-command\n",
+    );
+  });
+
+  afterEach(() => {
+    rmSync(here, { recursive: true, force: true });
+  });
+
+  it("REQ-013/S-4/AC-3 resolves a relative --config and --out against the folder the command is typed in", () => {
+    const env: Record<string, string | undefined> = { ...process.env };
+    delete env["INIT_CWD"];
+    const rel = relative(ROOT, here);
+    const result = spawnSync(
+      "pnpm",
+      ["--silent", "--filter", "spike", "probe", "--config", join(rel, "probe.yaml"), "--out", join(rel, "out")],
+      { cwd: ROOT, encoding: "utf8", env },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const reports = readdirSync(join(here, "out")).filter((name) => name.endsWith(".json"));
+    expect(reports).toHaveLength(1);
+    expect(todays().map((day) => `${day}.json`)).toContain(reports[0]);
   });
 });
