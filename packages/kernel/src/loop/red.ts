@@ -11,6 +11,7 @@ import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
+import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -90,6 +91,25 @@ export async function lintFiles(worktree: string, files: readonly string[]): Pro
   }
 }
 
+/**
+ * The type check of the component on the test files the red changed, when the component has a `tsconfig.json`: the
+ * errors the story's code cannot resolve are the test author's (REQ-015/S-2).
+ */
+export async function redTypeCheck(context: StoryContext, changed: readonly string[], testDir: string): Promise<Problem[]> {
+  const worktree = context.names.worktree;
+  const config = `${context.componentPath}/tsconfig.json`;
+  if (!(await exists(join(worktree, config)))) return [];
+  const testFiles = (await lintable(worktree, changed.filter((path) => isUnder(path, testDir)))).filter((path) => /\.[cm]?tsx?$/.test(path));
+  if (testFiles.length === 0) return [];
+  const extending: string[] = [];
+  for (const file of testFiles) {
+    const imports = relativeImports(file, await readFile(join(worktree, file), "utf8"));
+    if (imports.some((path) => context.predictedFiles.includes(path))) extending.push(file);
+  }
+  const run = await runCommand("pnpm exec tsc --noEmit --pretty false -p", [config], worktree);
+  return redTypeProblems({ diagnostics: parseTscOutput(run.output), testFiles, extending });
+}
+
 /** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
 export async function redGate(context: StoryContext, budget?: number): Promise<{ problems: Problem[]; output: string }> {
   const worktree = context.names.worktree;
@@ -98,7 +118,7 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   const sources = await storyTestSources(context, worktree);
   const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
-  return { problems: [...problems, ...(await redLint(worktree, changed, testDir))], output };
+  return { problems: [...problems, ...(await redLint(worktree, changed, testDir)), ...(await redTypeCheck(context, changed, testDir))], output };
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */
