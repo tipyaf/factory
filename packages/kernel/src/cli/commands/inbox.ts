@@ -1,3 +1,4 @@
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { git } from "../../git/git.ts";
 import { problem } from "../../spec/common.ts";
@@ -20,9 +21,35 @@ async function factoryRoot(context: CommandContext): Promise<string | undefined>
   return root;
 }
 
+const LOCK_WAIT_MS = 10_000;
+
+/** Runs `action` while holding an exclusive lock directory (mkdir is atomic). */
+async function withLock<T>(lock: string, action: () => Promise<T>): Promise<T> {
+  await mkdir(join(lock, ".."), { recursive: true });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    await rm(lock, { recursive: true, force: true });
+  }
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function line(item: InboxItem): string {
-  if ("id" in item) return `${item.id} ${item.target}: ${item.question} (recommended: ${item.recommended})`;
-  return `${item.target}: ${item.kind} defect from ${item.at}${item.summary === undefined ? "" : ` - ${item.summary}`}`;
+  if ("id" in item) return `${item.id} ${item.target}: ${oneLine(item.question)} (recommended: ${oneLine(item.recommended)})`;
+  return `${item.target}: ${item.kind} defect from ${item.at}${item.summary === undefined ? "" : ` - ${oneLine(item.summary)}`}`;
 }
 
 /** `fx inbox` (REQ-012/S-7). */
@@ -62,16 +89,20 @@ export const questionCommand: Command = {
     }
     const root = await factoryRoot(context);
     if (root === undefined) return EXIT.usage;
-    const check = checkAnswerable(await readQuestions(root), id);
-    if (!check.ok) {
-      const found = problem(check.code, check.message, 1);
+    const failure = await withLock(join(root, ".factory", "state", "questions.lock"), async () => {
+      const check = checkAnswerable(await readQuestions(root), id);
+      if (!check.ok) return check;
+      const by = (await git(["config", "user.name"], root)).stdout.trim();
+      const level = readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "L0";
+      await appendRecord(join(root, QUESTIONS_FILE), { record: "answer", at: new Date().toISOString(), level, id, by: by === "" ? "unknown" : by, text });
+      return undefined;
+    });
+    if (failure !== undefined) {
+      const found = problem(failure.code, failure.message, 1);
       if (json) context.stdout(JSON.stringify({ ok: false, problems: [found] }) + "\n");
-      else context.stderr(`${check.code} ${check.message}\n`);
+      else context.stderr(`${failure.code} ${failure.message}\n`);
       return EXIT.problems;
     }
-    const by = (await git(["config", "user.name"], root)).stdout.trim();
-    const level = readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "L0";
-    await appendRecord(join(root, QUESTIONS_FILE), { record: "answer", at: new Date().toISOString(), level, id, by: by === "" ? "unknown" : by, text });
     if (json) context.stdout(JSON.stringify({ ok: true, id }) + "\n");
     else context.stdout(`answered ${id}\n`);
     return EXIT.ok;
