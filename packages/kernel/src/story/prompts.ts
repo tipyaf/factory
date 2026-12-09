@@ -27,6 +27,18 @@ export function factSections(component: string | undefined, runners: readonly Pr
   return lines;
 }
 
+export interface PromptAnswer {
+  readonly id: string;
+  readonly question: string;
+  readonly text: string;
+}
+
+/** The `## Answers to your questions` section; empty without answers. Pure. */
+export function answerSection(answers: readonly PromptAnswer[] | undefined): string[] {
+  if (answers === undefined || answers.length === 0) return [];
+  return ["", "## Answers to your questions", ...answers.flatMap((item) => ["", `### ${item.id}`, "", `Question: ${item.question.trim()}`, "", `Answer: ${item.text.trim()}`])];
+}
+
 export interface RedPromptInput {
   readonly target: string;
   readonly storyPath: string;
@@ -42,6 +54,7 @@ export interface RedPromptInput {
   readonly budget?: number;
   /** Problems of an invalid `.fx/question.yaml`, shown as a failed check named `question file`. */
   readonly questionProblems?: readonly Problem[];
+  readonly answers?: readonly PromptAnswer[];
 }
 
 function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
@@ -62,6 +75,7 @@ export function redPrompt(input: RedPromptInput): string {
   for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
   lines.push(...factSections(input.component, input.runners));
   if (input.budget !== undefined) lines.push("", "## Test budget", "", `At most ${String(input.budget)} tests per AC.`);
+  lines.push(...answerSection(input.answers));
   lines.push("", "## Existing test helpers", "", ...(input.helpers.length === 0 ? ["(none)"] : input.helpers.map((path) => `- ${path}`)));
   if (input.problems.length > 0) {
     lines.push("", "## The previous attempt failed the red gate", "", ...problemLines(input.problems));

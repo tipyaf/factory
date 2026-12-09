@@ -4,7 +4,7 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, parseJsonLines } from "../state/records.ts";
-import { nextQuestionId, readQuestion } from "../story/question.ts";
+import { answeredQuestions, nextQuestionId, readQuestion } from "../story/question.ts";
 import { appendDefect } from "./diagnose.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock } from "./start.ts";
@@ -13,6 +13,12 @@ import type { StoryContext } from "./story-context.ts";
 export const QUESTION_FILE = ".fx/question.yaml";
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const QUESTIONS_FILE = ".factory/state/questions.jsonl";
+
+/** The answered questions of the target, oldest first (ADR-0020). */
+export async function readAnswers(context: StoryContext): Promise<ReturnType<typeof answeredQuestions>> {
+  const text = (await nodeFs.readText(join(context.root, QUESTIONS_FILE))) ?? "";
+  return answeredQuestions(parseJsonLines<Record<string, unknown>>(text), context.target);
+}
 
 export interface QuestionHandled {
   /** Set when a valid question stops the story. */

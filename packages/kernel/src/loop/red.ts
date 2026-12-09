@@ -17,7 +17,7 @@ import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runCommand, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists } from "./util.ts";
-import { handleQuestion, QUESTION_FILE } from "./question.ts";
+import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 
 const ATTEMPTS = 2;
 
@@ -98,12 +98,13 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const runners = await namedTestRunners(context);
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
+  const answers = await readAnswers(context);
   let problems: Problem[] = [];
   let output = "";
   let questionProblems: Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, questionProblems });
+    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, questionProblems, answers });
     const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
     const infra = await infraDefect(context, clock, run);
