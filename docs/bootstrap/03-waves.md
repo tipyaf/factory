@@ -53,6 +53,7 @@ Process per lot (decisions 2 and 3 of the W0 review; ADR-0016, ADR-0062):
 Chore outside the story loop: a GitHub Actions workflow running `pnpm lint`, `pnpm typecheck` and `pnpm test` on every PR and on `main` (decision 7 of the W1 specs review). It belongs to no component, so it is written by hand, in its own small PR, after the W1 specs PR is merged and before lot 1.0 starts; from then on it replaces the full suite run by hand before each lot's PR.
 
 **Exit**: 10 consecutive stories with no human correction of a gate → L2, computed by `fx level check` (lot 1.4) and confirmed at the W1 review.
+**Review**: [reviews/W1.md](reviews/W1.md) — all eight lots delivered, 50.90 USD for 50 stories; exit criterion not met (`fx level check` 2/10): W2 starts at L1, promotion during W2; AI SDK rejected for the MVP (ADR-0046); lot 2.0 of kernel fixes before W2's lots (decisions of 2026-12-09, section 7).
 
 ## W2 — Chained stages (outline)
 Design dossier files and a command-line design session; breakdown, architecture and specs stages with their gates; per-request integration branch, full suite once, PR; a file-based scheduler that chains stages and serializes predicted overlaps (ADR-0024). Stuck-detection thresholds calibrated from W1 data.

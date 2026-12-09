@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended by: ADR-0046 (MVP: the Runner wraps the official engine, no multi-provider library until a second provider returns)
 
 ## Context
 The factory must run agents on several providers (local such as Ollama, Anthropic, OpenAI, OpenRouter, possibly Copilot), control their context and measure their consumption uniformly.
