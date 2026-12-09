@@ -1,0 +1,5 @@
+# Probe of the spike (REQ-013): the model the scenarios run on and the engine command.
+# The engine runs on the user's subscription login, never on an API key (ADR-0065).
+engine:
+  model: claude-sonnet-5-5
+  command: claude
