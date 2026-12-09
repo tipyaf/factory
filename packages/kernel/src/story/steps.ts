@@ -1,9 +1,10 @@
 import type { RecordedProblem } from "../state/records.ts";
+import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
 export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed";
 
-export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed";
+export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question";
 
 export type RulingVerdict = "accepted" | "rejected";
 
@@ -20,6 +21,8 @@ export interface StepRecord {
   /** `defect`. */
   readonly kind?: DefectKind;
   readonly problems?: readonly RecordedProblem[];
+  /** `defect`: the verifier's diagnosis, or `null` when it gave none; absent when no verifier ran. */
+  readonly diagnosis?: Diagnosis | null;
   /** `dispute` and `ruling` (REQ-009 notes): the number of the dispute, from 1. */
   readonly n?: number;
   /** `dispute`: the contested test, its title, the criterion, the claim and the evidence. */

@@ -4,16 +4,16 @@ import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
 import { git, gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
-import { runAgent } from "../engine/claude-code.ts";
+import { infraDefect, runAgentWithRetry } from "./agent.ts";
 import { problem } from "../spec/common.ts";
-import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { planDispute, readDispute } from "../story/dispute.ts";
 import { openProofs } from "../story/fix.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
-import type { DefectKind } from "../story/steps.ts";
+import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, protectTests } from "./integrity.ts";
 import { replayAll } from "./review.ts";
 import { loadPlaybook } from "./red.ts";
@@ -22,7 +22,8 @@ import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
-import { exists, recorded } from "./util.ts";
+import { exists } from "./util.ts";
+import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
@@ -77,23 +78,31 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
   const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
-  const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE] };
+  const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE, QUESTION_FILE] };
   const runners = await namedTestRunners(context);
   const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
   const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;
+  const answers = await readAnswers(context);
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
-    const run = await runAgent({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings });
+    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
+    const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
+    const infra = await infraDefect(context, clock, run);
+    if (infra.length > 0) return { ok: false, problems: infra };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
       await appendDefect(context, clock, "test_tampering", tampering);
       return { ok: false, problems: tampering };
     }
+    const asked = await handleQuestion(context, clock, "developer");
+    if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
     const disputed = await handleDispute(context, clock);
     if (disputed.outcome !== undefined) return disputed.outcome;
-    failures = disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok);
+    failures = [
+      ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
+      ...(disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok)),
+    ];
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree));
@@ -107,12 +116,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     }
   }
   const problems = checkProblems(failures);
-  await appendDefect(context, clock, "stuck", problems);
+  await appendDefect(context, clock, "stuck", problems, failures.map((check) => `${check.name}\n${check.output}`).join("\n"));
   return { ok: false, problems };
-}
-
-async function appendDefect(context: StoryContext, clock: Clock, kind: DefectKind, problems: readonly Problem[]): Promise<void> {
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)) });
 }
 
 /** Reads and deletes `.fx/dispute.yaml`: an outcome when the story stops, failures when the file is invalid (REQ-009/S-4). */

@@ -2,12 +2,13 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
-import { runAgent } from "../engine/claude-code.ts";
+import { infraDefect, runAgentWithRetry } from "./agent.ts";
 import { checkPlaybook } from "../spec/playbook.ts";
 import { problem } from "../spec/common.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
-import { readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
+import { appendDefect } from "./diagnose.ts";
+import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports } from "../story/red.ts";
 import { discardLeftovers } from "./discard.ts";
@@ -15,7 +16,8 @@ import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runCommand, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
-import { exists, recorded } from "./util.ts";
+import { exists } from "./util.ts";
+import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 
 const ATTEMPTS = 2;
 
@@ -72,14 +74,14 @@ export async function redLint(worktree: string, changed: readonly string[], test
 }
 
 /** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
-export async function redGate(context: StoryContext, budget?: number): Promise<Problem[]> {
+export async function redGate(context: StoryContext, budget?: number): Promise<{ problems: Problem[]; output: string }> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
-  const { results } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
-  return [...problems, ...(await redLint(worktree, changed, testDir))];
+  return { problems: [...problems, ...(await redLint(worktree, changed, testDir))], output };
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */
@@ -96,13 +98,27 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const runners = await namedTestRunners(context);
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
+  const answers = await readAnswers(context);
   let problems: Problem[] = [];
+  let output = "";
+  let questionProblems: Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget });
-    const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "red", attempt, ...author.settings });
+    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, questionProblems, answers });
+    const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
-    problems = await redGate(context, budget);
+    const infra = await infraDefect(context, clock, run);
+    if (infra.length > 0) return { ok: false, problems: infra };
+    const asked = await handleQuestion(context, clock, "test-author");
+    if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
+    if (asked.invalid !== undefined) {
+      problems = [];
+      questionProblems = [...asked.invalid];
+      output = "";
+      continue;
+    }
+    questionProblems = [];
+    ({ problems, output } = await redGate(context, budget));
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
@@ -110,6 +126,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       return { ok: true, detail: `red committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
     }
   }
-  await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "red_failed", problems: problems.map((item) => recorded(item)) });
-  return { ok: false, problems };
+  const failed = [...problems, ...questionProblems];
+  await appendDefect(context, clock, "red_failed", failed, output);
+  return { ok: false, problems: failed };
 }

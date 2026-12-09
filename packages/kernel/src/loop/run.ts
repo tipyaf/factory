@@ -6,7 +6,8 @@ import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type Override
 import { readSteps } from "../state/steps.ts";
 import { planRetry } from "../story/retry.ts";
 import { openDispute } from "../story/dispute.ts";
-import { nextAfterGreen, openDefect, planRun } from "../story/run.ts";
+import { answersOf } from "../story/question.ts";
+import { nextAfterGreen, openDefect, type AnswerRecord, planRun } from "../story/run.ts";
 import { reviewClosed } from "../story/review.ts";
 import { hasStep, type StepRecord } from "../story/steps.ts";
 import { arbitrateStep } from "./arbitrate.ts";
@@ -18,6 +19,8 @@ import { reviewStep } from "./review.ts";
 import { startStory, type Clock, type StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
+const QUESTIONS_FILE = ".factory/state/questions.jsonl";
+
 export type RunEntry = { readonly name: string; readonly outcome: StepOutcome } | { readonly name: string; readonly skipped: string };
 
 export interface StoryRun {
@@ -28,6 +31,10 @@ export interface StoryRun {
 
 async function readOverrides(root: string): Promise<OverrideRecord[]> {
   return parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? "");
+}
+
+async function readAnswers(root: string): Promise<AnswerRecord[]> {
+  return answersOf(parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, QUESTIONS_FILE))) ?? ""));
 }
 
 function defectProblem(target: string, defect: StepRecord): StepOutcome {
@@ -56,7 +63,7 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const { root, target } = context;
   const steps = await readSteps(root);
   if (hasStep(steps, target, "landed")) return { ok: true, landed: true, entries: [] };
-  const defect = openDefect(steps, await readOverrides(root), target);
+  const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
   if (defect !== undefined) return { ok: false, landed: false, entries: [{ name: "run", outcome: defectProblem(target, defect) }] };
   const entries: RunEntry[] = [];
   const start = await startStory(context, clock);
@@ -98,10 +105,13 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
     next = plan.red ? "red" : plan.green ? "green" : config.review ? nextAfterGreen(steps, target) : "land";
   }
   const lines = [`${target}: next step ${next}`];
-  const defect = openDefect(steps, await readOverrides(root), target);
+  const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
   if (defect !== undefined) {
     lines.push(`open defect: ${defect.kind ?? "unknown"} from ${defect.at}`);
     for (const item of defect.problems ?? []) lines.push(`  ${item.code} ${item.message}`);
+    if (defect.diagnosis !== undefined && defect.diagnosis !== null) {
+      lines.push(`  diagnosis: ${defect.diagnosis.cause}`, `    ${defect.diagnosis.summary}`, `    recommendation: ${defect.diagnosis.recommendation}`);
+    }
   }
   const dispute = openDispute(steps, target);
   if (dispute !== undefined) lines.push(`open dispute ${String(dispute.n)}: ${dispute.criterion ?? "unknown"}`);

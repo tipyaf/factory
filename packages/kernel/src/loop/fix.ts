@@ -13,6 +13,7 @@ import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
 import { checkIntegrity, restoreTests } from "./integrity.ts";
+import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
 import { loadPlaybook, redLint } from "./red.ts";
@@ -28,6 +29,8 @@ interface RoundGate {
   readonly problems: readonly Problem[];
   /** The tests the round added, with their status. */
   readonly tests: readonly { readonly title: string; readonly status: string }[];
+  /** The output of the round's test run, for the diagnosis (REQ-012/S-4). */
+  readonly output: string;
 }
 
 /**
@@ -47,11 +50,12 @@ async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFi
     const before = await git(["show", `HEAD:${path}`], worktree);
     if (before.code === 0) head[path] = before.stdout;
   }
-  const results = roundResults((await runStoryTests(context, worktree, files)).results, head);
+  const run = await runStoryTests(context, worktree, files);
+  const results = roundResults(run.results, head);
   const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))];
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
-  return { problems: [...problems, ...lint], tests: results.flatMap((result) => result.tests) };
+  return { problems: [...problems, ...lint], tests: results.flatMap((result) => result.tests), output: run.output };
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
@@ -122,12 +126,14 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const runners = await namedTestRunners(context);
   const subject = `test(${target}): review`;
   let problems: readonly Problem[] = [];
+  let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = fixRedPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const gate = await fixRedGate(context, findings);
+    output = gate.output;
     problems = blockingRedProblems(gate.problems);
     if (problems.length > 0) continue;
     const paths = await commitRoundTests(worktree, testDir, subject);
@@ -146,6 +152,6 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
     return { ok: true, detail: `review closed by tests: ${String(plan.closed.length)} proof${plan.closed.length === 1 ? "" : "s"} now pass` };
   }
-  await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "review_red_failed", problems: problems.map((item) => recorded(item)) });
+  await appendDefect(context, clock, "review_red_failed", problems, output);
   return { ok: false, problems: [...problems] };
 }

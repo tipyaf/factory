@@ -22,6 +22,8 @@ export interface GateRecord {
   readonly problems: readonly RecordedProblem[];
   readonly fingerprints: Readonly<Record<string, string>>;
   readonly overridden: boolean;
+  /** The verifier's judgement of the semantic items (gate layer 3), when it ran. */
+  readonly verifier?: { readonly run_id: string; readonly items: readonly { readonly id: string; readonly verdict: "pass" | "refuse"; readonly reason?: string }[] };
 }
 
 /** One line of `overrides.jsonl`. */
