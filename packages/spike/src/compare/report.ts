@@ -42,7 +42,7 @@ function cells(entry: ReportEntry): string[] {
 }
 
 function row(values: string[]): string {
-  return `| ${values.join(" | ")} |`;
+  return `| ${values.map((value) => value.replaceAll("|", "\\|")).join(" | ")} |`;
 }
 
 export function buildReport(entry: ReportEntry, date: string): { document: Report; table: string } {

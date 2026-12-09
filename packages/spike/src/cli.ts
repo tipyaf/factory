@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parse } from "yaml";
+import { engineEnv } from "./compare/engine-env.ts";
 import { readEngineUsage } from "./compare/engine-usage.ts";
 import { buildReport } from "./compare/report.ts";
 import type { ReportEntry } from "./compare/report.ts";
@@ -25,7 +26,7 @@ function today(): string {
 }
 
 function commandExists(command: string): boolean {
-  if (command.includes("/")) return spawnSync(command, ["--version"], { stdio: "ignore" }).error === undefined;
+  if (command.includes("/")) return spawnSync(command, ["--version"], { stdio: "ignore", env: engineEnv(process.env) }).error === undefined;
   const lookup = process.platform === "win32" ? "where" : "which";
   return spawnSync(lookup, [command], { stdio: "ignore" }).status === 0;
 }
@@ -56,6 +57,12 @@ async function probeEntry(file: string): Promise<ReportEntry> {
   };
 }
 
+/** The folder the user typed the command in: pnpm runs the script in the package folder and keeps it in INIT_CWD. */
+function baseFolder(): string {
+  const typedIn = process.env["INIT_CWD"];
+  return process.env["npm_lifecycle_event"] === "probe" && typedIn !== undefined ? typedIn : process.cwd();
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -64,10 +71,11 @@ async function main(): Promise<void> {
       json: { type: "boolean", default: false },
     },
   });
-  const entry = await probeEntry(resolve(values.config));
+  const base = baseFolder();
+  const entry = await probeEntry(resolve(base, values.config));
   const date = today();
   const { document, table } = buildReport(entry, date);
-  const target = join(resolve(values.out), `${date}.json`);
+  const target = join(resolve(base, values.out), `${date}.json`);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, `${JSON.stringify(document, null, 2)}\n`);
   process.stdout.write(values.json ? `${JSON.stringify(document, null, 2)}\n` : `${table}\n`);

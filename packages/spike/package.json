@@ -8,7 +8,7 @@
     "node": ">=26.14.0 <27"
   },
   "scripts": {
-    "probe": "node src/cli.ts --config probe.yaml --out ../../reports/probe",
+    "probe": "node src/cli.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
