@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { factSections, findingLines, type PromptRunner } from "./prompts.ts";
+import { answerSection, factSections, findingLines, type PromptAnswer, type PromptRunner } from "./prompts.ts";
 import type { ClassifiedFinding } from "./review.ts";
 import type { TestFileResult } from "./red.ts";
 
@@ -55,6 +55,7 @@ export interface GreenPromptInput {
   /** The test author's ruling on the developer's last dispute, when it is the latest dispute step (REQ-009/S-6). */
   /** The `fix` findings of the fix round. */
   readonly findings?: readonly ClassifiedFinding[];
+  readonly answers?: readonly PromptAnswer[];
   readonly ruling?: { readonly n: number; readonly verdict: string; readonly reason: string };
 }
 
@@ -79,6 +80,7 @@ export function greenPrompt(input: GreenPromptInput): string {
   if (input.ruling !== undefined) {
     lines.push("", "## Ruling on your dispute", "", `Dispute ${String(input.ruling.n)} was ${input.ruling.verdict}.`, "", input.ruling.reason.trim());
   }
+  lines.push(...answerSection(input.answers));
   if (input.findings !== undefined && input.findings.length > 0) lines.push("", "## Review findings to fix", ...findingLines(input.findings));
   if (input.failures.length === 0) {
     lines.push("", "## Failing story tests", ...block("story tests", input.failingTests));

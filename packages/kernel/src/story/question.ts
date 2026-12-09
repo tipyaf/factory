@@ -46,6 +46,16 @@ export function answersOf(questions: readonly Readonly<Record<string, unknown>>[
   return questions.flatMap((item) => (item["record"] === "answer" ? [{ id: String(item["id"]), at: String(item["at"]) }] : []));
 }
 
+/** The answered questions of `target`, each with its answer, oldest question first. Pure. */
+export function answeredQuestions(records: readonly Readonly<Record<string, unknown>>[], target: string): { id: string; question: string; text: string }[] {
+  const answers = new Map<string, string>();
+  for (const item of records) if (item["record"] === "answer") answers.set(String(item["id"]), typeof item["text"] === "string" ? item["text"] : "");
+  return records
+    .filter((item) => item["record"] === "question" && item["target"] === target && answers.has(String(item["id"])))
+    .sort((a, b) => String(a["at"]).localeCompare(String(b["at"])))
+    .map((item) => ({ id: String(item["id"]), question: String(item["question"]), text: answers.get(String(item["id"])) ?? "" }));
+}
+
 /** What waits for the human: open defects, then unanswered questions, each group in `at` order. Pure. */
 export function inboxItems(input: InboxInput): InboxItem[] {
   const answers = answersOf(input.questions);
