@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 5 stories).
+- Specs of test-only stories (REQ-016/S-6, `kind: tests`), of REQ-017 (owning the W1 hotfix behaviours #7, #11 and #14, and recording the equivalent mutant of #16, 4 stories), and of `fx state sync` over records `main` already extends (REQ-016/S-3, AC-5).
 
 ### Changed
 - `story_loop.max_green_runs` is 2 instead of 3 (W1 review, decision 3): no third developer run succeeded in W1.
