@@ -27,10 +27,13 @@ export function readEngineUsage(result: Record<string, unknown>): Usage | Engine
   }
   const cacheWrite = usage["cache_creation_input_tokens"];
   const cacheRead = usage["cache_read_input_tokens"];
+  if ((cacheWrite !== undefined && !isCount(cacheWrite)) || (cacheRead !== undefined && !isCount(cacheRead))) {
+    return { code: "USAGE_UNREADABLE", message: "the engine usage has a cache count that is not a number" };
+  }
   return {
     input,
-    cacheWrite: isCount(cacheWrite) ? cacheWrite : 0,
-    cacheRead: isCount(cacheRead) ? cacheRead : 0,
+    cacheWrite: cacheWrite ?? 0,
+    cacheRead: cacheRead ?? 0,
     output,
   };
 }
