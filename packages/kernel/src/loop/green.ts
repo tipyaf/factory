@@ -4,7 +4,7 @@ import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
 import { git, gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
-import { infraDefect, runAgentWithRetry } from "./agent.ts";
+import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
@@ -89,6 +89,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
     const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
+    const paused = await usagePause(context, clock, run);
+    if (paused.length > 0) return { ok: false, problems: paused };
     const infra = await infraDefect(context, clock, run);
     if (infra.length > 0) return { ok: false, problems: infra };
     const tampering = await checkIntegrity(context);

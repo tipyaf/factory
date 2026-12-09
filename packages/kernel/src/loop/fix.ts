@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
+import { usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -132,6 +133,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = fixRedPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
+    const paused = await usagePause(context, clock, run);
+    if (paused.length > 0) return { ok: false, problems: paused };
     const gate = await fixRedGate(context, findings);
     output = gate.output;
     problems = blockingRedProblems(gate.problems);

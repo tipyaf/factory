@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
+import { usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -54,6 +55,8 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     const prompt = disputePrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, RULING_FILE], readOnlyPaths: [], target, step: "arbitrate", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
+    const paused = await usagePause(context, clock, run);
+    if (paused.length > 0) return { ok: false, problems: paused };
     const read = await takeRuling(worktree);
     if (read.ruling === undefined) {
       problems = [...read.problems];

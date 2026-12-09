@@ -24,6 +24,8 @@ export interface RunOutput {
   /** Run totals: the sums over models. */
   readonly tokens: Tokens;
   readonly models: Readonly<Record<string, Tokens>>;
+  /** Set when the subscription's usage limit refused the run; `resetsAt` is an ISO time, or null when unknown (REQ-015/S-1). */
+  readonly usageLimit: { readonly resetsAt: string | null } | null;
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }
@@ -89,11 +91,34 @@ function perModel(result: Json): Record<string, Tokens> {
   return models;
 }
 
+function isoFromSeconds(value: unknown): string | null {
+  const seconds = numberOrNull(value);
+  return seconds === null ? null : new Date(seconds * 1000).toISOString();
+}
+
+/** Whether the events show a usage-limit refusal, and when the window resets. */
+function readUsageLimit(events: readonly Json[]): { resetsAt: string | null } | null {
+  const info = (event: Json): Json | undefined => (isObject(event["rate_limit_info"]) ? event["rate_limit_info"] : undefined);
+  const rejected = events.filter((event) => event["type"] === "rate_limit_event" && info(event)?.["status"] === "rejected");
+  const refused = rejected.length > 0 || events.some((event) => event["type"] === "result" && event["api_error"] === "usage_limit_reached");
+  if (!refused) return null;
+  const last = rejected.at(-1);
+  const fromEvent = last === undefined ? null : isoFromSeconds(info(last)?.["resetsAt"]);
+  if (fromEvent !== null) return { resetsAt: fromEvent };
+  for (const event of events) {
+    if (event["type"] !== "assistant" || !isObject(event["api_error_params"])) continue;
+    const resetsAt = isoFromSeconds(info(event["api_error_params"])?.["resetsAt"]);
+    if (resetsAt !== null) return { resetsAt };
+  }
+  return { resetsAt: null };
+}
+
 /** Reads the stream-JSON output of a headless Claude Code run, one event per line. */
 export function parseRunOutput(output: string): RunOutput {
   const warnings: Problem[] = [];
   let init: Json | undefined;
   let result: Json | undefined;
+  const events: Json[] = [];
   let lastLine = 1;
   output.split("\n").forEach((raw, index) => {
     const line = raw.trim();
@@ -111,6 +136,7 @@ export function parseRunOutput(output: string): RunOutput {
       warnings.push(problem("OUTPUT_LINE_INVALID", `line ${String(number)} is not a JSON event`, number));
       return;
     }
+    events.push(event);
     if (event["type"] === "system" && event["subtype"] === "init") init ??= event;
     if (event["type"] === "result") result = event;
   });
@@ -129,6 +155,7 @@ export function parseRunOutput(output: string): RunOutput {
       costReported: null,
       tokens: NO_TOKENS,
       models: {},
+      usageLimit: readUsageLimit(events),
       problems: [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)],
       warnings,
     };
@@ -142,6 +169,7 @@ export function parseRunOutput(output: string): RunOutput {
     costReported: numberOrNull(result["total_cost_usd"]),
     tokens: Object.values(models).reduce(addTokens, NO_TOKENS),
     models,
+    usageLimit: readUsageLimit(events),
     problems: [],
     warnings,
   };

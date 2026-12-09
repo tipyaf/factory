@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
-import { infraDefect, runAgentWithRetry } from "./agent.ts";
+import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { checkPlaybook } from "../spec/playbook.ts";
 import { problem } from "../spec/common.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
@@ -16,7 +16,7 @@ import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runCommand, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
-import { exists } from "./util.ts";
+import { exists, recorded } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 
 const ATTEMPTS = 2;
@@ -124,6 +124,8 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, questionProblems, answers });
     const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
+    const paused = await usagePause(context, clock, run);
+    if (paused.length > 0) return { ok: false, problems: paused };
     const infra = await infraDefect(context, clock, run);
     if (infra.length > 0) return { ok: false, problems: infra };
     const asked = await handleQuestion(context, clock, "test-author");
@@ -136,6 +138,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     }
     questionProblems = [];
     ({ problems, output } = await redGate(context, budget));
+    if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
