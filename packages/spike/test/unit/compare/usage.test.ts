@@ -21,6 +21,14 @@ describe("compareUsage", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("REQ-013/S-1/AC-1 is not ok when the only problem is a category whose numbers differ", () => {
+    const library: Usage = { input: 10, cacheWrite: 200, cacheRead: 5, output: 7 };
+    const engine: Usage = { input: 10, cacheWrite: 200, cacheRead: 6, output: 7 };
+    const result = compareUsage(library, engine);
+    expect(result.cacheRead).toMatchObject({ status: "mismatch", library: 5, engine: 6 });
+    expect(result.ok).toBe(false);
+  });
+
   it("REQ-013/S-1/AC-2 matches every category and is ok when both usages are equal", () => {
     const usage: Usage = { input: 12, cacheWrite: 300, cacheRead: 40, output: 9 };
     const result = compareUsage(usage, { ...usage });
