@@ -44,13 +44,15 @@ async function toolCall(model: LanguageModel): Promise<{ result: ScenarioResult;
       },
     });
     const calls = response.steps.flatMap((step) => step.toolCalls);
-    const ok = calls.some((call) => {
-      const input = call.input as { a?: unknown; b?: unknown };
-      return call.toolName === "add" && input.a === 2 && input.b === 3;
-    });
+    const ok =
+      calls.length === 1 &&
+      calls.every((call) => {
+        const input: unknown = call.input;
+        return call.toolName === "add" && isRecord(input) && input["a"] === 2 && input["b"] === 3;
+      });
     const usage: ProbeUsage = {
       library: {
-        input: response.steps[0]?.usage.inputTokens ?? null,
+        input: response.steps[0]?.usage.inputTokenDetails.noCacheTokens ?? null,
         cacheWrite: response.steps[0]?.usage.inputTokenDetails.cacheWriteTokens ?? null,
         cacheRead: response.steps[0]?.usage.inputTokenDetails.cacheReadTokens ?? null,
         output: response.steps[0]?.usage.outputTokens ?? null,
