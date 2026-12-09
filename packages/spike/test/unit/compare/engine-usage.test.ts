@@ -33,10 +33,9 @@ describe("readEngineUsage", () => {
 
   it("REQ-013/S-2/AC-3 returns ENGINE_ERROR with the result's text when the run failed", () => {
     const result = { type: "result", is_error: true, result: "Not logged in" };
-    expect(readEngineUsage(result)).toMatchObject({
-      code: "ENGINE_ERROR",
-      message: expect.stringContaining("Not logged in"),
-    });
+    const outcome: unknown = readEngineUsage(result);
+    expect(outcome).toMatchObject({ code: "ENGINE_ERROR" });
+    expect((outcome as { message: unknown }).message).toEqual(expect.stringContaining("Not logged in"));
   });
 
   it("REQ-013/S-2/AC-3 returns USAGE_UNREADABLE when the result has no usage", () => {
@@ -45,9 +44,10 @@ describe("readEngineUsage", () => {
   });
 
   it("REQ-013/S-2/AC-3 reports a failed real run as ENGINE_ERROR even though it carries a usage", () => {
-    expect(readEngineUsage(engineResult("auth-error-2.1.307.jsonl"))).toMatchObject({
-      code: "ENGINE_ERROR",
-      message: expect.stringContaining("Failed to authenticate: OAuth session expired and could not be refreshed"),
-    });
+    const outcome: unknown = readEngineUsage(engineResult("auth-error-2.1.307.jsonl"));
+    expect(outcome).toMatchObject({ code: "ENGINE_ERROR" });
+    expect((outcome as { message: unknown }).message).toEqual(
+      expect.stringContaining("Failed to authenticate: OAuth session expired and could not be refreshed"),
+    );
   });
 });
