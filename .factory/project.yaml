@@ -31,7 +31,7 @@ cost_caps:                      # ADR-0066, REQ-014: USD per story and per reque
   story: 5
   request: 40
 story_loop:
-  max_green_runs: 3                               # until W2 calibrates stuck detection
+  max_green_runs: 2                               # W1 review decision 3: a third developer run never succeeded in W1
   review: true                                    # reviewer once per story, one fix round (ADR-0017; REQ-011)
   diagnose: true                                  # verifier diagnosis before a defect (ADR-0042; REQ-012)
 gates:
