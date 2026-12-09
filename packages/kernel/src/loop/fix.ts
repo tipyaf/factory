@@ -5,22 +5,23 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems } from "../story/green.ts";
-import { blockingRedProblems, fixFindings, fixRoundPlan, roundResults } from "../story/fix.ts";
+import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRound, roundResults } from "../story/fix.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, storyTestFiles } from "../story/red.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
-import { restoreTests } from "./integrity.ts";
+import { checkIntegrity, restoreTests } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
+import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
 import { loadPlaybook, redLint } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests } from "./story-tests.ts";
 import { changedFiles, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
-import { exists } from "./util.ts";
+import { exists, recorded } from "./util.ts";
 
 const ATTEMPTS = 2;
 
@@ -73,6 +74,33 @@ async function resetRound(context: StoryContext, clock: Clock, paths: readonly s
 }
 
 /**
+ * Resumes a fix round whose tests are committed and recorded (hotfix after REQ-012/S-7): no test author; the tests must
+ * still match their recorded fingerprints; every proof is replayed, the passing ones are closed, and the others go to
+ * the developer under the same closing rule.
+ */
+async function resumeRound(context: StoryContext, clock: Clock, findings: readonly ClassifiedFinding[]): Promise<StepOutcome> {
+  const { root, target, names, config } = context;
+  const worktree = names.worktree;
+  const tampering = await checkIntegrity(context);
+  if (tampering.length > 0) {
+    await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "test_tampering", problems: tampering.map((item) => recorded(item)) });
+    return { ok: false, problems: tampering };
+  }
+  const replays = await replayAll(findings, worktree);
+  const open = findings.filter((item, index) => {
+    const replay = replays[index];
+    return replay === undefined || openProofs([item], [replay]).length > 0;
+  });
+  await discardChanges(worktree);
+  if (open.length === 0 && checkProblems(await runChecks(context)).length === 0) {
+    await discardChanges(worktree);
+    await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
+    return { ok: true, detail: `review closed on resume: ${String(findings.length)} proof${findings.length === 1 ? "" : "s"} pass` };
+  }
+  return developerStep(context, clock, { step: "review_fixed", subject: `feat(${target}): review fix`, findings: open.length > 0 ? open : findings, proofs: open });
+}
+
+/**
  * One fix round (REQ-011/S-4, ADR-0017; hotfixes after REQ-012/S-1 and S-4). A test author writes the round's tests;
  * they are committed, then every finding's proof is replayed. A finding whose proof now succeeds is closed by the
  * tests alone (a test gap); the others go to the developer when each has a new failing test naming its criterion,
@@ -85,7 +113,11 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const findings = fixFindings(steps, target);
   if (findings.length === 0) return { ok: true, detail: `FIX_NOTHING: ${target} has no fix finding to fix` };
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
+  const commits = await storyCommits(context);
+  const start = planFixRound(steps, target, commits.map((commit) => commit.subject));
   await discardLeftovers(context, clock);
+  if (start === "resume") return resumeRound(context, clock, findings);
+  if (start === "reset") await resetRound(context, clock, commits.at(-1)?.files ?? []);
   await restoreTests(context);
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
