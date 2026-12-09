@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 5 stories).
+
+### Changed
+- `story_loop.max_green_runs` is 2 instead of 3 (W1 review, decision 3): no third developer run succeeded in W1.
+
 ## W1 — One complete, measured story loop (2026-12-09)
 
 Wave review: [docs/bootstrap/reviews/W1.md](docs/bootstrap/reviews/W1.md). 50 stories built at L1 by `fx story run`, 180 agent runs, 50.90 USD (notional, subscription). The L1 → L2 exit criterion is not met (`fx level check`: 2/10): W2 starts at L1 and promotion is checked during W2. ADR-0046 rejected for the MVP after the spike: the W3 Runner wraps the official engine.

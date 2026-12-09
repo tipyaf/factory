@@ -55,8 +55,18 @@ Chore outside the story loop: a GitHub Actions workflow running `pnpm lint`, `pn
 **Exit**: 10 consecutive stories with no human correction of a gate → L2, computed by `fx level check` (lot 1.4) and confirmed at the W1 review.
 **Review**: [reviews/W1.md](reviews/W1.md) — all eight lots delivered, 50.90 USD for 50 stories; exit criterion not met (`fx level check` 2/10): W2 starts at L1, promotion during W2; AI SDK rejected for the MVP (ADR-0046); lot 2.0 of kernel fixes before W2's lots (decisions of 2026-12-09, section 7).
 
-## W2 — Chained stages (outline)
+## W2 — Chained stages (outline; lot 2.0 specified)
 Design dossier files and a command-line design session; breakdown, architecture and specs stages with their gates; per-request integration branch, full suite once, PR; a file-based scheduler that chains stages and serializes predicted overlaps (ADR-0024). Stuck-detection thresholds calibrated from W1 data.
+
+**Before W2's lots: lot 2.0, kernel fixes from W1** ([W1 review](reviews/W1.md#6-w2-plan-adjustments), decisions of 2026-12-09 in [section 7](reviews/W1.md#7-decisions)). Built by the loop at L1, like lot 1.0, before any other W2 lot. It holds eleven stories, so it is split in two requests, one PR each, as lot 1.3 was. Specs: [`/.factory/requests`](../../.factory/requests), REQ-015 and REQ-016.
+
+| Lot | Request | Stories |
+|---|---|---|
+| 2.0a | REQ-015 Kernel fixes from W1, the story loop (usage-limit pause and refused red attempts, red type check of test files, impacted tests with the story's checks and `fx check impacted`, changes outside the writable paths restored, failures out of the developer's reach stop the step, agent environment allowlist after a login probe) | 6 |
+| 2.0b | REQ-016 Kernel fixes from W1, review, specs and records (fix round test budget, reviewer without mutation-run proofs and `fx check debt`, fail-before-code rule, `fx spec amend`, override cause, runs by step and request, template titles in coverage) | 5 |
+
+Order: 2.0a → 2.0b, each merged before the next (the loop runs the main checkout's kernel). `story_loop.max_green_runs` is 2 from these specs on (W1 review, decision 3). REQ-015/S-6 is built only if its login probe passes; otherwise it is removed by amendment and the allowlist waits for W3. Then: the reviewer's 10-story trial at effort medium (decision 4), and the mutation-debt request of test-only stories (decision 3). The review's story 8 (a request owning the W1 hotfix behaviours, the equivalents file filled from hotfixes #11, #13 and #16) and the mutation-debt request need a kind of story the loop does not run yet, whose tests pass on the current code; this is an open question of the lot 2.0 specs.
+
 **Exit**: requests flow from validated design to PR with the human only at design and PR review.
 
 ## W3 — Core (outline)
