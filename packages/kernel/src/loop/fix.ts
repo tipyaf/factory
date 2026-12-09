@@ -155,6 +155,5 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
     return { ok: true, detail: `review closed by tests: ${String(plan.closed.length)} proof${plan.closed.length === 1 ? "" : "s"} now pass` };
   }
-  await appendDefect(context, clock, "review_red_failed", problems, output);
-  return { ok: false, problems: [...problems] };
+  return { ok: false, problems: await appendDefect(context, clock, "review_red_failed", problems, output) };
 }

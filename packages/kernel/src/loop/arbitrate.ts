@@ -79,6 +79,5 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     return { ok: true, detail: `dispute ${String(n)} accepted` };
   }
   await discardChanges(worktree);
-  await appendDefect(context, clock, "ruling_failed", problems, output);
-  return { ok: false, problems };
+  return { ok: false, problems: await appendDefect(context, clock, "ruling_failed", problems, output) };
 }

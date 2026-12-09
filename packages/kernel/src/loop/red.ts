@@ -147,6 +147,5 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     }
   }
   const failed = [...problems, ...questionProblems];
-  await appendDefect(context, clock, "red_failed", failed, output);
-  return { ok: false, problems: failed };
+  return { ok: false, problems: await appendDefect(context, clock, "red_failed", failed, output) };
 }

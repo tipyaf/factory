@@ -95,8 +95,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (infra.length > 0) return { ok: false, problems: infra };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
-      await appendDefect(context, clock, "test_tampering", tampering);
-      return { ok: false, problems: tampering };
+      return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
     }
     const asked = await handleQuestion(context, clock, "developer");
     if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
@@ -123,8 +122,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     }
   }
   const problems = checkProblems(failures);
-  await appendDefect(context, clock, "stuck", problems, failures.map((check) => `${check.name}\n${check.output}`).join("\n"));
-  return { ok: false, problems };
+  return { ok: false, problems: await appendDefect(context, clock, "stuck", problems, failures.map((check) => `${check.name}\n${check.output}`).join("\n")) };
 }
 
 /** Reads and deletes `.fx/dispute.yaml`: an outcome when the story stops, failures when the file is invalid (REQ-009/S-4). */
@@ -144,8 +142,7 @@ async function openDisputeStep(context: StoryContext, clock: Clock, dispute: Dis
   const plan = planDispute(await readSteps(root), target, MAX_DISPUTES);
   if (plan.action === "limit") {
     const limit = [problem("DISPUTE_LIMIT", `${target} has reached ${String(MAX_DISPUTES)} disputes; criterion ${dispute.criterion}: ${dispute.claim}`, 1)];
-    await appendDefect(context, clock, "dispute_limit", limit);
-    return { ok: false, problems: limit };
+    return { ok: false, problems: await appendDefect(context, clock, "dispute_limit", limit) };
   }
   await appendStep(root, { at: clock(), level: config.level, target, step: "dispute", n: plan.n, ...dispute });
   await discardLeftovers(context, clock);

@@ -93,7 +93,9 @@ function perModel(result: Json): Record<string, Tokens> {
 
 function isoFromSeconds(value: unknown): string | null {
   const seconds = numberOrNull(value);
-  return seconds === null ? null : new Date(seconds * 1000).toISOString();
+  if (seconds === null) return null;
+  const date = new Date(seconds * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 /** Whether the events show a usage-limit refusal, and when the window resets. */
