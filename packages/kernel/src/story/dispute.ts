@@ -1,6 +1,8 @@
 import { parse } from "yaml";
+import { testTitles } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { isUnder, type LintMessage } from "./red.ts";
 import type { StepRecord } from "./steps.ts";
 
 export interface Dispute {
@@ -128,4 +130,86 @@ export function rulingProblems(input: { readonly verdict: Verdict; readonly chan
   if (changed.length === 0) return [problem("RULING_NO_CHANGE", "an accepted dispute must change the disputed test, but no file changed", 1)];
   const outside = changed.filter((path) => !path.startsWith(`${testDir}/`));
   return outside.length > 0 ? [problem("RULING_TOUCHED_CODE", `an accepted dispute may only change files under ${testDir}/; changed: ${outside.join(", ")}`, 1)] : [];
+}
+
+const AC_IN_TITLE = /^REQ-\d+\/S-\d+\/AC-\d+(?!\d)/;
+
+interface TitleAt {
+  readonly title: string;
+  readonly criterion: string;
+  readonly line: number;
+}
+
+/**
+ * Each test title of a source that starts with a full AC ID, with that ID and its line, counted from 1. A title is
+ * searched from the end of the previous one, since `testTitles` gives them in the order of the source. Pure.
+ */
+function titleLines(source: string): TitleAt[] {
+  const found: TitleAt[] = [];
+  let from = 0;
+  for (const title of testTitles(source)) {
+    const criterion = AC_IN_TITLE.exec(title)?.[0];
+    if (criterion === undefined) continue;
+    const index = source.indexOf(title, from);
+    from = index + title.length;
+    found.push({ title, criterion, line: source.slice(0, index).split("\n").length });
+  }
+  return found;
+}
+
+/** The test that holds `line`: the last one starting at or before it, else the first one of the file. Pure. */
+function testAt(source: string, line: number): TitleAt | undefined {
+  const titles = titleLines(source);
+  return titles.findLast((item) => item.line <= line) ?? titles[0];
+}
+
+/** The title of the test that holds `line`: the last one starting at or before it, else the first one of the file. Pure. */
+export function testTitleAt(source: string, line: number): string | undefined {
+  return testAt(source, line)?.title;
+}
+
+export interface LintDisputeInput {
+  readonly target: string;
+  readonly testDir: string;
+  /** The checks that failed after the developer run. */
+  readonly failures: readonly { readonly name: string }[];
+  /** Linter messages on the story's test files, with the code in place. */
+  readonly testLint: readonly LintMessage[];
+  /** Linter messages on the source files the story changed. */
+  readonly sourceLint: readonly LintMessage[];
+  /** Text of each story test file, by path. */
+  readonly sources: Readonly<Record<string, string>>;
+  readonly records: readonly StepRecord[];
+  /** Most disputes a story may have (ADR-0011). */
+  readonly max: number;
+}
+
+/**
+ * The dispute the factory opens itself when the green checks fail only because the linter rejects a story test
+ * (hotfix during REQ-013/S-2): the red gate cannot see a typed-lint message while the module under test does not
+ * exist, and the developer may not edit tests. Undefined when a story test, a forbidden pattern or a source folder
+ * fails, when the changed source files have linter messages, when no story test has one, at the dispute limit, or
+ * after a rejected ruling, so the developer keeps the problem. Pure.
+ */
+export function lintDispute(input: LintDisputeInput): Dispute | undefined {
+  const { target, testDir, records } = input;
+  if (input.failures.length === 0 || !input.failures.every((check) => check.name.startsWith("rule "))) return undefined;
+  if (input.sourceLint.length > 0) return undefined;
+  const messages = input.testLint.filter((item) => isUnder(item.file, testDir));
+  const first = messages[0];
+  if (first === undefined) return undefined;
+  if (records.filter((record) => record.target === target && record.step === "dispute").length >= input.max) return undefined;
+  if (records.findLast((record) => record.target === target && record.step === "ruling")?.verdict === "rejected") return undefined;
+  const test = testAt(input.sources[first.file] ?? "", first.line);
+  if (test === undefined) return undefined;
+  const lines = messages.map((item) => `${item.file}:${String(item.line)} ${item.rule}: ${item.message}`);
+  return {
+    test: first.file,
+    title: test.title,
+    criterion: test.criterion,
+    claim:
+      "Opened by the factory: with the code in place, the linter rejects this story's tests, and the developer may not edit tests. " +
+      "Fix the tests so that they lint clean without changing what they prove.",
+    evidence: lines.join("\n"),
+  };
 }

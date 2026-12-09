@@ -36,6 +36,7 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Write outside the test folder named in the prompt.
 - Use a real request ID in test fixtures; `REQ-010` is reserved for them.
 - Skip, focus or weaken a test.
+- Put an asymmetric matcher (`expect.stringContaining`, `expect.any`, …) as a property value in an object literal: it is typed `any`, and the typed linter rejects it once the code exists. Assert that field on its own.
 - Run git commit; the factory commits after its checks.
 
 ## Test budget
