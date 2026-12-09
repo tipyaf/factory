@@ -4,6 +4,7 @@ import type { AgentInput, AgentResult } from "../engine/engine.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
+import { pauseUntil } from "../story/run.ts";
 import { infraRetry, isInfraFailure } from "../story/retry-policy.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -15,14 +16,23 @@ export async function runAgentWithRetry(input: AgentInput, delays: readonly numb
     const run = await runAgent(input);
     if (!run.ok) return run;
     const next = infraRetry({ exitCode: run.exitCode, status: run.status, tries, delays });
-    if (!next.retry) return run;
+    if (run.output.usageLimit !== null || !next.retry) return run;
     await sleep(next.delayMs);
   }
 }
 
+/** The problem of a run the usage limit refused, else none; a `paused` record is appended for it (REQ-015/S-1). */
+export async function usagePause(context: StoryContext, clock: Clock, run: AgentResult): Promise<Problem[]> {
+  if (!run.ok || run.output.usageLimit === null) return [];
+  const at = clock();
+  const until = pauseUntil(run.output.usageLimit.resetsAt, at);
+  await appendStep(context.root, { at, level: context.config.level, target: context.target, step: "paused", until });
+  return [problem("USAGE_LIMIT", `the usage limit refused the run; the story is paused until ${until}`, 1)];
+}
+
 /** The problems of a run that ended on an infrastructure failure, else none; a defect is appended for them. */
 export async function infraDefect(context: StoryContext, clock: Clock, run: AgentResult): Promise<Problem[]> {
-  if (!run.ok || !isInfraFailure(run)) return [];
+  if (!run.ok || run.output.usageLimit !== null || !isInfraFailure(run)) return [];
   const problems = [problem("ENGINE_FAILED", `the engine failed: exit code ${String(run.exitCode)}, status ${run.status}`, 1)];
   await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind: "infrastructure", problems: problems.map((item) => recorded(item)) });
   return problems;

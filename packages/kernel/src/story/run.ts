@@ -40,3 +40,17 @@ export function nextAfterGreen(steps: readonly StepRecord[], target: string): "r
   if (!hasStep(steps, target, "review")) return "review";
   return reviewClosed(steps, target) ? "land" : "fix";
 }
+
+/** How long a pause lasts when the refusal did not say when the window resets. */
+const DEFAULT_PAUSE_MS = 5 * 60 * 60 * 1000;
+
+/** The end of a pause begun at `at`: the reset time, else 5 hours later (REQ-015/S-1). Pure. */
+export function pauseUntil(resetsAt: string | null, at: string): string {
+  return resetsAt ?? new Date(Date.parse(at) + DEFAULT_PAUSE_MS).toISOString();
+}
+
+/** The `until` of the target's latest `paused` record when it is later than `now`. Pure. */
+export function pausedUntil(steps: readonly StepRecord[], target: string, now: string): string | undefined {
+  const paused = steps.findLast((record) => record.target === target && record.step === "paused");
+  return paused?.until !== undefined && paused.until > now ? paused.until : undefined;
+}

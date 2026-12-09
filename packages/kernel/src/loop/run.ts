@@ -7,7 +7,7 @@ import { readSteps } from "../state/steps.ts";
 import { planRetry } from "../story/retry.ts";
 import { openDispute } from "../story/dispute.ts";
 import { answersOf } from "../story/question.ts";
-import { nextAfterGreen, openDefect, type AnswerRecord, planRun } from "../story/run.ts";
+import { nextAfterGreen, openDefect, type AnswerRecord, pausedUntil, planRun } from "../story/run.ts";
 import { reviewClosed } from "../story/review.ts";
 import { hasStep, type StepRecord } from "../story/steps.ts";
 import { arbitrateStep } from "./arbitrate.ts";
@@ -63,6 +63,8 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const { root, target } = context;
   const steps = await readSteps(root);
   if (hasStep(steps, target, "landed")) return { ok: true, landed: true, entries: [] };
+  const until = pausedUntil(steps, target, clock());
+  if (until !== undefined) return { ok: false, landed: false, entries: [{ name: "run", outcome: { ok: false, problems: [problem("STORY_PAUSED", `${target} is paused by the usage limit until ${until}`, 1)] } }] };
   const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
   if (defect !== undefined) return { ok: false, landed: false, entries: [{ name: "run", outcome: defectProblem(target, defect) }] };
   const entries: RunEntry[] = [];
@@ -113,6 +115,8 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
       lines.push(`  diagnosis: ${defect.diagnosis.cause}`, `    ${defect.diagnosis.summary}`, `    recommendation: ${defect.diagnosis.recommendation}`);
     }
   }
+  const until = pausedUntil(steps, target, new Date().toISOString());
+  if (until !== undefined) lines.push(`paused until ${until}`);
   const dispute = openDispute(steps, target);
   if (dispute !== undefined) lines.push(`open dispute ${String(dispute.n)}: ${dispute.criterion ?? "unknown"}`);
   return lines;

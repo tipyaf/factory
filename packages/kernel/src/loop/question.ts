@@ -41,6 +41,5 @@ export async function handleQuestion(context: StoryContext, clock: Clock, agent:
   await discardLeftovers(context, clock);
   await rm(join(context.names.worktree, DISPUTE_FILE), { force: true });
   const open = [problem("QUESTION_OPEN", `question ${id} is open: ${read.question.question}`, 1)];
-  await appendDefect(context, clock, "question", open);
-  return { stop: open };
+  return { stop: await appendDefect(context, clock, "question", open) };
 }
