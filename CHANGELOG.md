@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## W1 — One complete, measured story loop (2026-12-09)
 
-Wave review: [docs/bootstrap/reviews/W1.md](docs/bootstrap/reviews/W1.md). 50 stories built at L1 by `fx story run`, 180 agent runs, 50.90 USD (notional, subscription). The L1 → L2 exit criterion is not met (`fx level check`: 2/10); the decision is open in the review.
+Wave review: [docs/bootstrap/reviews/W1.md](docs/bootstrap/reviews/W1.md). 50 stories built at L1 by `fx story run`, 180 agent runs, 50.90 USD (notional, subscription). The L1 → L2 exit criterion is not met (`fx level check`: 2/10): W2 starts at L1 and promotion is checked during W2. ADR-0046 rejected for the MVP after the spike: the W3 Runner wraps the official engine.
 
 ### Added
 - **REQ-006 Kernel fixes from W0**: each record carries the time it is written; `fx story retry` writes a build gate record; model and effort per agent from `.factory/project.yaml`, kept on run records; the developer may write predicted files outside `src`; state records committed with each landing; `fx state sync` after a merged PR; existing tests changed at red count as story tests.
