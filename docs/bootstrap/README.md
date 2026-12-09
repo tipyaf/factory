@@ -7,7 +7,7 @@ The factory is built by waves, with autonomy earned step by step, and it obeys i
 | [01-autonomy-ladder.md](01-autonomy-ladder.md) | Levels L0–L4, promotion and demotion (ADR-0052), engine switch (ADR-0057) |
 | [02-spec-format.md](02-spec-format.md) | `.factory/` layout, request and story files, AC, checklists, rules, state records, playbooks, agent output files (ADR-0054, ADR-0055, ADR-0062, ADR-0064) |
 | [03-waves.md](03-waves.md) | Waves W0–W6, their lots and exit criteria (ADR-0053, ADR-0056) |
-| [reviews/](reviews/) | Wave reviews: [W0](reviews/W0.md) |
+| [reviews/](reviews/) | Wave reviews: [W0](reviews/W0.md), [W1](reviews/W1.md) |
 
 The specs of the current wave live in [`/.factory/requests`](../../.factory/requests).
 

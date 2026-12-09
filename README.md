@@ -84,7 +84,7 @@ The factory is built in waves, each ending with a review (ADR-0056):
 | Wave | Goal | State |
 |---|---|---|
 | W0 | Bootstrap kernel | Done, [reviewed](docs/bootstrap/reviews/W0.md) |
-| W1 | One complete, measured story loop | In preparation |
+| W1 | One complete, measured story loop | Done, [reviewed](docs/bootstrap/reviews/W1.md) |
 | W2 | Chained stages | Outline |
 | W3 | Core: API, database, runner, events | Outline |
 | W4 | UI, auth, PWA and push | Outline |

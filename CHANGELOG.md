@@ -4,13 +4,26 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## W1 — One complete, measured story loop (2026-12-09)
+
+Wave review: [docs/bootstrap/reviews/W1.md](docs/bootstrap/reviews/W1.md). 50 stories built at L1 by `fx story run`, 180 agent runs, 50.90 USD (notional, subscription). The L1 → L2 exit criterion is not met (`fx level check`: 2/10); the decision is open in the review.
+
 ### Added
+- **REQ-006 Kernel fixes from W0**: each record carries the time it is written; `fx story retry` writes a build gate record; model and effort per agent from `.factory/project.yaml`, kept on run records; the developer may write predicted files outside `src`; state records committed with each landing; `fx state sync` after a merged PR; existing tests changed at red count as story tests.
+- **REQ-014 Cost caps and the subscription engine**: `cost_caps.story` and `cost_caps.request` checked before every agent run (`COST_CAP_REACHED`); the engine runs on the subscription login, with `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` removed from its environment.
+- **REQ-007 Playbooks v1**: playbook header and check; the engine receives the playbook body and default effort; prompts name the project layout, test commands and test budget; test author, developer, spec writer and reviewer playbooks.
+- **REQ-008 Build checks**: `fx check coverage` (AC ↔ test titles); test budget in the red gate; forbidden patterns and stack profile rules at green and landing; source files classified as decision or I/O; the specs gate requires a unit AC for decision files; equivalent mutants recorded with a reason.
+- **REQ-009 Disputes**: the developer returns an evidenced dispute, the test author rules on it (`fx story arbitrate`) and fixes the test in a `dispute` commit; beyond 2 disputes a human decides.
+- **REQ-011 Review step**: one reviewer run per story after green, findings classified by their replayed proof, one fix round (`fx story review`, `fx story fix`); the build gate requires `review-closed`.
+- **REQ-012 Verifier, escalation and level check**: infrastructure failures retried; verifier diagnosis before a defect; verifier on the specs gate; blocking questions, `fx inbox`, `fx question answer`, answers in prompts; `fx level check`.
+- **REQ-013 Spike on the AI SDK over the claude CLI**: component `packages/spike` and `pnpm probe`, comparing tool calls, streaming, structured output and token usage per category.
 - `README.md` and this changelog.
 - MIT `LICENSE`.
 - CI workflow (`.github/workflows/ci.yml`): lint, typecheck and tests on every pull request and on `main`.
 - README banner in light and dark themes (`docs/assets/`), badges and quick links.
 
 ### Fixed
+- Agent runs: permission rules are absolute (`//<worktree>/<path>`), so a `cd` in an agent's shell no longer drops the writable paths or the `test/**` deny.
 - Red gate: ESLint runs on the test files a red changed (`RED_LINT`), so a lint error in a red test goes back to the test author instead of blocking the developer, who cannot edit tests. Messages about types the story has not written yet are left to green.
 - Review: a finding's proof command is replayed with only an allowlisted environment (`PATH`, `HOME`, `TMPDIR`, locale, `TERM`, `USER`, `LOGNAME`, `SHELL`, `TZ`, `CI`), so the tokens and credentials in the environment of `fx` (`GH_TOKEN`, `ANTHROPIC_API_KEY`…) no longer reach it.
 - Review: a proof command runs in its own process group, and the whole group is killed at the 120 s timeout, so a child such as `pnpm test` no longer outlives it.
@@ -18,6 +31,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Review: the fix round's red gate judges only the tests the round added, not the unchanged tests of a test file it edited. The round's tests are committed before the proofs are replayed (a proof may read the committed tree), and a failed round's commit is taken back with a `discard` record. In a round mixing a bug and a test gap, a finding whose proof now passes is closed by the tests, the others go to the developer when a new failing test names their criterion, and the review closes only once every proof succeeds after the fix.
 - Review: a fix round resumes from git and the state records. When its tests are committed and recorded (`review_red`) but the developer stopped (usage limit, crash, Ctrl-C), a rerun no longer starts the test author again: the tests must still match their recorded fingerprints, every proof is replayed, the passing findings are closed, and the others go to the developer. A review commit left without a record (stopped while its proofs were replayed) is taken back with a `discard` record before a fresh round.
 - Green: when the developer checks fail only because the linter rejects a story test, the factory opens the dispute itself (`dispute` step, claim "Opened by the factory"), naming the test that holds the first message, its criterion and the linter messages, instead of spending the developer's remaining runs on a test it may not edit. The test author rules on it as on any dispute (`test(<target>): dispute <n>`). A typed-lint message on a test that imports a module the story has not written yet (`no-unsafe-*` on a value typed `any`) is invisible to the red gate and appears only once the code exists. The dispute is not opened when a story test, a forbidden pattern or a source folder fails, when the changed source files have linter messages, at the dispute limit, or after a rejected ruling. The test author playbook asks to assert a field on its own rather than put an asymmetric matcher as an object-literal value.
+
+### Quality
+- 167 acceptance criteria, 595 tests (355 unit, 191 integration); `fx check coverage` reports 3 problems (1 false positive, 2 ACs over the test budget).
+- Mutation 82.84 % on all business logic (`spec/` 90.52 %, `gate/` 83.40 %); 15 files under 80 %, listed as debt in the review.
 
 ## W0 — Bootstrap kernel (2026-12-07)
 
