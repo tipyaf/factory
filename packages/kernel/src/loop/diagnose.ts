@@ -9,6 +9,7 @@ import { diagnosisPrompt } from "../story/prompts.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { usagePause } from "./agent.ts";
 import { loadPlaybook } from "./red.ts";
+import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { recorded } from "./util.ts";
@@ -24,7 +25,9 @@ async function diagnose(context: StoryContext, clock: Clock, kind: DefectKind, p
   const verifier = await loadPlaybook("verifier", context.agents["verifier"]);
   if (!verifier.ok) return null;
   const prompt = diagnosisPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, kind, problems, checkOutput });
+  const before = await takeSnapshot(worktree);
   const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: worktree, writablePaths: [DIAGNOSIS_FILE], readOnlyPaths: [], target, step: "diagnose", attempt: 1, ...verifier.settings });
+  await restoreOutOfScope(context, clock, before, [DIAGNOSIS_FILE], "verifier");
   const text = await nodeFs.readText(file);
   await rm(file, { force: true });
   const paused = await usagePause(context, clock, run);
