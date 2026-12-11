@@ -34,3 +34,21 @@ describe("REQ-006/S-2 retry plan", () => {
     expect(codes).toEqual(["OVERRIDE_REASON", "RETRY_NOTHING"]);
   });
 });
+
+describe("REQ-016/S-4 retry plan with a cause", () => {
+  it("REQ-016/S-4/AC-1 records a known cause", () => {
+    const withCause = { ...input([defect("2026-12-07T10:00:00.000Z")], [], "fixed by hotfix PR"), cause: "kernel" };
+    const plan = planRetry(withCause);
+    expect(plan).toMatchObject({ ok: true, override: { cause: "kernel", reason: "fixed by hotfix PR" } });
+  });
+
+  it("REQ-016/S-4/AC-1 refuses an unknown cause", () => {
+    const withCause = { ...input([defect("2026-12-07T10:00:00.000Z")], [], "fixed by hotfix PR"), cause: "luck" };
+    const plan = planRetry(withCause);
+    expect(plan.ok).toBe(false);
+    expect("override" in plan).toBe(false);
+    const problems = (plan as unknown as { problems: readonly { code: string; message: string }[] }).problems;
+    expect(problems.map((item) => item.code)).toEqual(["OVERRIDE_CAUSE"]);
+    for (const value of ["code", "test", "spec", "environment", "kernel"]) expect(problems[0]?.message).toContain(value);
+  });
+});
