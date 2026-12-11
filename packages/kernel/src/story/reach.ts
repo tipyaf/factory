@@ -23,7 +23,7 @@ export interface ReachInput {
 
 const COMPILER = /^(.+?)\((\d+),\d+\): error TS\d+/;
 const ESLINT_MESSAGE = /^\s+(\d+):\d+\s+(?:error|warning)\s/;
-const FILE_LINE = /^([^\s:()]+):(\d+)[ :]/;
+const FILE_LINE = /^([^\s:()]*[./][^\s:()]*):(\d+)[ :]/;
 
 function relative(file: string, root: string): string {
   return file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file;

@@ -160,7 +160,19 @@ function titleLines(source: string): TitleAt[] {
 /** The test that holds `line`: the last one starting at or before it, else the first one of the file. Pure. */
 function testAt(source: string, line: number, strict = false): TitleAt | undefined {
   const titles = titleLines(source);
-  return titles.findLast((item) => item.line <= line) ?? (strict ? undefined : titles[0]);
+  const found = titles.findLast((item) => item.line <= line);
+  if (!strict) return found ?? titles[0];
+  if (found === undefined) return undefined;
+  const lines = source.split("\n");
+  const indent = /^\s*/.exec(lines[found.line - 1] ?? "")?.[0] ?? "";
+  let end = lines.length;
+  for (let index = found.line; index < lines.length; index += 1) {
+    if (lines[index] === `${indent}});` || lines[index] === `${indent}})`) {
+      end = index + 1;
+      break;
+    }
+  }
+  return line <= end ? found : undefined;
 }
 
 export interface ReachDisputeInput {
