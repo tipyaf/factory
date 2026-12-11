@@ -1,0 +1,28 @@
+format: 1
+stage: build
+target: REQ-015/S-5
+items:
+  - id: red-gate-passed
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: tests-intact
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: commit-order
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: story-tests-green
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: profile-rules-pass
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: no-forbidden-pattern
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: sources-classified
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
+  - id: review-closed
+    state: covered
+    anchor: .factory/requests/REQ-015/stories/S-5.md
