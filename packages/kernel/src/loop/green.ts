@@ -21,7 +21,7 @@ import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { impactedTestFiles, namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { commitAll } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -34,8 +34,12 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const tests = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const checks: CheckResult[] = [{ name: "story tests", ok: storyTestsPass(tests.results), output: tests.output }];
-  const profile = await profileChecks(context);
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
+  const storyPaths = await storyTestPaths(context, worktree);
+  const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path));
+  const impactedRun = await runStoryTests(context, worktree, impacted);
+  checks.push({ name: "impacted tests", ok: impacted.length === 0 || storyTestsPass(impactedRun.results), output: impactedRun.output });
+  const profile = await profileChecks(context);
   for (const rule of profile.rules) {
     const run = await runCommand("sh", ["-c", ruleCommand(rule.check, changed)], worktree);
     checks.push({ name: `rule ${rule.id}`, ok: run.code === 0, output: run.output });

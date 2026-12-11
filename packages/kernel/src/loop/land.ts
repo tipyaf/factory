@@ -58,7 +58,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
     item("red-gate-passed", red),
     item("tests-intact", integrity),
     item("commit-order", order),
-    item("story-tests-green", failed("story tests")),
+    item("story-tests-green", [...failed("story tests"), ...failed("impacted tests")]),
     item("profile-rules-pass", checks.filter((check) => check.name.startsWith("rule ")).flatMap((check) => failed(check.name))),
     item("no-forbidden-pattern", failed("forbidden patterns")),
     item("sources-classified", failed("source folders")),

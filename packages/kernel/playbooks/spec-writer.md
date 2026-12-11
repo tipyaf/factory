@@ -28,6 +28,7 @@ You turn a request into stories that a test author and a developer can build see
 - List `predicted_files` and `depends_on`.
 - Put decisions in `business_logic` folders, and give each story that touches such a folder at least one `unit` AC (CODE-004).
 - When a story adds an input to an existing function, make that input optional.
+- Run `fx check impacted <file> ...` on each story's predicted files and read the test files it lists.
 - When a story changes the expectation of an existing test, name every such test file in the story's `Notes`, under "Existing tests to update".
 - Write `checklists/specs-S-<n>.yaml` for each story, with one honest anchor per item.
 - Run `fx spec check`, then `fx gate specs <target>` for each story, until both pass.
