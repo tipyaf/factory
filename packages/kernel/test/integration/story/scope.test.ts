@@ -1,4 +1,4 @@
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
@@ -49,7 +49,7 @@ describe("REQ-015/S-4 changes outside the writable paths are restored", () => {
     await withStoryRepo(async (repo) => {
       const worktree = await redDone(repo);
       const commonDir = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree);
-      const exclude = relative(worktree, join(commonDir, "info", "exclude"));
+      const exclude = relative(await realpath(worktree), join(commonDir, "info", "exclude"));
       const hidden: FakeRun = {
         write: { [MATH_FILE]: MATH_GOOD, ".gitignore": "node_modules/\ndocs/\n", [NOTES]: "notes\n", [exclude]: "extra/\n", [EXTRA]: "extra\n" },
       };
