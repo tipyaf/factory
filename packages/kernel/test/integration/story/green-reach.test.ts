@@ -79,6 +79,15 @@ async function profileWithRule(printed: string): Promise<Record<string, string>>
   };
 }
 
+/** A profile rule CODE-009 whose command runs `script` and exits with 1. */
+async function profileWithScript(script: string): Promise<Record<string, string>> {
+  const profile = await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8");
+  return {
+    ".factory/profiles/node-ts.yaml": profile.replace("rules:\n", 'rules:\n  - { id: CODE-009, check: "node tools/check.mjs" }\n'),
+    "tools/check.mjs": `${script}process.exit(1);\n`,
+  };
+}
+
 describe("REQ-015/S-5 a failure out of the developer's reach stops the step", () => {
   it("REQ-015/S-5/AC-3 a type error in a story test opens a dispute after one developer run", async () => {
     await withStoryRepo(async (repo) => {
@@ -109,6 +118,19 @@ describe("REQ-015/S-5 a failure out of the developer's reach stops the step", ()
       expect(result.code, result.output).toBe(1);
       expect(result.prompts).toHaveLength(1);
       expect(outOfReach(result.steps).some((problem) => problem.includes("rule CODE-009") && problem.includes("scripts/check.ts"))).toBe(true);
+    }, files);
+  });
+
+  it("REQ-015/S-5/AC-3 the dispute evidence holds the ESLint output line of its place", async () => {
+    const files = await profileWithScript(
+      `console.log(process.cwd() + ${JSON.stringify("/" + RED_TEST_FILE)});\nconsole.log("  4:1  error  Unexpected any  @typescript-eslint/no-explicit-any");\n`,
+    );
+    await withStoryRepo(async (repo) => {
+      const result = await green(repo, RED_TEST, [GOOD]);
+      expect(result.code, result.output).toBe(1);
+      const dispute = result.steps.find((record) => record["step"] === "dispute");
+      expect(dispute?.["criterion"]).toBe("REQ-010/S-1/AC-2");
+      expect(String(dispute?.["evidence"])).toContain("Unexpected any");
     }, files);
   });
 });

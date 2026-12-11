@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { reachDispute } from "../../../src/story/dispute.ts";
 import { locateFailures, reach } from "../../../src/story/reach.ts";
 
 const ROOT = "/w";
@@ -74,5 +75,42 @@ describe("REQ-015/S-5 deciding from the places of the failed checks", () => {
 
   it("REQ-015/S-5/AC-2 a defect when an out-of-reach place is a test file that is not one of the story's", () => {
     expect(decide([{ name: "rule CODE-001", places: [{ file: STORY_TEST, line: 12 }, { file: "packages/kernel/test/unit/other.test.ts", line: 2 }] }])).toBe("defect");
+  });
+});
+
+describe("REQ-015/S-5 review findings", () => {
+  it("REQ-015/S-5/AC-2 a timestamp is no place, so a failure that names no file goes on", () => {
+    const places = locateFailures("12:30:01 build failed\nError: the check failed\n", ROOT);
+    expect(places).toEqual([]);
+    expect(decide([{ name: "rule CODE-001", places }])).toBe("continue");
+  });
+
+  it("REQ-015/S-5/AC-3 no dispute for a line that lies in no test, such as a helper after or between tests", () => {
+    const source = [
+      'import { expect, it } from "vitest";',
+      'it("REQ-010/S-1/AC-1 doubles", () => {',
+      "  expect(twice(2)).toBe(4);",
+      "});",
+      "function twice(value) { return value * 2; }",
+      'it("REQ-010/S-1/AC-2 halves", () => {',
+      "  expect(twice(1) / 2).toBe(1);",
+      "});",
+      "function unused(value) { return value; }",
+      "",
+    ].join("\n");
+    const open = (line: number): unknown =>
+      reachDispute({
+        target: "REQ-010/S-1",
+        name: "rule CODE-001",
+        places: [{ file: "t.test.ts", line }],
+        sources: { "t.test.ts": source },
+        evidence: {},
+        records: [],
+        max: 2,
+      });
+    const inside = open(7) as { criterion?: string } | undefined;
+    expect(inside?.criterion).toBe("REQ-010/S-1/AC-2");
+    expect(open(5)).toBeUndefined();
+    expect(open(9)).toBeUndefined();
   });
 });
