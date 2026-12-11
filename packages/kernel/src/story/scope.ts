@@ -1,5 +1,3 @@
-import { matchesGlob } from "node:path";
-
 export interface ScopeInput {
   /** Fingerprint of each changed file of the worktree before the run. */
   readonly before: Readonly<Record<string, string>>;
@@ -15,6 +13,23 @@ export function outOfScope(input: ScopeInput): string[] {
   const paths = new Set([...Object.keys(before), ...Object.keys(after)]);
   return [...paths]
     .filter((path) => before[path] !== after[path])
-    .filter((path) => !writable.some((glob) => path === glob || matchesGlob(path, glob)))
+    .filter((path) => !writable.some((glob) => path === glob || matchesWritable(path, glob)))
     .sort();
+}
+
+/** Whether `path` is `glob` or matches it: `**` crosses folders, `*` and `?` stay in one segment; dot segments match like any other. */
+export function matchesWritable(path: string, glob: string): boolean {
+  if (path === glob) return true;
+  let source = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob.charAt(index);
+    if (char === "*" && glob.charAt(index + 1) === "*") {
+      const slash = glob.charAt(index + 2) === "/";
+      source += slash ? "(?:.*/)?" : ".*";
+      index += slash ? 2 : 1;
+    } else if (char === "*") source += "[^/]*";
+    else if (char === "?") source += "[^/]";
+    else source += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${source}$`).test(path);
 }
