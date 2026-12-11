@@ -63,7 +63,8 @@ async function debt(context: CommandContext, json: boolean, requested: readonly 
     context.stderr(`no .factory folder found in ${cwd} or above\n`);
     return EXIT.usage;
   }
-  if (!(await nodeFs.list(join(root, ".factory", "requests"))).includes(request)) {
+  const known = (await nodeFs.list(join(root, ".factory", "requests"))).filter((name) => /^REQ-\d+$/.test(name));
+  if (!known.includes(request)) {
     context.stderr(`not a request of the project: ${request}\n`);
     return EXIT.usage;
   }
