@@ -104,9 +104,14 @@ describe("REQ-016/S-1 the fx check debt command", () => {
     });
   });
 
-  it("REQ-016/S-1/AC-4 an unknown request exits with 2", async () => {
-    const result = await withProject((root) => fx(["check", "debt", "REQ-999"], root));
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain("REQ-999");
+  it("REQ-016/S-1/AC-4 an unknown request, or a folder that is not a request, exits with 2", async () => {
+    await withProject(async (root) => {
+      const result = await fx(["check", "debt", "REQ-999"], root);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("REQ-999");
+      await mkdir(join(root, ".factory", "requests", "notes"), { recursive: true });
+      const notes = await fx(["check", "debt", "notes"], root);
+      expect(notes.code, notes.stdout).toBe(2);
+    });
   });
 });
