@@ -40,7 +40,7 @@ async function readAnswers(root: string): Promise<AnswerRecord[]> {
 }
 
 function defectProblem(target: string, defect: StepRecord): StepOutcome {
-  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>"`;
+  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>" --cause <code|test|spec|environment|kernel>`;
   return { ok: false, problems: [problem("DEFECT_OPEN", message, 1)] };
 }
 
