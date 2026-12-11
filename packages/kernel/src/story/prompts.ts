@@ -267,6 +267,16 @@ export interface VerdictPromptInput {
   readonly checklistText: string;
 }
 
+const FAIL_BEFORE_CODE_LINES: readonly string[] = [
+  "## Rule `fail-before-code` for `ac-verifiable`",
+  "",
+  "Every AC must fail once the stories in its `depends_on` (stories of the same request) have landed and before the story's own code exists. Refuse `ac-verifiable`, naming the AC and why:",
+  "",
+  "- for an AC that can hold before the story's code exists;",
+  "- for a story whose `Notes` do not say, under \"How each AC fails today\", how each AC fails on the current code.",
+  "",
+];
+
 /** The prompt of a verifier run that judges the semantic items of a gate (REQ-012/S-5). Pure. */
 export function verdictPrompt(input: VerdictPromptInput): string {
   const lines = [
@@ -282,6 +292,7 @@ export function verdictPrompt(input: VerdictPromptInput): string {
     "",
     ...input.items.map((item) => `- ${item}`),
     "",
+    ...(input.items.includes("ac-verifiable") ? FAIL_BEFORE_CODE_LINES : []),
     `## Story (${input.storyPath})`,
     "",
     input.storyText.trim(),
