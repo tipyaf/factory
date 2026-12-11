@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 - `story_loop.max_green_runs` is 2 instead of 3 (W1 review, decision 3): no third developer run succeeded in W1.
 
+### Fixed
+- Disputes of the fix round's developer: `fx story run` takes an open dispute to the test author before the fix round too, as before green; once the green commit exists, an accepted ruling is judged like the fix round's tests (they load and pass the linter; a test that passes on the code in place is not refused) instead of by the red gate, which refused every story test; and a `dispute` commit after the review commit is in order. The fix round then resumes with the ruled tests (found while building REQ-015/S-4).
+
 ## W1 — One complete, measured story loop (2026-12-09)
 
 Wave review: [docs/bootstrap/reviews/W1.md](docs/bootstrap/reviews/W1.md). 50 stories built at L1 by `fx story run`, 180 agent runs, 50.90 USD (notional, subscription). The L1 → L2 exit criterion is not met (`fx level check`: 2/10): W2 starts at L1 and promotion is checked during W2. ADR-0046 rejected for the MVP after the spike: the W3 Runner wraps the official engine.
