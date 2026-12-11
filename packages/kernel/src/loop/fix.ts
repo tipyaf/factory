@@ -38,6 +38,20 @@ interface RoundGate {
  * the tests the round added (hotfix after REQ-012/S-4: an unchanged test of an edited file is not judged).
  */
 async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFinding[]): Promise<RoundGate> {
+  return roundTestGate(context, [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))]);
+}
+
+/**
+ * The red gate of a ruling once the green commit exists (hotfix during REQ-015/S-4): the code is in, so a test that
+ * passes is not refused; the test files the ruling changed must load and pass the linter, as in the fix round.
+ */
+export async function rulingTestProblems(context: StoryContext): Promise<{ readonly problems: readonly Problem[]; readonly output: string }> {
+  const gate = await roundTestGate(context, []);
+  return { problems: blockingRedProblems(gate.problems), output: gate.output };
+}
+
+/** The fix round's checks on the test files this run changed, judging only the tests they add. */
+async function roundTestGate(context: StoryContext, criteria: readonly string[]): Promise<RoundGate> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
@@ -52,7 +66,6 @@ async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFi
   }
   const run = await runStoryTests(context, worktree, files);
   const results = roundResults(run.results, head);
-  const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))];
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
   return { problems: [...problems, ...lint], tests: results.flatMap((result) => result.tests), output: run.output };

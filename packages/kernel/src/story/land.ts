@@ -29,7 +29,11 @@ function named(commit: StoryCommit): string {
 
 const DISPUTE_SUBJECT = /^test\(.*\): dispute \d+$/;
 
-/** One red commit first, touching only tests; no later commit touches tests; a green commit (REQ-004/S-6). Pure. */
+/**
+ * One red commit first, touching only tests; no later commit touches tests; a green commit (REQ-004/S-6). Dispute
+ * commits touch only tests and come before the green commit, or after the review commit when the developer of the
+ * fix round disputed a test (hotfix during REQ-015/S-4). Pure.
+ */
 export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   const { target, testDir, commits } = input;
   const red = `test(${target}): red`;
@@ -57,7 +61,7 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
       continue;
     }
     if (DISPUTE_SUBJECT.test(commit.subject) && commit.subject.startsWith(`test(${target}): dispute `)) {
-      if (afterGreen) problems.push(order(`${named(commit)} comes after a green commit`));
+      if (afterGreen && reviews === 0) problems.push(order(`${named(commit)} comes after a green commit`));
       else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
       continue;
     }
