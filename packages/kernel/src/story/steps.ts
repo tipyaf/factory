@@ -18,6 +18,8 @@ export interface StepRecord {
   readonly fingerprints?: Readonly<Record<string, string>>;
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
+  /** `discard` of out-of-scope changes: the agent that made them. */
+  readonly agent?: string;
   /** `defect`. */
   readonly kind?: DefectKind;
   readonly problems?: readonly RecordedProblem[];

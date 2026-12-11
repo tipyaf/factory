@@ -22,6 +22,7 @@ import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { impactedTestFiles, namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -91,6 +92,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
     const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
+    const before = await takeSnapshot(worktree);
     const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
@@ -101,11 +103,13 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (tampering.length > 0) {
       return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
     }
+    const outside = await restoreOutOfScope(context, clock, before, paths.writablePaths, "developer");
     const asked = await handleQuestion(context, clock, "developer");
     if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
     const disputed = await handleDispute(context, clock);
     if (disputed.outcome !== undefined) return disputed.outcome;
     failures = [
+      ...(outside.length === 0 ? [] : [{ name: "writable paths", ok: false, output: outside.map((path) => `${path} is outside the writable paths and was restored`).join("\n") }]),
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
       ...(disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok)),
     ];

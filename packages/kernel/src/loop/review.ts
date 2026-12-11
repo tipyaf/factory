@@ -12,6 +12,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
 import { classifyFindings, readReview, type Replay } from "../story/review.ts";
 import { hasStep } from "../story/steps.ts";
+import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardChanges } from "./worktree.ts";
 import { loadPlaybook } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -93,10 +94,12 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = reviewPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, diff, problems, component: context.componentPath, runners });
+    const before = await takeSnapshot(worktree);
     const run = await runAgent({ root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
+    await restoreOutOfScope(context, clock, before, [REVIEW_FILE], "reviewer");
     const read = await takeReview(worktree);
     if (read.findings === undefined) {
       problems = read.problems;
