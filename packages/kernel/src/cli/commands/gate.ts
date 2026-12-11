@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { TARGET } from "../../gate/checklist.ts";
-import { planOverride } from "../../gate/override.ts";
+import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
 import { isStage, SEMANTIC_ITEMS, STAGES, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
@@ -21,7 +21,7 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 const USAGE = [
   "usage: fx gate <stage> <REQ-nnn/S-n>",
   "       fx gate status <REQ-nnn/S-n>",
-  '       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>"',
+  '       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel',
   "",
 ].join("\n");
 
@@ -70,8 +70,9 @@ async function gitUser(cwd: string): Promise<string> {
 }
 
 async function override(context: CommandContext, args: readonly string[]): Promise<number> {
-  const [stage, target, flag, reason, ...rest] = args;
-  if (!isStage(stage) || target === undefined || !TARGET.test(target) || flag !== "--reason" || reason === undefined || rest.length > 0) {
+  const [stage, target, ...options] = args;
+  const parsed = parseReasonAndCause(options);
+  if (!isStage(stage) || target === undefined || !TARGET.test(target) || parsed === undefined) {
     context.stderr(USAGE);
     return EXIT.usage;
   }
@@ -81,7 +82,8 @@ async function override(context: CommandContext, args: readonly string[]): Promi
     records: workspace.records,
     stage,
     target,
-    reason,
+    reason: parsed.reason,
+    cause: parsed.cause,
     by: await gitUser(workspace.root),
     level: await projectLevel(workspace.root),
     at: new Date().toISOString(),
