@@ -158,9 +158,58 @@ function titleLines(source: string): TitleAt[] {
 }
 
 /** The test that holds `line`: the last one starting at or before it, else the first one of the file. Pure. */
-function testAt(source: string, line: number): TitleAt | undefined {
+function testAt(source: string, line: number, strict = false): TitleAt | undefined {
   const titles = titleLines(source);
-  return titles.findLast((item) => item.line <= line) ?? titles[0];
+  const found = titles.findLast((item) => item.line <= line);
+  if (!strict) return found ?? titles[0];
+  if (found === undefined) return undefined;
+  const lines = source.split("\n");
+  const indent = /^\s*/.exec(lines[found.line - 1] ?? "")?.[0] ?? "";
+  let end = lines.length;
+  for (let index = found.line; index < lines.length; index += 1) {
+    if (lines[index] === `${indent}});` || lines[index] === `${indent}})`) {
+      end = index + 1;
+      break;
+    }
+  }
+  return line <= end ? found : undefined;
+}
+
+export interface ReachDisputeInput {
+  readonly target: string;
+  readonly name: string;
+  readonly places: readonly { readonly file: string; readonly line: number }[];
+  /** Text of each story test file, by path. */
+  readonly sources: Readonly<Record<string, string>>;
+  /** The lines of the check output that name a place, by `file:line`. */
+  readonly evidence: Readonly<Record<string, string>>;
+  readonly records: readonly StepRecord[];
+  readonly max: number;
+}
+
+/**
+ * The dispute the factory opens itself when a check fails only in the story's tests (REQ-015/S-5). Undefined when the
+ * first place is in no test whose title names an AC, at the dispute limit, or after a rejected ruling. Pure.
+ */
+export function reachDispute(input: ReachDisputeInput): Dispute | undefined {
+  const { target, records } = input;
+  const first = input.places[0];
+  if (first === undefined) return undefined;
+  if (records.filter((record) => record.target === target && record.step === "dispute").length >= input.max) return undefined;
+  if (records.findLast((record) => record.target === target && record.step === "ruling")?.verdict === "rejected") return undefined;
+  const test = testAt(input.sources[first.file] ?? "", first.line, true);
+  if (test === undefined) return undefined;
+  const lines = input.places.map((place) => {
+    const key = `${place.file}:${String(place.line)}`;
+    return `${key} ${input.evidence[key] ?? ""}`.trimEnd();
+  });
+  return {
+    test: first.file,
+    title: test.title,
+    criterion: test.criterion,
+    claim: `Opened by the factory: the check ${input.name} fails only in the story's tests, which the developer may not edit. Fix the tests without changing what they prove.`,
+    evidence: lines.join("\n"),
+  };
 }
 
 /** The title of the test that holds `line`: the last one starting at or before it, else the first one of the file. Pure. */
