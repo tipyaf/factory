@@ -103,11 +103,14 @@ export async function redTypeCheck(context: StoryContext, changed: readonly stri
   if (testFiles.length === 0) return [];
   const extending: string[] = [];
   for (const file of testFiles) {
-    const imports = relativeImports(file, await readFile(join(worktree, file), "utf8"));
+    const source = await readFile(join(worktree, file), "utf8");
+    const imports = relativeImports(file, source);
     if (imports.some((path) => context.predictedFiles.includes(path))) extending.push(file);
   }
   const run = await runCommand("pnpm exec tsc --noEmit --pretty false -p", [config], worktree);
-  return redTypeProblems({ diagnostics: parseTscOutput(run.output), testFiles, extending });
+  const diagnostics = parseTscOutput(run.output);
+  if (run.code !== 0 && diagnostics.length === 0) return [problem("RED_TYPECHECK", `the type check did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
+  return redTypeProblems({ diagnostics, testFiles, extending });
 }
 
 /** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
