@@ -1,5 +1,6 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { appendLine, fx, jsonLines, STEPS, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { appendLine, fakeClaude, fx, jsonLines, redDone, STEPS, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
 const OVERRIDES = ".factory/state/overrides.jsonl";
 const GATES = ".factory/state/gates.jsonl";
@@ -41,6 +42,18 @@ describe("REQ-016/S-4 fx story retry with a cause", () => {
       const retry = await fx(["story", "retry", TARGET, "--reason", "fixed by hotfix PR"], repo.root);
       expect(retry.code, retry.stdout + retry.stderr).toBe(2);
       expect(await jsonLines(repo.root, OVERRIDES)).toEqual(overridesBefore);
+    });
+  });
+
+  it("REQ-016/S-4/AC-2 the open defect message tells how to retry with a cause", async () => {
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "defect", kind: "stuck", problems: [] });
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), []);
+      const blocked = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(blocked.code).toBe(1);
+      const hint = blocked.stdout.split("\n").find((row) => row.includes("DEFECT_OPEN"));
+      expect(hint).toMatch(/fx story retry .*--reason .*--cause /);
     });
   });
 });
