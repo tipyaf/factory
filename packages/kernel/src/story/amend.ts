@@ -43,3 +43,14 @@ export function checkAmendInput(reason: string, files: readonly string[]): Probl
   if (reason.trim().length < MIN_REASON) problems.push(problem("AMEND_REASON", `the reason needs at least ${String(MIN_REASON)} characters`, 1));
   return problems;
 }
+
+export interface AmendDecision {
+  readonly problems: readonly Problem[];
+  readonly targets: readonly string[];
+  readonly gates: readonly { readonly result: string }[];
+}
+
+/** True when no problem was found and every target's gate passed. */
+export function amendAccepted(input: AmendDecision): boolean {
+  return input.problems.length === 0 && input.gates.length >= input.targets.length && input.gates.every((gate) => gate.result === "pass");
+}

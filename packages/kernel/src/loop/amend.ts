@@ -9,7 +9,7 @@ import { checkProjectSpecs } from "../spec/check.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import { appendRecord, type GateRecord } from "../state/records.ts";
-import { amendedFiles, amendTargets, checkAmendInput, type AmendStory } from "../story/amend.ts";
+import { amendAccepted, amendedFiles, amendTargets, checkAmendInput, type AmendStory } from "../story/amend.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -87,7 +87,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     if ("missing" in outcome) problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
     else gates.push(outcome.record);
   }
-  if (problems.length > 0 || gates.length < targets.length || gates.some((record) => record.result !== "pass")) {
+  if (!amendAccepted({ problems, targets, gates })) {
     return { ok: false, problems, gates, files, regated: targets };
   }
 

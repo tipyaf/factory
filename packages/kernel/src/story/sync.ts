@@ -44,3 +44,14 @@ export function syncDirty(input: DirtyInput): Problem[] {
     .filter((path) => input.local[path] === undefined || input.local[path] !== input.remote[path])
     .map((path) => ({ ...problem("SYNC_DIRTY", `${path} has uncommitted changes`, 1), path }));
 }
+
+/** Paths whose local text must be written back after the fast-forward: the target lacks the file or does not extend its text. */
+export function syncRestored(local: Readonly<Record<string, string>>, remote: Readonly<Record<string, string | undefined>>): string[] {
+  return Object.entries(local)
+    .filter(([path, text]) => {
+      const theirs = remote[path];
+      return theirs === undefined || !theirs.startsWith(text);
+    })
+    .map(([path]) => path)
+    .sort();
+}

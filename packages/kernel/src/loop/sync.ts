@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { isStateFile, planSync, syncDirty } from "../story/sync.ts";
+import { isStateFile, planSync, syncDirty, syncRestored } from "../story/sync.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
 export type SyncOutcome =
@@ -57,12 +57,8 @@ export async function syncState(root: string, mainBranch: string): Promise<SyncO
     else await gitOk(["checkout", "HEAD", "--", path], root);
   }
   const merged = await git(["merge", "--ff-only", "--quiet", target], root);
-  const restored = Object.entries(local).filter(([path, text]) => {
-    const theirs = remote[path];
-    return theirs === undefined || !theirs.startsWith(text);
-  });
-  for (const [path, text] of restored) await writeFile(join(root, path), text);
+  const kept = syncRestored(local, remote);
+  for (const path of kept) await writeFile(join(root, path), local[path] ?? "");
   if (merged.code !== 0) return failed("SYNC_NOT_FAST_FORWARD", `git merge --ff-only ${target} failed: ${merged.stderr.trim()}`);
-  const kept = restored.map(([path]) => path).sort();
   return { ok: true, head: await gitOk(["rev-parse", "HEAD"], root), kept };
 }
