@@ -17,7 +17,7 @@ import { checkIntegrity, restoreTests } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
-import { loadPlaybook, redLint } from "./red.ts";
+import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests } from "./story-tests.ts";
@@ -56,7 +56,8 @@ async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFi
   const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))];
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
-  return { problems: [...problems, ...lint], tests: results.flatMap((result) => result.tests), output: run.output };
+  const types = await redTypeCheck(context, changed, testDir);
+  return { problems: [...problems, ...lint, ...types], tests: results.flatMap((result) => result.tests), output: run.output };
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */

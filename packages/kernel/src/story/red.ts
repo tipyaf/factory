@@ -151,11 +151,15 @@ const UNRESOLVED_TYPE = /error typed|could not be resolved|cannot be resolved/;
 /** In a test file that imports a missing file, values from it are `any` until the code exists. */
 const ANY_TYPE = /`any`/;
 
+const DYNAMIC_IMPORT = /\bimport\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
+
 const RELATIVE_IMPORT = /^\s*(?:import|export)\s[^;]*?\bfrom\s*["'](\.{1,2}\/[^"']+)["']|^\s*import\s*["'](\.{1,2}\/[^"']+)["']/gm;
 
-/** Worktree paths of the relative modules a source imports or re-exports at the start of a line. Pure. */
+/** Worktree paths of the relative modules a source imports or re-exports at the start of a line, or loads with `import("…")`. Pure. */
 export function relativeImports(file: string, source: string): string[] {
-  return [...source.matchAll(RELATIVE_IMPORT)].map((match) => normalize(join(dirname(file), match[1] ?? match[2] ?? "")));
+  const named = [...source.matchAll(RELATIVE_IMPORT)].map((match) => match[1] ?? match[2] ?? "");
+  const dynamic = [...source.matchAll(DYNAMIC_IMPORT)].map((match) => match[1] ?? "");
+  return [...named, ...dynamic].map((path) => normalize(join(dirname(file), path)));
 }
 
 /**
