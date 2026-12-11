@@ -1,6 +1,8 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { normalize } from "node:path/posix";
+import { advisoryFindings } from "../../check/debt.ts";
+import { readSteps } from "../../state/steps.ts";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../../check/coverage.ts";
 import { coverageLines, fullCriterionIds } from "../../check/report.ts";
 import { parseSpecText } from "../../spec/read.ts";
@@ -11,7 +13,7 @@ import { nodeFs } from "../node-fs.ts";
 import { impactedTestFiles } from "../../loop/story-tests.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ...\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn>\n";
 const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
 
 async function testFiles(dir: string): Promise<string[]> {
@@ -48,6 +50,32 @@ async function impacted(context: CommandContext, json: boolean, files: readonly 
   return EXIT.ok;
 }
 
+/** `fx check debt <REQ-nnn>`: the advisory findings of the request's latest reviews (REQ-016/S-1). */
+async function debt(context: CommandContext, json: boolean, requested: readonly string[]): Promise<number> {
+  const [request] = requested;
+  if (request === undefined || requested.length > 1) {
+    context.stderr("usage: fx check debt <REQ-nnn>\n");
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  if (!(await nodeFs.list(join(root, ".factory", "requests"))).includes(request)) {
+    context.stderr(`not a request of the project: ${request}\n`);
+    return EXIT.usage;
+  }
+  const findings = advisoryFindings(await readSteps(root), request);
+  if (json) context.stdout(JSON.stringify({ findings }) + "\n");
+  else {
+    const lines = findings.map((item) => `${item.target} ${item.severity} ${item.title} (${item.criterion ?? item.rule ?? ""})`);
+    context.stdout([...lines, `${String(findings.length)} advisory findings`].join("\n") + "\n");
+  }
+  return EXIT.ok;
+}
+
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
 export const checkCommand: Command = {
   name: "check",
@@ -56,6 +84,7 @@ export const checkCommand: Command = {
     const json = context.json || context.args.includes("--json");
     const [action, ...requested] = context.args.filter((arg) => arg !== "--json");
     if (action === "impacted") return impacted(context, json, requested);
+    if (action === "debt") return debt(context, json, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

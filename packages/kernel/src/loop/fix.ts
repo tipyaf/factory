@@ -8,6 +8,8 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems } from "../story/green.ts";
 import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRound, roundResults } from "../story/fix.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
+import { parseSpecText } from "../spec/read.ts";
+import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
 import { checkRed, isUnder, storyTestFiles } from "../story/red.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { git, gitOk } from "../git/git.ts";
@@ -20,7 +22,7 @@ import { discardLeftovers } from "./discard.ts";
 import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, runStoryTests } from "./story-tests.ts";
+import { namedTestRunners, runStoryTests, storyTestSources } from "./story-tests.ts";
 import { changedFiles, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -39,7 +41,9 @@ interface RoundGate {
  * the tests the round added (hotfix after REQ-012/S-4: an unchanged test of an edited file is not judged).
  */
 async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFinding[]): Promise<RoundGate> {
-  return roundTestGate(context, [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))]);
+  const parsed = parseSpecText(context.storyText);
+  const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(context.root, ".factory", "project.yaml"))) ?? ""));
+  return roundTestGate(context, [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))], budget);
 }
 
 /**
@@ -52,7 +56,7 @@ export async function rulingTestProblems(context: StoryContext): Promise<{ reado
 }
 
 /** The fix round's checks on the test files this run changed, judging only the tests they add. */
-async function roundTestGate(context: StoryContext, criteria: readonly string[]): Promise<RoundGate> {
+async function roundTestGate(context: StoryContext, criteria: readonly string[], budget?: number): Promise<RoundGate> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
@@ -68,9 +72,13 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[])
   const run = await runStoryTests(context, worktree, files);
   const results = roundResults(run.results, head);
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
+  const overBudget =
+    budget === undefined
+      ? []
+      : checkRed({ changed: [], testDir, criteria, sources: { ...(await storyTestSources(context, worktree)), ...sources }, results: [], predictedFiles: context.predictedFiles, budget }).filter((item) => item.code === "RED_OVER_BUDGET");
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
   const types = await redTypeCheck(context, changed, testDir);
-  return { problems: [...problems, ...lint, ...types], tests: results.flatMap((result) => result.tests), output: run.output };
+  return { problems: [...problems, ...overBudget, ...lint, ...types], tests: results.flatMap((result) => result.tests), output: run.output };
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
@@ -169,5 +177,6 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
     return { ok: true, detail: `review closed by tests: ${String(plan.closed.length)} proof${plan.closed.length === 1 ? "" : "s"} now pass` };
   }
+  await discardChanges(worktree);
   return { ok: false, problems: await appendDefect(context, clock, "review_red_failed", problems, output) };
 }
