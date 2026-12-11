@@ -6,7 +6,8 @@ import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
 import { readProfileChecks, type ProfileChecks } from "../story/green.ts";
-import { storyTestFiles, type TestFileResult } from "../story/red.ts";
+import { impactedTests } from "../story/impacted.ts";
+import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
 import type { StoryContext } from "./story-context.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
@@ -128,4 +129,24 @@ export async function runStoryTests(
     await rm(join(worktree, ".vitest"), { recursive: true, force: true });
   }
   return { results, output };
+}
+
+/** Imports of every `.ts` file under the component's `src/` and `test/` folders, by worktree path. */
+export async function componentImports(componentPath: string, worktree: string): Promise<Record<string, string[]>> {
+  const imports: Record<string, string[]> = {};
+  for (const folder of ["src", "test"]) {
+    for (const path of await filesUnder(worktree, `${componentPath}/${folder}`)) {
+      if (!path.endsWith(".ts")) continue;
+      const text = await readFile(join(worktree, path), "utf8").catch(() => "");
+      imports[path] = relativeImports(path, text);
+    }
+  }
+  return imports;
+}
+
+/** Test files of the component that import, directly or not, one of the given files. */
+export async function impactedTestFiles(componentPath: string, worktree: string, changed: readonly string[]): Promise<string[]> {
+  const imports = await componentImports(componentPath, worktree);
+  const testFiles = Object.keys(imports).filter((path) => path.startsWith(`${componentPath}/test/`) && path.endsWith(".test.ts"));
+  return impactedTests({ imports, changed, testFiles });
 }

@@ -6,9 +6,11 @@ import { checkStorySource } from "../../spec/story.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { readLoopConfig, readProjectBudget, readTestBudget, testBudget } from "../../story/config.ts";
 import { nodeFs } from "../node-fs.ts";
-import { EXIT, type Command } from "../registry.ts";
+import { impactedTestFiles } from "../../loop/story-tests.ts";
+import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...]\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ...\n";
+const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
 
 async function testFiles(dir: string): Promise<string[]> {
   const found: string[] = [];
@@ -20,6 +22,28 @@ async function testFiles(dir: string): Promise<string[]> {
   return found;
 }
 
+/** `fx check impacted <file> ...`: the test files that import, directly or not, the given files (REQ-015/S-3). */
+async function impacted(context: CommandContext, json: boolean, files: readonly string[]): Promise<number> {
+  if (files.length === 0) {
+    context.stderr(IMPACTED_USAGE);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const found = new Set<string>();
+  for (const component of Object.values(readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").components)) {
+    for (const path of await impactedTestFiles(component.path, root, files)) found.add(path);
+  }
+  const sorted = [...found].sort();
+  if (json) context.stdout(JSON.stringify({ files: sorted }) + "\n");
+  else context.stdout([...sorted, `${String(sorted.length)} impacted test files`].join("\n") + "\n");
+  return EXIT.ok;
+}
+
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
 export const checkCommand: Command = {
   name: "check",
@@ -27,6 +51,7 @@ export const checkCommand: Command = {
   async run(context) {
     const json = context.json || context.args.includes("--json");
     const [action, ...requested] = context.args.filter((arg) => arg !== "--json");
+    if (action === "impacted") return impacted(context, json, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;
