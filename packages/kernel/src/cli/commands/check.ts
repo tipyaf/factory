@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
+import { normalize } from "node:path/posix";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../../check/coverage.ts";
 import { coverageLines, fullCriterionIds } from "../../check/report.ts";
 import { parseSpecText } from "../../spec/read.ts";
@@ -34,9 +36,11 @@ async function impacted(context: CommandContext, json: boolean, files: readonly 
     context.stderr(`no .factory folder found in ${cwd} or above\n`);
     return EXIT.usage;
   }
+  const realRoot = await realpath(root).catch(() => root);
+  const named = files.map((file) => (isAbsolute(file) ? relative(realRoot, file) : normalize(file)));
   const found = new Set<string>();
   for (const component of Object.values(readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").components)) {
-    for (const path of await impactedTestFiles(component.path, root, files)) found.add(path);
+    for (const path of await impactedTestFiles(component.path, root, named)) found.add(path);
   }
   const sorted = [...found].sort();
   if (json) context.stdout(JSON.stringify({ files: sorted }) + "\n");
