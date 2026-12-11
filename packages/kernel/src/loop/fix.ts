@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
+import { usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -16,7 +17,7 @@ import { checkIntegrity, restoreTests } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
-import { loadPlaybook, redLint } from "./red.ts";
+import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests } from "./story-tests.ts";
@@ -68,7 +69,8 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[])
   const results = roundResults(run.results, head);
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
-  return { problems: [...problems, ...lint], tests: results.flatMap((result) => result.tests), output: run.output };
+  const types = await redTypeCheck(context, changed, testDir);
+  return { problems: [...problems, ...lint, ...types], tests: results.flatMap((result) => result.tests), output: run.output };
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
@@ -145,6 +147,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = fixRedPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
+    const paused = await usagePause(context, clock, run);
+    if (paused.length > 0) return { ok: false, problems: paused };
     const gate = await fixRedGate(context, findings);
     output = gate.output;
     problems = blockingRedProblems(gate.problems);
@@ -165,6 +169,5 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
     return { ok: true, detail: `review closed by tests: ${String(plan.closed.length)} proof${plan.closed.length === 1 ? "" : "s"} now pass` };
   }
-  await appendDefect(context, clock, "review_red_failed", problems, output);
-  return { ok: false, problems: [...problems] };
+  return { ok: false, problems: await appendDefect(context, clock, "review_red_failed", problems, output) };
 }

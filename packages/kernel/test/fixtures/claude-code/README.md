@@ -12,3 +12,4 @@ Derived from `success-2.1.307.jsonl` by hand, not captured:
 - `success-2.1.307-cut.jsonl`: without the result event, as when a run is killed.
 - `success-2.1.307-garbage.jsonl`: with a `not json` line after the init event.
 - `two-models-2.1.307.jsonl`: a second model (`claude-haiku-5-5`) added to the per-model usage, the run totals raised to match, and 80% of cache writes marked 1-hour. Costs use the 2026-12 published prices.
+- `usage-limit-2.1.307.jsonl`: a run refused by the subscription's usage limit, in the shape of the refused W1 runs: a `rejected` rate-limit event resetting at 1796687400 (`2026-12-07T23:50:00.000Z`), a synthetic assistant event and a result event with `is_error: true`, `api_error_status: 429` and `api_error: "usage_limit_reached"`.

@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- **REQ-015 Kernel fixes from W1, the story loop** (lot 2.0a):
+  - A run refused by the usage limit pauses the story until the reset time, with no defect. The step appends a `paused` record and fails with `USAGE_LIMIT`. `fx story run` refuses with `STORY_PAUSED` until then and resumes afterwards; `fx story status` prints `paused until <time>`. Each refused red attempt is recorded (`red_refused`).
+  - The red gate and the fix round's red gate type-check the test files they changed (`RED_TYPECHECK`). They leave out the errors that code not written yet can still resolve, in tests that import a predicted file.
+  - Existing tests that import a changed source file run with the story's checks (`impacted tests`); `fx check impacted` lists them for the spec writer.
+  - After a developer, reviewer or verifier run, the paths it changed outside its writable paths are restored. A `discard` record names the agent. For the developer, the run also counts as a failed `writable paths` check.
+  - A developer check that fails only in files the developer may not write ends the step at once. It becomes a dispute opened by the factory when those files are the story's tests, otherwise a `stuck` defect with `CHECK_OUT_OF_REACH`.
+  - Agents receive an allowlisted environment (`agentEnv`): the proof variables, `LC_*`, `CLAUDE_CONFIG_DIR` and `FX_*`. Tokens and credentials such as `GH_TOKEN` and `ANTHROPIC_*` no longer reach them. The subscription login was checked with that environment before the story.
 - Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 5 stories).
 - Specs of test-only stories (REQ-016/S-6, `kind: tests`), of REQ-017 (owning the W1 hotfix behaviours #7, #11 and #14, and recording the equivalent mutant of #16, 4 stories), and of `fx state sync` over records `main` already extends (REQ-016/S-3, AC-5).
 

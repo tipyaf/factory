@@ -4,8 +4,9 @@ import { fingerprintText } from "../gate/fingerprint.ts";
 import { git, gitOk } from "../git/git.ts";
 
 /** Paths changed in the worktree since its last commit, untracked files included. */
-export async function changedFiles(worktree: string): Promise<string[]> {
-  const output = (await git(["status", "--porcelain=v1", "-uall", "-z"], worktree)).stdout;
+export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
+  const renames = options.renames === false ? ["--no-renames"] : [];
+  const output = (await git(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree)).stdout;
   const paths: string[] = [];
   const entries = output.split("\0").filter((entry) => entry !== "");
   for (let index = 0; index < entries.length; index += 1) {

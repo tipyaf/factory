@@ -3,9 +3,9 @@ import { agentEnv, proofEnv } from "../../../src/engine/env.ts";
 
 // Hotfix outside the story loop (review proof replay): no AC owns these environments yet (TST-001).
 describe("agent environment", () => {
-  it("drops the credentials and keeps every other variable", () => {
+  it("drops the credentials and the variables without a value", () => {
     const env = { PATH: "/usr/bin", HOME: "/home/ada", ANTHROPIC_API_KEY: "sk-ant-key", ANTHROPIC_AUTH_TOKEN: "token", EMPTY: undefined };
-    expect(agentEnv(env)).toEqual({ PATH: "/usr/bin", HOME: "/home/ada", EMPTY: undefined });
+    expect(agentEnv(env)).toStrictEqual({ PATH: "/usr/bin", HOME: "/home/ada" });
   });
 
   it("leaves the given environment unchanged", () => {
@@ -16,6 +16,62 @@ describe("agent environment", () => {
 
   it("gives an empty environment when none is given", () => {
     expect(agentEnv(undefined)).toEqual({});
+  });
+});
+
+describe("REQ-015/S-6 agents receive an allowlisted environment", () => {
+  it("REQ-015/S-6/AC-1 keeps only the allowlisted variables with their values", () => {
+    const env = {
+      PATH: "/usr/bin",
+      HOME: "/home/ada",
+      LC_ALL: "en_US.UTF-8",
+      CLAUDE_CONFIG_DIR: "/home/ada/.claude-work",
+      FX_FAKE_CLAUDE: "/tmp/scenario.json",
+      GH_TOKEN: "ghp_fake",
+      AWS_SECRET_ACCESS_KEY: "aws",
+      ANTHROPIC_API_KEY: "sk-ant-key",
+      ANTHROPIC_BASE_URL: "https://proxy.example",
+      NODE_OPTIONS: "--require ./hook.js",
+      EMPTY: undefined,
+    };
+    expect(agentEnv(env)).toStrictEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/ada",
+      LC_ALL: "en_US.UTF-8",
+      CLAUDE_CONFIG_DIR: "/home/ada/.claude-work",
+      FX_FAKE_CLAUDE: "/tmp/scenario.json",
+    });
+  });
+
+  it("REQ-015/S-6/AC-1 keeps every allowlisted name and drops its look-alikes", () => {
+    const kept = {
+      PATH: "/usr/bin",
+      HOME: "/home/ada",
+      TMPDIR: "/tmp/ada",
+      LANG: "en_US.UTF-8",
+      TERM: "xterm",
+      USER: "ada",
+      LOGNAME: "ada",
+      SHELL: "/bin/zsh",
+      TZ: "Europe/Paris",
+      CI: "true",
+      LC_CTYPE: "UTF-8",
+      CLAUDE_CONFIG_DIR: "/home/ada/.claude",
+      FX_CLAUDE_BIN: "/opt/claude",
+      FX_FAKE_CLAUDE: "/tmp/scenario.json",
+    };
+    const env = {
+      ...kept,
+      XLC_ALL: "x",
+      lc_all: "x",
+      XFX_CLAUDE_BIN: "x",
+      fx_claude_bin: "x",
+      CLAUDE_CONFIG_DIR_OLD: "x",
+      CLAUDE_CODE_OAUTH_TOKEN: "oauth",
+      ANTHROPIC_AUTH_TOKEN: "token",
+      path: "/lower",
+    };
+    expect(agentEnv(env)).toStrictEqual(kept);
   });
 });
 
