@@ -9,8 +9,9 @@ import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
-import { lintDispute, planDispute, readDispute, type Dispute } from "../story/dispute.ts";
+import { lintDispute, planDispute, readDispute, reachDispute, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
+import { locateFailures, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
@@ -113,10 +114,14 @@ export async function developerStep(context: StoryContext, clock: Clock, options
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
       ...(disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok)),
     ];
+    let sourceLinted = false;
     if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
       const automatic = await lintDisputeOf(context, failures);
-      if (automatic !== undefined) return openDisputeStep(context, clock, automatic);
+      if (automatic === "developer") sourceLinted = true;
+      else if (automatic !== undefined) return openDisputeStep(context, clock, automatic);
     }
+    const stopped = sourceLinted ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
+    if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree));
@@ -161,9 +166,10 @@ async function openDisputeStep(context: StoryContext, clock: Clock, dispute: Dis
 /**
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
  * lints the story's test files and the changed source files with the code in place. Undefined when the linter is not
- * configured or does not run, or when `lintDispute` keeps the problem with the developer.
+ * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when the code
+ * has linter messages too, which the developer can fix.
  */
-async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[]): Promise<Dispute | undefined> {
+async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[]): Promise<Dispute | "developer" | undefined> {
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
@@ -173,6 +179,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   const sources = await lintable(worktree, changed);
   const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources))?.messages;
   if (sourceLint === undefined) return undefined;
+  if (sourceLint.length > 0) return "developer";
   return lintDispute({
     target: context.target,
     testDir,
@@ -183,4 +190,37 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
     records: await readSteps(context.root),
     max: MAX_DISPUTES,
   });
+}
+
+/** Ends the step at once when the failed checks lie only out of the developer's reach (REQ-015/S-5). */
+async function reachStop(context: StoryContext, clock: Clock, failures: readonly CheckResult[], writable: readonly string[]): Promise<StepOutcome | undefined> {
+  const worktreeRoot = context.names.worktree;
+  const withPlaces = failures.map((check) => ({ check, places: check.name.startsWith("rule ") ? locateFailures(check.output, worktreeRoot) : [] }));
+  const storyTests = await storyTestPaths(context, worktreeRoot);
+  const decision = reach({ failures: withPlaces.map((item) => ({ name: item.check.name, places: item.places })), writable, testDir: `${context.componentPath}/test`, storyTests });
+  if (decision === "continue") return undefined;
+  if (decision === "dispute") {
+    const evidence: Record<string, string> = {};
+    const places = withPlaces.flatMap((item) => item.places);
+    for (const item of withPlaces) {
+      for (const place of item.places) {
+        const line = item.check.output.split("\n").find((text) => text.includes(`${place.file}(${String(place.line)},`) || text.includes(`${place.file}:${String(place.line)}`));
+        if (line !== undefined) evidence[`${place.file}:${String(place.line)}`] = line.trim();
+      }
+    }
+    const dispute = reachDispute({
+      target: context.target,
+      name: withPlaces[0]?.check.name ?? "",
+      places,
+      sources: await storyTestSources(context, worktreeRoot),
+      evidence,
+      records: await readSteps(context.root),
+      max: MAX_DISPUTES,
+    });
+    if (dispute !== undefined) return openDisputeStep(context, clock, dispute);
+  }
+  const problems = withPlaces.map((item) =>
+    problem("CHECK_OUT_OF_REACH", `${item.check.name} fails out of the developer's reach: ${item.places.map((place) => `${place.file}:${String(place.line)}`).join(", ")}`, 1),
+  );
+  return { ok: false, problems: await appendDefect(context, clock, "stuck", problems, failures.map((check) => `${check.name}\n${check.output}`).join("\n")) };
 }
