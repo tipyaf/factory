@@ -20,6 +20,8 @@ import { startStory, type Clock, type StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
 const QUESTIONS_FILE = ".factory/state/questions.jsonl";
+/** The steps whose developer may open a dispute. */
+const DISPUTED_STEPS = new Set(["green", "fix"]);
 
 export type RunEntry = { readonly name: string; readonly outcome: StepOutcome } | { readonly name: string; readonly skipped: string };
 
@@ -42,7 +44,10 @@ function defectProblem(target: string, defect: StepRecord): StepOutcome {
   return { ok: false, problems: [problem("DEFECT_OPEN", message, 1)] };
 }
 
-/** Runs a step; before green, an open dispute goes to the arbitration first (REQ-009/S-6). */
+/**
+ * Runs a step; before green or the fix round, an open dispute goes to the arbitration first (REQ-009/S-6; hotfix
+ * during REQ-015/S-4: the fix round's developer may dispute a test too).
+ */
 async function runWithDisputes(
   context: StoryContext,
   clock: Clock,
@@ -50,7 +55,7 @@ async function runWithDisputes(
   step: (story: StoryContext, clock: Clock) => Promise<StepOutcome>,
   entries: RunEntry[],
 ): Promise<StepOutcome> {
-  if (name === "green" && openDispute(await readSteps(context.root), context.target) !== undefined) {
+  if (DISPUTED_STEPS.has(name) && openDispute(await readSteps(context.root), context.target) !== undefined) {
     const arbitration = await arbitrateStep(context, clock);
     entries.push({ name: "arbitrate", outcome: arbitration });
     if (!arbitration.ok) return arbitration;
@@ -85,7 +90,7 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
       continue;
     }
     let outcome = await runWithDisputes(context, clock, name, step, entries);
-    while (!outcome.ok && name === "green" && outcome.problems.some((item) => item.code === "DISPUTE_OPEN")) {
+    while (!outcome.ok && DISPUTED_STEPS.has(name) && outcome.problems.some((item) => item.code === "DISPUTE_OPEN")) {
       outcome = await runWithDisputes(context, clock, name, step, entries);
     }
     entries.push({ name, outcome });

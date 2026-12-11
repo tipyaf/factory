@@ -62,6 +62,26 @@ describe("REQ-009/S-3 commit order with dispute commits", () => {
   });
 });
 
+describe("commit order with a dispute of the fix round (hotfix during REQ-015/S-4)", () => {
+  const REVIEW: StoryCommit = { sha: "ccccccc3333", subject: `test(${T}): review`, files: [`${TEST_DIR}/unit/math.test.ts`] };
+  const DISPUTE: StoryCommit = { sha: "ddddddd4444", subject: `test(${T}): dispute 1`, files: [`${TEST_DIR}/unit/math.test.ts`] };
+  const FIX: StoryCommit = { sha: "eeeeeee5555", subject: `feat(${T}): review fix`, files: ["packages/kernel/src/math.ts"] };
+
+  it("accepts a dispute commit after the review commit", () => {
+    expect(check([RED, GREEN, REVIEW, DISPUTE, FIX])).toEqual([]);
+  });
+
+  it("still refuses a dispute commit between the green and the review commits", () => {
+    expect(check([RED, GREEN, DISPUTE, REVIEW, FIX])).toEqual([`COMMIT_ORDER ddddddd "test(${T}): dispute 1" comes after a green commit`]);
+  });
+
+  it("refuses a dispute commit of the fix round that changes code", () => {
+    expect(check([RED, GREEN, REVIEW, { ...DISPUTE, files: [...DISPUTE.files, "packages/kernel/src/math.ts"] }, FIX])).toEqual([
+      `COMMIT_ORDER ddddddd "test(${T}): dispute 1" changes packages/kernel/src/math.ts, outside ${TEST_DIR}/`,
+    ]);
+  });
+});
+
 describe("REQ-004/S-6 build checklist", () => {
   it("REQ-004/S-6/AC-1 the landing writes a build checklist from its own checks", () => {
     const story = ".factory/requests/REQ-010/stories/S-1.md";

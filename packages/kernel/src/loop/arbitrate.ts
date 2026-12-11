@@ -8,6 +8,8 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { openDispute, readRuling, rulingProblems, type Ruling } from "../story/dispute.ts";
 import { disputePrompt } from "../story/prompts.ts";
 import { appendDefect } from "./diagnose.ts";
+import { rulingTestProblems } from "./fix.ts";
+import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
 import { restoreTests } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
@@ -29,7 +31,10 @@ async function takeRuling(worktree: string): Promise<{ ruling?: Ruling; problems
   return readRuling(text);
 }
 
-/** Runs the test author on the open dispute; one retry, then a defect (REQ-009/S-5). */
+/**
+ * Runs the test author on the open dispute; one retry, then a defect (REQ-009/S-5). Once the green commit exists (a
+ * dispute of the fix round's developer), an accepted ruling is judged by the fix round's test gate, not the red gate.
+ */
 export async function arbitrateStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const worktree = names.worktree;
@@ -47,7 +52,8 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   const author = await loadPlaybook("test-author", context.agents["test-author"]);
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
-  let problems: Problem[] = [];
+  const afterGreen = (await storyCommits(context)).some((commit) => commit.subject === `feat(${target}): green`);
+  let problems: readonly Problem[] = [];
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
@@ -63,7 +69,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
     const changed = await changedFiles(worktree);
     problems = rulingProblems({ verdict: ruling.verdict, changed, testDir });
     if (problems.length === 0 && ruling.verdict === "accepted") {
-      ({ problems, output } = await redGate(context));
+      ({ problems, output } = afterGreen ? await rulingTestProblems(context) : await redGate(context));
     }
     if (problems.length > 0) continue;
     if (ruling.verdict === "rejected") {
