@@ -1,7 +1,7 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const STORY_BRANCH = "fx/REQ-010/S-1";
 const NOTES = "docs/notes.md";
@@ -61,7 +61,8 @@ describe("REQ-015/S-4 changes outside the writable paths are restored", () => {
       const touched = (await git(["log", "--format=", "--name-only", STORY_BRANCH], repo.root)).split("\n");
       expect(touched).not.toContain(NOTES);
       expect(touched).not.toContain(EXTRA);
-      expect(touched).not.toContain(".gitignore");
+      expect(await git(["show", `${STORY_BRANCH}:.gitignore`], repo.root)).toBe(PROJECT_FILES[".gitignore"]?.trim());
+      expect(await readFile(join(worktree, ".gitignore"), "utf8")).toBe(PROJECT_FILES[".gitignore"]);
       expect(await fake.prompts()).toHaveLength(2);
     });
   });
