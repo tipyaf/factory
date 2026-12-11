@@ -16,14 +16,31 @@ export interface SyncInput {
   readonly remote: Readonly<Record<string, string | undefined>>;
 }
 
-/** The state files whose local text does not extend the target's: records keep the target's as a prefix, checklists are equal (REQ-006/S-7). Pure. */
+/** The state files whose local text and the target's do not agree: records need one text to be a prefix of the other, checklists are equal (REQ-006/S-7, REQ-016/S-3). Pure. */
 export function planSync(input: SyncInput): Problem[] {
   const problems: Problem[] = [];
   for (const [path, text] of Object.entries(input.local)) {
     const remote = input.remote[path];
     if (remote === undefined) continue;
-    const fine = path.endsWith(".jsonl") ? text.startsWith(remote) : text === remote;
+    const fine = path.endsWith(".jsonl") ? text.startsWith(remote) || remote.startsWith(text) : text === remote;
     if (!fine) problems.push({ ...problem("STATE_DIVERGED", `${path} differs from the target in a way that is not "local has more"`, 1), path });
   }
   return problems;
+}
+
+export interface DirtyInput {
+  /** The changed files of the main checkout, state files included. */
+  readonly changed: readonly string[];
+  /** Each changed path → its local text, `undefined` when deleted. */
+  readonly local: Readonly<Record<string, string | undefined>>;
+  /** The same paths → the target's text, `undefined` when absent there. */
+  readonly remote: Readonly<Record<string, string | undefined>>;
+}
+
+/** `SYNC_DIRTY` for each changed file that is not a state file and whose text differs from the target's or is absent there (REQ-016/S-3). Pure. */
+export function syncDirty(input: DirtyInput): Problem[] {
+  return input.changed
+    .filter((path) => !isStateFile(path))
+    .filter((path) => input.local[path] === undefined || input.local[path] !== input.remote[path])
+    .map((path) => ({ ...problem("SYNC_DIRTY", `${path} has uncommitted changes`, 1), path }));
 }
