@@ -26,6 +26,9 @@ export interface GateRecord {
   readonly verifier?: { readonly run_id: string; readonly items: readonly { readonly id: string; readonly verdict: "pass" | "refuse"; readonly reason?: string }[] };
 }
 
+/** The cause of an override: the verifier's diagnosis causes plus `kernel`. */
+export type OverrideCause = "code" | "test" | "spec" | "environment" | "kernel";
+
 /** One line of `overrides.jsonl`. */
 export interface OverrideRecord {
   readonly at: string;
@@ -35,6 +38,8 @@ export interface OverrideRecord {
   readonly by: string;
   readonly reason: string;
   readonly previous_result: "pass" | "fail";
+  /** Why the override was needed (REQ-016/S-4); absent on older records. */
+  readonly cause?: OverrideCause;
 }
 
 /** Parses JSON Lines; blank lines are skipped, a malformed line throws with its number. */

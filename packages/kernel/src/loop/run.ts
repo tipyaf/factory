@@ -40,7 +40,7 @@ async function readAnswers(root: string): Promise<AnswerRecord[]> {
 }
 
 function defectProblem(target: string, defect: StepRecord): StepOutcome {
-  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>"`;
+  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>" --cause <code|test|spec|environment|kernel>`;
   return { ok: false, problems: [problem("DEFECT_OPEN", message, 1)] };
 }
 
@@ -128,7 +128,7 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
 }
 
 /** Clears the open defect with a `build` override record and an overridden gate record (REQ-004/S-7, REQ-006/S-2). */
-export async function retryStory(context: StoryContext, reason: string, clock: Clock): Promise<StepOutcome> {
+export async function retryStory(context: StoryContext, reason: string, cause: string, clock: Clock): Promise<StepOutcome> {
   const { root, target, config } = context;
   const name = (await git(["config", "user.name"], root)).stdout.trim();
   const plan = planRetry({
@@ -136,6 +136,7 @@ export async function retryStory(context: StoryContext, reason: string, clock: C
     overrides: await readOverrides(root),
     target,
     reason,
+    cause,
     by: name === "" ? "unknown" : name,
     level: config.level,
     at: clock(),
