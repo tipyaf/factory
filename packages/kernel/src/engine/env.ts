@@ -1,11 +1,3 @@
-/** Credentials that would replace the subscription login (ADR-0065). */
-const CREDENTIALS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
-
-/** The environment the Claude Code process of an agent runs with: `env` without the credentials. Pure. */
-export function agentEnv(env: Readonly<Record<string, string | undefined>> | undefined): Record<string, string | undefined> {
-  return Object.fromEntries(Object.entries(env ?? {}).filter(([name]) => !CREDENTIALS.includes(name)));
-}
-
 /**
  * Variables a proof command may see: what a test or lint command (`pnpm test`, `pnpm exec vitest run`,
  * `pnpm lint`) needs, and nothing that can carry a secret.
@@ -31,6 +23,20 @@ export function proofEnv(env: Readonly<Record<string, string | undefined>>): Rec
   const kept: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined && (PROOF_VARIABLES.includes(name) || name.startsWith(LOCALE_PREFIX))) kept[name] = value;
+  }
+  return kept;
+}
+
+/** The agent's own additions to the proof variables: where the engine finds its login, and the factory's settings. */
+const AGENT_VARIABLES = ["CLAUDE_CONFIG_DIR"];
+const FACTORY_PREFIX = "FX_";
+
+/** The environment the Claude Code process of an agent runs with: only the allowlisted variables of `env`. Pure. */
+export function agentEnv(env: Readonly<Record<string, string | undefined>> | undefined): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env ?? {})) {
+    if (value === undefined) continue;
+    if (PROOF_VARIABLES.includes(name) || AGENT_VARIABLES.includes(name) || name.startsWith(LOCALE_PREFIX) || name.startsWith(FACTORY_PREFIX)) kept[name] = value;
   }
   return kept;
 }
