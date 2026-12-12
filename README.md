@@ -81,7 +81,8 @@ pnpm mutation      # mutation testing (Stryker)
 | `docs/design/` | Design: vision, pipeline, agents, gates, execution, data model. |
 | `docs/decisions/` | Architecture decision records. See the [index](docs/decisions/README.md). |
 | `docs/bootstrap/` | How the factory is built: autonomy ladder, spec format, waves, wave reviews. |
-| `docs/analyses/` | Analyses that feed decisions. |
+| `docs/analyses/` | Analyses that feed decisions. See the [index](docs/analyses/README.md). |
+| `docs/kernel/` | Reference of the kernel: the [`fx` commands](docs/kernel/fx-commands.md). |
 | `docs/design-system/` | Design system for the future UI. |
 | `scripts/` | Repository tooling (test budget check, mutation runner). |
 
