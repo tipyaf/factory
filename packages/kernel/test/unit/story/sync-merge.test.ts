@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeRecords, planSync } from "../../../src/story/sync.ts";
+import { mergedRecords, mergeRecords, planSync } from "../../../src/story/sync.ts";
 
 const STEPS = ".factory/state/steps.jsonl";
 const CHECKLIST = ".factory/requests/REQ-010/checklists/build-S-1.yaml";
@@ -46,4 +46,14 @@ describe("REQ-020/S-4 merge of extended records", () => {
     expect(found[0]).toContain(CHECKLIST);
   });
 
+  it("REQ-020/S-4/AC-3 decides which records files are merged, with their text and local count", () => {
+    const gates = ".factory/state/gates.jsonl";
+    const extended = ".factory/state/runs.jsonl";
+    const added = ".factory/state/new.jsonl";
+    const plain = ".factory/state/plain.jsonl";
+    const D = '{"at":"2026-12-12T10:03:00Z","n":"d"}';
+    const local = { [gates]: text(A, C, D), [extended]: text(A), [added]: text(A), [plain]: text('{"n":"x"}'), [CHECKLIST]: X };
+    const remote = { [gates]: text(A, B), [extended]: text(A, B), [added]: undefined, [plain]: text('{"n":"y"}'), [CHECKLIST]: Y };
+    expect(mergedRecords(local, remote)).toEqual([{ path: gates, local: 2, text: text(A, C, B, D) }]);
+  });
 });
