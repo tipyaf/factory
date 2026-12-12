@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectLevel, recordGate } from "../cli/commands/gate.ts";
@@ -55,7 +55,8 @@ async function committedPaths(root: string, tip: string, changed: readonly strin
   const same: string[] = [];
   for (const path of changed) {
     const there = await git(["show", `${tip}:${path}`], root);
-    if (there.code === 0 && there.stdout === (await nodeFs.readText(join(root, path)))) same.push(path);
+    const here = await nodeFs.readText(join(root, path));
+    if (there.code === 0 ? there.stdout === here : here === undefined) same.push(path);
   }
   return same;
 }
@@ -128,7 +129,15 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
 
   const by = (await git(["config", "user.name"], root)).stdout.trim();
   const at = new Date().toISOString();
-  await appendRecord(join(root, AMENDMENTS_FILE), { at, level: await projectLevel(root), target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets });
-  await commitAmendment(root, destination, target, mainBranch, files);
+  const recordsPath = join(root, AMENDMENTS_FILE);
+  const before = await nodeFs.readText(recordsPath);
+  await appendRecord(recordsPath, { at, level: await projectLevel(root), target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets });
+  try {
+    await commitAmendment(root, destination, target, mainBranch, files);
+  } catch (error) {
+    if (before === undefined) await rm(recordsPath, { force: true });
+    else await writeFile(recordsPath, before);
+    throw error;
+  }
   return { ok: true, problems, gates, files, regated: targets };
 }
