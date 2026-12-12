@@ -4,6 +4,7 @@ import type { Stage } from "../gate/required-items.ts";
 
 export const GATES_FILE = ".factory/state/gates.jsonl";
 export const OVERRIDES_FILE = ".factory/state/overrides.jsonl";
+export const CORRECTIONS_FILE = ".factory/state/corrections.jsonl";
 
 export interface RecordedProblem {
   readonly path: string;
@@ -40,6 +41,17 @@ export interface OverrideRecord {
   readonly previous_result: "pass" | "fail";
   /** Why the override was needed (REQ-016/S-4); absent on older records. */
   readonly cause?: OverrideCause;
+}
+
+/** One line of `corrections.jsonl`: a human changed the work of a landed story (REQ-020/S-6). */
+export interface CorrectionRecord {
+  readonly at: string;
+  readonly level: string;
+  readonly target: string;
+  readonly by: string;
+  readonly reason: string;
+  readonly cause: OverrideCause;
+  readonly commit?: string;
 }
 
 /** Parses JSON Lines; blank lines are skipped, a malformed line throws with its number. */
