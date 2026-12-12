@@ -1,0 +1,183 @@
+# `fx` command reference
+
+- Data as of `e358909` (`origin/main`, 2026-12-12).
+- Method: every usage line, option and summary below was captured from the CLI itself (2026-12-12, Node v26.14.0 — the version the repo requires, `packages/kernel/package.json:10`), running `packages/kernel/src/cli/main.ts` with `--help` only. The CLI has no `--help` flag: `fx --help` is rejected with `unknown option: --help` (`packages/kernel/src/cli/run.ts:29-31`), and each command prints its usage lines to stderr and exits 2 when given `--help` as an argument. The top-level command list was captured with `fx help --help` (the `help` command ignores trailing arguments, `run.ts:34-37`); `fx --version` prints `0.1.0`. One-line purposes come from the registry summaries (captured above) and, where no help text states a purpose, from source comments in `packages/kernel/src/cli/**`, cited as file:line. Nothing else is described here.
+
+## Global usage
+
+```
+Usage: fx [--json] <command> [arguments]
+```
+
+(`fx help` output; produced at `packages/kernel/src/cli/run.ts:15`.)
+
+| Global flag | Effect | Source |
+|---|---|---|
+| `--json` | Commands print a JSON document on stdout instead of human text (`run.ts:25`; per-command handling differs, see below). | `packages/kernel/src/cli/run.ts:22-25` |
+| `--version` | Prints the kernel version (`0.1.0` at this commit) and exits 0. | `packages/kernel/src/cli/run.ts:26-28` |
+
+Global flags must appear before the command name (`run.ts:23-33`). Exit codes shared by every command: `0` ok, `1` problems, `2` usage (`packages/kernel/src/cli/registry.ts:15`).
+
+Commands (from `fx help` output): `help`, `check`, `gate`, `inbox`, `level`, `question`, `runs`, `spec`, `state`, `story` — registered in `packages/kernel/src/cli/commands.ts:12-24`.
+
+## `fx help`
+
+- Usage: `fx help` (a bare `fx` with no arguments prints the same list, `run.ts:34-37`).
+- Purpose: "List the commands" (`packages/kernel/src/cli/run.ts:9`, captured help output).
+- Options: none.
+
+## `fx check`
+
+- Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:83`).
+- Usage (captured, `check.ts:16-17`):
+
+```
+usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn>
+```
+
+| Subcommand | Arguments | Purpose | Source |
+|---|---|---|---|
+| `coverage` | `[<REQ-nnn> ...]` — zero or more request ids; with none, every request of the project is checked (`check.ts:109`) | "every AC is named by a test title, within the budget (REQ-008/S-2)" | `check.ts:80` |
+| `impacted` | `<file> ...` — one or more files; errors with the usage line when none given (`check.ts:31-34`) | "the test files that import, directly or not, the given files (REQ-015/S-3)" | `check.ts:29` |
+| `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:56-59`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:53` |
+
+Options: `--json` is accepted in the command arguments (`check.ts:85`) as well as globally.
+
+## `fx gate`
+
+- Summary (captured): "Run, show or override a stage gate: gate <stage>|status|override ..." (`packages/kernel/src/cli/commands/gate.ts:184`).
+- Usage (captured, `gate.ts:21-26`):
+
+```
+usage: fx gate <stage> <REQ-nnn/S-n>
+       fx gate status <REQ-nnn/S-n>
+       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel
+```
+
+Stages: `specs` and `build` (`packages/kernel/src/gate/required-items.ts:2`, listed in the unknown-stage error at `gate.ts:161`). Targets must match `REQ-nnn/S-n` (`gate.ts:188`, `TARGET` from `packages/kernel/src/gate/checklist.ts`).
+
+| Subcommand | Purpose | Source |
+|---|---|---|
+| `<stage> <REQ-nnn/S-n>` | Runs the gate for the stage and appends its record (`gate.ts:181`: REQ-003/S-4) | `gate.ts:159-179` |
+| `status <REQ-nnn/S-n>` | Shows, per stage, "pass <time>", "(overridden)" or "no valid gate" (`gate.ts:50-53`) | `gate.ts:43-57` |
+| `override <stage> <REQ-nnn/S-n> ...` | Records an override of a stage gate (REQ-003/S-5) | `gate.ts:72-101`, `gate.ts:181` |
+
+Options for `override`: `--reason "<text>"` and `--cause code|test|spec|environment|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `gate.ts:74`). `--json` is global only (`gate.ts:47`, `gate.ts:92`, `gate.ts:98` read `context.json`).
+
+## `fx inbox`
+
+- Summary (captured): "List what waits for the human: inbox [--json]" (`packages/kernel/src/cli/commands/inbox.ts:58`).
+- Usage (captured, `inbox.ts:62`):
+
+```
+usage: fx inbox [--json]
+```
+
+- Purpose: lists what waits for the human (REQ-012/S-7, `inbox.ts:55`).
+- Options: `--json`, accepted in the command arguments (`inbox.ts:60`). Any other argument is rejected (`inbox.ts:61-64`).
+
+## `fx level`
+
+- Summary (captured): "Check the promotion criterion of the autonomy level: level check" (`packages/kernel/src/cli/commands/level.ts:20`).
+- Usage (captured, `level.ts:10`):
+
+```
+usage: fx level check [--json]
+```
+
+- Purpose: "Check the promotion criterion of the autonomy level" (REQ-012/S-2, `level.ts:17`).
+- Subcommands: `check` — the only accepted form (`level.ts:24-27`).
+- Options: `--json`, accepted in the command arguments (`level.ts:22`).
+
+## `fx question`
+
+- Summary (captured): "Answer a question of an agent: question answer <Q-id> --text \"<answer>\"" (`packages/kernel/src/cli/commands/inbox.ts:81`).
+- Usage (captured, `inbox.ts:87`):
+
+```
+usage: fx question answer <Q-id> --text "<answer>" [--json]
+```
+
+| Subcommand | Arguments | Purpose | Source |
+|---|---|---|---|
+| `answer` | `<Q-id>`, `--text "<answer>"` (non-empty text required, `inbox.ts:86`) | Appends an answer record for an agent question (REQ-012/S-7) | `inbox.ts:78`, `inbox.ts:92-99` |
+
+Options: `--text "<answer>"` (required), `--json` accepted in the command arguments (`inbox.ts:83`).
+
+## `fx runs`
+
+- Summary (captured): "Report on recorded agent runs: runs report [--target <id>] [--by agent|target|step|request]" (`packages/kernel/src/cli/commands/runs.ts:30`).
+- Usage (captured, `runs.ts:7`):
+
+```
+usage: fx runs report [--target <REQ-nnn or REQ-nnn/S-n>] [--by agent|target|step|request]
+```
+
+- Purpose: "Report on recorded agent runs" (REQ-005/S-4, `runs.ts:27`).
+- Subcommands: `report` — the only accepted form (`runs.ts:32-37`).
+
+| Option | Values | Source |
+|---|---|---|
+| `--target` | `<REQ-nnn or REQ-nnn/S-n>`; optional (`runs.ts:20`, `runs.ts:24`) | `runs.ts:7` |
+| `--by` | `agent` (default), `target`, `step` or `request` (`runs.ts:15`, `runs.ts:21`) | `runs.ts:7` |
+
+`--json`: global only for this command — `runs report` rejects any flag other than `--target`/`--by` in its own arguments (`runs.ts:17-22`) and reads JSON mode from `context.json` (`runs.ts:44`).
+
+## `fx spec`
+
+- Summary (captured): "Check or amend spec files: spec check [request-folder] | spec amend <target> --reason <text>" (`packages/kernel/src/cli/commands/spec-check.ts:45`).
+- Usage (captured, `spec-check.ts:9`):
+
+```
+usage: fx spec check [request-folder]
+       fx spec amend <REQ-nnn/S-n> --reason "<text>"
+```
+
+| Subcommand | Arguments | Purpose | Source |
+|---|---|---|---|
+| `check` | `[request-folder]` — optional path; must be an existing directory (`spec-check.ts:59-63`) | "checks rules and one request folder, or every request (REQ-002/S-6)" | `spec-check.ts:42` |
+| `amend` | `<REQ-nnn/S-n>`, `--reason "<text>"` (both required, `spec-check.ts:16`) | Amends a story spec and re-gates (`amendSpec`, `spec-check.ts:25`; prints "amended ... re-gated ...", `spec-check.ts:36`) | `spec-check.ts:11-40` |
+
+Options: `--reason "<text>"` for `amend`; `--json` is accepted globally and as a trailing argument of `amend` (`spec-check.ts:12-14`).
+
+## `fx state`
+
+- Summary (captured): "Update the main checkout, keeping the local records: state sync" (`packages/kernel/src/cli/commands/state.ts:13`).
+- Usage (captured, `state.ts:8`):
+
+```
+usage: fx state sync
+```
+
+- Purpose: "Update the main checkout, keeping the local records" (REQ-006/S-7, `state.ts:10`).
+- Subcommands: `sync` — the only accepted form (`state.ts:15-18`).
+- Options: `--json` is global only (`state.ts:26` reads `context.json`).
+
+## `fx story`
+
+- Summary (captured): "Run the story loop: story start|red|green|land|review|fix|run|status|retry <REQ-nnn/S-n>" (`packages/kernel/src/cli/commands/story.ts:73`).
+- Usage (captured, `story.ts:17`):
+
+```
+usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>
+       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel
+```
+
+- Purpose: "Run the story loop" (REQ-004, `story.ts:70`). Targets must match `REQ-nnn/S-n` (`story.ts:65`).
+
+| Subcommand | Purpose | Source |
+|---|---|---|
+| `start` | Story-loop step (`startStory`) | `story.ts:27` |
+| `red` | Story-loop step (`redStep`) | `story.ts:28` |
+| `green` | Story-loop step (`greenStep`) | `story.ts:29` |
+| `land` | Story-loop step (`landStep`) | `story.ts:30` |
+| `arbitrate` | Story-loop step (`arbitrateStep`); accepted by the parser though absent from the summary line | `story.ts:31`, `story.ts:67` |
+| `review` | Story-loop step (`reviewStep`) | `story.ts:32` |
+| `fix` | Story-loop step (`fixStep`) | `story.ts:33` |
+| `run` | Runs the story through the loop until it lands (`runStory`) | `story.ts:51-62`, `story.ts:87` |
+| `status` | Prints the story status lines (`storyStatus`) | `story.ts:89-93` |
+| `retry` | Retries a story after a defect; requires `--reason "<text>"` and `--cause code\|test\|spec\|environment\|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `story.ts:66`) | `story.ts:88` |
+
+Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).
+
+Options: `--json` is global only (`story.ts:37` reads `context.json`).
