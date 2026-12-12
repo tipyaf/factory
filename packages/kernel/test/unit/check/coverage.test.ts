@@ -123,8 +123,18 @@ describe("REQ-016/S-5 template titles", () => {
       "  test(`REQ-010/S-1/AC-${n} partial`, () => {});",
       "  test(`REQ-010/S-1/AC-3 ${a} and ${b}`, () => {});",
       "  it(`REQ-010/S-${s}/AC-4 story`, () => {});",
+      "  expect(AC_ID.test(`REQ-010/S-1/AC-5 ${suffix}`)).toBe(true);",
       "});",
     ].join("\n");
     expect(testTitles(source)).toEqual(["REQ-010/S-1/AC-1 plain", "REQ-010/S-1/AC-3 ${a} and ${b}"]);
+  });
+
+  it("REQ-016/S-5/AC-3 returns a template title whose interpolation holds a nested template, as written", () => {
+    const source = [
+      'describe("group", () => {',
+      "  it(`REQ-010/S-1/AC-1 ${f(`x`)} works`, () => {});",
+      "});",
+    ].join("\n");
+    expect(testTitles(source)).toEqual(["REQ-010/S-1/AC-1 ${f(`x`)} works"]);
   });
 });
