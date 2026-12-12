@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows [Kee
   - `.factory/mutation/equivalent.yaml` records the equivalent mutant named by #16 (`StringLiteral` in `lintDispute`, `src/story/dispute.ts`), and a unit test keeps the entry tied to the line of its expression.
 - Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 6 stories).
 - Specs of test-only stories (REQ-016/S-6, `kind: tests`), of REQ-017 (owning the W1 hotfix behaviours #7, #11 and #14, and recording the equivalent mutant of #16, 4 stories), and of `fx state sync` over records `main` already extends (REQ-016/S-3, AC-5).
+- Specs of the mutation-debt requests (W1 review, decision 3), all test-only: REQ-018 (the files the review names, in its order, 7 stories) and REQ-019 (the other files under 80 % and 53 equivalent mutants recorded, 6 stories), measured on `main` at `77a3e19` (80.98 %).
 
 ### Changed
 - `story_loop.max_green_runs` is 2 instead of 3 (W1 review, decision 3): no third developer run succeeded in W1.
