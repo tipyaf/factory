@@ -6,7 +6,7 @@ import { checkCostCaps } from "../measure/caps.ts";
 import { nextRunId, RAW_DIR } from "../measure/record.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { readCostCaps } from "../story/config.ts";
+import { readCostCaps, type CacheTtl } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
 import { agentEnv } from "./env.ts";
@@ -20,6 +20,7 @@ export interface InvocationInput {
   readonly readOnlyPaths: readonly string[];
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  readonly cacheTtl?: CacheTtl | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
@@ -30,6 +31,8 @@ export interface Invocation {
   readonly stdin: string;
   readonly env: Readonly<Record<string, string | undefined>>;
 }
+
+const CACHE_TTL_VARIABLES: Readonly<Record<CacheTtl, string>> = { "5m": "FORCE_PROMPT_CACHING_5M", "1h": "ENABLE_PROMPT_CACHING_1H" };
 
 const READ_TOOLS = ["Read", "Glob", "Grep", "Bash"];
 
@@ -79,7 +82,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
     ],
     cwd: input.workdir,
     stdin: input.prompt,
-    env: agentEnv(input.env),
+    env: { ...agentEnv(input.env), ...(input.cacheTtl === undefined ? {} : { [CACHE_TTL_VARIABLES[input.cacheTtl]]: "1" }) },
   };
 }
 
