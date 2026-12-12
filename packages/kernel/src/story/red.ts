@@ -98,11 +98,11 @@ export function checkRed(check: RedCheck): Problem[] {
       continue;
     }
     for (const test of result.tests) {
-      if (!check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion))) continue;
       if (testsOnly) {
-        if (test.status === "failed") problems.push({ ...problem("RED_TEST_FAILING", `${result.file}: "${test.title}" fails on the current code`, 1), path: result.file });
+        if (test.status !== "passed") problems.push({ ...problem("RED_TEST_FAILING", `${result.file}: "${test.title}" does not pass on the current code (${test.status})`, 1), path: result.file });
         continue;
       }
+      if (!check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion))) continue;
       if (test.status === "failed") failing += 1;
       if (test.status === "passed") {
         problems.push({ ...problem("RED_NOT_FAILING", `${result.file}: "${test.title}" passes before any code is written`, 1), path: result.file });
