@@ -103,3 +103,28 @@ describe("checkCoverage", () => {
     expect(problems).toEqual([]);
   });
 });
+
+describe("REQ-016/S-5 template titles", () => {
+  it("REQ-016/S-5/AC-3 returns a template title that starts with a full AC ID, as written", () => {
+    const source = [
+      'describe("group", () => {',
+      "  it(`REQ-010/S-1/AC-1 ${name} works`, () => {});",
+      "  it(`A/AC-${n} four`, () => {});",
+      "  it(`${prefix} REQ-010/S-1/AC-2`, () => {});",
+      "});",
+    ].join("\n");
+    expect(testTitles(source)).toEqual(["REQ-010/S-1/AC-1 ${name} works"]);
+  });
+
+  it("REQ-016/S-5/AC-3 ignores a template whose text before the first interpolation is not a full AC ID", () => {
+    const source = [
+      'describe("group", () => {',
+      '  test("REQ-010/S-1/AC-1 plain", () => {});',
+      "  test(`REQ-010/S-1/AC-${n} partial`, () => {});",
+      "  test(`REQ-010/S-1/AC-3 ${a} and ${b}`, () => {});",
+      "  it(`REQ-010/S-${s}/AC-4 story`, () => {});",
+      "});",
+    ].join("\n");
+    expect(testTitles(source)).toEqual(["REQ-010/S-1/AC-1 plain", "REQ-010/S-1/AC-3 ${a} and ${b}"]);
+  });
+});
