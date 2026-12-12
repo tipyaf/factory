@@ -1,7 +1,7 @@
 import { addTokens, NO_TOKENS, type Tokens } from "./claude-code-output.ts";
 import type { RunRecord } from "./record.ts";
 
-export type GroupBy = "agent" | "target";
+export type GroupBy = "agent" | "target" | "step" | "request";
 
 export interface ReportOptions {
   readonly by: GroupBy;
@@ -63,7 +63,7 @@ export function buildReport(records: readonly RunRecord[], options: ReportOption
   const groups = new Map<string, RunRecord[]>();
   for (const record of records) {
     if (!selected(record, options.target)) continue;
-    const key = record[options.by];
+    const key = options.by === "request" ? (record.target.split("/")[0] ?? record.target) : record[options.by];
     groups.set(key, [...(groups.get(key) ?? []), record]);
   }
   const keys = [...groups.keys()].sort();

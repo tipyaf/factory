@@ -16,17 +16,20 @@ export interface TestTitle {
   readonly title: string;
 }
 
-const CALL = /\b(?:it|test)\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`$]*|[^`]*\$(?!\{)[^`]*)`)/g;
+const CALL = /\b(?:it|test)\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/g;
 const AC_PREFIX = /^(REQ-\d+\/S-\d+)\/AC-\d+(?!\d)/;
 
-/** Titles of the `it(` and `test(` calls whose first argument is a plain string literal. */
+/**
+ * Titles of the `it(` and `test(` calls whose first argument is a string literal, or a template
+ * literal with interpolations whose text before the first `${` starts with a full AC ID.
+ */
 export function testTitles(source: string): string[] {
   const titles: string[] = [];
   for (const match of source.matchAll(CALL)) {
     const title = match[1] ?? match[2] ?? match[3];
-    if (title !== undefined && !(match[3] !== undefined && title.includes("${"))) {
-      titles.push(title);
-    }
+    if (title === undefined) continue;
+    const interpolation = match[3] === undefined ? -1 : title.indexOf("${");
+    if (interpolation === -1 || AC_PREFIX.test(title.slice(0, interpolation))) titles.push(title);
   }
   return titles;
 }
