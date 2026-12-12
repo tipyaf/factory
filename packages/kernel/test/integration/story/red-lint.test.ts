@@ -13,9 +13,8 @@ async function red(root: string, tests: readonly string[]): Promise<{ code: numb
   return { code: result.code, output: result.stdout + result.stderr, prompts: await fake.prompts() };
 }
 
-// Hotfix outside the story loop (lot 1.2, user choice A): no AC owns the red gate's lint yet.
 describe("red gate lint on the story's test files", () => {
-  it("sends a lint error in a red test back to the test author", async () => {
+  it("REQ-017/S-1/AC-4 sends a lint error in a red test back to the test author", async () => {
     await withStoryRepo(async (repo) => {
       const result = await red(repo.root, [UNUSED, RED_TEST]);
       expect(result.code, result.output).toBe(0);
@@ -25,7 +24,7 @@ describe("red gate lint on the story's test files", () => {
     }, ESLINT_CONFIG);
   });
 
-  it("skips the lint when the project has no ESLint config", async () => {
+  it("REQ-017/S-1/AC-5 skips the lint when the project has no ESLint config", async () => {
     await withStoryRepo(async (repo) => {
       const result = await red(repo.root, [UNUSED]);
       expect(result.code, result.output).toBe(0);
