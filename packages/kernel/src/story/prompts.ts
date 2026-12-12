@@ -26,6 +26,7 @@ function render(templates: PromptTemplates, name: string, values: Readonly<Recor
 export function factSections(component: string | undefined, runners: readonly PromptRunner[] | undefined, templates: PromptTemplates): string {
   return render(templates, "facts", {
     component: component ?? "",
+    "has-runners": runners === undefined ? "" : "yes",
     runners: (runners ?? []).map((runner) => `${runner.name}: ${runner.command.replaceAll("{files}", "<test files>")}`).join("\n"),
   });
 }
