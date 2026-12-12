@@ -120,7 +120,7 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
   const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  const problems = checkRed({ changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
+  const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
   return { problems: [...problems, ...(await redLint(worktree, changed, testDir)), ...(await redTypeCheck(context, changed, testDir))], output };
 }
 
@@ -139,13 +139,14 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
   const answers = await readAnswers(context);
+  const writableFiles = context.kind === "tests" ? context.predictedFiles.filter((path) => !isUnder(path, `${context.componentPath}/src`)) : [];
   let problems: Problem[] = [];
   let output = "";
   let questionProblems: Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, questionProblems, answers });
-    const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+    const prompt = redPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, kind: context.kind, writableFiles, questionProblems, answers });
+    const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };

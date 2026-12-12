@@ -9,6 +9,7 @@ import { retryStory, runStory, storyStatus } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { parseReasonAndCause } from "../../gate/override.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
+import { problem } from "../../spec/common.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
@@ -16,6 +17,9 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
+
+/** The steps a test-only story does not have. */
+const CODE_ONLY = new Set(["green", "review", "fix"]);
 
 const systemClock: Clock = () => new Date().toISOString();
 
@@ -86,6 +90,9 @@ export const storyCommand: Command = {
       const lines = await storyStatus(story);
       context.stdout(context.json ? JSON.stringify({ target, status: lines }) + "\n" : lines.join("\n") + "\n");
       return EXIT.ok;
+    }
+    if (story.kind === "tests" && CODE_ONLY.has(name)) {
+      return report(context, name, target, { ok: false, problems: [problem("STORY_KIND_TESTS", `${target} is a test-only story: it has no ${name} step`, 1)] });
     }
     const step = STEPS[name];
     return step === undefined ? EXIT.usage : report(context, name, target, await step(story, systemClock));

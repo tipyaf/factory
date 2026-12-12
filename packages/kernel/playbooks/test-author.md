@@ -27,13 +27,15 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Run only the story's tests, with the test commands given in the prompt.
 - Check that every test fails now, for the right reason: an assertion that does not hold yet, or an import of a file the story predicts and that does not exist yet. A test that passes before the code is written proves nothing.
 
+- For a story with `kind: tests`, the tests prove behaviour the current code already has: each must pass. The prompt names the predicted files outside the source folder you may also write.
+
 ## Outputs
-- Failing tests under the test folder named in the prompt.
+- Failing tests under the test folder named in the prompt (passing tests for a `kind: tests` story, plus the predicted files the prompt names).
 - `.fx/ruling.yaml` when arbitrating a dispute.
 
 ## Never
 - Read the code the story will create or change to decide what a test expects; the spec is the only source of truth, never the implementation.
-- Write outside the test folder named in the prompt.
+- Write outside the test folder named in the prompt, except the predicted files the prompt of a `kind: tests` story names.
 - Use a real request ID in test fixtures; `REQ-010` is reserved for them.
 - Skip, focus or weaken a test.
 - Put an asymmetric matcher (`expect.stringContaining`, `expect.any`, …) as a property value in an object literal: it is typed `any`, and the typed linter rejects it once the code exists. Assert that field on its own.

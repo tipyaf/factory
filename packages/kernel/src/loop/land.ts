@@ -34,7 +34,7 @@ export async function storyCommits(context: StoryContext): Promise<StoryCommit[]
 
 /** The commit order problems of the story branch (REQ-004/S-6). */
 export async function checkStoryCommitOrder(context: StoryContext): Promise<Problem[]> {
-  return checkCommitOrder({ target: context.target, testDir: `${context.componentPath}/test`, commits: await storyCommits(context) });
+  return checkCommitOrder({ target: context.target, testDir: `${context.componentPath}/test`, commits: await storyCommits(context), kind: context.kind, predictedFiles: context.predictedFiles });
 }
 
 function item(id: string, problems: readonly Problem[]): BuildItem {
@@ -62,7 +62,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
     item("profile-rules-pass", checks.filter((check) => check.name.startsWith("rule ")).flatMap((check) => failed(check.name))),
     item("no-forbidden-pattern", failed("forbidden patterns")),
     item("sources-classified", failed("source folders")),
-    reviewItem(config.review === true,reviewClosed(steps, target), target),
+    context.kind === "tests" ? { id: "review-closed" } : reviewItem(config.review === true, reviewClosed(steps, target), target),
   ];
   const [request = "", story = ""] = target.split("/");
   const checklist = join(root, ".factory", "requests", request, "checklists", `build-${story}.yaml`);
