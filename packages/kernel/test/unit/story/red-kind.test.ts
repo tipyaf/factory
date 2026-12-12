@@ -17,17 +17,38 @@ const TESTS: RedCheck = {
 };
 
 describe("REQ-016/S-6 red gate of a test-only story", () => {
-  it("REQ-016/S-6/AC-2 a failing test is RED_TEST_FAILING; passing tests and a predicted file outside src are accepted", () => {
+  it("REQ-016/S-6/AC-2 a story test that does not pass is refused; passing tests and a predicted file outside src are accepted", () => {
     const problems = checkRed(TESTS);
     expect(problems.map((item) => item.code)).toEqual(["RED_TEST_FAILING"]);
     expect(problems[0]?.message).toContain(`${AC2} halves`);
     expect(problems[0]?.message).toContain(FILE);
+
+    const helper = checkRed({
+      ...TESTS,
+      sources: { [FILE]: `it("${AC1} doubles", () => {});\nit("${AC2} halves", () => {});\nit("helper agrees", () => {});\n` },
+      results: [{ file: FILE, tests: [{ title: `${AC1} doubles`, status: "passed" }, { title: `${AC2} halves`, status: "passed" }, { title: "helper agrees", status: "failed" }] }],
+    });
+    expect(helper.map((item) => item.code)).toEqual(["RED_TEST_FAILING"]);
+    expect(helper[0]?.message).toContain("helper agrees");
+
+    const skipped = checkRed({
+      ...TESTS,
+      sources: { [FILE]: `describe.skip("owned", () => {\n  it("${AC1} doubles", () => {});\n  it("${AC2} halves", () => {});\n});\n` },
+      results: [{ file: FILE, tests: [{ title: `${AC1} doubles`, status: "skipped" }, { title: `${AC2} halves`, status: "skipped" }] }],
+    });
+    expect(skipped.length).toBeGreaterThan(0);
+    expect(skipped.map((item) => item.message).join("\n")).toContain(`${AC1} doubles`);
   });
 
-  it("REQ-016/S-6/AC-2 a changed file under src is RED_TOUCHED_CODE even when predicted", () => {
+  it("REQ-016/S-6/AC-2 code under src is refused: a changed file is RED_TOUCHED_CODE and a missing predicted module RED_LOAD_ERROR", () => {
     const problems = checkRed({ ...TESTS, changed: [FILE, EQUIVALENT, MATH] });
     expect(problems.map((item) => item.code).sort()).toEqual(["RED_TEST_FAILING", "RED_TOUCHED_CODE"]);
     expect(problems.find((item) => item.code === "RED_TOUCHED_CODE")?.path).toBe(MATH);
+
+    const missing = "Cannot find module '../../src/math.ts' imported from /x/math.test.ts";
+    const unloaded = checkRed({ ...TESTS, results: [{ file: FILE, loadError: missing, tests: [] }] });
+    expect(unloaded.map((item) => item.code)).toContain("RED_LOAD_ERROR");
+    expect(unloaded.find((item) => item.code === "RED_LOAD_ERROR")?.path).toBe(FILE);
   });
 
   it("REQ-016/S-6/AC-2 all story tests passing is a good red", () => {

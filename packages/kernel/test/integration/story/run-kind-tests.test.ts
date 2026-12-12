@@ -47,6 +47,7 @@ describe("REQ-016/S-6 fx story run of a test-only story", () => {
       const worktree = basename(storyNames(TARGET, repo.root).worktree);
       const rules = allowed((runs[0]?.["args"] as string[] | undefined) ?? []).filter((rule) => rule.startsWith("Write(//"));
       expect(rules.some((rule) => rule.endsWith(`/${worktree}/${EQUIVALENT})`))).toBe(true);
+      expect(rules.filter((rule) => rule.includes(MATH_FILE))).toEqual([]);
 
       expect(await git(["show", `${INTEGRATION}:${TEST_FILE}`], repo.root)).toBe(PASSING_TEST.trim());
       expect(await git(["show", `${INTEGRATION}:${EQUIVALENT}`], repo.root)).toBe(EQUIVALENT_TEXT.trim());

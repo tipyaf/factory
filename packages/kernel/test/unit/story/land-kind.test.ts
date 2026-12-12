@@ -23,10 +23,20 @@ describe("REQ-016/S-6 commit order of a test-only story", () => {
     expect(problems[0]).toContain("bbbbbbb");
   });
 
-  it("REQ-016/S-6/AC-3 a red commit changing an unpredicted file outside the test folder is COMMIT_ORDER", () => {
+  it("REQ-016/S-6/AC-3 a red commit changing an unpredicted file, or a predicted file under src, is COMMIT_ORDER", () => {
     const problems = check([{ ...RED, files: [...RED.files, "packages/kernel/src/math.ts"] }]);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^COMMIT_ORDER /);
     expect(problems[0]).toContain("packages/kernel/src/math.ts");
+
+    const predicted = checkCommitOrder({
+      target: T,
+      testDir: TEST_DIR,
+      commits: [{ ...RED, files: [...RED.files, "packages/kernel/src/math.ts"] }],
+      kind: "tests",
+      predictedFiles: [EQUIVALENT, "packages/kernel/src/math.ts"],
+    });
+    expect(predicted.map((item) => item.code)).toEqual(["COMMIT_ORDER"]);
+    expect(predicted[0]?.message).toContain("packages/kernel/src/math.ts");
   });
 });
