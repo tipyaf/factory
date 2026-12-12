@@ -2,6 +2,7 @@
 
 Analyses that feed decisions. One bullet per file, in alphabetical order; each says what the file answers and the data it is as of.
 
+- [architecture-breakdown-sources.md](architecture-breakdown-sources.md) — What the design docs and ADRs already fix for the architecture and breakdown stages (lots 2.8 and 2.9): the architect agent, its technical plan and ADRs, story splitting, size, predicted files, dependencies and the two gates, with contradictions and gaps. As of `f8cc749` (2026-12-12).
 - [backend-language-ts-vs-python.md](backend-language-ts-vs-python.md) — TypeScript/Node versus Python for the factory core (API, workers, scheduler, Runner, gate and measurement scripts), criterion by criterion; supports the backend-language decision. As of 2026-12-07.
 - [claude-cli-cache-ttl.md](claude-cli-cache-ttl.md) — How the installed Claude Code CLI chooses between the 5-minute and the 1-hour prompt cache, and whether a caller can set it per run (flag, environment variable, setting); the evidence for REQ-021. Investigated 2026-12-12.
 - [dependencies.md](dependencies.md) — What the dependency tree holds: outdated packages (current, latest, major jump or not) and audit advisories; data only, no recommendation. As of `f99e956` (2026-12-12).
