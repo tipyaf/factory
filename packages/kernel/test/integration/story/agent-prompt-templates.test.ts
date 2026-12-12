@@ -26,15 +26,17 @@ describe("REQ-021/S-2 the repository's templates keep the developer's, reviewer'
     expect(greenPrompt({ ...GREEN_FIX_INPUT, templates })).toBe(await fixture("green-fix"));
   });
 
-  it("REQ-021/S-2/AC-2 the review and diagnosis prompts are unchanged", async () => {
+  it("REQ-021/S-2/AC-2 the review prompt, and the diagnosis prompts with and without problem lines and check output, are unchanged", async () => {
     const templates = await agentTemplates();
     expect(reviewPrompt({ ...REVIEW_INPUT, templates })).toBe(await fixture("review"));
     expect(diagnosisPrompt({ ...DIAGNOSIS_INPUT, templates })).toBe(await fixture("diagnosis"));
+    expect(diagnosisPrompt({ ...DIAGNOSIS_INPUT, problems: [], checkOutput: "", templates })).toBe(await fixture("diagnosis-no-problems"));
   });
 
-  it("REQ-021/S-2/AC-2 the verdict prompts of a code and a tests story are unchanged", async () => {
+  it("REQ-021/S-2/AC-2 the verdict prompts of a code story, a tests story and a story with no items are unchanged", async () => {
     const templates = await agentTemplates();
     expect(verdictPrompt({ ...VERDICT_CODE_INPUT, templates })).toBe(await fixture("verdict-code"));
     expect(verdictPrompt({ ...VERDICT_TESTS_INPUT, templates })).toBe(await fixture("verdict-tests"));
+    expect(verdictPrompt({ ...VERDICT_CODE_INPUT, items: [], templates })).toBe(await fixture("verdict-no-items"));
   });
 });
