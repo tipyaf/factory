@@ -14,6 +14,7 @@ import { classifyFindings, isMutationProof, readReview, type Replay } from "../s
 import { hasStep } from "../story/steps.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardChanges } from "./worktree.ts";
+import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -93,7 +94,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = reviewPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, diff, problems, component: context.componentPath, runners });
+    const prompt = reviewPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, diff, problems, component: context.componentPath, runners });
     const before = await takeSnapshot(worktree);
     const run = await runAgent({ root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
     if (!run.ok) return { ok: false, problems: run.problems };

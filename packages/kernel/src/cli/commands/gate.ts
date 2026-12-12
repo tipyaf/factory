@@ -15,6 +15,7 @@ import { readAgentSettings, readGateVerify } from "../../story/config.ts";
 import { verdictPrompt } from "../../story/prompts.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
+import { promptTemplates } from "../../loop/prompt-templates.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
@@ -125,7 +126,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   if (!verifier.ok) return invalidVerdict(record, `the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`);
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });
-  const prompt = verdictPrompt({ target, storyPath, storyText, rules, items, checklistText });
+  const prompt = verdictPrompt({ templates: await promptTemplates(), target, storyPath, storyText, rules, items, checklistText });
   const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
   const text = await nodeFs.readText(file);
   await rm(file, { force: true });

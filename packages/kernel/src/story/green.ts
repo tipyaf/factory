@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { answerSection, factSections, findingLines, type PromptAnswer, type PromptRunner, type PromptTemplates } from "./prompts.ts";
+import { answerSection, factSections, findingLines, render, ruleSections, type PromptAnswer, type PromptRunner, type PromptTemplates } from "./prompts.ts";
 import type { ClassifiedFinding } from "./review.ts";
 import type { TestFileResult } from "./red.ts";
 
@@ -60,37 +60,31 @@ export interface GreenPromptInput {
   readonly templates: PromptTemplates;
 }
 
-function block(title: string, text: string): string[] {
-  return ["", `### ${title}`, "", "```text", tail(text).trimEnd(), "```"];
+function block(title: string, text: string): string {
+  return `\n\n### ${title}\n\n\`\`\`text\n${tail(text).trimEnd()}\n\`\`\``;
 }
 
 /** The prompt of a developer run (REQ-004/S-5). Pure. */
 export function greenPrompt(input: GreenPromptInput): string {
-  const lines = [
-    `Make the failing tests of story ${input.target} pass. You may change files under ${input.srcDir}/; the predicted files outside it may also be changed; the tests under ${input.testDir}/ are read-only.`,
-    "",
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    "## Rules",
-  ];
-  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  let text = lines.join("\n") + factSections(input.component, input.runners, input.templates);
-  text += "\n\n## Predicted files\n\n" + (input.predictedFiles.length === 0 ? "(none)" : input.predictedFiles.map((path) => `- ${path}`).join("\n"));
-  if (input.ruling !== undefined) {
-    text += `\n\n## Ruling on your dispute\n\nDispute ${String(input.ruling.n)} was ${input.ruling.verdict}.\n\n${input.ruling.reason.trim()}`;
-  }
-  text += answerSection(input.answers, input.templates);
-  if (input.findings !== undefined && input.findings.length > 0) text += "\n\n## Review findings to fix" + findingLines(input.findings, input.templates);
-  const rest: string[] = [];
-  if (input.failures.length === 0) {
-    rest.push("", "## Failing story tests", ...block("story tests", input.failingTests));
-  } else {
-    rest.push("", "## The previous run failed these checks");
-    for (const check of input.failures) rest.push(...block(check.name, check.output));
-  }
-  return text + "\n" + rest.join("\n") + "\n";
+  const { ruling } = input;
+  return render(input.templates, "green", {
+    target: input.target,
+    "src-dir": input.srcDir,
+    "test-dir": input.testDir,
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    rules: ruleSections(input.rules),
+    facts: factSections(input.component, input.runners, input.templates),
+    predicted: input.predictedFiles.length === 0 ? "(none)" : input.predictedFiles.map((path) => `- ${path}`).join("\n"),
+    ruling: ruling === undefined ? "" : "yes",
+    "ruling-n": String(ruling?.n ?? ""),
+    "ruling-verdict": ruling?.verdict ?? "",
+    "ruling-reason": ruling?.reason.trim() ?? "",
+    answers: answerSection(input.answers, input.templates),
+    findings: findingLines(input.findings ?? [], input.templates),
+    failures: input.failures.map((check) => block(check.name, check.output)).join(""),
+    "failing-tests": tail(input.failingTests).trimEnd(),
+  });
 }
 
 /** The checkable rules and forbidden patterns of a stack profile. */
