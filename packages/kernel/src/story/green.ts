@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { answerSection, factSections, findingLines, type PromptAnswer, type PromptRunner } from "./prompts.ts";
+import { answerSection, factSections, findingLines, type PromptAnswer, type PromptRunner, type PromptTemplates } from "./prompts.ts";
 import type { ClassifiedFinding } from "./review.ts";
 import type { TestFileResult } from "./red.ts";
 
@@ -57,6 +57,7 @@ export interface GreenPromptInput {
   readonly findings?: readonly ClassifiedFinding[];
   readonly answers?: readonly PromptAnswer[];
   readonly ruling?: { readonly n: number; readonly verdict: string; readonly reason: string };
+  readonly templates: PromptTemplates;
 }
 
 function block(title: string, text: string): string[] {
@@ -75,20 +76,21 @@ export function greenPrompt(input: GreenPromptInput): string {
     "## Rules",
   ];
   for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push(...factSections(input.component, input.runners));
-  lines.push("", "## Predicted files", "", ...(input.predictedFiles.length === 0 ? ["(none)"] : input.predictedFiles.map((path) => `- ${path}`)));
+  let text = lines.join("\n") + factSections(input.component, input.runners, input.templates);
+  text += "\n\n## Predicted files\n\n" + (input.predictedFiles.length === 0 ? "(none)" : input.predictedFiles.map((path) => `- ${path}`).join("\n"));
   if (input.ruling !== undefined) {
-    lines.push("", "## Ruling on your dispute", "", `Dispute ${String(input.ruling.n)} was ${input.ruling.verdict}.`, "", input.ruling.reason.trim());
+    text += `\n\n## Ruling on your dispute\n\nDispute ${String(input.ruling.n)} was ${input.ruling.verdict}.\n\n${input.ruling.reason.trim()}`;
   }
-  lines.push(...answerSection(input.answers));
-  if (input.findings !== undefined && input.findings.length > 0) lines.push("", "## Review findings to fix", ...findingLines(input.findings));
+  text += answerSection(input.answers, input.templates);
+  if (input.findings !== undefined && input.findings.length > 0) text += "\n\n## Review findings to fix" + findingLines(input.findings, input.templates);
+  const rest: string[] = [];
   if (input.failures.length === 0) {
-    lines.push("", "## Failing story tests", ...block("story tests", input.failingTests));
+    rest.push("", "## Failing story tests", ...block("story tests", input.failingTests));
   } else {
-    lines.push("", "## The previous run failed these checks");
-    for (const check of input.failures) lines.push(...block(check.name, check.output));
+    rest.push("", "## The previous run failed these checks");
+    for (const check of input.failures) rest.push(...block(check.name, check.output));
   }
-  return lines.join("\n") + "\n";
+  return text + "\n" + rest.join("\n") + "\n";
 }
 
 /** The checkable rules and forbidden patterns of a stack profile. */

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { testBudget } from "../../../src/story/config.ts";
 import { greenPrompt } from "../../../src/story/green.ts";
 import { redPrompt } from "../../../src/story/prompts.ts";
 
-const BASE = { target: "REQ-010/S-1", storyPath: "s.md", storyText: "Story text.", rules: [{ id: "TST-001", text: "Name the AC." }] };
+const BASE = { target: "REQ-010/S-1", templates: repoTemplates(), storyPath: "s.md", storyText: "Story text.", rules: [{ id: "TST-001", text: "Name the AC." }] };
 const RUNNERS = [
   { name: "unit", command: "pnpm vitest run {files}" },
   { name: "integration", command: "pnpm vitest run -c vitest.integration.config.ts {files}" },

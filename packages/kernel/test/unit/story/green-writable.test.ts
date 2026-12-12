@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { greenPrompt, greenWritablePaths, type GreenPromptInput } from "../../../src/story/green.ts";
 
 const INPUT: GreenPromptInput = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: "s.md",
   storyText: "Story text.",
   rules: [],

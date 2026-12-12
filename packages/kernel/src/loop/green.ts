@@ -27,6 +27,7 @@ import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
+import { promptTemplates } from "./prompt-templates.ts";
 
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
@@ -92,7 +93,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const answers = await readAnswers(context);
   let failures: CheckResult[] = [];
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
-    const prompt = greenPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
+    const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
     const before = await takeSnapshot(worktree);
     const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };

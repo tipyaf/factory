@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { readLoopConfig } from "../../../src/story/config.ts";
 import { checkProblems, greenPrompt, storyTestsPass, tail, type GreenPromptInput } from "../../../src/story/green.ts";
 
 const INPUT: GreenPromptInput = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: "s.md",
   storyText: "\nStory text.\n",
   rules: [{ id: "TST-001", text: "Name the AC.\n" }],

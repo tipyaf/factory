@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { rulingProblems } from "../../../src/story/dispute.ts";
 import { disputePrompt } from "../../../src/story/prompts.ts";
 
@@ -16,6 +17,7 @@ const DISPUTE = {
 
 const INPUT = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: ".factory/requests/REQ-010/stories/S-1.md",
   storyText: "Story text: double and half.\n",
   rules: [{ id: "TST-001", text: "Every test names the full ID of the AC it proves.\n" }],
