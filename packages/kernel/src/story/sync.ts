@@ -16,13 +16,49 @@ export interface SyncInput {
   readonly remote: Readonly<Record<string, string | undefined>>;
 }
 
-/** The state files whose local text and the target's do not agree: records need one text to be a prefix of the other, checklists are equal (REQ-006/S-7, REQ-016/S-3). Pure. */
+function lines(text: string): string[] {
+  return text.split("\n").filter((line) => line.trim() !== "");
+}
+
+function timeOf(line: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(line);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const at = (value as { at?: unknown }).at;
+    return typeof at === "string" ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The local lines of a records text that the target's text lacks (REQ-020/S-4). Pure. */
+export function localOnlyRecords(local: string, remote: string): string[] {
+  const theirs = new Set(lines(remote));
+  return [...new Set(lines(local))].filter((line) => !theirs.has(line));
+}
+
+/** The union of two records texts, each line once, in the order of their `at`; the target's lines come first at the same time. `undefined` when a line is not a JSON object with a string `at` (REQ-020/S-4). Pure. */
+export function mergeRecords(local: string, remote: string): string | undefined {
+  const seen = new Set<string>();
+  const entries: { line: string; at: string; index: number }[] = [];
+  for (const line of [...lines(remote), ...lines(local)]) {
+    const at = timeOf(line);
+    if (at === undefined) return undefined;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    entries.push({ line, at, index: entries.length });
+  }
+  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index));
+  return entries.map((entry) => entry.line + "\n").join("");
+}
+
+/** The state files whose local text and the target's do not agree: records need one text to be a prefix of the other or a merge, checklists are equal (REQ-006/S-7, REQ-016/S-3, REQ-020/S-4). Pure. */
 export function planSync(input: SyncInput): Problem[] {
   const problems: Problem[] = [];
   for (const [path, text] of Object.entries(input.local)) {
     const remote = input.remote[path];
     if (remote === undefined) continue;
-    const fine = path.endsWith(".jsonl") ? text.startsWith(remote) || remote.startsWith(text) : text === remote;
+    const fine = path.endsWith(".jsonl") ? text.startsWith(remote) || remote.startsWith(text) || mergeRecords(text, remote) !== undefined : text === remote;
     if (!fine) problems.push({ ...problem("STATE_DIVERGED", `${path} differs from the target in a way that is not "local has more"`, 1), path });
   }
   return problems;
