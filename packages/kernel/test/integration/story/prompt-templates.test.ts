@@ -25,4 +25,11 @@ describe("REQ-021/S-1 the repository's templates keep the wording", () => {
     expect(disputePrompt(dispute)).toBe(await fixture("dispute"));
     expect(fixRedPrompt(fix)).toBe(await fixture("fix-red"));
   });
+
+  it("REQ-021/S-1/AC-4 the prompts keep the test commands heading with an empty runner list", async () => {
+    const templates = await promptTemplates();
+    expect(redPrompt({ ...RED_CODE_INPUT, runners: [], templates })).toBe(await fixture("red-code-no-runners"));
+    expect(disputePrompt({ ...DISPUTE_INPUT, runners: [], templates })).toBe(await fixture("dispute-no-runners"));
+    expect(fixRedPrompt({ ...FIX_RED_INPUT, runners: [], templates })).toBe(await fixture("fix-red-no-runners"));
+  });
 });
