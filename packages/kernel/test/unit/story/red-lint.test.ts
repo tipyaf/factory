@@ -8,9 +8,8 @@ function message(text: string, file = FILE): LintMessage {
   return { file, line: 3, rule: "@typescript-eslint/rule", message: text };
 }
 
-// Hotfix outside the story loop (lot 1.2, user choice A): no AC owns the red gate's lint yet.
 describe("red gate lint on the story's test files", () => {
-  it("reports each message on a test file with its place, rule and text", () => {
+  it("REQ-017/S-1/AC-1 reports each message on a test file with its place, rule and text", () => {
     const problems = redLintProblems([message("'x' is assigned a value but never used."), { ...message("Unsafe return of a value of type `any`."), line: 12 }], TEST_DIR, []);
     expect(problems.map((item) => [item.code, item.message, item.path, item.line])).toEqual([
       ["RED_LINT", `${FILE}:3 @typescript-eslint/rule: 'x' is assigned a value but never used.`, FILE, 1],
@@ -18,13 +17,13 @@ describe("red gate lint on the story's test files", () => {
     ]);
   });
 
-  it("leaves out files outside the test folder and types the story has not written yet", () => {
+  it("REQ-017/S-1/AC-1 leaves out files outside the test folder and types the story has not written yet", () => {
     const unresolved = ["Unsafe assignment of an error typed value.", "Unsafe call of a type that could not be resolved.", "Unsafe member access [0] on a type that cannot be resolved."];
     const outside = [message("never used", "packages/kernel/src/a.ts"), message("never used", "packages/kernel/testing.ts"), message("never used", TEST_DIR)];
     expect(redLintProblems([...unresolved.map((text) => message(text)), ...outside], TEST_DIR, [])).toEqual([]);
   });
 
-  it("leaves out `any` messages only in test files importing a file that does not exist yet", () => {
+  it("REQ-017/S-1/AC-2 leaves out `any` messages only in test files importing a file that does not exist yet", () => {
     const other = "packages/kernel/test/unit/other.test.ts";
     const anyMessages = [message("Unsafe return of a value of type `any`."), { ...message("Unsafe call."), rule: "@typescript-eslint/no-unsafe-call" }];
     expect(redLintProblems(anyMessages, TEST_DIR, [FILE])).toEqual([]);
@@ -51,7 +50,7 @@ describe("red gate lint on the story's test files", () => {
     ]);
   });
 
-  it("reads an ESLint JSON report, paths relative to the worktree", () => {
+  it("REQ-017/S-1/AC-3 reads an ESLint JSON report, paths relative to the worktree", () => {
     const report = JSON.stringify([
       { filePath: `/w/${FILE}`, messages: [{ line: 18, ruleId: "no-unused-vars", message: "unused" }, {}] },
       { filePath: "packages/kernel/test/b.test.ts" },

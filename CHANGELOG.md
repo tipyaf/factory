@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows [Kee
   - Override records carry a cause: `fx story retry` and `fx gate override` require `--cause code|test|spec|environment|kernel` (`OVERRIDE_CAUSE`).
   - `fx runs report --by step` and `--by request`. `fx check coverage` counts a template test title that starts with a full AC ID, which removes its standing false positive on REQ-007/S-1/AC-5.
   - Test-only stories (`kind: tests`, `KIND_INVALID` otherwise). Their red wants passing tests (`RED_TEST_FAILING`) and may write the story's predicted files outside `src/`. They have no green step and no review, and land as the red commit alone. The verifier judges them by `hold-on-current-code`.
+- **REQ-017 Owning the W1 hotfix behaviours** (lot 2.0c, 4 test-only stories):
+  - The tests of hotfixes #7 (the red gate's lint), #11 (proof replays in a clean environment, process group killed at the timeout) and #14 (a fix round resumes after its review red) now name the ACs of REQ-017/S-1, S-2 and S-3. Their bodies are unchanged and the "Hotfix outside the story loop" comments are gone, except the one over the agent environment tests of `env.test.ts`.
+  - `.factory/mutation/equivalent.yaml` records the equivalent mutant named by #16 (`StringLiteral` in `lintDispute`, `src/story/dispute.ts`), and a unit test keeps the entry tied to the line of its expression.
 - Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 6 stories).
 - Specs of test-only stories (REQ-016/S-6, `kind: tests`), of REQ-017 (owning the W1 hotfix behaviours #7, #11 and #14, and recording the equivalent mutant of #16, 4 stories), and of `fx state sync` over records `main` already extends (REQ-016/S-3, AC-5).
 

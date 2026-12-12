@@ -1,0 +1,9 @@
+format: 1
+mutants:
+  - file: packages/kernel/src/story/dispute.ts
+    line: 252
+    mutator: StringLiteral
+    replacement: '"Stryker was here!"'
+    reason: >-
+      In lintDispute, the fallback text of a missing source holds no test title,
+      whether it is "" or "Stryker was here!", so testAt finds no test either way.
