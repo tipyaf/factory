@@ -77,11 +77,9 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   entries.push({ name: "start", outcome: start });
   if (!start.ok) return { ok: false, landed: false, entries };
   const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
-  const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [
-    ["red", plan.red, "red commit found", redStep],
-    ["green", plan.green, "green commit found", greenStep],
-  ];
-  if (context.config.review) {
+  const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [["red", plan.red, "red commit found", redStep]];
+  if (context.kind !== "tests") later.push(["green", plan.green, "green commit found", greenStep]);
+  if (context.config.review && context.kind !== "tests") {
     later.push(["review", !hasStep(steps, target, "review"), "review record found", reviewStep]);
     later.push(["fix", !reviewClosed(steps, target), "review closed", fixStep]);
   }
@@ -109,7 +107,7 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
   let next = "start";
   if (await branchExists(root, names.storyBranch)) {
     const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
-    next = plan.red ? "red" : plan.green ? "green" : config.review ? nextAfterGreen(steps, target) : "land";
+    next = plan.red ? "red" : context.kind === "tests" ? "land" : plan.green ? "green" : config.review ? nextAfterGreen(steps, target) : "land";
   }
   const lines = [`${target}: next step ${next}`];
   const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));

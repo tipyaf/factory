@@ -27,6 +27,8 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Run only the story's tests, with the test commands given in the prompt.
 - Check that every test fails now, for the right reason: an assertion that does not hold yet, or an import of a file the story predicts and that does not exist yet. A test that passes before the code is written proves nothing.
 
+- For a story with `kind: tests`, the tests prove behaviour the current code already has: each must pass. The prompt names the predicted files outside the source folder you may also write.
+
 ## Outputs
 - Failing tests under the test folder named in the prompt.
 - `.fx/ruling.yaml` when arbitrating a dispute.

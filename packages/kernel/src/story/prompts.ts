@@ -1,4 +1,5 @@
-import type { Problem } from "../spec/read.ts";
+import { parseSpecText, type Problem } from "../spec/read.ts";
+import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
@@ -55,6 +56,10 @@ export interface RedPromptInput {
   /** Problems of an invalid `.fx/question.yaml`, shown as a failed check named `question file`. */
   readonly questionProblems?: readonly Problem[];
   readonly answers?: readonly PromptAnswer[];
+  /** `tests` for a test-only story. */
+  readonly kind?: StoryKind;
+  /** Predicted files the test author may write besides the tests. */
+  readonly writableFiles?: readonly string[];
 }
 
 function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
@@ -63,8 +68,11 @@ function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): s
 
 /** The prompt of a test author run (REQ-004/S-3). Pure. */
 export function redPrompt(input: RedPromptInput): string {
+  const testsOnly = input.kind === "tests";
   const lines = [
-    `Write the failing tests of story ${input.target}. You may only change files under ${input.testDir}/.`,
+    testsOnly
+      ? `Write the tests of story ${input.target}. The tests prove behaviour the current code already has, so each must pass on the current code. You may only change files under ${input.testDir}/${(input.writableFiles ?? []).length > 0 ? ` and these predicted files: ${(input.writableFiles ?? []).join(", ")}` : ""}.`
+      : `Write the failing tests of story ${input.target}. You may only change files under ${input.testDir}/.`,
     "",
     `## Story (${input.storyPath})`,
     "",
@@ -267,6 +275,16 @@ export interface VerdictPromptInput {
   readonly checklistText: string;
 }
 
+const HOLD_ON_CURRENT_CODE_LINES: readonly string[] = [
+  "## Rule `hold-on-current-code` for `ac-verifiable`",
+  "",
+  "This story has `kind: tests`: its tests prove behaviour the current code already has. Every AC must hold on the current code. Refuse `ac-verifiable`, naming the AC and why:",
+  "",
+  "- for an AC that does not hold on the current code;",
+  "- for a story whose `Notes` do not say, for each AC, which code gives the behaviour today and why no test names the AC yet.",
+  "",
+];
+
 const FAIL_BEFORE_CODE_LINES: readonly string[] = [
   "## Rule `fail-before-code` for `ac-verifiable`",
   "",
@@ -276,6 +294,11 @@ const FAIL_BEFORE_CODE_LINES: readonly string[] = [
   "- for a story whose `Notes` do not say, under \"How each AC fails today\", how each AC fails on the current code.",
   "",
 ];
+
+function isTestsStory(text: string): boolean {
+  const read = parseSpecText(text);
+  return read.ok && storyKind(read.file.frontMatter["kind"]) === "tests";
+}
 
 /** The prompt of a verifier run that judges the semantic items of a gate (REQ-012/S-5). Pure. */
 export function verdictPrompt(input: VerdictPromptInput): string {
@@ -292,7 +315,7 @@ export function verdictPrompt(input: VerdictPromptInput): string {
     "",
     ...input.items.map((item) => `- ${item}`),
     "",
-    ...(input.items.includes("ac-verifiable") ? FAIL_BEFORE_CODE_LINES : []),
+    ...(input.items.includes("ac-verifiable") ? (isTestsStory(input.storyText) ? HOLD_ON_CURRENT_CODE_LINES : FAIL_BEFORE_CODE_LINES) : []),
     `## Story (${input.storyPath})`,
     "",
     input.storyText.trim(),

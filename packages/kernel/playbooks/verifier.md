@@ -25,6 +25,7 @@ You judge independently from the producer: a story that is about to stop, or a g
 - For a diagnosis, find the cause (`test`, `code`, `spec` or `environment`) and write `.fx/diagnosis.yaml`.
 - For a gate, write `.fx/verdict.yaml` with one entry per item asked.
 - For a gate that judges `ac-verifiable`, apply the `fail-before-code` rule: refuse an AC that can hold before the story's code exists (once the stories in its `depends_on` have landed), naming the AC and why, and refuse a story whose `Notes` do not say how each AC fails today.
+- For a story with `kind: tests`, apply the `hold-on-current-code` rule instead: refuse an AC that does not hold on the current code, and refuse a story whose `Notes` do not say, for each AC, which code gives the behaviour today and why no test names the AC yet.
 
 ## Outputs
 - `.fx/diagnosis.yaml` with `format: 1`, `cause`, `summary` and `recommendation`, for a diagnosis.

@@ -3,7 +3,7 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { parseSpecText } from "../spec/read.ts";
-import { checkStorySource } from "../spec/story.ts";
+import { checkStorySource, storyKind, type StoryKind } from "../spec/story.ts";
 import { readAgentSettings, readCostCaps,readLoopConfig, type AgentSetting, type LoopConfig } from "../story/config.ts";
 import { storyNames, type StoryNames } from "../story/workspace.ts";
 
@@ -26,6 +26,8 @@ export interface StoryContext {
   /** Full AC IDs, `REQ-010/S-1/AC-1`. */
   readonly criteria: readonly string[];
   readonly predictedFiles: readonly string[];
+  /** `tests` for a test-only story (REQ-016/S-6). */
+  readonly kind: StoryKind;
   /** Path of the story's component, relative to the root, for example `packages/kernel`. */
   readonly componentPath: string;
 }
@@ -56,6 +58,7 @@ export async function openStory(root: string, target: string): Promise<StoryCont
     rules: (summary?.rules ?? []).map((cited) => cited.id),
     criteria: (summary?.criteria ?? []).map((criterion) => `${target}/AC-${String(criterion.number)}`),
     predictedFiles: Array.isArray(predicted) ? predicted.filter((item): item is string => typeof item === "string") : [],
+    kind: storyKind(read.ok ? read.file.frontMatter["kind"] : undefined),
     componentPath: config.components[component]?.path ?? "",
   };
 }
