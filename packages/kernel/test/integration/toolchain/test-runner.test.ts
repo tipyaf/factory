@@ -81,3 +81,29 @@ describe("REQ-001/S-2 test runner with tests under test/ only", () => {
     await expect(stat(seen)).rejects.toThrow();
   });
 });
+
+describe("REQ-020/S-1 check-tests ignores string literals", () => {
+  const fixtureTest =
+    'import { expect, it } from "vitest";\n\nconst text = "describe.skip(";\n\nit("fixture text", () => {\n  expect(text.length).toBe(14);\n});\n';
+
+  it("REQ-020/S-1/AC-4 pnpm test accepts fixture text in a string literal", async () => {
+    await withTempWorkspace(async (dir) => {
+      await write(dir, "packages/kernel/test/unit/fixture.test.ts", fixtureTest);
+      const result = await run("pnpm", ["test"], dir);
+      expect(result.stdout + result.stderr).toContain("fixture text");
+      expect(result.code).toBe(0);
+    }, OMIT);
+  });
+
+  it("REQ-020/S-1/AC-4 pnpm test still refuses a skipped test", async () => {
+    await withTempWorkspace(async (dir) => {
+      await write(dir, "packages/kernel/test/unit/fixture.test.ts", fixtureTest);
+      await write(dir, "packages/kernel/test/unit/skipped.test.ts", 'import { it } from "vitest";\n\nit.skip("later", () => {});\n');
+      const result = await run("pnpm", ["test"], dir);
+      const output = result.stdout + result.stderr;
+      expect(result.code).toBe(1);
+      expect(output).toContain("focused or skipped test: packages/kernel/test/unit/skipped.test.ts:3");
+      expect(output).not.toContain("packages/kernel/test/unit/fixture.test.ts");
+    }, OMIT);
+  });
+});
