@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Amends: ADR-0005
+- Amended by: ADR-0067
 
 ## Context
 The factory is built by a tool that becomes the factory. Autonomy must be earned with evidence, not granted by date.
@@ -25,6 +26,7 @@ Promotion (all criteria measured from run and gate records, checked by script, c
 - **L3 → L4**: 20 merged PRs with no change requested by the reviewer.
 
 Demotion, one level, automatic: a bug found after merge that a gate should have caught, or a gate bypassed by hand. Promotion counters restart.
+The recorded exception of ADR-0067 (rule 9: a hand kernel fix when the loop cannot build the hotfix itself, owned the same day by a one-story request through the loop) is not a bypass and does not demote.
 
 ## Consequences
 - Run and gate records carry the level they ran at, so the criteria are computable.
