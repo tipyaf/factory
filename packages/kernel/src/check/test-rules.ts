@@ -45,8 +45,10 @@ function maskStrings(source: string): string {
       while (i < source.length) {
         const c = source[i] ?? "";
         if (c === "\\") {
+          const crlf = source[i + 1] === "\r" && source[i + 2] === "\n";
           out.push(blank(c), blank(source[i + 1] ?? ""));
-          i += 2;
+          if (crlf) out.push("\n");
+          i += crlf ? 3 : 2;
         } else if (c === "\n") {
           break;
         } else {
