@@ -23,8 +23,8 @@
 | [09-testing-acceptance.md:33](../design/09-testing-acceptance.md) | "Static analysis, dependency vulnerabilities and secret scanning run as executable rules on each story diff (ADR-0022) and again in the project CI." | other (environments) |
 | [02-agents.md:98](../design/02-agents.md) | "Stage: specs; acceptance (spec promotion)." | acceptance (Spec writer) |
 | [02-agents.md:107](../design/02-agents.md) | "Stage: build (red), acceptance (E2E journeys), review fix round, mutation survivors, characterization tests (ADR-0030)." | acceptance (Test author) |
-| [02-agents.md:155](../design/02-agents.md) | "The 'acceptance testing' agent is removed (ADR-0039): E2E journeys are written by the test author, executed and attributed by scripts, fixed by the developer." | acceptance, failure |
-| [00-vision-glossary.md:11](../design/00-vision-glossary.md) | "Every stage is completed and validated with everything it needs before the next one starts." | request gate, other |
+| [02-agents.md:155](../design/02-agents.md) | "The \"acceptance testing\" agent is removed (ADR-0039): E2E journeys are written by the test author, executed and attributed by scripts, fixed by the developer." | acceptance, failure |
+| [00-vision-glossary.md:11](../design/00-vision-glossary.md) | "Every stage is completed and validated with everything it needs before the next one starts …" | request gate, other |
 | [13-data-model.md:21](../design/13-data-model.md) | "AcceptanceCriterion (id, story_id, spec_ref, source: need\|mockup_state\|rule)" | acceptance |
 | [05-execution.md:32](../design/05-execution.md) | "Full suite failure \| Attributed to stories; one fix round each" | failure |
 | [ADR-0007:10](../decisions/ADR-0007-pipeline-order.md) | "**Acceptance testing** in the sandbox before the PR: the dev loop fixes issues without CI round trips. CI replays the tests as a gate." | acceptance (environments) |
