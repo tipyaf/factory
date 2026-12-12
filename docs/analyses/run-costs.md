@@ -1,0 +1,346 @@
+# Run cost and cache analysis
+
+- Data as of `4c0cd67` (`origin/main`, 2026-12-12)
+- Source: `.factory/state/runs.jsonl` — 314 agent-run records. Prices: `.factory/pricing/2026-12.yaml`, the table [pricing.ts](../../packages/kernel/src/measure/pricing.ts) loads (`priceRun`, USD per million tokens); no price is taken from memory. The only two models in the data are priced there: `claude-opus-5-5` (input 4, cache write 5 m 5, cache write 1 h 8, cache read 0.2, output 20) and `claude-sonnet-5-5` (input 2, cache write 5 m 2.5, cache write 1 h 4, cache read 0.1, output 10).
+- Context: [W1 review](../bootstrap/reviews/W1.md), section 3, finding 7: "Cache writes dominate notional cost (54 %, as in W0) … *Action (W2)*: find out whether the CLI can use the 5-minute cache for agent runs; measure, do not tune blind." This document measures; it recommends nothing beyond what the numbers show.
+- Method: every figure comes from the commands in the [appendix](#appendix-commands). Costs are `cost_computed` (notional, subscription login at list prices). Recomputing each run from its tokens and the price table matches `cost_computed` within 1e-6 USD (max difference over 314 runs), which validates the price reading. Durations are `duration_ms` in seconds. Median and p90 use linear interpolation. USD figures are rounded to cents in the tables.
+
+## 1. Cost by request, step, agent and model
+
+Overall: **314 runs, 295 `success`, 19 `error`, 96.59 USD** notional. (Cross-check: REQ-006 to REQ-014 — the W1 scope — is 180 runs and 50.90 USD, the [W1 review](../bootstrap/reviews/W1.md) figure. REQ-010 has no records; W1 reserves it for fixtures.)
+
+### By request
+
+| Request | Runs | Success | Error | Cost USD | Duration median | p90 | Max |
+|---|---|---|---|---|---|---|---|
+| REQ-006 | 21 | 21 | 0 | 7.84 | 61.7 s | 97.8 s | 123.2 s |
+| REQ-007 | 14 | 14 | 0 | 2.70 | 23.8 s | 45.0 s | 68.3 s |
+| REQ-008 | 28 | 26 | 2 | 5.48 | 31.7 s | 56.4 s | 95.7 s |
+| REQ-009 | 19 | 19 | 0 | 4.37 | 31.1 s | 85.8 s | 106.3 s |
+| REQ-011 | 12 | 12 | 0 | 3.56 | 48.8 s | 79.8 s | 238.7 s |
+| REQ-012 | 47 | 42 | 5 | 17.53 | 48.6 s | 142.8 s | 288.2 s |
+| REQ-013 | 27 | 27 | 0 | 7.43 | 27.5 s | 123.7 s | 194.5 s |
+| REQ-014 | 12 | 12 | 0 | 1.98 | 20.8 s | 45.2 s | 79.7 s |
+| REQ-015 | 52 | 45 | 7 | 19.80 | 59.2 s | 233.5 s | 328.6 s |
+| REQ-016 | 45 | 44 | 1 | 16.95 | 40.0 s | 140.6 s | 382.9 s |
+| REQ-017 | 13 | 13 | 0 | 2.96 | 29.5 s | 51.1 s | 69.9 s |
+| REQ-018 | 14 | 14 | 0 | 3.82 | 39.8 s | 58.6 s | 152.8 s |
+| REQ-019 | 10 | 6 | 4 | 2.17 | 34.6 s | 59.4 s | 78.1 s |
+
+### By step
+
+| Step | Runs | Success | Error | Cost USD | Duration median | p90 | Max |
+|---|---|---|---|---|---|---|---|
+| red | 94 | 93 | 1 | 33.43 | 50.7 s | 95.4 s | 166.2 s |
+| green | 83 | 81 | 2 | 13.51 | 26.6 s | 97.5 s | 238.7 s |
+| review | 28 | 23 | 5 | 24.55 | 189.0 s | 308.6 s | 382.9 s |
+| review_red (fix round tests) | 30 | 27 | 3 | 8.24 | 48.2 s | 87.8 s | 117.9 s |
+| review_fixed (fix round code) | 26 | 23 | 3 | 3.54 | 19.7 s | 96.5 s | 248.3 s |
+| verify (specs gate) | 45 | 41 | 4 | 11.69 | 37.4 s | 60.0 s | 152.8 s |
+| arbitrate (dispute ruling) | 5 | 5 | 0 | 0.97 | 33.2 s | 46.9 s | 55.6 s |
+| diagnose (verifier) | 3 | 2 | 1 | 0.68 | 25.7 s | 44.0 s | 48.6 s |
+
+### By agent
+
+| Agent | Runs | Success | Error | Cost USD | Duration median | p90 | Max |
+|---|---|---|---|---|---|---|---|
+| test-author | 129 | 125 | 4 | 42.64 | 48.7 s | 94.9 s | 166.2 s |
+| developer | 109 | 104 | 5 | 17.05 | 25.6 s | 98.2 s | 248.3 s |
+| reviewer | 28 | 23 | 5 | 24.55 | 189.0 s | 308.6 s | 382.9 s |
+| verifier | 48 | 43 | 5 | 12.36 | 36.3 s | 59.0 s | 152.8 s |
+
+### By model
+
+| Model | Runs | Success | Error | Cost USD | Share |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | 205 | 199 | 6 | 82.45 | 85.4 % |
+| claude-sonnet-5-5 | 98 | 96 | 2 | 14.14 | 14.6 % |
+| (no model entry, no tokens) | 11 | 0 | 11 | 0.00 | 0 % |
+
+No run used more than one model (checked: 0 runs with two model entries). The 11 token-less runs all ended in 0.4 to 0.55 s with `status: error`; `runs.jsonl` records no reason for any error (see [Limits](#limits-and-records)).
+
+## 2. Cost by token category
+
+Overall, 96.59 USD:
+
+| Category | USD | Share |
+|---|---|---|
+| cache write 1 h | 51.90 | 53.7 % |
+| output | 30.08 | 31.1 % |
+| cache read | 14.59 | 15.1 % |
+| input | 0.02 | 0.0 % |
+| cache write 5 m | 0.00 | 0.0 % |
+
+No run wrote to the 5-minute cache (`cache_write_5m` is 0 on all 314 runs), and input tokens are negligible. Cache writes at the 1-hour price are the dominant cost, 53.7 % overall — the same order as W1's 54 %.
+
+Per step (USD and share of the step's cost):
+
+| Step | Total USD | cache write 1 h | cache write 5 m | cache read | output | input |
+|---|---|---|---|---|---|---|
+| red | 33.43 | 18.58 (55.6 %) | 0 (0 %) | 4.18 (12.5 %) | 10.65 (31.9 %) | 0.01 (0 %) |
+| green | 13.51 | 8.40 (62.2 %) | 0 (0 %) | 1.80 (13.3 %) | 3.31 (24.5 %) | 0.00 (0 %) |
+| review | 24.55 | 10.41 (42.4 %) | 0 (0 %) | 5.29 (21.5 %) | 8.85 (36.0 %) | 0.00 (0 %) |
+| review_red | 8.24 | 4.47 (54.2 %) | 0 (0 %) | 1.05 (12.7 %) | 2.72 (33.0 %) | 0.00 (0 %) |
+| review_fixed | 3.54 | 2.22 (62.8 %) | 0 (0 %) | 0.51 (14.5 %) | 0.80 (22.7 %) | 0.00 (0 %) |
+| verify | 11.69 | 6.83 (58.4 %) | 0 (0 %) | 1.51 (13.0 %) | 3.34 (28.6 %) | 0.00 (0 %) |
+| arbitrate | 0.97 | 0.56 (57.5 %) | 0 (0 %) | 0.15 (15.5 %) | 0.26 (27.0 %) | 0.00 (0 %) |
+| diagnose | 0.68 | 0.44 (64.5 %) | 0 (0 %) | 0.09 (13.6 %) | 0.15 (21.9 %) | 0.00 (0 %) |
+
+## 3. Counterfactual: the 5-minute cache
+
+Each run's cost is recomputed as if its `cache_write_1h` tokens had been written at the 5-minute price (opus-5-5: 8 → 5 USD/M; sonnet-5-5: 4 → 2.5 USD/M), every other category unchanged.
+
+| Scope | Actual USD | At the 5 m price | Saving | Saving % |
+|---|---|---|---|---|
+| Overall | 96.59 | 77.13 | **19.46** | 20.2 % |
+| red | 33.43 | 26.46 | 6.97 | 20.8 % |
+| green | 13.51 | 10.36 | 3.15 | 23.3 % |
+| review | 24.55 | 20.64 | 3.90 | 15.9 % |
+| review_red | 8.24 | 6.56 | 1.68 | 20.3 % |
+| review_fixed | 3.54 | 2.70 | 0.83 | 23.5 % |
+| verify | 11.69 | 9.12 | 2.56 | 21.9 % |
+| arbitrate | 0.97 | 0.76 | 0.21 | 21.6 % |
+| diagnose | 0.68 | 0.51 | 0.16 | 24.2 % |
+
+**The limit, stated plainly:** this counterfactual assumes no extra cache misses. A 5-minute cache entry expires after 5 minutes; if the next run of a story comes later than that, the run cannot read it and writes again (possibly at the 1-hour price anyway), so the saving above is an upper bound that holds only while runs stay close together.
+
+**How close are consecutive runs of the same story?** Measured from `at` and `duration_ms`: for each story, runs sorted by start time, gap = next start − (previous start + previous duration).
+
+- 235 consecutive run pairs within stories.
+- **86 of 235 (36.6 %) have a negative gap**: the next run starts before the previous run's recorded end. The transitions are spread over the loop (red → green 42, review → review_red 21, review_red → review_fixed 10, green → green 6, and 7 others), some by seconds (−9 s, −17 s) and some by minutes (−283.6 s at most). `duration_ms` therefore does not reliably mark when a run finished; these 86 pairs are counted as indeterminate, not as cache hits.
+- Of the 149 well-ordered pairs: **105 (70.5 %) start less than 5 minutes after the previous run's recorded end**, 70 (47.0 %) start less than 1 minute after; the median gap is 71.3 s and the maximum 237 397.9 s (about 66 h, a story that waited a long time between runs).
+- Counting every pair with a gap under 5 minutes (negatives included): 191 of 235 (81.3 %).
+
+What the numbers show: consecutive runs of a story usually happen within a few minutes of each other (or overlap in the records), so the 1-hour cache written by one run is usually still alive for the next — cache reuse across runs is likely at all. Whether a *5-minute* cache would survive those gaps is a different question: 70 of the 149 well-ordered pairs (47.0 %) come within 1 minute, but the median well-ordered gap of 71.3 s and the long tails mean a 5-minute TTL would miss on the slower half of the transitions. This document does not tune anything.
+
+## 4. REQ-018 and REQ-019 against their estimates
+
+The estimates live in each request's Notes. REQ-018 (`.factory/requests/REQ-018/request.md`): "Estimate: 7 test-author runs at 1.0 to 1.8 USD (REQ-017's simpler stories cost 0.6 to 1.0), about 10 USD with one retry in three, under the 40 USD request cap." REQ-019 (`.factory/requests/REQ-019/request.md`): "6 test-author runs at 1.0 to 1.8 USD, S-6 the longest (53 entries and their expressions), about 9 USD with one retry in three, under the 40 USD request cap."
+
+Actuals as of `4c0cd67` (test-only stories, `kind: tests`: one red run each, no green, no review):
+
+| Story | Red run (build) | Red cost USD | Specs-gate verify runs | Verify cost USD |
+|---|---|---|---|---|
+| REQ-018/S-1 | 1 | 0.26 | 1 | 0.27 |
+| REQ-018/S-2 | 1 | 0.30 | 1 | 0.44 |
+| REQ-018/S-3 | 1 | 0.19 | 1 | 0.18 |
+| REQ-018/S-4 | 1 | 0.34 | 1 | 0.31 |
+| REQ-018/S-5 | 1 | 0.22 | 1 | 0.25 |
+| REQ-018/S-6 | 1 | 0.25 | 1 | 0.27 |
+| REQ-018/S-7 | 1 | 0.28 | 1 | 0.25 |
+| REQ-018 total | 7 | **1.84** | 7 | **1.98** |
+
+REQ-018's build cost is **1.84 USD for 7 red runs (0.19 to 0.34 USD each), against the estimated 1.0 to 1.8 USD per run and about 10 USD for the lot** — the estimate was about five times the actual (PR #28's own body says the same). The 7 verify runs (1.98 USD) are the specs gate of [PR #27](https://github.com/tipyaf/factory/pull/27), not this lot's build.
+
+REQ-019 has **no build runs as of `4c0cd67`**: its 10 records are all specs-gate verify runs (6 success, 4 error — the error runs of S-3 to S-6 were re-run and passed), 2.17 USD total. Lot 2.0e runs on the integration branch and is not merged at this commit, so the actual cost per story cannot be compared with the about-9-USD estimate yet.
+
+## Limits and records
+
+- `runs.jsonl` records no reason for any `error` run. The 19 error runs split in two groups (checked with the jq commands of the appendix). **11 have no tokens at all** (397 to 546 ms, cost 0): REQ-008/S-3 green ×1, REQ-012/S-3 review ×1, REQ-012/S-7 review_fixed ×2, REQ-015/S-2 review ×1, review_red ×2, diagnose ×1, REQ-019/S-4 to S-6 verify ×3. **8 ran partially** (0.04 to 1.24 USD, 2.7 to 251.9 s): REQ-008/S-3 green, REQ-012/S-3 review, REQ-012/S-7 review_fixed, REQ-015/S-2 review ×2 (the two longest, about 250 s and 1.00 + 1.24 USD), REQ-015/S-5 review_red, REQ-016/S-5 red, REQ-019/S-3 verify. The [W1 review](../bootstrap/reviews/W1.md) section 2.2 attributes usage-limit refusals to the subscription's five-hour window, and [PR #27](https://github.com/tipyaf/factory/pull/27) says its four REQ-019 verify errors "stopped by the usage limit"; for the rest, `runs.jsonl` alone does not say. The step records may carry more (`steps.jsonl`).
+- The 86 negative gaps of section 3 show `duration_ms` overestimates the time until the loop moves on; wall-clock measurements from `at + duration_ms` are only as good as that field.
+- Costs are notional: the engine runs on the subscription login and costs are computed from the list prices of `.factory/pricing/2026-12.yaml`.
+- Nothing here was verified by re-running the engine; every figure is read from the committed records at `4c0cd67`.
+
+## Appendix: commands
+
+Run from the repository root at `4c0cd67`. The script below is kept in `/tmp` (not committed); recreate it with this heredoc, then run `node /tmp/run-costs-analysis.mjs`. It prints every table of this document (at full precision) plus the sanity checks.
+
+```bash
+cat > /tmp/run-costs-analysis.mjs <<'EOF'
+// Run-cost and cache analysis for docs/analyses/run-costs.md.
+// Reads .factory/state/runs.jsonl and the pricing table .factory/pricing/2026-12.yaml.
+// Run from the repo root: node /tmp/run-costs-analysis.mjs
+import { readFileSync } from "node:fs";
+
+const runs = readFileSync(".factory/state/runs.jsonl", "utf8")
+  .split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+
+// Prices, USD per million tokens, parsed from .factory/pricing/2026-12.yaml
+// (the table packages/kernel/src/measure/pricing.ts priceRun loads).
+const PRICES = {};
+for (const line of readFileSync(".factory/pricing/2026-12.yaml", "utf8").split("\n")) {
+  const m = /^  ([\w-]+): \{ (.+) \}$/.exec(line);
+  if (!m) continue;
+  PRICES[m[1]] = Object.fromEntries(m[2].split(",").map((pair) => {
+    const [k, v] = pair.split(":").map((s) => s.trim());
+    return [k, Number(v)];
+  }));
+}
+if (!PRICES["claude-opus-5-5"] || !PRICES["claude-sonnet-5-5"]) throw new Error("pricing parse failed");
+const CATS = ["input", "cache_write_5m", "cache_write_1h", "cache_read", "output"];
+
+function price(models, tokensByCat) {
+  let usd = 0;
+  for (const [model, tokens] of Object.entries(models)) {
+    const p = PRICES[model];
+    if (!p) throw new Error(`no price for ${model}`);
+    for (const cat of CATS) usd += tokens[cat] * p[cat];
+  }
+  return usd / 1e6;
+}
+
+// Sanity: recomputed cost vs cost_computed.
+let maxDiff = 0;
+for (const r of runs) {
+  const rec = price(r.models, r.tokens);
+  maxDiff = Math.max(maxDiff, Math.abs(rec - (r.cost_computed ?? 0)));
+}
+console.log(`# runs: ${runs.length}; max |recomputed - cost_computed|: ${maxDiff.toFixed(6)}`);
+
+const runsWithModels = runs.filter((r) => Object.keys(r.models).length > 0);
+console.log(`# runs with no model entry (no tokens): ${runs.length - runsWithModels.length}`);
+const multiModel = runs.filter((r) => Object.keys(r.models).length > 1);
+console.log(`# runs with more than one model: ${multiModel.length}`);
+
+// Percentile: linear interpolation (numpy default). Median = percentile 50.
+function pct(values, q) {
+  if (values.length === 0) return NaN;
+  const s = [...values].sort((a, b) => a - b);
+  const pos = (s.length - 1) * q;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+}
+const fmt = (x, d = 4) => Number.isFinite(x) ? x.toFixed(d) : "n/a";
+
+function group(keyFn) {
+  const map = new Map();
+  for (const r of runs) {
+    const k = keyFn(r);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(r);
+  }
+  return map;
+}
+
+function table(title, groups) {
+  console.log(`\n## ${title}`);
+  for (const [k, rs] of groups) {
+    const cost = rs.reduce((a, r) => a + (r.cost_computed ?? 0), 0);
+    const durs = rs.map((r) => r.duration_ms);
+    const ok = rs.filter((r) => r.status === "success").length;
+    console.log([k, `runs=${rs.length}`, `ok=${ok}`, `err=${rs.length - ok}`,
+      `cost=${fmt(cost)}`, `dur_med=${fmt(pct(durs, 0.5) / 1000, 1)}s`,
+      `dur_p90=${fmt(pct(durs, 0.9) / 1000, 1)}s`, `dur_max=${fmt(Math.max(...durs) / 1000, 1)}s`].join("\t"));
+  }
+}
+
+table("Cost by request (REQ-xxx)", group((r) => r.target.split("/")[0]));
+table("Cost by step", group((r) => r.step));
+table("Cost by agent", group((r) => r.agent));
+table("Cost by model", group((r) => Object.keys(r.models).join(",") || "(none)"));
+
+// Token category cost: overall and per step.
+function catCost(rs) {
+  const out = Object.fromEntries(CATS.map((c) => [c, 0]));
+  for (const r of rs) {
+    for (const [model, tokens] of Object.entries(r.models)) {
+      const p = PRICES[model];
+      for (const c of CATS) out[c] += tokens[c] * p[c] / 1e6;
+    }
+  }
+  return out;
+}
+function catTable(title, rs) {
+  const c = catCost(rs);
+  const total = CATS.reduce((a, k) => a + c[k], 0);
+  console.log(`\n## ${title}\ttotal=${fmt(total)}\t` + CATS.map((k) => `${k}: ${fmt(c[k])} USD (${fmt(100 * c[k] / total, 1)} %)`).join("\t"));
+}
+catTable("Token category cost, overall", runs);
+for (const [step, rs] of group((r) => r.step)) catTable(`Token category cost, step ${step}`, rs);
+
+// Counterfactual: cache_write_1h tokens priced at cache_write_5m.
+function cfCost(r) {
+  let usd = 0;
+  for (const [model, tokens] of Object.entries(r.models)) {
+    const p = PRICES[model];
+    usd += (tokens.input * p.input + tokens.cache_write_5m * p.cache_write_5m
+      + tokens.cache_write_1h * p.cache_write_5m + tokens.cache_read * p.cache_read
+      + tokens.output * p.output);
+  }
+  return usd / 1e6;
+}
+function cfTable(title, rs) {
+  const actual = rs.reduce((a, r) => a + (r.cost_computed ?? 0), 0);
+  const cf = rs.reduce((a, r) => a + cfCost(r), 0);
+  console.log(`${title}\tactual=${fmt(actual)}\t5m=${fmt(cf)}\tsaving=${fmt(actual - cf)}\t(${fmt(100 * (actual - cf) / actual, 1)} %)`);
+}
+console.log("\n## 5-minute cache counterfactual");
+cfTable("overall", runs);
+for (const [step, rs] of group((r) => r.step)) cfTable(`step ${step}`, rs);
+
+// Cache reuse: consecutive runs of the same story, gap between previous end and next start.
+const gaps = [];
+for (const [target, rs] of group((r) => r.target)) {
+  const s = [...rs].sort((a, b) => a.at.localeCompare(b.at));
+  for (let i = 1; i < s.length; i++) {
+    const prevEnd = new Date(s[i - 1].at).getTime() + s[i - 1].duration_ms;
+    const nextStart = new Date(s[i].at).getTime();
+    gaps.push({ target, gap_ms: nextStart - prevEnd });
+  }
+}
+const under5 = gaps.filter((g) => g.gap_ms < 300000);
+console.log(`\n## Cache reuse across runs of the same story`);
+console.log(`consecutive run pairs: ${gaps.length}`);
+console.log(`pairs starting < 5 min after the previous run ended: ${under5.length} (${fmt(100 * under5.length / gaps.length, 1)} %)`);
+console.log(`gap min/median/max (s): ${fmt(Math.min(...gaps.map((g) => g.gap_ms)) / 1000, 1)} / ${fmt(pct(gaps.map((g) => g.gap_ms), 0.5) / 1000, 1)} / ${fmt(Math.max(...gaps.map((g) => g.gap_ms)) / 1000, 1)}`);
+const under1 = gaps.filter((g) => g.gap_ms < 60000);
+console.log(`pairs < 1 min: ${under1.length}; pairs < 5 min: ${under5.length}`);
+
+// REQ-018 / REQ-019 per story.
+console.log("\n## REQ-018 and REQ-019, per story (red = build, verify = specs gate)");
+for (const req of ["REQ-018", "REQ-019"]) {
+  for (const [story, rs] of group((r) => r.target).entries()) {
+    if (!story.startsWith(`${req}/`)) continue;
+    const red = rs.filter((r) => r.step === "red");
+    const ver = rs.filter((r) => r.step === "verify");
+    const c = (x) => fmt(x.reduce((a, r) => a + (r.cost_computed ?? 0), 0));
+    console.log(`${story}\tred runs=${red.length} cost=${c(red)}\tverify runs=${ver.length} cost=${c(ver)}`);
+  }
+  const all = runs.filter((r) => r.target.startsWith(`${req}/`));
+  console.log(`${req} total: runs=${all.length} cost=${fmt(all.reduce((a, r) => a + (r.cost_computed ?? 0), 0))}`);
+}
+EOF
+node /tmp/run-costs-analysis.mjs
+```
+
+The negative-gap split of section 3 (86 indeterminate pairs, by step transition; 149 well-ordered pairs; 105 under 5 min; 70 under 1 min; median 71.3 s; max 237 397.9 s):
+
+```bash
+node -e '
+const fs = require("fs");
+const runs = fs.readFileSync(".factory/state/runs.jsonl","utf8").split("\n").filter(Boolean).map(JSON.parse);
+const byTarget = new Map();
+for (const r of runs) { if (!byTarget.has(r.target)) byTarget.set(r.target, []); byTarget.get(r.target).push(r); }
+const gaps = [];
+for (const [target, rs] of byTarget) {
+  const s = [...rs].sort((a, b) => a.at.localeCompare(b.at));
+  for (let i = 1; i < s.length; i++) {
+    const prevEnd = new Date(s[i - 1].at).getTime() + s[i - 1].duration_ms;
+    gaps.push({ target, from: s[i-1].step, to: s[i].step, gap_ms: new Date(s[i].at).getTime() - prevEnd });
+  }
+}
+const neg = gaps.filter(g => g.gap_ms < 0);
+const pos = gaps.filter(g => g.gap_ms >= 0);
+console.log("pairs:", gaps.length, "| negative:", neg.length, "| non-negative:", pos.length);
+const kinds = {};
+for (const g of neg) kinds[g.from + " -> " + g.to] = (kinds[g.from + " -> " + g.to] ?? 0) + 1;
+console.log("negative by step transition:", JSON.stringify(kinds));
+const under5 = pos.filter(g => g.gap_ms < 300000);
+const under1 = pos.filter(g => g.gap_ms < 60000);
+const sorted = pos.map(g=>g.gap_ms).sort((a,b)=>a-b);
+const med = sorted[Math.floor((sorted.length-1)/2)] + (sorted[Math.ceil((sorted.length-1)/2)] - sorted[Math.floor((sorted.length-1)/2)]) * (((sorted.length-1)/2) % 1);
+console.log("non-negative under 5 min:", under5.length, "(" + (100*under5.length/pos.length).toFixed(1) + " %)");
+console.log("non-negative under 1 min:", under1.length, "(" + (100*under1.length/pos.length).toFixed(1) + " %)");
+console.log("median gap (s):", (med/1000).toFixed(1), "| max (s):", (Math.max(...pos.map(g=>g.gap_ms))/1000).toFixed(1));
+console.log("all pairs under 5 min incl. negatives:", gaps.filter(g=>g.gap_ms<300000).length);
+'
+```
+
+The error runs (token count, target, step, agent, cost, duration) and the estimate texts:
+
+```bash
+jq -r 'select(.status=="error") | [(.models|length), .target, .step, .agent, .cost_computed, .duration_ms] | @tsv' .factory/state/runs.jsonl | sort
+jq -r 'select(.models | length == 0) | [.target, .step, .agent, .status, .duration_ms] | @tsv' .factory/state/runs.jsonl
+grep -n "Estimate" .factory/requests/REQ-018/request.md
+grep -n "Cost" .factory/requests/REQ-019/request.md
+```
