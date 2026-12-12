@@ -104,14 +104,13 @@ Each run's cost is recomputed as if its `cache_write_1h` tokens had been written
 
 **The limit, stated plainly:** this counterfactual assumes no extra cache misses. A 5-minute cache entry expires after 5 minutes; if the next run of a story comes later than that, the run cannot read it and writes again (possibly at the 1-hour price anyway), so the saving above is an upper bound that holds only while runs stay close together.
 
-**How close are consecutive runs of the same story?** Measured from `at` and `duration_ms`: for each story, runs sorted by start time, gap = next start − (previous start + previous duration).
+**How close are consecutive runs of the same story?** Measured from `at` and `duration_ms`. A run record's `at` is the **end** of the run, not its start: [claude-code.ts:139](../../packages/kernel/src/engine/claude-code.ts) takes `new Date().toISOString()` after the awaited `execute(...)` of line 138, and [state/runs.ts:27](../../packages/kernel/src/state/runs.ts) and [measure/record.ts:82](../../packages/kernel/src/measure/record.ts) pass it into the record. So the previous run ends at `prev.at` and the next run starts at `next.at − next.duration_ms`: gap = (next.at − next.duration_ms) − prev.at. (The first version of this analysis read `at` as the start and reported 86 "negative gaps"; those were an artifact of that reading — with the corrected formula no pair is negative.)
 
-- 235 consecutive run pairs within stories.
-- **86 of 235 (36.6 %) have a negative gap**: the next run starts before the previous run's recorded end. The transitions are spread over the loop (red → green 42, review → review_red 21, review_red → review_fixed 10, green → green 6, and 7 others), some by seconds (−9 s, −17 s) and some by minutes (−283.6 s at most). `duration_ms` therefore does not reliably mark when a run finished; these 86 pairs are counted as indeterminate, not as cache hits.
-- Of the 149 well-ordered pairs: **105 (70.5 %) start less than 5 minutes after the previous run's recorded end**, 70 (47.0 %) start less than 1 minute after; the median gap is 71.3 s and the maximum 237 397.9 s (about 66 h, a story that waited a long time between runs).
-- Counting every pair with a gap under 5 minutes (negatives included): 191 of 235 (81.3 %).
+- 235 consecutive run pairs within stories, every one well ordered (no overlap).
+- **191 of 235 (81.3 %) start less than 5 minutes after the previous run ended**; 179 (76.2 %) start less than 1 minute after.
+- Gap min / median / max: 0.6 s / 13.6 s / 237 355.6 s (about 66 h — a story that waited a long time between runs, e.g. over a usage-limit reset). The 44 pairs over 5 minutes carry that long tail.
 
-What the numbers show: consecutive runs of a story usually happen within a few minutes of each other (or overlap in the records), so the 1-hour cache written by one run is usually still alive for the next — cache reuse across runs is likely at all. Whether a *5-minute* cache would survive those gaps is a different question: 70 of the 149 well-ordered pairs (47.0 %) come within 1 minute, but the median well-ordered gap of 71.3 s and the long tails mean a 5-minute TTL would miss on the slower half of the transitions. This document does not tune anything.
+What the numbers show: consecutive runs of a story usually happen within seconds of each other (median 13.6 s), so the 1-hour cache written by one run is essentially always alive for the next — cache reuse across runs is likely at all. A *5-minute* TTL would cover 81.3 % of the transitions; the other 44 pairs wait longer. This document does not tune anything.
 
 ## 4. REQ-018 and REQ-019 against their estimates
 
@@ -137,7 +136,7 @@ REQ-019 has **no build runs as of `4c0cd67`**: its 10 records are all specs-gate
 ## Limits and records
 
 - `runs.jsonl` records no reason for any `error` run. The 19 error runs split in two groups (checked with the jq commands of the appendix). **11 have no tokens at all** (397 to 546 ms, cost 0): REQ-008/S-3 green ×1, REQ-012/S-3 review ×1, REQ-012/S-7 review_fixed ×2, REQ-015/S-2 review ×1, review_red ×2, diagnose ×1, REQ-019/S-4 to S-6 verify ×3. **8 ran partially** (0.04 to 1.24 USD, 2.7 to 251.9 s): REQ-008/S-3 green, REQ-012/S-3 review, REQ-012/S-7 review_fixed, REQ-015/S-2 review ×2 (the two longest, about 250 s and 1.00 + 1.24 USD), REQ-015/S-5 review_red, REQ-016/S-5 red, REQ-019/S-3 verify. The [W1 review](../bootstrap/reviews/W1.md) section 2.2 attributes usage-limit refusals to the subscription's five-hour window, and [PR #27](https://github.com/tipyaf/factory/pull/27) says its four REQ-019 verify errors "stopped by the usage limit"; for the rest, `runs.jsonl` alone does not say. The step records may carry more (`steps.jsonl`).
-- The 86 negative gaps of section 3 show `duration_ms` overestimates the time until the loop moves on; wall-clock measurements from `at + duration_ms` are only as good as that field.
+- A run record's `at` is the **end** of the run ([claude-code.ts:139](../../packages/kernel/src/engine/claude-code.ts), taken after the awaited `execute`); a run's start is only `at − duration_ms`, an approximation that trusts the CLI's own reported duration. Section 3 measures gaps with that reading.
 - Costs are notional: the engine runs on the subscription login and costs are computed from the list prices of `.factory/pricing/2026-12.yaml`.
 - Nothing here was verified by re-running the engine; every figure is read from the committed records at `4c0cd67`.
 
@@ -269,12 +268,15 @@ cfTable("overall", runs);
 for (const [step, rs] of group((r) => r.step)) cfTable(`step ${step}`, rs);
 
 // Cache reuse: consecutive runs of the same story, gap between previous end and next start.
+// `at` is the END of the run (packages/kernel/src/engine/claude-code.ts:139, taken after the
+// awaited execute of line 138; state/runs.ts:27 and measure/record.ts:82 pass it through).
+// So: previous end = prev.at; next start = next.at - next.duration_ms.
 const gaps = [];
 for (const [target, rs] of group((r) => r.target)) {
   const s = [...rs].sort((a, b) => a.at.localeCompare(b.at));
   for (let i = 1; i < s.length; i++) {
-    const prevEnd = new Date(s[i - 1].at).getTime() + s[i - 1].duration_ms;
-    const nextStart = new Date(s[i].at).getTime();
+    const prevEnd = new Date(s[i - 1].at).getTime();
+    const nextStart = new Date(s[i].at).getTime() - s[i].duration_ms;
     gaps.push({ target, gap_ms: nextStart - prevEnd });
   }
 }
@@ -303,7 +305,7 @@ EOF
 node /tmp/run-costs-analysis.mjs
 ```
 
-The negative-gap split of section 3 (86 indeterminate pairs, by step transition; 149 well-ordered pairs; 105 under 5 min; 70 under 1 min; median 71.3 s; max 237 397.9 s):
+The reuse figures of section 3 (all 235 pairs well ordered; 191 under 5 min; 179 under 1 min; min/median/max 0.6 / 13.6 / 237 355.6 s). `at` is the end of the run (claude-code.ts:139), so previous end = `prev.at` and next start = `next.at − next.duration_ms`:
 
 ```bash
 node -e '
@@ -315,24 +317,21 @@ const gaps = [];
 for (const [target, rs] of byTarget) {
   const s = [...rs].sort((a, b) => a.at.localeCompare(b.at));
   for (let i = 1; i < s.length; i++) {
-    const prevEnd = new Date(s[i - 1].at).getTime() + s[i - 1].duration_ms;
-    gaps.push({ target, from: s[i-1].step, to: s[i].step, gap_ms: new Date(s[i].at).getTime() - prevEnd });
+    const gap = new Date(s[i].at).getTime() - s[i].duration_ms - new Date(s[i-1].at).getTime();
+    gaps.push({ target, from: s[i-1].step, to: s[i].step, gap_ms: gap });
   }
 }
 const neg = gaps.filter(g => g.gap_ms < 0);
 const pos = gaps.filter(g => g.gap_ms >= 0);
 console.log("pairs:", gaps.length, "| negative:", neg.length, "| non-negative:", pos.length);
-const kinds = {};
-for (const g of neg) kinds[g.from + " -> " + g.to] = (kinds[g.from + " -> " + g.to] ?? 0) + 1;
-console.log("negative by step transition:", JSON.stringify(kinds));
 const under5 = pos.filter(g => g.gap_ms < 300000);
 const under1 = pos.filter(g => g.gap_ms < 60000);
 const sorted = pos.map(g=>g.gap_ms).sort((a,b)=>a-b);
-const med = sorted[Math.floor((sorted.length-1)/2)] + (sorted[Math.ceil((sorted.length-1)/2)] - sorted[Math.floor((sorted.length-1)/2)]) * (((sorted.length-1)/2) % 1);
-console.log("non-negative under 5 min:", under5.length, "(" + (100*under5.length/pos.length).toFixed(1) + " %)");
-console.log("non-negative under 1 min:", under1.length, "(" + (100*under1.length/pos.length).toFixed(1) + " %)");
+const mid = (sorted.length-1)/2, lo = Math.floor(mid), hi = Math.ceil(mid);
+const med = sorted[lo] + (sorted[hi]-sorted[lo])*(mid-lo);
+console.log("under 5 min:", under5.length, "(" + (100*under5.length/pos.length).toFixed(1) + " %)");
+console.log("under 1 min:", under1.length, "(" + (100*under1.length/pos.length).toFixed(1) + " %)");
 console.log("median gap (s):", (med/1000).toFixed(1), "| max (s):", (Math.max(...pos.map(g=>g.gap_ms))/1000).toFixed(1));
-console.log("all pairs under 5 min incl. negatives:", gaps.filter(g=>g.gap_ms<300000).length);
 '
 ```
 
