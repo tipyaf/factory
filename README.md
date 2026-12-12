@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/tipyaf/factory/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipyaf/factory/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F5BD3"></a>
-  <a href="docs/bootstrap/03-waves.md"><img alt="Wave: W0 done" src="https://img.shields.io/badge/wave-W0%20done-2F5BD3"></a>
+  <a href="docs/bootstrap/reviews/W1.md"><img alt="Wave: W1 done" src="https://img.shields.io/badge/wave-W1%20done-2F5BD3"></a>
   <a href="docs/decisions/ADR-0052-autonomy-ladder.md"><img alt="Autonomy: L1" src="https://img.shields.io/badge/autonomy-L1-2F5BD3"></a>
   <a href=".nvmrc"><img alt="Node 26" src="https://img.shields.io/badge/node-26-5C6B80"></a>
   <img alt="pnpm 10" src="https://img.shields.io/badge/pnpm-10-5C6B80">
@@ -28,7 +28,7 @@ A factory that turns a human request into delivered software, under its own spec
 A person describes what they want: a new application, a feature, a bug fix or an improvement. The factory helps define the request, and once the design is validated it builds the software on its own, request after request. It obeys its own rules from the first line of code, starting with its own construction.
 
 > [!NOTE]
-> **Status: wave 0 (bootstrap kernel) is done, autonomy level L1.** The factory is being built by waves, each wave building the tool that builds the next one. Only the kernel and its `fx` command line exist today. No UI, no API, no database yet. See [the waves](docs/bootstrap/03-waves.md).
+> **Status: wave 1 (one complete, measured story loop) is done, autonomy level L1** ([W1 review](docs/bootstrap/reviews/W1.md)). Lot 2.0, the kernel fixes from W1, is under way ahead of the other wave 2 lots. The factory is being built by waves, each wave building the tool that builds the next one. [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md). No UI, no API, no database yet. See [the waves](docs/bootstrap/03-waves.md).
 
 ## Principles
 
@@ -42,14 +42,20 @@ The full vision and glossary are in [docs/design/00-vision-glossary.md](docs/des
 
 ## What exists today: the kernel
 
-The kernel lives in [`packages/kernel`](packages/kernel) (TypeScript, Node, strict mode) and exposes one command, `fx`:
+The kernel lives in [`packages/kernel`](packages/kernel) (TypeScript, Node, strict mode) and exposes the `fx` command. Every command accepts `--json`; `fx --version` and `fx help` are built in:
 
 | Command | Purpose |
 |---|---|
 | `fx spec check [request-folder]` | Validate spec files (requests, stories, AC). |
-| `fx gate <stage> <REQ-nnn/S-n>` | Run a stage gate: checklist, anchors, fingerprints, gate record. Also `gate status` and `gate override`. |
-| `fx story start\|red\|green\|land\|run\|status\|retry <REQ-nnn/S-n>` | Run the story loop: worktree, red step, protected tests, green step, integrity and commit-order checks, landing. Resumable. Agents run through headless Claude Code. |
+| `fx check coverage [REQ-nnn ...]` | Check that every AC is named by a test title, within the test budget. |
+| `fx check impacted <file> ...` | List the test files that import, directly or not, the given files. |
+| `fx gate <stage> <REQ-nnn/S-n>` | Run a stage gate (`specs` or `build`): checklist, anchors, fingerprints, gate record. Also `gate status <target>` and `gate override <stage> <target> --reason "<text>"`. |
+| `fx story start\|red\|green\|land\|arbitrate\|review\|fix\|run\|status <REQ-nnn/S-n>` | Run the story loop: worktree, red step, protected tests, green step, disputes (`arbitrate`), review and its fix round, integrity and commit-order checks, landing. Also `story retry <REQ-nnn/S-n> --reason "<text>"`. Resumable. Agents run through headless Claude Code. |
 | `fx runs report [--target <id>] [--by agent\|target]` | Report on recorded agent runs: tokens, duration, cost. |
+| `fx state sync` | Update the main checkout after a merged pull request, keeping the local records. |
+| `fx level check` | Check the promotion criterion of the autonomy level. |
+| `fx inbox` | List what waits for the human: questions, disputes, defects, overrides. |
+| `fx question answer <Q-id> --text "<answer>"` | Answer a blocking question of an agent. |
 
 Project configuration is in [`.factory/project.yaml`](.factory/project.yaml); specs of the current wave are in [`.factory/requests`](.factory/requests).
 
@@ -70,10 +76,12 @@ pnpm mutation      # mutation testing (Stryker)
 | Path | Content |
 |---|---|
 | `packages/kernel/` | The kernel: spec validator, gate, story loop, measurement, `fx` CLI. |
+| `packages/spike/` | Spike of the AI SDK over the `claude` CLI (REQ-013, ADR-0046): a harness, run with `pnpm probe`. |
 | `.factory/` | The factory's own project configuration, specs, rules and price tables. |
 | `docs/design/` | Design: vision, pipeline, agents, gates, execution, data model. |
 | `docs/decisions/` | Architecture decision records. See the [index](docs/decisions/README.md). |
 | `docs/bootstrap/` | How the factory is built: autonomy ladder, spec format, waves, wave reviews. |
+| `docs/analyses/` | Analyses that feed decisions. |
 | `docs/design-system/` | Design system for the future UI. |
 | `scripts/` | Repository tooling (test budget check, mutation runner). |
 
@@ -85,7 +93,7 @@ The factory is built in waves, each ending with a review (ADR-0056):
 |---|---|---|
 | W0 | Bootstrap kernel | Done, [reviewed](docs/bootstrap/reviews/W0.md) |
 | W1 | One complete, measured story loop | Done, [reviewed](docs/bootstrap/reviews/W1.md) |
-| W2 | Chained stages | Outline |
+| W2 | Chained stages | Lot 2.0 (kernel fixes from W1) under way, the rest outlined |
 | W3 | Core: API, database, runner, events | Outline |
 | W4 | UI, auth, PWA and push | Outline |
 | W5 | Switch: the factory builds itself | Outline |
