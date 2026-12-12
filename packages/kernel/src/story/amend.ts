@@ -30,10 +30,28 @@ export function amendTargets(stories: readonly AmendStory[], target: string): st
   return [...reached].sort((a, b) => number(a) - number(b));
 }
 
-/** The amended files: the changed files under the request folder, `build` checklists left out. Pure. */
-export function amendedFiles(changed: readonly string[], request: string): string[] {
+/** The amended files: the changed files under the request folder, `build` checklists and the `committed` paths left out. Pure. */
+export function amendedFiles(changed: readonly string[], request: string, committed: readonly string[] = []): string[] {
   const prefix = `.factory/requests/${request}/`;
-  return changed.filter((path) => path.startsWith(prefix) && !BUILD_CHECKLIST.test(path)).sort();
+  const done = new Set(committed);
+  return changed.filter((path) => path.startsWith(prefix) && !BUILD_CHECKLIST.test(path) && !done.has(path)).sort();
+}
+
+/** True when `--on` holds one request ID. Pure. */
+export function isRequestId(value: string): boolean {
+  return /^REQ-\d+$/.test(value);
+}
+
+export interface BranchState {
+  readonly exists: boolean;
+  readonly merged: boolean;
+  /** True when a story of the branch's request has a `landed` step record. */
+  readonly landed: boolean;
+}
+
+/** True when the destination branch is merged for good: it exists, is an ancestor of the main branch, and its request landed a story. Pure. */
+export function amendBranchMerged(state: BranchState): boolean {
+  return state.exists && state.merged && state.landed;
 }
 
 /** The problems of the amendment input: a reason of at least 10 characters once trimmed, and at least one amended file. Pure. */
