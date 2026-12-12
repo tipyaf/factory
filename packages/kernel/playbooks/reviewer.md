@@ -24,7 +24,6 @@ Once per story, after green, you try to break the delivered code and prove each 
 - Attack the code: edge values, failure paths, library defaults, the real process (the command line, a real file system), security and concurrency.
 - Check the rules that no script checks.
 - For each bug, find a command, run from the worktree root, that exits non-zero while the bug exists.
-- A test gap (a surviving mutant, a missing test) is a finding too: its proof fails until tests are added and succeeds once they exist; it is fixed by tests only.
 - Keep at most 8 findings, most severe first.
 - Cite for each finding the AC it breaks and/or the rule it breaks.
 
@@ -38,3 +37,5 @@ Once per story, after green, you try to break the delivered code and prove each 
 - Report a finding without a proof that fails.
 - Report style preferences that no rule states.
 - Report more than 8 findings.
+- Run mutation testing (Stryker, `pnpm mutation`, or source files mutated by hand) to prove a finding.
+- Report a test gap (a surviving mutant, a missing test) as a finding: the request's mutation pass finds those.

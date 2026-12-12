@@ -88,7 +88,7 @@ describe("REQ-003/S-5 human override with a reason", () => {
   it("REQ-003/S-5/AC-1 override records who, why and what", async () => {
     await withRepo(async (dir) => {
       expect((await fx(["gate", "specs", "REQ-010/S-1"], dir)).code).toBe(1);
-      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", REASON], dir);
+      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", REASON, "--cause", "spec"], dir);
       expect(result.code).toBe(0);
       const overrides = await lines(dir, OVERRIDES);
       expect(overrides).toHaveLength(1);
@@ -106,7 +106,7 @@ describe("REQ-003/S-5 human override with a reason", () => {
   it("REQ-003/S-5/AC-1 status shows the overridden gate", async () => {
     await withRepo(async (dir) => {
       await fx(["gate", "specs", "REQ-010/S-1"], dir);
-      await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", REASON], dir);
+      await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", REASON, "--cause", "spec"], dir);
       const status = await fx(["gate", "status", "REQ-010/S-1"], dir);
       expect(status.stdout).toMatch(/^specs: pass .* \(overridden\)$/m);
     });
@@ -116,19 +116,19 @@ describe("REQ-003/S-5 human override with a reason", () => {
     await withRepo(async (dir) => {
       await fx(["gate", "specs", "REQ-010/S-1"], dir);
       const before = await lines(dir, GATES);
-      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", "ok"], dir);
+      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", "ok", "--cause", "spec"], dir);
       expect(result.code).toBe(1);
       expect(result.stdout + result.stderr).toContain("OVERRIDE_REASON");
       expect(await lines(dir, GATES)).toEqual(before);
       expect(await lines(dir, OVERRIDES)).toEqual([]);
-      const json = await fx(["--json", "gate", "override", "specs", "REQ-010/S-1", "--reason", "  short   "], dir);
+      const json = await fx(["--json", "gate", "override", "specs", "REQ-010/S-1", "--reason", "  short   ", "--cause", "spec"], dir);
       expect(JSON.parse(json.stdout)).toEqual({ problems: [expect.objectContaining({ code: "OVERRIDE_REASON" })] });
     });
   });
 
   it("REQ-003/S-5/AC-3 nothing to override", async () => {
     await withRepo(async (dir) => {
-      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", REASON], dir);
+      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--reason", REASON, "--cause", "spec"], dir);
       expect(result.code).toBe(1);
       expect(result.stdout + result.stderr).toContain("OVERRIDE_NOTHING");
       expect(await lines(dir, OVERRIDES)).toEqual([]);
@@ -138,10 +138,21 @@ describe("REQ-003/S-5 human override with a reason", () => {
   it("REQ-003/S-5/AC-3 an override without a reason is a usage error", async () => {
     await withRepo(async (dir) => {
       await fx(["gate", "specs", "REQ-010/S-1"], dir);
-      for (const args of [["specs", "REQ-010/S-1"], ["specs", "REQ-010/S-1", "--reason"], ["deploy", "REQ-010/S-1", "--reason", REASON]]) {
+      for (const args of [["specs", "REQ-010/S-1"], ["specs", "REQ-010/S-1", "--reason"], ["deploy", "REQ-010/S-1", "--reason", REASON, "--cause", "spec"], ["specs", "REQ-010/S-1", "--reason", REASON]]) {
         expect((await fx(["gate", "override", ...args], dir)).code, args.join(" ")).toBe(2);
       }
       expect(await lines(dir, OVERRIDES)).toEqual([]);
+    });
+  });
+});
+
+describe("REQ-016/S-4 fx gate override with a cause", () => {
+  it("REQ-016/S-4/AC-3 records the cause given before the reason", async () => {
+    await withRepo(async (dir) => {
+      expect((await fx(["gate", "specs", "REQ-010/S-1"], dir)).code).toBe(1);
+      const result = await fx(["gate", "override", "specs", "REQ-010/S-1", "--cause", "spec", "--reason", "the AC is amended"], dir);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect((await lines(dir, OVERRIDES)).at(-1)).toMatchObject({ stage: "specs", target: "REQ-010/S-1", reason: "the AC is amended", cause: "spec" });
     });
   });
 });

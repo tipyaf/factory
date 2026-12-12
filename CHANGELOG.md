@@ -12,7 +12,17 @@ All notable changes to this project are documented here. The format follows [Kee
   - After a developer, reviewer or verifier run, the paths it changed outside its writable paths are restored. A `discard` record names the agent. For the developer, the run also counts as a failed `writable paths` check.
   - A developer check that fails only in files the developer may not write ends the step at once. It becomes a dispute opened by the factory when those files are the story's tests, otherwise a `stuck` defect with `CHECK_OUT_OF_REACH`.
   - Agents receive an allowlisted environment (`agentEnv`): the proof variables, `LC_*`, `CLAUDE_CONFIG_DIR` and `FX_*`. Tokens and credentials such as `GH_TOKEN` and `ANTHROPIC_*` no longer reach them. The subscription login was checked with that environment before the story.
-- Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 5 stories).
+- **REQ-016 Kernel fixes from W1, review, specs and records** (lot 2.0b):
+  - The reviewer no longer proves a finding with a mutation run. A finding whose proof runs the stack profile's mutation tool or command is classed `advisory` and its proof is not replayed. The reviewer playbook forbids mutation runs and test-gap findings, which the request's mutation pass finds.
+  - `fx check debt <REQ-nnn>` lists the advisory findings of the request's latest reviews, the start of its mutation-debt stories.
+  - The fix round's red gate checks the test budget over all the story's test files (`RED_OVER_BUDGET`).
+  - The fail-before-code rule: the spec writer writes under `Notes` how each AC fails today. On the specs gate, the verifier refuses `ac-verifiable` for an AC that can hold before the story's code exists, or for a story whose `Notes` do not say how each AC fails.
+  - `fx spec amend <REQ-nnn/S-n> --reason "<text>"`: checks the amended request folder and re-gates the story and its dependents. It then commits the amended files and records on the integration branch through a temporary index and appends an amendment record (`amendments.jsonl`).
+  - `fx state sync` passes over an uncommitted file whose text equals the target's, and takes a records file that the target extends instead of refusing it with `STATE_DIVERGED`.
+  - Override records carry a cause: `fx story retry` and `fx gate override` require `--cause code|test|spec|environment|kernel` (`OVERRIDE_CAUSE`).
+  - `fx runs report --by step` and `--by request`. `fx check coverage` counts a template test title that starts with a full AC ID, which removes its standing false positive on REQ-007/S-1/AC-5.
+  - Test-only stories (`kind: tests`, `KIND_INVALID` otherwise). Their red wants passing tests (`RED_TEST_FAILING`) and may write the story's predicted files outside `src/`. They have no green step and no review, and land as the red commit alone. The verifier judges them by `hold-on-current-code`.
+- Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 6 stories).
 - Specs of test-only stories (REQ-016/S-6, `kind: tests`), of REQ-017 (owning the W1 hotfix behaviours #7, #11 and #14, and recording the equivalent mutant of #16, 4 stories), and of `fx state sync` over records `main` already extends (REQ-016/S-3, AC-5).
 
 ### Changed

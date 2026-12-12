@@ -18,7 +18,7 @@ export const STORY_ID = /^S-[1-9]\d*$/;
 
 const KEYS = {
   required: ["format", "id", "request", "title", "component"],
-  optional: ["depends_on", "rules", "predicted_files", "test_budget"],
+  optional: ["depends_on", "rules", "predicted_files", "test_budget", "kind"],
 };
 const SECTIONS = { required: ["Behaviour", "Acceptance criteria"], optional: ["Out of scope", "Notes"] };
 
@@ -70,6 +70,19 @@ function isTestBudget(value: unknown): boolean {
   );
 }
 
+export type StoryKind = "code" | "tests";
+
+/** The kind of a story from its front matter value: `tests` or the default `code`. Pure. */
+export function storyKind(value: unknown): StoryKind {
+  return value === "tests" ? "tests" : "code";
+}
+
+function checkKind(file: SpecFile): Problem[] {
+  const kind = file.frontMatter["kind"];
+  if (kind === undefined || kind === "code" || kind === "tests") return [];
+  return [problem("KIND_INVALID", "`kind` must be `code` or `tests`", keyLine(file, "kind"))];
+}
+
 function checkBehaviour(file: SpecFile): Problem[] {
   const section = findSection(file, "Behaviour");
   if (section === undefined || section.lines.some((line) => line.trim() !== "")) return [];
@@ -109,6 +122,7 @@ export function checkStorySource(source: StorySource): StoryCheck {
     ...checkValue(file, "rules", isStringList, "a list of rule IDs"),
     ...checkValue(file, "predicted_files", isStringList, "a list of paths"),
     ...checkValue(file, "test_budget", isTestBudget, "`{ max_tests_per_ac: <positive integer> }`"),
+    ...checkKind(file),
     ...checkSections(file, SECTIONS),
     ...checkBehaviour(file),
     ...acceptance.problems,

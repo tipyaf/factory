@@ -2,6 +2,7 @@ import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { testTitles } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import type { StoryKind } from "../spec/story.ts";
 
 /** One story test file after a run of the story's tests. Paths are relative to the worktree. */
 export interface TestFileResult {
@@ -12,6 +13,8 @@ export interface TestFileResult {
 }
 
 export interface RedCheck {
+  /** `tests` for a test-only story: its tests must pass; default `code`. */
+  readonly kind?: StoryKind;
   /** Files changed in the worktree since the story branch's last commit. */
   readonly changed: readonly string[];
   /** The component's test folder, for example `packages/kernel/test`. */
@@ -60,8 +63,12 @@ export function missingModule(message: string, file: string): string | undefined
 /** Problems of the red gate (REQ-004/S-3); empty when the red is good. Pure. */
 export function checkRed(check: RedCheck): Problem[] {
   const problems: Problem[] = [];
+  const testsOnly = check.kind === "tests";
+  const srcDir = `${dirname(check.testDir)}/src`;
   for (const file of check.changed) {
-    if (!isUnder(file, check.testDir)) problems.push({ ...problem("RED_TOUCHED_CODE", `${file} is outside ${check.testDir}/`, 1), path: file });
+    if (isUnder(file, check.testDir)) continue;
+    if (testsOnly && !isUnder(file, srcDir) && check.predictedFiles.includes(file)) continue;
+    problems.push({ ...problem("RED_TOUCHED_CODE", `${file} is outside ${check.testDir}/`, 1), path: file });
   }
   const sources = Object.values(check.sources);
   for (const criterion of check.criteria) {
@@ -82,7 +89,7 @@ export function checkRed(check: RedCheck): Problem[] {
   for (const result of check.results) {
     if (result.loadError !== undefined) {
       const missing = missingModule(result.loadError, result.file);
-      if (missing !== undefined && check.predictedFiles.includes(missing)) {
+      if (!testsOnly && missing !== undefined && check.predictedFiles.includes(missing)) {
         failing += 1;
         continue;
       }
@@ -91,6 +98,10 @@ export function checkRed(check: RedCheck): Problem[] {
       continue;
     }
     for (const test of result.tests) {
+      if (testsOnly) {
+        if (test.status !== "passed") problems.push({ ...problem("RED_TEST_FAILING", `${result.file}: "${test.title}" does not pass on the current code (${test.status})`, 1), path: result.file });
+        continue;
+      }
       if (!check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion))) continue;
       if (test.status === "failed") failing += 1;
       if (test.status === "passed") {
@@ -98,7 +109,7 @@ export function checkRed(check: RedCheck): Problem[] {
       }
     }
   }
-  if (failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR")) {
+  if (!testsOnly && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR")) {
     problems.push(problem("RED_NOT_FAILING", "no story test fails", 1));
   }
   return problems;

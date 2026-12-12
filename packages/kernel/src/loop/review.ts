@@ -10,14 +10,14 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
-import { classifyFindings, readReview, type Replay } from "../story/review.ts";
+import { classifyFindings, isMutationProof, readReview, type Replay } from "../story/review.ts";
 import { hasStep } from "../story/steps.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardChanges } from "./worktree.ts";
 import { loadPlaybook } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners } from "./story-tests.ts";
+import { namedTestRunners, profileMutation } from "./story-tests.ts";
 import { exists, recorded } from "./util.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
@@ -105,9 +105,12 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
       problems = read.problems;
       continue;
     }
+    const mutation = await profileMutation(context);
     const replays: Replay[] = [];
-    for (const item of read.findings) replays.push(await replayProof(item.proof.command, worktree));
-    const findings = classifyFindings(read.findings, replays, context.criteria);
+    for (const item of read.findings) {
+      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false } : await replayProof(item.proof.command, worktree));
+    }
+    const findings = classifyFindings(read.findings, replays, context.criteria, mutation);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review", findings });
     const lines = findings.map((item) => `${item.class} ${item.severity} ${item.title}`);
     return { ok: true, detail: `${String(findings.length)} finding${findings.length === 1 ? "" : "s"}${lines.map((line) => `\n  ${line}`).join("")}` };

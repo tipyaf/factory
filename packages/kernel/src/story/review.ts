@@ -121,13 +121,41 @@ export interface Replay {
 
 export type ClassifiedFinding = Finding & { readonly class: FindingClass };
 
-/** Classes each finding by its replayed proof: only a failing proof on one of the story's criteria is a fix. Pure. */
+/** The stack profile's `mutation` setting. */
+export interface MutationSetting {
+  readonly tool: string;
+  readonly command: string;
+}
+
+/** Reads the `mutation` value of a stack profile; undefined unless it has a `tool` and a `command`. Pure. */
+export function readMutationSetting(value: unknown): MutationSetting | undefined {
+  if (!isMap(value)) return undefined;
+  const { tool, command } = value;
+  return isText(tool) && isText(command) ? { tool, command } : undefined;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** True when the proof command runs the mutation command, or names the mutation tool as a whole word. Pure. */
+export function isMutationProof(command: string, mutation: MutationSetting | undefined): boolean {
+  if (mutation === undefined) return false;
+  return command.includes(mutation.command) || new RegExp(`\\b${escapeRegExp(mutation.tool)}\\b`).test(command);
+}
+
+/**
+ * Classes each finding by its replayed proof: only a failing proof on one of the story's criteria is a fix. A proof that
+ * runs mutation testing is advisory whatever its replay: the request's mutation pass finds those. Pure.
+ */
 export function classifyFindings(
   findings: readonly Finding[],
   replays: readonly Replay[],
   criteria: readonly string[],
+  mutation?: MutationSetting,
 ): readonly ClassifiedFinding[] {
   return findings.map((item, index) => {
+    if (isMutationProof(item.proof.command, mutation)) return { ...item, class: "advisory" };
     const replay = replays[index];
     if (replay === undefined || replay.timedOut || replay.exitCode === 0) return { ...item, class: "unproven" };
     const mine = item.criterion !== undefined && criteria.includes(item.criterion);
