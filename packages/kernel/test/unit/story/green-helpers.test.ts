@@ -37,12 +37,13 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
     expect(readProfileChecks(data)).toEqual({
       rules: [{ id: "CODE-001", check: "pnpm exec eslint {changed}" }],
       forbidden: ["console.log("],
+      testChecks: [],
     });
   });
 
   it("REQ-018/S-1/AC-1 data that is not a profile object gives no rule and no pattern", () => {
     for (const data of [null, "rules", [{ id: "CODE-001", check: "tsc" }], { other: 1 }]) {
-      expect(readProfileChecks(data)).toEqual({ rules: [], forbidden: [] });
+      expect(readProfileChecks(data)).toEqual({ rules: [], forbidden: [], testChecks: [] });
     }
   });
 
@@ -72,5 +73,19 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
   it("REQ-018/S-1/AC-5 no findings section without a finding", () => {
     const prompt = greenPrompt({ ...INPUT, findings: [] });
     expect(prompt).not.toContain("Review findings");
+  });
+});
+
+describe("REQ-020/S-2 the profile's test checks", () => {
+  it("REQ-020/S-2/AC-1 reads only the test checks with a text id and check, in profile order", () => {
+    const data = { test_checks: [{ id: "TST-003", check: "node c.js" }, { id: 7, check: "x" }, "x", { id: "TST-004", check: "node d.js" }] };
+    expect(readProfileChecks(data).testChecks).toEqual([
+      { id: "TST-003", check: "node c.js" },
+      { id: "TST-004", check: "node d.js" },
+    ]);
+  });
+
+  it("REQ-020/S-2/AC-1 a profile without test_checks gives no test check", () => {
+    expect(readProfileChecks({ rules: [{ id: "CODE-001", check: "tsc" }] }).testChecks).toEqual([]);
   });
 });

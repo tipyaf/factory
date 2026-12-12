@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const STORY_BRANCH = "fx/REQ-010/S-1";
@@ -52,7 +52,7 @@ describe("REQ-008/S-6 build checks at green", () => {
   });
 
   it("REQ-008/S-6/AC-3 a failing profile rule blocks green", async () => {
-    const profile = await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8");
+    const profile = withoutTestChecks(await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"));
     const files = { ".factory/profiles/node-ts.yaml": profile.replace("rules:\n", 'rules:\n  - { id: TST-999, check: "false" }\n') };
     await withStoryRepo(async (repo) => {
       const result = await green(repo, [GOOD]);

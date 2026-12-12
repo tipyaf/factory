@@ -12,6 +12,7 @@ import {
   RED_TEST_FILE,
   STEPS,
   TARGET,
+  withoutTestChecks,
   withStoryRepo,
   type FakeRun,
   type StoryRepo,
@@ -72,7 +73,7 @@ function outOfReach(steps: readonly Record<string, unknown>[]): string[] {
 }
 
 async function profileWithRule(printed: string): Promise<Record<string, string>> {
-  const profile = await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8");
+  const profile = withoutTestChecks(await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"));
   return {
     ".factory/profiles/node-ts.yaml": profile.replace("rules:\n", 'rules:\n  - { id: CODE-009, check: "node tools/check.mjs" }\n'),
     "tools/check.mjs": `console.log(${JSON.stringify(printed)});\nprocess.exit(1);\n`,
@@ -81,7 +82,7 @@ async function profileWithRule(printed: string): Promise<Record<string, string>>
 
 /** A profile rule CODE-009 whose command runs `script` and exits with 1. */
 async function profileWithScript(script: string): Promise<Record<string, string>> {
-  const profile = await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8");
+  const profile = withoutTestChecks(await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"));
   return {
     ".factory/profiles/node-ts.yaml": profile.replace("rules:\n", 'rules:\n  - { id: CODE-009, check: "node tools/check.mjs" }\n'),
     "tools/check.mjs": `${script}process.exit(1);\n`,

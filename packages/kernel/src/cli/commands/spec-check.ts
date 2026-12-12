@@ -1,19 +1,22 @@
 import { resolve } from "node:path";
 import { TARGET } from "../../gate/checklist.ts";
 import { amendSpec } from "../../loop/amend.ts";
+import { isRequestId } from "../../story/amend.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = 'usage: fx spec check [request-folder]\n       fx spec amend <REQ-nnn/S-n> --reason "<text>"\n';
+const USAGE = 'usage: fx spec check [request-folder]\n       fx spec amend <REQ-nnn/S-n> --reason "<text>" [--on <REQ-mmm>]\n';
 
 async function amend(base: CommandContext, all: readonly string[]): Promise<number> {
   const trailing = all.at(-1) === "--json";
   const args = trailing ? all.slice(0, -1) : all;
   const context: CommandContext = trailing ? { ...base, json: true } : base;
   const [target, flag, reason, ...rest] = args;
-  if (target === undefined || !TARGET.test(target) || flag !== "--reason" || reason === undefined || rest.length > 0) {
+  const [onFlag, on, ...extra] = rest;
+  const onValid = onFlag === undefined || (onFlag === "--on" && on !== undefined && isRequestId(on) && extra.length === 0);
+  if (target === undefined || !TARGET.test(target) || flag !== "--reason" || reason === undefined || !onValid) {
     context.stderr(USAGE);
     return EXIT.usage;
   }
@@ -22,7 +25,7 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
-  const outcome = await amendSpec({ root, target, reason });
+  const outcome = await amendSpec({ root, target, reason, ...(on === undefined ? {} : { on }) });
   const problems = [
     ...outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message })),
     ...outcome.gates.flatMap((record) => record.problems),

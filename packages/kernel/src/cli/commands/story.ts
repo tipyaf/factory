@@ -10,11 +10,16 @@ import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { parseReasonAndCause } from "../../gate/override.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { problem } from "../../spec/common.ts";
-import { findFactoryRoot } from "../../spec/project.ts";
+import { git } from "../../git/git.ts";
+import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
+import { appendRecord, CORRECTIONS_FILE } from "../../state/records.ts";
+import { readSteps } from "../../state/steps.ts";
+import { parseCorrectOptions, planCorrection } from "../../story/correct.ts";
+import { join } from "node:path";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -63,8 +68,29 @@ async function run(context: CommandContext, story: StoryContext): Promise<number
 
 function valid(name: string, target: string | undefined, rest: readonly string[]): target is string {
   if (target === undefined || !TARGET.test(target)) return false;
+  if (name === "correct") return parseCorrectOptions(rest) !== undefined;
   if (name === "retry") return parseReasonAndCause(rest) !== undefined;
   return rest.length === 0 && (name in STEPS || name === "run" || name === "status");
+}
+
+/** `fx story correct`: appends the correction record of a landed story (REQ-020/S-6). */
+async function correct(context: CommandContext, json: boolean, root: string, target: string, rest: readonly string[]): Promise<number> {
+  const options = parseCorrectOptions(rest);
+  const level = readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
+  if (options === undefined || level === undefined) {
+    context.stderr(USAGE);
+    return EXIT.usage;
+  }
+  const name = (await git(["config", "user.name"], root)).stdout.trim();
+  const plan = planCorrection({ ...options, steps: await readSteps(root), target, by: name === "" ? "unknown" : name, level, at: systemClock() });
+  if (!plan.ok) {
+    const failed = { step: "correct", target, ok: false, problems: plan.problems };
+    context.stdout(json ? JSON.stringify(failed) + "\n" : plan.problems.map((item) => `${item.code} ${item.message}\n`).join("") + `correct ${target}: failed\n`);
+    return EXIT.problems;
+  }
+  await appendRecord(join(root, CORRECTIONS_FILE), plan.correction);
+  context.stdout(json ? JSON.stringify({ step: "correct", target, ok: true, correction: plan.correction }) + "\n" : `corrected ${target}: ${plan.correction.cause}\n`);
+  return EXIT.ok;
 }
 
 /** `fx story <step> <target>`, `fx story run|status <target>` and `fx story retry` (REQ-004). */
@@ -72,7 +98,8 @@ export const storyCommand: Command = {
   name: "story",
   summary: "Run the story loop: story start|red|green|land|review|fix|run|status|retry <REQ-nnn/S-n>",
   async run(context) {
-    const [name = "", target, ...rest] = context.args;
+    const [name = "", target, ...all] = context.args;
+    const rest = name === "correct" ? all.filter((arg) => arg !== "--json") : all;
     if (!valid(name, target, rest)) {
       context.stderr(USAGE);
       return EXIT.usage;
@@ -82,6 +109,7 @@ export const storyCommand: Command = {
       context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
       return EXIT.usage;
     }
+    if (name === "correct") return correct(context, context.json || all.includes("--json"), root, target, rest);
     const story = await openStory(root, target);
     if (Array.isArray(story)) return report(context, name, target, { ok: false, problems: story });
     if (name === "run") return run(context, story);

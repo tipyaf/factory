@@ -26,3 +26,10 @@ describe("formatLevelCheck", () => {
     expect(text).toBe("L1 → L2: 10/10 consecutive stories without human correction — met\n");
   });
 });
+
+describe("REQ-020/S-6 formatLevelCheck with test-only stories", () => {
+  it("REQ-020/S-6/AC-2 appends the number of test-only stories left out", () => {
+    const text = formatLevelCheck({ from: "L1", to: "L2", count: 2, threshold: 10, met: false, testsOnly: 1, bypasses: [] });
+    expect(text).toBe("L1 → L2: 2/10 consecutive stories without human correction — not met (1 test-only stories not counted)\n");
+  });
+});
