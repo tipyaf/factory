@@ -1,0 +1,28 @@
+import { readFile } from "node:fs/promises";
+import { describe, expect, it } from "vitest";
+import { promptTemplates } from "../../../src/loop/prompt-templates.ts";
+import { disputePrompt, fixRedPrompt, redPrompt } from "../../../src/story/prompts.ts";
+import { DISPUTE_INPUT, FIX_RED_INPUT, RED_CODE_INPUT, RED_TESTS_INPUT } from "../../support/prompt-inputs.ts";
+
+/** The prompt of `main` at `f26fb27` for the same input. */
+async function fixture(name: string): Promise<string> {
+  return readFile(new URL(`../../fixtures/prompts/${name}.txt`, import.meta.url), "utf8");
+}
+
+describe("REQ-021/S-1 the repository's templates keep the wording", () => {
+  it("REQ-021/S-1/AC-4 the red prompts of a code and a tests story are unchanged", async () => {
+    const templates = await promptTemplates();
+    const code = { ...RED_CODE_INPUT, templates };
+    const tests = { ...RED_TESTS_INPUT, templates };
+    expect(redPrompt(code)).toBe(await fixture("red-code"));
+    expect(redPrompt(tests)).toBe(await fixture("red-tests"));
+  });
+
+  it("REQ-021/S-1/AC-4 the dispute and fix round prompts are unchanged", async () => {
+    const templates = await promptTemplates();
+    const dispute = { ...DISPUTE_INPUT, templates };
+    const fix = { ...FIX_RED_INPUT, templates };
+    expect(disputePrompt(dispute)).toBe(await fixture("dispute"));
+    expect(fixRedPrompt(fix)).toBe(await fixture("fix-red"));
+  });
+});

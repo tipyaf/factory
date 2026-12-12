@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { redPrompt } from "../../../src/story/prompts.ts";
 import { checkRed, missingModule, namesCriterion, type RedCheck } from "../../../src/story/red.ts";
 
@@ -55,7 +56,7 @@ describe("REQ-004/S-3 red gate decisions", () => {
 
 describe("REQ-004/S-3 red prompt and load errors", () => {
   it("REQ-004/S-3/AC-5 the retry prompt lists the previous problems", () => {
-    const input = { target: "REQ-010/S-1", storyPath: "s.md", storyText: "  Story text.\n", rules: [{ id: "TST-001", text: "Name the AC.\n" }], testDir: "t", helpers: [] };
+    const input = { target: "REQ-010/S-1", templates: repoTemplates(), storyPath: "s.md", storyText: "  Story text.\n", rules: [{ id: "TST-001", text: "Name the AC.\n" }], testDir: "t", helpers: [] };
     const first = redPrompt({ ...input, problems: [] });
     expect(first).toBe(
       [

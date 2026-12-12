@@ -1,0 +1,75 @@
+Write the failing tests of story REQ-010/S-1. You may only change files under packages/demo/test/.
+
+## Story (.factory/requests/REQ-010/stories/S-1.md)
+
+---
+format: 1
+id: S-1
+request: REQ-010
+---
+## Behaviour
+Double and half a number.
+
+## Acceptance criteria
+
+### AC-1 — Doubles
+Given 2, then 4.
+
+### AC-2 — Halves
+Given 4, then 2.
+
+## Rules
+
+### TST-001
+
+Each test title starts with the full AC ID.
+
+### CODE-004
+
+Decisions live in pure functions.
+
+I/O stays thin.
+
+## Project layout
+
+- Component: packages/demo
+- Source folder: packages/demo/src/
+- Unit tests: packages/demo/test/unit/
+- Integration tests: packages/demo/test/integration/
+
+## Test commands
+
+unit: pnpm vitest run <test files>
+integration: pnpm vitest run -c vitest.integration.config.ts <test files>
+
+## Test budget
+
+At most 3 tests per AC.
+
+## Answers to your questions
+
+### Q-1
+
+Question: Does half round down?
+
+Answer: Yes, toward zero.
+
+### Q-2
+
+Question: Is 0 a valid input?
+
+Answer: It is.
+
+## Existing test helpers
+
+- packages/demo/test/support/numbers.ts
+- packages/demo/test/fixtures/four.json
+
+## The previous attempt failed the red gate
+
+- RED_AC_UNCOVERED REQ-010/S-1/AC-2 is named by no test title
+- RED_NOT_FAILING t/unit/double.test.ts: "REQ-010/S-1/AC-1 doubles" passes before any code is written
+
+## The previous attempt failed the check: question file
+
+- QUESTION_FIELD question is missing

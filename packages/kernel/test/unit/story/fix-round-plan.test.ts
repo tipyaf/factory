@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { blockingRedProblems, fixRoundPlan, openProofs, roundResults } from "../../../src/story/fix.ts";
 import { fixRedPrompt } from "../../../src/story/prompts.ts";
 import type { ClassifiedFinding } from "../../../src/story/review.ts";
@@ -80,7 +81,7 @@ describe("fix round: proofs and plan", () => {
   });
 
   it("tells the test author how a test gap is closed", () => {
-    const prompt = fixRedPrompt({ target: "REQ-010/S-1", storyPath: "S-1.md", storyText: "Story.", rules: [], findings: [finding("Gap", "A", "true")], problems: [] });
+    const prompt = fixRedPrompt({ target: "REQ-010/S-1", templates: repoTemplates(), storyPath: "S-1.md", storyText: "Story.", rules: [], findings: [finding("Gap", "A", "true")], problems: [] });
     expect(prompt).toContain("Only for a test gap, where the code is right but the tests miss it (a surviving mutant, a missing test), the tests pass now and the finding's proof command must succeed once they exist.");
   });
 });
