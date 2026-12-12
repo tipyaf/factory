@@ -3,7 +3,7 @@
 - Data as of `4c0cd67` (`origin/main`, 2026-12-12)
 - Sources: `.factory/state/steps.jsonl` (387 records), `runs.jsonl` (314), `gates.jsonl` (200), `overrides.jsonl` (16)
 - Goal: the raw data W2 needs to set stuck-detection thresholds. [03-waves.md](../bootstrap/03-waves.md), W2: "Stuck-detection thresholds calibrated from W1 data." **This document does not propose thresholds**; it reports what the records hold, and lists what could not be interpreted instead of guessing.
-- Method: every figure comes from the commands in the [appendix](#appendix-commands) (node script kept in `/tmp`, not committed). Median and p90 use linear interpolation. The [W1 review](../bootstrap/reviews/W1.md) section 3 finding 10 is the previous calibration input ("max_green_runs 3 → 2", immediate dispute or defect when the failing check lies only in files the developer may not write); this document measures the records it drew on.
+- Method: every figure comes from the commands in the [appendix](#appendix-commands) (node scripts kept in `/tmp`, not committed). Median and p90 use linear interpolation. The wall-clock figures of section c are shown with and without the gaps without any record of the section after it (definition and cutoff there). The [W1 review](../bootstrap/reviews/W1.md) section 3 finding 10 is the previous calibration input ("max_green_runs 3 → 2", immediate dispute or defect when the failing check lies only in files the developer may not write); this document measures the records it drew on.
 
 ## a) Attempts per story-step
 
@@ -45,19 +45,39 @@ Review is the slow step kind (median 189 s, max 382.9 s); every other kind has a
 
 First record of the story in `steps.jsonl` (a `started` record, or an earlier `defect`/other step record) to the `landed` record. All 73 stories in the records landed (73 `landed` records, one per story); REQ-019's stories have no records at this commit (lot 2.0e runs on the integration branch, not merged). Note: `steps.jsonl` holds **no `verify` records** — specs-gate runs appear only in `runs.jsonl` and `gates.jsonl`.
 
-- Median: **152.4 s** (2.5 min)
-- p90: **2 581.5 s** (43.0 min)
-- Max: **145 256.6 s** (40.3 h)
+The wall clock holds the 6 gaps without any record of the next section: 70.09 h in total, on 5 stories, session stops outside the loop. Both views are given; the without-gaps view subtracts those gaps. A recorded pause stays in the wall clock (it is a recorded event, not a gap).
 
-The five slowest stories, with the reasons the records show:
+| | Median | p90 | Max |
+|---|---|---|---|
+| With gaps (every wait) | 152.4 s (2.5 min) | 2 581.5 s (43.0 min) | 145 256.6 s (40.3 h, REQ-015/S-2) |
+| Without gaps (session stops removed) | 152.4 s (2.5 min) | 1 045.3 s (17.4 min) | 8 497.9 s (2.36 h, REQ-016/S-5) |
 
-| Story | Wall clock | What the records show |
-|---|---|---|
-| REQ-015/S-2 | 145 256.6 s (40.3 h) | 12 runs; 2 defects (`review_failed` 2026-12-09T16:07Z, `review_red_failed` 2026-12-09T19:06Z); 2 overrides, both usage limit ("reviewer run cut by the subscription 5-hour usage limit" 2026-12-09T19:02Z; "review_red runs refused by the subscription weekly usage limit (429 usage_limit_reached, 0 tokens)" 2026-12-11T08:14Z). Between the last 2026-12-09 record (19:06Z) and the next one (2026-12-11T08:17Z) there is a ~37 h gap with no record; the overrides name the usage limit, nothing else. |
-| REQ-008/S-3 | 43 322.8 s (12.0 h) | 10 runs; 3 `started` records (story retried twice); 2 stuck defects; 2 overrides (red test lint, unlintable at red, "reset and rerun from red", hotfix PRs #4 and #7); 7 runs on its green step (section a). |
-| REQ-015/S-5 | 40 903.6 s (11.4 h) | 8 runs; no defect, no override, no `paused` record. The wall clock is one gap: the `review_red` run of 2026-12-11T09:33:17Z ended `error` after 17.7 s (6 turns, 0.19 USD), and the successful retry ran at 2026-12-11T20:43:46Z — an 11.2 h gap with **no record stating why** (see [Records I could not interpret](#records-i-could-not-interpret)). |
-| REQ-012/S-7 | 15 766.2 s (4.4 h) | 9 runs; 1 stuck defect; 1 override: "stuck: developer runs killed by the usage limit; fix round could not resume after its review red (kernel gap); hotfix PR #14 merged" 2026-12-09T00:25Z. |
-| REQ-012/S-3 | 10 486.5 s (2.9 h) | 5 runs; 1 `review_failed` defect; 1 override: "review_failed: subscription usage limit (API 429) during review; infrastructure, not the story" 2026-12-08T19:11Z. |
+The median does not move (the gaps sit in the five slowest stories only); p90 drops from 43.0 min to 17.4 min and the max from 40.3 h to 2.36 h. REQ-016/S-5's without-gaps value still holds its recorded 2.20 h pause (section e).
+
+The five slowest stories (with gaps), their without-gaps wall clock, and the reasons the records show:
+
+| Story | Wall clock (with gaps) | Without gaps | What the records show |
+|---|---|---|---|
+| REQ-015/S-2 | 145 256.6 s (40.3 h) | 1 092.5 s (18.2 min) | 12 runs; 2 defects (`review_failed` 2026-12-09T16:07Z, `review_red_failed` 2026-12-09T19:06Z); 2 overrides, both usage limit ("reviewer run cut by the subscription 5-hour usage limit" 2026-12-09T19:02Z; "review_red runs refused by the subscription weekly usage limit (429 usage_limit_reached, 0 tokens)" 2026-12-11T08:14Z); 2 gaps without any record (37.14 h and 2.91 h, next section). |
+| REQ-008/S-3 | 43 322.8 s (12.0 h) | 560.5 s (9.3 min) | 10 runs; 3 `started` records (story retried twice); 2 stuck defects; 2 overrides (red test lint, unlintable at red, "reset and rerun from red"; the second names hotfix PR #7); 7 runs on its green step (section a); 1 gap without any record (11.88 h). |
+| REQ-015/S-5 | 40 903.6 s (11.4 h) | 674.5 s (11.2 min) | 8 runs; no defect, no override, no `paused` record. The wall clock is one gap: the `review_red` run of 2026-12-11T09:33:17Z ended `error` after 17.7 s (6 turns, 0.19 USD), and the successful retry ran at 2026-12-11T20:43:46Z — an 11.17 h gap that no record explains (next section; see also [Records I could not interpret](#records-i-could-not-interpret)). |
+| REQ-012/S-7 | 15 766.2 s (4.4 h) | 707.3 s (11.8 min) | 9 runs; 1 stuck defect; 1 override: "stuck: developer runs killed by the usage limit; fix round could not resume after its review red (kernel gap); hotfix PR #14 merged" 2026-12-09T00:25Z; 1 gap without any record (4.18 h). |
+| REQ-012/S-3 | 10 486.5 s (2.9 h) | 363.5 s (6.1 min) | 5 runs; 1 `review_failed` defect; 1 override: "review_failed: subscription usage limit (API 429) during review; infrastructure, not the story" 2026-12-08T19:11Z; 1 gap without any record (2.81 h). |
+
+## Gaps without any record (excluded from the threshold data)
+
+Definition: an interval of at least 1 h between two consecutive records of the same story (any of the four files), inside its build window (first `steps.jsonl` record to `landed`), not covered by a `paused` record. The 1 h cutoff sits in a natural break: the largest such gap under 1 h is 41.6 min (REQ-008/S-7, defect → override), while the loop's own waits (gate time, review start, dispute rulings, green → review) are all under 7 min. Per the orchestrator's ANSWER (coord log, 13:45Z), these are "session stopped outside the loop, e.g. usage limit before REQ-015's pause existed, or waiting for the orchestrator": excluded from the threshold data, reported here (story, start, end, length).
+
+| Story | Start | End | Length | What the gap ends at |
+|---|---|---|---|---|
+| REQ-015/S-2 | 2026-12-09T19:06:28Z | 2026-12-11T08:14:50Z | 37.14 h | override: "review_red runs refused by the subscription weekly usage limit (429 usage_limit_reached, 0 tokens); W1 finding 4, fixed by REQ-015/S-1 once merged" |
+| REQ-008/S-3 | 2026-12-07T21:16:41Z | 2026-12-08T09:09:23Z | 11.88 h | override: "red test failed lint again (restrict-plus-operands), unlintable at red; red gate lint hotfix PR #7 merged; reset and rerun from red" |
+| REQ-015/S-5 | 2026-12-11T09:33:17Z | 2026-12-11T20:43:46Z | 11.17 h | the retried `review_red` run (success, 64.1 s) — **no record states why the wait happened** |
+| REQ-012/S-7 | 2026-12-08T20:14:48Z | 2026-12-09T00:25:47Z | 4.18 h | override: "stuck: developer runs killed by the usage limit; fix round could not resume after its review red (kernel gap); hotfix PR #14 merged" |
+| REQ-015/S-2 | 2026-12-09T16:07:38Z | 2026-12-09T19:02:00Z | 2.91 h | override: "reviewer run cut by the subscription 5-hour usage limit (W1 finding 4, fixed by REQ-015/S-1 once merged); no code or spec problem" |
+| REQ-012/S-3 | 2026-12-08T16:22:18Z | 2026-12-08T19:11:01Z | 2.81 h | override: "review_failed: subscription usage limit (API 429) during review; infrastructure, not the story" |
+
+6 gaps, 70.09 h in total, on 5 stories; 5 of the 6 end at an override record naming the cause (4 usage limit, 1 lint reset). Not in this category: gaps of 5 min to 1 h (the loop's own waits and the shorter defect → override waits: 41.6 min, 20.4 min, 18.5 min, 15.1 min, 13.6 min, 11.1 min, 9.4 min, …), the recorded pause of REQ-016/S-5 (2.20 h, section e), and the lifecycle intervals between a story's specs gate and its build start (before the build window).
 
 ## d) Failure statuses and gate failure codes
 
@@ -95,23 +115,23 @@ Exactly **one `paused` step record** exists: REQ-016/S-5, `at` 2026-12-11T23:27:
 
 - **11 token-less runs** (`runs.jsonl`, 0 tokens, `status: error`, 397 to 546 ms, 1 turn): REQ-008/S-3 green ×1, REQ-012/S-3 review ×1, REQ-012/S-7 review_fixed ×2, REQ-015/S-2 review ×1 + review_red ×2 + diagnose ×1, REQ-019/S-4 to S-6 verify ×3. The override reasons name the subscription usage limit for the W1 and REQ-015 episodes; PR #27 says the four REQ-019 verify errors "stopped by the usage limit, re-run". `runs.jsonl` itself does not record a reason.
 - The REQ-019/S-3 verify error is a partial run (0.19 USD), not token-less; its re-run passed.
-- Long waits without any record: the ~37 h gap of REQ-015/S-2 (section c) and the 11.2 h gap of REQ-015/S-5 (section c). Whether they were usage-limit waits is not in the records.
+- Long waits without any record: see [Gaps without any record](#gaps-without-any-record-excluded-from-the-threshold-data) — 6 gaps, 70.09 h on 5 stories. The two gaps of REQ-015/S-2 end at overrides naming the weekly and the 5-hour usage limit; the 11.17 h gap of REQ-015/S-5 has no record stating a cause.
 
 ## Records I could not interpret
 
 Listed instead of guessed:
 
 1. **The cause of the 19 `error` runs is not in `runs.jsonl`** — no reason field. Causes attributed above come from `overrides.jsonl` reasons and PR bodies (#25, #27); for REQ-016/S-5 red attempt 2 (token-less, after the `paused` record) the link to the pause is by timing only.
-2. **The 11.2 h gap of REQ-015/S-5** (section c): no record of any kind between the failed `review_red` run and its successful retry. Nothing in the state files says whether it was a usage-limit wait, a human decision or an idle loop.
+2. **The 11.17 h gap of REQ-015/S-5** (now listed in [Gaps without any record](#gaps-without-any-record-excluded-from-the-threshold-data)): no record of any kind between the failed `review_red` run and its successful retry. Nothing in the state files says whether it was a usage-limit wait, a human decision or an idle loop.
 3. **`steps.jsonl` has no `verify` records**: specs-gate verifier runs are recorded only in `runs.jsonl` and `gates.jsonl` (stage `specs`). Wall-clock computations per story therefore ignore specs-gate time entirely.
 4. **The `attempt` field restarts at 1 after a story retry** (42 story-steps hold repeated attempt numbers). Attempt numbers identify a run only within one uninterrupted story run; there is no field linking a run to the retry that produced it.
 5. **`discard` records hold no reason**, only the discarded `paths`; the W1 review calls them "fix round or dispute leftovers".
 6. **The `by` field of every override is `yannickb`** (16/16), while W1 distinguishes "the user or the orchestrator"; the records do not tell which side acted.
-7. **`duration_ms` and `at` disagree on ordering**: 86 of 235 consecutive same-story run pairs start before the previous run's `at + duration_ms` (measured in [run-costs.md](run-costs.md), section 3). Wall-clock figures above use step-record `at` values only, never `duration_ms`, but any threshold set on `duration_ms` should know this.
+7. **`duration_ms` and the run's `at` measure different things**: a run record's `at` is the **end** of the run ([claude-code.ts:139](../../packages/kernel/src/engine/claude-code.ts), taken after the awaited `execute`), so a run's start is `at − duration_ms`. The first version of [run-costs.md](run-costs.md) read `at` as the start and reported 86 "negative gaps"; that reading is corrected there (PR #34). The wall-clock figures above use step-record `at` values (event times) only, never `duration_ms`.
 
 ## Appendix: commands
 
-Run from the repository root at `4c0cd67`. The script below is kept in `/tmp` (not committed); recreate it with this heredoc, then run `node /tmp/stuck-data-analysis.mjs`. It prints every figure of this document except the override-reason quotes and the PR citations.
+Run from the repository root at `4c0cd67` (`git switch --detach 4c0cd67` first if you are on a later commit: the branch base holds newer records — `runs.jsonl` and `steps.jsonl` have grown since, and every figure of this document measures the 314 runs / 387 step records of `4c0cd67`). The scripts below are kept in `/tmp` (not committed); recreate them with the heredocs, then run them. The first prints every figure except the override-reason quotes, the PR citations and the gaps; the second prints the gaps and both wall-clock views.
 
 ```bash
 cat > /tmp/stuck-data-analysis.mjs <<'EOF'
@@ -254,4 +274,90 @@ jq -r 'select(.target=="REQ-015/S-2") | [.at, .step] | @tsv' .factory/state/step
 jq -r 'select(.target=="REQ-008/S-3") | [.at, .step] | @tsv' .factory/state/steps.jsonl | sort  # its timeline
 jq -c 'select(has("diagnosis")) | {at,target,kind,diagnosis:(.diagnosis|if . then {cause} else null end)}' .factory/state/steps.jsonl  # verifier diagnoses
 grep -n "Stuck-detection" docs/bootstrap/03-waves.md                                # the W2 sentence
+```
+The gaps without any record (section "Gaps without any record") and the two wall-clock views:
+
+```bash
+cat > /tmp/gaps-within-build.mjs <<'EOF'
+// Gaps without any record inside each story's build window (first steps record -> landed).
+// Run from repo root. Cutoff: 1 hour; a gap starting at a `paused` record is covered by it.
+import { readFileSync } from "node:fs";
+
+const read = (f) => readFileSync(`.factory/state/${f}.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const steps = read("steps");
+const sources = [
+  ["steps", steps], ["runs", read("runs")], ["gates", read("gates")], ["overrides", read("overrides")],
+];
+const all = [];
+for (const [name, records] of sources) for (const r of records) if (r.target) all.push({ ...r, file: name });
+
+const byStory = new Map();
+for (const r of all) { if (!byStory.has(r.target)) byStory.set(r.target, []); byStory.get(r.target).push(r); }
+
+function pct(values, q) {
+  const s = [...values].sort((a, b) => a - b);
+  const pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+  return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+}
+const fmt = (x, d = 1) => x.toFixed(d);
+
+const wallsWith = [], wallsWithout = [];
+const gapReport = [];
+for (const [target, rs] of byStory) {
+  const storySteps = rs.filter((r) => r.file === "steps");
+  const landed = storySteps.filter((r) => r.step === "landed");
+  if (landed.length === 0) continue;
+  const start = Math.min(...storySteps.map((r) => new Date(r.at).getTime()));
+  const end = new Date(landed[0].at).getTime();
+  const inWindow = rs.filter((r) => { const t = new Date(r.at).getTime(); return t >= start && t <= end; });
+  inWindow.sort((a, b) => new Date(a.at) - new Date(b.at));
+  let gapSum = 0;
+  const storyGaps = [];
+  for (let i = 1; i < inWindow.length; i++) {
+    const from = inWindow[i - 1], to = inWindow[i];
+    const ms = new Date(to.at).getTime() - new Date(from.at).getTime();
+    if (ms >= 3600000 && from.step !== "paused") {
+      storyGaps.push({ from, to, ms });
+      gapSum += ms;
+    }
+  }
+  for (const g of storyGaps) {
+    gapReport.push({ target, start: g.from.at, end: g.to.at, ms: g.ms,
+      fromLabel: `${g.from.file}:${g.from.step ?? g.from.stage}`, toLabel: `${g.to.file}:${g.to.step ?? g.to.stage}` });
+  }
+  wallsWith.push({ target, seconds: (end - start) / 1000 });
+  wallsWithout.push({ target, seconds: (end - start - gapSum) / 1000 });
+}
+
+console.log(`## gaps without any record (build window, >= 1 h, not paused): ${gapReport.length}`);
+for (const g of gapReport.sort((a, b) => b.ms - a.ms)) {
+  console.log(`${g.target}\t${g.start} -> ${g.end}\t${(g.ms / 3600000).toFixed(2)} h\t(${g.fromLabel} -> ${g.toLabel})`);
+}
+const wWith = wallsWith.map((x) => x.seconds), wWithout = wallsWithout.map((x) => x.seconds);
+console.log(`\n## wall clock: ${wallsWith.length} stories`);
+console.log(`with gaps:    median ${fmt(pct(wWith, 0.5))} s, p90 ${fmt(pct(wWith, 0.9))} s, max ${fmt(Math.max(...wWith))} s`);
+console.log(`without gaps: median ${fmt(pct(wWithout, 0.5))} s, p90 ${fmt(pct(wWithout, 0.9))} s, max ${fmt(Math.max(...wWithout))} s`);
+console.log(`\n## 5 slowest (with gaps), and their without-gaps value`);
+for (const s of [...wallsWith].sort((a, b) => b.seconds - a.seconds).slice(0, 5)) {
+  const wo = wallsWithout.find((x) => x.target === s.target);
+  console.log(`${s.target}\t${fmt(s.seconds)} s\twithout: ${fmt(wo.seconds)} s`);
+}
+console.log(`\n## largest within-window gaps under 1 h (context for the cutoff)`);
+const sub = [];
+for (const [target, rs] of byStory) {
+  const storySteps = rs.filter((r) => r.file === "steps");
+  const landed = storySteps.filter((r) => r.step === "landed");
+  if (landed.length === 0) continue;
+  const start = Math.min(...storySteps.map((r) => new Date(r.at).getTime()));
+  const end = new Date(landed[0].at).getTime();
+  const inWindow = rs.filter((r) => { const t = new Date(r.at).getTime(); return t >= start && t <= end; });
+  inWindow.sort((a, b) => new Date(a.at) - new Date(b.at));
+  for (let i = 1; i < inWindow.length; i++) {
+    const ms = new Date(inWindow[i].at).getTime() - new Date(inWindow[i-1].at).getTime();
+    if (ms >= 300000 && ms < 3600000) sub.push({ target, ms, from: `${inWindow[i-1].file}:${inWindow[i-1].step ?? inWindow[i-1].stage}`, to: `${inWindow[i].file}:${inWindow[i].step ?? inWindow[i].stage}` });
+  }
+}
+for (const g of sub.sort((a, b) => b.ms - a.ms).slice(0, 10)) console.log(`${g.target}\t${(g.ms/60000).toFixed(1)} min\t(${g.from} -> ${g.to})`);
+EOF
+node /tmp/gaps-within-build.mjs
 ```
