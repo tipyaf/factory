@@ -9,7 +9,6 @@ The file is a YAML mapping with `format: 1` and `items`, a list with one entry p
 ## Items to judge
 
 {{items}}
-
 {{rule}}## Story ({{story-path}})
 
 {{story-text}}

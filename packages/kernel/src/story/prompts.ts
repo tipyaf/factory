@@ -218,7 +218,7 @@ export function diagnosisPrompt(input: DiagnosisPromptInput): string {
     kind: input.kind,
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
-    problems: problemLines(input.problems).join("\n"),
+    problems: problemLines(input.problems).map((line) => `\n${line}`).join(""),
     output: input.checkOutput.trim() === "" ? "" : tail(input.checkOutput).trimEnd(),
   });
 }
@@ -244,7 +244,7 @@ export function verdictPrompt(input: VerdictPromptInput): string {
   const name = ["rule", ...words].join("-");
   return render(input.templates, "verdict", {
     target: input.target,
-    items: input.items.map((item) => `- ${item}`).join("\n"),
+    items: input.items.map((item) => `- ${item}\n`).join(""),
     rule: input.items.includes("ac-verifiable") ? render(input.templates, name, {}) : "",
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),

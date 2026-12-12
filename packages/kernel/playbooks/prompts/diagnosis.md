@@ -12,7 +12,6 @@ The file is a YAML mapping with exactly these keys:
 {{story-text}}
 
 ## Defect: {{kind}}
-
 {{problems}}{{#output}}
 
 ## Last check output
