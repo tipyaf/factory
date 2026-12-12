@@ -25,6 +25,7 @@ import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests, runTestChecks, storyTestSources } from "./story-tests.ts";
 import { changedFiles, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
+import { promptTemplates } from "./prompt-templates.ts";
 
 const ATTEMPTS = 2;
 
@@ -153,7 +154,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = fixRedPrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
+    const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);

@@ -1,6 +1,7 @@
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
+import { renderTemplate } from "./template.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
 export interface PromptRunner {
@@ -8,19 +9,32 @@ export interface PromptRunner {
   readonly command: string;
 }
 
+/** The loaded prompt templates by name. */
+export type PromptTemplates = Readonly<Record<string, string>>;
+
+/** Renders the template `name`; a missing template or a template problem is an internal error of the kernel. Pure. */
+function render(templates: PromptTemplates, name: string, values: Readonly<Record<string, string>>): string {
+  const template = templates[name];
+  if (template === undefined) throw new Error(`prompt template ${name} is missing`);
+  const rendered = renderTemplate(template, values);
+  const first = rendered.problems[0];
+  if (first !== undefined) throw new Error(`prompt template ${name}: ${first.code} ${first.message}`);
+  return rendered.text;
+}
+
 /** The `## Project layout` and `## Test commands` sections; a section without its input is left out. Pure. */
-export function factSections(component: string | undefined, runners: readonly PromptRunner[] | undefined): string[] {
+export function factSections(component: string | undefined, runners: readonly PromptRunner[] | undefined, templates: PromptTemplates): string {
+  return render(templates, "facts", {
+    component: component ?? "",
+    runners: (runners ?? []).map((runner) => `${runner.name}: ${runner.command.replaceAll("{files}", "<test files>")}`).join("\n"),
+  });
+}
+
+/** The fact sections as lines, for the reviewer's prompt, which moves to a template in S-2. */
+function reviewFactLines(component: string | undefined, runners: readonly PromptRunner[] | undefined): string[] {
   const lines: string[] = [];
   if (component !== undefined) {
-    lines.push(
-      "",
-      "## Project layout",
-      "",
-      `- Component: ${component}`,
-      `- Source folder: ${component}/src/`,
-      `- Unit tests: ${component}/test/unit/`,
-      `- Integration tests: ${component}/test/integration/`,
-    );
+    lines.push("", "## Project layout", "", `- Component: ${component}`, `- Source folder: ${component}/src/`, `- Unit tests: ${component}/test/unit/`, `- Integration tests: ${component}/test/integration/`);
   }
   if (runners !== undefined) {
     lines.push("", "## Test commands", "", ...runners.map((runner) => `${runner.name}: ${runner.command.replaceAll("{files}", "<test files>")}`));
@@ -35,9 +49,9 @@ export interface PromptAnswer {
 }
 
 /** The `## Answers to your questions` section; empty without answers. Pure. */
-export function answerSection(answers: readonly PromptAnswer[] | undefined): string[] {
-  if (answers === undefined || answers.length === 0) return [];
-  return ["", "## Answers to your questions", ...answers.flatMap((item) => ["", `### ${item.id}`, "", `Question: ${item.question.trim()}`, "", `Answer: ${item.text.trim()}`])];
+export function answerSection(answers: readonly PromptAnswer[] | undefined, templates: PromptTemplates): string {
+  const items = (answers ?? []).map((item) => `\n\n### ${item.id}\n\nQuestion: ${item.question.trim()}\n\nAnswer: ${item.text.trim()}`).join("");
+  return render(templates, "answers", { answers: items });
 }
 
 export interface RedPromptInput {
@@ -60,38 +74,35 @@ export interface RedPromptInput {
   readonly kind?: StoryKind;
   /** Predicted files the test author may write besides the tests. */
   readonly writableFiles?: readonly string[];
+  readonly templates: PromptTemplates;
 }
 
 function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
   return problems.map((item) => `- ${item.code} ${item.message}`);
 }
 
+/** The rules as sections, each after a blank line. */
+function ruleSections(rules: readonly { readonly id: string; readonly text: string }[]): string {
+  return rules.map((rule) => `\n\n### ${rule.id}\n\n${rule.text.trim()}`).join("");
+}
+
 /** The prompt of a test author run (REQ-004/S-3). Pure. */
 export function redPrompt(input: RedPromptInput): string {
-  const testsOnly = input.kind === "tests";
-  const lines = [
-    testsOnly
-      ? `Write the tests of story ${input.target}. The tests prove behaviour the current code already has, so each must pass on the current code. You may only change files under ${input.testDir}/${(input.writableFiles ?? []).length > 0 ? ` and these predicted files: ${(input.writableFiles ?? []).join(", ")}` : ""}.`
-      : `Write the failing tests of story ${input.target}. You may only change files under ${input.testDir}/.`,
-    "",
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    "## Rules",
-  ];
-  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push(...factSections(input.component, input.runners));
-  if (input.budget !== undefined) lines.push("", "## Test budget", "", `At most ${String(input.budget)} tests per AC.`);
-  lines.push(...answerSection(input.answers));
-  lines.push("", "## Existing test helpers", "", ...(input.helpers.length === 0 ? ["(none)"] : input.helpers.map((path) => `- ${path}`)));
-  if (input.problems.length > 0) {
-    lines.push("", "## The previous attempt failed the red gate", "", ...problemLines(input.problems));
-  }
-  if (input.questionProblems !== undefined && input.questionProblems.length > 0) {
-    lines.push("", "## The previous attempt failed the check: question file", "", ...problemLines(input.questionProblems));
-  }
-  return lines.join("\n") + "\n";
+  const writable = input.writableFiles ?? [];
+  return render(input.templates, input.kind === "tests" ? "red-tests" : "red", {
+    target: input.target,
+    "test-dir": input.testDir,
+    "writable-files": writable.join(", "),
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    rules: ruleSections(input.rules),
+    facts: factSections(input.component, input.runners, input.templates),
+    budget: input.budget === undefined ? "" : String(input.budget),
+    answers: answerSection(input.answers, input.templates),
+    helpers: input.helpers.map((path) => `- ${path}`).join("\n"),
+    problems: problemLines(input.problems).join("\n"),
+    "question-problems": problemLines(input.questionProblems ?? []).join("\n"),
+  });
 }
 
 export interface DisputePromptInput {
@@ -112,37 +123,27 @@ export interface DisputePromptInput {
   readonly problems: readonly Problem[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
+  readonly templates: PromptTemplates;
 }
 
 /** The prompt of a test author arbitration run (REQ-009/S-5). Pure. */
 export function disputePrompt(input: DisputePromptInput): string {
   const { dispute } = input;
-  const lines = [
-    `The developer disputed a test of story ${input.target}: rule on dispute ${String(input.n)}.`,
-    `Write \`.fx/ruling.yaml\` with \`format: 1\`, \`verdict\` (\`accepted\` or \`rejected\`) and \`reason\`.`,
-    `- \`accepted\`: the test is wrong; fix it. You may only change files under ${input.testDir}/ and the fixed test must still fail for the right reason.`,
-    "- `rejected`: the test matches its criterion; change no file.",
-    "",
-    "## The dispute",
-    "",
-    `- Test: ${dispute.test}`,
-    `- Title: ${dispute.title}`,
-    `- Criterion: ${dispute.criterion}`,
-    `- Claim: ${dispute.claim}`,
-    `- Evidence: ${dispute.evidence}`,
-    "",
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    "## Rules",
-  ];
-  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push(...factSections(input.component, input.runners));
-  if (input.problems.length > 0) {
-    lines.push("", "## The previous ruling was refused", "", ...problemLines(input.problems));
-  }
-  return lines.join("\n") + "\n";
+  return render(input.templates, "dispute", {
+    target: input.target,
+    n: String(input.n),
+    "test-dir": input.testDir,
+    test: dispute.test,
+    title: dispute.title,
+    criterion: dispute.criterion,
+    claim: dispute.claim,
+    evidence: dispute.evidence,
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    rules: ruleSections(input.rules),
+    facts: factSections(input.component, input.runners, input.templates),
+    problems: problemLines(input.problems).join("\n"),
+  });
 }
 
 export interface ReviewPromptInput {
@@ -172,7 +173,7 @@ export function reviewPrompt(input: ReviewPromptInput): string {
     "## Rules",
   ];
   for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push(...factSections(input.component, input.runners));
+  lines.push(...reviewFactLines(input.component, input.runners));
   lines.push("", "## Diff of the story branch", "", "```diff", tail(input.diff, DIFF_LIMIT).trimEnd(), "```");
   if (input.problems.length > 0) {
     lines.push("", "## The previous review file was refused", "", ...problemLines(input.problems));
@@ -181,18 +182,12 @@ export function reviewPrompt(input: ReviewPromptInput): string {
 }
 
 /** One block per finding: title, criterion, proof command and output. Pure. */
-export function findingLines(findings: readonly ClassifiedFinding[]): string[] {
-  return findings.flatMap((item, index) => [
-    "",
-    `### Finding ${String(index + 1)}: ${item.title}`,
-    "",
-    `- Criterion: ${item.criterion ?? "(none)"}`,
-    `- Proof command: ${item.proof.command}`,
-    "",
-    "```text",
-    tail(item.proof.output).trimEnd(),
-    "```",
-  ]);
+export function findingLines(findings: readonly ClassifiedFinding[], templates: PromptTemplates): string {
+  return findings
+    .map((item, index) =>
+      render(templates, "findings", { n: String(index + 1), title: item.title, criterion: item.criterion ?? "(none)", command: item.proof.command, output: tail(item.proof.output).trimEnd() }),
+    )
+    .join("");
 }
 
 export interface FixRedPromptInput {
@@ -206,31 +201,21 @@ export interface FixRedPromptInput {
   readonly problems: readonly Problem[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
+  readonly templates: PromptTemplates;
 }
 
 /** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
 export function fixRedPrompt(input: FixRedPromptInput): string {
-  const folder = input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`);
-  const lines = [
-    `Write failing tests that prove the review findings of story ${input.target}. You may only change files under ${folder}/.`,
-    "Each test title must start with the full ID of the finding's criterion and must fail now.",
-    "Only for a test gap, where the code is right but the tests miss it (a surviving mutant, a missing test), the tests pass now and the finding's proof command must succeed once they exist.",
-    "",
-    "## Findings to prove",
-    ...findingLines(input.findings),
-    "",
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    "## Rules",
-  ];
-  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push(...factSections(input.component, input.runners));
-  if (input.problems.length > 0) {
-    lines.push("", "## The previous attempt failed the red gate", "", ...problemLines(input.problems));
-  }
-  return lines.join("\n") + "\n";
+  return render(input.templates, "fix-red", {
+    target: input.target,
+    folder: input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`),
+    findings: findingLines(input.findings, input.templates),
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    rules: ruleSections(input.rules),
+    facts: factSections(input.component, input.runners, input.templates),
+    problems: problemLines(input.problems).join("\n"),
+  });
 }
 
 export interface DiagnosisPromptInput {
