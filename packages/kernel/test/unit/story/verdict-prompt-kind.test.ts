@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { verdictPrompt, type VerdictPromptInput } from "../../../src/story/prompts.ts";
 
 const BODY = "## Behaviour\nDouble a number.\n\n## Acceptance criteria\n\n### AC-1 — Doubles\nGiven 2\nWhen it runs\nThen it gives 4\n";
@@ -7,6 +8,7 @@ const FRONT = ["---", "format: 1", "id: S-1", "request: REQ-010", "title: Double
 function input(front: string): VerdictPromptInput {
   return {
     target: "REQ-010/S-1",
+    templates: repoTemplates(),
     storyPath: ".factory/requests/REQ-010/stories/S-1.md",
     storyText: front + BODY,
     rules: [{ id: "TST-001", text: "Name the AC." }],
