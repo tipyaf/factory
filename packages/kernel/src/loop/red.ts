@@ -9,13 +9,14 @@ import { parseSpecText, type Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
+import { testCheckProblems } from "../story/green.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
 import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, runCommand, runStoryTests, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { namedTestRunners, runCommand, runStoryTests, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -120,8 +121,9 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
   const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  const checks = await runTestChecks(context, worktree);
   const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
-  return { problems: [...problems, ...(await redLint(worktree, changed, testDir)), ...(await redTypeCheck(context, changed, testDir))], output };
+  return { problems: [...problems, ...(await redLint(worktree, changed, testDir)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */

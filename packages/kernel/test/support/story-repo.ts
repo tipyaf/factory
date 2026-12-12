@@ -138,6 +138,22 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
 }
 
 /**
+ * Drops the `test_checks` key, and its indented entries, from a stack profile: the factory's own
+ * test checks need its `scripts/` folder, which a fixture project does not have.
+ */
+export function withoutTestChecks(profile: string): string {
+  const lines = profile.split("\n");
+  const kept: string[] = [];
+  let dropping = false;
+  for (const line of lines) {
+    if (line.startsWith("test_checks:")) dropping = true;
+    else if (dropping && !/^\s/.test(line)) dropping = false;
+    if (!dropping) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+/**
  * Creates a git repository of the project in a fresh temporary folder, with passing `specs` gates
  * for both stories, and removes everything afterwards (worktrees included).
  */
@@ -145,7 +161,7 @@ export async function withStoryRepo<T>(fn: (repo: StoryRepo) => Promise<T>, file
   const parent = await mkdtemp(join(tmpdir(), "fx-story-"));
   const root = join(parent, "demo");
   try {
-    const profile = await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8");
+    const profile = withoutTestChecks(await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"));
     await writeFiles(root, { ...PROJECT_FILES, ".factory/profiles/node-ts.yaml": profile, ...files });
     await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
     await git(["init", "-q", "-b", "main"], root);

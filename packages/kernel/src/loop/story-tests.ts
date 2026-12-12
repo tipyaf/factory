@@ -51,13 +51,25 @@ export async function namedTestRunners(context: StoryContext): Promise<{ name: s
 /** The checkable rules and forbidden patterns of the story's component stack profile. */
 export async function profileChecks(context: StoryContext): Promise<ProfileChecks> {
   const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
-  if (component?.profile === undefined) return { rules: [], forbidden: [] };
+  if (component?.profile === undefined) return { rules: [], forbidden: [], testChecks: [] };
   const text = (await nodeFs.readText(join(context.root, ".factory", component.profile))) ?? "";
   try {
     return readProfileChecks(parse(text));
   } catch {
-    return { rules: [], forbidden: [] };
+    return { rules: [], forbidden: [], testChecks: [] };
   }
+}
+
+/** Runs the profile's test checks with `sh -c` in the worktree; one result per check, in profile order. */
+export async function runTestChecks(context: StoryContext, worktree: string): Promise<{ results: { id: string; code: number; output: string }[]; output: string }> {
+  const results: { id: string; code: number; output: string }[] = [];
+  let output = "";
+  for (const { id, check } of (await profileChecks(context)).testChecks) {
+    const run = await runCommand("sh", ["-c", check], worktree);
+    results.push({ id, code: run.code, output: run.output });
+    output += run.output;
+  }
+  return { results, output };
 }
 
 /** The `mutation` setting of the story's component stack profile, when it has one. */
