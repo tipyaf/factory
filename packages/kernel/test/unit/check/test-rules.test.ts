@@ -32,13 +32,10 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
     expect(disabledTestLines(text)).toEqual([4, 5]);
   });
 
-  it("REQ-020/S-1/AC-2 a string continued by a backslash spans the next line", () => {
-    const text = source([
-      'const s = "a \\',
-      'it.skip( b";',
-      'fit("x", () => {});',
-    ]);
-    expect(disabledTestLines(text)).toEqual([3]);
+  it("REQ-020/S-1/AC-2 a string continued by a backslash spans the next line, with LF or CRLF endings", () => {
+    const lines = ['const s = "a \\', 'it.skip( b";', 'fit("x", () => {});'];
+    expect(disabledTestLines(source(lines))).toEqual([3]);
+    expect(disabledTestLines(`${lines.join("\r\n")}\r\n`)).toEqual([3]);
   });
 
   it("REQ-020/S-1/AC-2 a line with two matches after an escaped backslash is reported once", () => {
