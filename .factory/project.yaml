@@ -21,7 +21,7 @@ components:
 agents:                         # ADR-0063: model and effort per agent; playbook headers give the defaults
   test-author: { model: claude-opus-5-5, effort: medium }
   developer:   { model: claude-sonnet-5-5, effort: medium }
-  reviewer:    { model: claude-opus-5-5, effort: high }
+  reviewer:    { model: claude-opus-5-5, effort: medium }   # W1 review decision 4: 10-story trial from REQ-020/S-1, compared with effort high (docs/analyses/review-findings.md; ADR-0047)
   verifier:    { model: claude-opus-5-5, effort: high }
   spec-writer: { model: claude-sonnet-5-5, effort: medium }
 tests:

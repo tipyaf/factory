@@ -35,9 +35,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - Specs of lot 2.0, kernel fixes from W1 (`docs/bootstrap/03-waves.md`): REQ-015 (the story loop, 6 stories) and REQ-016 (review, specs and records, 6 stories).
 - Specs of test-only stories (REQ-016/S-6, `kind: tests`), of REQ-017 (owning the W1 hotfix behaviours #7, #11 and #14, and recording the equivalent mutant of #16, 4 stories), and of `fx state sync` over records `main` already extends (REQ-016/S-3, AC-5).
 - Specs of the mutation-debt requests (W1 review, decision 3), all test-only: REQ-018 (the files the review names, in its order, 7 stories) and REQ-019 (the other files under 80 % and 53 equivalent mutants recorded, 6 stories), measured on `main` at `77a3e19` (80.98 %).
+- Plan of W2 (`docs/bootstrap/03-waves.md`): eleven lots, 2.1 to 2.11, about 56 stories, in reverse pipeline order (each lot is used by the next one's build), with the cost estimate from W1 and lot 2.0 measures (about 135 USD).
+- Specs of W2's first three lots: REQ-020 (kernel follow-ups from lot 2.0: check-tests ignores string literals, the red gates run the profile's test checks, Stryker's initial test run on every pull request, `fx state sync` merges records both sides extended, `fx spec amend` on the lot's branch, hand corrections and test-only stories in `fx level check`, 6 stories), REQ-021 (prompt text in playbook files, the prompt cache TTL per agent, 3 stories) and REQ-022 (`fx request run`: stories in dependency order, request checks on the integration branch, failing tests attributed to stories, the request's pull request, 4 stories).
 
 ### Changed
 - `story_loop.max_green_runs` is 2 instead of 3 (W1 review, decision 3): no third developer run succeeded in W1.
+- The reviewer runs at effort medium for W2's first ten reviewed stories, from REQ-020/S-1 (W1 review, decision 4), compared with the 24 stories reviewed at effort high (`docs/analyses/review-findings.md`).
 
 ### Fixed
 - Disputes of the fix round's developer: `fx story run` takes an open dispute to the test author before the fix round too, as before green; once the green commit exists, an accepted ruling is judged like the fix round's tests (they load and pass the linter; a test that passes on the code in place is not refused) instead of by the red gate, which refused every story test; and a `dispute` commit after the review commit is in order. The fix round then resumes with the ruled tests (found while building REQ-015/S-4).
