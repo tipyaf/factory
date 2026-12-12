@@ -32,7 +32,7 @@ async function subjects(root: string, ref: string): Promise<string[]> {
 }
 
 describe("fix round resume (hotfix after REQ-012/S-7)", () => {
-  it("resumes after a stuck developer without the test author, and lands with one review commit", async () => {
+  it("REQ-017/S-3/AC-3 resumes after a stuck developer without the test author, and lands with one review commit", async () => {
     await withStoryRepo(async (repo) => {
       const first = await fakeClaude(join(repo.root, "..", "fake-1"), [
         { write: { [RED_TEST_FILE]: RED_TEST } },
@@ -60,7 +60,7 @@ describe("fix round resume (hotfix after REQ-012/S-7)", () => {
     }, REVIEW_ON);
   });
 
-  it("takes back a review commit that was never recorded, then runs a fresh round", async () => {
+  it("REQ-017/S-3/AC-4 takes back a review commit that was never recorded, then runs a fresh round", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await greenDone(repo);
       const finding = { title: "Negative numbers are not tested", severity: "low", criterion: `${TARGET}/AC-1`, proof: { command: `git cat-file -e HEAD:${GAP_TEST_FILE}`, output: "" }, class: "fix" };
