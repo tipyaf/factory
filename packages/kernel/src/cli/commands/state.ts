@@ -24,7 +24,10 @@ export const stateCommand: Command = {
     const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
     const outcome = await syncState(root, config.mainBranch);
     if (context.json) context.stdout(JSON.stringify(outcome) + "\n");
-    else if (outcome.ok) context.stdout(`state sync: HEAD is ${outcome.head}${outcome.kept.length > 0 ? `; kept ${outcome.kept.join(", ")}` : ""}\n`);
+    else if (outcome.ok) {
+      context.stdout(`state sync: HEAD is ${outcome.head}${outcome.kept.length > 0 ? `; kept ${outcome.kept.join(", ")}` : ""}\n`);
+      for (const item of outcome.merged) context.stdout(`merged ${item.path}: ${String(item.local)} local records not on origin/${config.mainBranch}\n`);
+    }
     else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join("") + "state sync: failed\n");
     return outcome.ok ? EXIT.ok : EXIT.problems;
   },

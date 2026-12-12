@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectLevel, recordGate } from "../cli/commands/gate.ts";
@@ -9,7 +9,8 @@ import { checkProjectSpecs } from "../spec/check.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import { appendRecord, type GateRecord } from "../state/records.ts";
-import { amendAccepted, amendedFiles, amendTargets, checkAmendInput, type AmendStory } from "../story/amend.ts";
+import { readSteps } from "../state/steps.ts";
+import { amendAccepted, amendBranchMerged, amendedFiles, amendTargets, checkAmendInput, type AmendStory } from "../story/amend.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -20,6 +21,8 @@ export interface AmendInput {
   /** Full story ID, for example `REQ-010/S-1`. */
   readonly target: string;
   readonly reason: string;
+  /** Request whose integration branch gets the commit; defaults to the target's request. */
+  readonly on?: string;
 }
 
 export interface AmendOutcome {
@@ -42,11 +45,35 @@ async function requestStories(root: string, request: string): Promise<AmendStory
   return stories;
 }
 
+async function branchTip(root: string, request: string, mainBranch: string): Promise<string> {
+  const existing = await git(["rev-parse", "--verify", "--quiet", `refs/heads/fx/${request}/integration`], root);
+  return existing.code === 0 ? existing.stdout.trim() : await gitOk(["rev-parse", mainBranch], root);
+}
+
+/** The changed paths whose text equals their text at the destination's tip. */
+async function committedPaths(root: string, tip: string, changed: readonly string[]): Promise<string[]> {
+  const same: string[] = [];
+  for (const path of changed) {
+    const there = await git(["show", `${tip}:${path}`], root);
+    const here = await nodeFs.readText(join(root, path));
+    if (there.code === 0 ? there.stdout === here : here === undefined) same.push(path);
+  }
+  return same;
+}
+
+async function branchState(root: string, request: string, mainBranch: string): Promise<{ exists: boolean; merged: boolean; landed: boolean }> {
+  const ref = `refs/heads/fx/${request}/integration`;
+  const exists = (await git(["rev-parse", "--verify", "--quiet", ref], root)).code === 0;
+  const merged = exists && (await git(["merge-base", "--is-ancestor", ref, mainBranch], root)).code === 0;
+  const landed = (await readSteps(root)).some((record) => record.step === "landed" && record.target.startsWith(`${request}/`));
+  return { exists, merged, landed };
+}
+
 /** Commits the amended files and the state records on the integration branch through a temporary index, leaving the main checkout alone. */
 async function commitAmendment(root: string, request: string, target: string, mainBranch: string, files: readonly string[]): Promise<void> {
   const ref = `refs/heads/fx/${request}/integration`;
   const existing = await git(["rev-parse", "--verify", "--quiet", ref], root);
-  const parent = existing.code === 0 ? existing.stdout.trim() : await gitOk(["rev-parse", mainBranch], root);
+  const parent = await branchTip(root, request, mainBranch);
   const state = await readdir(join(root, ".factory", "state")).catch(() => []);
   const paths = [...files, ...state.filter((name) => name.endsWith(".jsonl")).map((name) => `.factory/state/${name}`)];
   const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
@@ -73,7 +100,16 @@ async function commitAmendment(root: string, request: string, target: string, ma
 export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const { root, target, reason } = input;
   const [request = "", story = ""] = target.split("/");
-  const files = amendedFiles(await changedFiles(root), request);
+  const destination = input.on ?? request;
+  const mainBranch = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
+  if (amendBranchMerged(await branchState(root, destination, mainBranch))) {
+    const branch = `fx/${destination}/integration`;
+    const refused = problem("AMEND_BRANCH_MERGED", `${branch} is merged and its request landed; name the lot's request with --on <REQ-nnn>`, 1);
+    return { ok: false, problems: [refused], gates: [], files: [], regated: [] };
+  }
+  const changed = await changedFiles(root);
+  const tip = await branchTip(root, destination, mainBranch);
+  const files = amendedFiles(changed, request, await committedPaths(root, tip, changed));
   const early = checkAmendInput(reason, files);
   if (early.length > 0) return { ok: false, problems: early, gates: [], files, regated: [] };
 
@@ -91,10 +127,17 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     return { ok: false, problems, gates, files, regated: targets };
   }
 
-  const mainBranch = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
-  await commitAmendment(root, request, target, mainBranch, files);
   const by = (await git(["config", "user.name"], root)).stdout.trim();
   const at = new Date().toISOString();
-  await appendRecord(join(root, AMENDMENTS_FILE), { at, level: await projectLevel(root), target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets });
+  const recordsPath = join(root, AMENDMENTS_FILE);
+  const before = await nodeFs.readText(recordsPath);
+  await appendRecord(recordsPath, { at, level: await projectLevel(root), target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets });
+  try {
+    await commitAmendment(root, destination, target, mainBranch, files);
+  } catch (error) {
+    if (before === undefined) await rm(recordsPath, { force: true });
+    else await writeFile(recordsPath, before);
+    throw error;
+  }
   return { ok: true, problems, gates, files, regated: targets };
 }

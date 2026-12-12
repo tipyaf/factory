@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { levelCheck } from "../../../src/measure/level.ts";
-import type { GateRecord, OverrideRecord } from "../../../src/state/records.ts";
+import type { CorrectionRecord, GateRecord, OverrideRecord } from "../../../src/state/records.ts";
 import type { Stage } from "../../../src/gate/required-items.ts";
 import type { StepName, StepRecord } from "../../../src/story/steps.ts";
 
@@ -22,6 +22,10 @@ function build(target: string, minute: number, result: "pass" | "fail", level = 
 
 function override(target: string, minute: number, level = "L1"): OverrideRecord {
   return { at: at(minute), level, stage: "build", target, by: "someone", reason: "corrected", previous_result: "fail" };
+}
+
+function correction(target: string, minute: number, level = "L1"): CorrectionRecord {
+  return { at: at(minute), level, target, by: "someone", reason: "changed by hand after landing", cause: "kernel" };
 }
 
 /** A passing build gate then a landing for each target, one minute apart. */
@@ -109,5 +113,48 @@ describe("REQ-012/S-1 levelCheck", () => {
     const a = "REQ-010/S-1";
     const result = levelCheck({ level: "L1", steps: [landed(a, 1)], gates: [build(a, 1, "pass")], overrides: [] });
     expect(result.bypasses).toEqual([]);
+  });
+});
+
+describe("REQ-020/S-6 levelCheck with hand corrections and test-only stories", () => {
+  const [a, b, c] = ["REQ-001/S-1", "REQ-001/S-2", "REQ-001/S-3"] as const;
+  const gates = [build(a, 0, "pass"), build(b, 0, "pass"), build(c, 0, "pass")];
+  const steps = [landed(a, 1), landed(b, 2), landed(c, 4)];
+
+  it("REQ-020/S-6/AC-1 a correction record resets the count and its target never counts", () => {
+    const result = levelCheck({ level: "L1", steps, gates, overrides: [], corrections: [correction(b, 3)], testsOnly: [] });
+    expect(result).toMatchObject({ count: 1, met: false });
+  });
+
+  it("REQ-020/S-6/AC-1 only a correction record at L1 resets the count", () => {
+    const corrections = [correction(b, 3, "L0"), correction(c, 5)];
+    // The L0 correction of B leaves A and B counted; the L1 correction of C resets after its landing.
+    expect(levelCheck({ level: "L1", steps, gates, overrides: [], corrections, testsOnly: [] })).toMatchObject({ count: 0 });
+    expect(levelCheck({ level: "L1", steps, gates, overrides: [], corrections: corrections.slice(0, 1), testsOnly: [] })).toMatchObject({ count: 3 });
+  });
+
+  it("REQ-020/S-6/AC-2 test-only landings neither count nor reset", () => {
+    const t = "REQ-002/S-1";
+    const result = levelCheck({
+      level: "L1",
+      steps: [landed("REQ-001/S-1", 1), landed(t, 2), landed("REQ-001/S-2", 3)],
+      gates: [build("REQ-001/S-1", 0, "pass"), build(t, 0, "pass"), build("REQ-001/S-2", 0, "pass")],
+      overrides: [],
+      corrections: [],
+      testsOnly: [t],
+    });
+    expect(result).toMatchObject({ count: 2, testsOnly: 1 });
+  });
+
+  it("REQ-020/S-6/AC-2 an override or a correction of a test-only story still resets the count", () => {
+    const t = "REQ-002/S-1";
+    const base = {
+      level: "L1",
+      steps: [landed("REQ-001/S-1", 1), landed(t, 2), landed("REQ-001/S-2", 4)],
+      gates: [build("REQ-001/S-1", 0, "pass"), build(t, 0, "pass"), build("REQ-001/S-2", 0, "pass")],
+      testsOnly: [t],
+    };
+    expect(levelCheck({ ...base, overrides: [override(t, 3)], corrections: [] })).toMatchObject({ count: 1 });
+    expect(levelCheck({ ...base, overrides: [], corrections: [correction(t, 3)] })).toMatchObject({ count: 1 });
   });
 });

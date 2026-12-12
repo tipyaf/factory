@@ -5,7 +5,7 @@ import { usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
-import { checkProblems } from "../story/green.ts";
+import { checkProblems, testCheckProblems } from "../story/green.ts";
 import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRound, roundResults } from "../story/fix.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
 import { parseSpecText } from "../spec/read.ts";
@@ -22,7 +22,7 @@ import { discardLeftovers } from "./discard.ts";
 import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, runStoryTests, storyTestSources } from "./story-tests.ts";
+import { namedTestRunners, runStoryTests, runTestChecks, storyTestSources } from "./story-tests.ts";
 import { changedFiles, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 
@@ -78,7 +78,8 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
       : checkRed({ changed: [], testDir, criteria, sources: { ...(await storyTestSources(context, worktree)), ...sources }, results: [], predictedFiles: context.predictedFiles, budget }).filter((item) => item.code === "RED_OVER_BUDGET");
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
   const types = await redTypeCheck(context, changed, testDir);
-  return { problems: [...problems, ...overBudget, ...lint, ...types], tests: results.flatMap((result) => result.tests), output: run.output };
+  const checks = await runTestChecks(context, worktree);
+  return { problems: [...problems, ...overBudget, ...lint, ...types, ...testCheckProblems(checks.results)], tests: results.flatMap((result) => result.tests), output: run.output + checks.output };
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */

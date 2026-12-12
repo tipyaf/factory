@@ -3,11 +3,16 @@ import { join } from "node:path";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { isStateFile, planSync, syncDirty, syncRestored } from "../story/sync.ts";
+import { isStateFile, mergedRecords, planSync, syncDirty, syncRestored } from "../story/sync.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
+export interface MergedRecords {
+  readonly path: string;
+  readonly local: number;
+}
+
 export type SyncOutcome =
-  | { readonly ok: true; readonly head: string; readonly kept: readonly string[] }
+  | { readonly ok: true; readonly head: string; readonly kept: readonly string[]; readonly merged: readonly MergedRecords[] }
   | { readonly ok: false; readonly problems: readonly Problem[] };
 
 function failed(code: string, message: string): SyncOutcome {
@@ -52,13 +57,18 @@ export async function syncState(root: string, mainBranch: string): Promise<SyncO
   if (problems.length > 0) return { ok: false, problems };
   const local: Record<string, string> = { ...states };
   for (const [path, text] of Object.entries(dirtyTexts)) if (text !== undefined) local[path] = text;
+  const merged: MergedRecords[] = [];
+  for (const item of mergedRecords(states, remote)) {
+    local[item.path] = item.text;
+    merged.push({ path: item.path, local: item.local });
+  }
   for (const path of Object.keys(local)) {
     if ((await blob(root, "HEAD", path)) === undefined) await rm(join(root, path), { force: true });
     else await gitOk(["checkout", "HEAD", "--", path], root);
   }
-  const merged = await git(["merge", "--ff-only", "--quiet", target], root);
+  const forwarded = await git(["merge", "--ff-only", "--quiet", target], root);
   const kept = syncRestored(local, remote);
   for (const path of kept) await writeFile(join(root, path), local[path] ?? "");
-  if (merged.code !== 0) return failed("SYNC_NOT_FAST_FORWARD", `git merge --ff-only ${target} failed: ${merged.stderr.trim()}`);
-  return { ok: true, head: await gitOk(["rev-parse", "HEAD"], root), kept };
+  if (forwarded.code !== 0) return failed("SYNC_NOT_FAST_FORWARD", `git merge --ff-only ${target} failed: ${forwarded.stderr.trim()}`);
+  return { ok: true, head: await gitOk(["rev-parse", "HEAD"], root), kept, merged };
 }
