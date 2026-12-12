@@ -95,18 +95,33 @@ export function greenPrompt(input: GreenPromptInput): string {
 export interface ProfileChecks {
   readonly rules: readonly { readonly id: string; readonly check: string }[];
   readonly forbidden: readonly string[];
+  /** Commands that judge the test files; they run at red only. */
+  readonly testChecks: readonly { readonly id: string; readonly check: string }[];
+}
+
+/** The id-and-check entries of a profile list; an entry without a text id and a text check is left out. Pure. */
+function readCheckList(value: unknown): { id: string; check: string }[] {
+  const found: { id: string; check: string }[] = [];
+  for (const item of Array.isArray(value) ? (value as unknown[]) : []) {
+    const entry = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+    if (typeof entry["id"] === "string" && typeof entry["check"] === "string") found.push({ id: entry["id"], check: entry["check"] });
+  }
+  return found;
+}
+
+/** One `RED_TEST_CHECK` per failed test check: `<id> fails: <first non-empty line of its output>`. Pure. */
+export function testCheckProblems(results: readonly { readonly id: string; readonly code: number; readonly output: string }[]): Problem[] {
+  return results
+    .filter((result) => result.code !== 0)
+    .map((result) => problem("RED_TEST_CHECK", `${result.id} fails: ${result.output.split("\n").find((line) => line.trim() !== "")?.trim() ?? ""}`, 1));
 }
 
 /** Reads the checkable rules and forbidden patterns of a stack profile text; anything else is left out. Pure. */
 export function readProfileChecks(data: unknown): ProfileChecks {
   const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
-  const rules: { id: string; check: string }[] = [];
-  for (const rule of Array.isArray(record["rules"]) ? (record["rules"] as unknown[]) : []) {
-    const entry = typeof rule === "object" && rule !== null ? (rule as Record<string, unknown>) : {};
-    if (typeof entry["id"] === "string" && typeof entry["check"] === "string") rules.push({ id: entry["id"], check: entry["check"] });
-  }
+  const rules = readCheckList(record["rules"]);
   const patterns = record["forbidden_patterns"];
-  return { rules, forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [] };
+  return { rules, forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [], testChecks: readCheckList(record["test_checks"]) };
 }
 
 /** A rule check command with `{changed}` replaced by the changed files, space-separated. Pure. */
