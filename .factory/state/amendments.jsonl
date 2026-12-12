@@ -1,2 +1,3 @@
 {"at":"2026-12-12T08:49:39.921Z","level":"L1","target":"REQ-017/S-1","by":"yannickb","reason":"kind: tests now exists (REQ-016/S-6)","files":[".factory/requests/REQ-017/stories/S-1.md"],"regated":["REQ-017/S-1"]}
 {"at":"2026-12-12T08:50:14.487Z","level":"L1","target":"REQ-017/S-2","by":"yannickb","reason":"kind: tests now exists (REQ-016/S-6)","files":[".factory/requests/REQ-017/stories/S-1.md",".factory/requests/REQ-017/stories/S-2.md"],"regated":["REQ-017/S-2"]}
+{"at":"2026-12-12T08:51:25.248Z","level":"L1","target":"REQ-017/S-3","by":"yannickb","reason":"kind: tests now exists (REQ-016/S-6)","files":[".factory/requests/REQ-017/stories/S-1.md",".factory/requests/REQ-017/stories/S-2.md",".factory/requests/REQ-017/stories/S-3.md"],"regated":["REQ-017/S-3"]}
