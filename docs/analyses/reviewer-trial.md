@@ -26,14 +26,14 @@ REQ-020/S-1 to S-6 (lot 2.1, kernel follow-ups), reviewed at **effort medium** o
 
 ## The four findings
 
-| Story | Severity | Class | Criterion | Title (shortened, 59 chars) | Outcome |
+| Story | Severity | Class | Criterion | Title (shortened at 59 characters) | Outcome |
 |---|---|---|---|---|---|
-| REQ-020/S-1 | low | fix | REQ-020/S-1/AC-2 | A string continued by a backslash before a CRLF line… | fixed (fix round, then landed) |
-| REQ-020/S-4 | low | fix | REQ-020/S-4/AC-3 | The choice of which records files to merge, and their… | fixed (fix round, then landed) |
-| REQ-020/S-5 | medium | fix | REQ-020/S-5/AC-3 | A deleted file under the request folder is listed ag… | fixed (fix round, then landed) |
-| REQ-020/S-5 | low | fix | REQ-020/S-5/AC-2 | The amendment record is appended to amendments.json… | fixed (fix round, then landed) |
+| REQ-020/S-1 | low | fix | REQ-020/S-1/AC-2 | A string continued by a backslash before a CRLF line ending… | fixed (fix round, then landed) |
+| REQ-020/S-4 | low | fix | REQ-020/S-4/AC-3 | The choice of which records files to merge, and their local… | fixed (fix round, then landed) |
+| REQ-020/S-5 | medium | fix | REQ-020/S-5/AC-3 | A deleted file under the request folder is listed again in … | fixed (fix round, then landed) |
+| REQ-020/S-5 | low | fix | REQ-020/S-5/AC-2 | The amendment record is appended to amendments.jsonl before… | fixed (fix round, then landed) |
 
-- Classes: 4 `fix`, 0 `advisory`, 0 `unproven`. Mutation-proved: 0 (the baseline's 11 mutation-proved findings were the W1-era debt; none of these four cites a mutation proof).
+- Classes: 4 `fix`, 0 `advisory`, 0 `unproven`. Mutation-proved: 0 (the baseline had 11 mutation-proved findings; none of these four cites a mutation proof).
 - Every story with findings has a `review_fixed` record after its `review` record and then a `landed` record; no `review_red_failed`, no `ruling_failed`, no defect after any review record in REQ-020.
 
 ## Comparison with the effort-high baseline
@@ -56,7 +56,7 @@ Baseline: [review-findings.md](review-findings.md) — 24 reviewed stories at ef
 
 - Review-run durations of the trial, all 9 runs: 55.4, 67.6, 67.9, 68.0, 75.6, 83.6, 85.4, 103.9, 104.8 s (success-only 8 runs: median 79.6 s, p90 104.2 s, max 104.8 s). The baseline's 28 high-effort runs: median 189.0 s, p90 308.6 s, max 382.9 s (review-findings.md "Totals").
 - Per-finding costs: the trial spends 0.97 USD of review per finding found against 0.32 in the baseline, and 0.20 of fix round per finding against 0.15 — the medium runs are cheaper per story but each finding they do make costs more review time to produce, because there are far fewer of them on smaller stories.
-- The trial's stories are lot 2.1 kernel follow-ups, smaller than the W1-era stories of the baseline (see caveats).
+- The trial's stories are lot 2.1 kernel follow-ups, a different lot and era from the baseline (see caveats).
 
 ## Context from the lot (PR #60 body, data)
 
@@ -69,7 +69,7 @@ Baseline: [review-findings.md](review-findings.md) — 24 reviewed stories at ef
 - 6 of the trial's 10 stories — a partial sample, not the trial's result (the remaining 4 stories are not run yet as of `552eabb`).
 - All six stories are kernel code, and smaller than the average W1 story (PR #60 body).
 - Three of the six stories (S-2, S-3, S-6) have no findings at all.
-- The baseline is effort **high** on W1-era stories (lots 2.0a-2.0d era requests REQ-012/013/015/016); the trial is effort **medium** on lot 2.1 kernel follow-ups. The two sides differ in story size, era and rule set, not only in effort.
+- The baseline is effort **high** on the 24 reviewed stories of lots 1.4 (REQ-012), 1.5 (REQ-013), 2.0a (REQ-015) and 2.0b (REQ-016); the trial is effort **medium** on lot 2.1 kernel follow-ups. The two sides differ in story size and era, not only in effort.
 - One review run was cut by the usage limit (S-6); its cost is included per the baseline convention.
 
 ## Appendix — commands
