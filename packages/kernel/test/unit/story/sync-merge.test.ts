@@ -36,7 +36,7 @@ describe("REQ-020/S-4 merge of extended records", () => {
 
   it("REQ-020/S-4/AC-1 gives no text when a line has no at", () => {
     const merged = mergeRecords(text(A, C, '{"n":"d"}'), text(A, B));
-    expect(merged === undefined || merged === null).toBe(true);
+    expect([undefined, null]).toContain(merged);
   });
 
   it("REQ-020/S-4/AC-2 reports the differing checklist but not the extended records", () => {
