@@ -108,12 +108,12 @@ mutants:
     replacement: '{}'
     reason: 'The catch returns nothing either way: the caller falls back to the default.'
   - file: packages/kernel/src/story/config.ts
-    line: 120
+    line: 124
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'includes is false for a value that is not a text.'
   - file: packages/kernel/src/story/config.ts
-    line: 144
+    line: 152
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'One of two survivors: Number.isFinite is false for a value that is not a number (twin, the other is killed by REQ-018/S-7).'
