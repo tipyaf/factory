@@ -1,0 +1,57 @@
+Make the failing tests of story REQ-010/S-1 pass. You may change files under packages/demo/src/; the predicted files outside it may also be changed; the tests under packages/demo/test/ are read-only.
+
+## Story (.factory/requests/REQ-010/stories/S-1.md)
+
+---
+format: 1
+id: S-1
+request: REQ-010
+---
+## Behaviour
+Double and half a number.
+
+## Acceptance criteria
+
+### AC-1 — Doubles
+Given 2, then 4.
+
+### AC-2 — Halves
+Given 4, then 2.
+
+## Rules
+
+### TST-001
+
+Each test title starts with the full AC ID.
+
+### CODE-004
+
+Decisions live in pure functions.
+
+I/O stays thin.
+
+## Project layout
+
+- Component: packages/demo
+- Source folder: packages/demo/src/
+- Unit tests: packages/demo/test/unit/
+- Integration tests: packages/demo/test/integration/
+
+## Test commands
+
+unit: pnpm vitest run <test files>
+integration: pnpm vitest run -c vitest.integration.config.ts <test files>
+
+## Predicted files
+
+- packages/demo/src/double.ts
+- packages/demo/README.md
+
+## Failing story tests
+
+### story tests
+
+```text
+FAIL packages/demo/test/unit/double.test.ts
+Cannot find module '../../src/double.ts'
+```

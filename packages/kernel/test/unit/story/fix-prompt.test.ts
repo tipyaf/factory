@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 
 type FixRedPrompt = (input: Readonly<Record<string, unknown>>) => string;
 
@@ -26,6 +27,7 @@ const FINDINGS = [
 ];
 const INPUT = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: "s.md",
   storyText: STORY_TEXT,
   rules: [{ id: "TST-001", text: "Name the AC." }],

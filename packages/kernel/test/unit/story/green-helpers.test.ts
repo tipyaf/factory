@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { greenPrompt, problemLines, readProfileChecks, ruleCommand, type GreenPromptInput } from "../../../src/story/green.ts";
 import type { ClassifiedFinding } from "../../../src/story/review.ts";
 
 const INPUT: GreenPromptInput = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: "s.md",
   storyText: "\nStory text.\n",
   rules: [],

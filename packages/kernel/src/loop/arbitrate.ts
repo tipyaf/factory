@@ -19,6 +19,7 @@ import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners } from "./story-tests.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists } from "./util.ts";
+import { promptTemplates } from "./prompt-templates.ts";
 
 const RULING_FILE = ".fx/ruling.yaml";
 const ATTEMPTS = 2;
@@ -58,7 +59,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = disputePrompt({ target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
+    const prompt = disputePrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, RULING_FILE], readOnlyPaths: [], target, step: "arbitrate", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);

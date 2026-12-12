@@ -1,0 +1,461 @@
+Review the work of story REQ-010/S-1. Write at most 8 proven findings in `.fx/review.yaml`; change no other file.
+
+## Story (.factory/requests/REQ-010/stories/S-1.md)
+
+---
+format: 1
+id: S-1
+request: REQ-010
+---
+## Behaviour
+Double and half a number.
+
+## Acceptance criteria
+
+### AC-1 — Doubles
+Given 2, then 4.
+
+### AC-2 — Halves
+Given 4, then 2.
+
+## Rules
+
+### TST-001
+
+Each test title starts with the full AC ID.
+
+### CODE-004
+
+Decisions live in pure functions.
+
+I/O stays thin.
+
+## Project layout
+
+- Component: packages/demo
+- Source folder: packages/demo/src/
+- Unit tests: packages/demo/test/unit/
+- Integration tests: packages/demo/test/integration/
+
+## Test commands
+
+unit: pnpm vitest run <test files>
+integration: pnpm vitest run -c vitest.integration.config.ts <test files>
+
+## Diff of the story branch
+
+```diff
+[… 8407 characters cut]
+ort const line293 = 586;
++export const line294 = 588;
++export const line295 = 590;
++export const line296 = 592;
++export const line297 = 594;
++export const line298 = 596;
++export const line299 = 598;
++export const line300 = 600;
++export const line301 = 602;
++export const line302 = 604;
++export const line303 = 606;
++export const line304 = 608;
++export const line305 = 610;
++export const line306 = 612;
++export const line307 = 614;
++export const line308 = 616;
++export const line309 = 618;
++export const line310 = 620;
++export const line311 = 622;
++export const line312 = 624;
++export const line313 = 626;
++export const line314 = 628;
++export const line315 = 630;
++export const line316 = 632;
++export const line317 = 634;
++export const line318 = 636;
++export const line319 = 638;
++export const line320 = 640;
++export const line321 = 642;
++export const line322 = 644;
++export const line323 = 646;
++export const line324 = 648;
++export const line325 = 650;
++export const line326 = 652;
++export const line327 = 654;
++export const line328 = 656;
++export const line329 = 658;
++export const line330 = 660;
++export const line331 = 662;
++export const line332 = 664;
++export const line333 = 666;
++export const line334 = 668;
++export const line335 = 670;
++export const line336 = 672;
++export const line337 = 674;
++export const line338 = 676;
++export const line339 = 678;
++export const line340 = 680;
++export const line341 = 682;
++export const line342 = 684;
++export const line343 = 686;
++export const line344 = 688;
++export const line345 = 690;
++export const line346 = 692;
++export const line347 = 694;
++export const line348 = 696;
++export const line349 = 698;
++export const line350 = 700;
++export const line351 = 702;
++export const line352 = 704;
++export const line353 = 706;
++export const line354 = 708;
++export const line355 = 710;
++export const line356 = 712;
++export const line357 = 714;
++export const line358 = 716;
++export const line359 = 718;
++export const line360 = 720;
++export const line361 = 722;
++export const line362 = 724;
++export const line363 = 726;
++export const line364 = 728;
++export const line365 = 730;
++export const line366 = 732;
++export const line367 = 734;
++export const line368 = 736;
++export const line369 = 738;
++export const line370 = 740;
++export const line371 = 742;
++export const line372 = 744;
++export const line373 = 746;
++export const line374 = 748;
++export const line375 = 750;
++export const line376 = 752;
++export const line377 = 754;
++export const line378 = 756;
++export const line379 = 758;
++export const line380 = 760;
++export const line381 = 762;
++export const line382 = 764;
++export const line383 = 766;
++export const line384 = 768;
++export const line385 = 770;
++export const line386 = 772;
++export const line387 = 774;
++export const line388 = 776;
++export const line389 = 778;
++export const line390 = 780;
++export const line391 = 782;
++export const line392 = 784;
++export const line393 = 786;
++export const line394 = 788;
++export const line395 = 790;
++export const line396 = 792;
++export const line397 = 794;
++export const line398 = 796;
++export const line399 = 798;
++export const line400 = 800;
++export const line401 = 802;
++export const line402 = 804;
++export const line403 = 806;
++export const line404 = 808;
++export const line405 = 810;
++export const line406 = 812;
++export const line407 = 814;
++export const line408 = 816;
++export const line409 = 818;
++export const line410 = 820;
++export const line411 = 822;
++export const line412 = 824;
++export const line413 = 826;
++export const line414 = 828;
++export const line415 = 830;
++export const line416 = 832;
++export const line417 = 834;
++export const line418 = 836;
++export const line419 = 838;
++export const line420 = 840;
++export const line421 = 842;
++export const line422 = 844;
++export const line423 = 846;
++export const line424 = 848;
++export const line425 = 850;
++export const line426 = 852;
++export const line427 = 854;
++export const line428 = 856;
++export const line429 = 858;
++export const line430 = 860;
++export const line431 = 862;
++export const line432 = 864;
++export const line433 = 866;
++export const line434 = 868;
++export const line435 = 870;
++export const line436 = 872;
++export const line437 = 874;
++export const line438 = 876;
++export const line439 = 878;
++export const line440 = 880;
++export const line441 = 882;
++export const line442 = 884;
++export const line443 = 886;
++export const line444 = 888;
++export const line445 = 890;
++export const line446 = 892;
++export const line447 = 894;
++export const line448 = 896;
++export const line449 = 898;
++export const line450 = 900;
++export const line451 = 902;
++export const line452 = 904;
++export const line453 = 906;
++export const line454 = 908;
++export const line455 = 910;
++export const line456 = 912;
++export const line457 = 914;
++export const line458 = 916;
++export const line459 = 918;
++export const line460 = 920;
++export const line461 = 922;
++export const line462 = 924;
++export const line463 = 926;
++export const line464 = 928;
++export const line465 = 930;
++export const line466 = 932;
++export const line467 = 934;
++export const line468 = 936;
++export const line469 = 938;
++export const line470 = 940;
++export const line471 = 942;
++export const line472 = 944;
++export const line473 = 946;
++export const line474 = 948;
++export const line475 = 950;
++export const line476 = 952;
++export const line477 = 954;
++export const line478 = 956;
++export const line479 = 958;
++export const line480 = 960;
++export const line481 = 962;
++export const line482 = 964;
++export const line483 = 966;
++export const line484 = 968;
++export const line485 = 970;
++export const line486 = 972;
++export const line487 = 974;
++export const line488 = 976;
++export const line489 = 978;
++export const line490 = 980;
++export const line491 = 982;
++export const line492 = 984;
++export const line493 = 986;
++export const line494 = 988;
++export const line495 = 990;
++export const line496 = 992;
++export const line497 = 994;
++export const line498 = 996;
++export const line499 = 998;
++export const line500 = 1000;
++export const line501 = 1002;
++export const line502 = 1004;
++export const line503 = 1006;
++export const line504 = 1008;
++export const line505 = 1010;
++export const line506 = 1012;
++export const line507 = 1014;
++export const line508 = 1016;
++export const line509 = 1018;
++export const line510 = 1020;
++export const line511 = 1022;
++export const line512 = 1024;
++export const line513 = 1026;
++export const line514 = 1028;
++export const line515 = 1030;
++export const line516 = 1032;
++export const line517 = 1034;
++export const line518 = 1036;
++export const line519 = 1038;
++export const line520 = 1040;
++export const line521 = 1042;
++export const line522 = 1044;
++export const line523 = 1046;
++export const line524 = 1048;
++export const line525 = 1050;
++export const line526 = 1052;
++export const line527 = 1054;
++export const line528 = 1056;
++export const line529 = 1058;
++export const line530 = 1060;
++export const line531 = 1062;
++export const line532 = 1064;
++export const line533 = 1066;
++export const line534 = 1068;
++export const line535 = 1070;
++export const line536 = 1072;
++export const line537 = 1074;
++export const line538 = 1076;
++export const line539 = 1078;
++export const line540 = 1080;
++export const line541 = 1082;
++export const line542 = 1084;
++export const line543 = 1086;
++export const line544 = 1088;
++export const line545 = 1090;
++export const line546 = 1092;
++export const line547 = 1094;
++export const line548 = 1096;
++export const line549 = 1098;
++export const line550 = 1100;
++export const line551 = 1102;
++export const line552 = 1104;
++export const line553 = 1106;
++export const line554 = 1108;
++export const line555 = 1110;
++export const line556 = 1112;
++export const line557 = 1114;
++export const line558 = 1116;
++export const line559 = 1118;
++export const line560 = 1120;
++export const line561 = 1122;
++export const line562 = 1124;
++export const line563 = 1126;
++export const line564 = 1128;
++export const line565 = 1130;
++export const line566 = 1132;
++export const line567 = 1134;
++export const line568 = 1136;
++export const line569 = 1138;
++export const line570 = 1140;
++export const line571 = 1142;
++export const line572 = 1144;
++export const line573 = 1146;
++export const line574 = 1148;
++export const line575 = 1150;
++export const line576 = 1152;
++export const line577 = 1154;
++export const line578 = 1156;
++export const line579 = 1158;
++export const line580 = 1160;
++export const line581 = 1162;
++export const line582 = 1164;
++export const line583 = 1166;
++export const line584 = 1168;
++export const line585 = 1170;
++export const line586 = 1172;
++export const line587 = 1174;
++export const line588 = 1176;
++export const line589 = 1178;
++export const line590 = 1180;
++export const line591 = 1182;
++export const line592 = 1184;
++export const line593 = 1186;
++export const line594 = 1188;
++export const line595 = 1190;
++export const line596 = 1192;
++export const line597 = 1194;
++export const line598 = 1196;
++export const line599 = 1198;
++export const line600 = 1200;
++export const line601 = 1202;
++export const line602 = 1204;
++export const line603 = 1206;
++export const line604 = 1208;
++export const line605 = 1210;
++export const line606 = 1212;
++export const line607 = 1214;
++export const line608 = 1216;
++export const line609 = 1218;
++export const line610 = 1220;
++export const line611 = 1222;
++export const line612 = 1224;
++export const line613 = 1226;
++export const line614 = 1228;
++export const line615 = 1230;
++export const line616 = 1232;
++export const line617 = 1234;
++export const line618 = 1236;
++export const line619 = 1238;
++export const line620 = 1240;
++export const line621 = 1242;
++export const line622 = 1244;
++export const line623 = 1246;
++export const line624 = 1248;
++export const line625 = 1250;
++export const line626 = 1252;
++export const line627 = 1254;
++export const line628 = 1256;
++export const line629 = 1258;
++export const line630 = 1260;
++export const line631 = 1262;
++export const line632 = 1264;
++export const line633 = 1266;
++export const line634 = 1268;
++export const line635 = 1270;
++export const line636 = 1272;
++export const line637 = 1274;
++export const line638 = 1276;
++export const line639 = 1278;
++export const line640 = 1280;
++export const line641 = 1282;
++export const line642 = 1284;
++export const line643 = 1286;
++export const line644 = 1288;
++export const line645 = 1290;
++export const line646 = 1292;
++export const line647 = 1294;
++export const line648 = 1296;
++export const line649 = 1298;
++export const line650 = 1300;
++export const line651 = 1302;
++export const line652 = 1304;
++export const line653 = 1306;
++export const line654 = 1308;
++export const line655 = 1310;
++export const line656 = 1312;
++export const line657 = 1314;
++export const line658 = 1316;
++export const line659 = 1318;
++export const line660 = 1320;
++export const line661 = 1322;
++export const line662 = 1324;
++export const line663 = 1326;
++export const line664 = 1328;
++export const line665 = 1330;
++export const line666 = 1332;
++export const line667 = 1334;
++export const line668 = 1336;
++export const line669 = 1338;
++export const line670 = 1340;
++export const line671 = 1342;
++export const line672 = 1344;
++export const line673 = 1346;
++export const line674 = 1348;
++export const line675 = 1350;
++export const line676 = 1352;
++export const line677 = 1354;
++export const line678 = 1356;
++export const line679 = 1358;
++export const line680 = 1360;
++export const line681 = 1362;
++export const line682 = 1364;
++export const line683 = 1366;
++export const line684 = 1368;
++export const line685 = 1370;
++export const line686 = 1372;
++export const line687 = 1374;
++export const line688 = 1376;
++export const line689 = 1378;
++export const line690 = 1380;
++export const line691 = 1382;
++export const line692 = 1384;
++export const line693 = 1386;
++export const line694 = 1388;
++export const line695 = 1390;
++export const line696 = 1392;
++export const line697 = 1394;
++export const line698 = 1396;
++export const line699 = 1398;
+```
+
+## The previous review file was refused
+
+- REVIEW_FINDING_PROOF finding 1 has no proof command
+- REVIEW_TOO_MANY 9 findings, at most 8

@@ -1,0 +1,64 @@
+Judge the semantic items of the gate of story REQ-010/S-1, independently of the producer, and write `.fx/verdict.yaml`; change no other file.
+
+The file is a YAML mapping with `format: 1` and `items`, a list with one entry per item below, each with:
+
+- `id`: the item
+- `verdict`: `pass` or `refuse`
+- `reason`: a non-empty text, required when the verdict is `refuse`
+
+## Items to judge
+
+- behaviour-described
+- ac-verifiable
+- rules-cited
+
+## Rule `hold-on-current-code` for `ac-verifiable`
+
+This story has `kind: tests`: its tests prove behaviour the current code already has. Every AC must hold on the current code. Refuse `ac-verifiable`, naming the AC and why:
+
+- for an AC that does not hold on the current code;
+- for a story whose `Notes` do not say, for each AC, which code gives the behaviour today and why no test names the AC yet.
+
+## Story (.factory/requests/REQ-010/stories/S-1.md)
+
+---
+format: 1
+id: S-1
+request: REQ-010
+title: Double and half
+component: demo
+kind: tests
+rules: [TST-001, CODE-004]
+---
+## Behaviour
+Double and half a number.
+
+## Acceptance criteria
+
+### AC-1 — Doubles
+Given 2, then 4.
+
+## Notes
+How each AC fails today: double does not exist.
+
+## Rules
+
+### TST-001
+
+Each test title starts with the full AC ID.
+
+### CODE-004
+
+Decisions live in pure functions.
+
+I/O stays thin.
+
+## Checklist
+
+```yaml
+format: 1
+items:
+  - id: behaviour-described
+  - id: ac-verifiable
+  - id: rules-cited
+```

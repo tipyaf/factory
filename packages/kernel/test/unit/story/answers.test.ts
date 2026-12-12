@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { greenPrompt, type GreenPromptInput } from "../../../src/story/green.ts";
 import { redPrompt } from "../../../src/story/prompts.ts";
 
 const INPUT: GreenPromptInput = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: "s.md",
   storyText: "\nStory text.\n",
   rules: [],
@@ -13,7 +15,7 @@ const INPUT: GreenPromptInput = {
   failingTests: "Cannot find module\n",
   failures: [],
 };
-const RED = { target: "REQ-010/S-1", storyPath: "s.md", storyText: "Story text.", rules: [], testDir: "p/test", helpers: [], problems: [] };
+const RED = { target: "REQ-010/S-1", templates: repoTemplates(), storyPath: "s.md", storyText: "Story text.", rules: [], testDir: "p/test", helpers: [], problems: [] };
 
 const ANSWER = { id: "Q-1", question: "Warning or error?", text: "A warning." };
 const TITLE = "Answers to your questions";
