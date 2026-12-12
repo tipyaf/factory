@@ -91,3 +91,24 @@ describe("REQ-005/S-4 the runs report, pure parts", () => {
     expect(formatReport(buildReport([], { by: "agent" }))).toBe("No runs.\n");
   });
 });
+
+describe("REQ-016/S-5 the runs report grouped by request", () => {
+  it("REQ-016/S-5/AC-1 groups runs by the request part of their target", () => {
+    const report = buildReport(
+      [run({ target: "REQ-010/S-1" }), run({ target: "REQ-011/S-1" }), run({ target: "REQ-010/S-2" }), run({ target: "REQ-010/S-1" })],
+      { by: "request" },
+    );
+    expect(report.groups.map((group) => [group.key, group.runs])).toEqual([
+      ["REQ-010", 3],
+      ["REQ-011", 1],
+    ]);
+  });
+
+  it("REQ-016/S-5/AC-1 keeps a request whose ID extends another apart from it", () => {
+    const report = buildReport([run({ target: "REQ-0101/S-1" }), run({ target: "REQ-010/S-1" })], { by: "request" });
+    expect(report.groups.map((group) => [group.key, group.runs])).toEqual([
+      ["REQ-010", 1],
+      ["REQ-0101", 1],
+    ]);
+  });
+});
