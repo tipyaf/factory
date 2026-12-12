@@ -49,10 +49,10 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0043](ADR-0043-flaky-tests.md) | Flaky tests: flag and fix, never quarantine | Accepted |
 | [0044](ADR-0044-usability-analytics.md) | Privacy-respecting usability analytics | Accepted |
 | [0045](ADR-0045-provider-terms-findings.md) | Model provider terms: findings and constraints | Accepted |
-| [0046](ADR-0046-multi-provider-library-spike.md) | Multi-provider library: Vercel AI SDK, confirmed by a wave-1 spike | Rejected for the MVP (W1 review); re-check in W6 |
+| [0046](ADR-0046-multi-provider-library-spike.md) | Multi-provider library: Vercel AI SDK, confirmed by a wave-1 spike | Rejected for the MVP (2026-12-09, W1 review, decision 2); to be checked again when a second provider returns (W6) |
 | [0047](ADR-0047-run-comparability.md) | Run comparability groups | Accepted |
 | [0048](ADR-0048-consultation-and-project-index.md) | Consultation requests and project index | Accepted |
-| [0049](ADR-0049-ui-direction-cockpit-board.md) | UI direction: cockpit board (mix of A and C) | Accepted |
+| [0049](ADR-0049-ui-direction-cockpit-board.md) | UI direction: cockpit board (mix of directions A and C) | Accepted (layout will evolve once built) |
 | [0050](ADR-0050-responsive-ui-smartphone.md) | Responsive UI, usable on a smartphone | Accepted |
 | [0051](ADR-0051-design-system-v1.md) | Design principles and first design system | Accepted |
 | [0052](ADR-0052-autonomy-ladder.md) | Autonomy ladder for building the factory | Accepted |
@@ -70,7 +70,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0064](ADR-0064-agent-output-files.md) | Structured agent outputs as files under `.fx/` | Accepted |
 | [0065](ADR-0065-anthropic-through-subscription.md) | MVP model provider: Anthropic, through the user's subscription | Accepted |
 | [0066](ADR-0066-configurable-cost-caps.md) | Configurable cost caps per story and per request | Accepted |
-| [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane: a one-story request through the loop | Accepted |
+| [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane | Accepted |
 
 ## Open (proposed, not decided)
 None.
