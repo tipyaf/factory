@@ -70,7 +70,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0064](ADR-0064-agent-output-files.md) | Structured agent outputs as files under `.fx/` | Accepted |
 | [0065](ADR-0065-anthropic-through-subscription.md) | MVP model provider: Anthropic, through the user's subscription | Accepted |
 | [0066](ADR-0066-configurable-cost-caps.md) | Configurable cost caps per story and per request | Accepted |
-| [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane: a one-story request through the loop | Accepted (two open questions) |
+| [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane: a one-story request through the loop | Accepted |
 
 ## Open (proposed, not decided)
 None.
