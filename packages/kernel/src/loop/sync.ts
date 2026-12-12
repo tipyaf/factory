@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { isStateFile, localOnlyRecords, mergeRecords, planSync, syncDirty, syncRestored } from "../story/sync.ts";
+import { isStateFile, mergedRecords, planSync, syncDirty, syncRestored } from "../story/sync.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
 export interface MergedRecords {
@@ -58,13 +58,9 @@ export async function syncState(root: string, mainBranch: string): Promise<SyncO
   const local: Record<string, string> = { ...states };
   for (const [path, text] of Object.entries(dirtyTexts)) if (text !== undefined) local[path] = text;
   const merged: MergedRecords[] = [];
-  for (const [path, text] of Object.entries(states)) {
-    const theirs = remote[path];
-    if (theirs === undefined || !path.endsWith(".jsonl") || text.startsWith(theirs) || theirs.startsWith(text)) continue;
-    const union = mergeRecords(text, theirs);
-    if (union === undefined) continue;
-    local[path] = union;
-    merged.push({ path, local: localOnlyRecords(text, theirs).length });
+  for (const item of mergedRecords(states, remote)) {
+    local[item.path] = item.text;
+    merged.push({ path: item.path, local: item.local });
   }
   for (const path of Object.keys(local)) {
     if ((await blob(root, "HEAD", path)) === undefined) await rm(join(root, path), { force: true });

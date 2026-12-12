@@ -52,6 +52,24 @@ export function mergeRecords(local: string, remote: string): string | undefined 
   return entries.map((entry) => entry.line + "\n").join("");
 }
 
+export interface RecordsMerge {
+  readonly path: string;
+  readonly local: number;
+  readonly text: string;
+}
+
+/** The records files to merge: neither text extends the other and the union exists; with the merged text and the count of local lines the target lacks (REQ-020/S-4). Pure. */
+export function mergedRecords(local: Readonly<Record<string, string>>, remote: Readonly<Record<string, string | undefined>>): RecordsMerge[] {
+  const merges: RecordsMerge[] = [];
+  for (const [path, text] of Object.entries(local)) {
+    const theirs = remote[path];
+    if (theirs === undefined || !path.endsWith(".jsonl") || text.startsWith(theirs) || theirs.startsWith(text)) continue;
+    const union = mergeRecords(text, theirs);
+    if (union !== undefined) merges.push({ path, local: localOnlyRecords(text, theirs).length, text: union });
+  }
+  return merges;
+}
+
 /** The state files whose local text and the target's do not agree: records need one text to be a prefix of the other or a merge, checklists are equal (REQ-006/S-7, REQ-016/S-3, REQ-020/S-4). Pure. */
 export function planSync(input: SyncInput): Problem[] {
   const problems: Problem[] = [];
