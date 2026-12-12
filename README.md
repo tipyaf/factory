@@ -28,7 +28,7 @@ A factory that turns a human request into delivered software, under its own spec
 A person describes what they want: a new application, a feature, a bug fix or an improvement. The factory helps define the request, and once the design is validated it builds the software on its own, request after request. It obeys its own rules from the first line of code, starting with its own construction.
 
 > [!NOTE]
-> **Status: wave 1 (one complete, measured story loop) is done, autonomy level L1** ([W1 review](docs/bootstrap/reviews/W1.md)). Lot 2.0, the kernel fixes from W1, is under way ahead of the other wave 2 lots. The factory is being built by waves, each wave building the tool that builds the next one. [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md). No UI, no API, no database yet. See [the waves](docs/bootstrap/03-waves.md).
+> **Status: wave 1 (one complete, measured story loop) is done, autonomy level L1** ([W1 review](docs/bootstrap/reviews/W1.md)); promotion to L2 is checked during wave 2 ([the waves](docs/bootstrap/03-waves.md)). Lot 2.0, the kernel fixes from W1, is done ahead of the other wave 2 lots: REQ-015 to REQ-017 (the story loop, review/specs/records, the W1 hotfix behaviours owned) and the mutation-debt requests REQ-018 and REQ-019 ([changelog](CHANGELOG.md)); `pnpm mutation` reached 90.82 % over the whole kernel, every business logic file but `story/prompts.ts` (42.37 %, its text moves to playbook files in wave 2) at or above 84 %. The factory is being built by waves, each wave building the tool that builds the next one. [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md). No UI, no API, no database yet. See [the waves](docs/bootstrap/03-waves.md).
 
 ## Principles
 
@@ -93,7 +93,7 @@ The factory is built in waves, each ending with a review (ADR-0056):
 |---|---|---|
 | W0 | Bootstrap kernel | Done, [reviewed](docs/bootstrap/reviews/W0.md) |
 | W1 | One complete, measured story loop | Done, [reviewed](docs/bootstrap/reviews/W1.md) |
-| W2 | Chained stages | Lot 2.0 (kernel fixes from W1) under way, the rest outlined |
+| W2 | Chained stages | Lot 2.0 (kernel fixes from W1, REQ-015 to REQ-019) done, the rest outlined |
 | W3 | Core: API, database, runner, events | Outline |
 | W4 | UI, auth, PWA and push | Outline |
 | W5 | Switch: the factory builds itself | Outline |
