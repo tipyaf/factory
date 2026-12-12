@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentEnv, proofEnv } from "../../../src/engine/env.ts";
 
-// Hotfix outside the story loop (review proof replay): no AC owns these environments yet (TST-001).
+// Hotfix outside the story loop (review proof replay): no AC owns the agent environment yet (TST-001).
 describe("agent environment", () => {
   it("drops the credentials and the variables without a value", () => {
     const env = { PATH: "/usr/bin", HOME: "/home/ada", ANTHROPIC_API_KEY: "sk-ant-key", ANTHROPIC_AUTH_TOKEN: "token", EMPTY: undefined };
@@ -75,7 +75,7 @@ describe("REQ-015/S-6 agents receive an allowlisted environment", () => {
   });
 });
 
-describe("proof environment", () => {
+describe("REQ-017/S-2 proof replays run in a clean environment", () => {
   const KEPT = {
     PATH: "/usr/bin",
     HOME: "/home/ada",
@@ -91,11 +91,11 @@ describe("proof environment", () => {
     LC_CTYPE: "UTF-8",
   };
 
-  it("keeps the allowlisted variables and the locale categories", () => {
+  it("REQ-017/S-2/AC-1 keeps the allowlisted variables and the locale categories", () => {
     expect(proofEnv(KEPT)).toEqual(KEPT);
   });
 
-  it("drops every other variable, tokens and credentials included", () => {
+  it("REQ-017/S-2/AC-2 drops every other variable, tokens and credentials included", () => {
     const env = {
       ...KEPT,
       GH_TOKEN: "ghp_fake",
@@ -111,11 +111,11 @@ describe("proof environment", () => {
     expect(proofEnv(env)).toEqual(KEPT);
   });
 
-  it("drops a variable without a value", () => {
+  it("REQ-017/S-2/AC-2 drops a variable without a value", () => {
     expect(proofEnv({ PATH: "/usr/bin", HOME: undefined })).toStrictEqual({ PATH: "/usr/bin" });
   });
 
-  it("leaves the given environment unchanged", () => {
+  it("REQ-017/S-2/AC-2 leaves the given environment unchanged", () => {
     const env = { PATH: "/usr/bin", GH_TOKEN: "ghp_fake" };
     proofEnv(env);
     expect(env).toEqual({ PATH: "/usr/bin", GH_TOKEN: "ghp_fake" });

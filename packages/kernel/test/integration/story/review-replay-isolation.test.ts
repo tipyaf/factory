@@ -27,8 +27,7 @@ async function gone(pid: number, ms: number): Promise<boolean> {
   return !alive(pid);
 }
 
-// Hotfix outside the story loop (review proof replay): no AC owns the replay's environment or process group yet (TST-001).
-describe("review proof replay isolation", () => {
+describe("REQ-017/S-2 proof replays run in a clean environment and their process group is killed", () => {
   let worktree = "";
   const saved: Record<string, string | undefined> = {};
 
@@ -49,20 +48,20 @@ describe("review proof replay isolation", () => {
     await rm(worktree, { recursive: true, force: true });
   });
 
-  it("keeps the tokens and credentials of fx out of the proof's environment", async () => {
+  it("REQ-017/S-2/AC-3 keeps the tokens and credentials of fx out of the proof's environment", async () => {
     expect(await replayProof('test -z "$GH_TOKEN"', worktree)).toEqual({ exitCode: 0, timedOut: false });
     expect(await replayProof('test -z "$ANTHROPIC_API_KEY"', worktree)).toEqual({ exitCode: 0, timedOut: false });
     expect(await replayProof('test -z "$ANTHROPIC_AUTH_TOKEN"', worktree)).toEqual({ exitCode: 0, timedOut: false });
     expect(await replayProof('test -z "$FX_REPLAY_PROBE"', worktree)).toEqual({ exitCode: 0, timedOut: false });
   });
 
-  it("keeps PATH and HOME, so a pnpm proof still runs", async () => {
+  it("REQ-017/S-2/AC-3 keeps PATH and HOME, so a pnpm proof still runs", async () => {
     const home = process.env["HOME"] ?? "";
     expect(await replayProof(`test "$HOME" = '${home}'`, worktree)).toEqual({ exitCode: 0, timedOut: false });
     expect(await replayProof("pnpm exec vitest --version", REPO, 60_000)).toEqual({ exitCode: 0, timedOut: false });
   });
 
-  it("kills the proof's children at the timeout, even one that ignores SIGTERM", async () => {
+  it("REQ-017/S-2/AC-4 kills the proof's children at the timeout, even one that ignores SIGTERM", async () => {
     const started = Date.now();
     const replay = await replayProof("(trap '' TERM; exec sleep 30) & echo $! > child.pid; wait", worktree, 500);
     expect(replay).toEqual({ exitCode: 1, timedOut: true });
@@ -72,11 +71,11 @@ describe("review proof replay isolation", () => {
     expect(await gone(child, 2_000)).toBe(true);
   });
 
-  it("reports a proof that cannot start as exit code 127", async () => {
+  it("REQ-017/S-2/AC-5 reports a proof that cannot start as exit code 127", async () => {
     expect(await replayProof("true", join(worktree, "missing"), 5_000)).toEqual({ exitCode: 127, timedOut: false });
   });
 
-  it("resolves before the timeout when the proof ends", async () => {
+  it("REQ-017/S-2/AC-5 resolves before the timeout when the proof ends", async () => {
     const started = Date.now();
     expect(await replayProof("exit 3", worktree, 5_000)).toEqual({ exitCode: 3, timedOut: false });
     expect(Date.now() - started).toBeLessThan(5_000);
