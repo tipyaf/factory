@@ -40,7 +40,7 @@ async function readAnswers(root: string): Promise<AnswerRecord[]> {
 }
 
 function defectProblem(target: string, defect: StepRecord): StepOutcome {
-  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>"`;
+  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>" --cause <code|test|spec|environment|kernel>`;
   return { ok: false, problems: [problem("DEFECT_OPEN", message, 1)] };
 }
 
@@ -77,11 +77,9 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   entries.push({ name: "start", outcome: start });
   if (!start.ok) return { ok: false, landed: false, entries };
   const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
-  const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [
-    ["red", plan.red, "red commit found", redStep],
-    ["green", plan.green, "green commit found", greenStep],
-  ];
-  if (context.config.review) {
+  const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [["red", plan.red, "red commit found", redStep]];
+  if (context.kind !== "tests") later.push(["green", plan.green, "green commit found", greenStep]);
+  if (context.config.review && context.kind !== "tests") {
     later.push(["review", !hasStep(steps, target, "review"), "review record found", reviewStep]);
     later.push(["fix", !reviewClosed(steps, target), "review closed", fixStep]);
   }
@@ -109,7 +107,7 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
   let next = "start";
   if (await branchExists(root, names.storyBranch)) {
     const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
-    next = plan.red ? "red" : plan.green ? "green" : config.review ? nextAfterGreen(steps, target) : "land";
+    next = plan.red ? "red" : context.kind === "tests" ? "land" : plan.green ? "green" : config.review ? nextAfterGreen(steps, target) : "land";
   }
   const lines = [`${target}: next step ${next}`];
   const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
@@ -128,7 +126,7 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
 }
 
 /** Clears the open defect with a `build` override record and an overridden gate record (REQ-004/S-7, REQ-006/S-2). */
-export async function retryStory(context: StoryContext, reason: string, clock: Clock): Promise<StepOutcome> {
+export async function retryStory(context: StoryContext, reason: string, cause: string, clock: Clock): Promise<StepOutcome> {
   const { root, target, config } = context;
   const name = (await git(["config", "user.name"], root)).stdout.trim();
   const plan = planRetry({
@@ -136,6 +134,7 @@ export async function retryStory(context: StoryContext, reason: string, clock: C
     overrides: await readOverrides(root),
     target,
     reason,
+    cause,
     by: name === "" ? "unknown" : name,
     level: config.level,
     at: clock(),

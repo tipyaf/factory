@@ -1,13 +1,31 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { GateRecord, OverrideRecord } from "../state/records.ts";
+import type { GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
 import type { Stage } from "./required-items.ts";
 import { latestRecord } from "./run.ts";
 
 /** A reason shorter than this, once trimmed, is refused. */
 export const MIN_REASON_LENGTH = 10;
 
+export const OVERRIDE_CAUSES: readonly OverrideCause[] = ["code", "test", "spec", "environment", "kernel"];
+
+/** The problem for a cause outside the accepted values, or `undefined` when it is absent or accepted. Pure. */
+export function checkCause(cause: string | undefined): Problem | undefined {
+  if (cause === undefined || (OVERRIDE_CAUSES as readonly string[]).includes(cause)) return undefined;
+  return problem("OVERRIDE_CAUSE", `the cause must be one of ${OVERRIDE_CAUSES.join(", ")}`, 1);
+}
+
+/** The `--reason` and `--cause` values of exactly those two options, in either order; `undefined` otherwise. Pure. */
+export function parseReasonAndCause(args: readonly string[]): { readonly reason: string; readonly cause: string } | undefined {
+  if (args.length !== 4) return undefined;
+  const [a, aValue = "", b, bValue = ""] = args;
+  if (a === "--reason" && b === "--cause") return { reason: aValue, cause: bValue };
+  if (a === "--cause" && b === "--reason") return { reason: bValue, cause: aValue };
+  return undefined;
+}
+
 export interface OverrideInput {
+  readonly cause?: string;
   readonly records: readonly GateRecord[];
   readonly stage: Stage;
   readonly target: string;
@@ -26,6 +44,8 @@ export function planOverride(input: OverrideInput): OverridePlan {
   const latest = latestRecord(input.records, input.stage, input.target);
   const reason = input.reason.trim();
   const problems: Problem[] = [];
+  const badCause = checkCause(input.cause);
+  if (badCause !== undefined) problems.push(badCause);
   if (latest === undefined) {
     problems.push(problem("OVERRIDE_NOTHING", `no ${input.stage} gate record for ${input.target}`, 1));
   }
@@ -33,10 +53,10 @@ export function planOverride(input: OverrideInput): OverridePlan {
     problems.push(problem("OVERRIDE_REASON", `the reason must have at least ${String(MIN_REASON_LENGTH)} characters`, 1));
   }
   if (latest === undefined || problems.length > 0) return { ok: false, problems };
-  const { at, level, stage, target, by } = input;
+  const { at, level, stage, target, by, cause } = input;
   return {
     ok: true,
-    override: { at, level, stage, target, by, reason, previous_result: latest.result },
+    override: { at, level, stage, target, by, reason, previous_result: latest.result, ...(cause === undefined ? {} : { cause: cause as OverrideCause }) },
     gate: { ...latest, at, result: "pass", overridden: true },
   };
 }

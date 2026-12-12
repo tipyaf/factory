@@ -65,7 +65,7 @@ describe("REQ-004/S-7 fx story run, resumable", () => {
       expect(blocked.stdout).toMatch(/DEFECT_OPEN .*stuck/);
       expect(await fake.prompts()).toHaveLength(0);
       expect((await fx(["story", "status", TARGET], repo.root)).stdout).toContain("stuck");
-      const retry = await fx(["story", "retry", TARGET, "--reason", "playbook fixed, try again"], repo.root);
+      const retry = await fx(["story", "retry", TARGET, "--reason", "playbook fixed, try again", "--cause", "kernel"], repo.root);
       expect(retry.code, retry.stdout + retry.stderr).toBe(0);
       const overrides = await jsonLines(repo.root, ".factory/state/overrides.jsonl");
       expect(overrides.at(-1)).toMatchObject({ stage: "build", target: TARGET, reason: "playbook fixed, try again", by: "Ada", previous_result: "fail" });

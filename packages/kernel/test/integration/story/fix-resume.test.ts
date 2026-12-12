@@ -46,7 +46,7 @@ describe("fix round resume (hotfix after REQ-012/S-7)", () => {
       const stopped = await fx(["story", "run", TARGET], repo.root, first.env);
       expect(stopped.code, stopped.stdout + stopped.stderr).toBe(1);
       expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "defect", kind: "stuck" });
-      expect((await fx(["story", "retry", TARGET, "--reason", "developer killed"], repo.root)).code).toBe(0);
+      expect((await fx(["story", "retry", TARGET, "--reason", "developer killed", "--cause", "environment"], repo.root)).code).toBe(0);
       const second = await fakeClaude(join(repo.root, "..", "fake-2"), [{ write: { [MATH_FILE]: MATH_FIXED } }]);
       const resumed = await fx(["story", "run", TARGET], repo.root, second.env);
       expect(resumed.code, resumed.stdout + resumed.stderr).toBe(0);

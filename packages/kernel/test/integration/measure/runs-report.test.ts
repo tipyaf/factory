@@ -6,13 +6,13 @@ import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
 
-function record(agent: string, target: string, output: number): string {
+function record(agent: string, target: string, output: number, step = "green"): string {
   return JSON.stringify({
     run_id: `run-20261207T100000000Z-${String(output).padStart(4, "0")}`,
     at: "2026-12-07T10:00:00.000Z",
     level: "L0",
     target,
-    step: "green",
+    step,
     agent,
     attempt: 1,
     engine: "claude-code",
@@ -84,9 +84,38 @@ describe("REQ-005/S-4 the fx runs report command", () => {
       expect(await fx(["runs", "report"], dir)).toMatchObject({ code: 0, stdout: "No runs.\n" });
       await writeFile(join(dir, ".factory", "state", "runs.jsonl"), "");
       expect(await fx(["runs", "report", "--target", "REQ-999"], dir)).toMatchObject({ code: 0, stdout: "No runs.\n" });
-      for (const args of [["runs"], ["runs", "list"], ["runs", "report", "--by", "step"], ["runs", "report", "--target"], ["runs", "report", "extra"]]) {
+      for (const args of [["runs"], ["runs", "list"], ["runs", "report", "--by", "lot"], ["runs", "report", "--target"], ["runs", "report", "extra"]]) {
         expect((await fx(args, dir)).code, args.join(" ")).toBe(2);
       }
+    });
+  });
+});
+
+describe("REQ-016/S-5 the fx runs report command by step and by request", () => {
+  it("REQ-016/S-5/AC-2 --by step --json groups the runs by step", async () => {
+    const lines = [record("test-author", "REQ-010/S-1", 1, "red"), record("developer", "REQ-010/S-1", 2, "green"), record("test-author", "REQ-010/S-2", 3, "red")];
+    await withRuns(lines, async (dir) => {
+      const result = await fx(["--json", "runs", "report", "--by", "step"], dir);
+      expect(result.code).toBe(0);
+      const report = JSON.parse(result.stdout) as { by: string; groups: { key: string; runs: number }[] };
+      expect(report.by).toBe("step");
+      expect(report.groups.map((group) => [group.key, group.runs])).toEqual([
+        ["green", 1],
+        ["red", 2],
+      ]);
+    });
+  });
+
+  it("REQ-016/S-5/AC-2 --by request prints one group per request", async () => {
+    const lines = [record("developer", "REQ-010/S-1", 1), record("developer", "REQ-010/S-2", 2), record("developer", "REQ-011/S-1", 4)];
+    await withRuns(lines, async (dir) => {
+      const result = await fx(["runs", "report", "--by", "request"], dir);
+      expect(result.code).toBe(0);
+      expect(result.stdout.split("\n").filter((line) => !line.startsWith(" "))).toEqual([
+        "REQ-010: 2 runs, cost 0.2 USD, median duration 1000 ms, cache read share -",
+        "REQ-011: 1 run, cost 0.1 USD, median duration 1000 ms, cache read share -",
+        "",
+      ]);
     });
   });
 });

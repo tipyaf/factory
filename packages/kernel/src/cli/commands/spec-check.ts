@@ -1,16 +1,50 @@
 import { resolve } from "node:path";
+import { TARGET } from "../../gate/checklist.ts";
+import { amendSpec } from "../../loop/amend.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
-import { EXIT, type Command } from "../registry.ts";
+import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx spec check [request-folder]\n";
+const USAGE = 'usage: fx spec check [request-folder]\n       fx spec amend <REQ-nnn/S-n> --reason "<text>"\n';
+
+async function amend(base: CommandContext, all: readonly string[]): Promise<number> {
+  const trailing = all.at(-1) === "--json";
+  const args = trailing ? all.slice(0, -1) : all;
+  const context: CommandContext = trailing ? { ...base, json: true } : base;
+  const [target, flag, reason, ...rest] = args;
+  if (target === undefined || !TARGET.test(target) || flag !== "--reason" || reason === undefined || rest.length > 0) {
+    context.stderr(USAGE);
+    return EXIT.usage;
+  }
+  const root = await findFactoryRoot(process.cwd(), nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
+    return EXIT.usage;
+  }
+  const outcome = await amendSpec({ root, target, reason });
+  const problems = [
+    ...outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message })),
+    ...outcome.gates.flatMap((record) => record.problems),
+  ];
+  if (context.json) {
+    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, gates: outcome.gates, problems }) + "\n");
+  } else {
+    const lines = outcome.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}\n`);
+    const gates = outcome.gates.map((record) => `gate specs ${record.target}: ${record.result}\n`);
+    const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
+    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${outcome.regated.join(", ")}\n` : "";
+    context.stdout([...lines, ...gateLines, ...gates, last].join(""));
+  }
+  return outcome.ok ? EXIT.ok : EXIT.problems;
+}
 
 /** `fx spec check [path]`: checks rules and one request folder, or every request (REQ-002/S-6). */
 export const specCommand: Command = {
   name: "spec",
-  summary: "Check spec files: spec check [request-folder]",
+  summary: "Check or amend spec files: spec check [request-folder] | spec amend <target> --reason <text>",
   async run(context) {
+    if (context.args[0] === "amend") return amend(context, context.args.slice(1));
     const [action, path, ...rest] = context.args;
     if (action !== "check" || rest.length > 0) {
       context.stderr(USAGE);

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { TARGET } from "../../gate/checklist.ts";
-import { planOverride } from "../../gate/override.ts";
+import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
 import { isStage, SEMANTIC_ITEMS, STAGES, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
@@ -21,7 +21,7 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 const USAGE = [
   "usage: fx gate <stage> <REQ-nnn/S-n>",
   "       fx gate status <REQ-nnn/S-n>",
-  '       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>"',
+  '       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel',
   "",
 ].join("\n");
 
@@ -56,7 +56,7 @@ async function status(context: CommandContext, target: string): Promise<number> 
   return EXIT.ok;
 }
 
-async function projectLevel(root: string): Promise<string> {
+export async function projectLevel(root: string): Promise<string> {
   return readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "unknown";
 }
 
@@ -70,8 +70,9 @@ async function gitUser(cwd: string): Promise<string> {
 }
 
 async function override(context: CommandContext, args: readonly string[]): Promise<number> {
-  const [stage, target, flag, reason, ...rest] = args;
-  if (!isStage(stage) || target === undefined || !TARGET.test(target) || flag !== "--reason" || reason === undefined || rest.length > 0) {
+  const [stage, target, ...options] = args;
+  const parsed = parseReasonAndCause(options);
+  if (!isStage(stage) || target === undefined || !TARGET.test(target) || parsed === undefined) {
     context.stderr(USAGE);
     return EXIT.usage;
   }
@@ -81,7 +82,8 @@ async function override(context: CommandContext, args: readonly string[]): Promi
     records: workspace.records,
     stage,
     target,
-    reason,
+    reason: parsed.reason,
+    cause: parsed.cause,
     by: await gitUser(workspace.root),
     level: await projectLevel(workspace.root),
     at: new Date().toISOString(),
@@ -136,6 +138,24 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   return applyVerdict(record, read.entries, run.runId);
 }
 
+/** Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record; the missing checklist path when there is none. */
+export async function recordGate(root: string, stage: Stage, target: string): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
+  const text = (await nodeFs.readText(join(root, GATES_FILE))) ?? "";
+  const outcome = await runGate({
+    root,
+    stage,
+    target,
+    fs: nodeFs,
+    records: parseJsonLines<GateRecord>(text),
+    level: await projectLevel(root),
+    at: new Date().toISOString(),
+  });
+  if (outcome.kind === "missing-checklist") return { missing: outcome.checklist };
+  const record = await verify(root, stage, target, outcome.record);
+  await appendRecord(join(root, GATES_FILE), record);
+  return { record };
+}
+
 async function gate(context: CommandContext, stage: string, target: string): Promise<number> {
   if (!isStage(stage)) {
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
@@ -143,21 +163,12 @@ async function gate(context: CommandContext, stage: string, target: string): Pro
   }
   const workspace = await openWorkspace(context);
   if (workspace === undefined) return EXIT.usage;
-  const outcome = await runGate({
-    root: workspace.root,
-    stage,
-    target,
-    fs: nodeFs,
-    records: workspace.records,
-    level: await projectLevel(workspace.root),
-    at: new Date().toISOString(),
-  });
-  if (outcome.kind === "missing-checklist") {
-    context.stderr(`checklist not found: ${outcome.checklist}\n`);
+  const outcome = await recordGate(workspace.root, stage, target);
+  if ("missing" in outcome) {
+    context.stderr(`checklist not found: ${outcome.missing}\n`);
     return EXIT.usage;
   }
-  const record = await verify(workspace.root, stage, target, outcome.record);
-  await appendRecord(join(workspace.root, GATES_FILE), record);
+  const { record } = outcome;
   if (context.json) {
     context.stdout(JSON.stringify(record) + "\n");
   } else {

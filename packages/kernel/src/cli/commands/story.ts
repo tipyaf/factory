@@ -7,14 +7,19 @@ import { reviewStep } from "../../loop/review.ts";
 import { redStep } from "../../loop/red.ts";
 import { retryStory, runStory, storyStatus } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
+import { parseReasonAndCause } from "../../gate/override.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
+import { problem } from "../../spec/common.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>"', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
+
+/** The steps a test-only story does not have. */
+const CODE_ONLY = new Set(["green", "review", "fix"]);
 
 const systemClock: Clock = () => new Date().toISOString();
 
@@ -58,7 +63,7 @@ async function run(context: CommandContext, story: StoryContext): Promise<number
 
 function valid(name: string, target: string | undefined, rest: readonly string[]): target is string {
   if (target === undefined || !TARGET.test(target)) return false;
-  if (name === "retry") return rest.length === 2 && rest[0] === "--reason";
+  if (name === "retry") return parseReasonAndCause(rest) !== undefined;
   return rest.length === 0 && (name in STEPS || name === "run" || name === "status");
 }
 
@@ -80,11 +85,14 @@ export const storyCommand: Command = {
     const story = await openStory(root, target);
     if (Array.isArray(story)) return report(context, name, target, { ok: false, problems: story });
     if (name === "run") return run(context, story);
-    if (name === "retry") return report(context, name, target, await retryStory(story, rest[1] ?? "", systemClock));
+    if (name === "retry") return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock));
     if (name === "status") {
       const lines = await storyStatus(story);
       context.stdout(context.json ? JSON.stringify({ target, status: lines }) + "\n" : lines.join("\n") + "\n");
       return EXIT.ok;
+    }
+    if (story.kind === "tests" && CODE_ONLY.has(name)) {
+      return report(context, name, target, { ok: false, problems: [problem("STORY_KIND_TESTS", `${target} is a test-only story: it has no ${name} step`, 1)] });
     }
     const step = STEPS[name];
     return step === undefined ? EXIT.usage : report(context, name, target, await step(story, systemClock));

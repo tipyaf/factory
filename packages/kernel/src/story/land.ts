@@ -1,7 +1,9 @@
+import { dirname } from "node:path";
 import { stringify } from "yaml";
 import { REQUIRED_ITEMS } from "../gate/required-items.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import type { StoryKind } from "../spec/story.ts";
 import { isUnder } from "./red.ts";
 
 /** One commit of a story branch since the integration branch. */
@@ -17,6 +19,9 @@ export interface CommitOrderInput {
   readonly testDir: string;
   /** Oldest first. */
   readonly commits: readonly StoryCommit[];
+  /** `tests` for a test-only story: the red commit alone; default `code`. */
+  readonly kind?: StoryKind;
+  readonly predictedFiles?: readonly string[];
 }
 
 function order(message: string): Problem {
@@ -41,8 +46,15 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   const [first, ...rest] = commits;
   if (first === undefined) return [order(`${target} has no commit since the integration branch`)];
   const problems: Problem[] = [];
+  const testsOnly = input.kind === "tests";
+  const srcDir = `${dirname(testDir)}/src`;
+  const allowed = (path: string): boolean => isUnder(path, testDir) || (testsOnly && !isUnder(path, srcDir) && (input.predictedFiles ?? []).includes(path));
   if (first.subject !== red) problems.push(order(`${named(first)} comes first; the first commit must be "${red}"`));
-  else for (const file of first.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(first)} changes ${file}, outside ${testDir}/`));
+  else for (const file of first.files.filter((path) => !allowed(path))) problems.push(order(`${named(first)} changes ${file}, outside ${testDir}/`));
+  if (testsOnly) {
+    for (const commit of rest) problems.push(order(`${named(commit)} follows the red commit; a test-only story holds the red commit alone`));
+    return problems;
+  }
   const review = `test(${target}): review`;
   const reviewFix = `feat(${target}): review fix`;
   let afterGreen = false;
