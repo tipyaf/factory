@@ -40,7 +40,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - `story_loop.max_green_runs` is 2 instead of 3 (W1 review, decision 3): no third developer run succeeded in W1.
-- The reviewer runs at effort medium for W2's first ten reviewed stories, from REQ-020/S-1 (W1 review, decision 4), compared with effort high in lots 2.0a and 2.0b.
+- The reviewer runs at effort medium for W2's first ten reviewed stories, from REQ-020/S-1 (W1 review, decision 4), compared with the 24 stories reviewed at effort high (`docs/analyses/review-findings.md`).
 
 ### Fixed
 - Disputes of the fix round's developer: `fx story run` takes an open dispute to the test author before the fix round too, as before green; once the green commit exists, an accepted ruling is judged like the fix round's tests (they load and pass the linter; a test that passes on the code in place is not refused) instead of by the red gate, which refused every story test; and a `dispute` commit after the review commit is in order. The fix round then resumes with the ruled tests (found while building REQ-015/S-4).
