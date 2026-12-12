@@ -13,7 +13,7 @@ export interface PromptRunner {
 export type PromptTemplates = Readonly<Record<string, string>>;
 
 /** Renders the template `name`; a missing template or a template problem is an internal error of the kernel. Pure. */
-function render(templates: PromptTemplates, name: string, values: Readonly<Record<string, string>>): string {
+export function render(templates: PromptTemplates, name: string, values: Readonly<Record<string, string>>): string {
   const template = templates[name];
   if (template === undefined) throw new Error(`prompt template ${name} is missing`);
   const rendered = renderTemplate(template, values);
@@ -29,18 +29,6 @@ export function factSections(component: string | undefined, runners: readonly Pr
     "has-runners": runners === undefined ? "" : "yes",
     runners: (runners ?? []).map((runner) => `${runner.name}: ${runner.command.replaceAll("{files}", "<test files>")}`).join("\n"),
   });
-}
-
-/** The fact sections as lines, for the reviewer's prompt, which moves to a template in S-2. */
-function reviewFactLines(component: string | undefined, runners: readonly PromptRunner[] | undefined): string[] {
-  const lines: string[] = [];
-  if (component !== undefined) {
-    lines.push("", "## Project layout", "", `- Component: ${component}`, `- Source folder: ${component}/src/`, `- Unit tests: ${component}/test/unit/`, `- Integration tests: ${component}/test/integration/`);
-  }
-  if (runners !== undefined) {
-    lines.push("", "## Test commands", "", ...runners.map((runner) => `${runner.name}: ${runner.command.replaceAll("{files}", "<test files>")}`));
-  }
-  return lines;
 }
 
 export interface PromptAnswer {
@@ -83,7 +71,7 @@ function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): s
 }
 
 /** The rules as sections, each after a blank line. */
-function ruleSections(rules: readonly { readonly id: string; readonly text: string }[]): string {
+export function ruleSections(rules: readonly { readonly id: string; readonly text: string }[]): string {
   return rules.map((rule) => `\n\n### ${rule.id}\n\n${rule.text.trim()}`).join("");
 }
 
@@ -158,28 +146,22 @@ export interface ReviewPromptInput {
   readonly problems: readonly Problem[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
+  readonly templates: PromptTemplates;
 }
 
 const DIFF_LIMIT = 12_000;
 
 /** The prompt of a reviewer run (REQ-011/S-3). Pure. */
 export function reviewPrompt(input: ReviewPromptInput): string {
-  const lines = [
-    `Review the work of story ${input.target}. Write at most 8 proven findings in \`.fx/review.yaml\`; change no other file.`,
-    "",
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    "## Rules",
-  ];
-  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push(...reviewFactLines(input.component, input.runners));
-  lines.push("", "## Diff of the story branch", "", "```diff", tail(input.diff, DIFF_LIMIT).trimEnd(), "```");
-  if (input.problems.length > 0) {
-    lines.push("", "## The previous review file was refused", "", ...problemLines(input.problems));
-  }
-  return lines.join("\n") + "\n";
+  return render(input.templates, "review", {
+    target: input.target,
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    rules: ruleSections(input.rules),
+    facts: factSections(input.component, input.runners, input.templates),
+    diff: tail(input.diff, DIFF_LIMIT).trimEnd(),
+    problems: problemLines(input.problems).join("\n"),
+  });
 }
 
 /** One block per finding: title, criterion, proof command and output. Pure. */
@@ -226,30 +208,19 @@ export interface DiagnosisPromptInput {
   readonly kind: string;
   readonly problems: readonly Pick<Problem, "code" | "message">[];
   readonly checkOutput: string;
+  readonly templates: PromptTemplates;
 }
 
 /** The prompt of a verifier run that diagnoses a defect (REQ-012/S-4). Pure. */
 export function diagnosisPrompt(input: DiagnosisPromptInput): string {
-  const lines = [
-    `Story ${input.target} is about to stop on a \`${input.kind}\` defect. Diagnose why, independently of the producer, and write \`.fx/diagnosis.yaml\`; change no other file.`,
-    "",
-    "The file is a YAML mapping with exactly these keys:",
-    "",
-    "- `format`: 1",
-    "- `cause`: one of `test`, `code`, `spec`, `environment`",
-    "- `summary`: what went wrong, in a non-empty text",
-    "- `recommendation`: what the human should do first, in a non-empty text",
-    "",
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    `## Defect: ${input.kind}`,
-    "",
-    ...problemLines(input.problems),
-  ];
-  if (input.checkOutput.trim() !== "") lines.push("", "## Last check output", "", "```text", tail(input.checkOutput).trimEnd(), "```");
-  return lines.join("\n") + "\n";
+  return render(input.templates, "diagnosis", {
+    target: input.target,
+    kind: input.kind,
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    problems: problemLines(input.problems).map((line) => `\n${line}`).join(""),
+    output: input.checkOutput.trim() === "" ? "" : tail(input.checkOutput).trimEnd(),
+  });
 }
 
 export interface VerdictPromptInput {
@@ -259,27 +230,8 @@ export interface VerdictPromptInput {
   readonly rules: readonly { readonly id: string; readonly text: string }[];
   readonly items: readonly string[];
   readonly checklistText: string;
+  readonly templates: PromptTemplates;
 }
-
-const HOLD_ON_CURRENT_CODE_LINES: readonly string[] = [
-  "## Rule `hold-on-current-code` for `ac-verifiable`",
-  "",
-  "This story has `kind: tests`: its tests prove behaviour the current code already has. Every AC must hold on the current code. Refuse `ac-verifiable`, naming the AC and why:",
-  "",
-  "- for an AC that does not hold on the current code;",
-  "- for a story whose `Notes` do not say, for each AC, which code gives the behaviour today and why no test names the AC yet.",
-  "",
-];
-
-const FAIL_BEFORE_CODE_LINES: readonly string[] = [
-  "## Rule `fail-before-code` for `ac-verifiable`",
-  "",
-  "Every AC must fail once the stories in its `depends_on` (stories of the same request) have landed and before the story's own code exists. Refuse `ac-verifiable`, naming the AC and why:",
-  "",
-  "- for an AC that can hold before the story's code exists;",
-  "- for a story whose `Notes` do not say, under \"How each AC fails today\", how each AC fails on the current code.",
-  "",
-];
 
 function isTestsStory(text: string): boolean {
   const read = parseSpecText(text);
@@ -288,27 +240,15 @@ function isTestsStory(text: string): boolean {
 
 /** The prompt of a verifier run that judges the semantic items of a gate (REQ-012/S-5). Pure. */
 export function verdictPrompt(input: VerdictPromptInput): string {
-  const lines = [
-    `Judge the semantic items of the gate of story ${input.target}, independently of the producer, and write \`.fx/verdict.yaml\`; change no other file.`,
-    "",
-    "The file is a YAML mapping with `format: 1` and `items`, a list with one entry per item below, each with:",
-    "",
-    "- `id`: the item",
-    "- `verdict`: `pass` or `refuse`",
-    "- `reason`: a non-empty text, required when the verdict is `refuse`",
-    "",
-    "## Items to judge",
-    "",
-    ...input.items.map((item) => `- ${item}`),
-    "",
-    ...(input.items.includes("ac-verifiable") ? (isTestsStory(input.storyText) ? HOLD_ON_CURRENT_CODE_LINES : FAIL_BEFORE_CODE_LINES) : []),
-    `## Story (${input.storyPath})`,
-    "",
-    input.storyText.trim(),
-    "",
-    "## Rules",
-  ];
-  for (const rule of input.rules) lines.push("", `### ${rule.id}`, "", rule.text.trim());
-  lines.push("", "## Checklist", "", "```yaml", input.checklistText.trim(), "```");
-  return lines.join("\n") + "\n";
+  const words = isTestsStory(input.storyText) ? ["hold", "on", "current", "code"] : ["fail", "before", "code"];
+  const name = ["rule", ...words].join("-");
+  return render(input.templates, "verdict", {
+    target: input.target,
+    items: input.items.map((item) => `- ${item}\n`).join(""),
+    rule: input.items.includes("ac-verifiable") ? render(input.templates, name, {}) : "",
+    "story-path": input.storyPath,
+    "story-text": input.storyText.trim(),
+    rules: ruleSections(input.rules),
+    checklist: input.checklistText.trim(),
+  });
 }

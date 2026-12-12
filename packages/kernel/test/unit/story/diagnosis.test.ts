@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { needsDiagnosis, readDiagnosis } from "../../../src/story/diagnosis.ts";
 import { diagnosisPrompt } from "../../../src/story/prompts.ts";
 
@@ -48,6 +49,7 @@ describe("REQ-012/S-4 the verifier's diagnosis", () => {
 
   const INPUT = {
     target: "REQ-010/S-1",
+    templates: repoTemplates(),
     storyPath: ".factory/requests/REQ-010/stories/S-1.md",
     storyText: "Story text: double and half.\n",
     kind: "stuck",

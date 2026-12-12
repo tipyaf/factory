@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 
 type ReviewPrompt = (input: Readonly<Record<string, unknown>>) => string;
 
@@ -12,6 +13,7 @@ const FIRST_LINE = "diff --git a/FIRST-LINE-MARKER b/FIRST-LINE-MARKER";
 const DIFF = `${FIRST_LINE}\n${"+".repeat(20_000 - FIRST_LINE.length - 1)}`.replace(/\+{12}$/, "+END-OF-DIFF");
 const INPUT = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: "s.md",
   storyText: STORY_TEXT,
   rules: [{ id: "TST-001", text: "Name the AC." }],

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { repoTemplates } from "../../support/prompt-templates.ts";
 import { verdictPrompt, type VerdictPromptInput } from "../../../src/story/prompts.ts";
 
 const INPUT: VerdictPromptInput = {
   target: "REQ-010/S-1",
+  templates: repoTemplates(),
   storyPath: ".factory/requests/REQ-010/stories/S-1.md",
   storyText: "## Behaviour\nDouble a number.\n\n## Acceptance criteria\n\n### AC-1 — Doubles\nGiven 2\nWhen it runs\nThen it gives 4\n",
   rules: [{ id: "TST-001", text: "Name the AC." }],
