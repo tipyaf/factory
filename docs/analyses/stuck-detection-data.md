@@ -52,7 +52,7 @@ The wall clock holds the 6 gaps without any record of the next section: 70.09 h 
 | With gaps (every wait) | 152.4 s (2.5 min) | 2 581.5 s (43.0 min) | 145 256.6 s (40.3 h, REQ-015/S-2) |
 | Without gaps (session stops removed) | 152.4 s (2.5 min) | 1 045.3 s (17.4 min) | 8 497.9 s (2.36 h, REQ-016/S-5) |
 
-The median does not move (the gaps sit in the five slowest stories only); p90 drops from 43.0 min to 17.4 min and the max from 40.3 h to 2.36 h. REQ-016/S-5's without-gaps value still holds its recorded 2.27 h pause (section e).
+The median does not move (the gaps sit in the five slowest stories only); p90 drops from 43.0 min to 17.4 min and the max from 40.3 h to 2.36 h. REQ-016/S-5's without-gaps value still holds its recorded 2.20 h pause (section e).
 
 The five slowest stories (with gaps), their without-gaps wall clock, and the reasons the records show:
 
@@ -77,7 +77,7 @@ Definition: an interval of at least 1 h between two consecutive records of the s
 | REQ-015/S-2 | 2026-12-09T16:07:38Z | 2026-12-09T19:02:00Z | 2.91 h | override: "reviewer run cut by the subscription 5-hour usage limit (W1 finding 4, fixed by REQ-015/S-1 once merged); no code or spec problem" |
 | REQ-012/S-3 | 2026-12-08T16:22:18Z | 2026-12-08T19:11:01Z | 2.81 h | override: "review_failed: subscription usage limit (API 429) during review; infrastructure, not the story" |
 
-6 gaps, 70.09 h in total, on 5 stories; 5 of the 6 end at an override record naming the cause (4 usage limit, 1 lint reset). Not in this category: gaps of 5 min to 1 h (the loop's own waits and the shorter defect → override waits: 41.6 min, 20.4 min, 18.5 min, 15.1 min, 13.6 min, 11.1 min, 9.4 min, …), the recorded pause of REQ-016/S-5 (2.27 h, section e), and the lifecycle intervals between a story's specs gate and its build start (before the build window).
+6 gaps, 70.09 h in total, on 5 stories; 5 of the 6 end at an override record naming the cause (4 usage limit, 1 lint reset). Not in this category: gaps of 5 min to 1 h (the loop's own waits and the shorter defect → override waits: 41.6 min, 20.4 min, 18.5 min, 15.1 min, 13.6 min, 11.1 min, 9.4 min, …), the recorded pause of REQ-016/S-5 (2.20 h, section e), and the lifecycle intervals between a story's specs gate and its build start (before the build window).
 
 ## d) Failure statuses and gate failure codes
 
