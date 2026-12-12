@@ -1,7 +1,8 @@
 name: CI
 
 # Full suite on every pull request and on main (03-waves.md, W1 chore).
-# Mutation testing stays a manual run (`pnpm mutation`).
+# Stryker's initial test run (`pnpm mutation --dry-run`) is the last step; the full
+# mutation run stays manual (`pnpm mutation`).
 
 on:
   pull_request:
@@ -36,3 +37,4 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm mutation --dry-run

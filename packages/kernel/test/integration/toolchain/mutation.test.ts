@@ -92,3 +92,71 @@ describe("REQ-001/S-3 mutation testing with a JSON report", () => {
     }, OMIT);
   });
 });
+
+// Passes under `pnpm test`, but Stryker instruments sample.ts in its sandbox, so the text read from disk differs there.
+const SOURCE_TEXT_TEST = `import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+it("keeps the source text unchanged", () => {
+  const text = readFileSync(new URL("../../src/spec/sample.ts", import.meta.url), "utf8");
+  expect(text).toBe(${JSON.stringify(SPEC_SOURCE)});
+});
+`;
+
+async function writeSpecSample(dir: string): Promise<void> {
+  await keepScriptModules(dir);
+  await write(dir, "packages/kernel/src/spec/sample.ts", SPEC_SOURCE);
+  await write(dir, "packages/kernel/test/unit/sample.test.ts", SPEC_TEST);
+}
+
+async function exists(path: string): Promise<boolean> {
+  return readFile(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+interface Workflow {
+  readonly jobs: Record<string, { readonly steps: readonly { readonly run?: string }[] }>;
+}
+
+describe("REQ-020/S-3 Stryker's initial test run on every pull request", () => {
+  it("REQ-020/S-3/AC-1 a passing dry run exits with 0 and writes no report", async () => {
+    await withTempWorkspace(async (dir) => {
+      await writeSpecSample(dir);
+      const result = await run("pnpm", ["mutation", "--dry-run"], dir);
+      expect(result.stdout).toContain("Mutation dry run: passed");
+      expect(result.stdout.split("\n").some((line) => line.startsWith("Mutation score:"))).toBe(false);
+      expect(await exists(join(dir, "reports", "mutation", "mutation.json"))).toBe(false);
+      expect(result.code).toBe(0);
+    }, OMIT);
+  });
+
+  it("REQ-020/S-3/AC-2 a test that only Stryker's sandbox breaks fails the dry run", async () => {
+    await withTempWorkspace(async (dir) => {
+      await writeSpecSample(dir);
+      await write(dir, "packages/kernel/test/unit/source-text.test.ts", SOURCE_TEXT_TEST);
+      const result = await run("pnpm", ["mutation", "--dry-run"], dir);
+      expect(result.stdout).toContain("Mutation dry run: failed");
+      expect(result.stdout).not.toContain("Mutation dry run: passed");
+      expect(result.code).toBe(1);
+    }, OMIT);
+  });
+
+  it("REQ-020/S-3/AC-3 an unknown argument is wrong usage", async () => {
+    await withTempWorkspace(async (dir) => {
+      await writeSpecSample(dir);
+      const result = await run("node", ["scripts/mutation.ts", "--fast"], dir);
+      expect(result.stderr).toContain("usage: node scripts/mutation.ts [--dry-run]");
+      expect(result.code).toBe(2);
+      expect(await exists(join(dir, "reports", "mutation", "mutation.json"))).toBe(false);
+    }, OMIT);
+  });
+
+  it("REQ-020/S-3/AC-4 CI runs the dry run as its last step, after the tests", async () => {
+    const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
+    const runs = Object.values(workflow.jobs).flatMap((job) => job.steps.map((step) => step.run?.trim()));
+    expect(runs.at(-1)).toBe("pnpm mutation --dry-run");
+    expect(runs.slice(0, -1)).toContain("pnpm test");
+  });
+});
