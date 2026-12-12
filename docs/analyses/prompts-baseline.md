@@ -15,7 +15,7 @@ grep -rn "loadPlaybook\|playbook(" src --include="*.ts"
 grep -rn "greenPrompt\|runAgent\|runAgentWithRetry" src --include="*.ts"
 ```
 
-Result: the only `src/**` files that build agent-prompt text are `src/story/prompts.ts` and `src/story/green.ts` (`greenPrompt`). Every other file that mentions "prompt" only imports a prompt function and forwards it to `runAgent`/`runAgentWithRetry` (`src/loop/{red,arbitrate,review,fix,diagnose,green,agent}.ts`, `src/cli/commands/gate.ts`) or builds engine flags/permission rules, not instruction text (`src/engine/claude-code.ts`, `src/engine/engine.ts`). The list of how each was checked is in the appendix.
+Result: the only `src/**` files that build agent-prompt text are `src/story/prompts.ts` and `src/story/green.ts` (`greenPrompt`). Every other file that mentions "prompt" only imports a prompt function and forwards it to `runAgent`/`runAgentWithRetry` (`src/loop/{red,arbitrate,review,fix,diagnose,green}.ts`, `src/cli/commands/gate.ts`) or builds engine flags/permission rules, not instruction text (`src/engine/claude-code.ts`, `src/engine/engine.ts`). The list of how each was checked is in the appendix.
 
 Extraction: each string literal and template literal of the two files was walked with the TypeScript compiler API (TypeScript 6.0.3, `createSourceFile`), attributed to its enclosing top-level declaration, and hashed. Definition used here:
 
@@ -44,7 +44,7 @@ Playbook files present at `b0b8381` (the destination lot 2.2 moves text into; th
 
 ## `src/story/prompts.ts` — exported symbols
 
-All 17 exports, in file order. The seven `…PromptInput`/`…Runner`/`…Answer` interfaces carry no text (they are input shapes) and are listed without pieces.
+All 17 exports, in file order. The eight `…PromptInput`/`…Runner`/`…Answer` interfaces carry no text (they are input shapes) and are listed without pieces.
 
 | Symbol | Kind | file:line |
 | --- | --- | --- |
@@ -382,7 +382,7 @@ L294 66da42b29fb48c4b7780407226bb0908091eb7674f16f4682993dec83f19ef9e
 ### `greenPrompt` — `src/story/green.ts:67`
 
 - **Used by / agent & step:** developer agent, **green** step (REQ-004/S-5) and **review_fixed** step (fix round).
-- **Caller:** `src/loop/green.ts:95` (developerStep; step `"green"` or `"review_fixed"`, the latter from `src/loop/fix.ts:124` and `:175`).
+- **Caller:** `src/loop/green.ts:95` (developerStep; step `"green"` or `"review_fixed"`, the latter from `src/loop/fix.ts:123` and `:175`).
 - **Variable parts interpolated:** `${input.target}`, `${input.srcDir}`, `${input.testDir}`, `${input.predictedFiles}` (and `${path}`), `${input.storyPath}`, `${input.storyText}`, `${rule.id}`, `${rule.text}`, `${input.component}`, `${input.runners}`, the failing-tests output and each failed-check output (tail-cut via `block`/`tail`), `${input.answers}`, the findings (via findingLines), `${String(input.ruling.n)}`, `${input.ruling.verdict}`, `${input.ruling.reason}`.
 - **Fixed text pieces:**
 
