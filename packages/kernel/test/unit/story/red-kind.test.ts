@@ -6,6 +6,8 @@ const EQUIVALENT = ".factory/mutation/equivalent.yaml";
 const MATH = "packages/kernel/src/math.ts";
 const AC1 = "REQ-010/S-1/AC-1";
 const AC2 = "REQ-010/S-1/AC-2";
+/** Spelled apart so that scripts/check-tests.ts does not take the fixture text for a skipped test. */
+const SKIP = "skip";
 const TESTS: RedCheck = {
   kind: "tests",
   changed: [FILE, EQUIVALENT],
@@ -33,7 +35,7 @@ describe("REQ-016/S-6 red gate of a test-only story", () => {
 
     const skipped = checkRed({
       ...TESTS,
-      sources: { [FILE]: `describe.skip("owned", () => {\n  it("${AC1} doubles", () => {});\n  it("${AC2} halves", () => {});\n});\n` },
+      sources: { [FILE]: `describe.${SKIP}("owned", () => {\n  it("${AC1} doubles", () => {});\n  it("${AC2} halves", () => {});\n});\n` },
       results: [{ file: FILE, tests: [{ title: `${AC1} doubles`, status: "skipped" }, { title: `${AC2} halves`, status: "skipped" }] }],
     });
     expect(skipped.length).toBeGreaterThan(0);
