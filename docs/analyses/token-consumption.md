@@ -9,10 +9,10 @@
 
 | Consumer | Turns | cache read | cache write | output | Notional USD (Opus/Sonnet prices) |
 |---|---|---|---|---|---|
-| Story loop (383 runs) | about 3 500 | 102.0 M | 9.5 M | 2.1 M | **121.21** (recorded) |
-| Orchestration sessions (42 sessions, 7 000 assistant turns) | 7 000 | 1 285.7 M | 30.4 M | 5.3 M | **about 570** (computed, see below) |
+| Story loop (383 runs) | 3 656 | 102.0 M | 9.5 M | 2.1 M | **121.21** (recorded) |
+| Orchestration sessions (42 sessions, 7 000 assistant turns) | 7 000 | 1 285.7 M | 30.4 M | 5.3 M | **about 590** (computed, see below) |
 
-Orchestration split: 6 483 turns on Opus 5.5 (read 1 226 M, write 28.1 M, output 5.08 M), 477 on Sonnet 5.5, 3 on Haiku. Notional cost at the price table, writes taken at the 1-hour price (the table's upper figure; at the 5-minute price the total is about 485): Opus read 245 + write 225 + output 102, Sonnet about 13. **The orchestration sessions carry about 92 % of the token volume and about 82 % of the notional cost of the whole factory; the story loop is the smaller consumer.** This reverses the focus of the earlier analyses, which only see `runs.jsonl`. Both draw on the same Pro windows.
+Orchestration split (computed from `message.usage`): 6 483 turns on Opus 5.5 (read 1 226 M, write 28.1 M, output 5.08 M), 477 on Sonnet 5.5, 3 on Haiku. Notional cost at the price table, writes taken at the 1-hour price (the table's upper figure; at the 5-minute price the total is about 505): Opus read 245 + write 225 + output 102, Sonnet about 17. **The orchestration sessions carry about 92 % of the token volume and about 83 % of the notional cost of the whole factory; the story loop is the smaller consumer.** This reverses the focus of the earlier analyses, which only see `runs.jsonl`. Both draw on the same Pro windows.
 
 Caveat: the transcripts include this machine's sessions for the factory folder only, from the first session to today; the story-loop records span 2026-12-07 to 2026-12-12. The ratio is therefore indicative, not exact.
 
@@ -38,7 +38,7 @@ Totals: 9.53 M cache write, 102.05 M cache read, 2.08 M output. Attempt 1 is 109
 
 ### 2.2 What drives the volume: a fixed 20 k-token prefix on every run
 
-- Every run is a fresh `claude -p` session. The first assistant turn of the 370 raw logs has a context of **20.6 k tokens median** (min excluding empty logs about 12 k, max 27.8 k; script in the appendix). The median run writes 20 to 25 k tokens to the cache and then re-reads about 24 k per turn (`cache_read` / `turns` in the table above is 19 to 46 k). Prompt and playbook text is small: playbooks are 1.5 to 3.1 KB each (`packages/kernel/playbooks/*.md`, 16.8 KB with the prompt templates, about 4 k tokens at most, about 0.7 k for one run). The prefix is therefore **not** the playbook.
+- Every run is a fresh `claude -p` session. The first assistant turn of the 370 raw logs has a context of **20.6 k tokens median** (362 logs with a first turn; min 17.7 k, max 27.8 k). The median run writes 20 to 25 k tokens to the cache and then re-reads about 24 k per turn (`cache_read` / `turns` in the table above is 19 to 46 k). Prompt and playbook text is small: playbooks are 1.5 to 3.1 KB each (`packages/kernel/playbooks/*.md`, 16.8 KB with the prompt templates, about 4 k tokens at most, about 0.7 k for one run). The prefix is therefore **not** the playbook.
 - The `init` event of a raw log (run `20261213T114459487Z`) shows what the CLI loads although the kernel passes `--strict-mcp-config --setting-sources project` ([claude-code.ts:77-79](../../packages/kernel/src/engine/claude-code.ts)): **23 tools** (Task, CronCreate, CronDelete, CronList, DesignSync, EnterWorktree, ExitWorktree, ListAgents, Monitor, NotebookEdit, PushNotification, RemoteTrigger, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebSearch …), **17 skills, 53 slash commands, 6 subagent types, 4 plugins**.
 - What the agents use, over all 370 raw logs: Bash 2 539 calls, Read 303, Write 229, Edit 190. **No other tool is ever called** (Glob and Grep are never called either; agents run `grep`, `cat`, `sed` through Bash). 19 of the 23 loaded tools are dead weight on every run.
 - Agents do not re-read files: 2 repeated `Read` of the same path in 370 runs. 845 of 2 539 Bash calls start with `cd` (harmless, small outputs).
@@ -84,7 +84,7 @@ Percentages are shares of the figures in section 1; they are estimates unless ma
 | 9 | Prompt and playbook text | `packages/kernel/playbooks/` | Under 1 k tokens per run (about 3 % of the prefix): **not worth a change** | – | – |
 | 10 | Retries and fix rounds | `story_loop.max_green_runs` | Retries are 9.8 % of the cost, errors 2.8 %; the W1 review already capped greens at 2. **No action.** | – | – |
 
-Combined effect of the low-risk items 1, 2 and 3 (no change of model or review depth): about 31 to 44 USD of the story loop plus about 70 to 100 USD of orchestration, **about 100 to 140 of the 691 notional USD, 15 to 20 %** of the total; items 4 to 7 would bring it to 30 % or more but change the quality settings and need trials.
+Combined effect of the low-risk items 1, 2 and 3 (no change of model or review depth): about 31 to 44 USD of the story loop plus about 70 to 100 USD of orchestration, **about 100 to 140 of the 711 notional USD, 14 to 20 %** of the total; items 4 to 7 would bring it to 30 % or more but change the quality settings and need trials.
 
 The recommendations do not add up cleanly: 1 and 5 overlap (Sonnet halves a prefix that item 1 shrinks), 2 and 3 overlap (a smaller baseline lowers the value of shorter sessions).
 
