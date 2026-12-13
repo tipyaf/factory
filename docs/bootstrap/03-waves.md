@@ -99,7 +99,7 @@ About 56 stories, 49 of them code. **Estimate**: a code story costs 2.40 USD (lo
 
 ## W3 — Core (outline)
 Headless core in TypeScript (ADR-0038): API, SQLite database and migration path to Postgres, state records moved from files to the database, typed SSE events, Runner on the chosen library with the A/B harness (ADR-0057), measurement and comparability groups (ADR-0047), alerts (ADR-0028).
-Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-security-baseline.md) and cites the items of the [security checklist](../analyses/security-checklist-w3-w5.md) it touches; its first lot is 3.0, security foundations, before any database code.
+Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-security-baseline.md) and cites the items of the [security checklist](../analyses/security-checklist-w3-w5.md) it touches; a one-story request turning on the engine's OS sandbox for every agent run (SEC-089) comes first, then lot 3.0, security foundations, before any database code.
 
 ## W4 — UI (outline)
 Pinned libraries (ADR-0060) and design system (ADR-0051): shell and three layouts, board, request view, context panel, inbox and questions, decisions with Contest, command palette, document reader; authentication with Better Auth (ADR-0058) and roles; last lot: PWA and web push (ADR-0061). UI acceptance at 390, 1024 and 1440 px.
@@ -107,7 +107,7 @@ Every W4 lot obeys [ADR-0068](../decisions/ADR-0068-security-baseline.md) (OAuth
 
 ## W5 — Switch (outline)
 Design session in the UI with mockups and annotations; the factory takes its own requests through its UI and Runner; acceptance stage complete (E2E, UI acceptance ADR-0015, mutation ADR-0014, spec promotion); deployment stage (ADR-0032).
-Every W5 lot obeys [ADR-0068](../decisions/ADR-0068-security-baseline.md) and cites its [checklist](../analyses/security-checklist-w3-w5.md) items (sandboxed mockups, work only from allowlisted accounts, deployment secrets and network exposure).
+Every W5 lot obeys [ADR-0068](../decisions/ADR-0068-security-baseline.md) and cites its [checklist](../analyses/security-checklist-w3-w5.md) items (passkey step-up for sensitive actions, sandboxed mockups, work only from allowlisted accounts, deployment secrets, access only through a private network).
 **Exit**: 2 requests end to end without human action outside design and PR review → L3.
 
 ## W6 — Reach (outline)
