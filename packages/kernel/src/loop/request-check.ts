@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { parse } from "yaml";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../check/coverage.ts";
@@ -118,6 +118,8 @@ export async function checkRequest(root: string, request: string, clock: () => s
   const branch = `fx/${request}/integration`;
   const head = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], root)).stdout.trim();
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, request);
+  await git(["worktree", "remove", "--force", worktree], root);
+  await rm(worktree, { recursive: true, force: true });
   await git(["worktree", "prune"], root);
   await gitOk(["worktree", "add", "--quiet", "--detach", worktree, head === "" ? branch : head], root);
   try {
