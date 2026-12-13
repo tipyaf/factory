@@ -12,7 +12,7 @@ interface Order {
 }
 
 function order(stories: { id: string; dependsOn: string[] }[]): Order {
-  return storyOrder(stories) as Order;
+  return storyOrder(stories);
 }
 
 describe("REQ-022/S-1 stories in dependency order", () => {
