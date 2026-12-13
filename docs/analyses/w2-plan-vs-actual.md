@@ -69,7 +69,7 @@ No run wrote to the 5-minute cache (`cache_write_5m` is 0 on all 43 runs). Cache
 
 Added by a later task (T-43); the actuals below are read at `634ee4b`, the merge of PR [#73](https://github.com/tipyaf/factory/pull/73) (2026-12-13), with the same method as lot 2.1: `runs.jsonl` for run counts and costs, `steps.jsonl` for step records, `overrides.jsonl`, `corrections.jsonl` and `gates.jsonl` for the correction counts, filtered on target `REQ-022*`.
 
-**Plan**, [03-waves.md](../bootstrap/03-waves.md) line 79 (at `634ee4b`): **4 stories**, estimate **"9.6 + 1.1 gates"** USD — 9.6 USD of build, 1.1 USD of specs gates. The estimate basis is line 89 of the same file: a code story costs 2.40 to 3.30 USD (4 × 2.40 = 9.6), a specs gate about 0.28 USD (4 × 0.28 ≈ 1.1); the request under its 40 USD cap. The lot's own PR (#73) quotes the same estimate ("Plan estimate: 9.6 + 1.1 USD"). This is the last lot built story by story by hand; from lot 2.4, `fx request run` builds each lot (line 93).
+**Plan**, [03-waves.md](../bootstrap/03-waves.md) line 79 (at `634ee4b`): **4 stories**, estimate **"9.6 + 1.1"** USD — 9.6 USD of build, 1.1 USD of specs gates. The estimate basis is line 89 of the same file: a code story costs 2.40 to 3.30 USD (4 × 2.40 = 9.6), a specs gate about 0.28 USD (4 × 0.28 ≈ 1.1); the request under its 40 USD cap. The lot's own PR (#73) quotes the same estimate ("Plan estimate: 9.6 + 1.1 USD"). This is the last lot built story by story by hand; from lot 2.4, `fx request run` builds each lot (line 93).
 
 | Metric | Plan (line 79) | Actual (records at `634ee4b`) | Difference |
 |---|---|---|---|
@@ -92,7 +92,7 @@ Added by a later task (T-43); the actuals below are read at `634ee4b`, the merge
 | diagnose (verifier) | 1 | 1 | 0 | 0.23 |
 | **Total** | **35** | **30** | **5** | **8.22** |
 
-The 4 verify errors are the specs gate's first pass of 2026-12-12 14:08Z (`VERDICT_INVALID`, "the verifier wrote no verdict", 0 USD each; the same error as lot 2.1's S-3, PR #65 W2 findings 8); the four reruns passed (17:44 to 17:45Z), and the gates were committed with the specs in PR #42 (PR #73). The green error is S-1's run refused by the usage limit (0.09 USD, paused at 00:07Z until 03:40Z; resumed by the orchestrator at 11:38Z, PR #73).
+The 4 verify errors are the specs gate's first pass of 2026-12-12 14:08Z (`VERDICT_INVALID`, "the verifier wrote no verdict", 0 USD each; the same error as lot 2.2's S-3, PR #65 W2 findings 8); the four reruns passed (17:44 to 17:45Z), and the gates were committed with the specs in PR #42 (PR #73). The green error is S-1's run refused by the usage limit (0.09 USD, paused at 00:07Z until 03:40Z; resumed by the orchestrator at 11:38Z, PR #73).
 
 ### USD per token category (actual)
 
