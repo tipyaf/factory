@@ -1,4 +1,5 @@
 format: 1
+install: { command: "pnpm install --offline --frozen-lockfile" }
 runners:
   unit:        { command: "pnpm vitest run {files}" }
   integration: { command: "pnpm vitest run -c vitest.integration.config.ts {files}" }

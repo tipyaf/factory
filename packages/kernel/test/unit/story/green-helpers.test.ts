@@ -41,12 +41,13 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
       forbidden: ["console.log("],
       testChecks: [],
       requestChecks: [],
+      install: undefined,
     });
   });
 
   it("REQ-018/S-1/AC-1 data that is not a profile object gives no rule and no pattern", () => {
     for (const data of [null, "rules", [{ id: "CODE-001", check: "tsc" }], { other: 1 }]) {
-      expect(readProfileChecks(data)).toEqual({ rules: [], forbidden: [], testChecks: [], requestChecks: [] });
+      expect(readProfileChecks(data)).toEqual({ rules: [], forbidden: [], testChecks: [], requestChecks: [], install: undefined });
     }
   });
 
