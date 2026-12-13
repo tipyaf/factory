@@ -1,5 +1,20 @@
 # CI duration and options
 
+> **Update 2026-12-13 (re-measured 2026-12-13T22:40Z) — the repository is public again.** The repository has been public again since 2026-12-13T21:01:37Z (a user decision; `gh api repos/tipyaf/factory` → `visibility: public`, `updated_at: 2026-12-13T21:01:37Z`; recorded in PR #92). Everything below was written while the repository was private and is **historical**: the 19–21 min figures, the recommendation and option (e) describe the private period, and option (e), making the repository public, **is done**.
+>
+> Completed CI runs created after the reversal (`gh run list --repo tipyaf/factory --workflow ci.yml`, `updatedAt - createdAt`, same definition as below):
+>
+> | Run | Created (UTC) | Event | Conclusion | Duration (s) |
+> |---|---|---|---|---|
+> | [49163516431](https://github.com/tipyaf/factory/actions/runs/49163516431) | 21:03:26Z | pull_request (#92) | success | 714 |
+> | [49165037375](https://github.com/tipyaf/factory/actions/runs/49165037375) | 21:17:17Z | push (main) | success | 467 |
+> | [49167133097](https://github.com/tipyaf/factory/actions/runs/49167133097) | 21:36:49Z | pull_request (#77) | success | 454 |
+> | [49168013362](https://github.com/tipyaf/factory/actions/runs/49168013362) | 21:45:09Z | push (main) | success | 560 |
+> | [49170034775](https://github.com/tipyaf/factory/actions/runs/49170034775) | 22:04:24Z | pull_request (#93) | success | 462 |
+> | [49170937424](https://github.com/tipyaf/factory/actions/runs/49170937424) | 22:12:40Z | push (main) | success | 479 |
+>
+> Five of the six runs take 454–560 s (7.6–9.3 min), back in the "~8 min" range of the pre-private baseline in §1 (success median 461 s); the first one, created 2 min after the switch, took 714 s (not explained here). One more run (49173677010) was still in progress at query time and is not counted. Per-step timings were not re-measured, so the "same test work, fewer cores" reading of §5 stays an inference, not a measurement. The **45-minute job timeout (PR #86) is kept**: it is harmless at 8 min per run and still protects against a slow or hung runner.
+
 - What this file answers: why CI runs went from ~8 min to 19–21 min when the repository became private, which runs the 20-minute job timeout cancelled and why, and what the options are for duration and cost. Recommendation first. No workflow file and no setting is changed here.
 - As of `b1add0b` (`origin/main`, 2026-12-13). The run data was queried 2026-12-13T19:23:27Z.
 - Sources (all read-only; every command in the [appendix](#appendix--commands)):
@@ -8,12 +23,12 @@
 - Duration definition: `updatedAt - createdAt`, in seconds — the same definition as [ci-durations.md](ci-durations.md). For the 5 runs still in progress at query time, the figure is partial (time elapsed at 19:23:27Z).
 - The repository became **private** at 2026-12-13T14:06:00Z (`gh api repos/tipyaf/factory` → `visibility: private`, `updated_at: 2026-12-13T14:06:00Z`; recorded in [fork-pr-approval.md](fork-pr-approval.md) and in PR #84). The before/after cut below is the run's `createdAt` against 2026-12-13T14:06Z.
 
-## Recommendation
+## Recommendation (historical — written while the repository was private)
 
 1. **Keep the 45-minute timeout** (option a). Free, already in place (PR #86, merged 2026-12-13T19:19:40Z), and it ends the timeout cancellations. It does not make CI faster.
 2. If the 19–21 min wall-clock becomes a bottleneck, **shard the integration suite** (option c) — the integration suite is 958–1094 s of the 973–1111 s `pnpm test` step — with the job split (option b) as the simpler subset. Both keep the total minutes about the same; the estimates in §6 are derived from the measured step times, not measured themselves.
 3. **Skipping the mutation dry-run on docs-only PRs** (option f) is a cheap add-on, but it saves only 13–20 s per run (measured). The slowest step is `pnpm test`, not the mutation dry-run (§4).
-4. **Larger runners** (option d) cost money. **Making the repository public** (option e) is the user's decision; this file does not recommend changing it.
+4. **Larger runners** (option d) cost money. **Making the repository public** (option e) was the user's decision; it has since been taken (see the update above).
 
 ## 1. Before and after the repository went private
 
@@ -293,7 +308,7 @@ The estimates below are derived from the measured step times of §4; they are es
 
 (d) **Larger runners.** Cost: paid — GitHub bills larger runners at a higher per-minute rate (the rate is not verified here). Effect: faster everywhere without workflow surgery; the suite's parallelism (§4) rises with the core count.
 
-(e) **Make the repository public.** **The user's decision** — this file does not recommend changing it. Note only: the duration change coincides exactly with the visibility change (§5); whether a public repository would get the previous runner size is not verified here.
+(e) **Make the repository public.** **Done 2026-12-13T21:01:37Z (the user's decision, see the update at the top).** Written originally as: the user's decision — this file did not recommend changing it. Note only: the duration change coincides exactly with the visibility change (§5); whether a public repository would get the previous runner size is not verified here.
 
 (f) **Skip the mutation dry-run on docs-only PRs** (paths filter or a conditional step). Cost: free (a workflow change). Effect: saves the mutation step — measured 13–20 s per run. Note: T-53's text says this "saves the slowest step on docs PRs"; the data does not support that — the slowest step is `pnpm test` (973–1111 s after the change), the mutation dry-run is 13–20 s (§4). If docs-only PRs should be fast, the larger lever would be skipping the test step on them too — that changes what CI guarantees on docs PRs, a decision for the orchestrator and the user, not a measurement here.
 
