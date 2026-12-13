@@ -28,6 +28,7 @@ Errors say what failed and what to do; the wizard can be resumed.
 - **MVP**: at least two providers, one local (per the user's MVP scope).
 
 ## Secrets
+- **MVP (ADR-0068, section 1)**: every secret lives only in local `.env` files outside the repository, read by one validated config loader; secrets in the database come back only with their own ADR (W6).
 - Stored encrypted at rest (envelope encryption; master key from an environment secret or external KMS), managed by maintainers, scoped per company/project.
 - **Never exposed to agents**: model keys stay in the core; git credentials are used by factory scripts outside the agent container (push, PR, merge); deployment credentials are used by deployment scripts only.
 - Secrets are masked in logs and before any model call.

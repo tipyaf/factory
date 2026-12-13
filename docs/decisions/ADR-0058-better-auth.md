@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Amends: ADR-0040
+- Amended by: ADR-0068 (MVP: OAuth only, no two-factor or SSO plugin, passkey step-up only in W5)
 
 ## Decision
 **Better Auth** (TypeScript, maintained, v1.6 in April 2026), embedded in the core, with its official plugins for two-factor (TOTP), passkeys and SSO (OIDC; SAML available). Stores in the factory database (SQLite, then Postgres).

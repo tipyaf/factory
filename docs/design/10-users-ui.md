@@ -1,6 +1,7 @@
 # 10 — Users, roles, UI/UX
 
 ## Authentication and roles
+- **MVP (ADR-0068, section 3)**: OAuth sign-in with GitHub and/or Google only, for allowlisted identities; no local accounts and no passwords; two-factor authentication at the identity provider, and a passkey step-up for sensitive actions from W5. The paragraph below describes the later target.
 - Standalone authentication (ADR-0006) through an embedded library (ADR-0040): local accounts with strong password policy and MFA, plus **OIDC SSO** to the company identity provider. Sessions are short-lived tokens refreshed silently.
 - Roles per project (ADR-0025): User, Maintainer, Rules owner, Production approver, Reader; company administrator. MVP: User and Maintainer.
 - **Host application integration** (after MVP): the host and the factory trust the same OIDC provider, or the host exchanges its session for a factory token (token exchange); roles stay managed in the factory, optionally mapped from host groups.

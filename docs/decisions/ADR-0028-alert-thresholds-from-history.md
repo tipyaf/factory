@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- Amended by: ADR-0068 (security alerts are immediate, outside the digest and minimum sample)
 
 ## Decision
 - Threshold = **deviation from the recent median** of the same agent, same stage and same request type (price-weighted tokens, time, iterations, re-reads).

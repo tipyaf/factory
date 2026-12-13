@@ -71,6 +71,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0065](ADR-0065-anthropic-through-subscription.md) | MVP model provider: Anthropic, through the user's subscription | Accepted |
 | [0066](ADR-0066-configurable-cost-caps.md) | Configurable cost caps per story and per request | Accepted |
 | [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane | Accepted |
+| [0068](ADR-0068-security-baseline.md) | Security baseline for W3, W4 and W5 (secrets, database, OAuth authentication, API and web, agent isolation, supply chain, audit, threat model) | Accepted |
 
 ## Open (proposed, not decided)
 None.
