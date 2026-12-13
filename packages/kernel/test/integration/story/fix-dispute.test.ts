@@ -33,7 +33,7 @@ const DISPUTE = [
 const RULING = ["format: 1", "verdict: accepted", 'reason: "Half of five rounded down is two."', ""].join("\n");
 
 describe("a dispute of the fix round's developer (hotfix during REQ-015/S-4)", () => {
-  it("is ruled with the code in place, and the fix round resumes and lands", async () => {
+  it("REQ-024/S-4/AC-11 is ruled with the code in place, and the fix round resumes and lands", async () => {
     await withStoryRepo(async (repo) => {
       const fake = await fakeClaude(join(repo.root, "..", "fake"), [
         { write: { [RED_TEST_FILE]: RED_TEST } },
