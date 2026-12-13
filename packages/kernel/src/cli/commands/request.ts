@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { requestStories } from "../../loop/amend.ts";
 import { checkRequest } from "../../loop/request-check.ts";
+import { openRequestPr } from "../../loop/request-pr.ts";
 import { runStory, type StoryRun } from "../../loop/run.ts";
 import { openStory } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
@@ -11,7 +12,7 @@ import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun } from "./story.ts";
 
-const USAGE = "usage: fx request run|check <REQ-nnn>\n";
+const USAGE = "usage: fx request run|check|pr <REQ-nnn>\n";
 
 interface StoryReport {
   readonly target: string;
@@ -67,13 +68,25 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
   return passed ? EXIT.ok : EXIT.problems;
 }
 
+async function prCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
+  const outcome = await openRequestPr(root, request, () => new Date().toISOString());
+  if (!outcome.ok) {
+    if (context.json) context.stdout(JSON.stringify({ request, problems: outcome.problems }) + "\n");
+    else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+    return EXIT.problems;
+  }
+  if (context.json) context.stdout(JSON.stringify({ request, url: outcome.url, head: outcome.head }) + "\n");
+  else context.stdout(outcome.already ? `already opened: ${outcome.url}\n` : `${outcome.url}\n`);
+  return EXIT.ok;
+}
+
 /** `fx request run <REQ-nnn>`: runs the stories of a request in dependency order (REQ-022). */
 export const requestCommand: Command = {
   name: "request",
-  summary: "Run the stories of a request in dependency order, or its checks: request run|check <REQ-nnn>",
+  summary: "Run the stories of a request in dependency order, or its checks: request run|check|pr <REQ-nnn>",
   async run(context) {
     const [name, request, ...rest] = context.args;
-    if ((name !== "run" && name !== "check") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
+    if ((name !== "run" && name !== "check" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
@@ -86,6 +99,7 @@ export const requestCommand: Command = {
       context.stderr(USAGE);
       return EXIT.usage;
     }
+    if (name === "pr") return prCommandRun(context, root, request);
     return name === "check" ? checkCommandRun(context, root, request) : runRequest(context, root, request);
   },
 };
