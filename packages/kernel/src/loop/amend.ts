@@ -33,7 +33,8 @@ export interface AmendOutcome {
   readonly regated: readonly string[];
 }
 
-async function requestStories(root: string, request: string): Promise<AmendStory[]> {
+/** The stories of a request with their `depends_on`, in file order. */
+export async function requestStories(root: string, request: string): Promise<AmendStory[]> {
   const folder = join(root, ".factory", "requests", request, "stories");
   const names = (await readdir(folder).catch(() => [])).filter((name) => /^S-[1-9]\d*\.md$/.test(name)).sort();
   const stories: AmendStory[] = [];
