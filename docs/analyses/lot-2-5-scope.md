@@ -65,7 +65,7 @@ The `open` rows of [W2-findings.md](../bootstrap/reviews/W2-findings.md) that lo
 | [lines 27–28](../bootstrap/reviews/W2-findings.md) (PR #28 findings 3–4) | `fx runs report` has no request filter; mixes specs-gate runs | Not in lot 2.5's row; no lot of the plan names them (Q6) |
 | [line 30](../bootstrap/reviews/W2-findings.md) (PR #28 finding 7) | The red gate cannot tell a mutant-killing test from one that passes | Left out of W2: W5, ADR-0014 ([03-waves.md](../bootstrap/03-waves.md), "Left out of W2") |
 | [line 32](../bootstrap/reviews/W2-findings.md) (PR #31 finding 2) | `fx spec amend` refuses a landed story with stale Notes | `planned: lot 2.7` (the row's own status) |
-| [lines 34–37](../bootstrap/reviews/W2-findings.md) (PR #60 findings 1, 2, 4 and PR #60/#65 finding 3) | Land refuses the second red; the `build` override has no effect; `DISPUTE_INVALID`; the verifier does not search `test/` | Open, no lot named; none is a threshold or record gap in lot 2.5's row |
+| [lines 34–37](../bootstrap/reviews/W2-findings.md) (PR #60 findings 1, 2 and 4; PR #60 finding 3 with PR #65 finding 7) | Land refuses the second red; the `build` override has no effect; `DISPUTE_INVALID`; the verifier does not search `test/` | Open, no lot named; none is a threshold or record gap in lot 2.5's row |
 | [line 38](../bootstrap/reviews/W2-findings.md) (PR #60 finding 5) | Mutation debt for lot 2.1's new lines | Open — "no lot of the plan covers it yet" (the row's own words) |
 | [lines 39](../bootstrap/reviews/W2-findings.md) (PR #60 finding 6), [line 53](../bootstrap/reviews/W2-findings.md) (PR #73 finding 6) | The reviewer trial's findings (medium missed one; what ends the trial) | The W2 review decides |
 | [lines 41–44](../bootstrap/reviews/W2-findings.md) (PR #65 findings 1–4) | `roundResults` ignores an existing `it`; specs-gate runs count in the story cap; `COST_CAP_REACHED` cannot resume; byte-for-byte ACs | Open, no lot named |
@@ -101,7 +101,7 @@ The `open` rows of [W2-findings.md](../bootstrap/reviews/W2-findings.md) that lo
 Run from the repository root at `4d49a60` (helper scripts kept in `/tmp`, never committed; the state records are read from main, never from a working tree — the worktree's copies grow as the next lots run):
 
 ```bash
-git -C /Users/yannickb/Dev/factory-local fetch origin
+git fetch origin                                                          # from any checkout with origin
 git rev-parse --short origin/main                                        # 4d49a60
 git show -s --format="%h %ci %s" 4d49a60                                 # 2026-12-13
 git show origin/main:.factory/state/runs.jsonl     > /tmp/runs-main.jsonl
@@ -149,8 +149,7 @@ grep -n 'step: "discard"' packages/kernel/src/loop/discard.ts packages/kernel/sr
 # (c5) the actors
 jq -r '.by' /tmp/overrides-main.jsonl | sort | uniq -c                               # 21 yannickb
 jq -r 'select(.cause) | .target + " " + .cause' /tmp/overrides-main.jsonl            # 5 records with a cause
-jq -c 'select(.step=="verify")' /tmp/steps-main.jsonl | wc -l                        # (no step record holds any actor key)
-node -e 'const fs=require("fs");const s=fs.readFileSync("/tmp/steps-main.jsonl","utf8").split("\n").filter(Boolean).map(JSON.parse);const k=new Set();for(const r of s)for(const x of Object.keys(r))if(/by|actor|who|user/i.test(x))k.add(x);console.log([...k])'   # []
+node -e 'const fs=require("fs");const s=fs.readFileSync("/tmp/steps-main.jsonl","utf8").split("\n").filter(Boolean).map(JSON.parse);const k=new Set();for(const r of s)for(const x of Object.keys(r))if(/by|actor|who|user/i.test(x))k.add(x);console.log([...k])'   # no step record holds any actor key: []
 grep -n "gitUser\|by: await" packages/kernel/src/cli/commands/gate.ts                # :64, :88
 grep -n "readonly by" packages/kernel/src/gate/override.ts packages/kernel/src/story/correct.ts   # :33, :32
 grep -n 'by: name' packages/kernel/src/cli/commands/story.ts                         # :90
