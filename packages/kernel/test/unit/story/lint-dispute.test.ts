@@ -41,9 +41,8 @@ function input(overrides: Partial<LintDisputeInput> = {}): LintDisputeInput {
   };
 }
 
-// Hotfix during lot 1.5 (REQ-013/S-2, orchestrator choice D): no AC owns the factory's own lint dispute yet.
 describe("the dispute the factory opens when only the linter rejects a story test", () => {
-  it("names the test that holds the first message, its criterion and every message as evidence", () => {
+  it("REQ-024/S-5/AC-1 names the test that holds the first message, its criterion and every message as evidence", () => {
     const dispute = lintDispute(input({ testLint: [lint(7), { ...lint(4), rule: "@typescript-eslint/no-unused-vars", message: "'x' is unused." }] }));
     expect(dispute).toMatchObject({ test: FILE, title: "REQ-010/S-1/AC-2 halves", criterion: "REQ-010/S-1/AC-2" });
     expect(dispute?.claim).toContain("Opened by the factory");
@@ -51,30 +50,30 @@ describe("the dispute the factory opens when only the linter rejects a story tes
     expect(dispute?.evidence).toBe(`${FILE}:7 @typescript-eslint/no-unsafe-assignment: ${UNSAFE}\n${FILE}:4 @typescript-eslint/no-unused-vars: 'x' is unused.`);
   });
 
-  it("leaves the problem to the developer when a story test, a pattern or a source folder fails too", () => {
+  it("REQ-024/S-5/AC-2 leaves the problem to the developer when a story test, a pattern or a source folder fails too", () => {
     for (const name of ["story tests", "forbidden patterns", "source folders"]) {
       expect(lintDispute(input({ failures: [{ name: "rule CODE-001" }, { name }] })), name).toBeUndefined();
     }
     expect(lintDispute(input({ failures: [] }))).toBeUndefined();
   });
 
-  it("leaves the problem to the developer when the changed source files have linter messages", () => {
+  it("REQ-024/S-5/AC-2 leaves the problem to the developer when the changed source files have linter messages", () => {
     expect(lintDispute(input({ sourceLint: [lint(3, "packages/kernel/src/math.ts")] }))).toBeUndefined();
   });
 
-  it("opens nothing when no message is on a file under the test folder", () => {
+  it("REQ-024/S-5/AC-3 opens nothing when no message is on a file under the test folder", () => {
     expect(lintDispute(input({ testLint: [] }))).toBeUndefined();
     expect(lintDispute(input({ testLint: [lint(7, "packages/kernel/testing/math.test.ts")] }))).toBeUndefined();
   });
 
-  it("leaves out the messages on files outside the test folder", () => {
+  it("REQ-024/S-5/AC-3 leaves out the messages on files outside the test folder", () => {
     const outside = "packages/kernel/testing/math.test.ts";
     const dispute = lintDispute(input({ testLint: [lint(3, outside), lint(7)], sources: { [FILE]: SOURCE, [outside]: SOURCE } }));
     expect(dispute?.test).toBe(FILE);
     expect(dispute?.evidence).toBe(`${FILE}:7 @typescript-eslint/no-unsafe-assignment: ${UNSAFE}`);
   });
 
-  it("opens nothing at the dispute limit or after a rejected ruling, and again after an accepted one", () => {
+  it("REQ-024/S-5/AC-4 opens nothing at the dispute limit or after a rejected ruling, and again after an accepted one", () => {
     const dispute = step({ step: "dispute", n: 1 });
     expect(lintDispute(input({ records: [dispute, step({ step: "dispute", n: 2 })] }))).toBeUndefined();
     expect(lintDispute(input({ records: [dispute, step({ step: "ruling", n: 1, verdict: "rejected", reason: "fine" })] }))).toBeUndefined();
@@ -85,19 +84,19 @@ describe("the dispute the factory opens when only the linter rejects a story tes
     expect(lintDispute(input({ records: [dispute, rejected, step({ step: "discard" })] }))).toBeUndefined();
   });
 
-  it("takes the whole criterion at the start of the title only", () => {
+  it("REQ-024/S-5/AC-5 takes the whole criterion at the start of the title only", () => {
     const source = ['it("see REQ-010/S-1/AC-1", () => {});', 'it("REQ-010/S-12/AC-10 big", () => {});', ""].join("\n");
     expect(lintDispute(input({ testLint: [lint(1)], sources: { [FILE]: source } }))).toMatchObject({ title: "REQ-010/S-12/AC-10 big", criterion: "REQ-010/S-12/AC-10" });
   });
 
-  it("opens nothing when no test title of the file names a criterion", () => {
+  it("REQ-024/S-5/AC-6 opens nothing when no test title of the file names a criterion", () => {
     expect(lintDispute(input({ sources: { [FILE]: 'it("doubles", () => {});\n' } }))).toBeUndefined();
     expect(lintDispute(input({ sources: {} }))).toBeUndefined();
   });
 });
 
 describe("the test title at a line", () => {
-  it("is the last test starting at or before the line, else the first test of the file", () => {
+  it("REQ-024/S-5/AC-7 is the last test starting at or before the line, else the first test of the file", () => {
     expect(testTitleAt(SOURCE, 3)).toBe("REQ-010/S-1/AC-1 doubles");
     expect(testTitleAt(SOURCE, 5)).toBe("REQ-010/S-1/AC-1 doubles");
     expect(testTitleAt(SOURCE, 6)).toBe("REQ-010/S-1/AC-2 halves");
@@ -105,18 +104,18 @@ describe("the test title at a line", () => {
     expect(testTitleAt("const x = 1;\n", 1)).toBeUndefined();
   });
 
-  it("skips the tests whose title names no criterion", () => {
+  it("REQ-024/S-5/AC-8 skips the tests whose title names no criterion", () => {
     const mixed = ['it("REQ-010/S-1/AC-1 doubles", () => {', "});", 'it("a helper works", () => {});', ""].join("\n");
     expect(testTitleAt(mixed, 3)).toBe("REQ-010/S-1/AC-1 doubles");
   });
 
-  it("finds a title that is a prefix of the one before it on its own line", () => {
+  it("REQ-024/S-5/AC-8 finds a title that is a prefix of the one before it on its own line", () => {
     const prefixed = ['it("REQ-010/S-1/AC-1 doubles twice", () => {});', 'it("REQ-010/S-1/AC-1 doubles", () => {});', ""].join("\n");
     expect(testTitleAt(prefixed, 1)).toBe("REQ-010/S-1/AC-1 doubles twice");
     expect(testTitleAt(prefixed, 2)).toBe("REQ-010/S-1/AC-1 doubles");
   });
 
-  it("finds a title repeated in the file at its own call", () => {
+  it("REQ-024/S-5/AC-8 finds a title repeated in the file at its own call", () => {
     const repeated = ['// REQ-010/S-1/AC-2 halves', 'it("REQ-010/S-1/AC-1 doubles", () => {});', 'it("REQ-010/S-1/AC-2 halves", () => {});', ""].join("\n");
     expect(testTitleAt(repeated, 1)).toBe("REQ-010/S-1/AC-1 doubles");
     expect(testTitleAt(repeated, 3)).toBe("REQ-010/S-1/AC-2 halves");

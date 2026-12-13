@@ -44,9 +44,8 @@ function ruling(reason: string): string {
   return ["format: 1", "verdict: accepted", `reason: ${JSON.stringify(reason)}`, ""].join("\n");
 }
 
-// Hotfix during lot 1.5 (REQ-013/S-2, orchestrator choice D): no AC owns the factory's own lint dispute yet.
 describe("green opens a dispute when only the linter rejects a story test", () => {
-  it("disputes the test without another developer run, and lands once the test author fixed it", async () => {
+  it("REQ-024/S-5/AC-9 disputes the test without another developer run, and lands once the test author fixed it", async () => {
     await withStoryRepo(async (repo) => {
       const fake = await fakeClaude(join(repo.root, "..", "fake"), [
         { write: { [RED_TEST_FILE]: MARKED_TEST } },
@@ -68,7 +67,7 @@ describe("green opens a dispute when only the linter rejects a story test", () =
     }, FILES);
   });
 
-  it("keeps the failure with the developer while the code has linter messages too", async () => {
+  it("REQ-024/S-5/AC-10 keeps the failure with the developer while the code has linter messages too", async () => {
     await withStoryRepo(async (repo) => {
       const fake = await fakeClaude(join(repo.root, "..", "fake"), [
         { write: { [RED_TEST_FILE]: MARKED_TEST } },
