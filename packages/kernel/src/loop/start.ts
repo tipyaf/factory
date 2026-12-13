@@ -25,6 +25,11 @@ export async function linkDependencies(root: string, worktree: string): Promise<
     const target = join(worktree, folder, "node_modules");
     if ((await exists(source)) && (await exists(join(worktree, folder))) && !(await exists(target))) await symlink(source, target, "dir");
   }
+  await excludeDependencyFolders(root);
+}
+
+/** Keeps `node_modules`, `.vitest` and `.fx` out of git, in the repository's `info/exclude`. */
+export async function excludeDependencyFolders(root: string): Promise<void> {
   const exclude = join(await gitOk(["rev-parse", "--git-common-dir"], root).then((dir) => join(root, dir)), "info", "exclude");
   const text = await readFile(exclude, "utf8").catch(() => "");
   const missing = ["node_modules", ".vitest", ".fx"].filter((pattern) => !text.split("\n").includes(pattern));
