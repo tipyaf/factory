@@ -26,8 +26,10 @@ async function prStories(root: string, request: string, branch: string): Promise
     const text = await readText(join(root, ".factory", "requests", request, "stories", `${id}.md`));
     const title = parseTitle(text);
     const target = `${request}/${id}`;
-    const log = await git(["log", "--format=%h", "--fixed-strings", `--grep=land(${target})`, "-n", "1", branch], root);
-    stories.push({ target, title, commit: log.stdout.trim() });
+    const log = await git(["log", "--format=%h %s", "--fixed-strings", `--grep=land(${target})`, branch], root);
+    const subject = `land(${target})`;
+    const commit = log.stdout.split("\n").map((line) => line.split(" ")).find(([, ...words]) => words.join(" ") === subject)?.[0] ?? "";
+    stories.push({ target, title, commit });
   }
   return stories;
 }
@@ -53,9 +55,10 @@ export async function openRequestPr(root: string, request: string, clock: () => 
     const file = join(scratch, "body.md");
     await writeFile(file, body);
     const gh = process.env["FX_GH_BIN"] ?? "gh";
-    const created = await runCommand(gh, ["pr", "create", "--base", config.mainBranch, "--head", branch, "--title", `${request} ${title}`, "--body-file", file], root);
+    const created = await runCommand("sh", ["-c", 'exec "$0" "$@"', gh, "pr", "create", "--base", config.mainBranch, "--head", branch, "--title", `${request} ${title}`, "--body-file", file], root);
     if (created.code !== 0) return failed("PR_FAILED", created.output);
     const url = created.output.split("\n").map((line) => line.trim()).filter((line) => line !== "").at(-1) ?? "";
+    if (url === "") return failed("PR_FAILED", `${gh} printed no URL`);
     await appendStep(root, { at: clock(), level: config.level, target: request, step: "pr_opened", head, url });
     return { ok: true, url, head, already: false };
   } finally {
