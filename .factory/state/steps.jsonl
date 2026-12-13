@@ -516,3 +516,4 @@
 {"at":"2026-12-13T16:44:34.136Z","level":"L1","target":"REQ-023/S-2","step":"green"}
 {"at":"2026-12-13T16:45:13.889Z","level":"L1","target":"REQ-023/S-2","step":"review","findings":[]}
 {"at":"2026-12-13T16:45:41.666Z","level":"L1","target":"REQ-023/S-2","step":"landed"}
+{"at":"2026-12-13T18:29:03.986Z","level":"L1","target":"REQ-023","step":"request_checked","head":"8d899faa6d17131125363633d55503c48980f2be","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"request check mutation-dry-run","ok":true},{"name":"coverage","ok":true}]}
