@@ -2,7 +2,7 @@
 format: 1
 id: REQ-024
 type: improvement
-title: Lot 2.4's tests debt: mutation debt, the stale equivalent entry, the hotfix tests and the kind-tests refusals
+title: "Lot 2.4's tests debt: mutation debt, the stale equivalent entry, the hotfix tests and the kind-tests refusals"
 wave: W2
 components: [kernel]
 rules: [TST-001, TST-004, TST-005]
