@@ -73,6 +73,20 @@ describe("REQ-022/S-2 fx request check", () => {
     }, files);
   });
 
+  it("REQ-022/S-2/AC-2 a worktree left by an interrupted check does not block the next check", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const head = await integrate(repo, PASSING, BOTH);
+      await git(["worktree", "add", "-q", "--detach", join(repo.worktrees, "REQ-010"), INTEGRATION], repo.root);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(result.stdout)).toContain("request check REQ-010: passed");
+      const last = (await jsonLines(repo.root, STEPS)).at(-1);
+      expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", result: "pass", head });
+      expect(await exists(join(repo.worktrees, "REQ-010"))).toBe(false);
+    }, files);
+  });
+
   it("REQ-022/S-2/AC-3 a failing test fails the request check", async () => {
     const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
     await withStoryRepo(async (repo) => {
