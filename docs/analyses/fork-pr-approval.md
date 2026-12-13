@@ -1,12 +1,14 @@
 # Fork-PR workflow approval: options for the user (T-50)
 
+**Note (2026-12-13T14:06Z): the repository is private.** As of 2026-12-13T14:06Z the repository is private (`gh api repos/tipyaf/factory` reports `visibility: private`; `updated_at` 2026-12-13T14:06:00Z); the fork-PR approval setting does not apply to a private repository (`GET repos/tipyaf/factory/actions/permissions/fork-pr-contributor-approval` returns 422 "Fork PR approval is not allowed for private repositories.") and this analysis becomes relevant again only if the repository is made public again. The §1 table records the settings as observed at 13:29Z on 2026-12-13, while the repository was still public — the figures are kept as observed, not rewritten.
+
 - Date: 2026-12-13. **As of** `807069e` (`origin/main`, 2026-12-13 13:16 UTC); the repository settings in §1 were read live from the GitHub API (read-only) on 2026-12-13 — they are not pinned to that commit — and the GitHub docs pages were fetched the same day. All dates and times in this file are UTC.
 - Sources: read-only `gh api` reads of `tipyaf/factory` (raw output in Appendix A); the three GitHub docs pages cited in §6; [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (the repository's only workflow); [ADR-0031](../decisions/ADR-0031-repo-rights-machine-account.md) (machine-account rights).
 - Method: **analysis only** — every `gh api` call was a GET; no repository setting was changed, no `fx` command was run. §5 recommends; the decision and any setting change are the user's.
 
 The open question (task T-50): which GitHub Actions approval policy should apply to workflow runs triggered by pull requests opened from forks of `tipyaf/factory`. This file states the current setting, the options GitHub documents for a public repository, the risk of each, and one recommendation. The user decides.
 
-## 1. Current state of the repository (read-only, 2026-12-13)
+## 1. Current state of the repository (read-only, 2026-12-13 13:29Z, while the repository was still public)
 
 | Read | Command | Result |
 |---|---|---|
@@ -56,6 +58,8 @@ What is **not** offered for a public repository (so the user does not look for i
 - **Interaction with the merge path.** Approval gates *execution*, not merging: a PR can be merged whether or not its workflows run, and `gh pr merge --admin` — the path T-50 notes for docs PRs — additionally bypasses protection rules. `main` has no protection today (§1), so `--admin` is not needed now; but if required checks were ever added, an unapproved fork PR would have no checks to satisfy, and an `--admin` merge could land code that never ran CI. The approval policy is the only gate that keeps unreviewed fork code from executing at all. (The machine account itself never merges with admin rights: [ADR-0031:8](../decisions/ADR-0031-repo-rights-machine-account.md) — merge "through the repository's protection rules", "Never a direct push", "no admin rights" — so the `--admin` path is a human/orchestrator action.)
 
 ## 5. Recommendation (the user decides)
+
+**Conditional — applies only while, or if, the repository is public.** While the repository is private the fork-PR approval setting does not apply (note at the top of this file) and no decision is needed; the recommendation below becomes relevant again only if the repository is made public.
 
 **Recommendation: option 3 — "Require approval for all external contributors" (`all_external_contributors`).** Grounds, all from §1–§4:
 
