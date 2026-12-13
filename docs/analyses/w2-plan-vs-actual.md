@@ -129,14 +129,73 @@ This is the first lot whose runs write to the 5-minute cache: the test author, t
 | Paused steps | 1 | REQ-022/S-1, at its green (usage limit), `until` 2026-12-13T03:40Z; resumed by the orchestrator at 11:38Z (PR #73) |
 | Error runs | 5 | the 4 specs-gate first-pass verify runs (0 USD each, `VERDICT_INVALID`, the reruns passed); S-1 green (0.09 USD, cut by the usage limit) |
 
+## Lot 2.3b — REQ-023 (PR #85, merged)
+
+Added by a later task (T-52); the actuals below are read at `90a3a07`, the merge of PR [#85](https://github.com/tipyaf/factory/pull/85) (2026-12-13), with the same method as the lot 2.3 section: `runs.jsonl` for run counts and costs, `steps.jsonl` for step records, `corrections.jsonl` and `gates.jsonl` for the correction counts (the lot has no overrides and no amendments), filtered on target `REQ-023*`. The lot was built story by story by hand like lots 2.1 to 2.3 — the last one, lot 2.4 is the first `fx request run` lot ([03-waves.md](../bootstrap/03-waves.md) line 94) — and it is the role-swap trial's first lot: the Local-Agent executed it, the orchestrator verified and merged ([run-costs.md](run-costs.md) section 7).
+
+**Plan**, [03-waves.md](../bootstrap/03-waves.md) line 80 (at `90a3a07`): **2 stories**, estimate **"4.8 + 0.6"** USD — 4.8 USD of build, 0.6 USD of specs gates. The estimate basis is the same file's Estimate paragraph (line 90): a code story costs 2.40 USD (2 × 2.40 = 4.8), a specs gate about 0.28 USD (2 × 0.28 ≈ 0.6); the request under its 40 USD cap (`.factory/project.yaml`, `cost_caps`). The lot's own PR (#85) does not quote the estimate.
+
+| Metric | Plan (line 80) | Actual (records at `90a3a07`) | Difference |
+|---|---|---|---|
+| Stories | 2 | 2 landed (`landed` step records, S-1 to S-2) | 0 |
+| Build USD | 4.80 | 1.89 (8 loop runs) | −2.91 (−60.6 %) |
+| Gates USD | 0.60 | 0.58 (2 specs-gate verify runs) | −0.02 (−3.3 %) |
+| Total USD | 5.40 | 2.47 (10 runs, 2.53 M tokens) | −2.93 (−54.2 %) |
+
+### Runs per step (actual)
+
+| Step | Runs | Success | Error | USD |
+|---|---|---|---|---|
+| red | 4 | 3 | 1 | 1.07 |
+| green | 2 | 2 | 0 | 0.26 |
+| review | 2 | 2 | 0 | 0.56 |
+| verify (specs gate) | 2 | 2 | 0 | 0.58 |
+| **Total** | **10** | **9** | **1** | **2.47** |
+
+The 1 error run is S-1's first red attempt (2026-12-13 13:11:03Z, 0 USD, 484 ms, 1 turn, no tokens — the token-less partial-run pattern [run-costs.md](run-costs.md) Limits lists; `runs.jsonl` records no reason for error runs): the story's `paused` record 8 ms later, `until` 16:30:00Z, is the usage-limit pause of lots 2.1 and 2.3. After the pause the red ran twice: the gate refused the first resumed run (`red_refused`, `RED_LINT` ×2, 16:34:07Z) and attempt 2 passed (the run ended 16:35:34Z). Both specs gates passed on their first run (S-1 12:32:55Z, S-2 12:33:52Z; the build gates passed at the two landings, 16:42:43Z and 16:45:41Z) — no `VERDICT_INVALID` errors like lot 2.3's first-pass verify runs (above).
+
+### USD per token category (actual)
+
+| Category | Loop | Specs gate | All |
+|---|---|---|---|
+| input | 0.00 | 0.00 | 0.00 |
+| cache write 5 m | 0.68 | 0.00 | 0.68 |
+| cache write 1 h | 0.34 | 0.34 | 0.68 |
+| cache read | 0.32 | 0.09 | 0.41 |
+| output | 0.54 | 0.15 | 0.70 |
+| **Total** | **1.89** | **0.58** | **2.47** |
+
+The loop's 5-minute writes (0.68 USD, 36.2 % of the loop) are the test author's (105,316 tokens) and the developer's (63,038) — the `cache_ttl: 5m` settings of the cache-TTL trial (`.factory/project.yaml`; [cache-ttl-trial.md](cache-ttl-trial.md)) were in effect for the lot; the lot has no loop verifier runs. The reviewer wrote 42,921 tokens to the 1-hour cache and none to the 5-minute one (the trial's control, `.factory/project.yaml`); the specs gate's two verifier runs wrote 42,137 tokens to the 1-hour cache. Recomputing each run from its tokens and `.factory/pricing/2026-12.yaml` matches `cost_computed` within 5e-7 USD.
+
+### Per story (actual)
+
+| Story | Runs | Loop runs / USD | Specs-gate runs / USD | All USD |
+|---|---|---|---|---|
+| REQ-023/S-1 | 6 | 5 / 1.37 | 1 / 0.41 | 1.78 |
+| REQ-023/S-2 | 4 | 3 / 0.53 | 1 / 0.17 | 0.70 |
+| **Total** | **10** | **8 / 1.89** | **2 / 0.58** | **2.47** |
+
+### Corrections, retries and pauses (actual, from the records)
+
+| Item | Count | Records |
+|---|---|---|
+| Retries (runs with `attempt` > 1) | 1 | S-1 red (attempt 2, 0.39 USD, after a `red_refused`, `RED_LINT` ×2 at 16:34:07Z); succeeded |
+| Discards | 0 | none (no `defect`, `discard`, `dispute` or `ruling` records in the lot) |
+| Overrides | 0 | none (`overrides.jsonl` holds no REQ-023 record) |
+| Hand corrections | 1 | REQ-023/S-1 (18:26:13Z, `corrections.jsonl`, cause `kernel`, commit `f2ba936`): `excludeDependencyFolders` joined an absolute git common dir in a linked worktree (ENOENT); `resolve()` fix + tests; recorded with `fx story correct --cause kernel` (`8d899fa`), after the story landed (16:42:43Z) |
+| Amendments | 0 | none (`fx spec amend` not used in the lot) |
+| Paused steps | 1 | REQ-023/S-1, at its red (usage limit), `until` 2026-12-13T16:30:00Z; the resumed red ran at 16:33:53Z |
+| Error runs | 1 | S-1 red attempt 1 (0 USD, 484 ms, 1 turn, no tokens; the story paused 8 ms later, until 16:30:00Z — the usage-limit pattern of lots 2.1 and 2.3) |
+
 ## Running total — W2 lots merged at the as-of commit
 
-At `ac402ca` lot 2.1 is the only W2 lot merged, so the running total is lot 2.1 itself. Lot 2.3 is added by the lot 2.3 task at `634ee4b`; lot 2.2 (REQ-021, PR #65) is merged but not yet covered here (a later task adds it), so the two rows below are per-lot rows, not a continuous total.
+At `ac402ca` lot 2.1 is the only W2 lot merged, so the running total is lot 2.1 itself. Lot 2.3 is added by the lot 2.3 task at `634ee4b`; lot 2.3b is added by the lot 2.3b task (T-52) at `90a3a07`; lot 2.2 (REQ-021, PR #65) is merged but not yet covered here (a later task adds it), so the rows below are per-lot rows, not a continuous total.
 
 | Scope | Stories (plan / actual) | Build USD (plan / actual / diff) | Gates USD (plan / actual / diff) | Total USD (plan / actual / diff) |
 |---|---|---|---|---|
 | W2 merged so far (lot 2.1, at `ac402ca`) | 6 / 6 | 14.40 / 9.92 / −4.48 | 1.70 / 2.32 / +0.62 | 16.10 / 12.24 / −3.86 (−24.0 %) |
 | Lot 2.3 (REQ-022, at `634ee4b`) | 4 / 4 | 9.60 / 7.36 / −2.24 | 1.10 / 0.86 / −0.24 | 10.70 / 8.22 / −2.48 (−23.2 %) |
+| Lot 2.3b (REQ-023, at `90a3a07`) | 2 / 2 | 4.80 / 1.89 / −2.91 | 0.60 / 0.58 / −0.02 | 5.40 / 2.47 / −2.93 (−54.2 %) |
 
 ## Cross-check against PR #60's own figures
 
@@ -150,10 +209,17 @@ PR #73's body ("Cost and runs", "Retries, overrides, amendments, hand correction
 
 Every figure matches the recomputation above — loop 7.3602, specs gate 0.8587, total 8.2189 USD; the token total recomputes to 8.87 M; the 1.40 USD counterfactual recomputes to 1.4023. **No numeric discrepancy.** One descriptive nuance, not a numeric one: PR #73 narrates S-2 as "Then `fx story retry REQ-022/S-2 --cause test` (override record) and the fix round landed. Recorded with `fx story correct REQ-022/S-2 --cause test`"; the records order the two: the override record (11:52:47.515Z) precedes the correction record (12:21:53.732Z), written after the story landed. The CHANGELOG entry of REQ-022 was worded to match the records.
 
+## Cross-check against PR #85's own figures
+
+PR #85's body ("Cost", "Checks" and "Notes for the reviewer" sections) states: **10 runs, 2.47 USD** (red 4 at 1.07 — including the error run, green 2 at 0.26, review 2 at 0.56, specs gate verify 2 at 0.58); loop cost 1.89 USD (8 runs), specs gates 0.58 USD; mutation 88.53 % (killed 6074, timeout 56, survived 503, no coverage 352, 61 equivalent), `story/green.ts` 85.26 %; the `request_checked` pass at 502caa1 (the head at PR time), 7d2df34 adds only the records; the stories landed at dbb724b (S-1) and d9e7fe9 (S-2). The CHANGELOG entry of REQ-023 states the same cost ("1.89 USD for the loop (2 stories, 8 runs), 0.58 USD for the two specs gates").
+
+Every figure matches the recomputation above — red 1.0731, green 0.2568, review 0.5622, verify 0.5804, total 2.4726 USD; loop 1.8922, gates 0.5804 (the verifier's VERDICT #85 recomputes the same three: 2.4726, 1.8922, 0.5804); the mutation scores recompute to 6130/6924 = 88.53 % (killed 6074 + timeout 56 of 6985 mutants minus 61 equivalent) and 162/190 = 85.26 %. **No numeric discrepancy.** One descriptive nuance, not a numeric one: the body says the `request_checked` pass "is at 502caa1 (the head at PR time)"; the records hold two passing request checks, at 8d899fa (18:29:03Z, after the hand correction) and at 502caa1 (18:35:19Z), then `pr_opened` at 502caa1 (18:35:27Z) — the body names the second, the VERDICT both.
+
 ## Notes and limits
 
 - **As-of and scope**: lot 2.1 (REQ-020, PR #60, merged 2026-12-12 23:02 UTC) is the only W2 lot merged at `ac402ca`, so it is the only lot in this file. Lot 2.2 (REQ-021, PR #65) merged into `origin/main` three minutes later (`4db0685`, 2026-12-12 23:52 UTC), after this analysis was started; it is not covered here and a later task adds it. The REQ-020 records are identical at `ac402ca` and `4db0685` (the REQ-020 lines of all five state files diff clean), so no figure above depends on the choice of commit.
 - **Lot 2.3 as-of**: the lot 2.3 section (added by a later task, T-43) reads the records at `634ee4b` (the merge of PR #73, 2026-12-13); the REQ-022 lines of `runs.jsonl`, `steps.jsonl`, `overrides.jsonl`, `corrections.jsonl` and `gates.jsonl` there are the lot's records, filtered on target `REQ-022*`. Lot 2.2 (REQ-021, PR #65) is merged but still not covered here; a later task adds it.
+- **Lot 2.3b as-of**: the lot 2.3b section (added by a later task, T-52) reads the records at `90a3a07` (the merge of PR #85, 2026-12-13 19:40 UTC); the REQ-023 lines of `runs.jsonl`, `steps.jsonl`, `corrections.jsonl` and `gates.jsonl` there are the lot's records, filtered on target `REQ-023*`. The lot has no overrides and no amendments. Lot 2.2 (REQ-021, PR #65) is merged but still not covered here; a later task adds it.
 - REQ-021 and REQ-022 also have records at `origin/main` — 12 runs, all specs-gate `verify` runs (REQ-021: 4 runs, 0.76 USD; REQ-022: 8 runs, 0.86 USD), the specs gates of lots 2.2 and 2.3 whose builds had not started at the as-of commit. They are not lot 2.1's and are excluded from every figure above.
 - The specs gates of a lot run before its build, on its merged specs ([03-waves.md](../bootstrap/03-waves.md) line 93), so the "gates USD" column covers exactly these verify runs.
 - Costs are notional: the engine runs on the subscription login and costs are computed from the list prices. Nothing was verified by re-running the engine; every figure is read from the committed records at `ac402ca`.
@@ -206,4 +272,24 @@ git show 634ee4b:.factory/state/corrections.jsonl | jq -r 'select(.target | star
 
 # the lot's own figures, for the cross-check
 gh pr view 73 --json body -q .body
+```
+
+Lot 2.3b (added by a later task, T-52): run from the repository root at `90a3a07`. Two scripts, both kept in `/tmp` (not committed): `python3 /tmp/t52/analyze.py` (reads the REQ-023 lines of the five state files, exported with `git show` to `/tmp/t52/`: every figure above except the token categories, the plan-line checks, the differences, the mutation recomputation and the two consecutive-count walks of [l2-readiness.md](l2-readiness.md)) and `python3 /tmp/t52/categories.py` (the per-category USD from the run records' `models` tokens and `.factory/pricing/2026-12.yaml`; recomputing each run from its tokens matches `cost_computed` within 5e-7 USD). The consecutive counts of [l2-readiness.md](l2-readiness.md) are cross-checked by running the repository's own `levelCheck()` over the same records read-only (`node /tmp/t52/level.mjs 90a3a07` → `{ count: 0, threshold: 10, met: false, bypasses: [], testsOnly: 17 }`; at `787a4e5` the same function gives the count 1 the file records).
+
+```bash
+# the plan: lot 2.3b row (line 80) and the estimate basis (line 90)
+sed -n '80p;90p' docs/bootstrap/03-waves.md
+
+# actuals: every REQ-023 run (target, step, status, attempt, cost)
+git show 90a3a07:.factory/state/runs.jsonl | jq -r 'select(.target | startswith("REQ-023")) | [.target, .step, .status, .attempt, .cost_computed] | @tsv'
+
+# loop vs specs gate: run counts and USD
+git show 90a3a07:.factory/state/runs.jsonl | jq -s '[.[] | select(.target | startswith("REQ-023"))] | group_by(.step == "verify") | map({verify: (.[0].step == "verify"), runs: length, usd: ((map(.cost_computed) | add) * 100 | round / 100)})'
+
+# the hand correction of the lot (cause kernel, commit f2ba936) and its gates
+git show 90a3a07:.factory/state/corrections.jsonl | jq -r 'select(.target | startswith("REQ-023")) | [.at, .target, .cause, .commit] | @tsv'
+git show 90a3a07:.factory/state/gates.jsonl | jq -r 'select(.target | startswith("REQ-023")) | [.at, .stage, .target, .result] | @tsv'
+
+# the lot's own figures, for the cross-check
+gh pr view 85 --json body -q .body
 ```
