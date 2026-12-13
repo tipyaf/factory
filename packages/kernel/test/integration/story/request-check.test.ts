@@ -170,3 +170,47 @@ describe("REQ-022/S-2 the factory's request checks", () => {
     expect(checks.requestChecks).toEqual([{ id: "mutation-dry-run", check: "pnpm mutation --dry-run" }]);
   });
 });
+
+/** The fixture profile with an `install` command and, when given, request checks. */
+async function installProfile(install: string, requestChecks: readonly string[] = []): Promise<string> {
+  const checks = requestChecks.length === 0 ? "" : ["request_checks:", ...requestChecks.map((check) => `  - ${check}`), ""].join("\n");
+  return `${(await fixtureProfile()).trimEnd()}\ninstall: { command: ${JSON.stringify(install)} }\n${checks}`;
+}
+
+function checkedRecords(records: readonly Record<string, unknown>[]): Record<string, unknown>[] {
+  return records.filter((record) => record["step"] === "request_checked");
+}
+
+describe("REQ-023/S-1 fx request check installs the dependencies", () => {
+  it("REQ-023/S-1/AC-2 the request check runs on installed, not linked, dependencies", async () => {
+    const profile = await installProfile("mkdir node_modules && touch node_modules/.installed", [
+      '{ id: deps, check: "test ! -L node_modules && test -f node_modules/.installed" }',
+    ]);
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, PASSING, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      const checkLines = lines(result.stdout).filter((line) => /^\S.*: (pass|fail)$/.test(line));
+      expect(checkLines[0], result.stdout + result.stderr).toBe("install: pass");
+      expect(lines(result.stdout)).toContain("request check deps: pass");
+      const last = checkedRecords(await jsonLines(repo.root, STEPS)).at(-1);
+      const checks = last?.["checks"] as unknown[] | undefined;
+      expect(checks?.[0]).toEqual({ name: "install", ok: true });
+      expect(await exists(join(repo.worktrees, "REQ-010"))).toBe(false);
+    }, { ".factory/profiles/node-ts.yaml": profile });
+  });
+
+  it("REQ-023/S-1/AC-3 a failed install stops the request check", async () => {
+    const profile = await installProfile("echo store missing >&2; exit 3");
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, PASSING, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("install: fail");
+      expect(result.stdout + result.stderr).toContain("store missing");
+      expect(lines(result.stdout).some((line) => line.startsWith("unit tests"))).toBe(false);
+      const last = checkedRecords(await jsonLines(repo.root, STEPS)).at(-1);
+      expect(last?.["result"]).toBe("fail");
+      expect(last?.["checks"]).toEqual([{ name: "install", ok: false }]);
+    }, { ".factory/profiles/node-ts.yaml": profile });
+  });
+});
