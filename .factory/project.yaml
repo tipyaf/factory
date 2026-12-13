@@ -19,7 +19,7 @@ components:
     business_logic: ["src/compare/**"]
     io: ["src/providers/**", "src/cli.ts"]
 agents:                         # ADR-0063: model and effort per agent; playbook headers give the defaults
-  test-author: { model: claude-sonnet-5-5, effort: medium, cache_ttl: 5m }   # Sonnet trial from lot 2.4 (user-approved; measured before/after lot 2.3 per ADR-0029, costs and quality at the W2 review); cache_ttl 5m trial of lots 2.3 and 2.4 (docs/bootstrap/03-waves.md); the reviewer keeps the current TTL, its trial runs then
+  test-author: { model: claude-opus-5-5, effort: medium, cache_ttl: 5m }   # 5-minute cache trial of lots 2.3 and 2.4 (docs/bootstrap/03-waves.md); the reviewer keeps the current TTL, its trial runs then
   developer:   { model: claude-sonnet-5-5, effort: medium, cache_ttl: 5m }
   reviewer:    { model: claude-opus-5-5, effort: medium }   # W1 review decision 4: 10-story trial from REQ-020/S-1, compared with effort high (docs/analyses/review-findings.md; ADR-0047)
   verifier:    { model: claude-opus-5-5, effort: high, cache_ttl: 5m }
