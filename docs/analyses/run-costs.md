@@ -202,15 +202,15 @@ The 5 error runs: the 4 token-less verify errors above, and S-1's first green at
 
 ## 7. Role-swap trial
 
-The role-swap trial records the run cost of the lots it covers, in the columns of the W2 per-lot table (section 5). Its baseline is lot 2.3 (REQ-022), run by the orchestrator: **35 runs, 8.22 USD** (section 6). The rows of lots 2.3b and 2.4 are pending — filled after T-40/T-41 land, from those lots' records in `.factory/state/runs.jsonl` on main; their cells stay empty until then, and no figure is written for them before that.
+The role-swap trial records the run cost of the lots it covers, in the columns of the W2 per-lot table (section 5). Its baseline is lot 2.3 (REQ-022), run by the orchestrator: **35 runs, 8.22 USD** (section 6). The trial, decided by the user on 2026-12-13: the Local-Agent executes the lots, the orchestrator only verifies and merges; two lots, 2.3b and 2.4, evaluated after 2.4 (costs and quality). The row of lot 2.3b is filled from the records at `90a3a07`, the merge of PR [#85](https://github.com/tipyaf/factory/pull/85) (a later task, T-52); the row of lot 2.4 stays pending — filled after T-41 lands, from that lot's records in `.factory/state/runs.jsonl` on main; its cells stay empty until then, and no figure is written for it before that.
 
 | Lot | Request | Runs | Success | Error | Cost USD | State |
 |---|---|---|---|---|---|---|
 | 2.3 | REQ-022 | 35 | 30 | 5 | 8.22 | baseline — run by the orchestrator |
-| 2.3b | REQ-023 | | | | | pending — filled after T-40/T-41 land |
-| 2.4 | REQ-024 | | | | | pending — filled after T-40/T-41 land |
+| 2.3b | REQ-023 | 10 | 9 | 1 | 2.47 | role swap — run by the Local-Agent, verified and merged by the orchestrator (PR #85); loop 8 runs 1.89 USD, specs gates 2 runs 0.58 USD |
+| 2.4 | REQ-024 | | | | | pending — filled after T-41 lands |
 
-At `807069e`, REQ-023 has two records on main — its two specs-gate verify runs (S-1 and S-2, both success, 0.58 USD), committed with its specs ([03-waves.md](../bootstrap/03-waves.md): specs-gate records are committed with the specs) — and no build runs; lot 2.3b's row waits for T-40/T-41. Lot 2.4's request is not numbered on main yet ([03-waves.md](../bootstrap/03-waves.md) writes the later lots' specs when the lot before them is merged); the row carries REQ-024, the number task T-46 uses.
+At `807069e`, REQ-023 had two records on main — its two specs-gate verify runs (S-1 and S-2, both success, 0.58 USD), committed with its specs ([03-waves.md](../bootstrap/03-waves.md): specs-gate records are committed with the specs) — and no build runs. Lot 2.3b is merged now (PR #85, 2026-12-13): at `90a3a07` REQ-023 has 10 records — the 8 loop runs (1.89 USD; one error, S-1's token-less first red — the story paused 8 ms later, until 16:30:00Z, the usage-limit pattern) and the 2 specs-gate verify runs (0.58 USD) — and the row above is filled from them. Lot 2.4's request is not numbered on main yet ([03-waves.md](../bootstrap/03-waves.md) writes the later lots' specs when the lot before them is merged); the row carries REQ-024, the number task T-46 uses.
 
 ## Limits and records
 
@@ -463,3 +463,11 @@ console.log(`lot 2.3 (REQ-022, orchestrator)\t${row(r22)}`);
 EOF
 node /tmp/run-costs-w2.mjs
 ```
+
+The lot 2.3b row of section 7, from the records at `90a3a07` on main (a later task, T-52), at full precision — the same reading, the records come from main, never from a working tree:
+
+```bash
+git show 90a3a07:.factory/state/runs.jsonl | jq -s '[.[] | select(.target | startswith("REQ-023"))] | {runs: length, success: (map(select(.status == "success")) | length), error: (map(select(.status != "success")) | length), usd: ((map(.cost_computed) | add) * 10000 | round / 10000), loop_runs: (map(select(.step != "verify")) | length), loop_usd: ((map(select(.step != "verify")) | map(.cost_computed) | add) * 10000 | round / 10000), gate_runs: (map(select(.step == "verify")) | length), gate_usd: ((map(select(.step == "verify")) | map(.cost_computed) | add) * 10000 | round / 10000)}'
+```
+
+It prints `runs: 10, success: 9, error: 1, usd: 2.4726, loop_runs: 8, loop_usd: 1.8922, gate_runs: 2, gate_usd: 0.5804`; the per-step and per-story detail of the lot is in [w2-plan-vs-actual.md](w2-plan-vs-actual.md)'s lot 2.3b section (appendix commands there).
