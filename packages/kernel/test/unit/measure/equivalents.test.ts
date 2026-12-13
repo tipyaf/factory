@@ -42,7 +42,6 @@ const EXPECTED: readonly Expected[] = [
   [RUN, 73, "ArrayDeclaration", STRYKER_LIST, "?? []"],
   [RUN, 92, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
   [RUN, 101, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
-  [RUN, 102, "ArrayDeclaration", STRYKER_LIST, "checklist?.items ?? []"],
   [RUN, 111, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
   [RUN, 112, "StringLiteral", "``", "fileName: `${story}.md`"],
   [RUN, 120, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
@@ -129,10 +128,10 @@ describe("recorded equivalent mutants", () => {
     }
   });
 
-  it("REQ-019/S-6/AC-1 the file is valid and holds the 54 entries, each once", () => {
+  it("REQ-019/S-6/AC-1 the file is valid and holds the 53 entries, each once", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(EXPECTED).toHaveLength(54);
+    expect(EXPECTED).toHaveLength(53);
     const recorded = entries.map((entry) => keyOf(entry.file, entry.line, entry.mutator, entry.replacement));
     const expected = EXPECTED.map((row) => rowKey(row));
     expect([...recorded].sort()).toEqual([...expected].sort());
@@ -146,5 +145,15 @@ describe("recorded equivalent mutants", () => {
       const text = read(file).split("\n")[line - 1];
       expect(text, keyOf(file, line, mutator, replacement)).toContain(expression);
     }
+  });
+
+  it("REQ-024/S-3/AC-1 the file holds the 53 entries, and none for gate/run.ts line 102", () => {
+    const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
+    expect(problems).toEqual([]);
+    expect(entries).toHaveLength(53);
+    const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
+    expect(stale).toEqual([]);
+    expect(entries.some((entry) => entry.file === RUN && entry.line === 101 && entry.mutator === "ArrayDeclaration")).toBe(true);
+    expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 252 && entry.mutator === "StringLiteral")).toBe(true);
   });
 });
