@@ -1,7 +1,7 @@
 # Cache TTL trial: method and baseline
 
 - Data as of `787a4e5` (`origin/main`, 2026-12-13): 399 agent-run records in `.factory/state/runs.jsonl`, read from main with `git show origin/main:.factory/state/runs.jsonl` — never from a working tree, where lot 2.3 is running and writes its records. Prices: `.factory/pricing/2026-12.yaml`, the table [pricing.ts](../../packages/kernel/src/measure/pricing.ts) loads (USD per million tokens); the price reading and the cost method are the ones of [run-costs.md](run-costs.md), which this baseline extends to lots 2.1 and 2.2. Costs are `cost_computed` (notional, subscription login at list prices). USD figures are rounded to cents in the tables; a column sum can differ from its total by 0.01 USD.
-- Context: the trial of [03-waves.md](../bootstrap/03-waves.md), W2 section, "Trials" paragraph (line 91): once REQ-021/S-3 landed, the test author, the developer and the verifier run with `cache_ttl: 5m` on lots 2.3 and 2.4; the reviewer stays at the 1-hour TTL (its effort trial runs then). This document fixes the method and the baseline. The REQ-022 rows were marked "pending lot 2.3 merge"; task T-37b filled them after the lot 2.3 merge (section 4).
+- Context: the trial of [03-waves.md](../bootstrap/03-waves.md), W2 section, "Trials" paragraph (line 91): once REQ-021/S-3 landed, the test author, the developer and the verifier run with `cache_ttl: 5m` on lots 2.3 and 2.4; the reviewer stays at the 1-hour TTL (its effort trial runs then). This document fixes the method and the baseline. The REQ-022 rows were marked "pending lot 2.3 merge"; task T-37b filled them after the lot 2.3 merge (section 4); task T-54 filled the REQ-023 rows after the lot 2.3b merge (section 5).
 
 ## 1. The trial, the lever and the lots it compares with
 
@@ -117,7 +117,34 @@ Notes:
 - Lot 2.4 joins the trial per 03-waves.md line 91; its request is numbered when lot 2.3 merges. The same method applies; T-37b's scope is the REQ-022 rows.
 - The reviewer's rows (1 h, control) fill from the same REQ-022 records: the trial changes the three other agents only.
 
-## 5. Limits
+## 5. REQ-023 rows: filled from the lot 2.3b merge
+
+Task T-54 filled the rows from the REQ-023 records of `.factory/state/runs.jsonl` on `90a3a07` (the lot 2.3b merge, PR #85, 2026-12-13T19:40:20Z), in the shape of §4 (and §3.2 per request). The trial counts the 8 loop runs of the lot — the 2 specs-gate verify records stay out (notes):
+
+| Lot | Request | Runs | Success | Error | cache write 1 h | cache write 5 m | cache read | output | input | Total USD |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2.3b | REQ-023 | 8 | 7 | 1 | 0.34 | 0.68 | 0.32 | 0.54 | 0.00 | 1.89 |
+
+| Step | Runs | Success | Error | cache write 1 h | cache write 5 m | cache read | output | input | Total USD | State |
+|---|---|---|---|---|---|---|---|---|---|---|
+| red | 4 | 3 | 1 | 0.00 (0.0 %) | 0.53 (49.1 %) | 0.17 (16.1 %) | 0.37 (34.8 %) | 0.00 (0.0 %) | 1.07 | filled by T-54 |
+| green | 2 | 2 | 0 | 0.00 (0.0 %) | 0.16 (61.4 %) | 0.04 (14.9 %) | 0.06 (23.7 %) | 0.00 (0.0 %) | 0.26 | filled by T-54 |
+| review | 2 | 2 | 0 | 0.34 (61.1 %) | 0.00 (0.0 %) | 0.11 (19.3 %) | 0.11 (19.6 %) | 0.00 (0.0 %) | 0.56 | filled by T-54 |
+| review_red | 0 | 0 | 0 | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 | no runs of this kind in lot 2.3b |
+| review_fixed | 0 | 0 | 0 | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 | no runs of this kind in lot 2.3b |
+| verify | 0 | 0 | 0 | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 | no loop verify runs; the 2 specs-gate records stay out |
+| arbitrate | 0 | 0 | 0 | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 | no runs of this kind in lot 2.3b |
+| diagnose | 0 | 0 | 0 | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 | no runs of this kind in lot 2.3b |
+
+Notes:
+
+- The 5-minute TTL is visible in the records. By the signal §2 defines, the CLI honoured the 5-minute setting on the trial agents: every loop run that carries tokens from a trial agent (the 3 successful test-author red runs, the 2 developer green runs) wrote only to the 5-minute bucket (`cache_write_5m > 0`, `cache_write_1h = 0`; 168 354 cache-write tokens, all 5 m), and the reviewer — the 1-hour control, unchanged — wrote only to the 1-hour bucket (42 921 tokens, `cache_write_5m = 0`). `.factory/project.yaml` on main sets `cache_ttl: 5m` for the test author, the developer and the verifier (commit `5519f3d`, merged with PR #73); the verifier has no loop verify runs in REQ-023, so its only REQ-023 records are the two specs-gate verifies below.
+- The one error run carries no usage at all: `run-20261213T131103402Z-0000` (REQ-023/S-1, red, test-author, 2026-12-13 13:11 UTC) has an empty `models`, every token category 0, `cost_reported` and `cost_computed` 0, duration 484 ms, 1 turn. There is no partial usage in the record to report; it adds 0 USD to the red row.
+- REQ-023 has 2 verify records on main — the specs gate of its specs PR, one per story (2026-12-13 12:33 and 12:34 UTC, both success, 0.58 USD total). They ran before `cache_ttl` reached main (`5519f3d` merged at 12:53 UTC with PR #73) and wrote 1-hour tokens only (`cache_write_5m` is 0 on them). They are not trial data and stay out, exactly as §4 keeps the 8 REQ-022 specs-gate records out.
+- Cross-checks: the loop figures match PR #85's body (8 runs, 1.89 USD) and the specs-gate figures its body quotes (0.58 USD); the price reading was validated on the 8 loop runs — recomputing every run from its tokens and the price table matches `cost_computed` within 5e-7 USD (max difference).
+- The reviewer's rows are the within-trial control, as in §4: the trial changes the three other agents only. The lot 2.3b loop is small (8 runs, two stories), so its shares are a first reading, not a trend; lot 2.4's rows follow the same method when that lot merges (task T-55).
+
+## 6. Limits
 
 - Records-only: nothing here re-runs the engine; costs are notional (the subscription login at list prices, as [run-costs.md](run-costs.md) puts it).
 - `runs.jsonl` records no reason for any `error` run; the token-less errors above are read from the records alone (run-costs.md, Limits and records).
@@ -224,4 +251,121 @@ for (const [req, [n, ok, err, cost]] of Object.entries(expect)) {
 }
 EOF
 node /tmp/cache-ttl-trial-baseline.mjs
+```
+
+The script below fills section 5's tables (task T-54); it reads the same `/tmp/runs-main.jsonl` — for section 5, `origin/main` is `90a3a07`, the lot 2.3b merge — and the same price file, and cross-checks the totals against PR #85's body. It prints the per-request aggregate and the per-step table of section 5, the TTL-visibility counts per agent, the specs-gate and error-run records, and the token totals quoted in the notes.
+
+```bash
+cat > /tmp/cache-ttl-trial-req023.mjs <<'EOF'
+// Cache TTL trial, REQ-023 rows for docs/analyses/cache-ttl-trial.md (T-54).
+// Reads /tmp/runs-main.jsonl (= git show origin/main:.factory/state/runs.jsonl,
+// at 90a3a07) and .factory/pricing/2026-12.yaml from the repository root.
+// Run: node /tmp/cache-ttl-trial-req023.mjs
+import { readFileSync } from "node:fs";
+
+const runs = readFileSync("/tmp/runs-main.jsonl", "utf8")
+  .split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+
+const PRICES = {};
+for (const line of readFileSync(".factory/pricing/2026-12.yaml", "utf8").split("\n")) {
+  const m = /^  ([\w-]+): \{ (.+) \}$/.exec(line);
+  if (!m) continue;
+  PRICES[m[1]] = Object.fromEntries(m[2].split(",").map((pair) => {
+    const [k, v] = pair.split(":").map((s) => s.trim());
+    return [k, Number(v)];
+  }));
+}
+const CATS = ["input", "cache_write_5m", "cache_write_1h", "cache_read", "output"];
+const catUSD = (rs) => {
+  const out = Object.fromEntries(CATS.map((c) => [c, 0]));
+  for (const r of rs) for (const [model, t] of Object.entries(r.models)) {
+    const p = PRICES[model];
+    for (const c of CATS) out[c] += t[c] * p[c] / 1e6;
+  }
+  return out;
+};
+const tok = (rs, cat) =>
+  rs.reduce((a, r) => a + Object.values(r.models).reduce((x, t) => x + t[cat], 0), 0);
+const costOf = (rs) => rs.reduce((a, r) => a + (r.cost_computed ?? 0), 0);
+const f2 = (x) => x.toFixed(2);
+const f1 = (x) => x.toFixed(1);
+
+const q023 = runs.filter((r) => r.target.split("/")[0] === "REQ-023");
+const specs = q023.filter((r) => r.step === "verify");
+const loop = q023.filter((r) => r.step !== "verify");
+console.log(`REQ-023 records on main: ${q023.length} = ${specs.length} specs-gate verify + ${loop.length} loop runs`);
+
+// Price-reading validation on the loop runs: recomputed categories vs cost_computed.
+let maxDiff = 0;
+for (const r of loop) {
+  const c = catUSD([r]);
+  maxDiff = Math.max(maxDiff, Math.abs(CATS.reduce((a, k) => a + c[k], 0) - (r.cost_computed ?? 0)));
+}
+console.log(`max |recomputed - cost_computed| over the ${loop.length} loop runs: ${maxDiff.toExponential(2)}`);
+
+// Per-run dump (target, step, agent, attempt, status, cost).
+console.log("\n## The 10 REQ-023 records");
+for (const r of q023) {
+  console.log(`${r.at}  ${r.target}  ${r.step}  ${r.agent}  attempt=${r.attempt}  ${r.status}  cost=${r.cost_computed}  models=${Object.keys(r.models).join(",") || "(none)"}`);
+}
+
+// Per-request aggregate (the shape of section 3.2), loop runs only.
+{
+  const ok = loop.filter((r) => r.status === "success").length;
+  const c = catUSD(loop);
+  const t = CATS.reduce((a, k) => a + c[k], 0);
+  console.log("\n## REQ-023 loop aggregate");
+  console.log(`runs=${loop.length} ok=${ok} err=${loop.length - ok} ` +
+    CATS.map((k) => `${k}=${f2(c[k])}`).join(" ") + ` total=${f2(costOf(loop))} (category sum ${f2(t)})`);
+}
+
+// Per step kind (the shape of sections 3.3 and 4), loop runs only.
+console.log("\n## REQ-023 cost per step kind (loop runs)");
+for (const step of ["red", "green", "review", "review_red", "review_fixed", "verify", "arbitrate", "diagnose"]) {
+  const rs = loop.filter((r) => r.step === step);
+  if (rs.length === 0) { console.log(`${step}\truns=0`); continue; }
+  const ok = rs.filter((r) => r.status === "success").length;
+  const c = catUSD(rs);
+  const t = CATS.reduce((a, k) => a + c[k], 0);
+  console.log(`${step}\truns=${rs.length}\tok=${ok}\terr=${rs.length - ok}\t` +
+    CATS.map((k) => `${k}=${f2(c[k])} (${f1(100 * c[k] / t)} %)`).join("\t") + `\ttotal=${f2(t)}`);
+}
+
+// TTL visibility per agent on the loop runs.
+console.log("\n## TTL visibility (loop runs)");
+for (const agent of ["test-author", "developer", "reviewer"]) {
+  const rs = loop.filter((r) => r.agent === agent);
+  const withTok = rs.filter((r) => Object.keys(r.models).length > 0);
+  const w5 = withTok.filter((r) => tok([r], "cache_write_5m") > 0).length;
+  const w1 = withTok.filter((r) => tok([r], "cache_write_1h") > 0).length;
+  console.log(`${agent}: ${rs.length} runs (${withTok.length} with tokens): cache_write_5m > 0 on ${w5}, cache_write_1h > 0 on ${w1}`);
+}
+
+// Specs-gate records: TTL and cost (they stay out of the trial rows).
+console.log("\n## Specs-gate verify records (stay out)");
+for (const r of specs) {
+  console.log(`${r.at}  ${r.target}  cost=${r.cost_computed}  cache_write_5m=${tok([r], "cache_write_5m")}  cache_write_1h=${tok([r], "cache_write_1h")}`);
+}
+console.log(`specs-gate total: ${specs.length} runs, ${f2(costOf(specs))} USD`);
+
+// Token totals for the notes.
+console.log("\n## Token totals");
+console.log(`loop: cache_write_5m=${tok(loop, "cache_write_5m")}, cache_write_1h=${tok(loop, "cache_write_1h")}, cache_read=${tok(loop, "cache_read")}`);
+console.log(`specs-gate: cache_write_5m=${tok(specs, "cache_write_5m")}, cache_write_1h=${tok(specs, "cache_write_1h")}, cache_read=${tok(specs, "cache_read")}`);
+
+// The error run's record, in full usage fields.
+console.log("\n## Error run(s)");
+for (const r of loop.filter((r) => r.status !== "success")) {
+  console.log(`${r.run_id}: ${r.at} ${r.target} ${r.step} ${r.agent} attempt=${r.attempt} engine=${r.engine} ${r.engine_version} duration_ms=${r.duration_ms} turns=${r.turns} models=${JSON.stringify(r.models)} tokens=${JSON.stringify(r.tokens)} cost_reported=${r.cost_reported} cost_computed=${r.cost_computed} status=${r.status}`);
+}
+
+// Cross-check against PR #85's body figures (loop 1.89 USD / 8 runs, specs gates 0.58 USD).
+console.log("\n## Cross-check vs PR #85 body");
+const loopOk = Math.abs(costOf(loop) - 1.89) < 0.005 && loop.length === 8;
+const specsOk = Math.abs(costOf(specs) - 0.58) < 0.005 && specs.length === 2;
+console.log(`loop: ${loop.length} runs / ${f2(costOf(loop))} USD vs PR #85 "8 runs / 1.89 USD" -> ${loopOk ? "matches" : "DIFFERS"}`);
+console.log(`specs-gate: ${specs.length} runs / ${f2(costOf(specs))} USD vs PR #85 "0.58 USD" -> ${specsOk ? "matches" : "DIFFERS"}`);
+console.log(`combined: ${f2(costOf(q023))} USD`);
+EOF
+node /tmp/cache-ttl-trial-req023.mjs
 ```
