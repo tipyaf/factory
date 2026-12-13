@@ -26,7 +26,7 @@ export interface RequestCheckRun {
 export type RequestCheckOutcome = { readonly ok: true; readonly run: RequestCheckRun } | { readonly ok: false; readonly problems: readonly Problem[] };
 
 interface JsonReport {
-  readonly testResults?: readonly { readonly name: string; readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[] }[];
+  readonly testResults?: readonly { readonly name: string; readonly status?: string; readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[] }[];
 }
 
 /** The failing tests of a runner's JSON report, by path relative to the worktree. */
@@ -39,9 +39,15 @@ async function failedTests(report: string, worktree: string): Promise<FailedTest
     parsed = {};
   }
   const real = await realpath(worktree);
-  return (parsed.testResults ?? []).flatMap((file) =>
-    (file.assertionResults ?? []).filter((test) => test.status === "failed").map((test) => ({ file: relative(real, file.name), title: test.title ?? test.fullName ?? "" })),
-  );
+  return (parsed.testResults ?? []).flatMap((file) => {
+    const path = relative(real, file.name);
+    const tests = file.assertionResults ?? [];
+    const failed = tests.filter((test) => test.status === "failed");
+    // A file that failed without a failing test (a hook threw, or it did not load) fails its skipped tests, or itself.
+    const lost = failed.length > 0 || file.status !== "failed" ? failed : tests.filter((test) => test.status === "skipped");
+    if (lost.length === 0 && failed.length === 0 && file.status === "failed" && tests.length === 0) return [{ file: path, title: path }];
+    return lost.map((test) => ({ file: path, title: test.title ?? test.fullName ?? "" }));
+  });
 }
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;

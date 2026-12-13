@@ -35,7 +35,7 @@ function storyNumber(id: string): number {
 /** Gives each failing test to the story whose AC ID starts its title; the others stay unattributed (REQ-022/S-3). Pure. */
 export function attributeFailures(input: { request: string; stories: readonly string[]; failed: readonly FailedTest[] }): Attribution {
   const ordered = [...input.stories].sort((a, b) => storyNumber(a) - storyNumber(b));
-  const owner = (title: string): string | undefined => ordered.find((story) => title.startsWith(`${story}/AC-`));
+  const owner = (title: string): string | undefined => ordered.find((story) => title.startsWith(`${story}/AC-`) && /^\d/.test(title.slice(story.length + 4)));
   const attributed: Record<string, FailedTest[]> = {};
   const unattributed: FailedTest[] = [];
   const owners = new Map(input.failed.map((test) => [test, owner(test.title)]));
