@@ -1,7 +1,7 @@
 # Cache TTL trial: method and baseline
 
 - Data as of `787a4e5` (`origin/main`, 2026-12-13): 399 agent-run records in `.factory/state/runs.jsonl`, read from main with `git show origin/main:.factory/state/runs.jsonl` — never from a working tree, where lot 2.3 is running and writes its records. Prices: `.factory/pricing/2026-12.yaml`, the table [pricing.ts](../../packages/kernel/src/measure/pricing.ts) loads (USD per million tokens); the price reading and the cost method are the ones of [run-costs.md](run-costs.md), which this baseline extends to lots 2.1 and 2.2. Costs are `cost_computed` (notional, subscription login at list prices). USD figures are rounded to cents in the tables; a column sum can differ from its total by 0.01 USD.
-- Context: the trial of [03-waves.md](../bootstrap/03-waves.md), W2 section, "Trials" paragraph (line 91): once REQ-021/S-3 landed, the test author, the developer and the verifier run with `cache_ttl: 5m` on lots 2.3 and 2.4; the reviewer stays at the 1-hour TTL (its effort trial runs then). This document fixes the method and the baseline. The REQ-022 rows stay empty, marked "pending lot 2.3 merge": task T-37b fills them after the lot 2.3 merge.
+- Context: the trial of [03-waves.md](../bootstrap/03-waves.md), W2 section, "Trials" paragraph (line 91): once REQ-021/S-3 landed, the test author, the developer and the verifier run with `cache_ttl: 5m` on lots 2.3 and 2.4; the reviewer stays at the 1-hour TTL (its effort trial runs then). This document fixes the method and the baseline. The REQ-022 rows were marked "pending lot 2.3 merge"; task T-37b filled them after the lot 2.3 merge (section 4).
 
 ## 1. The trial, the lever and the lots it compares with
 
@@ -66,9 +66,9 @@ The baseline is the default subscription behaviour — 1-hour TTL, nothing set p
 | 2.1 | REQ-020 | 43 | 42 | 1 | 6.92 | 0.00 | 1.74 | 3.58 | 0.00 | 12.24 |
 | 2.2 | REQ-021 | 26 | 25 | 1 | 4.97 | 0.00 | 1.57 | 2.87 | 0.00 | 9.40 |
 | **Total, lots 2.0a–2.2** | | **211** | **197** | **14** | **37.19** | **0.00** | **10.65** | **21.60** | **0.01** | **69.46** |
-| 2.3 | REQ-022 | — | — | — | — | — | — | — | — | — |
+| 2.3 | REQ-022 | 27 | 26 | 1 | 1.29 | 2.34 | 1.27 | 2.47 | 0.00 | 7.36 |
 
-The REQ-022 row stays empty: pending lot 2.3 merge (section 4).
+The REQ-022 row is filled from the 27 loop runs of the lot 2.3 merge; the 8 specs-gate verify records stay out (section 4).
 
 ### 3.3 Cost per step kind (baseline)
 
@@ -96,22 +96,22 @@ USD and share of the step's cost, the shape of run-costs.md's per-step table:
 - Cache-write share: 53.6 % of the baseline cost (37.19 of 69.46 USD) — the same order as run-costs.md's 53.7 % (51.90 of 96.59, W1 + lots 2.0a–2.0e) quoted at 03-waves.md line 91, and the W1 review's 54 %.
 - The price reading was validated on both datasets: the 314 records of `4c0cd67` recomputed from tokens and the price table reproduce run-costs.md's headline figures (96.59 USD; cache write 1 h 51.90, 53.7 %; cache write 5 m 0.00), and the 399 records of `787a4e5` match `cost_computed` within 1e-6 USD.
 
-## 4. REQ-022 rows: pending lot 2.3 merge
+## 4. REQ-022 rows: filled from the lot 2.3 merge
 
-The trial rows are empty until the lot 2.3 merge; task T-37b fills them from the REQ-022 records of `.factory/state/runs.jsonl` afterwards, in the shape of §3.3 (and §3.2 per request):
+Task T-37b filled the rows from the REQ-022 records of `.factory/state/runs.jsonl` on `634ee4b` (the lot 2.3 merge), in the shape of §3.3 (and §3.2 per request). The trial counts the 27 loop runs of the lot — the 8 specs-gate verify records stay out (notes):
 
 | Step | Runs | Success | Error | cache write 1 h | cache write 5 m | cache read | output | input | Total USD | State |
 |---|---|---|---|---|---|---|---|---|---|---|
-| red | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| green | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| review | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| review_red | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| review_fixed | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| verify | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| arbitrate | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
-| diagnose | — | — | — | — | — | — | — | — | — | pending lot 2.3 merge |
+| red | 5 | 5 | 0 | 0.00 (0.0 %) | 0.84 (42.2 %) | 0.33 (16.8 %) | 0.82 (41.0 %) | 0.00 (0.0 %) | 2.00 | filled by T-37b |
+| green | 6 | 5 | 1 | 0.00 (0.0 %) | 0.54 (53.1 %) | 0.14 (14.1 %) | 0.34 (32.7 %) | 0.00 (0.0 %) | 1.02 | filled by T-37b |
+| review | 4 | 4 | 0 | 1.29 (49.5 %) | 0.00 (0.0 %) | 0.52 (19.8 %) | 0.80 (30.6 %) | 0.00 (0.0 %) | 2.60 | filled by T-37b |
+| review_red | 5 | 5 | 0 | 0.00 (0.0 %) | 0.49 (49.4 %) | 0.16 (16.2 %) | 0.34 (34.3 %) | 0.00 (0.0 %) | 0.99 | filled by T-37b |
+| review_fixed | 5 | 5 | 0 | 0.00 (0.0 %) | 0.23 (61.7 %) | 0.06 (16.5 %) | 0.08 (21.8 %) | 0.00 (0.0 %) | 0.37 | filled by T-37b |
+| verify | 0 | 0 | 0 | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 (0.0 %) | 0.00 | no loop verify runs; the 8 specs-gate records stay out |
+| arbitrate | 1 | 1 | 0 | 0.00 (0.0 %) | 0.11 (76.4 %) | 0.01 (8.6 %) | 0.02 (14.9 %) | 0.00 (0.0 %) | 0.15 | filled by T-37b |
+| diagnose | 1 | 1 | 0 | 0.00 (0.0 %) | 0.12 (51.1 %) | 0.04 (17.0 %) | 0.07 (31.9 %) | 0.00 (0.0 %) | 0.23 | filled by T-37b |
 
-Notes for filling:
+Notes:
 
 - REQ-022 already has 8 verify records on main — the specs gate of the W2 specs PR, not the trial: four error runs (2026-12-12 14:08 UTC, cost 0) and four successful runs (17:44 UTC), 0.86 USD total, all at the default 1-hour TTL (`cache_write_5m` is 0 on them; no `cache_ttl` was set yet). They are not trial data and stay out of the trial rows; the trial counts the build runs of lot 2.3.
 - Lot 2.4 joins the trial per 03-waves.md line 91; its request is numbered when lot 2.3 merges. The same method applies; T-37b's scope is the REQ-022 rows.
