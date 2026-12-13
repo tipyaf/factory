@@ -51,12 +51,12 @@ export async function namedTestRunners(context: StoryContext): Promise<{ name: s
 /** The checkable rules and forbidden patterns of the story's component stack profile. */
 export async function profileChecks(context: StoryContext): Promise<ProfileChecks> {
   const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
-  if (component?.profile === undefined) return { rules: [], forbidden: [], testChecks: [], requestChecks: [] };
+  if (component?.profile === undefined) return { rules: [], forbidden: [], testChecks: [], requestChecks: [], install: undefined };
   const text = (await nodeFs.readText(join(context.root, ".factory", component.profile))) ?? "";
   try {
     return readProfileChecks(parse(text));
   } catch {
-    return { rules: [], forbidden: [], testChecks: [], requestChecks: [] };
+    return { rules: [], forbidden: [], testChecks: [], requestChecks: [], install: undefined };
   }
 }
 

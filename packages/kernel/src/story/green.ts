@@ -95,6 +95,8 @@ export interface ProfileChecks {
   readonly testChecks: readonly { readonly id: string; readonly check: string }[];
   /** Commands run once per request, on its integration branch (REQ-022/S-2). */
   readonly requestChecks: readonly { readonly id: string; readonly check: string }[];
+  /** The command that installs the dependencies in a fresh checkout (REQ-023/S-1). */
+  readonly install: string | undefined;
 }
 
 /** The id-and-check entries of a profile list; an entry without a text id and a text check is left out. Pure. */
@@ -119,7 +121,15 @@ export function readProfileChecks(data: unknown): ProfileChecks {
   const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
   const rules = readCheckList(record["rules"]);
   const patterns = record["forbidden_patterns"];
-  return { rules, forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [], testChecks: readCheckList(record["test_checks"]), requestChecks: readCheckList(record["request_checks"]) };
+  const install = record["install"];
+  const command = typeof install === "object" && install !== null ? (install as Record<string, unknown>)["command"] : undefined;
+  return {
+    rules,
+    forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [],
+    testChecks: readCheckList(record["test_checks"]),
+    requestChecks: readCheckList(record["request_checks"]),
+    install: typeof command === "string" && command !== "" ? command : undefined,
+  };
 }
 
 /** A rule check command with `{changed}` replaced by the changed files, space-separated. Pure. */

@@ -133,6 +133,85 @@ REQ-018's build cost is **1.84 USD for 7 red runs (0.19 to 0.34 USD each), again
 
 REQ-019 has **no build runs as of `4c0cd67`**: its 10 records are all specs-gate verify runs (6 success, 4 error — the error runs of S-3 to S-6 were re-run and passed), 2.17 USD total. Lot 2.0e runs on the integration branch and is not merged at this commit, so the actual cost per story cannot be compared with the about-9-USD estimate yet.
 
+## 5. W2 lots: per-lot totals (lots 2.0a to 2.3)
+
+Sections 5 to 7 extend this document past its snapshot: data as of `807069e` (`origin/main`, 2026-12-13), 428 agent-run records, read from main with `git show origin/main:.factory/state/runs.jsonl` — never from a working tree, where the next lots run and write their records (the reading [cache-ttl-trial.md](cache-ttl-trial.md) uses). Costs are `cost_computed` at the prices of `.factory/pricing/2026-12.yaml`; USD figures are rounded to cents in the tables. Sections 1 to 4 keep their `4c0cd67` snapshot.
+
+The lot→request mapping is the one of [03-waves.md](../bootstrap/03-waves.md) (W2 section) and [cache-ttl-trial.md](cache-ttl-trial.md) section 1: 2.0a = REQ-015, 2.0b = REQ-016, 2.0c = REQ-017, 2.0d = REQ-018, 2.0e = REQ-019, 2.1 = REQ-020, 2.2 = REQ-021, 2.3 = REQ-022.
+
+| Lot | Request | Runs | Success | Error | Cost USD |
+|---|---|---|---|---|---|
+| 2.0a | REQ-015 | 52 | 45 | 7 | 19.80 |
+| 2.0b | REQ-016 | 45 | 44 | 1 | 16.95 |
+| 2.0c | REQ-017 | 15 | 15 | 0 | 3.50 |
+| 2.0d | REQ-018 | 14 | 14 | 0 | 3.82 |
+| 2.0e | REQ-019 | 16 | 12 | 4 | 3.75 |
+| 2.1 | REQ-020 | 43 | 42 | 1 | 12.24 |
+| 2.2 | REQ-021 | 26 | 25 | 1 | 9.40 |
+| 2.3 | REQ-022 | 35 | 30 | 5 | 8.22 |
+| **Total, lots 2.0a to 2.3** | | **246** | **227** | **19** | **77.68** |
+
+Cross-check against section 1's by-request table (the `4c0cd67` snapshot):
+
+- Identical: REQ-015 (52 runs, 19.80 USD), REQ-016 (45, 16.95) and REQ-018 (14, 3.82) — no records of those lots landed after the snapshot.
+- REQ-017: 15 runs / 3.50 USD here, 13 / 2.96 in section 1. The difference is the two REQ-017/S-4 verify runs of 2026-12-12 13:30 UTC (both success, 0.54 USD) that landed on main after `4c0cd67`; nothing is recomputed differently. [cache-ttl-trial.md](cache-ttl-trial.md) section 3.4 records the same difference at its own as-of commit.
+- REQ-019: 16 / 3.75 here, 10 / 2.17 in section 1. The difference is the six red build runs of lot 2.0e (S-1 to S-6, 2026-12-12 13:25 to 13:32 UTC, all success, 1.58 USD): section 4 states REQ-019 had no build runs at `4c0cd67` because lot 2.0e was not merged then; the build is on main now.
+- New since `4c0cd67`: REQ-020 (43 runs, 12.24 USD), REQ-021 (26, 9.40) and REQ-022 (35, 8.22, section 6). The REQ-020 and REQ-021 rows match [cache-ttl-trial.md](cache-ttl-trial.md) section 3.2: the 29 records added between its `787a4e5` and `807069e` are the 27 loop runs of lot 2.3 and the 2 specs-gate verify runs of REQ-023.
+- The counts add up: 428 = 180 (W1, REQ-006 to REQ-014, section 1) + 246 (the lots above) + 2 (the REQ-023 verify runs, section 7).
+
+## 6. REQ-022 (lot 2.3) in detail
+
+Lot 2.3 built the request-run stage itself — `fx request run`, `fx request check`, `fx request pr` — and is still built story by story by hand: its own request says "This lot itself is still run, checked and opened by hand; lot 2.4 is the first run by `fx request run`, `fx request check` and `fx request pr`" ([REQ-022's request](../../.factory/requests/REQ-022/request.md), Notes; [03-waves.md](../bootstrap/03-waves.md), W2 process). Its 35 records at `807069e` split in two:
+
+- **8 specs-gate verify runs, 0.86 USD** — the gate of the lot's specs, run before the build: four error runs of 2026-12-12 14:08 UTC (token-less, 0.38 to 0.55 s, cost 0 — the pattern section 1 describes, `runs.jsonl` recording no reason) and four successful runs the same day 17:44 to 17:45 UTC, one per story (0.19 to 0.27 USD each).
+- **27 loop runs, 7.36 USD** — the build itself, red to review, with one error (S-1's first green attempt, below).
+
+Total **8.22 USD, 30 success, 5 error**. The W2 lot table of [03-waves.md](../bootstrap/03-waves.md) estimates lot 2.3 at 9.6 USD of build plus 1.1 USD of gates; the actuals are 7.36 and 0.86.
+
+### Per story
+
+The shape of section 4's table: the loop runs (everything but the specs gate) and the specs-gate verify runs.
+
+| Story | Loop runs | Loop cost USD | Specs-gate verify runs | Verify cost USD |
+|---|---|---|---|---|
+| REQ-022/S-1 | 7 | 1.99 | 2 | 0.20 |
+| REQ-022/S-2 | 8 | 2.14 | 2 | 0.27 |
+| REQ-022/S-3 | 6 | 1.40 | 2 | 0.19 |
+| REQ-022/S-4 | 6 | 1.83 | 2 | 0.20 |
+| REQ-022 total | 27 | **7.36** | 8 | **0.86** |
+
+### Per step
+
+The shape of section 1's by-step table, for the 35 records of REQ-022:
+
+| Step | Runs | Success | Error | Cost USD | Duration median | p90 | Max |
+|---|---|---|---|---|---|---|---|
+| red | 5 | 5 | 0 | 2.00 | 79.1 s | 90.1 s | 97.1 s |
+| green | 6 | 5 | 1 | 1.02 | 60.7 s | 72.7 s | 79.5 s |
+| review | 4 | 4 | 0 | 2.60 | 97.0 s | 119.9 s | 126.7 s |
+| review_red (fix round tests) | 5 | 5 | 0 | 0.99 | 29.3 s | 52.3 s | 53.7 s |
+| review_fixed (fix round code) | 5 | 5 | 0 | 0.37 | 22.3 s | 34.7 s | 37.8 s |
+| verify (specs gate) | 8 | 4 | 4 | 0.86 | 13.6 s | 30.5 s | 38.2 s |
+| arbitrate (dispute ruling) | 1 | 1 | 0 | 0.15 | 12.9 s | 12.9 s | 12.9 s |
+| diagnose (verifier) | 1 | 1 | 0 | 0.23 | 45.3 s | 45.3 s | 45.3 s |
+| **Total** | **35** | **30** | **5** | **8.22** | | | |
+
+The verify row's durations mix the four token-less errors (under 0.6 s) with the four successful gate runs (median 27.1 s).
+
+The 5 error runs: the 4 token-less verify errors above, and S-1's first green attempt (7.2 s, 0.09 USD, 7 turns) — a partial run, the kind the Limits section lists. The retry pattern the records show: S-1 ran red twice (attempt 1 and 2, both success) and its two successful greens sit on either side of an arbitrate run (dispute ruling); S-2's fix round ran review_fixed three times with a diagnose run (verifier) in between. `runs.jsonl` records no reason for any of them (Limits and records). The 27 loop runs are the first data of the cache-TTL trial ([cache-ttl-trial.md](cache-ttl-trial.md) section 4); this document reads their cost only.
+
+## 7. Role-swap trial
+
+The role-swap trial records the run cost of the lots it covers, in the columns of the W2 per-lot table (section 5). Its baseline is lot 2.3 (REQ-022), run by the orchestrator: **35 runs, 8.22 USD** (section 6). The trial, decided by the user on 2026-12-13: the Local-Agent executes the lots, the orchestrator only verifies and merges; two lots, 2.3b and 2.4, evaluated after 2.4 (costs and quality). The row of lot 2.3b is filled from the records at `90a3a07`, the merge of PR [#85](https://github.com/tipyaf/factory/pull/85) (a later task, T-52); the row of lot 2.4 stays pending — filled after T-41 lands, from that lot's records in `.factory/state/runs.jsonl` on main; its cells stay empty until then, and no figure is written for it before that.
+
+| Lot | Request | Runs | Success | Error | Cost USD | State |
+|---|---|---|---|---|---|---|
+| 2.3 | REQ-022 | 35 | 30 | 5 | 8.22 | baseline — run by the orchestrator |
+| 2.3b | REQ-023 | 10 | 9 | 1 | 2.47 | role swap — run by the Local-Agent, verified and merged by the orchestrator (PR #85); loop 8 runs 1.89 USD, specs gates 2 runs 0.58 USD |
+| 2.4 | REQ-024 | | | | | pending — filled after T-41 lands |
+
+At `807069e`, REQ-023 had two records on main — its two specs-gate verify runs (S-1 and S-2, both success, 0.58 USD), committed with its specs ([03-waves.md](../bootstrap/03-waves.md): specs-gate records are committed with the specs) — and no build runs. Lot 2.3b is merged now (PR #85, 2026-12-13): at `90a3a07` REQ-023 has 10 records — the 8 loop runs (1.89 USD; one error, S-1's token-less first red — the story paused 8 ms later, until 16:30:00Z, the usage-limit pattern) and the 2 specs-gate verify runs (0.58 USD) — and the row above is filled from them. Lot 2.4's request is not numbered on main yet ([03-waves.md](../bootstrap/03-waves.md) writes the later lots' specs when the lot before them is merged); the row carries REQ-024, the number task T-46 uses.
+
 ## Limits and records
 
 - `runs.jsonl` records no reason for any `error` run. The 19 error runs split in two groups (checked with the jq commands of the appendix). **11 have no tokens at all** (397 to 546 ms, cost 0): REQ-008/S-3 green ×1, REQ-012/S-3 review ×1, REQ-012/S-7 review_fixed ×2, REQ-015/S-2 review ×1, review_red ×2, diagnose ×1, REQ-019/S-4 to S-6 verify ×3. **8 ran partially** (0.04 to 1.24 USD, 2.7 to 251.9 s): REQ-008/S-3 green, REQ-012/S-3 review, REQ-012/S-7 review_fixed, REQ-015/S-2 review ×2 (the two longest, about 250 s and 1.00 + 1.24 USD), REQ-015/S-5 review_red, REQ-016/S-5 red, REQ-019/S-3 verify. The [W1 review](../bootstrap/reviews/W1.md) section 2.2 attributes usage-limit refusals to the subscription's five-hour window, and [PR #27](https://github.com/tipyaf/factory/pull/27) says its four REQ-019 verify errors "stopped by the usage limit"; for the rest, `runs.jsonl` alone does not say. The step records may carry more (`steps.jsonl`).
@@ -343,3 +422,52 @@ jq -r 'select(.models | length == 0) | [.target, .step, .agent, .status, .durati
 grep -n "Estimate" .factory/requests/REQ-018/request.md
 grep -n "Cost" .factory/requests/REQ-019/request.md
 ```
+
+The tables of sections 5 to 7, from the records of `807069e` on main, at full precision. Same reading as [cache-ttl-trial.md](cache-ttl-trial.md)'s appendix: the records come from main, never from a working tree. The script is kept in `/tmp` (not committed); recreate it with this heredoc, then run `node /tmp/run-costs-w2.mjs`.
+
+```bash
+git fetch origin -q
+git show origin/main:.factory/state/runs.jsonl > /tmp/runs-main.jsonl
+cat > /tmp/run-costs-w2.mjs <<'EOF'
+// W2 per-lot totals, REQ-022 detail and the role-swap baseline for docs/analyses/run-costs.md (T-46).
+// Reads /tmp/runs-main.jsonl (= git show origin/main:.factory/state/runs.jsonl). Costs are cost_computed.
+import { readFileSync } from "node:fs";
+const runs = readFileSync("/tmp/runs-main.jsonl", "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+const req = (r) => r.target.split("/")[0];
+const usd = (rs) => rs.reduce((a, r) => a + (r.cost_computed ?? 0), 0);
+const row = (rs) => `runs=${rs.length} ok=${rs.filter((r) => r.status === "success").length} err=${rs.filter((r) => r.status !== "success").length} usd=${usd(rs).toFixed(4)}`;
+
+console.log("## Section 5: W2 per-lot totals (lots 2.0a to 2.3)");
+const lots = [["2.0a", "REQ-015"], ["2.0b", "REQ-016"], ["2.0c", "REQ-017"], ["2.0d", "REQ-018"],
+  ["2.0e", "REQ-019"], ["2.1", "REQ-020"], ["2.2", "REQ-021"], ["2.3", "REQ-022"]];
+const w2 = runs.filter((r) => lots.some(([, q]) => q === req(r)));
+for (const [lot, q] of lots) console.log(`${lot}\t${q}\t${row(runs.filter((r) => req(r) === q))}`);
+console.log(`TOTAL\t${row(w2)}`);
+
+console.log("\n## Section 6: REQ-022 (lot 2.3)");
+const r22 = runs.filter((r) => req(r) === "REQ-022");
+console.log(`verify (specs gate)\t${row(r22.filter((r) => r.step === "verify"))}`);
+console.log(`loop\t${row(r22.filter((r) => r.step !== "verify"))}`);
+console.log(`total\t${row(r22)}`);
+for (const story of [...new Set(r22.map((r) => r.target))].sort()) {
+  const rs = r22.filter((r) => r.target === story);
+  console.log(`${story}\tloop ${row(rs.filter((r) => r.step !== "verify"))}\tverify ${row(rs.filter((r) => r.step === "verify"))}`);
+}
+for (const step of ["red", "green", "review", "review_red", "review_fixed", "verify", "arbitrate", "diagnose"]) {
+  const rs = r22.filter((r) => r.step === step);
+  if (rs.length) console.log(`${step}\t${row(rs)}`);
+}
+
+console.log("\n## Section 7: role-swap baseline");
+console.log(`lot 2.3 (REQ-022, orchestrator)\t${row(r22)}`);
+EOF
+node /tmp/run-costs-w2.mjs
+```
+
+The lot 2.3b row of section 7, from the records at `90a3a07` on main (a later task, T-52), at full precision — the same reading, the records come from main, never from a working tree:
+
+```bash
+git show 90a3a07:.factory/state/runs.jsonl | jq -s '[.[] | select(.target | startswith("REQ-023"))] | {runs: length, success: (map(select(.status == "success")) | length), error: (map(select(.status != "success")) | length), usd: ((map(.cost_computed) | add) * 10000 | round / 10000), loop_runs: (map(select(.step != "verify")) | length), loop_usd: ((map(select(.step != "verify")) | map(.cost_computed) | add) * 10000 | round / 10000), gate_runs: (map(select(.step == "verify")) | length), gate_usd: ((map(select(.step == "verify")) | map(.cost_computed) | add) * 10000 | round / 10000)}'
+```
+
+It prints `runs: 10, success: 9, error: 1, usd: 2.4726, loop_runs: 8, loop_usd: 1.8922, gate_runs: 2, gate_usd: 0.5804`; the per-step and per-story detail of the lot is in [w2-plan-vs-actual.md](w2-plan-vs-actual.md)'s lot 2.3b section (appendix commands there).
