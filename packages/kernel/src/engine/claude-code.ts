@@ -77,6 +77,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
       "--strict-mcp-config",
       "--setting-sources",
       "project",
+      "--tools=Bash,Read,Write,Edit",
       ...(input.model === undefined ? [] : ["--model", input.model]),
       ...(input.effort === undefined ? [] : ["--effort", input.effort]),
     ],
