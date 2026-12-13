@@ -14,7 +14,7 @@ The repository is public. No SSH key, password, token or other secret may reach 
 
 All three scans use [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml`: the default rules plus three rules of our own (password literals, password lines in env or shell files, `user:password@` in URLs). Output is redacted: a finding shows the rule, file and commit, never the value.
 
-The hooks fail closed: if gitleaks is not installed, the commit or push is refused.
+The hooks fail closed: if gitleaks is not installed, if git cannot list the commits to push, or if gitleaks logs an error, the commit or push is refused. (gitleaks 8.30.1 exits 0 and reports no leaks when its own `git log` call fails; the hooks and the CI step check its log for `ERR` lines.)
 
 The fx loop commits with `--no-verify` (`packages/kernel/src/loop/worktree.ts`, `packages/kernel/src/loop/fix.ts`) and writes landing and amend commits with `git commit-tree`, so the pre-commit hook does not see them. `fx request pr` pushes without `--no-verify`, so the pre-push hook scans every commit of the story branch before it leaves the machine, and CI scans it again.
 
