@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { parse } from "yaml";
@@ -13,7 +13,7 @@ import { readLoopConfig, readProjectBudget, readTestBudget, testBudget, type Loo
 import { readProfileChecks, ruleCommand } from "../story/green.ts";
 import { attributeFailures, notLandedProblems, requestCheckRecord, type Attribution, type FailedTest, type RequestCheckReport } from "../story/request.ts";
 import { requestStories } from "./amend.ts";
-import { linkDependencies } from "./start.ts";
+import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { runCommand } from "./story-tests.ts";
 import { filesUnder } from "./worktree.ts";
 
@@ -110,6 +110,35 @@ async function profileCommandChecks(root: string, worktree: string, config: Loop
   return checks;
 }
 
+/** One `install` check per distinct install command of the components' profiles (REQ-023/S-1). */
+async function installChecks(root: string, worktree: string, config: LoopConfig): Promise<RequestCheckReport[]> {
+  const profiles = new Set(Object.values(config.components).flatMap((component) => (component.profile === undefined ? [] : [component.profile])));
+  const commands = new Set<string>();
+  for (const profile of profiles) {
+    let data: unknown;
+    try {
+      data = parse(await readText(join(root, ".factory", profile)));
+    } catch {
+      data = undefined;
+    }
+    const { install } = readProfileChecks(data);
+    if (install !== undefined) commands.add(install);
+  }
+  const checks: RequestCheckReport[] = [];
+  // A link to the main checkout's dependencies, committed by mistake, would stand in the install's way.
+  if (commands.size > 0) {
+    for (const folder of ["", ...(await nodeFs.list(join(worktree, "packages")))]) {
+      const target = join(worktree, folder === "" ? "" : join("packages", folder), "node_modules");
+      if ((await lstat(target).catch(() => undefined))?.isSymbolicLink() === true) await rm(target, { force: true });
+    }
+  }
+  for (const command of commands) {
+    const run = await runCommand("sh", ["-c", command], worktree);
+    checks.push({ name: "install", ok: run.code === 0, output: run.output });
+  }
+  return checks;
+}
+
 /** The AC ↔ test coverage of the request's stories over the worktree's test titles. */
 async function coverageCheck(root: string, worktree: string, request: string, config: LoopConfig): Promise<RequestCheckReport> {
   const budget = readProjectBudget(await readText(join(root, ".factory", "project.yaml")));
@@ -153,12 +182,20 @@ export async function checkRequest(root: string, request: string, clock: () => s
   await git(["worktree", "prune"], root);
   await gitOk(["worktree", "add", "--quiet", "--detach", worktree, head === "" ? branch : head], root);
   try {
-    await linkDependencies(root, worktree);
+    const installs = await installChecks(root, worktree, config);
+    if (installs.length === 0) await linkDependencies(root, worktree);
+    else await excludeDependencyFolders(root);
     const changed = (await gitOk(["diff", "--name-only", `${config.mainBranch}...${branch}`], root)).split("\n").filter((path) => path !== "");
+    if (installs.some((check) => !check.ok)) {
+      const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
+      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));
+      return { ok: true, run: { head, checks: installs, attribution } };
+    }
     const scratch = await mkdtemp(join(tmpdir(), "fx-request-"));
     try {
       const runners = await runnerChecks(root, worktree, config, scratch);
       const checks = [
+        ...installs,
         ...runners.checks,
         ...(await profileCommandChecks(root, worktree, config, changed)),
         await coverageCheck(root, worktree, request, config),

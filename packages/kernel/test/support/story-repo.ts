@@ -138,15 +138,16 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
 }
 
 /**
- * Drops the `test_checks` key, and its indented entries, from a stack profile: the factory's own
- * test checks need its `scripts/` folder, which a fixture project does not have.
+ * Drops the `test_checks` and `install` keys, and their indented entries, from a stack profile: the
+ * factory's own test checks need its `scripts/` folder, and its install needs a lockfile, which a
+ * fixture project does not have.
  */
 export function withoutTestChecks(profile: string): string {
   const lines = profile.split("\n");
   const kept: string[] = [];
   let dropping = false;
   for (const line of lines) {
-    if (line.startsWith("test_checks:")) dropping = true;
+    if (line.startsWith("test_checks:") || line.startsWith("install:")) dropping = true;
     else if (dropping && !/^\s/.test(line)) dropping = false;
     if (!dropping) kept.push(line);
   }
