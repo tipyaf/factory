@@ -73,4 +73,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane | Accepted |
 
 ## Open (proposed, not decided)
-None.
+
+| ADR | Subject | Status |
+|---|---|---|
+| [0068](ADR-0068-security-baseline.md) | Security baseline for W3, W4 and W5 (secrets, database, OAuth authentication, API and web, Runner isolation, supply chain, audit, threat model) | Proposed; amends ADR-0058, ADR-0040 and ADR-0028 |
