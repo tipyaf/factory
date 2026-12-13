@@ -93,6 +93,8 @@ export interface ProfileChecks {
   readonly forbidden: readonly string[];
   /** Commands that judge the test files; they run at red only. */
   readonly testChecks: readonly { readonly id: string; readonly check: string }[];
+  /** Commands run once per request, on its integration branch (REQ-022/S-2). */
+  readonly requestChecks: readonly { readonly id: string; readonly check: string }[];
 }
 
 /** The id-and-check entries of a profile list; an entry without a text id and a text check is left out. Pure. */
@@ -117,7 +119,7 @@ export function readProfileChecks(data: unknown): ProfileChecks {
   const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
   const rules = readCheckList(record["rules"]);
   const patterns = record["forbidden_patterns"];
-  return { rules, forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [], testChecks: readCheckList(record["test_checks"]) };
+  return { rules, forbidden: Array.isArray(patterns) ? patterns.filter((item): item is string => typeof item === "string") : [], testChecks: readCheckList(record["test_checks"]), requestChecks: readCheckList(record["request_checks"]) };
 }
 
 /** A rule check command with `{changed}` replaced by the changed files, space-separated. Pure. */

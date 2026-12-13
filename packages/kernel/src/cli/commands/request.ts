@@ -1,15 +1,17 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { requestStories } from "../../loop/amend.ts";
+import { checkRequest } from "../../loop/request-check.ts";
 import { runStory, type StoryRun } from "../../loop/run.ts";
 import { openStory } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { storyOrder } from "../../story/order.ts";
+import { requestCheckLines } from "../../story/request.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun } from "./story.ts";
 
-const USAGE = "usage: fx request run <REQ-nnn>\n";
+const USAGE = "usage: fx request run|check <REQ-nnn>\n";
 
 interface StoryReport {
   readonly target: string;
@@ -51,13 +53,27 @@ async function runRequest(context: CommandContext, root: string, request: string
   return EXIT.ok;
 }
 
+async function checkCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
+  const outcome = await checkRequest(root, request, () => new Date().toISOString());
+  if (!outcome.ok) {
+    if (context.json) context.stdout(JSON.stringify({ request, problems: outcome.problems }) + "\n");
+    else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+    return EXIT.problems;
+  }
+  const { head, checks } = outcome.run;
+  const passed = checks.every((check) => check.ok);
+  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks }) + "\n");
+  else context.stdout(requestCheckLines(request, checks).join("\n") + "\n");
+  return passed ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx request run <REQ-nnn>`: runs the stories of a request in dependency order (REQ-022). */
 export const requestCommand: Command = {
   name: "request",
-  summary: "Run the stories of a request in dependency order: request run <REQ-nnn>",
+  summary: "Run the stories of a request in dependency order, or its checks: request run|check <REQ-nnn>",
   async run(context) {
     const [name, request, ...rest] = context.args;
-    if (name !== "run" || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
+    if ((name !== "run" && name !== "check") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
@@ -70,6 +86,6 @@ export const requestCommand: Command = {
       context.stderr(USAGE);
       return EXIT.usage;
     }
-    return runRequest(context, root, request);
+    return name === "check" ? checkCommandRun(context, root, request) : runRequest(context, root, request);
   },
 };

@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused" | "request_checked";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question";
 
@@ -42,6 +42,10 @@ export interface StepRecord {
   readonly attempt?: number;
   /** `review`: the findings with their class. */
   readonly findings?: readonly ClassifiedFinding[];
+  /** `request_checked`: the integration tip, the result and each check's outcome. */
+  readonly head?: string;
+  readonly result?: "pass" | "fail";
+  readonly checks?: readonly { readonly name: string; readonly ok: boolean }[];
 }
 
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {
