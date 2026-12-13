@@ -114,6 +114,38 @@ describe("REQ-022/S-2 fx request check", () => {
   });
 });
 
+describe("REQ-022/S-3 fx request check attributes its failing tests", () => {
+  it("REQ-022/S-3/AC-2 a failing test is attributed to the story its AC ID names", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { ...PASSING, [SQUARE_TEST_FILE]: SQUARE_TEST.replace("toBe(9)", "toBe(10)") }, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("REQ-010/S-2: 1 failing tests");
+      expect(lines(result.stdout).some((line) => line.startsWith("REQ-010/S-1:"))).toBe(false);
+      expect(lines(result.stdout).some((line) => line.startsWith("unattributed:"))).toBe(false);
+      const last = (await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "request_checked").at(-1);
+      expect(last?.["attributed"]).toEqual({ "REQ-010/S-2": ["REQ-010/S-2/AC-1 squares"] });
+      expect(last?.["unattributed"]).toEqual([]);
+    }, files);
+  });
+
+  it("REQ-022/S-3/AC-2 a failing test naming no AC of the request is counted unattributed, not given to a story", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    const broken = SQUARE_TEST.replace('"REQ-010/S-2/AC-1 squares"', '"square helper agrees"').replace("toBe(9)", "toBe(10)");
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { ...PASSING, [SQUARE_TEST_FILE]: broken }, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("unattributed: 1 failing tests");
+      expect(lines(result.stdout).some((line) => line.startsWith("REQ-010/S-"))).toBe(false);
+      const last = (await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "request_checked").at(-1);
+      expect(last?.["attributed"]).toEqual({});
+      expect(last?.["unattributed"]).toEqual(["square helper agrees"]);
+    }, files);
+  });
+});
+
 describe("REQ-022/S-2 the factory's request checks", () => {
   it("REQ-022/S-2/AC-4 the factory's profile runs Stryker's dry run once per request", async () => {
     const checks = readProfileChecks(parse(await readFile(PROFILE, "utf8")));
