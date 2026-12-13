@@ -15,7 +15,7 @@ export type Clock = () => string;
 export type StepOutcome = { readonly ok: true; readonly detail: string } | { readonly ok: false; readonly problems: readonly Problem[] };
 
 /** Links the main checkout's installed dependencies into the worktree and keeps the links out of git. */
-async function linkDependencies(root: string, worktree: string): Promise<void> {
+export async function linkDependencies(root: string, worktree: string): Promise<void> {
   const folders = [""];
   if (await exists(join(root, "packages"))) {
     for (const name of await readdir(join(root, "packages"))) folders.push(join("packages", name));
