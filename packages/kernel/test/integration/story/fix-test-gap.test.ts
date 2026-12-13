@@ -54,7 +54,7 @@ async function targetSteps(repo: StoryRepo): Promise<unknown[]> {
 }
 
 describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () => {
-  it("closes a gap-only round with the tests alone, once the committed tests make the proof succeed", async () => {
+  it("REQ-024/S-4/AC-1 closes a gap-only round with the tests alone, once the committed tests make the proof succeed", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await reviewed(repo, [finding("Negative numbers are not tested", "AC-1", `${GAP_PROOF} && echo replayed > proof-leftover.txt`)]);
       const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [GAP_TEST_FILE]: GAP_TEST } }]);
@@ -69,7 +69,7 @@ describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () 
     });
   });
 
-  it("judges only the new test of an edited test file, then the developer fixes the bug and its proof closes it", async () => {
+  it("REQ-024/S-4/AC-2 judges only the new test of an edited test file, then the developer fixes the bug and its proof closes it", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await reviewed(repo, [finding("Half is not a whole number", "AC-2", BUG_PROOF)]);
       const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [RED_TEST_FILE]: RED_TEST_PLUS } }, { write: { [MATH_FILE]: MATH_FIXED } }]);
@@ -81,7 +81,7 @@ describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () 
     });
   });
 
-  it("closes a mixed round: the gap by its tests, the bug by the developer, each by its proof", async () => {
+  it("REQ-024/S-4/AC-3 closes a mixed round: the gap by its tests, the bug by the developer, each by its proof", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await reviewed(repo, [finding("Negative numbers are not tested", "AC-1", GAP_PROOF), finding("Half is not a whole number", "AC-2", BUG_PROOF)]);
       const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [
@@ -100,7 +100,7 @@ describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () 
     });
   });
 
-  it("takes back a failed round's commit and records it, so no stray commit lands", async () => {
+  it("REQ-024/S-4/AC-4 takes back a failed round's commit and records it, so no stray commit lands", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await reviewed(repo, [finding("Negative numbers are not tested", "AC-1", "exit 4")]);
       const before = await git(["rev-parse", "HEAD"], worktree);
@@ -120,7 +120,7 @@ describe("fix round: tests and proofs (hotfixes after REQ-012/S-1 and S-4)", () 
     });
   });
 
-  it("lands a reviewed story whose review was closed by tests alone", async () => {
+  it("REQ-024/S-4/AC-5 lands a reviewed story whose review was closed by tests alone", async () => {
     await withStoryRepo(async (repo) => {
       const review = ["format: 1", "findings:", "  - title: Negative numbers are not tested", "    severity: low", `    criterion: ${TARGET}/AC-1`, "    proof:", `      command: ${GAP_PROOF}`, "      output: no test", ""].join("\n");
       const fake = await fakeClaude(join(repo.root, "..", "fake"), [

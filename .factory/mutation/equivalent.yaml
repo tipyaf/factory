@@ -48,11 +48,6 @@ mutants:
     replacement: '["Stryker was here"]'
     reason: 'The extra text names no file, and fingerprints skip files that do not exist.'
   - file: packages/kernel/src/gate/run.ts
-    line: 102
-    mutator: ArrayDeclaration
-    replacement: '["Stryker was here"]'
-    reason: 'Without a checklist, a text item has no anchor and is skipped.'
-  - file: packages/kernel/src/gate/run.ts
     line: 111
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
