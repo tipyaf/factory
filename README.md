@@ -61,7 +61,7 @@ Project configuration is in [`.factory/project.yaml`](.factory/project.yaml); sp
 
 ## Getting started
 
-Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running `fx story` for real also needs the `claude` CLI (Claude Code) on the `PATH`.
+Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running `fx story` for real also needs the `claude` CLI (Claude Code) on the `PATH`. Commits and pushes need [gitleaks](docs/kernel/secret-guard.md) (`brew install gitleaks`): `pnpm install` turns on git hooks that refuse a commit or push carrying a secret.
 
 ```bash
 pnpm install
@@ -82,7 +82,7 @@ pnpm mutation      # mutation testing (Stryker)
 | `docs/decisions/` | Architecture decision records. See the [index](docs/decisions/README.md). |
 | `docs/bootstrap/` | How the factory is built: autonomy ladder, spec format, waves, wave reviews. |
 | `docs/analyses/` | Analyses that feed decisions. See the [index](docs/analyses/README.md). |
-| `docs/kernel/` | Reference of the kernel: the [`fx` commands](docs/kernel/fx-commands.md) and the [configuration files](docs/kernel/configuration.md). |
+| `docs/kernel/` | Reference of the kernel: the [`fx` commands](docs/kernel/fx-commands.md) and the [configuration files](docs/kernel/configuration.md), the [secret guard](docs/kernel/secret-guard.md). |
 | `docs/design-system/` | Design system for the future UI. |
 | `scripts/` | Repository tooling (test budget check, mutation runner). |
 

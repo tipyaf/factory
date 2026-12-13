@@ -1,0 +1,58 @@
+# gitleaks configuration: the interim secret guard (docs/kernel/secret-guard.md).
+# Used by the CI `secrets` job and by .githooks/pre-commit and .githooks/pre-push.
+# ADR-0068 section 1.4; checklist SEC-008, SEC-009, SEC-010. Lot 3.0's
+# `fx check secrets` (SEC-001) comes on top of it, it does not replace it.
+#
+# Allowlist policy: an entry names the exact path AND the exact fake value, and
+# says why. Never allowlist a whole directory or a whole rule.
+
+title = "factory secret guard"
+
+[extend]
+# Every default gitleaks rule (provider tokens, private keys, AWS keys, generic API keys).
+useDefault = true
+
+# Rules the default set lacks: plain passwords and credentials in URLs.
+
+[[rules]]
+id = "factory-password-literal"
+description = "Password-like key assigned a quoted literal"
+regex = '''(?i)\b[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*["'`]?\s*(?:[:=]|:=|=>)\s*["'`]([^"'`\s$<>{}]{6,200})["'`]'''
+secretGroup = 1
+entropy = 2.0
+keywords = ["password", "passwd", "passphrase", "pwd"]
+
+[[rules]]
+id = "factory-password-env-line"
+description = "Password-like variable set to a value in an env, ini or shell line"
+regex = '''(?im)^[ \t]*(?:export[ \t]+)?[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*[ \t]*=[ \t]*([^\s"'`$<>{}#]{6,200})[ \t]*$'''
+secretGroup = 1
+entropy = 2.0
+keywords = ["password", "passwd", "passphrase", "pwd"]
+
+[[rules]]
+id = "factory-credentials-in-url"
+description = "user:password@ in a URL"
+regex = '''\b[a-z][a-z0-9+.-]{1,20}://[^/\s:@'"]{1,64}:([^/\s:@'"$<>{}]{3,128})@[a-z0-9.-]+'''
+secretGroup = 1
+entropy = 2.0
+keywords = ["://"]
+
+# Values that are placeholders, never secrets: env references, angle-bracket
+# placeholders, masks. Applies to every rule.
+[[allowlists]]
+description = "Placeholders and masks"
+regexTarget = "secret"
+regexes = [
+  '''^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$''',
+  '''^<[^>]+>$''',
+  '''^(\*+|x+|X+|\.\.\.|redacted|REDACTED|\[redacted[^\]]*\])$''',
+]
+
+# Prose such as "the role passwords: `~/.config/factory/db-admin.env`" (ADR-0068,
+# line 35) names a file path, not a password. Only for the password-literal rule.
+[[allowlists]]
+description = "File paths after a password-like word"
+targetRules = ["factory-password-literal"]
+regexTarget = "secret"
+regexes = ['''^~?\.{0,2}/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$''']
