@@ -13,19 +13,29 @@ title = "factory secret guard"
 useDefault = true
 
 # Rules the default set lacks: plain passwords and credentials in URLs.
+# Canaries for every rule and allowlist: scripts/secret-guard-canaries.sh.
 
 [[rules]]
 id = "factory-password-literal"
-description = "Password-like key assigned a quoted literal"
-regex = '''(?i)\b[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*["'`]?\s*(?:[:=]|:=|=>)\s*["'`]([^"'`\s$<>{}]{6,200})["'`]'''
+description = "Password-like key assigned a quoted literal (code, JSON, YAML, TOML)"
+regex = '''(?i)\b[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*["'`]?\s*(?:[:=]|:=|=>)\s*["'`]([^"'`\s]{6,200})["'`]'''
 secretGroup = 1
 entropy = 2.0
 keywords = ["password", "passwd", "passphrase", "pwd"]
 
 [[rules]]
-id = "factory-password-env-line"
-description = "Password-like variable set to a value in an env, ini or shell line"
-regex = '''(?im)^[ \t]*(?:export[ \t]+)?[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*[ \t]*=[ \t]*([^\s"'`$<>{}#]{6,200})[ \t]*$'''
+id = "factory-password-env"
+description = "Password-like variable set to an unquoted value (env file, export, command prefix such as PGPASSWORD=... psql, query string)"
+regex = '''(?i)(?:^|[\s;&|(?])(?:export\s+)?[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*=([^\s"'`;&|()]{6,200})'''
+secretGroup = 1
+entropy = 2.0
+keywords = ["password", "passwd", "passphrase", "pwd"]
+
+[[rules]]
+id = "factory-password-yaml"
+description = "Password-like key with an unquoted YAML value (config files and Markdown only: in code, `password: someExpression` is not a literal)"
+regex = '''(?im)^[ \t-]*[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*[ \t]*:[ \t]+([^\s"'`#{}\[\]&*!|>%@][^\s]{5,199})[ \t]*(?:#.*)?$'''
+path = '''(?i)(?:\.(?:ya?ml|env|ini|cfg|conf|properties|toml|md)$|(?:^|/)\.env[^/]*$|(?:^|/)[^/.]+$)'''
 secretGroup = 1
 entropy = 2.0
 keywords = ["password", "passwd", "passphrase", "pwd"]
@@ -33,26 +43,31 @@ keywords = ["password", "passwd", "passphrase", "pwd"]
 [[rules]]
 id = "factory-credentials-in-url"
 description = "user:password@ in a URL"
-regex = '''\b[a-z][a-z0-9+.-]{1,20}://[^/\s:@'"]{1,64}:([^/\s:@'"$<>{}]{3,128})@[a-z0-9.-]+'''
+regex = '''\b[a-z][a-z0-9+.-]{1,20}://[^/\s:@'"]{1,64}:([^/\s:@'"<>{}]{3,128})@[a-z0-9.-]+'''
 secretGroup = 1
 entropy = 2.0
 keywords = ["://"]
 
-# Values that are placeholders, never secrets: env references, angle-bracket
-# placeholders, masks. Applies to every rule.
+# Values that are placeholders, never secrets: env references ($VAR, ${VAR},
+# ${VAR:?message} as compose files use them, $(command)), angle-bracket placeholders,
+# template expressions, masks. The value must be ONLY that: a literal next to a
+# reference, or a default such as ${VAR:-literal}, still matches.
 [[allowlists]]
 description = "Placeholders and masks"
 regexTarget = "secret"
 regexes = [
-  '''^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$''',
-  '''^<[^>]+>$''',
+  '''^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*(?::?\?[^}]*)?\})+$''',
+  '''^\$\([^()]*\)$''',
+  '''^<[^<>]+>$''',
+  '''^\{\{.*\}\}$''',
   '''^(\*+|x+|X+|\.\.\.|redacted|REDACTED|\[redacted[^\]]*\])$''',
 ]
 
-# Prose such as "the role passwords: `~/.config/factory/db-admin.env`" (ADR-0068,
-# line 35) names a file path, not a password. Only for the password-literal rule.
+# The default secret files of the config loader (ADR-0068, SEC-007), named in prose
+# such as "the role passwords: `~/.config/factory/db-admin.env`" (ADR-0068 line 35).
+# Exactly that directory and an .env file name; no other path passes.
 [[allowlists]]
-description = "File paths after a password-like word"
-targetRules = ["factory-password-literal"]
+description = "The config loader's default secret file paths"
+targetRules = ["factory-password-literal", "factory-password-yaml"]
 regexTarget = "secret"
-regexes = ['''^~?\.{0,2}/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$''']
+regexes = ['''^~/\.config/factory/[A-Za-z0-9_-]+\.env$''']

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Secret guard, layer 3: scans every commit about to be pushed, including
 # commits made with --no-verify or with plumbing (commit-tree), as the fx loop does.
+# `-m` shows the diff of a merge commit against each parent, so a secret added by
+# the merge itself (a conflict resolution, a commit-tree tree) is scanned too.
 set -u
 . "$(dirname "$0")/lib.sh"
 require_gitleaks
@@ -19,7 +21,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     continue
   fi
   if [ -z "$first" ]; then continue; fi
-  if ! run_gitleaks git --log-opts="$range" --redact --no-banner --log-level warn -v -c "$config" .; then
+  if ! run_gitleaks git --log-opts="-m $range" --redact --no-banner --log-level warn -v -c "$config" .; then
     echo "secret guard: push of $local_ref to $remote_ref refused." >&2
     status=1
   fi

@@ -8,11 +8,13 @@ The repository is public. No SSH key, password, token or other secret may reach 
 |---|---|---|---|
 | Ignore rules | `.gitignore` | `.env` files (except `.env.example`), private keys (`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`...), keystores, `credentials*.json`, `secrets.{json,yaml,yml,toml,env}`, `.npmrc` | Yes, with `git add -f` |
 | Pre-commit hook | `.githooks/pre-commit` | A secret in the staged changes | Yes, with `git commit --no-verify` or plumbing (`commit-tree`) |
-| Pre-push hook | `.githooks/pre-push` | A secret in any commit about to be pushed, including commits made with `--no-verify` or `commit-tree` | Yes, with `git push --no-verify` |
+| Pre-push hook | `.githooks/pre-push` | A secret in any commit about to be pushed, including commits made with `--no-verify` or `commit-tree` and secrets added by a merge commit itself (conflict resolution, `commit-tree` merge): it scans with `git log -m` | Yes, with `git push --no-verify` |
 | CI job `secrets` | `.github/workflows/ci.yml` | A secret anywhere in the history of the PR merge commit or of `main` | No: the build fails |
 | GitHub push protection | Repository settings | Known provider token formats, refused at push time | Only by an explicit bypass on GitHub |
 
-All three scans use [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml`: the default rules plus three rules of our own (password literals, password lines in env or shell files, `user:password@` in URLs). Output is redacted: a finding shows the rule, file and commit, never the value.
+All three scans use [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml`: the default rules plus four rules of our own. Password-like keys (`password`, `passwd`, `passphrase`, `pwd`) are caught as a quoted literal anywhere, as an unquoted `KEY=value` (env files, `export`, a command prefix such as `PGPASSWORD=... psql`, a query string), and as an unquoted YAML `key: value` in config files and Markdown; a fourth rule catches `user:password@` in URLs. Values may contain `$` and `#`. Only pure references (`$VAR`, `${VAR}`, `${VAR:?message}`, `$(command)`), `<placeholders>`, `{{ templates }}`, masks and the config loader's secret file paths (`~/.config/factory/<name>.env`) pass. Output is redacted: a finding shows the rule, file and commit, never the value.
+
+`scripts/secret-guard-canaries.sh` proves every rule (secrets it must find, look-alikes it must pass) and every hook in a throwaway repository: pre-commit, pre-push after `--no-verify`, `commit-tree` commits and merges, a linked worktree, and the refusals without gitleaks. Its fake values are generated at run time. CI runs it in the `secrets` job; run it locally after changing `.gitleaks.toml` or `.githooks/`.
 
 The hooks fail closed: if gitleaks is not installed, if git cannot list the commits to push, or if gitleaks logs an error, the commit or push is refused. (gitleaks 8.30.1 exits 0 and reports no leaks when its own `git log` call fails; the hooks and the CI step check its log for `ERR` lines.)
 
