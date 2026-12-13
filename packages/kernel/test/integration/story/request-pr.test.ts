@@ -1,0 +1,159 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { run } from "../../support/temp-workspace.ts";
+import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+
+const INTEGRATION = "fx/REQ-010/integration";
+const URL = "https://example.test/pr/1";
+const AT = "2026-12-07T10:00:00.000Z";
+const SQUARE_FILE = "packages/kernel/src/square.ts";
+const SQUARE_GOOD = "export function square(n: number): number { return n * n; }\n";
+
+interface FakeGh {
+  readonly env: Readonly<Record<string, string>>;
+  /** The arguments of each call so far, in order. */
+  calls(): Promise<string[][]>;
+}
+
+/** Writes a fake `gh` that logs its arguments and prints `output`, then exits with `exit`. */
+async function fakeGh(dir: string, output: string, exit = 0): Promise<FakeGh> {
+  await mkdir(dir, { recursive: true });
+  const log = join(dir, "gh-calls.jsonl");
+  const bin = join(dir, "gh");
+  const script = [
+    "#!/bin/sh",
+    `"${process.execPath}" -e 'require("node:fs").appendFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)) + "\\n")' "${log}" "$@"`,
+    `printf '%s\\n' '${output}'`,
+    `exit ${String(exit)}`,
+    "",
+  ].join("\n");
+  await writeFile(bin, script, { mode: 0o755 });
+  return {
+    env: { FX_GH_BIN: bin },
+    calls: async () => {
+      const text = await readFile(log, "utf8").catch(() => "");
+      return text
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => JSON.parse(line) as string[]);
+    },
+  };
+}
+
+/** Gives the main checkout a bare `origin` holding `main` only; returns its path. */
+async function bareOrigin(repo: StoryRepo): Promise<string> {
+  const bare = join(repo.root, "..", "origin.git");
+  await git(["init", "-q", "--bare", "-b", "main", bare], repo.root);
+  await git(["remote", "add", "origin", bare], repo.root);
+  await git(["push", "-q", "origin", "main"], repo.root);
+  return bare;
+}
+
+/** Lands both stories of REQ-010 on its integration branch, one `land(<target>)` commit each; returns the tip. */
+async function landBoth(repo: StoryRepo): Promise<string> {
+  const build = join(repo.root, "..", "build");
+  await git(["worktree", "add", "-q", "-b", INTEGRATION, build, "main"], repo.root);
+  for (const [target, path, text] of [
+    ["REQ-010/S-1", MATH_FILE, MATH_GOOD],
+    ["REQ-010/S-2", SQUARE_FILE, SQUARE_GOOD],
+  ] as const) {
+    await writeFile(join(build, path), text);
+    await git(["add", "-A"], build);
+    await git(["commit", "-q", "-m", `land(${target})`], build);
+    await appendLine(repo.root, STEPS, { at: AT, level: "L0", target, step: "landed" });
+  }
+  await git(["worktree", "remove", "--force", build], repo.root);
+  return git(["rev-parse", INTEGRATION], repo.root);
+}
+
+async function checked(repo: StoryRepo, head: string, result: "pass" | "fail"): Promise<void> {
+  const ok = result === "pass";
+  await appendLine(repo.root, STEPS, {
+    at: AT,
+    level: "L0",
+    target: "REQ-010",
+    step: "request_checked",
+    head,
+    result,
+    checks: [
+      { name: "unit tests", ok },
+      { name: "coverage", ok: true },
+    ],
+  });
+}
+
+async function originBranch(bare: string): Promise<string | null> {
+  const result = await run("git", ["rev-parse", "--verify", "-q", `refs/heads/${INTEGRATION}`], bare);
+  return result.code === 0 ? result.stdout.trim() : null;
+}
+
+function lines(text: string): string[] {
+  return text.split("\n");
+}
+
+describe("REQ-022/S-4 fx request pr", () => {
+  it("REQ-022/S-4/AC-2 pushes the integration branch, opens the PR and records it", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), `Creating pull request...\n${URL}`);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(result.stdout)).toContain(URL);
+      expect(await originBranch(bare)).toBe(head);
+      const calls = await gh.calls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.slice(0, 8)).toEqual(["pr", "create", "--base", "main", "--head", INTEGRATION, "--title", "REQ-010 Arithmetic"]);
+      expect(calls[0]).toContain("--body-file");
+      const last = (await jsonLines(repo.root, STEPS)).at(-1);
+      expect(last).toMatchObject({ target: "REQ-010", step: "pr_opened", head, url: URL });
+    });
+  });
+
+  it("REQ-022/S-4/AC-2 a failed gh call reports PR_FAILED and records nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      await bareOrigin(repo);
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), "GraphQL: could not create the pull request", 1);
+      const before = await jsonLines(repo.root, STEPS);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("PR_FAILED");
+      expect(result.stdout + result.stderr).toContain("could not create the pull request");
+      expect(await jsonLines(repo.root, STEPS)).toEqual(before);
+    });
+  });
+
+  it("REQ-022/S-4/AC-3 a failed request check refuses the PR and pushes nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      await checked(repo, head, "fail");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("REQUEST_NOT_CHECKED");
+      expect(await gh.calls()).toEqual([]);
+      expect(await originBranch(bare)).toBeNull();
+    });
+  });
+
+  it("REQ-022/S-4/AC-3 a passing check of an older head refuses the PR and pushes nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const head = await landBoth(repo);
+      const older = await git(["rev-parse", `${head}~1`], repo.root);
+      await checked(repo, older, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("REQUEST_NOT_CHECKED");
+      expect(await gh.calls()).toEqual([]);
+      expect(await originBranch(bare)).toBeNull();
+    });
+  });
+});
