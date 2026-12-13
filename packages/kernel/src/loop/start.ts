@@ -1,5 +1,5 @@
 import { appendFile, readdir, readFile, symlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { gateStatus } from "../gate/run.ts";
 import { branchExists, git, gitOk } from "../git/git.ts";
@@ -30,7 +30,7 @@ export async function linkDependencies(root: string, worktree: string): Promise<
 
 /** Keeps `node_modules`, `.vitest` and `.fx` out of git, in the repository's `info/exclude`. */
 export async function excludeDependencyFolders(root: string): Promise<void> {
-  const exclude = join(await gitOk(["rev-parse", "--git-common-dir"], root).then((dir) => join(root, dir)), "info", "exclude");
+  const exclude = join(await gitOk(["rev-parse", "--git-common-dir"], root).then((dir) => resolve(root, dir)), "info", "exclude");
   const text = await readFile(exclude, "utf8").catch(() => "");
   const missing = ["node_modules", ".vitest", ".fx"].filter((pattern) => !text.split("\n").includes(pattern));
   if (missing.length > 0) await appendFile(exclude, `${text === "" || text.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
