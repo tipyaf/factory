@@ -14,16 +14,26 @@ interface FakeGh {
   readonly env: Readonly<Record<string, string>>;
   /** The arguments of each call so far, in order. */
   calls(): Promise<string[][]>;
+  /** The body file of the last call. */
+  body(): Promise<string>;
 }
 
-/** Writes a fake `gh` that logs its arguments and prints `output`, then exits with `exit`. */
+/** Writes a fake `gh` that logs its arguments, copies its body file to `body.md` and prints `output`, then exits with `exit`. */
 async function fakeGh(dir: string, output: string, exit = 0): Promise<FakeGh> {
   await mkdir(dir, { recursive: true });
   const log = join(dir, "gh-calls.jsonl");
+  const body = join(dir, "body.md");
   const bin = join(dir, "gh");
+  const logger = [
+    'const fs = require("node:fs");',
+    "const args = process.argv.slice(3);",
+    'fs.appendFileSync(process.argv[1], JSON.stringify(args) + "\\n");',
+    'const at = args.indexOf("--body-file");',
+    "if (at >= 0) fs.copyFileSync(args[at + 1], process.argv[2]);",
+  ].join(" ");
   const script = [
     "#!/bin/sh",
-    `"${process.execPath}" -e 'require("node:fs").appendFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)) + "\\n")' "${log}" "$@"`,
+    `"${process.execPath}" -e '${logger}' "${log}" "${body}" "$@"`,
     `printf '%s\\n' '${output}'`,
     `exit ${String(exit)}`,
     "",
@@ -38,6 +48,7 @@ async function fakeGh(dir: string, output: string, exit = 0): Promise<FakeGh> {
         .filter((line) => line !== "")
         .map((line) => JSON.parse(line) as string[]);
     },
+    body: () => readFile(body, "utf8"),
   };
 }
 
@@ -63,6 +74,17 @@ async function landBoth(repo: StoryRepo): Promise<string> {
     await git(["commit", "-q", "-m", `land(${target})`], build);
     await appendLine(repo.root, STEPS, { at: AT, level: "L0", target, step: "landed" });
   }
+  await git(["worktree", "remove", "--force", build], repo.root);
+  return git(["rev-parse", INTEGRATION], repo.root);
+}
+
+/** Adds a commit to the integration branch whose message mentions `land(REQ-010/S-1)`; returns the new tip. */
+async function followUp(repo: StoryRepo): Promise<string> {
+  const build = join(repo.root, "..", "follow-up");
+  await git(["worktree", "add", "-q", build, INTEGRATION], repo.root);
+  await writeFile(join(build, "NOTES.md"), "follow-up\n");
+  await git(["add", "-A"], build);
+  await git(["commit", "-q", "-m", "fix: follow-up", "-m", "Repairs a defect left by land(REQ-010/S-1)."], build);
   await git(["worktree", "remove", "--force", build], repo.root);
   return git(["rev-parse", INTEGRATION], repo.root);
 }
@@ -98,7 +120,7 @@ describe("REQ-022/S-4 fx request pr", () => {
       const bare = await bareOrigin(repo);
       const head = await landBoth(repo);
       await checked(repo, head, "pass");
-      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), `Creating pull request...\n${URL}`);
+      const gh = await fakeGh(join(repo.root, "..", "fake gh"), `Creating pull request...\n${URL}`);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(lines(result.stdout)).toContain(URL);
@@ -124,6 +146,34 @@ describe("REQ-022/S-4 fx request pr", () => {
       expect(result.stdout + result.stderr).toContain("PR_FAILED");
       expect(result.stdout + result.stderr).toContain("could not create the pull request");
       expect(await jsonLines(repo.root, STEPS)).toEqual(before);
+    });
+  });
+
+  it("REQ-022/S-4/AC-2 a gh call that prints no URL reports PR_FAILED and records nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      await bareOrigin(repo);
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), "");
+      const before = await jsonLines(repo.root, STEPS);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("PR_FAILED");
+      expect(await jsonLines(repo.root, STEPS)).toEqual(before);
+    });
+  });
+
+  it("REQ-022/S-4/AC-1 cites each story's land commit, not a later commit that mentions it", async () => {
+    await withStoryRepo(async (repo) => {
+      await bareOrigin(repo);
+      await landBoth(repo);
+      const land = await git(["rev-parse", "--short", `${INTEGRATION}~1`], repo.root);
+      const head = await followUp(repo);
+      await checked(repo, head, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(await gh.body())).toContain(`| REQ-010/S-1 | Double and half | ${land} |`);
     });
   });
 
