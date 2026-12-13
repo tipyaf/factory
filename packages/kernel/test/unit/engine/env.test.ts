@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { agentEnv, proofEnv } from "../../../src/engine/env.ts";
 
-// Hotfix outside the story loop (review proof replay): no AC owns the agent environment yet (TST-001).
 describe("agent environment", () => {
-  it("drops the credentials and the variables without a value", () => {
+  it("REQ-024/S-6/AC-1 drops the credentials and the variables without a value", () => {
     const env = { PATH: "/usr/bin", HOME: "/home/ada", ANTHROPIC_API_KEY: "sk-ant-key", ANTHROPIC_AUTH_TOKEN: "token", EMPTY: undefined };
     expect(agentEnv(env)).toStrictEqual({ PATH: "/usr/bin", HOME: "/home/ada" });
   });
 
-  it("leaves the given environment unchanged", () => {
+  it("REQ-024/S-6/AC-2 leaves the given environment unchanged", () => {
     const env = { PATH: "/usr/bin", ANTHROPIC_API_KEY: "sk-ant-key" };
     agentEnv(env);
     expect(env).toEqual({ PATH: "/usr/bin", ANTHROPIC_API_KEY: "sk-ant-key" });
   });
 
-  it("gives an empty environment when none is given", () => {
+  it("REQ-024/S-6/AC-3 gives an empty environment when none is given", () => {
     expect(agentEnv(undefined)).toEqual({});
   });
 });
