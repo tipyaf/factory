@@ -1,5 +1,6 @@
-import { readFile, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 import { parse } from "yaml";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../check/coverage.ts";
 import { coverageLines, fullCriterionIds } from "../check/report.ts";
@@ -10,7 +11,7 @@ import { checkStorySource } from "../spec/story.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { readLoopConfig, readProjectBudget, readTestBudget, testBudget, type LoopConfig } from "../story/config.ts";
 import { readProfileChecks, ruleCommand } from "../story/green.ts";
-import { notLandedProblems, requestCheckRecord, type RequestCheckReport } from "../story/request.ts";
+import { attributeFailures, notLandedProblems, requestCheckRecord, type Attribution, type FailedTest, type RequestCheckReport } from "../story/request.ts";
 import { requestStories } from "./amend.ts";
 import { linkDependencies } from "./start.ts";
 import { runCommand } from "./story-tests.ts";
@@ -19,9 +20,35 @@ import { filesUnder } from "./worktree.ts";
 export interface RequestCheckRun {
   readonly head: string;
   readonly checks: readonly RequestCheckReport[];
+  readonly attribution: Attribution;
 }
 
 export type RequestCheckOutcome = { readonly ok: true; readonly run: RequestCheckRun } | { readonly ok: false; readonly problems: readonly Problem[] };
+
+interface JsonReport {
+  readonly testResults?: readonly { readonly name: string; readonly status?: string; readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[] }[];
+}
+
+/** The failing tests of a runner's JSON report, by path relative to the worktree. */
+async function failedTests(report: string, worktree: string): Promise<FailedTest[]> {
+  const text = await readFile(report, "utf8").catch(() => "{}");
+  let parsed: JsonReport;
+  try {
+    parsed = JSON.parse(text) as JsonReport;
+  } catch {
+    parsed = {};
+  }
+  const real = await realpath(worktree);
+  return (parsed.testResults ?? []).flatMap((file) => {
+    const path = relative(real, file.name);
+    const tests = file.assertionResults ?? [];
+    const failed = tests.filter((test) => test.status === "failed");
+    // A file that failed without a failing test (a hook threw, or it did not load) fails its skipped tests, or itself.
+    const lost = failed.length > 0 || file.status !== "failed" ? failed : tests.filter((test) => test.status === "skipped");
+    if (lost.length === 0 && failed.length === 0 && file.status === "failed" && tests.length === 0) return [{ file: path, title: path }];
+    return lost.map((test) => ({ file: path, title: test.title ?? test.fullName ?? "" }));
+  });
+}
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 
@@ -30,8 +57,9 @@ async function readText(path: string): Promise<string> {
 }
 
 /** One check per runner (`unit tests`, `integration tests`) of each component, on its test files of that kind. */
-async function runnerChecks(root: string, worktree: string, config: LoopConfig): Promise<RequestCheckReport[]> {
+async function runnerChecks(root: string, worktree: string, config: LoopConfig, scratch: string): Promise<{ checks: RequestCheckReport[]; failed: FailedTest[] }> {
   const checks: RequestCheckReport[] = [];
+  const failed: FailedTest[] = [];
   for (const component of Object.values(config.components)) {
     if (component.profile === undefined) continue;
     let runners: Record<string, { command?: unknown }> = {};
@@ -48,11 +76,13 @@ async function runnerChecks(root: string, worktree: string, config: LoopConfig):
         checks.push({ name: `${kind} tests`, ok: true, output: "" });
         continue;
       }
-      const run = await runCommand(command.replace("{files}", files.join(" ")), [], worktree);
+      const report = join(scratch, `report-${String(checks.length)}.json`);
+      const run = await runCommand(command.replace("{files}", files.join(" ")), ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree);
       checks.push({ name: `${kind} tests`, ok: run.code === 0, output: run.output });
+      failed.push(...(await failedTests(report, worktree)));
     }
   }
-  return checks;
+  return { checks, failed };
 }
 
 /** The profile's test checks, rules and request checks, once per distinct profile. */
@@ -125,13 +155,21 @@ export async function checkRequest(root: string, request: string, clock: () => s
   try {
     await linkDependencies(root, worktree);
     const changed = (await gitOk(["diff", "--name-only", `${config.mainBranch}...${branch}`], root)).split("\n").filter((path) => path !== "");
-    const checks = [
-      ...(await runnerChecks(root, worktree, config)),
-      ...(await profileCommandChecks(root, worktree, config, changed)),
-      await coverageCheck(root, worktree, request, config),
-    ];
-    await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks }));
-    return { ok: true, run: { head, checks } };
+    const scratch = await mkdtemp(join(tmpdir(), "fx-request-"));
+    try {
+      const runners = await runnerChecks(root, worktree, config, scratch);
+      const checks = [
+        ...runners.checks,
+        ...(await profileCommandChecks(root, worktree, config, changed)),
+        await coverageCheck(root, worktree, request, config),
+      ];
+      const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
+      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution }));
+      return { ok: true, run: { head, checks, attribution } };
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+      await rm(join(worktree, ".vitest"), { recursive: true, force: true });
+    }
   } finally {
     await git(["worktree", "remove", "--force", worktree], root);
   }

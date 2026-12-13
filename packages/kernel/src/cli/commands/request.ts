@@ -6,7 +6,7 @@ import { runStory, type StoryRun } from "../../loop/run.ts";
 import { openStory } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { storyOrder } from "../../story/order.ts";
-import { requestCheckLines } from "../../story/request.ts";
+import { attributionTitles, requestCheckLines } from "../../story/request.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun } from "./story.ts";
@@ -60,10 +60,10 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
     else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
     return EXIT.problems;
   }
-  const { head, checks } = outcome.run;
+  const { head, checks, attribution } = outcome.run;
   const passed = checks.every((check) => check.ok);
-  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks }) + "\n");
-  else context.stdout(requestCheckLines(request, checks).join("\n") + "\n");
+  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution) }) + "\n");
+  else context.stdout(requestCheckLines(request, checks, attribution).join("\n") + "\n");
   return passed ? EXIT.ok : EXIT.problems;
 }
 

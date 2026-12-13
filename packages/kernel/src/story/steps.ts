@@ -18,6 +18,9 @@ export interface StepRecord {
   readonly fingerprints?: Readonly<Record<string, string>>;
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
+  /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */
+  readonly attributed?: Readonly<Record<string, readonly string[]>>;
+  readonly unattributed?: readonly string[];
   /** `discard` of out-of-scope changes: the agent that made them. */
   readonly agent?: string;
   /** `defect`. */
