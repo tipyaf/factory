@@ -26,10 +26,11 @@ describe("REQ-022/S-3 attributing the failing tests of a request", () => {
     ]);
   });
 
-  it("REQ-022/S-3/AC-1 a title that only mentions an AC ID, or names a story outside the request's stories, is unattributed", () => {
+  it("REQ-022/S-3/AC-1 a title that only mentions an AC ID, names a story outside the request's stories or no AC number, is unattributed", () => {
     const failed = [
       { file: FILE, title: "helper for REQ-010/S-1/AC-1 doubles" },
       { file: FILE, title: "REQ-010/S-3/AC-1 cubes" },
+      { file: FILE, title: "REQ-010/S-1/AC-ish helper" },
     ];
     const result = attributeFailures({ request: "REQ-010", stories: ["REQ-010/S-1", "REQ-010/S-2"], failed });
     expect(result.attributed).toEqual({});

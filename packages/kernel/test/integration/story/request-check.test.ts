@@ -144,6 +144,24 @@ describe("REQ-022/S-3 fx request check attributes its failing tests", () => {
       expect(last?.["unattributed"]).toEqual(["square helper agrees"]);
     }, files);
   });
+
+  it("REQ-022/S-3/AC-2 a story test whose setup hook throws is attributed to its story", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    const broken = SQUARE_TEST.replace(
+      'import { expect, it } from "vitest";',
+      'import { beforeAll, expect, it } from "vitest";\nbeforeAll(() => { throw new Error("setup broke"); });',
+    );
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { ...PASSING, [SQUARE_TEST_FILE]: broken }, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("unit tests: fail");
+      expect(lines(result.stdout)).toContain("REQ-010/S-2: 1 failing tests");
+      const last = (await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "request_checked").at(-1);
+      expect(last?.["attributed"]).toEqual({ "REQ-010/S-2": ["REQ-010/S-2/AC-1 squares"] });
+      expect(last?.["unattributed"]).toEqual([]);
+    }, files);
+  });
 });
 
 describe("REQ-022/S-2 the factory's request checks", () => {
