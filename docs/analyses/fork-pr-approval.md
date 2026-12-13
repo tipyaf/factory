@@ -1,6 +1,6 @@
 # Fork-PR workflow approval: options for the user (T-50)
 
-**Note (2026-12-13T14:06Z): the repository is private.** As of 2026-12-13T14:06Z the repository is private (`gh api repos/tipyaf/factory` reports `visibility: private`; `updated_at` 2026-12-13T14:06:00Z); the fork-PR approval setting does not apply to a private repository (`GET repos/tipyaf/factory/actions/permissions/fork-pr-contributor-approval` returns 422 "Fork PR approval is not allowed for private repositories.") and this analysis becomes relevant again only if the repository is made public again. The §1 table records the settings as observed at 13:29Z on 2026-12-13, while the repository was still public — the figures are kept as observed, not rewritten.
+**Note (2026-12-13T21:01:37Z): the repository is public again.** The repository was made private at 2026-12-13T14:06Z (`gh api repos/tipyaf/factory` reported `visibility: private`; `updated_at` 2026-12-13T14:06:00Z) and the fork-PR approval setting did not apply to a private repository (`GET repos/tipyaf/factory/actions/permissions/fork-pr-contributor-approval` returned 422 "Fork PR approval is not allowed for private repositories."); the user made it public again at 2026-12-13T21:01:37Z (`visibility: public`, `updated_at` 2026-12-13T21:01:37Z), so this analysis is relevant again. The §1 table records the settings as observed at 13:29Z on 2026-12-13, while the repository was still public — the figures are kept as observed, not rewritten.
 
 - Date: 2026-12-13. **As of** `807069e` (`origin/main`, 2026-12-13 13:16 UTC); the repository settings in §1 were read live from the GitHub API (read-only) on 2026-12-13 — they are not pinned to that commit — and the GitHub docs pages were fetched the same day. All dates and times in this file are UTC.
 - Sources: read-only `gh api` reads of `tipyaf/factory` (raw output in Appendix A); the three GitHub docs pages cited in §6; [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (the repository's only workflow); [ADR-0031](../decisions/ADR-0031-repo-rights-machine-account.md) (machine-account rights).
@@ -59,7 +59,7 @@ What is **not** offered for a public repository (so the user does not look for i
 
 ## 5. Recommendation (the user decides)
 
-**Conditional — applies only while, or if, the repository is public.** While the repository is private the fork-PR approval setting does not apply (note at the top of this file) and no decision is needed; the recommendation below becomes relevant again only if the repository is made public.
+**Active — the repository is public again since 2026-12-13T21:01:37Z (a user decision), so this recommendation applies again and is the user's active option.** While the repository was private (2026-12-13T14:06Z→21:01:37Z) the fork-PR approval setting did not apply (note at the top of this file) and no decision was needed.
 
 **Recommendation: option 3 — "Require approval for all external contributors" (`all_external_contributors`).** Grounds, all from §1–§4:
 
