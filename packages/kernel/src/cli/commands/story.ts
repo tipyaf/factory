@@ -5,7 +5,7 @@ import { greenStep } from "../../loop/green.ts";
 import { landStep } from "../../loop/land.ts";
 import { reviewStep } from "../../loop/review.ts";
 import { redStep } from "../../loop/red.ts";
-import { retryStory, runStory, storyStatus } from "../../loop/run.ts";
+import { retryStory, runStory, storyStatus, type StoryRun } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { parseReasonAndCause } from "../../gate/override.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
@@ -53,16 +53,21 @@ function report(context: CommandContext, name: string, target: string, outcome: 
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }
 
-async function run(context: CommandContext, story: StoryContext): Promise<number> {
-  const result = await runStory(story, systemClock);
+/** Prints the lines of a story run, as `fx story run` does. */
+export function printRun(context: CommandContext, target: string, result: StoryRun): void {
   if (result.landed) {
-    context.stdout(context.json ? JSON.stringify({ step: "run", target: story.target, ok: true, detail: "already landed" }) + "\n" : `run ${story.target}: already landed\n`);
+    context.stdout(context.json ? JSON.stringify({ step: "run", target, ok: true, detail: "already landed" }) + "\n" : `run ${target}: already landed\n`);
   }
   for (const entry of result.entries) {
-    if ("outcome" in entry) print(context, entry.name, story.target, entry.outcome);
-    else if (context.json) context.stdout(JSON.stringify({ step: entry.name, target: story.target, skipped: entry.skipped }) + "\n");
-    else context.stdout(`${entry.name} ${story.target}: skipped (${entry.skipped})\n`);
+    if ("outcome" in entry) print(context, entry.name, target, entry.outcome);
+    else if (context.json) context.stdout(JSON.stringify({ step: entry.name, target, skipped: entry.skipped }) + "\n");
+    else context.stdout(`${entry.name} ${target}: skipped (${entry.skipped})\n`);
   }
+}
+
+async function run(context: CommandContext, story: StoryContext): Promise<number> {
+  const result = await runStory(story, systemClock);
+  printRun(context, story.target, result);
   return result.ok ? EXIT.ok : EXIT.problems;
 }
 

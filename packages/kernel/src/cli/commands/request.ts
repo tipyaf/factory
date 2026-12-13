@@ -1,0 +1,75 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { requestStories } from "../../loop/amend.ts";
+import { runStory, type StoryRun } from "../../loop/run.ts";
+import { openStory } from "../../loop/story-context.ts";
+import { findFactoryRoot } from "../../spec/project.ts";
+import { storyOrder } from "../../story/order.ts";
+import { nodeFs } from "../node-fs.ts";
+import { EXIT, type Command, type CommandContext } from "../registry.ts";
+import { printRun } from "./story.ts";
+
+const USAGE = "usage: fx request run <REQ-nnn>\n";
+
+interface StoryReport {
+  readonly target: string;
+  readonly landed: boolean;
+  readonly entries: StoryRun["entries"];
+}
+
+function json(context: CommandContext, request: string, order: readonly string[], stories: readonly StoryReport[], problems: readonly unknown[]): void {
+  context.stdout(JSON.stringify({ request, order, stories, problems }) + "\n");
+}
+
+async function runRequest(context: CommandContext, root: string, request: string): Promise<number> {
+  const { order, problems } = storyOrder(await requestStories(root, request));
+  if (problems.length > 0) {
+    if (context.json) json(context, request, order, [], problems);
+    else context.stdout(problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+    return EXIT.problems;
+  }
+  const reports: StoryReport[] = [];
+  const at = (): string => new Date().toISOString();
+  for (const id of order) {
+    const target = `${request}/${id}`;
+    const story = await openStory(root, target);
+    if (Array.isArray(story)) {
+      if (context.json) json(context, request, order, reports, story);
+      else context.stdout(story.map((item) => `${item.code} ${item.message}\n`).join(""));
+      return EXIT.problems;
+    }
+    const result = await runStory(story, at);
+    reports.push({ target, landed: result.ok, entries: result.entries });
+    if (!context.json) printRun(context, target, result);
+    if (!result.ok) {
+      if (context.json) json(context, request, order, reports, []);
+      return EXIT.problems;
+    }
+  }
+  if (context.json) json(context, request, order, reports, []);
+  else context.stdout(`request ${request}: ${String(order.length)} stories landed\n`);
+  return EXIT.ok;
+}
+
+/** `fx request run <REQ-nnn>`: runs the stories of a request in dependency order (REQ-022). */
+export const requestCommand: Command = {
+  name: "request",
+  summary: "Run the stories of a request in dependency order: request run <REQ-nnn>",
+  async run(context) {
+    const [name, request, ...rest] = context.args;
+    if (name !== "run" || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
+      context.stderr(USAGE);
+      return EXIT.usage;
+    }
+    const root = await findFactoryRoot(process.cwd(), nodeFs);
+    if (root === undefined) {
+      context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
+      return EXIT.usage;
+    }
+    if (!(await stat(join(root, ".factory", "requests", request)).then((info) => info.isDirectory(), () => false))) {
+      context.stderr(USAGE);
+      return EXIT.usage;
+    }
+    return runRequest(context, root, request);
+  },
+};
