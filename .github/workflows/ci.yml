@@ -45,7 +45,17 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
 
       - name: Scan the full history
-        run: '"$RUNNER_TEMP/gitleaks" git --log-opts="-m HEAD" --redact --no-banner -v -c .gitleaks.toml .'
+        # gitleaks exits 0 when its own `git` call fails (it logs an ERR line and
+        # reports no leaks), so an ERR line fails the step too.
+        run: |
+          set -uo pipefail
+          "$RUNNER_TEMP/gitleaks" git --log-opts="-m HEAD" --redact --no-banner -v -c .gitleaks.toml . 2>&1 | tee "$RUNNER_TEMP/gitleaks.log"
+          status=${PIPESTATUS[0]}
+          if sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/gitleaks.log" | grep -qE '^[^ ]+ ERR '; then
+            echo "::error::gitleaks reported an error; failing closed."
+            exit 1
+          fi
+          exit "$status"
 
   suite:
     name: Lint, typecheck, test

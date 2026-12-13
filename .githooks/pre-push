@@ -13,8 +13,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     *[!0]*) range="$remote_sha..$local_sha" ;;
     *) range="$local_sha --not --remotes=$remote" ;;      # new branch: commits no remote ref has
   esac
-  if [ -z "$(git rev-list -n 1 $range)" ]; then continue; fi
-  if ! gitleaks git --log-opts="$range" --redact --no-banner --log-level warn -v -c "$config" .; then
+  if ! first=$(git rev-list -n 1 $range); then
+    echo "secret guard: cannot list the commits of $local_ref ($range), refusing; run git fetch and retry." >&2
+    status=1
+    continue
+  fi
+  if [ -z "$first" ]; then continue; fi
+  if ! run_gitleaks git --log-opts="$range" --redact --no-banner --log-level warn -v -c "$config" .; then
     echo "secret guard: push of $local_ref to $remote_ref refused." >&2
     status=1
   fi

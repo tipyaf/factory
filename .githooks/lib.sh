@@ -32,3 +32,19 @@ secret guard: gitleaks found a possible secret (value redacted above).
   (exact path and value, with the reason) to .gitleaks.toml.
 MSG
 }
+
+# gitleaks exits 0 when its own `git` call fails: it logs "ERR ... stderr is not
+# empty" and reports no leaks. Any ERR log line therefore counts as a failure.
+run_gitleaks() {
+  log=$(mktemp) || exit 1
+  gitleaks "$@" 2>"$log"
+  code=$?
+  cat "$log" >&2
+  esc=$(printf '\033')
+  if sed "s/${esc}\[[0-9;]*m//g" "$log" | grep -qE '^[^ ]+ ERR '; then
+    echo "secret guard: gitleaks reported an error, refusing (fail closed)." >&2
+    code=2
+  fi
+  rm -f "$log"
+  return "$code"
+}
