@@ -73,6 +73,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane | Accepted |
 | [0068](ADR-0068-security-baseline.md) | Security baseline for W3, W4 and W5 (secrets, database, OAuth authentication, API and web, agent isolation, supply chain, audit, threat model) | Accepted |
 | [0069](ADR-0069-session-context-guard.md) | Session context guard: compact at 35-45 %, hand off and clear at 55 %, stop at 60 % (project hook) | Accepted |
+| [0070](ADR-0070-kernel-agent-context-management.md) | Kernel agent context management (ADR-0069's rule for the agents the kernel runs: working window, measure first, hard stop in enforce, bounded tuning) | Accepted |
 
 ## Open (proposed, not decided)
 None.
