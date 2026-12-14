@@ -80,6 +80,13 @@ export function pathProblems(input: { readonly home: string; readonly paths: rea
   return problems;
 }
 
+/** The folder `pnpm store path` printed when it is an absolute path the policy may open, by its real path too; else `undefined`. Pure. */
+export function installStore(input: { readonly home: string; readonly printed: string; readonly real: string }): string | undefined {
+  const store = input.printed.trim();
+  if (store === "" || store.includes("\n") || !posix.isAbsolute(store)) return undefined;
+  return pathProblems({ home: input.home, paths: [store, input.real] }).length === 0 ? store : undefined;
+}
+
 export interface CommandProfileInput {
   readonly home: string;
   readonly uid: number;

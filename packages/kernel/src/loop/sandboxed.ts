@@ -101,22 +101,23 @@ export async function makeCommandTempDir(prefix: string): Promise<string> {
 
 /**
  * Runs a command line split on spaces, without a shell, under the Seatbelt profile of `commandSandbox`: it reads the
- * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`.
+ * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
  * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
  */
-export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly scratch?: string }): Promise<CommandResult> {
+export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
   const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
-  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, proofEnv(process.env));
-  const readable = [...new Set((await Promise.all((await readablePaths(options.root, process.env["PATH"] ?? "")).map(linkChain))).flat())];
+  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, { ...proofEnv(process.env), ...options.env });
+  const extraWritable = await Promise.all((options.writable ?? []).map(real));
+  const readable = [...new Set((await Promise.all([...(await readablePaths(options.root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain))).flat())];
   const home = await real(homedir());
   const tempDir = await makeCommandTempDir("fx-cmd-");
   try {
     const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
     const dependencies = readable.filter((path) => basename(path) === "node_modules");
-    const writable = [...roots, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
+    const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
     const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
     const sandbox = commandSandbox({
       platform: process.platform,
@@ -131,7 +132,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    return await spawnCommand(program, rest, worktree, sandbox.env);
+    return await spawnCommand(program, rest, worktree, { ...sandbox.env, ...options.env });
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
