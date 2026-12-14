@@ -40,10 +40,11 @@ describe("REQ-026/S-2 the story loop's own tests inside an agent's sandbox", () 
     const installed = dirname(await realpath(join(repoRoot, "node_modules")));
     const worktree = await worktreeFolder();
     const config = await realpath(await mkdtemp(join(tmpdir(), "fx-claude-config-")));
-    // The hidden paths are other runs' folders: computed before this run's own folder exists.
-    const hidden = await hiddenPaths();
+    // As `runAgent` does: this run's own folder exists when the hidden paths are computed.
     const tempDir = await makeTempDir();
+    const hidden = await hiddenPaths();
     try {
+      expect(hidden).not.toContain(tempDir);
       await copyTrackedFiles(worktree);
       await linkDependencies(installed, worktree);
       await writeFile(join(config, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [worktree]: { hasTrustDialogAccepted: true } } }));

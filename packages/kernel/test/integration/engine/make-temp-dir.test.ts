@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
@@ -71,7 +72,9 @@ describe("REQ-026/S-2 the run's temporary folder", () => {
     const tag = randomUUID();
     const inHome = join(homedir(), `fx-fallback-${tag}`);
     const relativeFallback = `fx-fallback-${tag}`;
-    for (const fallback of [inHome, "/private/var/folders", join("/private/var/folders", `fx-fallback-${tag}`), relativeFallback]) {
+    // The Darwin user temporary folder, written `/var//folders/<…>/T`: inside `/private/var/folders` once normalised.
+    const userTemp = execFileSync("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim().replace(/\/$/, "").replace("/var/folders", "/var//folders");
+    for (const fallback of [inHome, "/private/var/folders", join("/private/var/folders", `fx-fallback-${tag}`), userTemp, relativeFallback]) {
       const error = await rejection(parent, fallback);
       expect(["EPERM", "EACCES"], fallback).toContain(error?.code);
     }
