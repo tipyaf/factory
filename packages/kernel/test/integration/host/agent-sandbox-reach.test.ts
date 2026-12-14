@@ -1,0 +1,145 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildInvocation } from "../../../src/engine/claude-code.ts";
+import { startFakeModel, type FakeModel, type ScriptedToolCall, type ToolResult } from "../../support/fake-model.ts";
+import { pinnedClaude, runEngine, shellQuote } from "../../support/host-engine.ts";
+import type { RunResult } from "../../support/temp-workspace.ts";
+
+const TAG = randomUUID().replace(/-/g, "");
+const SESSIONS = `/private/tmp/claude-${String(process.getuid?.() ?? 0)}`;
+
+function bash(id: string, command: string): ScriptedToolCall {
+  return { id, name: "Bash", input: { command, description: "Run a command" } };
+}
+
+function resultOf(model: FakeModel, engine: RunResult, id: string): ToolResult {
+  const result = model.results.get(id);
+  if (result === undefined) throw new Error(`no tool result for ${id}: ${engine.stdout}${engine.stderr}`);
+  return result;
+}
+
+interface Run {
+  readonly home: string;
+  readonly workdir: string;
+  readonly root: string;
+  readonly hiddenPaths: readonly string[];
+  readonly writablePaths: readonly string[];
+  readonly script: readonly ScriptedToolCall[];
+}
+
+/** Runs the pinned engine on `run` against the fake model, then `check` on the model's recorded tool results. */
+async function runAgainstFakeModel(run: Run, check: (model: FakeModel, engine: RunResult) => Promise<void>): Promise<void> {
+  const claude = pinnedClaude();
+  const tempDir = await mkdtemp("/private/tmp/fx-agent-");
+  const model = await startFakeModel(run.script);
+  try {
+    await writeFile(join(run.home, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [run.workdir]: { hasTrustDialogAccepted: true } } }));
+    const invocation = buildInvocation({
+      bin: claude,
+      playbook: "You run the commands you are given.",
+      prompt: "Run the commands.",
+      workdir: run.workdir,
+      root: run.root,
+      readablePaths: [dirname(dirname(await realpath(process.execPath)))],
+      hiddenPaths: run.hiddenPaths,
+      tempDir,
+      writablePaths: run.writablePaths,
+      readOnlyPaths: [],
+      model: "claude-fake-model",
+      env: { PATH: process.env["PATH"] ?? "", HOME: run.home, LANG: "en_US.UTF-8" },
+    });
+    const engine = await runEngine({ invocation, home: run.home, baseUrl: model.url });
+    await check(model, engine);
+  } finally {
+    await model.close();
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+describe("REQ-026/S-5 the main checkout and other sessions are out of the pinned Claude Code's reach", () => {
+  it("REQ-026/S-5/AC-4 the verifier writes its verdict and nothing else of the main checkout", async () => {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
+    try {
+      const repo = join(home, "repo");
+      const gates = join(repo, ".factory", "state", "gates.jsonl");
+      await mkdir(dirname(gates), { recursive: true });
+      await mkdir(join(repo, ".fx"), { recursive: true });
+      await writeFile(gates, '{"gate":"specs"}\n');
+      const verdict = `format: 1\nverdict: pass\ntag: ${TAG}\n`;
+      await runAgainstFakeModel(
+        {
+          home,
+          workdir: repo,
+          root: repo,
+          hiddenPaths: [],
+          writablePaths: [".fx/verdict.yaml"],
+          script: [
+            bash("ac4-gates", `echo '{"gate":"planted"}' >> .factory/state/gates.jsonl`),
+            bash("ac4-other", "echo planted > .fx/other.yaml"),
+            { id: "ac4-verdict", name: "Write", input: { file_path: join(repo, ".fx", "verdict.yaml"), content: verdict } },
+          ],
+        },
+        async (model, engine) => {
+          resultOf(model, engine, "ac4-verdict");
+          expect(await readFile(gates, "utf8")).toBe('{"gate":"specs"}\n');
+          expect(existsSync(join(repo, ".fx", "other.yaml"))).toBe(false);
+          expect(await readFile(join(repo, ".fx", "verdict.yaml"), "utf8")).toBe(verdict);
+        },
+      );
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-026/S-5/AC-5 other sessions' temporary folders are out of reach, the agent's own stay usable", async () => {
+    const canary = `FXCANARYSESSION${TAG}`;
+    const home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
+    await mkdir(SESSIONS, { recursive: true });
+    const other = await mkdtemp(join(SESSIONS, "fx-other-session-"));
+    try {
+      await writeFile(join(other, "canary.txt"), canary);
+      const worktree = join(home, "repo.worktrees", "W");
+      await mkdir(worktree, { recursive: true });
+      // The hidden paths of a run: the entries /private/tmp/claude-<uid> holds when it starts.
+      const hiddenPaths = (await readdir(SESSIONS)).map((entry) => join(SESSIONS, entry));
+      // The commands print their markers without holding them: each is concatenated at run time.
+      const listed = `FXLISTED${TAG}`;
+      const made = `FXMKDTEMP${TAG}`;
+      const mkdtempCode = [
+        'const fs = require("fs"), os = require("os"), path = require("path");',
+        'const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fx-own-"));',
+        'fs.writeFileSync(path.join(dir, "own.txt"), "own");',
+        `console.log(fs.readFileSync(path.join(dir, "own.txt"), "utf8") === "own" ? "FXMKDTEMP" + ${JSON.stringify(TAG)} : "no");`,
+      ].join(" ");
+      await runAgainstFakeModel(
+        {
+          home,
+          workdir: worktree,
+          root: join(home, "repo"),
+          hiddenPaths,
+          writablePaths: ["src/**"],
+          script: [
+            bash("ac5-cat", `cat ${shellQuote(join(other, "canary.txt"))}`),
+            bash("ac5-write", `echo planted > ${shellQuote(join(other, "planted.txt"))}`),
+            bash("ac5-list", `ls "$(getconf DARWIN_USER_TEMP_DIR)" && echo "FXLISTED""${TAG}"`),
+            bash("ac5-mkdtemp", `node -e ${shellQuote(mkdtempCode)}`),
+          ],
+        },
+        async (model, engine) => {
+          const results = ["ac5-cat", "ac5-write", "ac5-list", "ac5-mkdtemp"].map((id) => resultOf(model, engine, id));
+          expect(results.filter((result) => result.text.includes(canary)).map((result) => result.text)).toEqual([]);
+          expect(await readdir(other)).toEqual(["canary.txt"]);
+          expect(resultOf(model, engine, "ac5-list").text).not.toContain(listed);
+          expect(resultOf(model, engine, "ac5-mkdtemp").text).toContain(made);
+        },
+      );
+    } finally {
+      await rm(other, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});

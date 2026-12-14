@@ -139,6 +139,8 @@ beforeAll(async () => {
     prompt: "Run the commands.",
     workdir: worktree,
     readablePaths: [join(repo, "node_modules"), dirname(dirname(await realpath(process.execPath)))],
+    root: repo,
+    hiddenPaths: [],
     tempDir,
     writablePaths: ["src/**"],
     readOnlyPaths: [],

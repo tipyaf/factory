@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildInvocation } from "../../../src/engine/claude-code.ts";
 
-const BASE = { bin: "claude", playbook: "You write tests.", prompt: "Write the tests.", workdir: "/w", readablePaths: [], tempDir: "/t" };
+const BASE = { bin: "claude", playbook: "You write tests.", prompt: "Write the tests.", workdir: "/w", readablePaths: [], tempDir: "/t", root: "/r", hiddenPaths: [] };
 
 function settingsOf(args: readonly string[]): { permissions: { defaultMode: string; allow: string[]; deny: string[] } } {
   const index = args.indexOf("--settings");

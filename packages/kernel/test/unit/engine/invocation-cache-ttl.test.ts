@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildInvocation, type InvocationInput } from "../../../src/engine/claude-code.ts";
 
-const BASE: InvocationInput = { bin: "claude", playbook: "You write code.", prompt: "Make it pass.", workdir: "/w", writablePaths: [], readOnlyPaths: [], readablePaths: [], tempDir: "/t" };
+const BASE: InvocationInput = { bin: "claude", playbook: "You write code.", prompt: "Make it pass.", workdir: "/w", writablePaths: [], readOnlyPaths: [], readablePaths: [], tempDir: "/t", root: "/r", hiddenPaths: [] };
 const ENV = { PATH: "/usr/bin", HOME: "/home/ada", FORCE_PROMPT_CACHING_5M: "1" };
 
 describe("REQ-021/S-3 the engine gets the cache TTL variable", () => {

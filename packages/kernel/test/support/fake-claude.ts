@@ -4,7 +4,7 @@
  * changes in its working folder, prints that run's output file and exits with its code.
  * `--version` prints the scenario's version. Every call is logged to the scenario's log file, with whether
  * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of
- * `GIT_CONFIG_GLOBAL` and `XDG_CONFIG_HOME` with whether that folder exists during the call.
+ * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`.
  */
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -52,6 +52,7 @@ appendFileSync(
     gitConfigGlobal,
     xdgConfigHome,
     xdgConfigHomeExists: xdgConfigHome !== undefined && existsSync(xdgConfigHome),
+    claudeCodeTmpdir: process.env["CLAUDE_CODE_TMPDIR"],
   }) + "\n",
 );
 const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
