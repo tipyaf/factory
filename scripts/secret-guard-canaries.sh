@@ -63,11 +63,27 @@ must_find "JSON value" config.json "{\"$pw\": \"$(alnum 12)\"}"
 must_find "unquoted YAML" config.yaml "db:
   $pw: $(alnum 12)"
 must_find "unquoted YAML with comment" compose.yml "  DB_$PW: $(alnum 12) # local"
+human="$(rnd 'A-Z' 1)$(rnd 'a-z' 5)$(rnd '0-9' 4)!$(rnd 'a-z' 1)"   # shaped like a person's password
+must_find "unquoted $pw: in a .txt file" creds.txt "$pw: $human"
+must_find "unquoted $pw: in a *.example file" config.yml.example "db:
+  $pw: $human"
+must_find "unquoted $pw: in a *.tmpl template" values.yaml.tmpl "  $pw: $human"
+must_find "unquoted $pw: in a Jinja *.j2 template" config.j2 "$pw: $human"
+must_find "unquoted $pw: in a YAML heredoc of a shell script" setup.sh "cat > config.yml <<EOF
+db:
+  $pw: $human
+EOF"
+must_find "unquoted $pw: in a file without extension" Procfile.local "$pw: $human"
 must_find "credentials in URL" app.ts "const url = \"postgres://app:$(alnum 12)@db.local/app\";"
 must_find "env default literal (\${VAR:-literal})" .env "DB_$PW=\${DB_$PW:-$(alnum 12)}"
 
 must_pass "TypeScript schema (${pw}: z.string())" schema.ts "  $pw: z.string().min(12),"
 must_pass "TypeScript expression (${pw}: process.env.X)" app.ts "  $pw: process.env.DB_$PW,"
+must_pass "TypeScript type annotation (${pw}: string)" user.ts "  $pw: string;"
+must_pass "JavaScript object field" login.mjs "  $pw: input.$pw,"
+must_pass "Python type hint" models.py "    $pw: SecretStr"
+must_pass "Go composite literal" user.go "		Pass""word: creds.Secret,"
+must_pass "Rust struct initialiser" user.rs "        $pw: input_secret,"
 must_pass "env reference" .env "DB_$PW=\${DB_$PW}"
 must_pass "compose required variable" compose.yml "  DB_$PW: \${DB_$PW:?set it in the secret file}"
 must_pass "command substitution" run.sh "export PG$PW=\$(cat \"\$HOME/.pgpass\")"

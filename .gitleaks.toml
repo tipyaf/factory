@@ -33,9 +33,8 @@ keywords = ["password", "passwd", "passphrase", "pwd"]
 
 [[rules]]
 id = "factory-password-yaml"
-description = "Password-like key with an unquoted YAML value (config files and Markdown only: in code, `password: someExpression` is not a literal)"
+description = "Password-like key with an unquoted YAML-style value (every file but source code, see the allowlist below)"
 regex = '''(?im)^[ \t-]*[a-z0-9_.-]*(?:password|passwd|passphrase|pwd)[a-z0-9_]*[ \t]*:[ \t]+([^\s"'`#{}\[\]&*!|>%@][^\s]{5,199})[ \t]*(?:#.*)?$'''
-path = '''(?i)(?:\.(?:ya?ml|env|ini|cfg|conf|properties|toml|md)$|(?:^|/)\.env[^/]*$|(?:^|/)[^/.]+$)'''
 secretGroup = 1
 entropy = 2.0
 keywords = ["password", "passwd", "passphrase", "pwd"]
@@ -71,3 +70,15 @@ description = "The config loader's default secret file paths"
 targetRules = ["factory-password-literal", "factory-password-yaml"]
 regexTarget = "secret"
 regexes = ['''^~/\.config/factory/[A-Za-z0-9_-]+\.env$''']
+
+# The unquoted `key: value` rule applies everywhere (text files, templates such as
+# *.j2, *.tmpl, *.example, heredocs in shell scripts) except source code, where
+# `password: value` is syntax, not a literal: an object or struct field
+# (`password: z.string()`, `password: input.password`), a type annotation
+# (`password: string`, `password: Optional[str]`, `password: String`) or a named
+# argument (Ruby, Kotlin, Swift, C#). Quoted literals in those files are still
+# caught by factory-password-literal, provider tokens by the default rules.
+[[allowlists]]
+description = "Source code: `password: expression` is syntax"
+targetRules = ["factory-password-yaml"]
+paths = ['''(?i)\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|pyi|rb|go|rs|java|kts?|scala|groovy|swift|cs|fs|php|dart|lua|ex|exs|c|h|cc|cpp|hpp|m|mm)$''']
