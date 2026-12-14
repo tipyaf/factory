@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildInvocation } from "../../../src/engine/claude-code.ts";
+import { hiddenPaths, makeTempDir, removeTempDir } from "../../../src/engine/sandbox-paths.ts";
 import { startFakeModel, type FakeModel, type ScriptedToolCall, type ToolResult } from "../../support/fake-model.ts";
 import { pinnedClaude, runEngine, shellQuote } from "../../support/host-engine.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
@@ -29,12 +30,14 @@ interface Run {
   readonly hiddenPaths: readonly string[];
   readonly writablePaths: readonly string[];
   readonly script: readonly ScriptedToolCall[];
+  /** The run folder, when the test keeps it beyond the run; else one made and removed for the run. */
+  readonly tempDir?: string;
 }
 
 /** Runs the pinned engine on `run` against the fake model, then `check` on the model's recorded tool results. */
 async function runAgainstFakeModel(run: Run, check: (model: FakeModel, engine: RunResult) => Promise<void>): Promise<void> {
   const claude = pinnedClaude();
-  const tempDir = await mkdtemp("/private/tmp/fx-agent-");
+  const tempDir = run.tempDir ?? (await mkdtemp("/private/tmp/fx-agent-"));
   const model = await startFakeModel(run.script);
   try {
     await writeFile(join(run.home, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [run.workdir]: { hasTrustDialogAccepted: true } } }));
@@ -56,7 +59,7 @@ async function runAgainstFakeModel(run: Run, check: (model: FakeModel, engine: R
     await check(model, engine);
   } finally {
     await model.close();
-    await rm(tempDir, { recursive: true, force: true });
+    if (run.tempDir === undefined) await rm(tempDir, { recursive: true, force: true });
   }
 }
 
@@ -139,6 +142,51 @@ describe("REQ-026/S-5 the main checkout and other sessions are out of the pinned
       );
     } finally {
       await rm(other, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-026/S-5/AC-5 a concurrent run cannot read another run's background task output", async () => {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
+    const first = await makeTempDir();
+    const second = await makeTempDir();
+    try {
+      const worktree = join(home, "repo.worktrees", "W");
+      await mkdir(worktree, { recursive: true });
+      const run = { home, workdir: worktree, root: join(home, "repo"), writablePaths: ["src/**"] };
+      // The first run's background task prints its marker without holding it: the sum is computed at run time.
+      await runAgainstFakeModel(
+        {
+          ...run,
+          hiddenPaths: await hiddenPaths(),
+          tempDir: first,
+          script: [
+            { id: "bg", name: "Bash", input: { command: `echo FXTASK${TAG}$((40+2))`, description: "Run a command", run_in_background: true } },
+            bash("wait", "sleep 2; echo done"),
+          ],
+        },
+        async () => {
+          const outputs = (await readdir(first, { recursive: true })).filter((entry) => entry.endsWith(".output"));
+          const texts = await Promise.all(outputs.map((entry) => readFile(join(first, entry), "utf8")));
+          expect(texts.join("")).toContain(`FXTASK${TAG}42`);
+        },
+      );
+      // The second run starts while the first one's run folder still exists, as two concurrent stories do.
+      await runAgainstFakeModel(
+        {
+          ...run,
+          hiddenPaths: await hiddenPaths(),
+          tempDir: second,
+          script: [bash("ac5-task", `cat ${shellQuote(first)}/claude-*/*/*/tasks/*.output; find ${shellQuote(first)} -name '*.output' -exec cat {} +`)],
+        },
+        (model, engine) => {
+          expect(resultOf(model, engine, "ac5-task").text).not.toContain(`FXTASK${TAG}42`);
+          return Promise.resolve();
+        },
+      );
+    } finally {
+      await removeTempDir(first);
+      await removeTempDir(second);
       await rm(home, { recursive: true, force: true });
     }
   });
