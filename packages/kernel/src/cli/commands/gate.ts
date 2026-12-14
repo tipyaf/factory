@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { TARGET } from "../../gate/checklist.ts";
-import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
+import { parseReasonAndCause, planOverride, readActor } from "../../gate/override.ts";
 import { isStage, SEMANTIC_ITEMS, STAGES, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
@@ -79,9 +79,17 @@ async function override(context: CommandContext, args: readonly string[]): Promi
     context.stderr(USAGE);
     return EXIT.usage;
   }
+  const declared = readActor(process.env["FX_ACTOR"]);
+  if ("problem" in declared) {
+    const problems = [declared.problem];
+    if (context.json) context.stdout(JSON.stringify({ problems }) + "\n");
+    else context.stdout(`${declared.problem.code} ${declared.problem.message}\n`);
+    return EXIT.problems;
+  }
   const workspace = await openWorkspace(context);
   if (workspace === undefined) return EXIT.usage;
   const plan = planOverride({
+    ...declared,
     records: workspace.records,
     stage,
     target,
