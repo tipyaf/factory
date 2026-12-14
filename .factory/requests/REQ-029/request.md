@@ -2,7 +2,7 @@
 format: 1
 id: REQ-029
 type: bug
-title: A fix round counts an assertion added to an existing test
+title: A fix round counts an assertion added to an existing test, and keeps existing tests
 wave: W2
 components: [kernel]
 rules: [CODE-002, CODE-004, TST-004, TST-005]
@@ -15,22 +15,25 @@ The fix round of a story (`fx story fix`) asks the test author for tests that pr
 ## Scope
 - A fix round counts a test of a changed test file when its title is new **or** when its body is not the same text as the body of a test of that title at the story branch's last commit. The decision is made on the source text of each test call, by a function of `src/check/coverage.ts` beside `testTitles`.
 - A test of an edited file whose body did not change is still not judged (REQ-024/S-4/AC-6): a failing or passing old test is not the round's.
-- Nothing else changes in the round: which files are looked at (the test files this run changed under the component's `test/` folder), what the red gate refuses, how a finding is closed or sent to the developer, and what `test_tampering` compares.
+- Nothing else changes in S-1's round: which files are looked at (the test files this run changed under the component's `test/` folder), what the red gate refuses, how a finding is closed or sent to the developer, and what `test_tampering` compares.
+- S-2, the guard that goes with it (FIX-62): the fix round's test author can no longer delete an existing test file or test, nor change an existing test that does not fail and name a finding's criterion (`ROUND_TEST_REMOVED`, `ROUND_TEST_CHANGED`, before the round's commit and its `review_red` record); the existing tests a round did change are recorded in that record and listed in the request's pull request body.
 
 ## Out of scope
-- The test author deleting or weakening an existing test inside a fix round. Today nothing detects it either: `test_tampering` compares the test files with the latest `red`, `review_red` or accepted `ruling` record, and the round's own `review_red` record is taken after the author's edits (`loop/fix.ts:175-176`). This request does not widen that gap (a changed test is now judged, not ignored: a weakened one passes and so cannot send a finding to the developer, as a new passing test does not today) and does not close it; closing it would add a before and after comparison of the round's test files, a story of its own.
+- The test author deleting or weakening an existing test inside a fix round: S-2 (before it, nothing detected it: `test_tampering` compares the test files with the latest `red`, `review_red` or accepted `ruling` record, and the round's own `review_red` record is taken after the author's edits, `loop/fix.ts:175-176`). S-1 alone does not widen the gap: a changed test is judged, not ignored.
+- An assertion added **outside** the text of the `it(`/`test(` call it tests (a shared helper, a `beforeEach`, a top-level table or constant): the call's text is unchanged, so the test is still dropped and the round still stops with `PROOF_STILL_FAILS`, exactly as today. The author adds a new test, or the assertion inside the call.
 - Telling the test author, in `playbooks/prompts/fix-red.md`, that it may add an assertion to an existing test: the author already does, which is how the defect was met.
 - A finding's own files: a finding has no file (`Finding`, `story/review.ts:8-14`: title, severity, criterion, rule, proof). The round is already scoped to the test files changed in the worktree, so a test of an untouched file is never a candidate.
 - Test titles built with `test.each` or an interpolation that does not start with an AC id: `testTitles` already leaves them out, and they stay counted as new, as today.
 
 ## Stories
 - S-1 — A fix round counts a test whose body changed
+- S-2 — A fix round keeps the existing tests, and shows the ones it changed
 
 ## Notes
-One story, the hotfix lane of ADR-0067 (rule 3: one story; rule 2: type `bug`, component `kernel`). Evidence of the defect: the defect records of REQ-026/S-2 (`review_red`, `PROOF_STILL_FAILS`, twice) and the fail-before-code of S-1's ACs, each shown against `main`.
+Two stories, S-2 after S-1: the hotfix lane of ADR-0067 asks for one story (rule 3), and S-2 is the guard of the loophole the hotfix would otherwise leave (FIX-62, the verifier's finding on #102), asked for by the orchestrator on 2026-12-14. Type `bug`, component `kernel` (rule 2). Evidence of the defect: the defect records of REQ-026/S-2 (`review_red`, `PROOF_STILL_FAILS`, twice) and the fail-before-code of S-1's ACs, each shown against `main`.
 
-Rule 7 (the stopped lot takes `main`): the predicted files of S-1 (`src/story/fix.ts`, `src/loop/fix.ts`, `src/check/coverage.ts`) are in no file of `git diff main...fx/REQ-026/integration --name-only` (40 files, checked 2026-12-14 at the integration tip): the merge of `main` into REQ-026's integration branch has no source conflict to expect. The lot's own S-2 is landed; the lot is not waiting on this hotfix, which stops the next story that meets the defect.
+Rule 7 (the stopped lot takes `main`), checked on 2026-12-14 against `git diff origin/main...fx/REQ-026/integration --name-only` (64 files since S-3 landed): one overlap, `packages/kernel/src/loop/fix.ts` (0ddd77e, `feat(REQ-026/S-3): green`, line 80: `redLint(...)` gets `context.root`). S-1 changes the `roundResults` call at line 74 and S-2 adds to the gate's returned problems at line 83, in the same function: a scratch merge of S-1's change into the integration branch auto-merges (verifier, #102), S-2's lines are closer to line 80, so a textual conflict is possible; if it happens it is resolved by hand keeping both sides' lines, with no new code (rule 7). The three other kernel files of S-1 and the files of S-2 (`story/steps.ts`, `story/pr-body.ts`, `loop/request-pr.ts`) are in no file of that diff. `story/steps.ts` is also changed by REQ-028/S-5 (`StepRecord` gains `files?`, not built yet): both add a field to the same interface, so the merge may need both lines kept. Re-check at the integration tip before the build: REQ-026's S-6 to S-8 are still running.
 
-Size: one code story, about 2.4 USD (`docs/bootstrap/03-waves.md`, estimate of a code story), under the 5 USD of the brief; three integration-level and two unit-level ACs.
+Size: S-1 about 2.4 USD (`docs/bootstrap/03-waves.md`, estimate of a code story); S-2 about 3 USD (five files, six ACs), under 5 USD each.
 
 Integration tests drive `fx story fix` with `withStoryRepo`, `fakeClaude` and the helpers of `packages/kernel/test/support/story-repo.ts`; the fixture story is `REQ-010/S-1`, reserved for fixtures.
