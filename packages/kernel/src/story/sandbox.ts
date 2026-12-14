@@ -199,7 +199,7 @@ export function commandProfile(input: CommandProfileInput): string {
     lines.push(`(deny file-write* ${protectedPaths.map((path) => `(literal ${quoted(path)}) (subpath ${quoted(path)})`).join(" ")})`);
     const inside = (folder: string): boolean => input.writablePaths.some((writable) => folder !== writable && isInside(folder, writable));
     const unlink = [...new Set(protectedPaths.flatMap(foldersAbove).filter(inside))].filter((folder) => protectedPaths.some((path) => isInside(path, folder) && path !== folder));
-    if (unlink.length > 0) lines.push(`(deny file-write-unlink ${unlink.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
+    if (unlink.length > 0) lines.push(`(deny file-write-unlink file-write-create ${unlink.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
   }
   return `${lines.join("\n")}\n`;
 }

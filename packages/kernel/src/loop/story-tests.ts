@@ -5,6 +5,7 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
 import { readProfileChecks, type ProfileChecks } from "../story/green.ts";
 import { readMutationSetting, type MutationSetting } from "../story/review.ts";
+import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -97,7 +98,7 @@ export async function storyTestPaths(context: StoryContext, worktree: string): P
   const existing = new Set(await filesUnder(worktree, testDir));
   const naming = Object.keys(await storyTestSources(context, worktree));
   const changed = await storyChangedFiles(context, worktree);
-  return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path));
+  return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path) && !isHostTest(path, context.componentPath));
 }
 
 interface JsonReport {
