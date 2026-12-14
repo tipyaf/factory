@@ -6,7 +6,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems, testCheckProblems } from "../story/green.ts";
-import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRound, roundResults } from "../story/fix.ts";
+import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRound, roundResults, roundTestEdits, type RoundTestEdits } from "../story/fix.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
@@ -15,7 +15,7 @@ import type { ClassifiedFinding } from "../story/review.ts";
 import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
-import { checkIntegrity, restoreTests } from "./integrity.ts";
+import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
@@ -35,6 +35,8 @@ interface RoundGate {
   readonly tests: readonly { readonly title: string; readonly status: string }[];
   /** The output of the round's test run, for the diagnosis (REQ-012/S-4). */
   readonly output: string;
+  /** The changed tests and support files of the round, in the fix round only. */
+  readonly edits?: Pick<RoundTestEdits, "changed" | "support">;
 }
 
 /**
@@ -44,7 +46,7 @@ interface RoundGate {
 async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFinding[]): Promise<RoundGate> {
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(context.root, ".factory", "project.yaml"))) ?? ""));
-  return roundTestGate(context, [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))], budget);
+  return roundTestGate(context, [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))], budget, true);
 }
 
 /**
@@ -57,10 +59,10 @@ export async function rulingTestProblems(context: StoryContext): Promise<{ reado
 }
 
 /** The fix round's checks on the test files this run changed, judging only the tests they add. */
-async function roundTestGate(context: StoryContext, criteria: readonly string[], budget?: number): Promise<RoundGate> {
+async function roundTestGate(context: StoryContext, criteria: readonly string[], budget?: number, judgeEdits = false): Promise<RoundGate> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
-  const changed = await changedFiles(worktree);
+  const changed = await changedFiles(worktree, { renames: false });
   const existing = new Set(await filesUnder(worktree, testDir));
   const files = storyTestFiles({ naming: [], changed, testDir }).filter((path) => existing.has(path));
   const sources: Record<string, string> = {};
@@ -71,7 +73,8 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
     if (before.code === 0) head[path] = before.stdout;
   }
   const run = await runStoryTests(context, worktree, files);
-  const results = roundResults(run.results, head);
+  const results = roundResults(run.results, head, sources);
+  const edits = judgeEdits ? await testEdits(context, changed, run.results, criteria) : undefined;
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
   const overBudget =
     budget === undefined
@@ -80,12 +83,28 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
   const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir, context.root);
   const types = await redTypeCheck(context, changed, testDir);
   const checks = await runTestChecks(context, worktree);
-  return { problems: [...problems, ...overBudget, ...lint, ...types, ...testCheckProblems(checks.results)], tests: results.flatMap((result) => result.tests), output: run.output + checks.output };
+  const all = [...problems, ...overBudget, ...lint, ...types, ...testCheckProblems(checks.results)];
+  return { problems: edits === undefined ? all : [...all, ...edits.problems], tests: results.flatMap((result) => result.tests), output: run.output + checks.output, ...(edits === undefined ? {} : { edits }) };
+}
+
+/** What the round did to the files under `test/` it changed, added or deleted, against the baseline tip (REQ-029/S-2). */
+async function testEdits(context: StoryContext, changed: readonly string[], results: Parameters<typeof roundTestEdits>[0]["results"], criteria: readonly string[]): Promise<RoundTestEdits> {
+  const worktree = context.names.worktree;
+  const testDir = `${context.componentPath}/test`;
+  const head: Record<string, string> = {};
+  const sources: Record<string, string> = {};
+  for (const path of changed.filter((item) => isUnder(item, testDir))) {
+    const before = await git(["show", `HEAD:${path}`], worktree);
+    if (before.code === 0) head[path] = before.stdout;
+    const text = await nodeFs.readText(join(worktree, path));
+    if (text !== undefined) sources[path] = text;
+  }
+  return roundTestEdits({ head, sources, results, criteria });
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
 async function commitRoundTests(worktree: string, testDir: string, subject: string): Promise<string[]> {
-  const paths = (await changedFiles(worktree)).filter((path) => isUnder(path, testDir));
+  const paths = (await changedFiles(worktree, { renames: false })).filter((path) => isUnder(path, testDir));
   await gitOk(["add", "-A", "--", testDir], worktree);
   await gitOk(["commit", "--quiet", "--no-verify", "-m", subject, "--", testDir], worktree);
   return paths;
@@ -155,7 +174,11 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
+    const tip = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
+    const moved = run.ok ? await checkStoryBranch(context, tip) : [];
+    if (moved.length > 0) return { ok: false, problems: await appendDefect(context, clock, "branch_moved", moved) };
+    if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
@@ -173,7 +196,9 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
-    await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", fingerprints });
+    const changedTests = gate.edits?.changed ?? [];
+    const supportChanged = gate.edits?.support ?? [];
+    await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", fingerprints, ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) });
     if (plan.developer.length > 0) return developerStep(context, clock, { step: "review_fixed", subject: `feat(${target}): review fix`, findings: plan.developer, proofs: plan.developer });
     await discardChanges(worktree);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });

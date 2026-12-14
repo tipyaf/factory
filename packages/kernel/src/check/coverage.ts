@@ -67,12 +67,55 @@ function expressionEnd(source: string, start: number): number {
   return -1;
 }
 
+/** A listed test call: its title and its source, from `it` or `test` to the closing parenthesis. */
+export interface TestSegment {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** Index of the parenthesis closing the one at `open`, not counting strings, templates and comments, or -1. */
+function callEnd(source: string, open: number): number {
+  let depth = 0;
+  let i = open;
+  while (i < source.length) {
+    const c = source.charAt(i);
+    const next = source.charAt(i + 1);
+    if (c === "/" && next === "/") {
+      const newline = source.indexOf("\n", i);
+      if (newline === -1) return -1;
+      i = newline + 1;
+    } else if (c === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) return -1;
+      i = end + 2;
+    } else if (c === "`") {
+      const end = templateEnd(source, i + 1);
+      if (end === -1) return -1;
+      i = end + 1;
+    } else if (c === '"' || c === "'") {
+      i += 1;
+      while (i < source.length && source.charAt(i) !== c && source.charAt(i) !== "\n") {
+        i += source.charAt(i) === "\\" ? 2 : 1;
+      }
+      i += 1;
+    } else {
+      if (c === "(") depth += 1;
+      if (c === ")") {
+        depth -= 1;
+        if (depth === 0) return i;
+      }
+      i += 1;
+    }
+  }
+  return -1;
+}
+
 /**
- * Titles of the `it(` and `test(` calls whose first argument is a string literal, or a template
- * literal with interpolations whose text before the first `${` starts with a full AC ID.
+ * The `it(` and `test(` calls that `testTitles` lists, in source order, each with its source text. A call with no
+ * closing parenthesis runs to the start of the next listed call, or to the end of the file.
  */
-export function testTitles(source: string): string[] {
-  const titles: string[] = [];
+export function testSegments(source: string): TestSegment[] {
+  const found: { title: string; start: number }[] = [];
   for (const match of source.matchAll(CALL)) {
     let title = match[1] ?? match[2];
     if (title === undefined) {
@@ -83,9 +126,19 @@ export function testTitles(source: string): string[] {
       const interpolation = title.indexOf("${");
       if (interpolation !== -1 && !AC_PREFIX.test(title.slice(0, interpolation))) continue;
     }
-    titles.push(title);
+    found.push({ title, start: match.index });
   }
-  return titles;
+  return found.map((item, index) => {
+    const open = source.indexOf("(", item.start);
+    const close = callEnd(source, open);
+    const limit = found[index + 1]?.start ?? source.length;
+    return { title: item.title, text: source.slice(item.start, close === -1 ? limit : close + 1) };
+  });
+}
+
+/** Titles of the calls of `testSegments`: string literals, or template literals whose text before a `${` starts with a full AC ID. */
+export function testTitles(source: string): string[] {
+  return testSegments(source).map((segment) => segment.title);
 }
 
 function names(title: string, ac: string): boolean {

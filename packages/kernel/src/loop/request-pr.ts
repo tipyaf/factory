@@ -43,13 +43,14 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const config = readLoopConfig(await readText(join(root, ".factory", "project.yaml")));
   const branch = `fx/${request}/integration`;
   const head = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], root)).stdout.trim();
-  const decision = prDecision(request, head, await readSteps(root));
+  const steps = await readSteps(root);
+  const decision = prDecision(request, head, steps);
   if (decision.kind === "refused") return { ok: false, problems: [decision.problem] };
   if (decision.kind === "already") return { ok: true, url: decision.url, head, already: true };
   const push = await git(["push", "origin", `${branch}:refs/heads/${branch}`], root);
   if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
   const title = parseTitle(await readText(join(root, ".factory", "requests", request, "request.md")));
-  const body = prBody({ request, title, stories: await prStories(root, request, branch), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks });
+  const body = prBody({ request, title, stories: await prStories(root, request, branch), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks, steps: steps.filter((record) => record.target.startsWith(`${request}/`)) });
   const scratch = await mkdtemp(join(tmpdir(), "fx-pr-"));
   try {
     const file = join(scratch, "body.md");

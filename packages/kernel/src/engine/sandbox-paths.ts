@@ -86,16 +86,30 @@ export async function removeTempDir(path: string): Promise<void> {
   await rm(path, { recursive: true, force: true });
 }
 
+/** The variable that names one more folder whose entries are hidden like those of `/private/tmp/claude-<uid>` (FIX-88). */
+export const EXTRA_SESSIONS_VARIABLE = "FX_EXTRA_SESSIONS_ROOT";
+
 /**
- * The entries other Claude Code sessions keep under `/private/tmp/claude-<uid>`, and the run folders of other runs. A
- * run's own folder is never hidden from it: `own`, by default the folder `makeTempDir` made last (a run lists its
- * hidden paths right after it made its folder, with no pause between), is left out; every other run folder, those of
- * runs of this process included, stays hidden.
+ * The folders whose entries are other sessions' folders: always `/private/tmp/claude-<uid>`, then the folder
+ * `FX_EXTRA_SESSIONS_ROOT` names when it is absolute. The variable only adds a folder; it never replaces the default one.
  */
-export async function hiddenPaths(own: string | undefined = lastFolder): Promise<string[]> {
+export function sessionRoots(env: Readonly<Record<string, string | undefined>> = process.env, uid: number = process.getuid?.() ?? 0): string[] {
+  const roots = [`${TEMP_PARENT}claude-${String(uid)}`];
+  const extra = env[EXTRA_SESSIONS_VARIABLE];
+  if (extra !== undefined && isAbsolute(extra) && !roots.includes(extra)) roots.push(extra);
+  return roots;
+}
+
+/**
+ * The entries other Claude Code sessions keep under the session folders `roots` (by default `sessionRoots()`), and the
+ * run folders of other runs. A run's own folder is never hidden from it: `own`, by default the folder `makeTempDir` made
+ * last (a run lists its hidden paths right after it made its folder, with no pause between), is left out; every other
+ * run folder, those of runs of this process included, stays hidden.
+ */
+export async function hiddenPaths(own: string | undefined = lastFolder, roots: readonly string[] = sessionRoots()): Promise<string[]> {
   const ownReal = own === undefined ? undefined : await realpath(own).catch(() => own);
-  const folder = `${TEMP_PARENT}claude-${String(process.getuid?.() ?? 0)}`;
-  const sessions = (await readdir(folder).catch(() => [])).map((name) => join(folder, name));
+  const sessions: string[] = [];
+  for (const folder of roots) sessions.push(...(await readdir(folder).catch(() => [])).map((name) => join(folder, name)));
   const runs = (await readdir(TEMP_PARENT).catch(() => [])).filter((name) => name.startsWith("fx-agent-")).map((name) => join(TEMP_PARENT, name));
   return [...sessions, ...runs].filter((path) => path !== ownReal);
 }

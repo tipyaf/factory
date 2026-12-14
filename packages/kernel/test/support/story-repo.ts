@@ -201,11 +201,19 @@ export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures",
 export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
 
 export interface FakeRun {
+  /** Git argument lists run in the working folder before the writes (`[["switch", "-c", "evil"]]`). */
+  readonly git?: readonly (readonly string[])[];
   readonly write?: Readonly<Record<string, string>>;
   readonly delete?: readonly string[];
   readonly force?: boolean;
   readonly output?: string;
   readonly exit?: number;
+  /** Run `git add -A` after the writes and deletions. */
+  readonly stage?: boolean;
+  /** Commit exactly the paths of `write` and `delete` with this message. */
+  readonly commit?: string;
+  /** Files written after the commit, left uncommitted. */
+  readonly after?: Readonly<Record<string, string>>;
 }
 
 export interface FakeClaude {
