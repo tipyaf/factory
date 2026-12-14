@@ -201,6 +201,8 @@ export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures",
 export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
 
 export interface FakeRun {
+  /** Git argument lists run in the working folder before the writes (`[["switch", "-c", "evil"]]`). */
+  readonly git?: readonly (readonly string[])[];
   readonly write?: Readonly<Record<string, string>>;
   readonly delete?: readonly string[];
   readonly force?: boolean;
