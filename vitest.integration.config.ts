@@ -11,7 +11,7 @@ if (commandTempRoot(tmp) !== tmp) process.env["TMPDIR"] = commandTempRoot(tmp);
 /** Integration tests: file system, git, child processes, the CLI entry point (TST-004). */
 export default defineConfig({
   test: {
-    include: ["packages/*/test/integration/**/*.test.ts"],
+    include: ["packages/*/test/integration/**/*.test.ts", "scripts/test/integration/**/*.test.ts"],
     allowOnly: false,
     passWithNoTests: true,
     reporters: ["verbose"],
