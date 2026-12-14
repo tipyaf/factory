@@ -118,7 +118,9 @@ async function storeOptions(root: string): Promise<{ readable?: string[]; writab
   const printed = asked.output.trim();
   const store = installStore({ home: await realpath(homedir()).catch(() => homedir()), printed, real: await realpath(printed).catch(() => printed) });
   if (store === undefined) return {};
-  return { readable: [store], writable: [join(store, "projects")], env: { npm_config_store_dir: store } };
+  const projects = join(store, "projects");
+  const linked = await lstat(projects).then((stat) => stat.isSymbolicLink(), () => false);
+  return { readable: [store], ...(linked ? {} : { writable: [projects] }), env: { npm_config_store_dir: store } };
 }
 
 /** One `install` check per distinct install command of the components' profiles (REQ-023/S-1). */
