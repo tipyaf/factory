@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused" | "request_checked" | "pr_opened";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused" | "request_checked" | "pr_opened" | "alert";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
@@ -54,6 +54,12 @@ export interface StepRecord {
   readonly supportChanged?: readonly string[];
   /** `pr_opened`: the URL of the request's pull request (`head` is the pushed tip). */
   readonly url?: string;
+  /** `alert` and `verify`: the run, its step, the measure, its value and its threshold. */
+  readonly run_id?: string;
+  readonly run_step?: string;
+  readonly metric?: string;
+  readonly value?: number;
+  readonly threshold?: number;
 }
 
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {
