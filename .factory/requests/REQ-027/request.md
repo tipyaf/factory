@@ -28,7 +28,7 @@ W2 runs a request from validated design to pull request with the human only at d
 - E2E journeys, UI acceptance checks and spec promotion, the other items of the acceptance gate in `docs/design/03-gates-questions.md:20`: no E2E runner exists, mockups are W4's and the spec writer is lot 2.7's. Mutation testing stays a profile request check.
 - Request-level AC IDs, review findings, test titles, commit subjects and prompts: a fix round is always about a story (`docs/analyses/request-target-map.md`).
 - A second fix round, or a second pass of `fx request accept`: ADR-0016 gives each story one round; what the round does not fix goes to the human.
-- Committing the checklist and the records the check writes: they stay in the main checkout like the `request_checked` record today (W2 findings, "state records left uncommitted"; `fx state sync`).
+- Committing the checklist and the records the check writes: they stay uncommitted in the main checkout like the `request_checked` record today (W2 findings, "state records left uncommitted"); `fx state sync` keeps the acceptance checklist as it keeps the `build` ones (S-3).
 - Running the acceptance stage from the scheduler (lot 2.11) and merging the PR (ADR-0052).
 - Test authoring in the acceptance fix round: the failing tests already exist and are protected (ADR-0011); a test that is wrong is a dispute for the human here.
 
@@ -41,7 +41,7 @@ W2 runs a request from validated design to pull request with the human only at d
 - S-6 — fx request accept
 
 ## Notes
-Lot 2.6, after lot 2.3 (REQ-022, merged) as its row says; in the W2 order it follows lot 2.5 (REQ-025), whose S-3 adds `verify` to `StepName` and whose S-4 changes `cli/commands/gate.ts`, files that S-2, S-5 and S-6 change too. Build it after lot 2.5 has landed, or expect merge conflicts there. Specs written against `main` at `d9e826f`.
+Lot 2.6 builds after lots 2.3 (REQ-022, merged) and 2.5 (REQ-025): its row in `docs/bootstrap/03-waves.md` says `2.3, 2.5`. Two files overlap with REQ-025: `story/steps.ts` (REQ-025/S-1 and S-3 against S-5 here: the new `StepName`) and `cli/commands/gate.ts` (REQ-025/S-3 and S-4 against S-2 here). S-6 changes neither; S-3, S-5 and S-6 share `cli/commands/request.ts`. Building after lot 2.5 has landed avoids the conflicts. Specs written against `main` at `d9e826f`.
 
 Order. S-1 first; S-2 and S-3 need only S-1; S-4 needs S-2 (its tests build a gate record with `fx gate acceptance`); S-5 needs S-3; S-6 needs S-5. S-3, S-5 and S-6 all change `cli/commands/request.ts`: they land in that order.
 
