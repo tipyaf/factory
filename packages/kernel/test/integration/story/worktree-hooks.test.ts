@@ -77,7 +77,10 @@ describe("REQ-026/S-8 the kernel's git runs no hook, monitor or filter of a work
     await writeFile(join(worktree, ".gitattributes"), "*.bin filter=lfs -text\n");
     await writeFile(join(worktree, "x.bin"), "data");
     const saved = process.env["GIT_CONFIG_GLOBAL"];
+    const savedNoSystem = process.env["GIT_CONFIG_NOSYSTEM"];
     process.env["GIT_CONFIG_GLOBAL"] = globalConfig;
+    // Only the test's configuration: a system git-lfs `filter.lfs.process` (as on CI runners) would take over the filter.
+    process.env["GIT_CONFIG_NOSYSTEM"] = "1";
     const added = join(parent, "repo.worktrees", "REQ");
     try {
       await commitAll(worktree, "story");
@@ -90,6 +93,8 @@ describe("REQ-026/S-8 the kernel's git runs no hook, monitor or filter of a work
     } finally {
       if (saved === undefined) delete process.env["GIT_CONFIG_GLOBAL"];
       else process.env["GIT_CONFIG_GLOBAL"] = saved;
+      if (savedNoSystem === undefined) delete process.env["GIT_CONFIG_NOSYSTEM"];
+      else process.env["GIT_CONFIG_NOSYSTEM"] = savedNoSystem;
     }
     expect(testGit(["cat-file", "blob", "story:x.bin"], root)).toBe("data");
     expect(await readFile(join(added, "x.bin"), "utf8")).toBe("data");
