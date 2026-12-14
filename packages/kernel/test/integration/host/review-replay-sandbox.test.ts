@@ -78,4 +78,12 @@ describe("REQ-026/S-7 the reviewer's proofs run in the sandbox", () => {
     expect(replay.timedOut).toBe(true);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
+
+  it("REQ-026/S-7/AC-5 a proof that ends in time while leaving a child in another process group returns at once and is not timed out", async () => {
+    const started = Date.now();
+    const replay = await replayProof("perl -e 'setpgrp(0,0); sleep 20' & exit 0", worktree, 1_000);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(replay.timedOut).toBe(false);
+    expect(replay.exitCode).toBe(0);
+  });
 });

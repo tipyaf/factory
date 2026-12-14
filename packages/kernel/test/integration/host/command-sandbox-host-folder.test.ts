@@ -69,4 +69,20 @@ describe("REQ-026/S-7 a sandboxed command cannot write a host folder", () => {
     expect(ok.code, ok.output).toBe(0);
     expect(existsSync(join(worktree, "packages/kernel/test/unit/b.test.ts"))).toBe(true);
   });
+
+  it("REQ-026/S-7/AC-6 a symlink put in place of a missing folder above the host folder does not let a command write a host test", async () => {
+    const bare = join(parent, "bare");
+    await mkdir(join(bare, ".factory"), { recursive: true });
+    await writeFile(join(bare, ".factory/project.yaml"), FILES[".factory/project.yaml"] ?? "");
+    git(["init", "-q", "-b", "main"], bare);
+    git(["add", "-A"], bare);
+    git(["commit", "-q", "-m", "initial"], bare);
+    const tree = join(parent, "bare.worktrees", "W");
+    git(["worktree", "add", "-q", "-b", "story", tree], bare);
+    const script = `mkdir -p packages/kernel/test x/host && ln -s ../../../x packages/kernel/test/integration && echo x > ${HOST}/a.test.ts`;
+    const result = await runSandboxed("sh -c", [script], tree, { root: bare });
+    expect(result.code, result.output).not.toBe(0);
+    expect(existsSync(join(tree, HOST, "a.test.ts"))).toBe(false);
+    expect(existsSync(join(tree, "x/host/a.test.ts"))).toBe(false);
+  });
 });
