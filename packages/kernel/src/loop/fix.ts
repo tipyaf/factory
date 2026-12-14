@@ -71,7 +71,7 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
     if (before.code === 0) head[path] = before.stdout;
   }
   const run = await runStoryTests(context, worktree, files);
-  const results = roundResults(run.results, head);
+  const results = roundResults(run.results, head, sources);
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
   const overBudget =
     budget === undefined
