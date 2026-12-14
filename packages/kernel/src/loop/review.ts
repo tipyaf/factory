@@ -1,10 +1,8 @@
-import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { usagePause } from "./agent.ts";
-import { proofEnv } from "../engine/env.ts";
 import { git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -16,6 +14,7 @@ import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardChanges } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
+import { runSandboxed } from "./sandboxed.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, profileMutation } from "./story-tests.ts";
@@ -26,46 +25,21 @@ const ATTEMPTS = 2;
 
 const REPLAY_TIMEOUT_MS = 120_000;
 
-/** Kills a process group; it may be gone already. */
-function killGroup(pid: number | undefined): void {
-  if (pid === undefined) return;
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // The group has exited since the timer fired.
-  }
-}
-
 /**
- * Runs a finding's proof command with `sh -c` from the worktree, with only the allowlisted variables of the
- * environment (`proofEnv`), so no token of `fx` reaches it. The command runs in its own process group: at the timeout
- * the whole group is killed, so a child such as a test runner does not outlive it.
+ * Runs a finding's proof command with `sh -c` from the worktree, in the story-loop sandbox and with only the allowlisted
+ * variables of the environment (`proofEnv`). It runs in its own process group: at the timeout the whole group is killed,
+ * so a child such as a test runner does not outlive it. `root` is the story's main checkout, from the story context: the
+ * sandbox never guesses it from the worktree, which the proof itself can change.
  */
-export function replayProof(command: string, worktree: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
-  return new Promise((resolve) => {
-    let timedOut = false;
-    const child = spawn("sh", ["-c", command], { cwd: worktree, env: proofEnv(process.env), stdio: "ignore", detached: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup(child.pid);
-    }, timeoutMs);
-    const finish = (replay: Replay): void => {
-      clearTimeout(timer);
-      resolve(replay);
-    };
-    child.on("error", () => {
-      finish({ exitCode: 127, timedOut: false });
-    });
-    child.on("close", (code) => {
-      finish({ exitCode: code ?? 1, timedOut });
-    });
-  });
+export async function replayProof(command: string, worktree: string, root: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
+  const run = await runSandboxed("sh -c", [command], worktree, { root, timeoutMs });
+  return { exitCode: run.code, timedOut: run.timedOut ?? false };
 }
 
-/** Replays every finding's proof on the worktree as it is, in order. */
-export async function replayAll(findings: readonly { readonly proof: { readonly command: string } }[], worktree: string): Promise<Replay[]> {
+/** Replays every finding's proof on the worktree as it is, in order, with the story's main checkout `root`. */
+export async function replayAll(findings: readonly { readonly proof: { readonly command: string } }[], worktree: string, root: string): Promise<Replay[]> {
   const replays: Replay[] = [];
-  for (const item of findings) replays.push(await replayProof(item.proof.command, worktree));
+  for (const item of findings) replays.push(await replayProof(item.proof.command, worktree, root));
   return replays;
 }
 
@@ -109,7 +83,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     const mutation = await profileMutation(context);
     const replays: Replay[] = [];
     for (const item of read.findings) {
-      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false } : await replayProof(item.proof.command, worktree));
+      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false } : await replayProof(item.proof.command, worktree, root));
     }
     const findings = classifyFindings(read.findings, replays, context.criteria, mutation);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review", findings });

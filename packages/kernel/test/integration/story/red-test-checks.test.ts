@@ -1,5 +1,4 @@
-import { readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
@@ -71,20 +70,15 @@ describe("REQ-020/S-2 the red gates run the profile's test checks", () => {
   });
 
   it("REQ-020/S-2/AC-2 a passing test check, run in the story's worktree after the test author, lets the red commit", async () => {
-    const marker = join(tmpdir(), `fx-test-check-${String(process.pid)}-${String(Date.now())}`);
-    const check = `test_checks: [{ id: TST-003, check: "test -f ${RED_TEST_FILE} && pwd > ${marker}" }]\n`;
-    try {
-      await withStoryRepo(async (repo) => {
-        const result = await red(repo.root);
-        expect(result.code, result.output).toBe(0);
-        expect(result.prompts).toHaveLength(1);
-        expect(await lastSubject(repo.root)).toBe("test(REQ-010/S-1): red");
-        const ran = await readFile(marker, "utf8").catch(() => "");
-        expect(ran.trim() === "" ? "check did not run" : await realpath(ran.trim())).toBe(await realpath(join(repo.worktrees, "REQ-010-S-1")));
-      }, await profileWith(check));
-    } finally {
-      await rm(marker, { force: true });
-    }
+    // The check runs in the sandbox, which writes the worktree only: it proves its folder by what the folder holds, not by a marker written elsewhere.
+    // A story worktree has a `.git` file, and the test author's file exists there only once the test author has run.
+    const check = `test_checks: [{ id: TST-003, check: "test -f ${RED_TEST_FILE} && test -f .git" }]\n`;
+    await withStoryRepo(async (repo) => {
+      const result = await red(repo.root);
+      expect(result.code, result.output).toBe(0);
+      expect(result.prompts).toHaveLength(1);
+      expect(await lastSubject(repo.root)).toBe("test(REQ-010/S-1): red");
+    }, await profileWith(check));
   });
 
   it("REQ-020/S-2/AC-3 a failing test check refuses the fix round's tests and ends in a review_red_failed defect", async () => {

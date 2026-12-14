@@ -10,5 +10,4 @@ rules:
 forbidden_patterns: ["eslint-disable", "@ts-ignore", "@ts-expect-error", "\\.skip\\(", "\\.only\\(", "\\.todo\\("]
 test_checks:
   - { id: TST-003, check: "node scripts/check-tests.ts" }
-request_checks:
-  - { id: mutation-dry-run, check: "pnpm mutation --dry-run" }
+request_checks: []

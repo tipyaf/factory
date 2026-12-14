@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { repoRoot, run, withTempWorkspace } from "../../support/temp-workspace.ts";
+import { repoRoot, run, withTempWorkspace } from "../../../support/temp-workspace.ts";
 
 // The copies leave out the real kernel code and tests so mutation runs only on the files written here.
 const OMIT = { omit: ["packages/kernel/src", "packages/kernel/test"] } as const;

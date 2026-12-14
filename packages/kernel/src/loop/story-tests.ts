@@ -1,37 +1,23 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, realpath, rm } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
 import { readProfileChecks, type ProfileChecks } from "../story/green.ts";
 import { readMutationSetting, type MutationSetting } from "../story/review.ts";
+import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
 import type { StoryContext } from "./story-context.ts";
+import { makeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
-export interface CommandResult {
-  readonly code: number;
-  readonly output: string;
-}
+export type { CommandResult };
 
-/** Runs a command line split on spaces, without a shell. */
+/** Runs a command line split on spaces, without a shell, with the kernel's own environment and no sandbox. */
 export function runCommand(line: string, extraArgs: readonly string[], cwd: string): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
-  return new Promise((resolve) => {
-    const child = spawn(command, [...args, ...extraArgs], { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.on("error", (error) => {
-      resolve({ code: 127, output: output + error.message });
-    });
-    child.on("close", (code) => {
-      resolve({ code: code ?? 1, output });
-    });
-  });
+  return spawnCommand(command, [...args, ...extraArgs], cwd);
 }
 
 /** Named test runners of the story's component, from its stack profile; `{files}` stands for the test files. */
@@ -65,7 +51,7 @@ export async function runTestChecks(context: StoryContext, worktree: string): Pr
   const results: { id: string; code: number; output: string }[] = [];
   let output = "";
   for (const { id, check } of (await profileChecks(context)).testChecks) {
-    const run = await runCommand("sh", ["-c", check], worktree);
+    const run = await runSandboxed("sh", ["-c", check], worktree, { root: context.root });
     results.push({ id, code: run.code, output: run.output });
     output += run.output;
   }
@@ -112,7 +98,7 @@ export async function storyTestPaths(context: StoryContext, worktree: string): P
   const existing = new Set(await filesUnder(worktree, testDir));
   const naming = Object.keys(await storyTestSources(context, worktree));
   const changed = await storyChangedFiles(context, worktree);
-  return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path));
+  return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path) && !isHostTest(path, context.componentPath));
 }
 
 interface JsonReport {
@@ -134,12 +120,12 @@ export async function runStoryTests(
   let output = "";
   if (files.length === 0) return { results, output };
   const real = await realpath(worktree);
-  const scratch = await mkdtemp(join(tmpdir(), "fx-tests-"));
+  const scratch = await makeCommandTempDir("fx-tests-");
   try {
     for (const [index, line] of (await testRunners(context)).entries()) {
       const report = join(scratch, `report-${String(index)}.json`);
       const command = line.replace("{files}", files.join(" "));
-      const run = await runCommand(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree);
+      const run = await runSandboxed(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree, { root: context.root, scratch });
       output += run.output;
       const text = await readFile(report, "utf8").catch(() => "{}");
       for (const file of (JSON.parse(text) as JsonReport).testResults ?? []) {

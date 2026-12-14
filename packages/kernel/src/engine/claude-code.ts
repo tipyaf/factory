@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, posix } from "node:path";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { checkCostCaps } from "../measure/caps.ts";
@@ -9,15 +10,26 @@ import type { Problem } from "../spec/read.ts";
 import { readCostCaps, type CacheTtl } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
-import { agentEnv } from "./env.ts";
+import { agentEnv, sandboxPath } from "./env.ts";
+import { readLoopConfig } from "../story/config.ts";
+import { hooksDirOf } from "../git/git.ts";
+import { worktreeProtectedPaths } from "../story/worktree-git.ts";
+import { hostFolder } from "../story/host-tests.ts";
+import { pathProblems, sandboxProblems, sandboxSettings } from "../story/sandbox.ts";
+import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
 export interface InvocationInput {
   readonly bin: string;
   readonly playbook: string;
   readonly prompt: string;
   readonly workdir: string;
+  readonly root: string;
+  readonly hiddenPaths: readonly string[];
   readonly writablePaths: readonly string[];
   readonly readOnlyPaths: readonly string[];
+  readonly readablePaths: readonly string[];
+  readonly tempDir: string;
+  readonly protectedPaths?: readonly string[] | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly cacheTtl?: CacheTtl | undefined;
@@ -33,8 +45,6 @@ export interface Invocation {
 }
 
 const CACHE_TTL_VARIABLES: Readonly<Record<CacheTtl, string>> = { "5m": "FORCE_PROMPT_CACHING_5M", "1h": "ENABLE_PROMPT_CACHING_1H" };
-
-const READ_TOOLS = ["Read", "Glob", "Grep", "Bash"];
 
 /**
  * Rules on paths under `workdir`, written as absolute paths (`//<workdir>/<path>`). Claude Code resolves a relative
@@ -55,12 +65,15 @@ function fileRules(workdir: string, paths: readonly string[]): string[] {
  */
 export function buildInvocation(input: InvocationInput): Invocation {
   const settings = {
+    sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths, protectedPaths: input.protectedPaths }),
     permissions: {
       defaultMode: "dontAsk",
-      allow: [...READ_TOOLS, ...fileRules(input.workdir, input.writablePaths)],
-      deny: fileRules(input.workdir, input.readOnlyPaths),
+      allow: ["Bash", `Read(/${posix.join(input.workdir, "**")})`, ...fileRules(input.workdir, input.writablePaths)],
+      deny: ["Bash(gh *)", "Bash(security *)", ...fileRules(input.workdir, input.readOnlyPaths)],
     },
   };
+  const env = agentEnv(input.env);
+  if (env["PATH"] !== undefined) env["PATH"] = sandboxPath(env["PATH"], env["HOME"], input.readablePaths);
   return {
     command: input.bin,
     args: [
@@ -76,14 +89,20 @@ export function buildInvocation(input: InvocationInput): Invocation {
       input.playbook,
       "--strict-mcp-config",
       "--setting-sources",
-      "project",
+      "",
       "--tools=Bash,Read,Write,Edit",
       ...(input.model === undefined ? [] : ["--model", input.model]),
       ...(input.effort === undefined ? [] : ["--effort", input.effort]),
     ],
     cwd: input.workdir,
     stdin: input.prompt,
-    env: { ...agentEnv(input.env), ...(input.cacheTtl === undefined ? {} : { [CACHE_TTL_VARIABLES[input.cacheTtl]]: "1" }) },
+    env: {
+      ...env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      XDG_CONFIG_HOME: input.tempDir,
+      CLAUDE_CODE_TMPDIR: input.tempDir,
+      ...(input.cacheTtl === undefined ? {} : { [CACHE_TTL_VARIABLES[input.cacheTtl]]: "1" }),
+    },
   };
 }
 
@@ -132,13 +151,33 @@ async function checkVersion(bin: string, cwd: string): Promise<Problem[]> {
 
 /** Runs one agent through headless Claude Code, saves its raw output and records the run. */
 export async function runAgent(input: AgentInput): Promise<AgentResult> {
+  const unavailable = sandboxProblems({ platform: process.platform, sandboxExec: hasSandboxExec() });
+  if (unavailable.length > 0) return { ok: false, problems: unavailable };
+  const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
+  const home = await realpath(homedir()).catch(() => homedir());
+  const unsafe = pathProblems({ home, paths: await withRealPaths([input.workdir, ...readable]) });
+  if (unsafe.length > 0) return { ok: false, problems: unsafe };
+  const tempDir = await makeTempDir();
+  try {
+    return await runSandboxed(input, readable, tempDir, await hiddenPaths());
+  } finally {
+    await removeTempDir(tempDir);
+  }
+}
+
+async function runSandboxed(input: AgentInput, readable: readonly string[], tempDir: string, hidden: readonly string[]): Promise<AgentResult> {
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
   const version = await checkVersion(bin, input.workdir);
   if (version.length > 0) return { ok: false, problems: version };
   const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
   const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
-  const invocation = buildInvocation({ ...input, bin, env: process.env });
+  const worktreeRun = input.workdir !== input.root;
+  const hosts = worktreeRun ? Object.values(readLoopConfig(projectText).components).map((component) => hostFolder(component.path)) : [];
+  const hooksDir = worktreeRun ? await hooksDirOf(input.root) : "/dev/null";
+  const extra = worktreeRun ? worktreeProtectedPaths({ root: input.root, worktree: input.workdir, hooksDir }) : [];
+  const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
+  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env);
   const at = new Date().toISOString();
   const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);

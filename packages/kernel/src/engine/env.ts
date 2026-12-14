@@ -13,6 +13,8 @@ const PROOF_VARIABLES = [
   "SHELL", // the shell pnpm runs scripts with
   "TZ", // time zone of dates in test output
   "CI", // tools switch to non-interactive output, as in CI
+  "GIT_CONFIG_GLOBAL", // the sandbox's git configuration, kept by proof commands run inside it
+  "XDG_CONFIG_HOME", // where git and pnpm look for their user configuration
 ];
 
 /** Locale categories (`LC_ALL`, `LC_CTYPE`…), kept with LANG. */
@@ -39,4 +41,19 @@ export function agentEnv(env: Readonly<Record<string, string | undefined>> | und
     if (PROOF_VARIABLES.includes(name) || AGENT_VARIABLES.includes(name) || name.startsWith(LOCALE_PREFIX) || name.startsWith(FACTORY_PREFIX)) kept[name] = value;
   }
   return kept;
+}
+
+function isInside(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder.replace(/\/+$/, "")}/`);
+}
+
+/**
+ * The `PATH` an agent run sees: the entries inside the home folder that the sandbox hides go last, since a program
+ * lookup that meets a denied folder fails with `EPERM` instead of going on to the next entry. Pure.
+ */
+export function sandboxPath(pathVariable: string, home: string | undefined, readablePaths: readonly string[]): string {
+  if (home === undefined || home === "") return pathVariable;
+  const entries = pathVariable.split(":");
+  const hidden = (entry: string): boolean => isInside(entry, home) && !readablePaths.some((folder) => isInside(entry, folder));
+  return [...entries.filter((entry) => !hidden(entry)), ...entries.filter(hidden)].join(":");
 }

@@ -8,7 +8,7 @@ interface Replay {
   readonly timedOut: boolean;
 }
 
-type ReplayProof = (command: string, worktree: string) => Promise<Replay>;
+type ReplayProof = (command: string, worktree: string, root: string) => Promise<Replay>;
 
 async function loadReplayProof(): Promise<ReplayProof> {
   const module = (await import("../../../src/loop/review.ts")) as unknown as { readonly replayProof: ReplayProof };
@@ -21,8 +21,8 @@ describe("REQ-011/S-2 replay a proof", () => {
     const worktree = await mkdtemp(join(tmpdir(), "fx-replay-"));
     try {
       await writeFile(join(worktree, "x.txt"), "here\n");
-      expect(await replayProof("test -e x.txt", worktree)).toEqual({ exitCode: 0, timedOut: false });
-      expect(await replayProof("test ! -e x.txt", worktree)).toEqual({ exitCode: 1, timedOut: false });
+      expect(await replayProof("test -e x.txt", worktree, worktree)).toEqual({ exitCode: 0, timedOut: false });
+      expect(await replayProof("test ! -e x.txt", worktree, worktree)).toEqual({ exitCode: 1, timedOut: false });
     } finally {
       await rm(worktree, { recursive: true, force: true });
     }

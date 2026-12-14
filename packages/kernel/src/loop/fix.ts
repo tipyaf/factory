@@ -77,7 +77,7 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
     budget === undefined
       ? []
       : checkRed({ changed: [], testDir, criteria, sources: { ...(await storyTestSources(context, worktree)), ...sources }, results: [], predictedFiles: context.predictedFiles, budget }).filter((item) => item.code === "RED_OVER_BUDGET");
-  const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
+  const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir, context.root);
   const types = await redTypeCheck(context, changed, testDir);
   const checks = await runTestChecks(context, worktree);
   return { problems: [...problems, ...overBudget, ...lint, ...types, ...testCheckProblems(checks.results)], tests: results.flatMap((result) => result.tests), output: run.output + checks.output };
@@ -111,7 +111,7 @@ async function resumeRound(context: StoryContext, clock: Clock, findings: readon
     await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "test_tampering", problems: tampering.map((item) => recorded(item)) });
     return { ok: false, problems: tampering };
   }
-  const replays = await replayAll(findings, worktree);
+  const replays = await replayAll(findings, worktree, root);
   const open = findings.filter((item, index) => {
     const replay = replays[index];
     return replay === undefined || openProofs([item], [replay]).length > 0;
@@ -164,7 +164,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     problems = blockingRedProblems(gate.problems);
     if (problems.length > 0) continue;
     const paths = await commitRoundTests(worktree, testDir, subject);
-    const plan = fixRoundPlan({ findings, replays: await replayAll(findings, worktree), tests: gate.tests });
+    const plan = fixRoundPlan({ findings, replays: await replayAll(findings, worktree, root), tests: gate.tests });
     await discardChanges(worktree);
     if (plan.problems.length === 0 && plan.developer.length === 0) problems = checkProblems(await runChecks(context));
     else problems = plan.problems;

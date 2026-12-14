@@ -106,7 +106,8 @@ async function checked(repo: StoryRepo, head: string, result: "pass" | "fail"): 
 }
 
 async function originBranch(bare: string): Promise<string | null> {
-  const result = await run("git", ["rev-parse", "--verify", "-q", `refs/heads/${INTEGRATION}`], bare);
+  // `--git-dir` names the bare repository: a git configured with `safe.bareRepository=explicit` (the desktop terminal's environment) refuses one found from the working folder.
+  const result = await run("git", ["--git-dir", bare, "rev-parse", "--verify", "-q", `refs/heads/${INTEGRATION}`], bare);
   return result.code === 0 ? result.stdout.trim() : null;
 }
 

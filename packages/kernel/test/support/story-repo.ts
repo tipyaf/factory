@@ -166,6 +166,9 @@ export async function withStoryRepo<T>(fn: (repo: StoryRepo) => Promise<T>, file
     await writeFiles(root, { ...PROJECT_FILES, ".factory/profiles/node-ts.yaml": profile, ...files });
     await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
     await git(["init", "-q", "-b", "main"], root);
+    // The dependency link stays out of git, as `fx story start` keeps it: each worktree then gets its own `node_modules`
+    // folder, where the tools write their caches, instead of a tracked link into this repository's dependencies.
+    await writeFile(join(root, ".git", "info", "exclude"), "node_modules\n", { flag: "a" });
     await git(["config", "user.name", "Ada"], root);
     await git(["config", "user.email", "ada@example.com"], root);
     for (const id of ["S-1", "S-2"]) {
