@@ -30,6 +30,9 @@ export interface GateRecord {
 /** The cause of an override: the verifier's diagnosis causes plus `kernel`. */
 export type OverrideCause = "code" | "test" | "spec" | "environment" | "kernel";
 
+/** Who drove the command that wrote a record, as the driver declared it (`FX_ACTOR`, REQ-025/S-4). */
+export type Actor = "user" | "orchestrator";
+
 /** One line of `overrides.jsonl`. */
 export interface OverrideRecord {
   readonly at: string;
@@ -41,6 +44,8 @@ export interface OverrideRecord {
   readonly previous_result: "pass" | "fail";
   /** Why the override was needed (REQ-016/S-4); absent on older records. */
   readonly cause?: OverrideCause;
+  /** The declared driver (REQ-025/S-4); absent on older records. */
+  readonly actor?: Actor;
 }
 
 /** One line of `corrections.jsonl`: a human changed the work of a landed story (REQ-020/S-6). */
@@ -52,6 +57,7 @@ export interface CorrectionRecord {
   readonly reason: string;
   readonly cause: OverrideCause;
   readonly commit?: string;
+  readonly actor?: Actor;
 }
 
 /** Parses JSON Lines; blank lines are skipped, a malformed line throws with its number. */

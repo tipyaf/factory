@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
+import type { Actor, GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
 import type { Stage } from "./required-items.ts";
 import { latestRecord } from "./run.ts";
 
@@ -24,7 +24,15 @@ export function parseReasonAndCause(args: readonly string[]): { readonly reason:
   return undefined;
 }
 
+/** The actor `FX_ACTOR` declares, none when it is unset or empty, or the problem `ACTOR_INVALID`. Pure. */
+export function readActor(value: string | undefined): { readonly actor?: Actor } | { readonly problem: Problem } {
+  if (value === undefined || value === "") return {};
+  if (value === "user" || value === "orchestrator") return { actor: value };
+  return { problem: problem("ACTOR_INVALID", "FX_ACTOR must be user or orchestrator", 1) };
+}
+
 export interface OverrideInput {
+  readonly actor?: Actor;
   readonly cause?: string;
   readonly records: readonly GateRecord[];
   readonly stage: Stage;
@@ -53,10 +61,10 @@ export function planOverride(input: OverrideInput): OverridePlan {
     problems.push(problem("OVERRIDE_REASON", `the reason must have at least ${String(MIN_REASON_LENGTH)} characters`, 1));
   }
   if (latest === undefined || problems.length > 0) return { ok: false, problems };
-  const { at, level, stage, target, by, cause } = input;
+  const { at, level, stage, target, by, cause, actor } = input;
   return {
     ok: true,
-    override: { at, level, stage, target, by, reason, previous_result: latest.result, ...(cause === undefined ? {} : { cause: cause as OverrideCause }) },
+    override: { at, level, stage, target, by, reason, previous_result: latest.result, ...(cause === undefined ? {} : { cause: cause as OverrideCause }), ...(actor === undefined ? {} : { actor }) },
     gate: { ...latest, at, result: "pass", overridden: true },
   };
 }

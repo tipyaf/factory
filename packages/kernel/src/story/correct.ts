@@ -1,7 +1,7 @@
 import { checkCause, MIN_REASON_LENGTH } from "../gate/override.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { CorrectionRecord, OverrideCause } from "../state/records.ts";
+import type { Actor, CorrectionRecord, OverrideCause } from "../state/records.ts";
 import type { StepRecord } from "./steps.ts";
 
 export interface CorrectOptions {
@@ -27,6 +27,7 @@ export function parseCorrectOptions(args: readonly string[]): CorrectOptions | u
 }
 
 export interface CorrectInput extends CorrectOptions {
+  readonly actor?: Actor;
   readonly steps: readonly StepRecord[];
   readonly target: string;
   readonly by: string;
@@ -50,6 +51,6 @@ export function planCorrection(input: CorrectInput): CorrectionPlan {
   if (badCause !== undefined) problems.push(badCause);
   else if (input.cause === "") problems.push(problem("OVERRIDE_CAUSE", "the cause must be one of code, test, spec, environment, kernel", 1));
   if (problems.length > 0) return { ok: false, problems };
-  const { at, level, target, by, commit } = input;
-  return { ok: true, correction: { at, level, target, by, reason, cause: input.cause as OverrideCause, ...(commit === undefined ? {} : { commit }) } };
+  const { at, level, target, by, commit, actor } = input;
+  return { ok: true, correction: { at, level, target, by, reason, cause: input.cause as OverrideCause, ...(commit === undefined ? {} : { commit }), ...(actor === undefined ? {} : { actor }) } };
 }
