@@ -12,13 +12,15 @@ import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
 import { agentEnv } from "./env.ts";
 import { pathProblems, sandboxProblems, sandboxSettings } from "../story/sandbox.ts";
-import { hasSandboxExec, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
+import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
 export interface InvocationInput {
   readonly bin: string;
   readonly playbook: string;
   readonly prompt: string;
   readonly workdir: string;
+  readonly root: string;
+  readonly hiddenPaths: readonly string[];
   readonly writablePaths: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly readablePaths: readonly string[];
@@ -58,7 +60,7 @@ function fileRules(workdir: string, paths: readonly string[]): string[] {
  */
 export function buildInvocation(input: InvocationInput): Invocation {
   const settings = {
-    sandbox: sandboxSettings({ workdir: input.workdir, readablePaths: input.readablePaths }),
+    sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths }),
     permissions: {
       defaultMode: "dontAsk",
       allow: ["Bash", `Read(/${posix.join(input.workdir, "**")})`, ...fileRules(input.workdir, input.writablePaths)],
@@ -91,6 +93,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
       ...agentEnv(input.env),
       GIT_CONFIG_GLOBAL: "/dev/null",
       XDG_CONFIG_HOME: input.tempDir,
+      CLAUDE_CODE_TMPDIR: input.tempDir,
       ...(input.cacheTtl === undefined ? {} : { [CACHE_TTL_VARIABLES[input.cacheTtl]]: "1" }),
     },
   };
@@ -149,20 +152,20 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   if (unsafe.length > 0) return { ok: false, problems: unsafe };
   const tempDir = await makeTempDir();
   try {
-    return await runSandboxed(input, readable, tempDir);
+    return await runSandboxed(input, readable, tempDir, await hiddenPaths());
   } finally {
     await removeTempDir(tempDir);
   }
 }
 
-async function runSandboxed(input: AgentInput, readable: readonly string[], tempDir: string): Promise<AgentResult> {
+async function runSandboxed(input: AgentInput, readable: readonly string[], tempDir: string, hidden: readonly string[]): Promise<AgentResult> {
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
   const version = await checkVersion(bin, input.workdir);
   if (version.length > 0) return { ok: false, problems: version };
   const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
   const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
-  const invocation = buildInvocation({ ...input, bin, readablePaths: readable, tempDir, env: process.env });
+  const invocation = buildInvocation({ ...input, bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env);
   const at = new Date().toISOString();
   const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
