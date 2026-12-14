@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -113,6 +113,30 @@ describe("REQ-026/S-8 a nested repository or an agent's .gitmodules stops the ke
     await expect(git(["diff", "HEAD"], worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
 
     await rm(join(worktree, "n2"), { recursive: true, force: true });
+    expect(await changedFiles(worktree)).toContain("README.md");
+  });
+
+  it("REQ-026/S-8/AC-5 a nested git folder named .GIT, or hidden in a folder that cannot be read, stops the kernel's git", async () => {
+    await writeFile(join(worktree, "README.md"), "changed\n");
+    const sub = join(worktree, "sub");
+    await mkdir(sub);
+    await writeFile(join(sub, "a.txt"), "a\n");
+    testGit(["init", "-q", "-b", "main"], sub);
+    testGit(["add", "-A"], sub);
+    testGit(["commit", "-q", "-m", "sub"], sub);
+
+    await rename(join(sub, ".git"), join(sub, ".GIT"));
+    await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    await rename(join(sub, ".GIT"), join(sub, ".git"));
+
+    await chmod(sub, 0o111);
+    try {
+      await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    } finally {
+      await chmod(sub, 0o755);
+    }
+
+    await rm(sub, { recursive: true, force: true });
     expect(await changedFiles(worktree)).toContain("README.md");
   });
 });
