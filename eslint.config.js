@@ -3,7 +3,15 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/**", "reports/**", ".stryker-tmp/**", "**/fixtures/**"] },
+  {
+    ignores: [
+      "**/node_modules/**",
+      "reports/**",
+      ".stryker-tmp/**",
+      "**/fixtures/**",
+      ".claude/worktrees/**",
+    ],
+  },
   {
     linterOptions: {
       // Suppression comments are refused: they are reported as warnings, and lint allows no warning (CODE-001).
