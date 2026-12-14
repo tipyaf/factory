@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { lstat, mkdtemp, readlink, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { hasSandboxExec, readablePaths } from "../engine/sandbox-paths.ts";
 import { problem } from "../spec/common.ts";
@@ -33,6 +33,8 @@ const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 const REFUSED = 126;
 const NOT_APPLIED = 71;
 const NOT_APPLIED_TEXT = "sandbox_apply: Operation not permitted";
+/** A profile that restricts something, as the commands' own does: inside another sandbox only a restricting profile fails to apply, a bare `allow default` does not. */
+const PROBE_PROFILE = '(version 1)(allow default)(deny file-write* (literal "/private/var/empty/fx-sandbox-probe"))';
 
 /** How commands run in this process: with the profile, as they are inside an outer sandbox, or not at all. */
 type Mode = { readonly kind: "profile" } | { readonly kind: "inherit" } | { readonly kind: "refused"; readonly problems: readonly Problem[] };
@@ -40,7 +42,7 @@ type Mode = { readonly kind: "profile" } | { readonly kind: "inherit" } | { read
 const unavailable = (message: string): Mode => ({ kind: "refused", problems: [problem("ENGINE_SANDBOX_UNAVAILABLE", message, 1)] });
 
 async function detectMode(): Promise<Mode> {
-  const probe = await spawnCommand(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"], process.cwd(), proofEnv(process.env));
+  const probe = await spawnCommand(SANDBOX_EXEC, ["-p", PROBE_PROFILE, "/usr/bin/true"], process.cwd(), proofEnv(process.env));
   if (probe.code === 0) return { kind: "profile" };
   if (probe.code !== NOT_APPLIED || !probe.output.includes(NOT_APPLIED_TEXT)) {
     return unavailable(`the sandbox probe failed with code ${String(probe.code)}: ${probe.output.trim().split("\n")[0] ?? ""}`);
@@ -81,13 +83,15 @@ async function linkChain(path: string): Promise<string[]> {
 
 /**
  * Where Vite and Vitest write their temporary config files and API token when the worktree's `node_modules` is one link to a dependency folder
- * (a worktree made by `linkDependencies` has its own folder, inside the worktree).
+ * (a worktree made by `linkDependencies` has its own folder, inside the worktree). Only a link target inside one of the `allowed` folders gets them:
+ * a link to any other folder (the home folder, say) gives a command no folder there.
  */
-async function linkedToolCaches(worktree: string): Promise<string[]> {
+async function linkedToolCaches(worktree: string, allowed: readonly string[]): Promise<string[]> {
   const modules = join(worktree, "node_modules");
   const linked = await lstat(modules).then((info) => info.isSymbolicLink(), () => false);
   const target = linked ? await real(modules) : "";
-  return linked ? [".vite-temp", ".vitest"].map((folder) => join(target, folder)) : [];
+  const inside = allowed.some((folder) => target === folder || target.startsWith(`${folder}/`));
+  return linked && inside ? [".vite-temp", ".vitest"].map((folder) => join(target, folder)) : [];
 }
 
 /** A folder for a command's reports or temporary files, under the temporary root commands may write to. */
@@ -110,7 +114,9 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
   const home = await real(homedir());
   const tempDir = await makeCommandTempDir("fx-cmd-");
   try {
-    const writable = [...(await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real))), ...(await linkedToolCaches(worktree))];
+    const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
+    const dependencies = readable.filter((path) => basename(path) === "node_modules");
+    const writable = [...roots, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
     const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
     const sandbox = commandSandbox({
       platform: process.platform,
@@ -125,11 +131,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    const run = await spawnCommand(program, rest, worktree, sandbox.env);
-    if (run.code !== NOT_APPLIED || !run.output.includes(NOT_APPLIED_TEXT)) return run;
-    // The probe passed under an outer profile that stacks, but this profile cannot be applied inside it.
-    mode = nestedMode();
-    return await runSandboxed(line, extraArgs, worktree, options);
+    return await spawnCommand(program, rest, worktree, sandbox.env);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
