@@ -1,0 +1,11 @@
+#!/bin/sh
+# Secret guard, layer 2: scans the staged changes before each commit.
+# Skipped by `git commit --no-verify`; the pre-push hook and CI still scan.
+set -u
+. "$(dirname "$0")/lib.sh"
+require_gitleaks
+config=$(gitleaks_config) || exit 1
+if ! run_gitleaks git --pre-commit --staged --redact --no-banner --log-level warn -v -c "$config" .; then
+  leak_message
+  exit 1
+fi
