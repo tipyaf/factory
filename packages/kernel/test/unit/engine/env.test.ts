@@ -74,6 +74,13 @@ describe("REQ-015/S-6 agents receive an allowlisted environment", () => {
   });
 });
 
+describe("REQ-026/S-1 proof commands keep the sandbox's variables", () => {
+  it("REQ-026/S-1/AC-11 keeps GIT_CONFIG_GLOBAL and XDG_CONFIG_HOME, and still drops a token", () => {
+    const env = { PATH: "/usr/bin", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", GH_TOKEN: "x" };
+    expect(proofEnv(env)).toStrictEqual({ PATH: "/usr/bin", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t" });
+  });
+});
+
 describe("REQ-017/S-2 proof replays run in a clean environment", () => {
   const KEPT = {
     PATH: "/usr/bin",
