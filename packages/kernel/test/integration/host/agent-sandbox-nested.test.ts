@@ -32,6 +32,8 @@ describe("REQ-026/S-1 a command that cannot be sandboxed", () => {
           prompt: "Run the command.",
           workdir: worktree,
           readablePaths: [dirname(dirname(await realpath(process.execPath)))],
+          root: join(home, "repo"),
+          hiddenPaths: [],
           tempDir,
           writablePaths: ["src/**"],
           readOnlyPaths: [],

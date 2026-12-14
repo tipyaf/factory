@@ -4,6 +4,8 @@ import type { Problem } from "../spec/read.ts";
 
 export interface SandboxInput {
   readonly workdir: string;
+  readonly root: string;
+  readonly hiddenPaths: readonly string[];
   readonly readablePaths: readonly string[];
 }
 
@@ -19,7 +21,12 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
     excludedCommands: [],
     enableWeakerNestedSandbox: false,
     enableWeakerNetworkIsolation: false,
-    filesystem: { denyRead: ["~/"], allowRead: [input.workdir, ...input.readablePaths], allowWrite: [input.workdir] },
+    filesystem: {
+      denyRead: ["~/", "/private/var/folders", ...input.hiddenPaths],
+      allowRead: [input.workdir, ...input.readablePaths],
+      allowWrite: input.workdir === input.root ? [] : [input.workdir],
+      denyWrite: [input.root, ...input.hiddenPaths],
+    },
     network: { allowedDomains: [], strictAllowlist: true, allowUnixSockets: [], allowAllUnixSockets: false, allowLocalBinding: false },
   };
 }
