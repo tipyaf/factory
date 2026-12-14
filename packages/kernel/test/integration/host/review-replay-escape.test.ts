@@ -67,7 +67,7 @@ describe("REQ-026/S-7 a replayed proof cannot open the home folder through a lin
     expect(replays[3]?.exitCode).not.toBe(0);
   });
 
-  it("REQ-026/S-3/AC-5 a worktree given as its own root, as the old fallback did, refuses the command when its node_modules leads out of it", async () => {
+  it("REQ-026/S-3/AC-4 a worktree given as its own root, as the old fallback did, refuses the command when its node_modules leads out of it, directly or through a hop in the worktree", async () => {
     await symlink(canaryDir, join(worktree, "node_modules"));
     await mkdir(join(worktree, "sub", ".git"), { recursive: true });
     const result = await runSandboxed("sh -c", ["cat node_modules/s.txt; echo started"], worktree, { root: worktree });
@@ -80,16 +80,14 @@ describe("REQ-026/S-7 a replayed proof cannot open the home folder through a lin
     const plain = await runSandboxed("sh -c", ["echo started"], worktree, { root: worktree });
     expect(plain.code, plain.output).toBe(0);
     expect(plain.output).toContain("started");
-  });
-
-  it("REQ-026/S-3/AC-5 a link that hops through the worktree before leaving it is refused too", async () => {
+    // A link that hops through the worktree before leaving it is refused too.
     await symlink(canaryDir, join(worktree, "inner"));
     await symlink(join(worktree, "inner"), join(worktree, "node_modules"));
     try {
-      const result = await runSandboxed("sh -c", ["cat node_modules/s.txt"], worktree, { root: worktree });
-      expect(result.code, result.output).toBe(126);
-      expect(result.output).toContain("ENGINE_SANDBOX_LINK_REFUSED");
-      expect(result.output).not.toContain(CANARY);
+      const hopped = await runSandboxed("sh -c", ["cat node_modules/s.txt"], worktree, { root: worktree });
+      expect(hopped.code, hopped.output).toBe(126);
+      expect(hopped.output).toContain("ENGINE_SANDBOX_LINK_REFUSED");
+      expect(hopped.output).not.toContain(CANARY);
     } finally {
       await rm(join(worktree, "inner"), { force: true });
     }
