@@ -16,6 +16,8 @@ export interface PrBodyInput {
   readonly stories: readonly PrStory[];
   readonly runs: readonly RunRecord[];
   readonly checks: readonly { readonly name: string; readonly ok: boolean }[];
+  /** The request's step records: the `review_red` ones list what fix rounds changed in the tests. */
+  readonly steps?: readonly StepRecord[];
 }
 
 interface Tally {
@@ -47,6 +49,9 @@ export function prBody(input: PrBodyInput): string {
     total.runs += 1;
     total.usd += cost(run);
   }
+  const reviewed = (input.steps ?? []).filter((record) => record.step === "review_red");
+  const tests = reviewed.flatMap((record) => (record.changedTests ?? []).map((item) => `- ${record.target}: ${item.file} "${item.title}"`));
+  const support = reviewed.flatMap((record) => (record.supportChanged ?? []).map((file) => `- ${record.target}: ${file}`));
   const stories = [...input.stories].sort((a, b) => storyNumber(a.target) - storyNumber(b.target));
   return [
     `## ${input.request} ${input.title}`,
@@ -65,6 +70,8 @@ export function prBody(input: PrBodyInput): string {
     ...(verify.runs > 0 ? [row("specs gate (verify)", verify)] : []),
     row("total", total),
     "",
+    ...(tests.length > 0 ? ["### Existing tests changed by fix rounds", "", ...tests, ""] : []),
+    ...(support.length > 0 ? ["### Test support changed in fix rounds", "", ...support, ""] : []),
     "### Checks",
     "",
     ...input.checks.map((check) => `- ${check.name}: ${check.ok ? "pass" : "fail"}`),
