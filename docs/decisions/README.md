@@ -72,6 +72,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0066](ADR-0066-configurable-cost-caps.md) | Configurable cost caps per story and per request | Accepted |
 | [0067](ADR-0067-kernel-hotfix-lane.md) | Kernel hotfix lane | Accepted |
 | [0068](ADR-0068-security-baseline.md) | Security baseline for W3, W4 and W5 (secrets, database, OAuth authentication, API and web, agent isolation, supply chain, audit, threat model) | Accepted |
+| [0070](ADR-0070-kernel-agent-context-management.md) | Kernel agent context management (ADR-0069's rule for the agents the kernel runs: working window, measure first, hard stop in enforce, bounded tuning) | Accepted |
 
 ## Open (proposed, not decided)
 None.
