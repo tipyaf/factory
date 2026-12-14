@@ -24,6 +24,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-9 | **Lifecycle of generated files.** The factory cleans up the functional files it generates (analyses, handoffs, reports, logs) so that useless files do not pile up. | Add | W3 | to specify |
 | UN-10 | **Cleanup of sessions and worktrees.** The factory removes finished sessions and worktrees on its own, without losing work, to keep storage under control. | Add | W3 | to specify |
 | UN-11 | **Usage limits.** The factory alerts on usage limits and plans work around them. Limits may exist or not, depending on the provider and plan. | Add | W3 | to specify |
+| UN-12 | **Cleanup of coordination files.** Coordination logs grow without end; the factory must keep them short (archive what is closed, keep what is open). | Add | W3 | to specify |
 
 ## Proposals (to discuss, not decided)
 
@@ -44,3 +45,4 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-11 | **Explicit concurrency in one checkout.** Parallel requests share the main checkout; the scheduler (lot 2.11) should own a lock and the overlap prediction of ADR-0024, instead of each session judging it. | Three builds ran in parallel on a manual safety analysis. | UN-7 |
 | P-12 | **One generated retrospective per wave.** Built from records and the error ledger by a script, then read by the user; it replaces per-lot findings. | The W1 retro was the most useful document; per-lot findings duplicated the log. | UN-6 |
 | P-13 | **Usage-aware scheduling.** Read the remaining quota when the provider exposes it, alert at thresholds, keep urgent work running and defer the rest; with no limit, run at full parallelism. | Work had to be handed over by hand near the 5-hour limit. | UN-11 |
+| P-14 | **Rotate the coordination log, segment the state records.** The coordination log keeps only open items and the last days; closed entries move to a dated archive that nobody reads by default, plus a one-paragraph summary. Kernel state records are audit data and are never deleted, but they are split by wave so that tools and agents read only the current segment. | After 3 days the coordination log holds 1,241 lines (635 KB, about 160k tokens) and its rule says to read it whole before each task; `.factory/state/steps.jsonl` is 4.1 MB. | UN-6, UN-12 |
