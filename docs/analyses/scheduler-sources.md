@@ -2,7 +2,7 @@
 
 - Data as of `origin/main` commit `f8cc749` (2026-12-12), verified with `git rev-parse --short origin/main`. Every `file:line` below was read at that commit; quotes are verbatim, at most 25 words.
 - Sources read: `docs/design/*.md` (`05-execution.md` first), `docs/decisions/*.md`, and the lot 2.11 row of `docs/bootstrap/03-waves.md` (the task's three source groups).
-- Purpose: lot 2.11 will build the file-based scheduler ([03-waves.md](../bootstrap/03-waves.md) line 87). This document collects what the sources already fix about scheduling requests or stories, parallelism, worktrees, priorities, caps and budgets, pauses on usage limits, and who starts what. No design, no recommendation. The story loop itself is mapped in [story-loop-map.md](story-loop-map.md); this document does not repeat it.
+- Purpose: lot 2.11 will build the file-based scheduler ([03-waves.md](../bootstrap/03-waves.md) line 87). This document collects what the sources already fix about scheduling requests or stories, parallelism, worktrees, priorities, caps and budgets, pauses on usage limits, and who starts what. No design, no recommendation. The story loop itself is mapped in story-loop-map.md (removed in lean mode, see git history); this document does not repeat it.
 
 ## The table
 
