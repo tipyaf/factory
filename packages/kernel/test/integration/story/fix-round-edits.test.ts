@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendLine,
   fakeClaude,
+  FIXTURES,
   fx,
   git,
   greenDone,
@@ -119,6 +120,23 @@ describe("REQ-029/S-2 fix round: an author that removes an existing test is refu
       expect(round.headAfter).toBe(round.headBefore);
       expect(round.status).toBe("");
       noReviewRedAfterReview(round.steps);
+    });
+  });
+
+  it("REQ-029/S-2/AC-6 undoes the author's commit of a paused run, so the next round still refuses the deleted test", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await reviewed(repo);
+      const headBefore = await git(["rev-parse", "HEAD"], worktree);
+      const paused = await fakeClaude(join(repo.root, "..", "fake-paused"), [
+        { write: { [RED_TEST_FILE]: WITHOUT_DOUBLES }, commit: "test: tidy", output: join(FIXTURES, "usage-limit-2.1.307.jsonl"), exit: 1 },
+      ]);
+      const first = await fx(["story", "fix", TARGET], repo.root, paused.env);
+      expect(first.stdout + first.stderr).toContain("USAGE_LIMIT");
+      expect(await git(["rev-parse", "HEAD"], worktree)).toBe(headBefore);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [RED_TEST_FILE]: WEAKENED } }, { write: { [MATH_FILE]: MATH_FIXED } }]);
+      const second = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(second.code).toBe(1);
+      expect(await git(["show", `HEAD:${RED_TEST_FILE}`], worktree)).toContain("REQ-010/S-1/AC-1 doubles");
     });
   });
 });
