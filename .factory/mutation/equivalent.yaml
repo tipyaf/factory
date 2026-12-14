@@ -233,7 +233,7 @@ mutants:
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
   - file: packages/kernel/src/check/coverage.ts
-    line: 84
+    line: 127
     mutator: MethodExpression
     replacement: 'title'
     reason: 'The prefix pattern is anchored at the start and the character after the AC id is $, not a digit.'
