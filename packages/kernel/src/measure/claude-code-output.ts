@@ -13,6 +13,12 @@ export interface Tokens {
 
 export type RunStatus = "success" | "error" | "incomplete";
 
+/** Why a run did not succeed (REQ-025/S-2). */
+export interface RunReason {
+  readonly code: string;
+  readonly message: string;
+}
+
 export interface RunOutput {
   readonly status: RunStatus;
   readonly sessionId: string | undefined;
@@ -26,9 +32,13 @@ export interface RunOutput {
   readonly models: Readonly<Record<string, Tokens>>;
   /** Set when the subscription's usage limit refused the run; `resetsAt` is an ISO time, or null when unknown (REQ-015/S-1). */
   readonly usageLimit: { readonly resetsAt: string | null } | null;
+  /** `null` for a successful run. */
+  readonly reason: RunReason | null;
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }
+
+const MESSAGE_LENGTH = 300;
 
 export const NO_TOKENS: Tokens = { input: 0, cache_write_5m: 0, cache_write_1h: 0, cache_read: 0, output: 0 };
 
@@ -115,6 +125,28 @@ function readUsageLimit(events: readonly Json[]): { resetsAt: string | null } | 
   return { resetsAt: null };
 }
 
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/** The reason of a run that did not succeed: a stable code and a one-line message. Pure. */
+export function deriveReason(
+  status: RunStatus,
+  result: Json | undefined,
+  usageLimit: RunOutput["usageLimit"],
+  problems: readonly Problem[],
+): RunReason | null {
+  if (status === "success") return null;
+  const code =
+    usageLimit !== null
+      ? "usage_limit_reached"
+      : status === "incomplete"
+        ? "no_result"
+        : (nonEmpty(result?.["api_error"]) ?? nonEmpty(result?.["terminal_reason"]) ?? "run_error");
+  const oneLine = text(result?.["result"])?.replace(/\s+/g, " ").trim().slice(0, MESSAGE_LENGTH);
+  return { code, message: nonEmpty(oneLine) ?? problems[0]?.message ?? code };
+}
+
 /** Reads the stream-JSON output of a headless Claude Code run, one event per line. */
 export function parseRunOutput(output: string): RunOutput {
   const warnings: Problem[] = [];
@@ -148,7 +180,9 @@ export function parseRunOutput(output: string): RunOutput {
     model: text(init?.["model"]),
     engineVersion: text(init?.["claude_code_version"]),
   };
+  const usageLimit = readUsageLimit(events);
   if (result === undefined) {
+    const problems = [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)];
     return {
       status: "incomplete",
       ...identity,
@@ -157,21 +191,24 @@ export function parseRunOutput(output: string): RunOutput {
       costReported: null,
       tokens: NO_TOKENS,
       models: {},
-      usageLimit: readUsageLimit(events),
-      problems: [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)],
+      usageLimit,
+      reason: deriveReason("incomplete", undefined, usageLimit, problems),
+      problems,
       warnings,
     };
   }
   const models = perModel(result);
+  const status = result["is_error"] === true ? "error" : "success";
   return {
-    status: result["is_error"] === true ? "error" : "success",
+    status,
     ...identity,
     durationMs: numberOrNull(result["duration_ms"]),
     turns: numberOrNull(result["num_turns"]),
     costReported: numberOrNull(result["total_cost_usd"]),
     tokens: Object.values(models).reduce(addTokens, NO_TOKENS),
     models,
-    usageLimit: readUsageLimit(events),
+    usageLimit,
+    reason: deriveReason(status, result, usageLimit, []),
     problems: [],
     warnings,
   };
