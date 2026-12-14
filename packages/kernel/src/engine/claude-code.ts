@@ -25,6 +25,7 @@ export interface InvocationInput {
   readonly readOnlyPaths: readonly string[];
   readonly readablePaths: readonly string[];
   readonly tempDir: string;
+  readonly protectedPaths?: readonly string[] | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly cacheTtl?: CacheTtl | undefined;
@@ -60,7 +61,7 @@ function fileRules(workdir: string, paths: readonly string[]): string[] {
  */
 export function buildInvocation(input: InvocationInput): Invocation {
   const settings = {
-    sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths }),
+    sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths, protectedPaths: input.protectedPaths }),
     permissions: {
       defaultMode: "dontAsk",
       allow: ["Bash", `Read(/${posix.join(input.workdir, "**")})`, ...fileRules(input.workdir, input.writablePaths)],
@@ -167,7 +168,8 @@ async function runSandboxed(input: AgentInput, readable: readonly string[], temp
   const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
   const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
-  const invocation = buildInvocation({ ...input, bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
+  const worktreeRun = input.workdir !== input.root;
+  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git"] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git")] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env);
   const at = new Date().toISOString();
   const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
