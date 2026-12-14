@@ -22,9 +22,10 @@ import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { impactedTestFiles, namedTestRunners, profileChecks, runCommand, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
+import { runSandboxed } from "./sandboxed.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 import { promptTemplates } from "./prompt-templates.ts";
@@ -44,7 +45,7 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   checks.push({ name: "impacted tests", ok: impacted.length === 0 || storyTestsPass(impactedRun.results), output: impactedRun.output });
   const profile = await profileChecks(context);
   for (const rule of profile.rules) {
-    const run = await runCommand("sh", ["-c", ruleCommand(rule.check, changed)], worktree);
+    const run = await runSandboxed("sh", ["-c", ruleCommand(rule.check, changed)], worktree, { root: context.root });
     checks.push({ name: `rule ${rule.id}`, ok: run.code === 0, output: run.output });
   }
   await gitOk(["add", "--all", "--intent-to-add"], worktree);
@@ -174,11 +175,11 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
-  const testLint = (await lintFiles(worktree, await lintable(worktree, await storyTestPaths(context, worktree))))?.messages;
+  const testLint = (await lintFiles(worktree, await lintable(worktree, await storyTestPaths(context, worktree)), context.root))?.messages;
   if (testLint === undefined || testLint.length === 0) return undefined;
   const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
   const sources = await lintable(worktree, changed);
-  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources))?.messages;
+  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages;
   if (sourceLint === undefined) return undefined;
   if (sourceLint.length > 0) return "developer";
   return lintDispute({

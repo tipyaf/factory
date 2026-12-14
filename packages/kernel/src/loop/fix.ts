@@ -77,7 +77,7 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
     budget === undefined
       ? []
       : checkRed({ changed: [], testDir, criteria, sources: { ...(await storyTestSources(context, worktree)), ...sources }, results: [], predictedFiles: context.predictedFiles, budget }).filter((item) => item.code === "RED_OVER_BUDGET");
-  const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir);
+  const lint = await redLint(worktree, changed.filter((path) => isUnder(path, testDir)), testDir, context.root);
   const types = await redTypeCheck(context, changed, testDir);
   const checks = await runTestChecks(context, worktree);
   return { problems: [...problems, ...overBudget, ...lint, ...types, ...testCheckProblems(checks.results)], tests: results.flatMap((result) => result.tests), output: run.output + checks.output };

@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { proofEnv } from "../engine/env.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -77,4 +78,145 @@ export function pathProblems(input: { readonly home: string; readonly paths: rea
     if (why !== null) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: ${why}`, 1));
   }
   return problems;
+}
+
+export interface CommandProfileInput {
+  readonly home: string;
+  readonly uid: number;
+  readonly readablePaths: readonly string[];
+  readonly writablePaths: readonly string[];
+}
+
+export interface CommandSandboxInput extends CommandProfileInput {
+  readonly platform: string;
+  readonly sandboxExec: boolean;
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly tempDir: string;
+}
+
+export type CommandSandbox = { readonly argv: string[]; readonly env: Record<string, string> } | { readonly problems: Problem[] };
+
+const MACH_NAMES = [
+  "com.apple.system.logger",
+  "com.apple.logd",
+  "com.apple.system.notification_center",
+  "com.apple.system.opendirectoryd.libinfo",
+  "com.apple.system.opendirectoryd.membership",
+  "com.apple.bsd.dirhelper",
+  "com.apple.distributed_notifications@Uv3",
+  "com.apple.FontObjectsServer",
+  "com.apple.fonts",
+  "com.apple.lsd.mapdb",
+  "com.apple.PowerManagement.control",
+  "com.apple.coreservices.launchservicesd",
+];
+
+const SYSCTL_PREFIXES = ["hw.", "machdep.", "kern.proc.pgrp.", "kern.proc.pid."];
+
+const SYSCTL_NAMES = [
+  "kern.argmax",
+  "kern.bootargs",
+  "kern.hostname",
+  "kern.maxfiles",
+  "kern.maxfilesperproc",
+  "kern.maxproc",
+  "kern.ngroups",
+  "kern.osproductversion",
+  "kern.osrelease",
+  "kern.ostype",
+  "kern.osvariant_status",
+  "kern.osversion",
+  "kern.secure_kernel",
+  "kern.usrstack64",
+  "kern.version",
+  "kern.proc.all",
+  "vm.loadavg",
+  "sysctl.proc_cputype",
+  "security.mac.lockdown_mode_state",
+  "kern.tcsm_available",
+  "kern.tcsm_enable",
+  "kern.willshutdown",
+];
+
+const IOCTL_DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/dtracehelper"];
+const WRITABLE_DEVICES = ["/dev/null", "/dev/zero", "/dev/tty"];
+
+const quoted = (value: string): string => `"${value}"`;
+const subpaths = (paths: readonly string[]): string => paths.map((path) => `(subpath ${quoted(path)})`).join(" ");
+
+/** The folders above `path`, nearest first, without `/`. */
+function foldersAbove(path: string): string[] {
+  const folders: string[] = [];
+  for (let folder = posix.dirname(path); folder !== "/" && folder !== "."; folder = posix.dirname(folder)) folders.push(folder);
+  return folders;
+}
+
+/**
+ * The Seatbelt profile of a story-loop command: nothing allowed but what a process needs to run, every file readable
+ * but the home folder and the user's temporary folders (the given paths excepted), and writes to the writable paths.
+ * No network, keychain or AppleEvent rule. Pure.
+ */
+export function commandProfile(input: CommandProfileInput): string {
+  const opened = [...input.writablePaths, ...input.readablePaths];
+  const above = [...new Set(opened.flatMap(foldersAbove))];
+  const lines = [
+    "(version 1)",
+    "(deny default)",
+    "(allow process-exec)",
+    "(allow process-fork)",
+    "(allow process-info* (target same-sandbox))",
+    "(allow signal (target same-sandbox))",
+    "(allow mach-priv-task-port (target same-sandbox))",
+    "(allow user-preference-read)",
+    `(allow mach-lookup ${MACH_NAMES.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
+    "(allow ipc-posix-shm)",
+    "(allow ipc-posix-sem)",
+    '(allow iokit-open (iokit-registry-entry-class "IOSurfaceRootUserClient") (iokit-registry-entry-class "RootDomainUserClient") (iokit-user-client-class "IOSurfaceSendRight"))',
+    "(allow iokit-get-properties)",
+    "(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))",
+    `(allow sysctl-read ${[...SYSCTL_PREFIXES.map((name) => `(sysctl-name-prefix ${quoted(name)})`), ...SYSCTL_NAMES.map((name) => `(sysctl-name ${quoted(name)})`)].join(" ")})`,
+    '(allow sysctl-write (sysctl-name "kern.tcsm_enable"))',
+    `(allow file-ioctl ${IOCTL_DEVICES.map((device) => `(literal ${quoted(device)})`).join(" ")})`,
+    "(allow pseudo-tty)",
+    "(allow file-read*)",
+    `(deny file-read* ${subpaths([input.home, "/private/var/folders", `/private/tmp/claude-${String(input.uid)}`])})`,
+    `(allow file-read* ${subpaths([...input.writablePaths, ...input.readablePaths])})`,
+  ];
+  if (above.length > 0) lines.push(`(allow file-read-metadata ${above.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
+  lines.push(`(allow file-write* ${subpaths(input.writablePaths)} ${WRITABLE_DEVICES.map((device) => `(literal ${quoted(device)})`).join(" ")} (regex #"^/dev/fd/[0-9]+$") (regex #"^/dev/ttys[0-9]+$"))`);
+  return `${lines.join("\n")}\n`;
+}
+
+/** Whether `path` holds a character that could end a Seatbelt string or break the profile's text. */
+function unsafeCharacter(path: string): boolean {
+  for (let index = 0; index < path.length; index += 1) {
+    const code = path.charCodeAt(index);
+    if (code === 0x22 || code === 0x5c || code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * The command that runs `argv` under the story-loop profile, with the clean environment of a proof command and a
+ * temporary folder of its own; or the problems that forbid it. Pure.
+ */
+export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
+  const unavailable = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec });
+  if (unavailable.length > 0) return { problems: unavailable };
+  const problems: Problem[] = [];
+  for (const path of [...input.readablePaths, ...input.writablePaths]) {
+    if (unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
+    else problems.push(...pathProblems({ home: input.home, paths: [path] }));
+  }
+  if (problems.length > 0) return { problems };
+  return {
+    argv: ["/usr/bin/sandbox-exec", "-p", commandProfile(input), ...input.argv],
+    env: { ...proofEnv(input.env), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir },
+  };
+}
+
+/** The folder commands make their temporary folder in: `/private/tmp` for the user's `/private/var/folders`, else `tmp`. Pure. */
+export function commandTempRoot(tmp: string): string {
+  return tmp === "/private/var/folders" || tmp.startsWith("/private/var/folders/") ? "/private/tmp" : tmp;
 }
