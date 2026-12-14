@@ -59,10 +59,15 @@ export function hooksDirOf(folder: string): Promise<string> {
 async function nestedGitPaths(worktree: string): Promise<string[]> {
   const found: string[] = [];
   const walk = async (folder: string): Promise<void> => {
-    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => null);
+    if (entries === null) {
+      // A folder that cannot be read may hide a nested repository: treat it as one.
+      if (folder !== worktree) found.push(join(folder, ".git"));
+      return;
+    }
     await Promise.all(entries.map(async (entry) => {
       const path = join(folder, entry.name);
-      if (entry.name === ".git") {
+      if (entry.name.toLowerCase() === ".git") {
         if (folder !== worktree) found.push(path);
       } else if (entry.isDirectory()) await walk(path);
     }));
