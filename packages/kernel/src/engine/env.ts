@@ -13,6 +13,8 @@ const PROOF_VARIABLES = [
   "SHELL", // the shell pnpm runs scripts with
   "TZ", // time zone of dates in test output
   "CI", // tools switch to non-interactive output, as in CI
+  "GIT_CONFIG_GLOBAL", // the sandbox's git configuration, kept by proof commands run inside it
+  "XDG_CONFIG_HOME", // where git and pnpm look for their user configuration
 ];
 
 /** Locale categories (`LC_ALL`, `LC_CTYPE`…), kept with LANG. */
