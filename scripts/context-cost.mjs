@@ -27,6 +27,9 @@ import { DEFAULT_CONFIG, localConfigPath, mainCheckout, resolveBounds, resolveCo
 /** Input-token equivalents of each kind of token. */
 export const WEIGHTS = Object.freeze({ input: 1, write5m: 1.25, write1h: 2, read: 0.1, output: 5 });
 
+/** The keys the loop may write to the local tuning file; `window` is never one of them. */
+const TUNABLE = ["mode", "compact", "compactLate", "handoff", "stop", "maxCompacts", "stopRepeatStep"];
+
 /** Characters per token, to estimate the size of a compact summary from its text. */
 const CHARS_PER_TOKEN = 4;
 
@@ -38,7 +41,7 @@ const RESUME_READ_MAX_TURN = 5;
 
 /**
  * @typedef {{ days: number, minCompacts: number, lookbackDays: number, step: number,
- *   handoffOnlyMinDays: number, alertCostFactor: number, alertRepeatDays: number }} LoopRules
+ *   handoffOnlyMinDays: number, handoffOnlyNoDataDays: number, alertCostFactor: number, alertRepeatDays: number }} LoopRules
  */
 
 /** @type {Readonly<LoopRules>} */
@@ -48,23 +51,24 @@ export const DEFAULT_LOOP = Object.freeze({
   lookbackDays: 30,
   step: 5,
   handoffOnlyMinDays: 7,
+  handoffOnlyNoDataDays: 14,
   alertCostFactor: 2,
   alertRepeatDays: 7,
 });
 
 /**
  * @typedef {{ at: number, input: number, write5m: number, write1h: number, read: number, output: number,
- *   ctx: number, tools: string[], copied: boolean }} Turn
+ *   ctx: number, tools: string[], messageId: string, copied: boolean }} Turn
  * @typedef {{ uuid: string, at: number, trigger: string, preTokens: number, turnIndex: number, summaryChars: number }} CompactEvent
  * @typedef {{ path: string, at: number, turnIndex: number }} FileEvent
- * @typedef {{ id: string, turns: Turn[], compacts: CompactEvent[], handoffWrites: FileEvent[], handoffReads: FileEvent[] }} Session
+ * @typedef {{ id: string, start: number, turns: Turn[], compacts: CompactEvent[], handoffWrites: FileEvent[], handoffReads: FileEvent[] }} Session
  * @typedef {{ uuid: string, session: string, at: number, trigger: string, preTokens: number, pct: number, after: number,
- *   summary: number, growth: number, writeWeight: number, freed: number, cost: number, saving: number, net: number,
+ *   summary: number, growth: number, firstCost: number, freed: number, cost: number, saving: number, net: number,
  *   turns: number, breakEven: number }} CompactMeasure
  * @typedef {{ from: string, to: string, path: string, at: number, endTokens: number, pct: number, after: number,
  *   freed: number, writeCost: number, reorientCost: number, reorientTurns: number, cost: number, saving: number,
  *   net: number, turns: number, breakEven: number }} HandoffMeasure
- * @typedef {{ key: string, text: string }} Alert
+ * @typedef {{ key: string, text: string, group?: string }} Alert
  * @typedef {{ at: string, from: Record<string, unknown>, to: Record<string, unknown>, reason: string, figures: Record<string, number> }} HistoryEntry
  * @typedef {{ lastRunAt?: string | undefined, alerts: Record<string, string> }} LoopState
  */
@@ -107,13 +111,11 @@ function isHandoffFile(path) {
  * and handoff file writes and reads, from the lines of its transcript.
  * @param {string} id
  * @param {string} jsonl
- * @param {Set<string>} seen message ids already read in other transcripts: a forked or resumed
- *   session copies its parent's lines, and those requests were paid once
  * @returns {Session}
  */
-export function parseSession(id, jsonl, seen = new Set()) {
+export function parseSession(id, jsonl) {
   /** @type {Session} */
-  const session = { id, turns: [], compacts: [], handoffWrites: [], handoffReads: [] };
+  const session = { id, start: 0, turns: [], compacts: [], handoffWrites: [], handoffReads: [] };
   /** @type {Map<string, Turn>} */
   const byMessage = new Map();
   /** @type {CompactEvent | null} */
@@ -129,6 +131,7 @@ export function parseSession(id, jsonl, seen = new Set()) {
     }
     if (!isRecord(entry) || entry["isSidechain"] === true) continue;
     const at = time(entry["timestamp"]);
+    if (session.start === 0 && at > 0) session.start = at;
     if (entry["type"] === "system" && entry["subtype"] === "compact_boundary") {
       const meta = isRecord(entry["compactMetadata"]) ? entry["compactMetadata"] : {};
       pendingSummary = {
@@ -162,13 +165,9 @@ export function parseSession(id, jsonl, seen = new Set()) {
       const ctx = input + written + read;
       // A replayed or synthetic entry (after a compact) carries no usage: it is no request.
       if (ctx <= 0) continue;
-      const copied = messageId !== "" && seen.has(messageId);
-      turn = { at, input, write5m: written - write1h, write1h, read, output: num(usage["output_tokens"]), ctx, tools: [], copied };
+      turn = { at, input, write5m: written - write1h, write1h, read, output: num(usage["output_tokens"]), ctx, tools: [], messageId, copied: false };
       session.turns.push(turn);
-      if (messageId !== "") {
-        byMessage.set(messageId, turn);
-        seen.add(messageId);
-      }
+      if (messageId !== "") byMessage.set(messageId, turn);
     }
     const content = message["content"];
     if (!Array.isArray(content)) continue;
@@ -188,11 +187,41 @@ export function parseSession(id, jsonl, seen = new Set()) {
 }
 
 /**
+ * A forked or resumed session copies its parent's lines, and those requests were paid once.
+ * Sessions are taken in the order they began (first entry; for a fork, which copies its
+ * parent's first entries, the transcript created first), and a request already seen in an
+ * earlier one is marked as copied. Sorts `items` in place.
+ * @param {{ session: Session, born: number }[]} items
+ * @returns {Session[]}
+ */
+export function markCopies(items) {
+  items.sort((a, b) => a.session.start - b.session.start || a.born - b.born || (a.session.id < b.session.id ? -1 : 1));
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (const { session } of items) {
+    for (const t of session.turns) {
+      if (t.messageId === "") continue;
+      t.copied = seen.has(t.messageId);
+      seen.add(t.messageId);
+    }
+  }
+  return items.map((x) => x.session);
+}
+
+/**
+ * Input-token equivalents of one request, without its output.
+ * @param {Turn} t
+ */
+export function inputCost(t) {
+  return t.input * WEIGHTS.input + t.write5m * WEIGHTS.write5m + t.write1h * WEIGHTS.write1h + t.read * WEIGHTS.read;
+}
+
+/**
  * Input-token equivalents of one request.
  * @param {Turn} t
  */
 export function turnCost(t) {
-  return t.input * WEIGHTS.input + t.write5m * WEIGHTS.write5m + t.write1h * WEIGHTS.write1h + t.read * WEIGHTS.read + t.output * WEIGHTS.output;
+  return inputCost(t) + t.output * WEIGHTS.output;
 }
 
 /** @param {Turn} t */
@@ -230,8 +259,10 @@ function pctOf(tokens, window) {
 
 /**
  * Cost and saving of each compact of a session that has at least one request after it.
- * Cost: the summary request (reads the whole context, writes the summary) plus the first
- * request after it, which writes the new context to the cache instead of reading it.
+ * Cost: the summary request (reads the whole context, writes the summary; not in the
+ * transcript, so estimated) plus what the first request after it paid for its context, as
+ * measured (part of it, the system prompt and tools, is still read from the cache), over
+ * reading it all from the cache.
  * Saving: the freed tokens (before − after) not read again on every later request, until the
  * next compact or the end of the session.
  * @param {Session} session
@@ -248,7 +279,8 @@ export function measureCompacts(session, window = DEFAULT_CONFIG.window) {
     if (first === undefined || c.preTokens <= 0) return;
     const freed = Math.max(0, c.preTokens - first.ctx);
     const summaryTokens = c.summaryChars / CHARS_PER_TOKEN;
-    const cost = c.preTokens * WEIGHTS.read + summaryTokens * WEIGHTS.output + first.ctx * (writeWeight(first) - WEIGHTS.read);
+    const firstCost = inputCost(first);
+    const cost = c.preTokens * WEIGHTS.read + summaryTokens * WEIGHTS.output + firstCost - first.ctx * WEIGHTS.read;
     const saving = savingOver(after, freed);
     const last = after[after.length - 1] ?? first;
     out.push({
@@ -261,7 +293,7 @@ export function measureCompacts(session, window = DEFAULT_CONFIG.window) {
       after: first.ctx,
       summary: Math.round(summaryTokens),
       growth: after.length > 1 ? Math.round((last.ctx - first.ctx) / (after.length - 1)) : NaN,
-      writeWeight: writeWeight(first),
+      firstCost: Math.round(firstCost),
       freed,
       cost: Math.round(cost),
       saving: Math.round(saving),
@@ -384,6 +416,7 @@ export function resolveLoop(raw) {
     lookbackDays: pick("lookbackDays", 1, 365),
     step: pick("step", 1, 20),
     handoffOnlyMinDays: pick("handoffOnlyMinDays", 1, 90),
+    handoffOnlyNoDataDays: pick("handoffOnlyNoDataDays", 1, 180),
     alertCostFactor: pick("alertCostFactor", 1, 100),
     alertRepeatDays: pick("alertRepeatDays", 1, 90),
   };
@@ -419,18 +452,20 @@ export function compactSample(all, loop, now) {
 }
 
 /**
- * @typedef {{ after: number, summary: number, growth: number, writeWeight: number, tokens: number, pct: number,
+ * @typedef {{ after: number, summary: number, growth: number, first: number, tokens: number, pct: number,
  *   perTurn: (tokens: number) => number }} Optimum
  */
 
 /**
  * The compact threshold that costs least per request in steady state. A session grows by
  * `growth` tokens per request from `after` (the context right after a compact) up to the
- * threshold P, then compacts. Per request, over one cycle of x = P − after tokens:
- *   reads   read·(after + x/2) + read·growth
- *   compact growth·(output·summary + writeWeight·after + read·x) / x
- * The minimum is at x = √(2·growth·(output·summary + writeWeight·after) / read).
- * Medians of the measured compacts give after, summary, growth and the cache write weight.
+ * threshold P, then compacts. A compact costs read·P (summary request) + output·summary +
+ * first − read·after (first: what the first request after it paid for its context), that is
+ * read·x + F with x = P − after and F = output·summary + first. Per request, over one cycle
+ * of x / growth requests:
+ *   f(x) = read·(after + x/2) + read·growth + growth·F / x
+ * The minimum is at x = √(2·growth·F / read).
+ * Medians of the measured compacts give after, summary, growth and first.
  * @param {readonly CompactMeasure[]} sample
  * @param {number} window
  * @returns {Optimum | null}
@@ -439,18 +474,18 @@ export function optimalCompact(sample, window) {
   const after = median(sample.map((c) => c.after));
   const summary = median(sample.map((c) => c.summary));
   const growth = median(sample.map((c) => c.growth));
-  const ww = median(sample.map((c) => c.writeWeight));
-  if (!(growth > 0) || !(after > 0) || !Number.isFinite(summary) || !(ww > 0)) return null;
-  const fixed = WEIGHTS.output * summary + ww * after;
+  const first = median(sample.map((c) => c.firstCost));
+  if (!(growth > 0) || !(after > 0) || !Number.isFinite(summary) || !(first > 0)) return null;
+  const fixed = WEIGHTS.output * summary + first;
   const x = Math.sqrt((2 * growth * fixed) / WEIGHTS.read);
   /** @param {number} tokens */
   const perTurn = (tokens) => {
     const span = tokens - after;
     if (span <= 0) return Infinity;
-    return Math.round(WEIGHTS.read * (after + span / 2) + WEIGHTS.read * growth + (growth * (fixed + WEIGHTS.read * span)) / span);
+    return Math.round(WEIGHTS.read * (after + span / 2) + WEIGHTS.read * growth + (growth * fixed) / span);
   };
   const tokens = after + x;
-  return { after, summary, growth, writeWeight: ww, tokens: Math.round(tokens), pct: Math.round((tokens * 1000) / window) / 10, perTurn };
+  return { after, summary, growth, first, tokens: Math.round(tokens), pct: Math.round((tokens * 1000) / window) / 10, perTurn };
 }
 
 /**
@@ -464,11 +499,6 @@ export function optimalCompact(sample, window) {
 function k(n) {
   if (!Number.isFinite(n)) return "?";
   return Math.abs(n) < 10_000 ? `${(n / 1000).toFixed(1)}k` : `${String(Math.round(n / 1000))}k`;
-}
-
-/** @param {number} now */
-function day(now) {
-  return new Date(now).toISOString().slice(0, 10);
 }
 
 /**
@@ -511,6 +541,7 @@ export function decideLoop(m, config, bounds, loop, history, now, since = 0) {
     medianTurnsAfter: median(sample.map((c) => c.turns)),
     medianAfter: opt?.after ?? NaN,
     medianSummary: opt?.summary ?? NaN,
+    medianFirstCost: opt?.first ?? NaN,
     medianGrowthPerTurn: opt?.growth ?? NaN,
     optimumPct: opt?.pct ?? NaN,
     perTurnAtCurrent: opt?.perTurn(currentTokens) ?? NaN,
@@ -529,15 +560,12 @@ export function decideLoop(m, config, bounds, loop, history, now, since = 0) {
     .map((s) => ({ id: s.id, pct: pctOf(s.maxTokens, config.window) }))
     .filter((s) => s.pct > bounds.stopMax)
     .sort((a, b) => b.pct - a.pct);
-  if (over.length > 0) {
-    const top = over.slice(0, 5).map((s) => `${s.id.slice(0, 8)} ${String(s.pct)} %`).join(", ");
-    alerts.push({ key: `over-stop:${day(now)}`, text: `${String(over.length)} sessions went above the ${String(bounds.stopMax)} % stop: ${top}${over.length > 5 ? ", ..." : ""}` });
+  for (const s of over) {
+    alerts.push({ key: `over-stop:${s.id}`, group: `sessions went above the ${String(bounds.stopMax)} % stop`, text: `${s.id.slice(0, 8)} ${String(s.pct)} %` });
   }
   const mean = ct.n > 0 ? ct.cost / ct.n : 0;
-  const costly = sample.filter((c) => c.at > since && mean > 0 && c.cost > loop.alertCostFactor * mean);
-  if (costly.length > 0) {
-    const list = costly.map((c) => `${c.session.slice(0, 8)} at ${String(c.pct)} % cost ${k(c.cost)}`).join(", ");
-    alerts.push({ key: `costly-compact:${day(now)}`, text: `${String(costly.length)} compacts cost over ${String(loop.alertCostFactor)}x the mean ${k(mean)}: ${list}` });
+  for (const c of sample.filter((x) => x.at > since && mean > 0 && x.cost > loop.alertCostFactor * mean)) {
+    alerts.push({ key: `costly-compact:${c.uuid}`, group: `compacts cost over ${String(loop.alertCostFactor)}x the mean ${k(mean)}`, text: `${c.session.slice(0, 8)} at ${String(c.pct)} % cost ${k(c.cost)}` });
   }
 
   /** @type {Record<string, unknown> | null} */
@@ -558,7 +586,7 @@ export function decideLoop(m, config, bounds, loop, history, now, since = 0) {
     } else if (opt === null) {
       recommendation = `keep compacts at ${String(config.compact)} % (no growth measured to place the optimum)`;
     } else {
-      const optText = `optimum ${String(opt.pct)} % (after ${k(opt.after)}, summary ${k(opt.summary)}, growth ${k(opt.growth)}/turn; per turn ${k(figures["perTurnAtCurrent"] ?? NaN)} at ${String(config.compact)} % vs ${k(figures["perTurnAtOptimum"] ?? NaN)} at optimum; ${summary})`;
+      const optText = `optimum ${String(opt.pct)} % (after ${k(opt.after)}, first request ${k(opt.first)}, summary ${k(opt.summary)}, growth ${k(opt.growth)}/turn; per turn ${k(figures["perTurnAtCurrent"] ?? NaN)} at ${String(config.compact)} % vs ${k(figures["perTurnAtOptimum"] ?? NaN)} at optimum; ${summary})`;
       const lo = bounds.compact[0];
       const hi = Math.min(bounds.compact[1], config.handoff);
       const direction = opt.pct < config.compact - loop.step / 2 ? -1 : opt.pct > config.compact + loop.step / 2 ? 1 : 0;
@@ -576,13 +604,20 @@ export function decideLoop(m, config, bounds, loop, history, now, since = 0) {
     }
   } else {
     const entered = [...history].reverse().find((h) => h.to["mode"] === "handoff-only");
-    const days = entered === undefined ? 0 : (now - time(entered.at)) / 86_400_000;
+    const enteredAt = entered === undefined ? 0 : time(entered.at);
+    const days = entered === undefined ? 0 : (now - enteredAt) / 86_400_000;
+    const measuredSince = m.handoffs.filter((h) => h.at >= enteredAt).length;
     if (entered !== undefined && days >= loop.handoffOnlyMinDays && ht.n > 0 && ht.net < 0) {
       patch = { mode: "compact" };
       reason = `handoff-only for ${String(Math.floor(days))} days and handoffs cost more than they save (n=${String(ht.n)}, cost ${k(ht.cost)}, saving ${k(ht.saving)})`;
       recommendation = "re-enable compacts";
+    } else if (entered !== undefined && days >= loop.handoffOnlyNoDataDays && measuredSince === 0) {
+      patch = { mode: "compact" };
+      reason = `handoff-only for ${String(Math.floor(days))} days and no handoff measured since: back to compacts to measure again`;
+      recommendation = "re-enable compacts (no handoff data)";
+      alerts.push({ key: "handoff-only-no-data", text: `no handoff measured in ${String(Math.floor(days))} days of handoff-only: mode set back to compact` });
     } else {
-      recommendation = "keep handoff-only";
+      recommendation = entered === undefined ? "keep handoff-only (set by hand: the loop does not undo it)" : "keep handoff-only";
     }
   }
 
@@ -613,6 +648,48 @@ export function freshAlerts(alerts, state, now, repeatDays) {
   });
 }
 
+/**
+ * The state after a run: the alerts sent now recorded, those older than `repeatDays`
+ * dropped (they may be sent again anyway), so the file does not grow forever.
+ * @param {LoopState} state
+ * @param {readonly Alert[]} sent
+ * @param {number} now
+ * @param {number} repeatDays
+ * @returns {LoopState}
+ */
+export function nextState(state, sent, now, repeatDays) {
+  /** @type {Record<string, string>} */
+  const alerts = {};
+  for (const [key, at] of Object.entries(state.alerts)) if (now - time(at) < repeatDays * 86_400_000) alerts[key] = at;
+  const stamp = new Date(now).toISOString();
+  for (const a of sent) alerts[a.key] = stamp;
+  return { lastRunAt: stamp, alerts };
+}
+
+/**
+ * One coordination-log text per alert, alerts of a group joined in one line (the first 5
+ * items named).
+ * @param {readonly Alert[]} alerts
+ * @returns {string[]}
+ */
+export function renderAlerts(alerts) {
+  /** @type {string[]} */
+  const out = [];
+  /** @type {Map<string, string[]>} */
+  const groups = new Map();
+  for (const a of alerts) {
+    if (a.group === undefined) {
+      out.push(a.text);
+      continue;
+    }
+    const items = groups.get(a.group) ?? [];
+    if (items.length === 0) groups.set(a.group, items);
+    items.push(a.text);
+  }
+  for (const [group, items] of groups) out.push(`${String(items.length)} ${group}: ${items.slice(0, 5).join(", ")}${items.length > 5 ? ", ..." : ""}`);
+  return out;
+}
+
 /** @param {number} now */
 export function coordStamp(now) {
   return `${new Date(now).toISOString().slice(0, 16)}Z`;
@@ -640,34 +717,23 @@ export function projectFolders(projectsDir, main) {
  * @returns {Session[]}
  */
 function readSessions(folders, notBefore) {
-  /** @type {{ path: string, name: string, mtime: number }[]} */
-  const files = [];
+  /** @type {{ session: Session, born: number }[]} */
+  const items = [];
   for (const folder of folders) {
     for (const name of readdirSync(folder)) {
       if (!name.endsWith(".jsonl")) continue;
       const path = join(folder, name);
       try {
-        const mtime = statSync(path).mtimeMs;
-        if (mtime >= notBefore) files.push({ path, name, mtime });
-      } catch {
-        // gone since the listing
+        const stat = statSync(path);
+        if (stat.mtimeMs < notBefore) continue;
+        items.push({ session: parseSession(name.slice(0, -".jsonl".length), readFileSync(path, "utf8")), born: stat.birthtimeMs || stat.ctimeMs });
+      } catch (error) {
+        // A transcript gone since the listing is skipped; any other error stops the run.
+        if (!isRecord(error) || error["code"] !== "ENOENT") throw error;
       }
     }
   }
-  // Oldest first, so a parent transcript claims the requests its forks copied.
-  files.sort((a, b) => a.mtime - b.mtime);
-  /** @type {Set<string>} */
-  const seen = new Set();
-  /** @type {Session[]} */
-  const sessions = [];
-  for (const f of files) {
-    try {
-      sessions.push(parseSession(f.name.slice(0, -".jsonl".length), readFileSync(f.path, "utf8"), seen));
-    } catch {
-      // An unreadable transcript is skipped; the report counts what it could read.
-    }
-  }
-  return sessions;
+  return markCopies(items);
 }
 
 /** @param {string} path @returns {unknown} */
@@ -739,12 +805,12 @@ function textReport(m, result, config) {
   lines.push(
     "",
     `Sample: ${fmt(f["compacts"] ?? 0)} compacts, cost ${fmt(f["compactCost"] ?? 0)}, saving ${fmt(f["compactSaving"] ?? 0)}, net ${fmt(f["compactNet"] ?? 0)}; median at ${fmt(f["medianCompactPct"] ?? NaN)} %, break-even ${fmt(f["medianBreakEvenTurns"] ?? NaN)} turns, ${fmt(f["medianTurnsAfter"] ?? NaN)} turns after`,
-    `        context after compact ${fmt(f["medianAfter"] ?? NaN)}, summary ${fmt(f["medianSummary"] ?? NaN)}, growth ${fmt(f["medianGrowthPerTurn"] ?? NaN)}/turn: optimum ${fmt(f["optimumPct"] ?? NaN)} %, per turn ${fmt(f["perTurnAtCurrent"] ?? NaN)} at ${String(config.compact)} % vs ${fmt(f["perTurnAtOptimum"] ?? NaN)} at optimum`,
+    `        context after compact ${fmt(f["medianAfter"] ?? NaN)}, its first request ${fmt(f["medianFirstCost"] ?? NaN)}, summary ${fmt(f["medianSummary"] ?? NaN)}, growth ${fmt(f["medianGrowthPerTurn"] ?? NaN)}/turn: optimum ${fmt(f["optimumPct"] ?? NaN)} %, per turn ${fmt(f["perTurnAtCurrent"] ?? NaN)} at ${String(config.compact)} % vs ${fmt(f["perTurnAtOptimum"] ?? NaN)} at optimum`,
     `        ${fmt(f["handoffs"] ?? 0)} handoffs, cost ${fmt(f["handoffCost"] ?? 0)}, saving ${fmt(f["handoffSaving"] ?? 0)}, net ${fmt(f["handoffNet"] ?? 0)}`,
     `Recommendation: ${result.recommendation}`,
   );
   if (result.decision !== null) lines.push(`Decision: ${result.decision}`);
-  for (const a of result.alerts) lines.push(`Alert: ${a.text}`);
+  for (const text of renderAlerts(result.alerts)) lines.push(`Alert: ${text}`);
   return lines.join("\n");
 }
 
@@ -799,23 +865,19 @@ export function run(argv, env, print) {
     const coord = [];
     if (result.patch !== null && result.history !== null) {
       const next = { ...(isRecord(override) ? override : {}), ...result.patch };
-      const checked = resolveConfig(repoRecord["config"], next, bounds);
+      const checked = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (resolveConfig(repoRecord["config"], next, bounds)));
+      // Only tunable keys, with their checked values: whatever else the file held is dropped.
       /** @type {Record<string, unknown>} */
-      const written = { ...(isRecord(override) ? override : {}) };
-      const checkedRecord = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (checked));
-      for (const key of Object.keys(result.patch)) written[key] = checkedRecord[key];
+      const written = {};
+      for (const key of TUNABLE) if (key in next) written[key] = checked[key];
       writeFileSync(configPath, `${JSON.stringify(written, null, 2)}\n`);
       appendFileSync(historyPath, `${JSON.stringify(result.history)}\n`);
       coord.push(`${stamp} [context-cost] DECISION ${result.decision ?? ""}`);
     }
     const fresh = freshAlerts(result.alerts, state, now, loop.alertRepeatDays);
-    for (const a of fresh) {
-      coord.push(`${stamp} [context-cost] ALERT ${a.text}`);
-      state.alerts[a.key] = new Date(now).toISOString();
-    }
+    for (const text of renderAlerts(fresh)) coord.push(`${stamp} [context-cost] ALERT ${text}`);
     if (coord.length > 0) appendFileSync(coordPath, `${coord.join("\n")}\n`);
-    state.lastRunAt = new Date(now).toISOString();
-    writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+    writeFileSync(statePath, `${JSON.stringify(nextState(state, fresh, now, loop.alertRepeatDays), null, 2)}\n`);
   }
 
   print(args.json ? JSON.stringify({ config, measures: m, result }, null, 2) : textReport(m, result, config));

@@ -85,6 +85,16 @@ describe("context-cost CLI (ADR-0069, cost loop)", () => {
     expect(JSON.parse(readFileSync(w.local, "utf8"))).toEqual({ compact: 30, compactLate: 40 });
   });
 
+  it("--apply rewrites a hostile local file with checked tunable values only: no window, stop not below the handoff bound", () => {
+    const w = workspace();
+    mkdirSync(join(w.dir, "context"), { recursive: true });
+    writeFileSync(w.local, JSON.stringify({ window: 10_000_000, stop: 1, compact: 99, junk: true }));
+    const report = JSON.parse(cli(w, "--json").stdout) as { config: Record<string, unknown> };
+    expect(report.config).toMatchObject({ window: 400_000, stop: 50, handoff: 50, compact: 50 });
+    expect(cli(w, "--apply").status).toBe(0);
+    expect(JSON.parse(readFileSync(w.local, "utf8"))).toEqual({ stop: 50, compact: 45, compactLate: 45 });
+  });
+
   it("fails with a message on an unknown argument", () => {
     const out = cli(workspace(), "--bogus");
     expect(out.status).toBe(1);

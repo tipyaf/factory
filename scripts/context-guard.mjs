@@ -11,7 +11,7 @@
  * Plain JavaScript with no dependency, so it runs on whatever `node` the hook shell finds
  * (the hook shell may not use the repository's Node version).
  */
-import { closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -22,6 +22,14 @@ import { pathToFileURL } from "node:url";
 export const DEFAULT_WINDOW = 400_000;
 /** Next window size assumed when the measured tokens exceed the configured one. */
 export const LARGE_WINDOW = 1_000_000;
+/**
+ * The real context windows of the models in use (Sonnet/Haiku 200k, Opus 5.5 400k, 1M): a
+ * configured or environment window outside this range is forced into it, so no setting can
+ * make a full context read as nearly empty.
+ */
+export const WINDOW_LIMITS = Object.freeze(/** @type {[number, number]} */ ([200_000, LARGE_WINDOW]));
+/** The error log of the guard, in its state folder, is cut back past this size. */
+const ERROR_LOG_MAX_BYTES = 64 * 1024;
 /** Bytes read from the end of the transcript to find the latest usage. */
 const TAIL_BYTES = 512 * 1024;
 /** State files older than this are removed at session start. */
@@ -101,7 +109,8 @@ export function resolveBounds(raw) {
 
 /**
  * Merges the repository defaults and the local override, then forces every value inside
- * the bounds and keeps compact < compactLate < handoff < stop.
+ * the bounds and keeps compact < compactLate < handoff < stop. The window comes from the
+ * repository file only, inside WINDOW_LIMITS.
  * @param {unknown} base the `config` of the repository file
  * @param {unknown} override the local, machine-tuned file
  * @param {Bounds} bounds
@@ -111,8 +120,11 @@ export function resolveConfig(base, override, bounds) {
   const merged = { ...(isRecord(base) ? base : {}), ...(isRecord(override) ? override : {}) };
   const d = DEFAULT_CONFIG;
   const mode = merged["mode"] === "handoff-only" ? "handoff-only" : "compact";
-  const window = bounded(merged["window"], d.window, 1000, 10_000_000);
-  const stop = bounded(merged["stop"], d.stop, 1, bounds.stopMax);
+  // The window is a fact about the model, not a tuning: only the reviewed repository file
+  // (or FACTORY_CONTEXT_WINDOW, see windowSize) sets it, never the local override.
+  const window = bounded(isRecord(base) ? base["window"] : undefined, d.window, WINDOW_LIMITS[0], WINDOW_LIMITS[1]);
+  // The stop never goes below the lowest handoff threshold, so it cannot drag handoff out of its bounds.
+  const stop = bounded(merged["stop"], d.stop, Math.min(bounds.handoff[0], bounds.stopMax), bounds.stopMax);
   const handoff = Math.min(bounded(merged["handoff"], d.handoff, bounds.handoff[0], bounds.handoff[1]), stop);
   const compact = Math.min(bounded(merged["compact"], d.compact, bounds.compact[0], bounds.compact[1]), handoff);
   const compactLate = bounded(merged["compactLate"], compact + 10, compact, handoff);
@@ -273,8 +285,9 @@ export function latestUsage(jsonl) {
 }
 
 /**
- * The window size: FACTORY_CONTEXT_WINDOW when set, otherwise the configured one; a window
- * the measurement already exceeds cannot be the right one, so the large window is assumed.
+ * The window size: FACTORY_CONTEXT_WINDOW when set, otherwise the configured one, both forced
+ * into WINDOW_LIMITS; a window the measurement already exceeds cannot be the right one, so
+ * the large window is assumed.
  * @param {number} tokens
  * @param {string | undefined} override
  * @param {number} configured
@@ -282,7 +295,8 @@ export function latestUsage(jsonl) {
  */
 export function windowSize(tokens, override, configured = DEFAULT_WINDOW) {
   const fromEnv = override !== undefined && /^\d+$/.test(override) ? Number(override) : 0;
-  const base = fromEnv > 0 ? fromEnv : configured > 0 ? configured : DEFAULT_WINDOW;
+  const chosen = fromEnv > 0 ? fromEnv : configured > 0 ? configured : DEFAULT_WINDOW;
+  const base = Math.min(WINDOW_LIMITS[1], Math.max(WINDOW_LIMITS[0], chosen));
   return tokens > base ? Math.max(LARGE_WINDOW, tokens) : base;
 }
 
@@ -399,13 +413,79 @@ function loadState(path) {
   return initialState();
 }
 
-/** @param {string} dir */
-function pruneOld(dir) {
-  const now = Date.now();
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    if (now - statSync(path).mtimeMs > STATE_TTL_MS) rmSync(path, { force: true });
+/**
+ * Writes the state through a temporary file and a rename, so a concurrent reader never sees
+ * a half-written file.
+ * @param {string} path
+ * @param {GuardState} state
+ */
+export function writeState(path, state) {
+  const tmp = `${path}.${String(process.pid)}.${String(Date.now())}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(state));
+    renameSync(tmp, path);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
   }
+}
+
+/**
+ * Removes state files older than the TTL. Another session starting at the same time may
+ * remove a file first: a file gone between the listing and the check is skipped.
+ * @param {string} dir
+ * @param {number} now
+ */
+export function pruneOld(dir, now = Date.now()) {
+  for (const name of readdirSync(dir)) {
+    if (name === ERROR_LOG) continue;
+    const path = join(dir, name);
+    try {
+      if (now - statSync(path).mtimeMs > STATE_TTL_MS) rmSync(path, { force: true });
+    } catch (error) {
+      if (!isRecord(error) || error["code"] !== "ENOENT") throw error;
+    }
+  }
+}
+
+/** The guard's own error log, in its state folder. */
+const ERROR_LOG = "errors.log";
+
+/**
+ * The state folder: FACTORY_CONTEXT_GUARD_DIR, or `factory-context-guard` in the temp folder.
+ * @param {Record<string, string | undefined>} env
+ */
+export function stateDir(env) {
+  return env["FACTORY_CONTEXT_GUARD_DIR"] ?? join(tmpdir(), "factory-context-guard");
+}
+
+/**
+ * The guard never blocks a session, but an error is not lost: one line in `errors.log` in
+ * the state folder (cut back past 64 KiB) and one on stderr, which Claude Code keeps out of
+ * the model's context on exit 0.
+ * @param {unknown} error
+ * @param {Record<string, string | undefined>} env
+ * @param {number} now
+ */
+export function reportError(error, env, now = Date.now()) {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const line = `${new Date(now).toISOString()} ${text.replace(/\s+/g, " ")}\n`;
+  try {
+    const dir = stateDir(env);
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, ERROR_LOG);
+    let size = 0;
+    try {
+      size = statSync(path).size;
+    } catch {
+      size = 0;
+    }
+    if (size > ERROR_LOG_MAX_BYTES) writeFileSync(path, line);
+    else appendFileSync(path, line);
+  } catch {
+    // Nowhere to write: stderr below still carries it.
+  }
+  process.stderr.write(`context-guard: ${line}`);
 }
 
 /**
@@ -431,7 +511,7 @@ export function run(stdin, env) {
   const event = input["hook_event_name"];
   if (typeof sessionId !== "string" || sessionId === "" || typeof event !== "string") return;
 
-  const dir = env["FACTORY_CONTEXT_GUARD_DIR"] ?? join(tmpdir(), "factory-context-guard");
+  const dir = stateDir(env);
   mkdirSync(dir, { recursive: true });
   const path = statePath(dir, sessionId);
   const state = loadState(path);
@@ -455,7 +535,7 @@ export function run(stdin, env) {
     return;
   }
 
-  if (JSON.stringify(result.state) !== JSON.stringify(state)) writeFileSync(path, JSON.stringify(result.state));
+  if (JSON.stringify(result.state) !== JSON.stringify(state)) writeState(path, result.state);
   if (result.message !== null) output(event, result.message);
 }
 
@@ -468,8 +548,9 @@ function main() {
   process.stdin.on("end", () => {
     try {
       run(Buffer.concat(chunks).toString("utf8"), process.env);
-    } catch {
-      // Fail-safe: the guard never disturbs a session.
+    } catch (error) {
+      // Fail-safe: the guard never disturbs a session, but it records what went wrong.
+      reportError(error, process.env);
     }
     process.exit(0);
   });

@@ -8,12 +8,16 @@ import {
   decideLoop,
   dedupeCompacts,
   freshAlerts,
+  inputCost,
+  markCopies,
   measureCompacts,
   measureHandoffs,
   median,
+  nextState,
   optimalCompact,
   parseArgs,
   parseSession,
+  renderAlerts,
   resolveLoop,
   turnCost,
 } from "../../context-cost.mjs";
@@ -75,7 +79,7 @@ function measure(over: Partial<Measure> = {}): Measure {
     after: 100_000,
     summary: 4000,
     growth: 2000,
-    writeWeight: 2,
+    firstCost: 200_000,
     freed: 100_000,
     cost: 100_000,
     saving: 300_000,
@@ -105,7 +109,8 @@ describe("parseSession", () => {
     ].join("\n");
     const s = parseSession("s", text);
     expect(s.turns).toHaveLength(1);
-    expect(s.turns[0]).toEqual({ at: T0, input: 10, write5m: 100, write1h: 300, read: 1000, output: 50, ctx: 1410, tools: ["Read", "Bash"], copied: false });
+    expect(s.turns[0]).toEqual({ at: T0, input: 10, write5m: 100, write1h: 300, read: 1000, output: 50, ctx: 1410, tools: ["Read", "Bash"], messageId: "m1", copied: false });
+    expect(s.start).toBe(T0);
   });
 
   it("records a compact with its summary size and the handoff file writes and reads", () => {
@@ -121,18 +126,28 @@ describe("parseSession", () => {
     expect(s.handoffReads).toEqual([{ path: "/u/factory-handoffs/task.md", at: T0 + 2 * MIN, turnIndex: 1 }]);
   });
 
-  it("marks the requests a forked transcript copied from one already read", () => {
-    const seen = new Set<string>();
-    parseSession("parent", assistant("m1", T0, { read: 100 }), seen);
-    const fork = parseSession("fork", [assistant("m1", T0, { read: 100 }), assistant("m2", T0 + MIN, { read: 200 })].join("\n"), seen);
+  it("marks the requests a fork copied, whatever order the transcripts come in", () => {
+    // The fork copies the parent's first entries (same timestamps) and is created later; the
+    // parent keeps running after the fork, so its transcript may be modified last.
+    const parent = parseSession("parent", [assistant("m1", T0, { read: 100 }), assistant("m3", T0 + 5 * MIN, { read: 300 })].join("\n"));
+    const fork = parseSession("fork", [assistant("m1", T0, { read: 100 }), assistant("m2", T0 + MIN, { read: 200 })].join("\n"));
+    const ordered = markCopies([
+      { session: fork, born: T0 + MIN },
+      { session: parent, born: T0 },
+    ]);
+    expect(ordered.map((x) => x.id)).toEqual(["parent", "fork"]);
+    expect(parent.turns.map((t) => t.copied)).toEqual([false, false]);
     expect(fork.turns.map((t) => t.copied)).toEqual([true, false]);
+    const later = parseSession("later", assistant("m9", T0 - MIN, { read: 1 }));
+    expect(markCopies([{ session: fork, born: 0 }, { session: later, born: T0 }]).map((x) => x.id)).toEqual(["later", "fork"]);
   });
 });
 
 describe("turnCost", () => {
   it("weighs each kind of token", () => {
-    const t = { at: 0, input: 1000, write5m: 1000, write1h: 1000, read: 1000, output: 1000, ctx: 4000, tools: [], copied: false };
+    const t = { at: 0, input: 1000, write5m: 1000, write1h: 1000, read: 1000, output: 1000, ctx: 4000, tools: [], messageId: "", copied: false };
     expect(turnCost(t)).toBeCloseTo(1000 * (WEIGHTS.input + WEIGHTS.write5m + WEIGHTS.write1h + WEIGHTS.read + WEIGHTS.output));
+    expect(inputCost(t)).toBeCloseTo(1000 * (WEIGHTS.input + WEIGHTS.write5m + WEIGHTS.write1h + WEIGHTS.read));
   });
 });
 
@@ -141,12 +156,20 @@ describe("measureCompacts", () => {
     const s = parseSession("s", compactedSession("s", T0, 200_000, 100_000, 3));
     const [m] = measureCompacts(s, 400_000);
     // cost = 200k × 0.1 + 1000 summary tokens × 5 + 100k × (2 − 0.1); saving = 100k × 0.1 × 4 requests
-    expect(m).toMatchObject({ uuid: "s-b", preTokens: 200_000, pct: 50, after: 100_000, summary: 1000, growth: 2000, writeWeight: 2, freed: 100_000 });
+    expect(m).toMatchObject({ uuid: "s-b", preTokens: 200_000, pct: 50, after: 100_000, summary: 1000, growth: 2000, firstCost: 200_000, freed: 100_000 });
     expect(m?.cost).toBe(215_000);
     expect(m?.saving).toBe(40_000);
     expect(m?.net).toBe(-175_000);
     expect(m?.turns).toBe(4);
     expect(m?.breakEven).toBe(21.5);
+  });
+
+  it("costs the first request after a compact as measured: the part still read from the cache is not a rewrite", () => {
+    const text = [boundary("b", T0, 200_000), summary(4000), assistant("a", T0 + MIN, { read: 40_000, write1h: 60_000 }), assistant("b", T0 + 2 * MIN, { read: 100_000 })].join("\n");
+    const [m] = measureCompacts(parseSession("s", text), 400_000);
+    // first request: 40k × 0.1 + 60k × 2 = 124k; cost = 200k × 0.1 + 1000 × 5 + 124k − 100k × 0.1
+    expect(m?.firstCost).toBe(124_000);
+    expect(m?.cost).toBe(139_000);
   });
 
   it("counts a request after a cold cache at the cache write weight", () => {
@@ -229,15 +252,18 @@ describe("dedupeCompacts and compactSample", () => {
 });
 
 describe("optimalCompact", () => {
-  it("places the cheapest threshold at after + √(2·growth·(output·summary + write·after) / read)", () => {
-    const opt = optimalCompact([measure()], 400_000);
-    const x = Math.sqrt((2 * 2000 * (5 * 4000 + 2 * 100_000)) / 0.1);
+  it("places the cheapest threshold at after + √(2·growth·(output·summary + first request) / read)", () => {
+    const opt = optimalCompact([measure({ firstCost: 124_000 })], 400_000);
+    const fixed = 5 * 4000 + 124_000;
+    const x = Math.sqrt((2 * 2000 * fixed) / 0.1);
     expect(opt?.tokens).toBe(Math.round(100_000 + x));
     expect(opt?.pct).toBe(Math.round(((100_000 + x) * 1000) / 400_000) / 10);
     const best = opt?.perTurn(opt.tokens) ?? 0;
     expect(opt?.perTurn(140_000)).toBeGreaterThan(best);
     expect(opt?.perTurn(260_000)).toBeGreaterThan(best);
     expect(opt?.perTurn(90_000)).toBe(Infinity);
+    // read·(after + x/2) + read·growth + growth·F/x, read·growth counted once
+    expect(opt?.perTurn(200_000)).toBe(Math.round(0.1 * (100_000 + 50_000) + 0.1 * 2000 + (2000 * fixed) / 100_000));
   });
 
   it("gives no optimum without a measured growth", () => {
@@ -251,9 +277,9 @@ describe("decideLoop", () => {
   const loop = DEFAULT_LOOP;
   const sessions = [session("s", 100_000)];
   // optimum ≈ 16 %, 35 % and 72 % of a 400k window
-  const low = { after: 50_000, summary: 1000, growth: 100 };
-  const at35 = { after: 100_000, summary: 0, growth: 400 };
-  const high = { after: 150_000, summary: 5000, growth: 3000 };
+  const low = { after: 50_000, summary: 1000, growth: 100, firstCost: 100_000 };
+  const at35 = { after: 100_000, summary: 0, growth: 400, firstCost: 200_000 };
+  const high = { after: 150_000, summary: 5000, growth: 3000, firstCost: 300_000 };
 
   it("changes nothing with fewer compacts than the minimum", () => {
     const r = decideLoop({ compacts: measures(4, low), handoffs: [], sessions }, config, DEFAULT_BOUNDS, loop, [], NOW);
@@ -303,6 +329,18 @@ describe("decideLoop", () => {
     expect(merged.stop).toBe(60);
   });
 
+  it("goes back to compacts, with an alert, after 14 days of handoff-only with no handoff measured", () => {
+    const handoffOnly = resolveConfig(DEFAULT_CONFIG, { mode: "handoff-only" }, DEFAULT_BOUNDS);
+    const entered = (days: number) => [{ at: new Date(NOW - days * DAY).toISOString(), from: { mode: "compact" }, to: { mode: "handoff-only" }, reason: "", figures: {} }];
+    const r = decideLoop({ compacts: [], handoffs: [], sessions }, handoffOnly, DEFAULT_BOUNDS, loop, entered(15), NOW);
+    expect(r.patch).toEqual({ mode: "compact" });
+    expect(r.alerts.map((a) => a.key)).toContain("handoff-only-no-data");
+    expect(decideLoop({ compacts: [], handoffs: [], sessions }, handoffOnly, DEFAULT_BOUNDS, loop, entered(10), NOW).patch).toBeNull();
+    const set = decideLoop({ compacts: [], handoffs: [], sessions }, handoffOnly, DEFAULT_BOUNDS, loop, [], NOW);
+    expect(set.patch).toBeNull();
+    expect(set.recommendation).toContain("set by hand");
+  });
+
   it("re-enables compacts after a week of handoff-only when handoffs cost more than they save", () => {
     const handoffOnly = resolveConfig(DEFAULT_CONFIG, { mode: "handoff-only" }, DEFAULT_BOUNDS);
     const losing = [{ from: "a", to: "b", path: "p", at: NOW - DAY, endTokens: 0, pct: 0, after: 0, freed: 0, writeCost: 0, reorientCost: 0, reorientTurns: 0, cost: 300_000, saving: 100_000, net: -200_000, turns: 3, breakEven: 1 }];
@@ -314,13 +352,14 @@ describe("decideLoop", () => {
     expect(decideLoop({ compacts: [], handoffs: losing, sessions }, handoffOnly, DEFAULT_BOUNDS, loop, [], NOW).patch).toBeNull();
   });
 
-  it("alerts once per run on sessions above the stop and costly compacts, only those after the last run", () => {
+  it("alerts per session above the stop and per costly compact, grouped in one line each, only those after the last run", () => {
     const many = [session("a1111111", 300_000), session("b2222222", 200_000), session("c3333333", 250_000, T0 - 3 * DAY)];
     const costly = [...measures(5, { cost: 100_000, saving: 900_000 }), measure({ uuid: "big", session: "dddddddd-x", cost: 1_000_000, saving: 9_000_000 })];
     const r = decideLoop({ compacts: costly, handoffs: [], sessions: many }, config, DEFAULT_BOUNDS, loop, [], NOW);
-    const over = r.alerts.find((a) => a.key.startsWith("over-stop:"));
-    expect(over?.text).toBe("2 sessions went above the 60 % stop: a1111111 75 %, c3333333 62.5 %");
-    expect(r.alerts.find((a) => a.key.startsWith("costly-compact:"))?.text).toMatch(/^1 compacts cost over 2x the mean .*: dddddddd at 50 % cost 1000k$/);
+    expect(r.alerts.map((a) => a.key)).toEqual(["over-stop:a1111111", "over-stop:c3333333", "costly-compact:big"]);
+    const lines = renderAlerts(r.alerts);
+    expect(lines[0]).toBe("2 sessions went above the 60 % stop: a1111111 75 %, c3333333 62.5 %");
+    expect(lines[1]).toMatch(/^1 compacts cost over 2x the mean .*: dddddddd at 50 % cost 1000k$/);
     const later = decideLoop({ compacts: costly, handoffs: [], sessions: many }, config, DEFAULT_BOUNDS, loop, [], NOW, T0 + 1);
     expect(later.alerts.filter((a) => a.key.startsWith("over-stop") || a.key.startsWith("costly"))).toEqual([]);
   });
@@ -333,6 +372,22 @@ describe("decideLoop", () => {
 });
 
 describe("helpers", () => {
+  it("sends an alert about the same session at most once in 7 days, across days, and prunes the state", () => {
+    const alert = { key: "over-stop:a1111111", text: "a1111111 75 %", group: "g" };
+    let state = nextState({ alerts: {} }, [alert], NOW, 7);
+    expect(state).toEqual({ lastRunAt: new Date(NOW).toISOString(), alerts: { "over-stop:a1111111": new Date(NOW).toISOString() } });
+    expect(freshAlerts([alert], state, NOW + DAY, 7)).toEqual([]);
+    expect(freshAlerts([alert], state, NOW + 6 * DAY, 7)).toEqual([]);
+    expect(freshAlerts([alert], state, NOW + 7 * DAY, 7)).toEqual([alert]);
+    state = nextState(state, [], NOW + 8 * DAY, 7);
+    expect(state.alerts).toEqual({});
+  });
+
+  it("renderAlerts names at most 5 items of a group", () => {
+    const items = Array.from({ length: 7 }, (_, i) => ({ key: String(i), text: `s${String(i)}`, group: "sessions" }));
+    expect(renderAlerts([{ key: "x", text: "plain" }, ...items])).toEqual(["plain", "7 sessions: s0, s1, s2, s3, s4, ..."]);
+  });
+
   it("freshAlerts drops alerts already sent within the repeat window", () => {
     const alerts = [
       { key: "a", text: "" },

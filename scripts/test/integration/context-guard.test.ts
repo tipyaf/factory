@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { initialState, pruneOld, reportError, writeState } from "../../context-guard.mjs";
 
 const SCRIPT = join(import.meta.dirname, "..", "..", "context-guard.mjs");
 const dirs: string[] = [];
@@ -30,7 +31,7 @@ function hook(stdin: string, stateDir: string, localConfig = join(stateDir, "non
       FACTORY_CONTEXT_WINDOW: "400000",
     },
   });
-  return { status: result.status, stdout: result.stdout };
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 function transcript(dir: string, tokens: number): string {
@@ -51,7 +52,7 @@ describe("context-guard hook entry point (ADR-0069)", () => {
     expect(parsed.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(parsed.hookSpecificOutput.additionalContext).toContain("Context at 37 %");
     const second = hook(input("PostToolUse"), join(dir, "state"));
-    expect(second).toEqual({ status: 0, stdout: "" });
+    expect(second).toEqual({ status: 0, stdout: "", stderr: "" });
   });
 
   it("counts a compact from SessionStart and keeps the state out of the repository", () => {
@@ -75,9 +76,40 @@ describe("context-guard hook entry point (ADR-0069)", () => {
   it("exits 0 silently on bad input, a missing transcript or a subagent", () => {
     const dir = workspace();
     const state = join(dir, "state");
-    expect(hook("not json", state)).toEqual({ status: 0, stdout: "" });
-    expect(hook(JSON.stringify({ session_id: "s", hook_event_name: "UserPromptSubmit", transcript_path: join(dir, "none") }), state)).toEqual({ status: 0, stdout: "" });
+    expect(hook("not json", state)).toMatchObject({ status: 0, stdout: "" });
+    expect(hook(JSON.stringify({ session_id: "s", hook_event_name: "UserPromptSubmit", transcript_path: join(dir, "none") }), state)).toMatchObject({ status: 0, stdout: "" });
     const sub = JSON.stringify({ session_id: "s", agent_id: "a", hook_event_name: "PostToolUse", transcript_path: transcript(dir, 300_000) });
-    expect(hook(sub, state)).toEqual({ status: 0, stdout: "" });
+    expect(hook(sub, state)).toMatchObject({ status: 0, stdout: "" });
+  });
+
+  it("records an error in errors.log and on stderr instead of swallowing it", () => {
+    const dir = workspace();
+    const state = join(dir, "state");
+    const out = hook("not json", state);
+    expect(out.status).toBe(0);
+    expect(out.stderr).toMatch(/^context-guard: .*SyntaxError/);
+    expect(readFileSync(join(state, "errors.log"), "utf8")).toMatch(/^\d{4}-\d\d-\d\dT.*SyntaxError.*\n$/);
+    reportError(new Error("second"), { FACTORY_CONTEXT_GUARD_DIR: state }, Date.parse("2026-12-14T00:00:00Z"));
+    expect(readFileSync(join(state, "errors.log"), "utf8").trim().split("\n")).toHaveLength(2);
+  });
+
+  it("writes the state atomically and prunes old files, tolerating a file removed meanwhile", () => {
+    const dir = workspace();
+    const path = join(dir, "s.json");
+    writeState(path, initialState());
+    writeState(path, { lastBand: "handoff", lastPct: 56, compacts: 2 });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ lastBand: "handoff", lastPct: 56, compacts: 2 });
+    expect(readdirSync(dir)).toEqual(["s.json"]);
+    const old = join(dir, "old.json");
+    writeFileSync(old, "{}");
+    const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000);
+    utimesSync(old, tenDaysAgo, tenDaysAgo);
+    // A dangling link stats as ENOENT, like a file another session pruned between listing and stat.
+    symlinkSync(join(dir, "gone"), join(dir, "vanished.json"));
+    expect(() => {
+      pruneOld(dir);
+    }).not.toThrow();
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(path)).toBe(true);
   });
 });

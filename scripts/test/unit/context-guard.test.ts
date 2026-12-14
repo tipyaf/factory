@@ -16,6 +16,7 @@ import {
   resolveBounds,
   resolveConfig,
   windowSize,
+  WINDOW_LIMITS,
 } from "../../context-guard.mjs";
 
 const MAX_COMPACTS = DEFAULT_CONFIG.maxCompacts;
@@ -136,6 +137,23 @@ describe("configuration", () => {
     expect(resolveConfig({}, { compact: 60 }, DEFAULT_BOUNDS).compact).toBe(50);
   });
 
+  it("never lets the local file set the window, and keeps the repository window in 200k-1M", () => {
+    expect(resolveConfig({}, { window: 10_000_000 }, DEFAULT_BOUNDS).window).toBe(DEFAULT_WINDOW);
+    expect(resolveConfig({}, { window: 100_000 }, DEFAULT_BOUNDS).window).toBe(DEFAULT_WINDOW);
+    expect(resolveConfig({ window: 10_000_000 }, {}, DEFAULT_BOUNDS).window).toBe(WINDOW_LIMITS[1]);
+    expect(resolveConfig({ window: 1000 }, {}, DEFAULT_BOUNDS).window).toBe(WINDOW_LIMITS[0]);
+    expect(resolveConfig({ window: 200_000 }, {}, DEFAULT_BOUNDS).window).toBe(200_000);
+  });
+
+  it("never lets the stop drag the handoff below its lower bound", () => {
+    expect(resolveConfig({}, { stop: 1 }, DEFAULT_BOUNDS)).toMatchObject({ stop: 50, handoff: 50, compact: 35 });
+    expect(resolveConfig({}, { stop: 45 }, DEFAULT_BOUNDS)).toMatchObject({ stop: 50, handoff: 50 });
+    expect(resolveConfig({}, { stop: 52, handoff: 55 }, DEFAULT_BOUNDS)).toMatchObject({ stop: 52, handoff: 52 });
+    const all = resolveConfig({}, { stop: -5, handoff: 0, compact: 0, compactLate: 0 }, DEFAULT_BOUNDS);
+    expect(all.handoff).toBeGreaterThanOrEqual(DEFAULT_BOUNDS.handoff[0]);
+    expect(all.compact).toBeGreaterThanOrEqual(DEFAULT_BOUNDS.compact[0]);
+  });
+
   it("keeps the bands in order", () => {
     const config = resolveConfig({}, { compact: 50, compactLate: 20, handoff: 50, stop: 50 }, DEFAULT_BOUNDS);
     expect(config.compact).toBeLessThanOrEqual(config.compactLate);
@@ -212,6 +230,11 @@ describe("measure", () => {
     expect(windowSize(100_000, "200000")).toBe(200_000);
     expect(windowSize(100_000, "garbage")).toBe(DEFAULT_WINDOW);
     expect(windowSize(250_000, "200000")).toBe(LARGE_WINDOW);
+    // An environment window outside 200k-1M is forced in: 200k never reads as 2 %.
+    expect(windowSize(200_000, "10000000")).toBe(LARGE_WINDOW);
+    expect(percent(200_000, windowSize(200_000, "10000000"))).toBe(20);
+    expect(windowSize(150_000, "1000")).toBe(WINDOW_LIMITS[0]);
+    expect(windowSize(100_000, undefined, 10_000_000)).toBe(WINDOW_LIMITS[1]);
     expect(percent(140_000, 400_000)).toBe(35);
     expect(percent(139_999, 400_000)).toBe(34);
   });
