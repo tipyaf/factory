@@ -4,3 +4,32 @@ reports/
 .DS_Store
 .factory/state/raw/
 .fx/
+
+# Secrets: never committed (docs/kernel/secret-guard.md; ADR-0068, SEC-002).
+# The CI `secrets` job and the git hooks still scan what slips through (git add -f).
+.env
+.env.*
+*.env
+!.env.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+credentials*.json
+secrets.json
+secrets.yaml
+secrets.yml
+secrets.toml
+secrets.env
+# Auth tokens live in ~/.npmrc; pnpm settings belong in pnpm-workspace.yaml.
+.npmrc
+
+# Editors
+.idea/
