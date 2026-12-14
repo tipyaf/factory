@@ -137,5 +137,5 @@ export function roundCommitProblems(steps: readonly StepRecord[], target: string
   const review = mine.findLast((record) => record.step === "review");
   if (review === undefined || !mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return [];
   const subject = `test(${target}): review`;
-  return subjects.includes(subject) ? [] : [moved(`the round's commit "${subject}" is not on the story branch ${target}`)];
+  return subjects.includes(subject) ? [] : [moved(`the round's commit "${subject}" is not on the story branch fx/${target}`)];
 }
