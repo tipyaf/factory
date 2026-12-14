@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { measureContext, type ContextMeasure } from "./context.ts";
 
 /** Token counts per category, as priced (REQ-005/S-2). */
 export interface Tokens {
@@ -26,6 +27,8 @@ export interface RunOutput {
   readonly models: Readonly<Record<string, Tokens>>;
   /** Set when the subscription's usage limit refused the run; `resetsAt` is an ISO time, or null when unknown (REQ-015/S-1). */
   readonly usageLimit: { readonly resetsAt: string | null } | null;
+  /** The context of the main chain, read from the events (REQ-035/S-1). */
+  readonly context: ContextMeasure;
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }
@@ -158,6 +161,7 @@ export function parseRunOutput(output: string): RunOutput {
       tokens: NO_TOKENS,
       models: {},
       usageLimit: readUsageLimit(events),
+      context: measureContext(events),
       problems: [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)],
       warnings,
     };
@@ -172,6 +176,7 @@ export function parseRunOutput(output: string): RunOutput {
     tokens: Object.values(models).reduce(addTokens, NO_TOKENS),
     models,
     usageLimit: readUsageLimit(events),
+    context: measureContext(events),
     problems: [],
     warnings,
   };
