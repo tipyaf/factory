@@ -28,6 +28,7 @@ describe("REQ-005/S-1 read a headless run's output", () => {
       problems: [],
       warnings: [],
       usageLimit: null,
+      reason: null,
     });
   });
 
