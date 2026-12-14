@@ -34,3 +34,33 @@ export function worktreeGitProblems(input: WorktreeGitInput): Problem[] {
   if (input.backPointer !== `${input.worktree}/.git`) return fail("is not the one its repository points back to");
   return [];
 }
+
+export interface NestedRepoInput {
+  readonly worktree: string;
+  readonly nestedGitPaths: readonly string[];
+  readonly gitmodules: string | undefined;
+  readonly rootGitmodules: string | undefined;
+}
+
+/** The arguments that keep a worktree from naming hooks, a monitor or an LFS filter the kernel's git would run. Pure. */
+export function gitSafetyArgs(hooksDir: string): string[] {
+  return ["-c", `core.hooksPath=${hooksDir}`, "-c", "core.fsmonitor=false", "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.required=false"];
+}
+
+/** The paths of a worktree that no agent run and no kernel command may write: `.gitmodules` and the copy of the main checkout's hooks folder. Pure. */
+export function worktreeProtectedPaths(input: { readonly root: string; readonly worktree: string; readonly hooksDir: string }): string[] {
+  const paths = [`${input.worktree}/.gitmodules`];
+  const { root, hooksDir } = input;
+  const inside = hooksDir.startsWith(`${root}/`) && hooksDir !== `${root}/.git` && !hooksDir.startsWith(`${root}/.git/`);
+  if (inside) paths.push(`${input.worktree}/${hooksDir.slice(root.length + 1)}`);
+  return paths;
+}
+
+/** One `WORKTREE_NESTED_REPO` problem when the worktree holds a nested repository or a `.gitmodules` the main checkout does not have. Pure. */
+export function nestedRepoProblems(input: NestedRepoInput): Problem[] {
+  const reasons: string[] = [];
+  if (input.nestedGitPaths.length > 0) reasons.push(`nested git entries: ${input.nestedGitPaths.join(", ")}`);
+  if (input.gitmodules !== undefined && input.gitmodules !== input.rootGitmodules) reasons.push("a .gitmodules that the main checkout does not have");
+  if (reasons.length === 0) return [];
+  return [problem("WORKTREE_NESTED_REPO", `the worktree ${input.worktree} holds ${reasons.join(" and ")}`, 1)];
+}

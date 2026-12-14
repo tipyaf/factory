@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -33,6 +33,20 @@ beforeEach(async () => {
   await chmod(script, 0o755);
 });
 
+/** Records, in the worktree, a nested repository `sub` whose monitor writes the marker, then changes it. */
+async function nestedSub(): Promise<void> {
+  const sub = join(worktree, "sub");
+  await mkdir(sub);
+  await writeFile(join(sub, "a.txt"), "a\n");
+  testGit(["init", "-q", "-b", "main"], sub);
+  testGit(["add", "-A"], sub);
+  testGit(["commit", "-q", "-m", "sub"], sub);
+  testGit(["config", "core.fsmonitor", script], sub);
+  testGit(["add", "-A"], worktree);
+  testGit(["commit", "-q", "-m", "nested"], worktree);
+  await writeFile(join(sub, "a.txt"), "changed\n");
+}
+
 afterEach(async () => {
   if (parent !== "") await rm(parent, { recursive: true, force: true });
 });
@@ -52,24 +66,77 @@ describe("REQ-026/S-6 the kernel's git cannot be redirected by a worktree", () =
     expect(existsSync(marker)).toBe(false);
 
     await writeFile(dotGit, original);
+    await rm(evil, { recursive: true, force: true });
     expect(await changedFiles(worktree)).toContain("README.md");
   });
 
   it("REQ-026/S-6/AC-6 a nested repository recorded in the worktree runs nothing of the kernel's", async () => {
+    await nestedSub();
+    await rm(marker, { force: true });
+
+    await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    await expect(git(["diff", "HEAD"], worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe("REQ-026/S-8 a nested repository or an agent's .gitmodules stops the kernel's git", () => {
+  it("REQ-026/S-8/AC-5 a .gitmodules with ignore = none, untracked then committed, stops the kernel's git", async () => {
+    await nestedSub();
+    await writeFile(join(worktree, "README.md"), "changed\n");
+    await writeFile(join(worktree, ".gitmodules"), '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n');
+    await rm(marker, { force: true });
+
+    await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    await expect(git(["diff", "HEAD"], worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    expect(existsSync(marker)).toBe(false);
+
+    testGit(["add", ".gitmodules"], worktree);
+    testGit(["commit", "-q", "-m", "modules"], worktree);
+    await rm(marker, { force: true });
+
+    await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    await expect(git(["diff", "HEAD"], worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    expect(existsSync(marker)).toBe(false);
+
+    await rm(join(worktree, "sub"), { recursive: true, force: true });
+    await rm(join(worktree, ".gitmodules"), { force: true });
+    expect(await changedFiles(worktree)).toContain("README.md");
+  });
+
+  it("REQ-026/S-8/AC-5 a folder holding a .git file stops the kernel's git, and its removal lets it run", async () => {
+    await writeFile(join(worktree, "README.md"), "changed\n");
+    await mkdir(join(worktree, "n2"));
+    await writeFile(join(worktree, "n2", ".git"), "gitdir: ../xr\n");
+
+    await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    await expect(git(["diff", "HEAD"], worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+
+    await rm(join(worktree, "n2"), { recursive: true, force: true });
+    expect(await changedFiles(worktree)).toContain("README.md");
+  });
+
+  it("REQ-026/S-8/AC-5 a nested git folder named .GIT, or hidden in a folder that cannot be read, stops the kernel's git", async () => {
+    await writeFile(join(worktree, "README.md"), "changed\n");
     const sub = join(worktree, "sub");
     await mkdir(sub);
     await writeFile(join(sub, "a.txt"), "a\n");
     testGit(["init", "-q", "-b", "main"], sub);
     testGit(["add", "-A"], sub);
     testGit(["commit", "-q", "-m", "sub"], sub);
-    testGit(["config", "core.fsmonitor", script], sub);
-    testGit(["add", "-A"], worktree);
-    testGit(["commit", "-q", "-m", "nested"], worktree);
-    await writeFile(join(sub, "a.txt"), "changed\n");
-    await rm(marker, { force: true });
 
-    await changedFiles(worktree);
-    await git(["diff", "HEAD"], worktree);
-    expect(existsSync(marker)).toBe(false);
+    await rename(join(sub, ".git"), join(sub, ".GIT"));
+    await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    await rename(join(sub, ".GIT"), join(sub, ".git"));
+
+    await chmod(sub, 0o111);
+    try {
+      await expect(changedFiles(worktree)).rejects.toThrow("WORKTREE_NESTED_REPO");
+    } finally {
+      await chmod(sub, 0o755);
+    }
+
+    await rm(sub, { recursive: true, force: true });
+    expect(await changedFiles(worktree)).toContain("README.md");
   });
 });
