@@ -15,7 +15,7 @@ import type { ClassifiedFinding } from "../story/review.ts";
 import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
-import { checkIntegrity, restoreTests } from "./integrity.ts";
+import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
@@ -176,6 +176,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const tip = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
+    const moved = run.ok ? await checkStoryBranch(context, tip) : [];
+    if (moved.length > 0) return { ok: false, problems: await appendDefect(context, clock, "branch_moved", moved) };
     if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);

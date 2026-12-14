@@ -1,11 +1,22 @@
 import { chmod, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readSteps } from "../state/steps.ts";
 import { compareTests, redFingerprints } from "../story/integrity.ts";
+import { branchProblems } from "../story/land.ts";
 import type { StoryContext } from "./story-context.ts";
 import { filesUnder, fingerprintFiles } from "./worktree.ts";
+
+/** Whether the worktree is on the story branch, still holding the commits of `before` (FIX-70). Two git calls. */
+export async function checkStoryBranch(context: StoryContext, before?: string): Promise<Problem[]> {
+  const worktree = context.names.worktree;
+  const head = await git(["symbolic-ref", "-q", "HEAD"], worktree);
+  const headRef = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
+  const ancestor = before === undefined ? undefined : (await git(["merge-base", "--is-ancestor", before, "HEAD"], worktree)).code === 0;
+  return branchProblems({ branch: `refs/heads/${context.names.storyBranch}`, headRef, ...(ancestor === undefined ? {} : { ancestor }) });
+}
 
 function testDir(context: StoryContext): string {
   return `${context.componentPath}/test`;
