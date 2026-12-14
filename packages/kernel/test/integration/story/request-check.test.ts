@@ -164,10 +164,10 @@ describe("REQ-022/S-3 fx request check attributes its failing tests", () => {
   });
 });
 
-describe("REQ-022/S-2 the factory's request checks", () => {
-  it("REQ-022/S-2/AC-4 the factory's profile runs Stryker's dry run once per request", async () => {
+describe("REQ-026/S-4 the factory's request checks", () => {
+  it("REQ-026/S-4/AC-3 the factory's profile has no request check", async () => {
     const checks = readProfileChecks(parse(await readFile(PROFILE, "utf8")));
-    expect(checks.requestChecks).toEqual([{ id: "mutation-dry-run", check: "pnpm mutation --dry-run" }]);
+    expect(checks.requestChecks).toEqual([]);
   });
 });
 
