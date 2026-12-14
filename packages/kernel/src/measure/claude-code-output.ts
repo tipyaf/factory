@@ -143,8 +143,10 @@ export function deriveReason(
       : status === "incomplete"
         ? "no_result"
         : (nonEmpty(result?.["api_error"]) ?? nonEmpty(result?.["terminal_reason"]) ?? "run_error");
-  const oneLine = text(result?.["result"])?.replace(/\s+/g, " ").trim().slice(0, MESSAGE_LENGTH);
-  return { code, message: nonEmpty(oneLine) ?? problems[0]?.message ?? code };
+  const oneLine = text(result?.["result"])?.replace(/\s+/g, " ").trim();
+  const cut = oneLine?.slice(0, MESSAGE_LENGTH);
+  const message = cut?.isWellFormed() === false ? cut.slice(0, -1) : cut;
+  return { code, message: nonEmpty(message) ?? problems[0]?.message ?? code };
 }
 
 /** Reads the stream-JSON output of a headless Claude Code run, one event per line. */
