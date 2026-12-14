@@ -6,6 +6,7 @@
  * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of
  * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`.
  */
+import { execFileSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -18,6 +19,12 @@ interface FakeRun {
   /** Path of the stream-JSON output to print. */
   readonly output?: string;
   readonly exit?: number;
+  /** Run `git add -A` in the working folder after the writes and deletions. */
+  readonly stage?: boolean;
+  /** A commit message: after the writes and deletions, stage exactly their paths and commit them. */
+  readonly commit?: string;
+  /** Files to write once the commit is made, so they stay uncommitted. */
+  readonly after?: Readonly<Record<string, string>>;
 }
 
 interface Scenario {
@@ -63,5 +70,15 @@ for (const [path, text] of Object.entries(run.write ?? {})) {
   writeFileSync(full, text);
 }
 for (const path of run.delete ?? []) rmSync(join(process.cwd(), path), { force: true });
+if (run.stage === true) execFileSync("git", ["add", "-A"], { stdio: "ignore" });
+if (run.commit !== undefined) {
+  execFileSync("git", ["add", "--", ...Object.keys(run.write ?? {}), ...(run.delete ?? [])], { stdio: "ignore" });
+  execFileSync("git", ["commit", "--no-verify", "-q", "-m", run.commit], { stdio: "ignore" });
+}
+for (const [path, text] of Object.entries(run.after ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, text);
+}
 if (run.output !== undefined) process.stdout.write(readFileSync(run.output, "utf8"));
 process.exit(run.exit ?? 0);

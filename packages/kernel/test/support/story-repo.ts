@@ -206,6 +206,12 @@ export interface FakeRun {
   readonly force?: boolean;
   readonly output?: string;
   readonly exit?: number;
+  /** Run `git add -A` after the writes and deletions. */
+  readonly stage?: boolean;
+  /** Commit exactly the paths of `write` and `delete` with this message. */
+  readonly commit?: string;
+  /** Files written after the commit, left uncommitted. */
+  readonly after?: Readonly<Record<string, string>>;
 }
 
 export interface FakeClaude {
