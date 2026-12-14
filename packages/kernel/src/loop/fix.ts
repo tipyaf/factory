@@ -19,6 +19,7 @@ import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
+import { DISCARD_REASONS } from "../story/steps.ts";
 import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -114,7 +115,7 @@ async function commitRoundTests(worktree: string, testDir: string, subject: stri
 async function resetRound(context: StoryContext, clock: Clock, paths: readonly string[]): Promise<void> {
   await gitOk(["reset", "--hard", "--quiet", "HEAD~1"], context.names.worktree);
   await discardChanges(context.names.worktree);
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths });
+  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, reason: DISCARD_REASONS.failedRound });
 }
 
 /**
