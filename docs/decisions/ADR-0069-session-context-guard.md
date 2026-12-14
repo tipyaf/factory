@@ -17,15 +17,16 @@ What Claude Code offers to automate this (hooks and status line docs, checked 20
 
 ## Decision
 **The rule.** Every Claude session working on the factory applies it, whatever its role:
-- **Compact band, 35 to 45 %:** at the next safe point, compact. At most 3 compacts per session. From 45 % the compact is overdue: ask for it before any new step.
+- **Compact band, 35 to 45 %:** at the next safe point, compact. At most 3 compacts per session, as long as the measure shows a compact saves more than it costs (otherwise mode `handoff-only`). From 45 % the compact is overdue: ask for it before any new step.
 - **Handoff, 55 % or more, or a compact band reached after the 3rd compact:** at the next safe point, write a handoff file (checklist: [`docs/bootstrap/context-handoff.md`](../bootstrap/context-handoff.md)), then clear the session and restart it from the handoff. Start no new large step.
-- **Stop, 65 % or more:** start no new work. Right after the current tool call, write the handoff and ask for the clear.
+- **Stop, 60 % or more (hard limit, never raised):** start no new work. Right after the current tool call, write the handoff and ask for the clear.
 - **Safe point:** no live background task or monitor, nothing uncommitted that is not written in the handoff, no long command in flight (`fx run`, a gate, CI). Wait for a running command to end; never kill it.
 - Handoff files live outside the repository, in `factory-handoffs/` next to the main checkout, one file per task (`<task-name>.md`). They may name local paths and session state, so they are not committed.
 
 **The guard.** A hook applies the rule without anyone reminding the session:
 - `scripts/context-guard.mjs`, plain JavaScript with no dependency (the hook shell may find an older `node` than the repository's), registered in the project's `.claude/settings.json` on `SessionStart`, `UserPromptSubmit` and `PostToolUse`. Every session and worktree on the repository gets it; nobody's user settings change.
 - On each prompt and tool call it reads the last 512 KiB of the transcript, measures the context and compares it with the window: `FACTORY_CONTEXT_WINDOW` (tokens) when set, 400 000 otherwise; a measurement above the window means a larger one, and 1 000 000 is assumed.
+- The thresholds, the window and the mode come from `.claude/context-guard.json` (defaults and bounds, changed only by a reviewed commit), then from a machine-local tuning file outside the repository (`factory-context/context-guard.json` next to the main checkout, or `FACTORY_CONTEXT_GUARD_CONFIG`). Every value is forced inside the bounds: compact between 30 and 50 %, handoff between 50 and 55 %, stop at 60 % at most, 0 to 3 compacts. Mode `handoff-only` turns every compact band into a handoff.
 - It injects one short instruction when the session enters a higher band, and nothing otherwise. In the stop band it repeats every 5 points. A drop in context (after a compact or a clear) re-arms the lower bands. It costs about 100 tokens per band crossed, a few hundred per session.
 - `SessionStart` with `compact` counts a compact for the session and says how many are left; `clear` and `startup` start from zero (a clear also gives a new session id). After the 3rd compact, the compact band asks for a handoff instead.
 - Its state is a small JSON file per session in the system temp folder (`FACTORY_CONTEXT_GUARD_DIR` to move it), never in the repository or in `.factory/state`. Files older than 7 days are removed at session start.
