@@ -21,7 +21,7 @@ function* walk(dir: string): Generator<string> {
 }
 
 const problems: string[] = [];
-for (const file of walk(join(root, "packages"))) {
+for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts"))]) {
   const rel = relative(root, file).split(sep).join("/");
   const parts = rel.split("/");
   if (TEST_FILE.test(rel) && parts.includes("src")) {
