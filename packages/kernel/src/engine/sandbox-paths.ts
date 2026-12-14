@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 
 /** Where the run's temporary folder is made: outside the home folder and outside `/private/var/folders`. */
 const TEMP_PARENT = "/private/tmp/";
@@ -47,18 +48,54 @@ export async function withRealPaths(paths: readonly string[]): Promise<string[]>
   return all;
 }
 
-export async function makeTempDir(): Promise<string> {
-  return mkdtemp(TEMP_PARENT + "fx-agent-");
+/**
+ * Whether a run folder may be made under `fallback`: absolute, and outside the home folder and `/private/var/folders`
+ * once normalised (`//`, `..`) and, when it exists, once its links are resolved.
+ */
+async function usableFallback(fallback: string): Promise<boolean> {
+  if (!isAbsolute(fallback)) return false;
+  const real = await realpath(fallback).catch(() => null);
+  const candidates = real === null ? [resolve(fallback)] : [resolve(fallback), real];
+  const home = await realpath(homedir()).catch(() => homedir());
+  const hidden = [homedir(), home, "/private/var/folders", "/var/folders"];
+  return !candidates.some((path) => hidden.some((folder) => path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`)));
+}
+
+/** The real path of the run folder `makeTempDir` made last in this process: the run that made it is the one that lists the hidden paths next. */
+let lastFolder: string | undefined;
+
+/** Makes the run's folder under `parent`, or under `fallback` when `parent` cannot be written (`EPERM`, `EACCES`). */
+export async function makeTempDir(parent: string = TEMP_PARENT, fallback: string = tmpdir()): Promise<string> {
+  try {
+    return await remember(await mkdtemp(join(parent, "fx-agent-")));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if ((code !== "EPERM" && code !== "EACCES") || !(await usableFallback(fallback))) throw error;
+    return await remember(await mkdtemp(join(fallback, "fx-agent-")));
+  }
+}
+
+/** Notes the new folder under its real path (`/tmp` is a link to `/private/tmp`), the way `hiddenPaths` lists it. */
+async function remember(folder: string): Promise<string> {
+  lastFolder = await realpath(folder).catch(() => folder);
+  return folder;
 }
 
 export async function removeTempDir(path: string): Promise<void> {
+  if (lastFolder === (await realpath(path).catch(() => path))) lastFolder = undefined;
   await rm(path, { recursive: true, force: true });
 }
 
-/** The entries other Claude Code sessions keep under `/private/tmp/claude-<uid>`, and the run folders of other runs, when the run starts. */
-export async function hiddenPaths(): Promise<string[]> {
+/**
+ * The entries other Claude Code sessions keep under `/private/tmp/claude-<uid>`, and the run folders of other runs. A
+ * run's own folder is never hidden from it: `own`, by default the folder `makeTempDir` made last (a run lists its
+ * hidden paths right after it made its folder, with no pause between), is left out; every other run folder, those of
+ * runs of this process included, stays hidden.
+ */
+export async function hiddenPaths(own: string | undefined = lastFolder): Promise<string[]> {
+  const ownReal = own === undefined ? undefined : await realpath(own).catch(() => own);
   const folder = `${TEMP_PARENT}claude-${String(process.getuid?.() ?? 0)}`;
   const sessions = (await readdir(folder).catch(() => [])).map((name) => join(folder, name));
   const runs = (await readdir(TEMP_PARENT).catch(() => [])).filter((name) => name.startsWith("fx-agent-")).map((name) => join(TEMP_PARENT, name));
-  return [...sessions, ...runs];
+  return [...sessions, ...runs].filter((path) => path !== ownReal);
 }

@@ -42,3 +42,18 @@ export function agentEnv(env: Readonly<Record<string, string | undefined>> | und
   }
   return kept;
 }
+
+function isInside(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder.replace(/\/+$/, "")}/`);
+}
+
+/**
+ * The `PATH` an agent run sees: the entries inside the home folder that the sandbox hides go last, since a program
+ * lookup that meets a denied folder fails with `EPERM` instead of going on to the next entry. Pure.
+ */
+export function sandboxPath(pathVariable: string, home: string | undefined, readablePaths: readonly string[]): string {
+  if (home === undefined || home === "") return pathVariable;
+  const entries = pathVariable.split(":");
+  const hidden = (entry: string): boolean => isInside(entry, home) && !readablePaths.some((folder) => isInside(entry, folder));
+  return [...entries.filter((entry) => !hidden(entry)), ...entries.filter(hidden)].join(":");
+}
