@@ -19,7 +19,8 @@ describe("fix round: the tests a round added", () => {
       { file: "c.test.ts", loadError: "boom", tests: [] },
     ];
     const head = { "a.test.ts": 'it("REQ-010/S-1/AC-1 old", () => {});\n', "c.test.ts": "" };
-    expect(roundResults(results, head)).toEqual([
+    const sources = { "a.test.ts": 'it("REQ-010/S-1/AC-1 old", () => {});\nit("REQ-010/S-1/AC-1 new", () => {});\n' };
+    expect(roundResults(results, head, sources)).toEqual([
       { file: "a.test.ts", tests: [{ title: "REQ-010/S-1/AC-1 new", status: "failed" }] },
       { file: "b.test.ts", tests: [{ title: "REQ-010/S-1/AC-2 fresh file", status: "passed" }] },
       { file: "c.test.ts", loadError: "boom", tests: [] },

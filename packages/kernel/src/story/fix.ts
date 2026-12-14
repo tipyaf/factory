@@ -1,4 +1,4 @@
-import { testTitles } from "../check/coverage.ts";
+import { testSegments } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { titleNamesCriterion, type TestFileResult } from "./red.ts";
@@ -13,16 +13,47 @@ export function fixFindings(records: readonly StepRecord[], target: string): rea
   return (review.findings ?? []).filter((item) => item.class === "fix");
 }
 
+/** The texts of the segments of `title` in `source`. */
+function textsOf(source: string, title: string): string[] {
+  return testSegments(source)
+    .filter((segment) => segment.title === title)
+    .map((segment) => segment.text);
+}
+
+/** True when each current text pairs with a different head text of the same value. */
+function unchanged(current: readonly string[], before: readonly string[]): boolean {
+  const left = [...before];
+  for (const text of current) {
+    const index = left.indexOf(text);
+    if (index === -1) return false;
+    left.splice(index, 1);
+  }
+  return true;
+}
+
 /**
- * The tests a fix round added: in each result file, only the tests whose title is not in the file's text at the
- * story branch's last commit (`head`, by path; absent for a new file). Load errors are kept. Pure.
+ * The tests a fix round counts: in each result file with a text at the story branch's last commit (`head`, by path),
+ * a test is dropped only when `head` holds its title and each copy of it in the file's current text (`sources`, by path)
+ * pairs with a copy in `head` of the same text. A changed, new or generated test is kept. A file with no `head` text
+ * and load errors are kept. Pure.
  */
-export function roundResults(results: readonly TestFileResult[], head: Readonly<Record<string, string>>): TestFileResult[] {
+export function roundResults(
+  results: readonly TestFileResult[],
+  head: Readonly<Record<string, string>>,
+  sources: Readonly<Record<string, string>>,
+): TestFileResult[] {
   return results.map((result) => {
     const before = head[result.file];
     if (before === undefined) return result;
-    const titles = new Set(testTitles(before));
-    return { ...result, tests: result.tests.filter((test) => !titles.has(test.title)) };
+    const current = sources[result.file] ?? "";
+    return {
+      ...result,
+      tests: result.tests.filter((test) => {
+        const old = textsOf(before, test.title);
+        const now = textsOf(current, test.title);
+        return !(old.length > 0 && now.length > 0 && unchanged(now, old));
+      }),
+    };
   });
 }
 
