@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused" | "request_checked" | "pr_opened" | "alert";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused" | "request_checked" | "pr_opened" | "alert" | "verify";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
@@ -60,6 +60,28 @@ export interface StepRecord {
   readonly metric?: string;
   readonly value?: number;
   readonly threshold?: number;
+  /** `verify`: the gate's stage. */
+  readonly stage?: string;
+}
+
+/** The reason of a `discard` record, by writer (REQ-025/S-3). */
+export const DISCARD_REASONS = {
+  interrupted: "leftovers of an interrupted run",
+  failedRound: "the review commit of a fix round taken back",
+} as const;
+
+export interface VerifyStepInput {
+  readonly at: string;
+  readonly level: string;
+  readonly target: string;
+  readonly runId: string;
+  readonly stage: string;
+  readonly result: "pass" | "fail";
+}
+
+/** The `verify` record of one verifier run of a gate (REQ-025/S-3). */
+export function verifyStep(input: VerifyStepInput): StepRecord {
+  return { at: input.at, level: input.level, target: input.target, step: "verify", run_id: input.runId, stage: input.stage, result: input.result };
 }
 
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {
