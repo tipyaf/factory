@@ -153,6 +153,18 @@ describe("REQ-026/S-3 a sandboxed command", () => {
     expect(existsSync(join(home, ".vite-temp", "planted"))).toBe(false);
   });
 
+  it("REQ-026/S-3/AC-5 writes no tool cache of the main checkout's dependencies behind a worktree's linked node_modules", async () => {
+    await mkdir(join(root, "node_modules"), { recursive: true });
+    const relinked = join(parent, "relinked");
+    await mkdir(relinked);
+    await symlink(join(root, "node_modules"), join(relinked, "node_modules"));
+    const caches = await runSandboxed("sh -c", ["mkdir -p node_modules/.vitest node_modules/.vite-temp; echo x > node_modules/.vitest/planted; echo x > node_modules/.vite-temp/planted; echo x > own"], relinked, { root });
+    // Positive control: the command ran and wrote its worktree.
+    expect(existsSync(join(relinked, "own")), caches.output).toBe(true);
+    expect(existsSync(join(root, "node_modules", ".vitest", "planted"))).toBe(false);
+    expect(existsSync(join(root, "node_modules", ".vite-temp", "planted"))).toBe(false);
+  });
+
   it("REQ-026/S-3/AC-5 writes its worktree", async () => {
     const ok = await sandboxedShell("echo x > ok");
     expect(ok.code, ok.output).toBe(0);

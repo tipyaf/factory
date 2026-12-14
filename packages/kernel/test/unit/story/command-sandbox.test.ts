@@ -162,6 +162,13 @@ describe("REQ-026/S-3 the sandboxed command", () => {
     expect(problemsOf(quoted).map((item) => item.code)).toEqual(["ENGINE_SANDBOX_PATH_UNSAFE"]);
     expect(problemsOf(quoted)[0]?.message).toContain('/private/tmp/a"b');
     expect(argvOf(quoted)).toBeUndefined();
+    for (const unsafe of ["/private/tmp/a\\", "/private/tmp/a\\b", "/private/tmp/a\u0001b", "/private/tmp/a\nb", "/private/tmp/a\u001fb", "/private/tmp/a\u007fb"]) {
+      const refused = commandSandbox(sandboxInput({ readablePaths: ["/Users/u/r/node_modules", unsafe] }));
+      expect(problemsOf(refused).map((item) => item.code), JSON.stringify(unsafe)).toEqual(["ENGINE_SANDBOX_PATH_UNSAFE"]);
+      expect(argvOf(refused)).toBeUndefined();
+    }
+    const plain = commandSandbox(sandboxInput({ readablePaths: ["/Users/u/r/node_modules", "/private/tmp/a b~é"] }));
+    expect(problemsOf(plain)).toEqual([]);
     const library = commandSandbox(sandboxInput({ readablePaths: ["/Users/u/r/node_modules", "/Users/u/Library"] }));
     expect(problemsOf(library).map((item) => item.code)).toEqual(["ENGINE_SANDBOX_PATH_UNSAFE"]);
     expect(problemsOf(library)[0]?.message).toContain("/Users/u/Library");

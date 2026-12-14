@@ -45,7 +45,7 @@ const LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cj
  * ESLint on the test files the red changed, when the worktree has an ESLint flat config (hotfix after REQ-008/S-3, S-7):
  * green lints the whole worktree and the developer cannot edit tests, so a lint error in a red test would block the story.
  */
-export async function redLint(worktree: string, changed: readonly string[], testDir: string, root: string = worktree): Promise<Problem[]> {
+export async function redLint(worktree: string, changed: readonly string[], testDir: string, root: string): Promise<Problem[]> {
   const files = await lintable(worktree, changed.filter((path) => isUnder(path, testDir)));
   const lint = await lintFiles(worktree, files, root);
   if (lint === undefined) return [];
@@ -75,9 +75,10 @@ export async function lintable(worktree: string, paths: readonly string[]): Prom
 
 /**
  * ESLint's messages on `files`, relative to the worktree; undefined when there is no file or no ESLint flat config.
- * `messages` is undefined when the linter gave no report; `output` is what it printed.
+ * `messages` is undefined when the linter gave no report; `output` is what it printed. `root` is the story's main
+ * checkout, from the story context: the sandbox never takes it from the worktree.
  */
-export async function lintFiles(worktree: string, files: readonly string[], root: string = worktree): Promise<{ messages?: LintMessage[]; output: string } | undefined> {
+export async function lintFiles(worktree: string, files: readonly string[], root: string): Promise<{ messages?: LintMessage[]; output: string } | undefined> {
   if (files.length === 0) return undefined;
   let configured = false;
   for (const name of LINT_CONFIGS) configured ||= await exists(join(worktree, name));

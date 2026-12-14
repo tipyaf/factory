@@ -127,7 +127,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
-      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree));
+      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree, context.root));
       if (open.length > 0) {
         await gitOk(["reset", "--soft", "HEAD~1"], worktree);
         failures = [{ name: "review proofs", ok: false, output: problemLines(open) }];

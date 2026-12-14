@@ -68,20 +68,20 @@ afterAll(async () => {
 
 describe("REQ-026/S-7 the reviewer's proofs run in the sandbox", () => {
   it("REQ-026/S-7/AC-5 a replayed proof runs but cannot read the home folder nor write outside the worktree, and still times out", async () => {
-    await replayProof("pnpm proof", worktree, 30_000);
+    await replayProof("pnpm proof", worktree, root, 30_000);
     const text = await readFile(join(worktree, "ran.log"), "utf8").catch(() => "");
     expect(text.split("\n"), text).toContain("proof");
     expect(text).not.toContain(CANARY);
     expect((await readdir(outside)).filter((name) => name.startsWith("pnpm-"))).toEqual([]);
     const started = Date.now();
-    const replay = await replayProof("sleep 30", worktree, 1_000);
+    const replay = await replayProof("sleep 30", worktree, root, 1_000);
     expect(replay.timedOut).toBe(true);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("REQ-026/S-7/AC-5 a proof that ends in time while leaving a child in another process group returns at once and is not timed out", async () => {
     const started = Date.now();
-    const replay = await replayProof("perl -e 'setpgrp(0,0); sleep 20' & exit 0", worktree, 1_000);
+    const replay = await replayProof("perl -e 'setpgrp(0,0); sleep 20' & exit 0", worktree, root, 1_000);
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(replay.timedOut).toBe(false);
     expect(replay.exitCode).toBe(0);

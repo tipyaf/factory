@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { lstat, mkdtemp, readFile, readlink, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { git, hooksDirOf } from "../git/git.ts";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { hooksDirOf } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
@@ -102,13 +102,6 @@ function processMode(): Promise<Mode> {
   return mode;
 }
 
-/** The main checkout of a worktree: the parent folder of its git common directory, or the worktree itself when git cannot tell. */
-async function mainCheckout(worktree: string): Promise<string> {
-  const result = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree).catch(() => undefined);
-  const printed = result?.code === 0 ? result.stdout.trim() : "";
-  return printed === "" ? worktree : dirname(await real(printed));
-}
-
 const real = (path: string): Promise<string> => realpath(path).catch(() => path);
 
 /** A path with every link on the way to its real path: a tool reads each link to resolve the path, so each is readable too. */
@@ -124,17 +117,34 @@ async function linkChain(path: string): Promise<string[]> {
   return chain.includes(final) ? chain : [...chain, final];
 }
 
+/** Whether `path` is `folder` or lies below it. */
+const inside = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`);
+
+/**
+ * The first path of a link `chain` that lies in one of the `writable` folders when the chain then leads out of them: a
+ * link there may have been made by an agent or an earlier command, so its target was chosen by them and must never
+ * become a readable path. `undefined` when the chain never leaves the writable folders once inside them.
+ */
+export function agentLink(chain: readonly string[], writable: readonly string[]): string | undefined {
+  let entered: string | undefined;
+  for (const path of chain) {
+    if (writable.some((folder) => inside(path, folder))) entered ??= path;
+    else if (entered !== undefined) return entered;
+  }
+  return undefined;
+}
+
 /**
  * Where Vite and Vitest write their temporary config files and API token when the worktree's `node_modules` is one link to a dependency folder
- * (a worktree made by `linkDependencies` has its own folder, inside the worktree). Only a link target inside one of the `allowed` folders gets them:
- * a link to any other folder (the home folder, say) gives a command no folder there.
+ * (a worktree made by `linkDependencies` has its own folder, inside the worktree). Only a link target inside one of the `allowed` folders gets them,
+ * and those are the folders the command writes anyway: a link to any other folder (the main checkout's dependencies, the home folder) gives a command no folder there.
  */
 async function linkedToolCaches(worktree: string, allowed: readonly string[]): Promise<string[]> {
   const modules = join(worktree, "node_modules");
   const linked = await lstat(modules).then((info) => info.isSymbolicLink(), () => false);
   const target = linked ? await real(modules) : "";
-  const inside = allowed.some((folder) => target === folder || target.startsWith(`${folder}/`));
-  return linked && inside ? [".vite-temp", ".vitest"].map((folder) => join(target, folder)) : [];
+  const within = allowed.some((folder) => inside(target, folder));
+  return linked && within ? [".vite-temp", ".vitest"].map((folder) => join(target, folder)) : [];
 }
 
 /** A folder for a command's reports or temporary files, under the temporary root commands may write to. */
@@ -146,28 +156,37 @@ export async function makeCommandTempDir(prefix: string): Promise<string> {
  * Runs a command line split on spaces, without a shell, under the Seatbelt profile of `commandSandbox`: it reads the
  * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
  * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
+ * `root`, the main checkout, comes from the caller and is never guessed from the worktree: without it the command does not run.
+ * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command.
  */
-export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root?: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<CommandResult> {
+export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
   const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
+  const root = (options as { readonly root?: unknown }).root;
+  if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
   if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, { ...proofEnv(process.env), ...options.env }, options.timeoutMs);
   // A worktree that does not exist starts no process: the spawn fails with code 127.
   if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
-  const root = options.root ?? (await mainCheckout(worktree));
   const extraWritable = await Promise.all((options.writable ?? []).map(real));
-  const readable = [...new Set((await Promise.all([...(await readablePaths(root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain))).flat())];
+  const chains = await Promise.all([...(await readablePaths(root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain));
   const home = await real(homedir());
   const tempDir = await makeCommandTempDir("fx-cmd-");
   try {
     const realWorktree = await real(worktree);
+    const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
+    const writtenFolders = [...new Set([resolve(worktree), ...roots, ...extraWritable])];
+    const followed = chains.flatMap((chain) => {
+      const link = agentLink(chain, writtenFolders);
+      return link === undefined ? [] : [problem("ENGINE_SANDBOX_LINK_REFUSED", `the sandbox must not follow ${link}: a link in a folder the command can write leads out of it`, 1)];
+    });
+    if (followed.length > 0) return refuse(followed);
+    const readable = [...new Set(chains.flat())];
     const projectText = await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => "");
     const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
     const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: await hooksDirOf(await real(root)) })];
-    const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
-    const dependencies = readable.filter((path) => basename(path) === "node_modules");
-    const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
+    const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
     const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
     const sandbox = commandSandbox({
       platform: process.platform,

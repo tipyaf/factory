@@ -28,17 +28,18 @@ const REPLAY_TIMEOUT_MS = 120_000;
 /**
  * Runs a finding's proof command with `sh -c` from the worktree, in the story-loop sandbox and with only the allowlisted
  * variables of the environment (`proofEnv`). It runs in its own process group: at the timeout the whole group is killed,
- * so a child such as a test runner does not outlive it.
+ * so a child such as a test runner does not outlive it. `root` is the story's main checkout, from the story context: the
+ * sandbox never guesses it from the worktree, which the proof itself can change.
  */
-export async function replayProof(command: string, worktree: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
-  const run = await runSandboxed("sh -c", [command], worktree, { timeoutMs });
+export async function replayProof(command: string, worktree: string, root: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
+  const run = await runSandboxed("sh -c", [command], worktree, { root, timeoutMs });
   return { exitCode: run.code, timedOut: run.timedOut ?? false };
 }
 
-/** Replays every finding's proof on the worktree as it is, in order. */
-export async function replayAll(findings: readonly { readonly proof: { readonly command: string } }[], worktree: string): Promise<Replay[]> {
+/** Replays every finding's proof on the worktree as it is, in order, with the story's main checkout `root`. */
+export async function replayAll(findings: readonly { readonly proof: { readonly command: string } }[], worktree: string, root: string): Promise<Replay[]> {
   const replays: Replay[] = [];
-  for (const item of findings) replays.push(await replayProof(item.proof.command, worktree));
+  for (const item of findings) replays.push(await replayProof(item.proof.command, worktree, root));
   return replays;
 }
 
@@ -82,7 +83,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     const mutation = await profileMutation(context);
     const replays: Replay[] = [];
     for (const item of read.findings) {
-      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false } : await replayProof(item.proof.command, worktree));
+      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false } : await replayProof(item.proof.command, worktree, root));
     }
     const findings = classifyFindings(read.findings, replays, context.criteria, mutation);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review", findings });

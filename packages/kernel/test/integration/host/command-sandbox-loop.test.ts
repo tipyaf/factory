@@ -70,7 +70,7 @@ describe("REQ-026/S-3 the story loop's commands", () => {
           await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
           await runTestChecks(context, worktree);
           await runChecks(context);
-          await lintFiles(worktree, [RED_TEST_FILE]);
+          await lintFiles(worktree, [RED_TEST_FILE], repo.root);
           await redTypeCheck(context, [RED_TEST_FILE], "packages/kernel/test");
 
           const text = await readFile(log, "utf8").catch(() => "");
