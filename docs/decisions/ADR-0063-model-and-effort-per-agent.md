@@ -17,6 +17,8 @@ Taken by the user at the W0 review (decision 5), completed at the review of the 
 | Test author | Claude Opus 5.5 | medium | A weaker model writing tests from intentions tends to reason from an implementation instead |
 | Developer | Claude Sonnet 5.5 | medium | Writing code against protected tests; Opus only for hard adapters, by configuration |
 | Reviewer (bug hunting) | Claude Opus 5.5 | high | Judgment: tries to break the code |
+| Architect | Claude Opus 5.5 | high | Judgment: structural choices, tier frontier (design section 02); added with REQ-030 |
+| Planner | Claude Sonnet 5.5 | high | Splits a request into stories, tier standard (design section 02); effort above the developer's because every later stage inherits the split; added with REQ-031 |
 | Verifier (gate layer 3, diagnosis) | Claude Opus 5.5 | high | Judgment, independent of the agent it checks; decided at the review of the W1 specs |
 | Spec writer | Claude Sonnet 5.5 | medium | Writes specs in an interactive session in W1; decided at the review of the W1 specs |
 | Mechanical reruns of a gate or check | Claude Haiku 5.5 | low | No judgment; none exists in W1, as gates are scripts |
