@@ -176,10 +176,10 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
     const tip = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
+    if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
-    if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
     const gate = await fixRedGate(context, findings);
     output = gate.output;
     problems = blockingRedProblems(gate.problems);
