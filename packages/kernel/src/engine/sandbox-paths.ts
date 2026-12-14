@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 
 /** Where the run's temporary folder is made: outside the home folder and outside `/private/var/folders`. */
@@ -47,8 +48,22 @@ export async function withRealPaths(paths: readonly string[]): Promise<string[]>
   return all;
 }
 
-export async function makeTempDir(): Promise<string> {
-  return mkdtemp(TEMP_PARENT + "fx-agent-");
+/** Whether a run folder may be made under `fallback`: absolute, outside the home folder and outside `/private/var/folders`. */
+function usableFallback(fallback: string): boolean {
+  if (!isAbsolute(fallback)) return false;
+  const hidden = [homedir(), "/private/var/folders", "/var/folders"];
+  return !hidden.some((folder) => fallback === folder || fallback.startsWith(folder.endsWith("/") ? folder : `${folder}/`));
+}
+
+/** Makes the run's folder under `parent`, or under `fallback` when `parent` cannot be written (`EPERM`, `EACCES`). */
+export async function makeTempDir(parent: string = TEMP_PARENT, fallback: string = tmpdir()): Promise<string> {
+  try {
+    return await mkdtemp(join(parent, "fx-agent-"));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if ((code !== "EPERM" && code !== "EACCES") || !usableFallback(fallback)) throw error;
+    return mkdtemp(join(fallback, "fx-agent-"));
+  }
 }
 
 export async function removeTempDir(path: string): Promise<void> {

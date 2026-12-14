@@ -62,7 +62,7 @@ jobs:
 
   suite:
     name: Lint, typecheck, test
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,5 +79,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      - name: Install Claude Code (pinned by version and checksum)
+        # The sandbox tests run the real binary; it is checked before it runs, and no installer script is used.
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeVersion")
+          sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256")
+          folder="$RUNNER_TEMP/claude-code"
+          mkdir -p "$folder"
+          curl -fsSL -o "$folder/claude" "https://downloads.claude.ai/claude-code-releases/${version}/darwin-arm64/claude"
+          echo "$sha256  $folder/claude" | shasum -a 256 -c -
+          chmod +x "$folder/claude"
+          echo "$folder" >> "$GITHUB_PATH"
       - run: pnpm test
       - run: pnpm mutation --dry-run

@@ -20,6 +20,7 @@
     "yaml": "2.9.1"
   },
   "fx": {
-    "claudeCodeVersion": "2.1.307"
+    "claudeCodeVersion": "2.1.307",
+    "claudeCodeSha256": "5b113a7752119470f1da419cb0e608af3361cae25b614216b13022093958fb2a"
   }
 }

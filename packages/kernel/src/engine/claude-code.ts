@@ -10,7 +10,7 @@ import type { Problem } from "../spec/read.ts";
 import { readCostCaps, type CacheTtl } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
-import { agentEnv } from "./env.ts";
+import { agentEnv, sandboxPath } from "./env.ts";
 import { pathProblems, sandboxProblems, sandboxSettings } from "../story/sandbox.ts";
 import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
@@ -67,6 +67,8 @@ export function buildInvocation(input: InvocationInput): Invocation {
       deny: ["Bash(gh *)", "Bash(security *)", ...fileRules(input.workdir, input.readOnlyPaths)],
     },
   };
+  const env = agentEnv(input.env);
+  if (env["PATH"] !== undefined) env["PATH"] = sandboxPath(env["PATH"], env["HOME"], input.readablePaths);
   return {
     command: input.bin,
     args: [
@@ -90,7 +92,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
     cwd: input.workdir,
     stdin: input.prompt,
     env: {
-      ...agentEnv(input.env),
+      ...env,
       GIT_CONFIG_GLOBAL: "/dev/null",
       XDG_CONFIG_HOME: input.tempDir,
       CLAUDE_CODE_TMPDIR: input.tempDir,
