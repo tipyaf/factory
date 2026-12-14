@@ -28,7 +28,7 @@ tests:
   budget: { max_tests_per_ac: 3 }                 # ADR-0012
   mutation: { threshold: 0.8, blocking: false }   # ADR-0014; blocking for W0 exit only (ADR-0052)
 cost_caps:                      # ADR-0066, REQ-014: USD per story and per request (lot); notional with a subscription (ADR-0065)
-  story: 8
+  story: 5
   request: 40
 story_loop:
   max_green_runs: 2                               # W1 review decision 3: a third developer run never succeeded in W1
