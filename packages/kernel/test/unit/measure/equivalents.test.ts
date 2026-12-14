@@ -85,7 +85,7 @@ const EXPECTED: readonly Expected[] = [
   [REACH, 55, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
   [COVERAGE, 25, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
   [COVERAGE, 46, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
-  [COVERAGE, 84, "MethodExpression", "title", "title.slice(0, interpolation)"],
+  [COVERAGE, 127, "MethodExpression", "title", "title.slice(0, interpolation)"],
   [PLAYBOOK, 32, "ConditionalExpression", "true", 'typeof value === "string" && values.includes(value)'],
   [PROJECT, 15, "ObjectLiteral", "{}", "{ lineCounter }"],
   [PROJECT, 19, "OptionalChaining", "error.linePos[0]", "error.linePos?.[0]"],

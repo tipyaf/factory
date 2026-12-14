@@ -16,7 +16,7 @@ import { openProofs } from "../story/fix.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
-import { checkIntegrity, protectTests } from "./integrity.ts";
+import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
 import { replayAll } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
@@ -103,6 +103,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (paused.length > 0) return { ok: false, problems: paused };
     const infra = await infraDefect(context, clock, run);
     if (infra.length > 0) return { ok: false, problems: infra };
+    const moved = await checkStoryBranch(context, before.head.trim());
+    if (moved.length > 0) return { ok: false, problems: await appendDefect(context, clock, "branch_moved", moved) };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
       return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };

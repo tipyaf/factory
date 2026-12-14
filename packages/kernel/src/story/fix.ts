@@ -1,4 +1,4 @@
-import { testTitles } from "../check/coverage.ts";
+import { testSegments, type TestSegment } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { titleNamesCriterion, type TestFileResult } from "./red.ts";
@@ -13,16 +13,47 @@ export function fixFindings(records: readonly StepRecord[], target: string): rea
   return (review.findings ?? []).filter((item) => item.class === "fix");
 }
 
+/** The texts of the segments of `title` in `source`. */
+function textsOf(source: string, title: string): string[] {
+  return testSegments(source)
+    .filter((segment) => segment.title === title)
+    .map((segment) => segment.text);
+}
+
+/** True when each current text pairs with a different head text of the same value. */
+function unchanged(current: readonly string[], before: readonly string[]): boolean {
+  const left = [...before];
+  for (const text of current) {
+    const index = left.indexOf(text);
+    if (index === -1) return false;
+    left.splice(index, 1);
+  }
+  return true;
+}
+
 /**
- * The tests a fix round added: in each result file, only the tests whose title is not in the file's text at the
- * story branch's last commit (`head`, by path; absent for a new file). Load errors are kept. Pure.
+ * The tests a fix round counts: in each result file with a text at the story branch's last commit (`head`, by path),
+ * a test is dropped only when `head` holds its title and each copy of it in the file's current text (`sources`, by path)
+ * pairs with a copy in `head` of the same text. A changed, new or generated test is kept. A file with no `head` text
+ * and load errors are kept. Pure.
  */
-export function roundResults(results: readonly TestFileResult[], head: Readonly<Record<string, string>>): TestFileResult[] {
+export function roundResults(
+  results: readonly TestFileResult[],
+  head: Readonly<Record<string, string>>,
+  sources: Readonly<Record<string, string>>,
+): TestFileResult[] {
   return results.map((result) => {
     const before = head[result.file];
     if (before === undefined) return result;
-    const titles = new Set(testTitles(before));
-    return { ...result, tests: result.tests.filter((test) => !titles.has(test.title)) };
+    const current = sources[result.file] ?? "";
+    return {
+      ...result,
+      tests: result.tests.filter((test) => {
+        const old = textsOf(before, test.title);
+        const now = textsOf(current, test.title);
+        return !(old.length > 0 && now.length > 0 && unchanged(now, old));
+      }),
+    };
   });
 }
 
@@ -102,4 +133,100 @@ export function planFixRound(records: readonly StepRecord[], target: string, sub
   const subject = `test(${target}): review`;
   if (mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return subjects.includes(subject) ? "resume" : "fresh";
   return subjects.at(-1) === subject ? "reset" : "fresh";
+}
+
+export interface RoundTestEdits {
+  readonly problems: readonly Problem[];
+  /** The changed existing tests the round accepted, in file then source order. */
+  readonly changed: readonly { readonly file: string; readonly title: string }[];
+  /** Sorted paths whose text changed in a way the rules do not judge. */
+  readonly support: readonly string[];
+}
+
+/** The segments of `source` that are not paired by identical text with one of `before`, in source order. */
+function leftOver(segments: readonly TestSegment[], before: readonly TestSegment[]): TestSegment[] {
+  const left = before.map((segment) => segment.text);
+  return segments.filter((segment) => {
+    const index = left.indexOf(segment.text);
+    if (index === -1) return true;
+    left.splice(index, 1);
+    return false;
+  });
+}
+
+/** The text of a test file outside its test calls: each segment cut out with its trailing `;` or `,`, then no whitespace. */
+function outsideCalls(source: string): string {
+  let rest = "";
+  let cursor = 0;
+  for (const segment of testSegments(source)) {
+    const start = source.indexOf(segment.text, cursor);
+    if (start === -1) continue;
+    let end = start + segment.text.length;
+    const after = /^\s*[;,]/.exec(source.slice(end));
+    if (after !== null) end += after[0].length;
+    rest += source.slice(cursor, start);
+    cursor = end;
+  }
+  return (rest + source.slice(cursor)).replace(/\s+/g, "");
+}
+
+function mayChange(path: string, title: string, results: readonly TestFileResult[], criteria: readonly string[]): boolean {
+  const own = results.find((result) => result.file === path)?.tests.filter((test) => test.title === title) ?? [];
+  return own.length > 0 && own.every((test) => test.status === "failed") && criteria.some((criterion) => titleNamesCriterion(title, criterion));
+}
+
+/**
+ * What a fix round did to the existing tests (REQ-029/S-2): `head` is the text at the baseline tip of each file under
+ * `test/` the round changed, added or deleted; `sources` the current text of those that still exist. A removed file or
+ * test, and a changed test that does not fail for a finding's criterion, are problems; a change outside the test calls
+ * is listed in `support`, not refused. Pure.
+ */
+export function roundTestEdits(input: {
+  readonly head: Readonly<Record<string, string>>;
+  readonly sources: Readonly<Record<string, string>>;
+  readonly results: readonly TestFileResult[];
+  readonly criteria: readonly string[];
+}): RoundTestEdits {
+  const { head, sources, results, criteria } = input;
+  const problems: Problem[] = [];
+  const changed: { file: string; title: string }[] = [];
+  const support = new Set<string>();
+  for (const path of Object.keys(head).sort()) {
+    const before = head[path] ?? "";
+    const current = sources[path];
+    if (current === undefined) {
+      problems.push({ ...problem("ROUND_TEST_REMOVED", `${path} was removed or moved: an existing test file stays`, 1), path });
+      continue;
+    }
+    if (!path.endsWith(".test.ts")) {
+      if (current !== before) support.add(path);
+      continue;
+    }
+    const old = testSegments(before);
+    const now = testSegments(current);
+    const oldLeft = leftOver(old, now);
+    const nowLeft = leftOver(now, old);
+    const edited = new Map<string, number>();
+    const removed: string[] = [];
+    for (const segment of oldLeft) {
+      const free = nowLeft.filter((item) => item.title === segment.title).length;
+      const used = edited.get(segment.title) ?? 0;
+      if (used < free) edited.set(segment.title, used + 1);
+      else removed.push(segment.title);
+    }
+    for (const title of removed) problems.push({ ...problem("ROUND_TEST_REMOVED", `${path}: the test "${title}" was removed`, 1), path });
+    const taken = new Map<string, number>();
+    for (const segment of nowLeft) {
+      const used = taken.get(segment.title) ?? 0;
+      if (used >= (edited.get(segment.title) ?? 0)) continue;
+      taken.set(segment.title, used + 1);
+      if (mayChange(path, segment.title, results, criteria)) changed.push({ file: path, title: segment.title });
+      else problems.push({ ...problem("ROUND_TEST_CHANGED", `${path}: the existing test "${segment.title}" was changed; it must fail and name a criterion of a fix finding`, 1), path });
+    }
+    if (outsideCalls(before) !== outsideCalls(current)) support.add(path);
+  }
+  for (const path of Object.keys(sources)) {
+    if (head[path] === undefined && !path.endsWith(".test.ts")) support.add(path);
+  }
+  return { problems, changed, support: [...support].sort() };
 }
