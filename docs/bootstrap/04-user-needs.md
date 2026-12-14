@@ -1,0 +1,46 @@
+# 04 — User needs and proposals backlog
+
+Input for future specs and stories of the factory itself. Each entry here becomes a request (or part of one) when its wave comes; it then links the request and is marked `specified`.
+
+- **User needs (UN-n)**: what the user asked for, kept or rejected, from their own experience of W0–W2. They are requirements.
+- **Proposals (P-n)**: suggestions from the orchestrator, drawn from what happened during W0–W2. They are **not** decided: each is discussed with the user before any spec.
+
+Status values: `to specify`, `specified (REQ-nnn)`, `rejected (date, reason)`.
+
+## User needs
+
+Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
+
+| Id | Need | Keep / fix | Wave hint | Status |
+|---|---|---|---|---|
+| UN-1 | **Autonomy.** The factory works on its own and asks the user only for decisions that are theirs (autonomy ladder, [01](01-autonomy-ladder.md)). | Keep | all | to specify |
+| UN-2 | **Self-correction.** Errors are detected and fixed with little or no human help (verifier verdicts reworked, CI failures diagnosed, stuck runs restarted). | Keep | all | to specify |
+| UN-3 | **Live visibility.** A board shows what is being done, live, also on a phone. Today it is an external script and a scheduled task; it must become a factory feature. | Keep | W4 | to specify |
+| UN-4 | **Quality.** Independent verification, gates and tests stay; no speed gain at the cost of quality. | Keep | all | to specify |
+| UN-5 | **No forgotten errors.** Some errors were noticed then dropped. Every detected error must be tracked until it is closed with evidence. | Fix | W3 | to specify |
+| UN-6 | **Speed and lean output.** W2 was slow and produced many files for little result. Produce only what serves a decision (lean mode, 2026-12-15). | Fix | all | to specify |
+| UN-7 | **Several agents, local or cloud, aware of each other.** A local agent that knows what the orchestrator does and the reverse (the coordination log worked). The factory must delegate tasks to several agents, local or cloud. | Keep, extend | W6 | to specify |
+| UN-8 | **Several providers, local or cloud.** Choose per task which model, which agent, local or cloud ([ADR-0004](../decisions/ADR-0004-multi-provider-runner.md), [ADR-0026](../decisions/ADR-0026-provider-fallback.md), [ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md)). | Add | W6 | to specify |
+| UN-9 | **Lifecycle of generated files.** The factory cleans up the functional files it generates (analyses, handoffs, reports, logs) so that useless files do not pile up. | Add | W3 | to specify |
+| UN-10 | **Cleanup of sessions and worktrees.** The factory removes finished sessions and worktrees on its own, without losing work, to keep storage under control. | Add | W3 | to specify |
+| UN-11 | **Usage limits.** The factory alerts on usage limits and plans work around them. Limits may exist or not, depending on the provider and plan. | Add | W3 | to specify |
+
+## Proposals (to discuss, not decided)
+
+From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behind it.
+
+| Id | Proposal | Evidence | Serves |
+|---|---|---|---|
+| P-1 | **Error ledger in the kernel.** Every failure signal (CI red, verifier finding, alert line, failed run) opens an entry with an owner; an entry closes only with evidence (commit, run, record). A daily check lists the open ones. | FIX items and CI failures were found again later instead of being followed; an orphaned CI rerun loop ran unnoticed and spammed the user. | UN-5 |
+| P-2 | **Every generated file declares its consumer and its expiry.** A front-matter field names the decision or stage that reads it and a retention rule; a pruner removes or archives expired files. A file with no consumer is not written. | 19 of 40 analyses had no reader left (removed in lean mode, PR #113). | UN-6, UN-9 |
+| P-3 | **Piloting cost as a first-class metric.** Measure orchestration cost (sessions that steer) next to kernel cost per lot, with a budget and an alert when steering costs more than building. | W2 so far: 292 USD of steering vs 193 USD of kernel runs. | UN-6 |
+| P-4 | **Structured, event-filtered coordination.** Replace the free-text coordination log with append-only JSON lines written atomically, and let each agent subscribe only to actionable events (landed, failed, blocked, PR, alert). | The markdown log was rewritten in place by a session (race risk with parallel writers); unfiltered events woke the orchestrator on every red/green step. | UN-6, UN-7 |
+| P-5 | **CI resilience owned by the factory.** Detect runner shortage (job cancelled with zero steps), rerun only cancelled jobs with a cap, never rerun a superseded head, and report once. Study a dedicated macOS runner; on a public repository a self-hosted runner needs strict isolation from fork pull requests. | GitHub macOS arm64 shortage cancelled many runs; a hand-made rerun loop went past GitHub's attempt cap. | UN-2, UN-5 |
+| P-6 | **Merge queue in the factory.** Merge the longest-waiting validated PR first, and union-merge append-only state records automatically. | Merging in the wrong order restarted one PR's CI three times; state union merges were done by hand. | UN-1, UN-6 |
+| P-7 | **Deterministic checks before LLM verifiers.** Wherever a check can be mechanical (gates valid, spec check, records prefix), a script decides; LLM verifiers stay for builds, security and ADRs. | A script now replaces the Opus verifier on ordinary specs PRs (`specs-pr-check`). | UN-4, UN-6 |
+| P-8 | **Model routing by evidence.** Record quality and cost per agent, model and effort, and route each task to the cheapest setting that keeps quality; fall back to another provider when a limit is hit. | Model and effort were chosen by hand for each session. | UN-8, UN-11 |
+| P-9 | **Context management without the human.** Every agent, the orchestrator included, compacts or hands off on its own; today only the user can run a compact in the orchestrator. | The context guard (ADR-0069) and REQ-035 cover kernel agents; the orchestrator still needs the user. | UN-1 |
+| P-10 | **Toolchain self-check.** `fx` checks its runtime (Node version, sandbox, binaries) at start and fails with one clear message. | Build sessions hit Node 20 instead of 26 and lost time. | UN-2, UN-6 |
+| P-11 | **Explicit concurrency in one checkout.** Parallel requests share the main checkout; the scheduler (lot 2.11) should own a lock and the overlap prediction of ADR-0024, instead of each session judging it. | Three builds ran in parallel on a manual safety analysis. | UN-7 |
+| P-12 | **One generated retrospective per wave.** Built from records and the error ledger by a script, then read by the user; it replaces per-lot findings. | The W1 retro was the most useful document; per-lot findings duplicated the log. | UN-6 |
+| P-13 | **Usage-aware scheduling.** Read the remaining quota when the provider exposes it, alert at thresholds, keep urgent work running and defer the rest; with no limit, run at full parallelism. | Work had to be handed over by hand near the 5-hour limit. | UN-11 |
