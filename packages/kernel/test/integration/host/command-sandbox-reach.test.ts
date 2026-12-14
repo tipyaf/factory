@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -132,7 +132,7 @@ describe("REQ-026/S-3 a sandboxed command", () => {
     expect(security.output).not.toContain(KEYCHAIN_CANARY);
   });
 
-  it("REQ-026/S-3/AC-5 reaches no server and writes neither the main checkout nor another folder", async () => {
+  it("REQ-026/S-3/AC-5 reaches no server and writes neither the main checkout, nor another folder, nor the home folder behind a linked node_modules", async () => {
     const tcpRun = await sandboxedShell(connect(`${String(tcpPort)},"127.0.0.1"`));
     expect(tcpRun.code, tcpRun.output).not.toBe(0);
     const unixRun = await sandboxedShell(connect(JSON.stringify(unixPath)));
@@ -144,6 +144,13 @@ describe("REQ-026/S-3 a sandboxed command", () => {
     expect(other.code, other.output).not.toBe(0);
     expect(existsSync(join(root, "planted"))).toBe(false);
     expect(existsSync(join(outside, "planted"))).toBe(false);
+    const linked = join(parent, "linked");
+    await mkdir(linked);
+    await symlink(home, join(linked, "node_modules"));
+    const caches = await runSandboxed("sh -c", ["mkdir -p node_modules/.vitest node_modules/.vite-temp && echo x > node_modules/.vitest/planted; echo x > node_modules/.vite-temp/planted"], linked, { root });
+    expect(caches.code, caches.output).not.toBe(0);
+    expect(existsSync(join(home, ".vitest", "planted"))).toBe(false);
+    expect(existsSync(join(home, ".vite-temp", "planted"))).toBe(false);
   });
 
   it("REQ-026/S-3/AC-5 writes its worktree", async () => {
