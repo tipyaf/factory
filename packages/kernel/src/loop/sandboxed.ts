@@ -17,6 +17,8 @@ export interface CommandResult {
   readonly timedOut?: boolean;
 }
 
+const EXIT_GRACE_MS = 200;
+
 /** Runs `command` with `args` in `cwd`, without a shell; `env` is the process's own when not given. */
 export function spawnCommand(command: string, args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>, timeoutMs?: number): Promise<CommandResult> {
   return new Promise((resolve) => {
@@ -31,15 +33,33 @@ export function spawnCommand(command: string, args: readonly string[], cwd: stri
       }
     }, timeoutMs);
     let output = "";
+    let settled = false;
+    const finish = (code: number): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ code, output, ...(timeoutMs === undefined ? {} : { timedOut }) });
+    };
     child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.on("error", (error) => {
       clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       resolve({ code: 127, output: output + error.message });
     });
-    child.on("close", (code) => {
+    // With a timeout, a child left in another process group may hold the pipes open: the command is over when its process exits, after a short grace to read the output.
+    child.on("exit", (code) => {
+      if (timeoutMs === undefined) return;
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output, ...(timeoutMs === undefined ? {} : { timedOut }) });
+      setTimeout(() => {
+        finish(code ?? 1);
+      }, EXIT_GRACE_MS);
+    });
+    child.on("close", (code) => {
+      finish(code ?? 1);
     });
   });
 }
