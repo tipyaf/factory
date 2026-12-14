@@ -103,6 +103,16 @@ describe("REQ-035/S-2 context configuration", () => {
     }
   });
 
+  it("REQ-035/S-2/AC-4 a .inf or .nan value keeps the default and the message names the value given", () => {
+    for (const [line, given] of [["watch: .inf", /inf/i], ["watch: .nan", /nan/i]] as const) {
+      const result = readContextConfig(contextOf([line]));
+      expect(result.config).toEqual(DEFAULTS);
+      expect(codes(result.problems)).toEqual(["CONTEXT_CONFIG_INVALID"]);
+      expect(messages(result.problems)).toMatch(given);
+      expect(messages(result.problems)).not.toContain("null");
+    }
+  });
+
   it("REQ-035/S-2/AC-4 an unknown key is reported and a context that is not a mapping gives the defaults", () => {
     const unknown = readContextConfig(contextOf(["compact: 3", "watch: 40"]));
     expect(unknown.config).toEqual({ ...DEFAULTS, watch: 40 });
