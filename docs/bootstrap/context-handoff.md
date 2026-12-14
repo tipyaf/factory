@@ -1,6 +1,6 @@
 # Context handoff
 
-When a session must clear its context (ADR-0069: 55 % or more, a compact band after the 3rd compact, or 65 % or more), it first writes a handoff file. The next session, or the same one after the clear, restarts from that file alone. Write it at a safe point: no live background task or monitor, no long command in flight (wait for it, never kill it).
+When a session must clear its context (ADR-0069: 55 % or more, a compact band after the 3rd compact or in handoff-only mode, or 60 % or more), it first writes a handoff file. The next session, or the same one after the clear, restarts from that file alone. Write it at a safe point: no live background task or monitor, no long command in flight (wait for it, never kill it).
 
 The file lives outside the repository, in `factory-handoffs/<task-name>.md` next to the main checkout. It is never committed: it may name local paths and session state. It holds no secret, key, password or personal e-mail address.
 
