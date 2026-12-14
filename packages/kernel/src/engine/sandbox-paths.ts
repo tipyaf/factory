@@ -55,9 +55,10 @@ export async function removeTempDir(path: string): Promise<void> {
   await rm(path, { recursive: true, force: true });
 }
 
-/** The entries other Claude Code sessions keep under `/private/tmp/claude-<uid>` when the run starts. */
+/** The entries other Claude Code sessions keep under `/private/tmp/claude-<uid>`, and the run folders of other runs, when the run starts. */
 export async function hiddenPaths(): Promise<string[]> {
   const folder = `${TEMP_PARENT}claude-${String(process.getuid?.() ?? 0)}`;
-  const names = await readdir(folder).catch(() => []);
-  return names.map((name) => join(folder, name));
+  const sessions = (await readdir(folder).catch(() => [])).map((name) => join(folder, name));
+  const runs = (await readdir(TEMP_PARENT).catch(() => [])).filter((name) => name.startsWith("fx-agent-")).map((name) => join(TEMP_PARENT, name));
+  return [...sessions, ...runs];
 }
