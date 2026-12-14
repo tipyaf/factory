@@ -56,6 +56,14 @@ describe("REQ-025/S-2 a failed run records its reason", () => {
     expect(message).toBe(`first line second line ${letters}`.slice(0, 300));
   });
 
+  it("REQ-025/S-2/AC-3 the cut at 300 characters never splits a character", () => {
+    const result = parseRunOutput(errorResult({ result: `${"a".repeat(299)}\u{1F6AB} refused` }));
+    const message = result.reason?.message ?? "";
+    expect(message.isWellFormed()).toBe(true);
+    expect(message.startsWith("a".repeat(299))).toBe(true);
+    expect(message.length).toBeLessThanOrEqual(300);
+  });
+
   it("REQ-025/S-2/AC-3 without a result text the message falls back to the code", () => {
     expect(parseRunOutput(errorResult({ result: " \n\t " })).reason).toEqual({ code: "run_error", message: "run_error" });
     expect(parseRunOutput(errorResult({ terminal_reason: "max_turns" })).reason).toEqual({ code: "max_turns", message: "max_turns" });
