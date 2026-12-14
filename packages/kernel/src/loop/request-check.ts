@@ -1,5 +1,5 @@
-import { lstat, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, readFile, realpath, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { parse } from "yaml";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../check/coverage.ts";
@@ -14,7 +14,8 @@ import { readProfileChecks, ruleCommand } from "../story/green.ts";
 import { attributeFailures, notLandedProblems, requestCheckRecord, type Attribution, type FailedTest, type RequestCheckReport } from "../story/request.ts";
 import { requestStories } from "./amend.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
-import { runCommand } from "./story-tests.ts";
+import { installStore } from "../story/sandbox.ts";
+import { makeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
 import { filesUnder } from "./worktree.ts";
 
 export interface RequestCheckRun {
@@ -77,7 +78,7 @@ async function runnerChecks(root: string, worktree: string, config: LoopConfig, 
         continue;
       }
       const report = join(scratch, `report-${String(checks.length)}.json`);
-      const run = await runCommand(command.replace("{files}", files.join(" ")), ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree);
+      const run = await runSandboxed(command.replace("{files}", files.join(" ")), ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree, { root, scratch });
       checks.push({ name: `${kind} tests`, ok: run.code === 0, output: run.output });
       failed.push(...(await failedTests(report, worktree)));
     }
@@ -103,15 +104,27 @@ async function profileCommandChecks(root: string, worktree: string, config: Loop
       ...requestChecks.map((item) => ({ name: `request check ${item.id}`, command: item.check })),
     ];
     for (const group of groups) {
-      const run = await runCommand("sh", ["-c", group.command], worktree);
+      const run = await runSandboxed("sh", ["-c", group.command], worktree, { root });
       checks.push({ name: group.name, ok: run.code === 0, output: run.output });
     }
   }
   return checks;
 }
 
+/** The user's `pnpm` store, asked in the main checkout outside the sandbox, as the install's extra paths and variable; none without a usable store. */
+async function storeOptions(root: string): Promise<{ readable?: string[]; writable?: string[]; env?: Record<string, string> }> {
+  const asked = await spawnCommand("pnpm", ["store", "path"], root);
+  if (asked.code !== 0) return {};
+  const printed = asked.output.trim();
+  const store = installStore({ home: await realpath(homedir()).catch(() => homedir()), printed, real: await realpath(printed).catch(() => printed) });
+  if (store === undefined) return {};
+  const projects = join(store, "projects");
+  const linked = await lstat(projects).then((stat) => stat.isSymbolicLink(), () => false);
+  return { readable: [store], ...(linked ? {} : { writable: [projects] }), env: { npm_config_store_dir: store } };
+}
+
 /** One `install` check per distinct install command of the components' profiles (REQ-023/S-1). */
-async function installChecks(root: string, worktree: string, config: LoopConfig): Promise<RequestCheckReport[]> {
+export async function installChecks(root: string, worktree: string, config: LoopConfig): Promise<RequestCheckReport[]> {
   const profiles = new Set(Object.values(config.components).flatMap((component) => (component.profile === undefined ? [] : [component.profile])));
   const commands = new Set<string>();
   for (const profile of profiles) {
@@ -133,7 +146,7 @@ async function installChecks(root: string, worktree: string, config: LoopConfig)
     }
   }
   for (const command of commands) {
-    const run = await runCommand("sh", ["-c", command], worktree);
+    const run = await runSandboxed("sh", ["-c", command], worktree, { root, ...(await storeOptions(root)) });
     checks.push({ name: "install", ok: run.code === 0, output: run.output });
   }
   return checks;
@@ -191,7 +204,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));
       return { ok: true, run: { head, checks: installs, attribution } };
     }
-    const scratch = await mkdtemp(join(tmpdir(), "fx-request-"));
+    const scratch = await makeCommandTempDir("fx-request-");
     try {
       const runners = await runnerChecks(root, worktree, config, scratch);
       const checks = [
