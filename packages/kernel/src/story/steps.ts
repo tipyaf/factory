@@ -49,6 +49,9 @@ export interface StepRecord {
   readonly head?: string;
   readonly result?: "pass" | "fail";
   readonly checks?: readonly { readonly name: string; readonly ok: boolean }[];
+  /** `review_red`: the existing tests the round changed and the support files it changed; each present only when not empty. */
+  readonly changedTests?: readonly { readonly file: string; readonly title: string }[];
+  readonly supportChanged?: readonly string[];
   /** `pr_opened`: the URL of the request's pull request (`head` is the pushed tip). */
   readonly url?: string;
 }

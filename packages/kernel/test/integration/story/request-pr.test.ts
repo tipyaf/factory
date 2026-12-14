@@ -208,3 +208,33 @@ describe("REQ-022/S-4 fx request pr", () => {
     });
   });
 });
+
+describe("REQ-029/S-2 fx request pr lists what fix rounds changed in the tests", () => {
+  it("REQ-029/S-2/AC-9 passes the review_red records' changed tests and support files to the body", async () => {
+    await withStoryRepo(async (repo) => {
+      await bareOrigin(repo);
+      await appendLine(repo.root, STEPS, {
+        at: AT,
+        level: "L0",
+        target: "REQ-010/S-1",
+        step: "review_red",
+        changedTests: [{ file: "packages/kernel/test/unit/math.test.ts", title: "REQ-010/S-1/AC-2 halves" }],
+        supportChanged: ["packages/kernel/test/support/data.ts"],
+      });
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const body = lines(await gh.body());
+      const tests = body.indexOf("### Existing tests changed by fix rounds");
+      const support = body.indexOf("### Test support changed in fix rounds");
+      const testLine = body.indexOf('- REQ-010/S-1: packages/kernel/test/unit/math.test.ts "REQ-010/S-1/AC-2 halves"');
+      const supportLine = body.indexOf("- REQ-010/S-1: packages/kernel/test/support/data.ts");
+      expect(tests).toBeGreaterThanOrEqual(0);
+      expect(testLine).toBeGreaterThan(tests);
+      expect(support).toBeGreaterThan(testLine);
+      expect(supportLine).toBeGreaterThan(support);
+    });
+  });
+});
