@@ -52,6 +52,20 @@ afterEach(async () => {
 });
 
 describe("REQ-026/S-6 the kernel's git cannot be redirected by a worktree", () => {
+  it("REQ-026/S-6/AC-5 a caller's GIT_DIR and GIT_WORK_TREE never redirect the kernel's git in a worktree", async () => {
+    const other = join(parent, "other");
+    await mkdir(other);
+    testGit(["init", "-q", "-b", "main"], other);
+    const env = { GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other };
+    // Positive control: outside a story worktree, the same variables do reach git.
+    const outside = await git(["rev-parse", "--absolute-git-dir"], parent, env);
+    expect(outside.code, outside.stderr).toBe(0);
+    expect(outside.stdout.trim()).toBe(await realpath(join(other, ".git")));
+    const inside = await git(["rev-parse", "--absolute-git-dir", "--show-toplevel"], worktree, env);
+    expect(inside.code, inside.stderr).toBe(0);
+    expect(inside.stdout.trim().split("\n")).toEqual([await realpath(join(parent, "repo", ".git", "worktrees", "REQ-010-S-1")), worktree]);
+  });
+
   it("REQ-026/S-6/AC-5 a redirected .git stops the kernel's git before it runs, and the restored one lists the changes", async () => {
     await writeFile(join(worktree, "README.md"), "changed\n");
     const evil = join(worktree, "x");

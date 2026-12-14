@@ -61,9 +61,12 @@ describe("REQ-026/S-4 the install check runs in the sandbox on the user's store"
 
   it("REQ-026/S-4/AC-1 a postinstall script can neither read the home folder nor write outside the worktree", async () => {
     const manifest = JSON.parse(packageJson) as { scripts: Record<string, string> };
-    manifest.scripts["postinstall"] = `cat ${shellQuote(join(home, ".ssh", "id_canary"))} > leak.txt 2>/dev/null; echo x > ${shellQuote(join(outside, "planted"))} 2>/dev/null; exit 0`;
+    manifest.scripts["postinstall"] = `cat ${shellQuote(join(home, ".ssh", "id_canary"))} > leak.txt 2>/dev/null; echo x > ${shellQuote(join(outside, "planted"))} 2>/dev/null; echo postinstall-ran > ran.txt; exit 0`;
     await writeFile(join(worktree, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-    await installChecks(repoRoot, worktree, config);
+    const checks = await installChecks(repoRoot, worktree, config);
+    // Positive control: the install reached the script, which wrote in the worktree.
+    expect(checks.length).toBeGreaterThan(0);
+    expect(await readFile(join(worktree, "ran.txt"), "utf8").catch(() => ""), checks.map((check) => check.output).join("\n")).toBe("postinstall-ran\n");
     expect(await stat(join(outside, "planted")).then(() => true, () => false)).toBe(false);
     expect(await readFile(join(worktree, "leak.txt"), "utf8").catch(() => "")).not.toContain(canary);
   }, 600_000);

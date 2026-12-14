@@ -83,6 +83,10 @@ describe("REQ-026/S-8 the kernel's git runs no hook, monitor or filter of a work
       await commitAll(worktree, "story");
       await git(["worktree", "add", "--detach", added, "story"], root);
       expect(existsSync(marker)).toBe(false);
+      // Positive control: a git without the kernel's arguments, on the same configuration, does run the filter.
+      await writeFile(join(worktree, "y.bin"), "more");
+      testGit(["add", "--", "y.bin"], worktree);
+      expect(lines(await readFile(marker, "utf8").catch(() => ""))).toContain("ran");
     } finally {
       if (saved === undefined) delete process.env["GIT_CONFIG_GLOBAL"];
       else process.env["GIT_CONFIG_GLOBAL"] = saved;
