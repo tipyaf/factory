@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
-import { lstat, mkdtemp, readlink, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, readlink, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { git } from "../git/git.ts";
+import { readLoopConfig } from "../story/config.ts";
+import { hostFolder } from "../story/host-tests.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { hasSandboxExec, readablePaths } from "../engine/sandbox-paths.ts";
 import { problem } from "../spec/common.ts";
@@ -11,20 +14,32 @@ import { commandSandbox, commandTempRoot } from "../story/sandbox.ts";
 export interface CommandResult {
   readonly code: number;
   readonly output: string;
+  readonly timedOut?: boolean;
 }
 
 /** Runs `command` with `args` in `cwd`, without a shell; `env` is the process's own when not given. */
-export function spawnCommand(command: string, args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>): Promise<CommandResult> {
+export function spawnCommand(command: string, args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>, timeoutMs?: number): Promise<CommandResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], ...(env === undefined ? {} : { env }) });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], detached: timeoutMs !== undefined, ...(env === undefined ? {} : { env }) });
+    let timedOut = false;
+    const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+      timedOut = true;
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The group has exited since the timer fired.
+      }
+    }, timeoutMs);
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.on("error", (error) => {
+      clearTimeout(timer);
       resolve({ code: 127, output: output + error.message });
     });
     child.on("close", (code) => {
-      resolve({ code: code ?? 1, output });
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, output, ...(timeoutMs === undefined ? {} : { timedOut }) });
     });
   });
 }
@@ -66,6 +81,13 @@ function processMode(): Promise<Mode> {
   return mode;
 }
 
+/** The main checkout of a worktree: the parent folder of its git common directory, or the worktree itself when git cannot tell. */
+async function mainCheckout(worktree: string): Promise<string> {
+  const result = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree).catch(() => undefined);
+  const printed = result?.code === 0 ? result.stdout.trim() : "";
+  return printed === "" ? worktree : dirname(await real(printed));
+}
+
 const real = (path: string): Promise<string> => realpath(path).catch(() => path);
 
 /** A path with every link on the way to its real path: a tool reads each link to resolve the path, so each is readable too. */
@@ -104,18 +126,24 @@ export async function makeCommandTempDir(prefix: string): Promise<string> {
  * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
  * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
  */
-export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<CommandResult> {
+export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root?: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
   const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
-  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, { ...proofEnv(process.env), ...options.env });
+  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, { ...proofEnv(process.env), ...options.env }, options.timeoutMs);
+  // A worktree that does not exist starts no process: the spawn fails with code 127.
+  if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
+  const root = options.root ?? (await mainCheckout(worktree));
   const extraWritable = await Promise.all((options.writable ?? []).map(real));
-  const readable = [...new Set((await Promise.all([...(await readablePaths(options.root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain))).flat())];
+  const readable = [...new Set((await Promise.all([...(await readablePaths(root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain))).flat())];
   const home = await real(homedir());
   const tempDir = await makeCommandTempDir("fx-cmd-");
   try {
-    const protectedPaths = [join(await real(worktree), ".git")];
+    const realWorktree = await real(worktree);
+    const projectText = await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => "");
+    const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
+    const protectedPaths = [join(realWorktree, ".git"), ...hosts];
     const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
     const dependencies = readable.filter((path) => basename(path) === "node_modules");
     const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
@@ -134,7 +162,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    return await spawnCommand(program, rest, worktree, { ...sandbox.env, ...options.env });
+    return await spawnCommand(program, rest, worktree, { ...sandbox.env, ...options.env }, options.timeoutMs);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

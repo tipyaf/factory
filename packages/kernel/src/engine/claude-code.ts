@@ -11,6 +11,8 @@ import { readCostCaps, type CacheTtl } from "../story/config.ts";
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, Engine } from "./engine.ts";
 import { agentEnv, sandboxPath } from "./env.ts";
+import { readLoopConfig } from "../story/config.ts";
+import { hostFolder } from "../story/host-tests.ts";
 import { pathProblems, sandboxProblems, sandboxSettings } from "../story/sandbox.ts";
 import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
@@ -169,7 +171,8 @@ async function runSandboxed(input: AgentInput, readable: readonly string[], temp
   const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
   const worktreeRun = input.workdir !== input.root;
-  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git"] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git")] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
+  const hosts = worktreeRun ? Object.values(readLoopConfig(projectText).components).map((component) => hostFolder(component.path)) : [];
+  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`)] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host))] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env);
   const at = new Date().toISOString();
   const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);

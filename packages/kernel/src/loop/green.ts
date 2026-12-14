@@ -25,6 +25,7 @@ import type { StoryContext } from "./story-context.ts";
 import { impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
+import { isHostTest } from "../story/host-tests.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -40,7 +41,7 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const checks: CheckResult[] = [{ name: "story tests", ok: storyTestsPass(tests.results), output: tests.output }];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
-  const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path));
+  const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
   const impactedRun = await runStoryTests(context, worktree, impacted);
   checks.push({ name: "impacted tests", ok: impacted.length === 0 || storyTestsPass(impactedRun.results), output: impactedRun.output });
   const profile = await profileChecks(context);

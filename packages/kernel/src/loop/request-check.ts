@@ -16,6 +16,7 @@ import { requestStories } from "./amend.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { installStore } from "../story/sandbox.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
+import { isHostTest } from "../story/host-tests.ts";
 import { filesUnder } from "./worktree.ts";
 
 export interface RequestCheckRun {
@@ -72,7 +73,7 @@ async function runnerChecks(root: string, worktree: string, config: LoopConfig, 
     for (const kind of ["unit", "integration"]) {
       const command = runners[kind]?.command;
       if (typeof command !== "string") continue;
-      const files = (await filesUnder(worktree, `${component.path}/test/${kind}`)).filter((path) => TEST_FILE.test(path));
+      const files = (await filesUnder(worktree, `${component.path}/test/${kind}`)).filter((path) => TEST_FILE.test(path) && !isHostTest(path, component.path));
       if (files.length === 0) {
         checks.push({ name: `${kind} tests`, ok: true, output: "" });
         continue;
