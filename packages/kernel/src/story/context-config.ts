@@ -60,8 +60,13 @@ function forcedNumber(key: NumberKey, value: number): number {
   return Math.min(max, Math.max(min, stepped));
 }
 
+/** JSON.stringify turns `.inf` and `.nan` into `null`; name them as they are. */
+function describeGiven(given: unknown): string {
+  return typeof given === "number" ? String(given) : JSON.stringify(given);
+}
+
 function invalid(key: string, given: unknown, used: unknown): Problem {
-  return problem("CONTEXT_CONFIG_INVALID", `context.${key}: \`${JSON.stringify(given)}\` is not valid, \`${String(used)}\` used`, 1);
+  return problem("CONTEXT_CONFIG_INVALID", `context.${key}: \`${describeGiven(given)}\` is not valid, \`${String(used)}\` used`, 1);
 }
 
 /** Reads one value of a key: the value used, with its problem when there is one. */
