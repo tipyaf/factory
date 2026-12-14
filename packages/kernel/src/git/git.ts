@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { join, resolve as resolvePath } from "node:path";
+import { gitSafetyArgs, nestedRepoProblems, worktreeGitProblems, worktreeOf, type DotGitEntry } from "../story/worktree-git.ts";
 
 export interface GitResult {
   readonly code: number;
@@ -6,8 +9,74 @@ export interface GitResult {
   readonly stderr: string;
 }
 
-/** Runs git in `cwd`, with `env` added to the environment; never throws on a non-zero exit. */
-export function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<GitResult> {
+async function readDotGit(worktree: string): Promise<{ entry: DotGitEntry; gitDir: string | undefined; backPointer: string | undefined }> {
+  const path = join(worktree, ".git");
+  const info = await lstat(path).catch(() => undefined);
+  if (info === undefined) return { entry: undefined, gitDir: undefined, backPointer: undefined };
+  if (info.isSymbolicLink()) return { entry: { kind: "link" }, gitDir: undefined, backPointer: undefined };
+  if (info.isDirectory()) return { entry: { kind: "folder" }, gitDir: undefined, backPointer: undefined };
+  const text = await readFile(path, "utf8").catch(() => "");
+  const named = /^gitdir: (.+?)\n?$/.exec(text)?.[1];
+  const gitDir = named === undefined ? undefined : await realpath(resolvePath(worktree, named)).catch(() => undefined);
+  const backPointer = gitDir === undefined ? undefined : await readFile(join(gitDir, "gitdir"), "utf8").then((value) => value.trim(), () => undefined);
+  return { entry: { kind: "file", text }, gitDir, backPointer };
+}
+
+/**
+ * Runs git in `cwd`, with `env` added to the environment; never throws on a non-zero exit. In a story worktree, git
+ * runs only on the worktree's own repository (`GIT_DIR`), and rejects with `WORKTREE_GIT_TAMPERED` when `.git` was redirected.
+ */
+export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<GitResult> {
+  const place = worktreeOf(await realpath(cwd).catch(() => cwd));
+  const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd));
+  if (place === undefined) return run([...safety, ...args], cwd, env);
+  const found = await readDotGit(place.worktree);
+  const problems = worktreeGitProblems({ ...place, dotGit: found.entry, gitDir: found.gitDir, backPointer: found.backPointer });
+  if (problems.length > 0 || found.gitDir === undefined) throw new Error(`${problems[0]?.code ?? "WORKTREE_GIT_TAMPERED"}: ${problems[0]?.message ?? place.worktree}`);
+  const nested = nestedRepoProblems({
+    worktree: place.worktree,
+    nestedGitPaths: await nestedGitPaths(place.worktree),
+    gitmodules: await readFile(join(place.worktree, ".gitmodules"), "utf8").catch(() => undefined),
+    rootGitmodules: await readFile(join(place.root, ".gitmodules"), "utf8").catch(() => undefined),
+  });
+  if (nested[0] !== undefined) throw new Error(`${nested[0].code}: ${nested[0].message}`);
+  return run([...safety, "-c", "diff.ignoreSubmodules=all", ...args], cwd, { ...env, GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree });
+}
+
+const hooksDirs = new Map<string, Promise<string>>();
+
+/** The hooks folder git runs for the main checkout `folder`, found once per folder; `/dev/null` when `folder` is no repository. */
+export function hooksDirOf(folder: string): Promise<string> {
+  let found = hooksDirs.get(folder);
+  if (found === undefined) {
+    found = run(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], folder, {}).then((result) => (result.code === 0 && result.stdout.trim() !== "" ? result.stdout.trim() : "/dev/null"));
+    hooksDirs.set(folder, found);
+  }
+  return found;
+}
+
+/** Every entry named `.git` below the top of `worktree`, without following links and leaving out the top's own. */
+async function nestedGitPaths(worktree: string): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (folder: string): Promise<void> => {
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => null);
+    if (entries === null) {
+      // A folder that cannot be read may hide a nested repository: treat it as one.
+      if (folder !== worktree) found.push(join(folder, ".git"));
+      return;
+    }
+    await Promise.all(entries.map(async (entry) => {
+      const path = join(folder, entry.name);
+      if (entry.name.toLowerCase() === ".git") {
+        if (folder !== worktree) found.push(path);
+      } else if (entry.isDirectory()) await walk(path);
+    }));
+  };
+  await walk(worktree);
+  return found.sort();
+}
+
+function run(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>): Promise<GitResult> {
   return new Promise((resolve) => {
     execFile("git", [...args], { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;

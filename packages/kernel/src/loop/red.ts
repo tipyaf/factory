@@ -1,5 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
@@ -16,7 +15,8 @@ import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, runCommand, runStoryTests, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { namedTestRunners, runStoryTests, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { makeCommandTempDir, runSandboxed } from "./sandboxed.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -45,9 +45,9 @@ const LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cj
  * ESLint on the test files the red changed, when the worktree has an ESLint flat config (hotfix after REQ-008/S-3, S-7):
  * green lints the whole worktree and the developer cannot edit tests, so a lint error in a red test would block the story.
  */
-export async function redLint(worktree: string, changed: readonly string[], testDir: string): Promise<Problem[]> {
+export async function redLint(worktree: string, changed: readonly string[], testDir: string, root: string): Promise<Problem[]> {
   const files = await lintable(worktree, changed.filter((path) => isUnder(path, testDir)));
-  const lint = await lintFiles(worktree, files);
+  const lint = await lintFiles(worktree, files, root);
   if (lint === undefined) return [];
   const { messages } = lint;
   if (messages === undefined) return [problem("RED_LINT", `the linter did not run on the story's tests: ${lint.output.trim().split("\n")[0] ?? ""}`, 1)];
@@ -75,17 +75,18 @@ export async function lintable(worktree: string, paths: readonly string[]): Prom
 
 /**
  * ESLint's messages on `files`, relative to the worktree; undefined when there is no file or no ESLint flat config.
- * `messages` is undefined when the linter gave no report; `output` is what it printed.
+ * `messages` is undefined when the linter gave no report; `output` is what it printed. `root` is the story's main
+ * checkout, from the story context: the sandbox never takes it from the worktree.
  */
-export async function lintFiles(worktree: string, files: readonly string[]): Promise<{ messages?: LintMessage[]; output: string } | undefined> {
+export async function lintFiles(worktree: string, files: readonly string[], root: string): Promise<{ messages?: LintMessage[]; output: string } | undefined> {
   if (files.length === 0) return undefined;
   let configured = false;
   for (const name of LINT_CONFIGS) configured ||= await exists(join(worktree, name));
   if (!configured) return undefined;
-  const scratch = await mkdtemp(join(tmpdir(), "fx-lint-"));
+  const scratch = await makeCommandTempDir("fx-lint-");
   try {
     const report = join(scratch, "eslint.json");
-    const run = await runCommand("pnpm exec eslint --no-warn-ignored --format json --output-file", [report, ...files], worktree);
+    const run = await runSandboxed("pnpm exec eslint --no-warn-ignored --format json --output-file", [report, ...files], worktree, { root, scratch });
     const messages = parseEslintReport(await readFile(report, "utf8").catch(() => ""), await realpath(worktree));
     return messages === undefined ? { output: run.output } : { messages, output: run.output };
   } finally {
@@ -109,7 +110,7 @@ export async function redTypeCheck(context: StoryContext, changed: readonly stri
     const imports = relativeImports(file, source);
     if (imports.some((path) => context.predictedFiles.includes(path))) extending.push(file);
   }
-  const run = await runCommand("pnpm exec tsc --noEmit --pretty false -p", [config], worktree);
+  const run = await runSandboxed("pnpm exec tsc --noEmit --pretty false -p", [config], worktree, { root: context.root });
   const diagnostics = parseTscOutput(run.output);
   if (run.code !== 0 && diagnostics.length === 0) return [problem("RED_TYPECHECK", `the type check did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
   return redTypeProblems({ diagnostics, testFiles, extending });
@@ -124,7 +125,7 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   const checks = await runTestChecks(context, worktree);
   const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
-  return { problems: [...problems, ...(await redLint(worktree, changed, testDir)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };
+  return { problems: [...problems, ...(await redLint(worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };
 }
 
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */

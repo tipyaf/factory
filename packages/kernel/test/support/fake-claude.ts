@@ -3,7 +3,8 @@
  * It reads the scenario named by FX_FAKE_CLAUDE and, for the n-th run, applies that run's file
  * changes in its working folder, prints that run's output file and exits with its code.
  * `--version` prints the scenario's version. Every call is logged to the scenario's log file, with whether
- * `ANTHROPIC_API_KEY` was set and the sorted names of the environment variables it received.
+ * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of
+ * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`.
  */
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -38,7 +39,22 @@ const previous = existsSync(scenario.log)
       .split("\n")
       .filter((line) => line.startsWith('{"args"')).length
   : 0;
-appendFileSync(scenario.log, JSON.stringify({ args, prompt, cwd: process.cwd(), apiKeySet: process.env["ANTHROPIC_API_KEY"] !== undefined, envNames: Object.keys(process.env).sort() }) + "\n");
+const gitConfigGlobal = process.env["GIT_CONFIG_GLOBAL"];
+const xdgConfigHome = process.env["XDG_CONFIG_HOME"];
+appendFileSync(
+  scenario.log,
+  JSON.stringify({
+    args,
+    prompt,
+    cwd: process.cwd(),
+    apiKeySet: process.env["ANTHROPIC_API_KEY"] !== undefined,
+    envNames: Object.keys(process.env).sort(),
+    gitConfigGlobal,
+    xdgConfigHome,
+    xdgConfigHomeExists: xdgConfigHome !== undefined && existsSync(xdgConfigHome),
+    claudeCodeTmpdir: process.env["CLAUDE_CODE_TMPDIR"],
+  }) + "\n",
+);
 const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
 for (const [path, text] of Object.entries(run.write ?? {})) {
   const full = join(process.cwd(), path);
