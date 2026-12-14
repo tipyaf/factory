@@ -11,6 +11,8 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync,
 import { dirname, join } from "node:path";
 
 interface FakeRun {
+  /** Git argument lists run in the working folder before the writes, as an agent running git would. */
+  readonly git?: readonly (readonly string[])[];
   /** Files to write, relative to the working folder. */
   readonly write?: Readonly<Record<string, string>>;
   readonly delete?: readonly string[];
@@ -63,6 +65,7 @@ appendFileSync(
   }) + "\n",
 );
 const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
+for (const gitArgs of run.git ?? []) execFileSync("git", [...gitArgs], { stdio: "ignore" });
 for (const [path, text] of Object.entries(run.write ?? {})) {
   const full = join(process.cwd(), path);
   mkdirSync(dirname(full), { recursive: true });

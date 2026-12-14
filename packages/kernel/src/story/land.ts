@@ -5,6 +5,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StoryKind } from "../spec/story.ts";
 import { isUnder } from "./red.ts";
+import type { StepRecord } from "./steps.ts";
 
 /** One commit of a story branch since the integration branch. */
 export interface StoryCommit {
@@ -106,4 +107,35 @@ export function stateCommitFiles(target: string, existing: readonly string[]): s
   const [request = "", story = ""] = target.split("/");
   const checklist = `.factory/requests/${request}/checklists/build-${story}.yaml`;
   return existing.includes(checklist) ? [...records, checklist] : records;
+}
+
+export interface BranchInput {
+  /** The story branch's full ref. */
+  readonly branch: string;
+  /** What `git symbolic-ref -q HEAD` printed in the worktree; undefined when `HEAD` is detached. */
+  readonly headRef: string | undefined;
+  /** Whether the tip the step started from is an ancestor of `HEAD` or equal to it; true when there is no such tip. */
+  readonly ancestor?: boolean;
+}
+
+function moved(message: string): Problem {
+  return problem("STORY_BRANCH_MOVED", message, 1);
+}
+
+/** The problem when the worktree's `HEAD` is not on the story branch holding the commits it held before the step. Pure. */
+export function branchProblems(input: BranchInput): Problem[] {
+  const name = input.branch.replace(/^refs\/heads\//, "");
+  if (input.headRef === undefined) return [moved(`HEAD is detached; the story branch ${name} is not checked out`)];
+  if (input.headRef !== input.branch) return [moved(`HEAD is on ${input.headRef}; the story branch is ${name}`)];
+  if (input.ancestor === false) return [moved(`the story branch ${name} no longer holds the commits it held before the step`)];
+  return [];
+}
+
+/** One problem when the records say a fix round wrote tests but no commit of the story branch holds them. Pure. */
+export function roundCommitProblems(steps: readonly StepRecord[], target: string, subjects: readonly string[]): Problem[] {
+  const mine = steps.filter((record) => record.target === target);
+  const review = mine.findLast((record) => record.step === "review");
+  if (review === undefined || !mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return [];
+  const subject = `test(${target}): review`;
+  return subjects.includes(subject) ? [] : [moved(`the round's commit "${subject}" is not on the story branch fx/${target}`)];
 }

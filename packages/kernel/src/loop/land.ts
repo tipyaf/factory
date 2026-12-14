@@ -10,9 +10,9 @@ import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../st
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewClosed } from "../story/review.ts";
 import { redFingerprints } from "../story/integrity.ts";
-import { buildChecklist, checkCommitOrder, stateCommitFiles, type BuildItem, type StoryCommit } from "../story/land.ts";
+import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
-import { checkIntegrity, restoreTests } from "./integrity.ts";
+import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { exists, recorded } from "./util.ts";
@@ -126,6 +126,9 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   if (uncommitted.length > 0) {
     return { ok: false, problems: [problem("STORY_UNCOMMITTED", `${target} has uncommitted changes: ${uncommitted.join(", ")}`, 1)] };
   }
+  const commits = await storyCommits(context);
+  const branch = [...(await checkStoryBranch(context)), ...roundCommitProblems(await readSteps(root), target, commits.map((commit) => commit.subject))];
+  if (branch.length > 0) return { ok: false, problems: branch };
   const order = await checkStoryCommitOrder(context);
   const integrity = await checkIntegrity(context);
   const gate = await buildGate(context, clock, order, integrity);
