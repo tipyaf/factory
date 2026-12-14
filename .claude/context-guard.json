@@ -1,5 +1,5 @@
 {
-  "$comment": "Context guard (ADR-0069). `config` holds the defaults; the cost loop (scripts/context-cost.mjs) may override them in the machine-local file factory-context/context-guard.json, always inside `bounds`. Widening a bound needs a reviewed change of this file. The hard stop never goes above 60 %.",
+  "$comment": "Context guard (ADR-0069). `config` holds the defaults; the cost loop (scripts/context-cost.mjs) may override them in the machine-local file factory-context/context-guard.json, always inside `bounds`. Widening a bound needs a reviewed change of this file. The hard stop never goes above 60 %. `loop` holds the rules of the cost loop (ADR-0069, Cost loop).",
   "config": {
     "mode": "compact",
     "window": 400000,
@@ -15,5 +15,14 @@
     "handoff": [50, 55],
     "stopMax": 60,
     "maxCompacts": [0, 3]
+  },
+  "loop": {
+    "days": 7,
+    "minCompacts": 5,
+    "lookbackDays": 30,
+    "step": 5,
+    "handoffOnlyMinDays": 7,
+    "alertCostFactor": 2,
+    "alertRepeatDays": 7
   }
 }
