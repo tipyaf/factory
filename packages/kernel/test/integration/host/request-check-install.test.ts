@@ -7,6 +7,7 @@ import { readLoopConfig } from "../../../src/story/config.ts";
 import type { RequestCheckReport } from "../../../src/story/request.ts";
 import { shellQuote } from "../../support/host-engine.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
+import { copyTrackedFiles } from "../../support/tracked-copy.ts";
 
 type InstallChecks = (root: string, worktree: string, config: LoopConfig) => Promise<RequestCheckReport[]>;
 
@@ -43,8 +44,7 @@ describe("REQ-026/S-4 the install check runs in the sandbox on the user's store"
     const sshCanary = join(home, ".ssh", "id_canary");
     await mkdir(dirname(sshCanary), { recursive: true });
     await writeFile(sshCanary, canary);
-    const archive = await run("sh", ["-c", `git archive HEAD | tar -x -C ${shellQuote(worktree)}`], repoRoot);
-    if (archive.code !== 0) throw new Error(archive.stdout + archive.stderr);
+    await copyTrackedFiles(worktree);
     const init = await run("git", ["init", "-q"], worktree);
     if (init.code !== 0) throw new Error(init.stdout + init.stderr);
     packageJson = await readFile(join(worktree, "package.json"), "utf8");

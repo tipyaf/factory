@@ -7,6 +7,7 @@ interface ProfileInput {
   readonly uid: number;
   readonly readablePaths: readonly string[];
   readonly writablePaths: readonly string[];
+  readonly protectedPaths?: readonly string[];
 }
 
 interface SandboxInput extends ProfileInput {
@@ -174,5 +175,47 @@ describe("REQ-026/S-3 the commands' temporary root", () => {
     expect(commandTempRoot("/private/var/folders")).toBe("/private/tmp");
     expect(commandTempRoot("/private/tmp/claude-501/x")).toBe("/private/tmp/claude-501/x");
     expect(commandTempRoot("/private/tmp")).toBe("/private/tmp");
+  });
+});
+
+describe("REQ-026/S-6 the command profile protects its paths", () => {
+  const PROTECTED = { ...PATHS, readablePaths: ["/n"] };
+
+  it("REQ-026/S-6/AC-2 denies writing the protected paths after the allow rule, and unlinking the folders above them", () => {
+    const text = commandProfile({ ...PROTECTED, protectedPaths: ["/Users/u/w/.git", "/Users/u/w/a/b/c"] });
+    const allowAt = text.lastIndexOf("(allow file-write*");
+    expect(allowAt).toBeGreaterThanOrEqual(0);
+    const denyAt = text.indexOf("(deny file-write*", allowAt);
+    expect(denyAt).toBeGreaterThan(allowAt);
+    const deny = [ruleAt(text, denyAt)];
+    expect(sorted(filters(deny, "literal"))).toEqual(sorted(["/Users/u/w/.git", "/Users/u/w/a/b/c"]));
+    expect(sorted(filters(deny, "subpath"))).toEqual(sorted(["/Users/u/w/.git", "/Users/u/w/a/b/c"]));
+    const unlink = rules(text, "(deny file-write-unlink", denyAt);
+    expect(unlink).toHaveLength(1);
+    expect(sorted(filters(unlink, "literal"))).toEqual(["/Users/u/w/a", "/Users/u/w/a/b"]);
+    expect(filters(unlink, "subpath")).toEqual([]);
+  });
+
+  it("REQ-026/S-6/AC-2 writes no unlink rule for the worktree's .git alone, and no deny rule without a protected path", () => {
+    const git = commandProfile({ ...PROTECTED, protectedPaths: ["/Users/u/w/.git"] });
+    const deny = rules(git, "(deny file-write*", git.lastIndexOf("(allow file-write*"));
+    expect(deny).toHaveLength(1);
+    expect(filters(deny, "literal")).toEqual(["/Users/u/w/.git"]);
+    expect(filters(deny, "subpath")).toEqual(["/Users/u/w/.git"]);
+    expect(git).not.toContain("(deny file-write-unlink");
+    for (const text of [commandProfile(PROTECTED), commandProfile({ ...PROTECTED, protectedPaths: [] })]) {
+      expect(text).not.toContain("(deny file-write*");
+      expect(text).not.toContain("(deny file-write-unlink");
+    }
+  });
+
+  it("REQ-026/S-6/AC-2 the sandboxed command passes the protected paths to the profile and refuses one that can end a Seatbelt string", () => {
+    const protectedPaths = ["/Users/u/w/.git"];
+    const result = commandSandbox(sandboxInput({ protectedPaths }));
+    expect(problemsOf(result)).toEqual([]);
+    expect(argvOf(result)?.[2]).toBe(commandProfile({ ...PATHS, protectedPaths }));
+    const quoted = commandSandbox(sandboxInput({ protectedPaths: ['/Users/u/w/a"b'] }));
+    expect(problemsOf(quoted).map((item) => item.code)).toEqual(["ENGINE_SANDBOX_PATH_UNSAFE"]);
+    expect(argvOf(quoted)).toBeUndefined();
   });
 });

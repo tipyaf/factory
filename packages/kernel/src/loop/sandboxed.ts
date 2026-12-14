@@ -115,6 +115,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
   const home = await real(homedir());
   const tempDir = await makeCommandTempDir("fx-cmd-");
   try {
+    const protectedPaths = [join(await real(worktree), ".git")];
     const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
     const dependencies = readable.filter((path) => basename(path) === "node_modules");
     const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
@@ -126,6 +127,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
       uid: process.getuid?.() ?? 0,
       readablePaths: readable,
       writablePaths: writable,
+      protectedPaths,
       argv: [command, ...args, ...extraArgs],
       env,
       tempDir,

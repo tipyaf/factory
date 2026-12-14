@@ -54,7 +54,9 @@ export async function linkDependencies(root: string, worktree: string): Promise<
     if (!(await exists(source)) || !(await exists(join(worktree, folder)))) continue;
     if ((await lstat(target).catch(() => null))?.isSymbolicLink() === true) {
       // A link the branch itself tracks is the project's, not an older worktree's: it stays.
-      if ((await git(["ls-files", "--error-unmatch", "--", join(folder, "node_modules")], worktree)).code === 0) continue;
+      // A folder that is no worktree of the kernel's (git refuses it) tracks nothing.
+      const tracked = await git(["ls-files", "--error-unmatch", "--", join(folder, "node_modules")], worktree).then((result) => result.code === 0, () => false);
+      if (tracked) continue;
       await unlink(target);
     }
     await linkEntries(realRoot, worktree, source, target, false);

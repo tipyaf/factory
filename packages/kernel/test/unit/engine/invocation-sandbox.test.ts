@@ -111,3 +111,24 @@ describe("REQ-026/S-5 the main checkout and other sessions are out of an agent's
     expect(settings.permissions.allow).toContain("Edit(//r/.fx/verdict.yaml)");
   });
 });
+
+describe("REQ-026/S-6 an agent's policy protects the worktree's .git", () => {
+  it("REQ-026/S-6/AC-1 denies writing the protected paths after the main checkout", () => {
+    const input = {
+      bin: "claude",
+      playbook: "You write tests.",
+      prompt: "Write the tests.",
+      workdir: "/w",
+      root: "/r",
+      readablePaths: ["/n"],
+      hiddenPaths: [],
+      protectedPaths: ["/w/.git"],
+      tempDir: "/t",
+      writablePaths: ["packages/kernel/test/**"],
+      readOnlyPaths: ["packages/kernel/src/**"],
+    };
+    const { args } = buildInvocation(input);
+    const settings = settingsOf(args) as Settings & { readonly sandbox?: { readonly filesystem?: Filesystem } };
+    expect(settings.sandbox?.filesystem?.denyWrite).toEqual(["/r", "/w/.git"]);
+  });
+});

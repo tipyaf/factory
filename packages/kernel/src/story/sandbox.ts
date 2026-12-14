@@ -8,6 +8,7 @@ export interface SandboxInput {
   readonly root: string;
   readonly hiddenPaths: readonly string[];
   readonly readablePaths: readonly string[];
+  readonly protectedPaths?: readonly string[] | undefined;
 }
 
 /**
@@ -26,7 +27,7 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
       denyRead: ["~/", "/private/var/folders", ...input.hiddenPaths],
       allowRead: [input.workdir, ...input.readablePaths],
       allowWrite: input.workdir === input.root ? [] : [input.workdir],
-      denyWrite: [input.root, ...input.hiddenPaths],
+      denyWrite: [input.root, ...input.hiddenPaths, ...(input.protectedPaths ?? [])],
     },
     network: { allowedDomains: [], strictAllowlist: true, allowUnixSockets: [], allowAllUnixSockets: false, allowLocalBinding: false },
   };
@@ -92,6 +93,7 @@ export interface CommandProfileInput {
   readonly uid: number;
   readonly readablePaths: readonly string[];
   readonly writablePaths: readonly string[];
+  readonly protectedPaths?: readonly string[] | undefined;
 }
 
 export interface CommandSandboxInput extends CommandProfileInput {
@@ -192,6 +194,13 @@ export function commandProfile(input: CommandProfileInput): string {
   ];
   if (above.length > 0) lines.push(`(allow file-read-metadata ${above.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
   lines.push(`(allow file-write* ${subpaths(input.writablePaths)} ${WRITABLE_DEVICES.map((device) => `(literal ${quoted(device)})`).join(" ")} (regex #"^/dev/fd/[0-9]+$") (regex #"^/dev/ttys[0-9]+$"))`);
+  const protectedPaths = input.protectedPaths ?? [];
+  if (protectedPaths.length > 0) {
+    lines.push(`(deny file-write* ${protectedPaths.map((path) => `(literal ${quoted(path)}) (subpath ${quoted(path)})`).join(" ")})`);
+    const inside = (folder: string): boolean => input.writablePaths.some((writable) => folder !== writable && isInside(folder, writable));
+    const unlink = [...new Set(protectedPaths.flatMap(foldersAbove).filter(inside))].filter((folder) => protectedPaths.some((path) => isInside(path, folder) && path !== folder));
+    if (unlink.length > 0) lines.push(`(deny file-write-unlink ${unlink.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -212,7 +221,7 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
   const unavailable = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec });
   if (unavailable.length > 0) return { problems: unavailable };
   const problems: Problem[] = [];
-  for (const path of [...input.readablePaths, ...input.writablePaths]) {
+  for (const path of [...input.readablePaths, ...input.writablePaths, ...(input.protectedPaths ?? [])]) {
     if (unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
     else problems.push(...pathProblems({ home: input.home, paths: [path] }));
   }
