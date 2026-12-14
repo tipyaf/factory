@@ -18,14 +18,10 @@ import { dirname, join, sep } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-/** Compacts allowed per session before a handoff is due instead. */
-export const MAX_COMPACTS = 3;
 /** Context window used when nothing else is known (Opus 5.5 in Claude Code, measured 2026-12-14). */
 export const DEFAULT_WINDOW = 400_000;
 /** Next window size assumed when the measured tokens exceed the configured one. */
 export const LARGE_WINDOW = 1_000_000;
-/** In the stop band, the instruction is repeated each time the context grows by this many points. */
-export const STOP_REPEAT_STEP = 5;
 /** Bytes read from the end of the transcript to find the latest usage. */
 const TAIL_BYTES = 512 * 1024;
 /** State files older than this are removed at session start. */
@@ -33,6 +29,33 @@ const STATE_TTL_MS = 7 * 24 * 3600 * 1000;
 
 /** @typedef {"ok" | "compact" | "compact-late" | "handoff" | "stop"} Band */
 /** @typedef {{ lastBand: Band, lastPct: number, compacts: number }} GuardState */
+/** @typedef {"compact" | "handoff-only"} Mode */
+/**
+ * @typedef {{ mode: Mode, window: number, compact: number, compactLate: number, handoff: number, stop: number,
+ *   maxCompacts: number, stopRepeatStep: number }} GuardConfig
+ */
+/** @typedef {{ compact: [number, number], handoff: [number, number], stopMax: number, maxCompacts: [number, number] }} Bounds */
+
+/** @type {Readonly<GuardConfig>} */
+export const DEFAULT_CONFIG = Object.freeze({
+  mode: "compact",
+  window: DEFAULT_WINDOW,
+  compact: 35,
+  compactLate: 45,
+  handoff: 55,
+  stop: 60,
+  maxCompacts: 3,
+  stopRepeatStep: 5,
+});
+
+/** Bounds no configuration may leave (ADR-0069): the automatic tuning moves only inside them. */
+/** @type {Readonly<Bounds>} */
+export const DEFAULT_BOUNDS = Object.freeze({
+  compact: /** @type {[number, number]} */ ([30, 50]),
+  handoff: /** @type {[number, number]} */ ([50, 55]),
+  stopMax: 60,
+  maxCompacts: /** @type {[number, number]} */ ([0, 3]),
+});
 
 /** @type {readonly Band[]} */
 const BAND_ORDER = ["ok", "compact", "compact-late", "handoff", "stop"];
@@ -43,27 +66,87 @@ export function initialState() {
 }
 
 /**
+ * @param {unknown} value
+ * @param {number} fallback
+ * @param {number} min
+ * @param {number} max
+ */
+function bounded(value, fallback, min, max) {
+  const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * Bounds from the repository file, which only a reviewed change may widen; the hard stop
+ * never goes above 60 %.
+ * @param {unknown} raw
+ * @returns {Bounds}
+ */
+export function resolveBounds(raw) {
+  const b = isRecord(raw) ? raw : {};
+  /** @param {unknown} v @param {[number, number]} d @returns {[number, number]} */
+  const pair = (v, d) => {
+    if (!Array.isArray(v) || v.length !== 2) return d;
+    const lo = bounded(v[0], d[0], 0, 100);
+    const hi = bounded(v[1], d[1], 0, 100);
+    return lo <= hi ? [lo, hi] : d;
+  };
+  return {
+    compact: pair(b["compact"], DEFAULT_BOUNDS.compact),
+    handoff: pair(b["handoff"], DEFAULT_BOUNDS.handoff),
+    stopMax: bounded(b["stopMax"], DEFAULT_BOUNDS.stopMax, 0, DEFAULT_BOUNDS.stopMax),
+    maxCompacts: pair(b["maxCompacts"], DEFAULT_BOUNDS.maxCompacts),
+  };
+}
+
+/**
+ * Merges the repository defaults and the local override, then forces every value inside
+ * the bounds and keeps compact < compactLate < handoff < stop.
+ * @param {unknown} base the `config` of the repository file
+ * @param {unknown} override the local, machine-tuned file
+ * @param {Bounds} bounds
+ * @returns {GuardConfig}
+ */
+export function resolveConfig(base, override, bounds) {
+  const merged = { ...(isRecord(base) ? base : {}), ...(isRecord(override) ? override : {}) };
+  const d = DEFAULT_CONFIG;
+  const mode = merged["mode"] === "handoff-only" ? "handoff-only" : "compact";
+  const window = bounded(merged["window"], d.window, 1000, 10_000_000);
+  const stop = bounded(merged["stop"], d.stop, 1, bounds.stopMax);
+  const handoff = Math.min(bounded(merged["handoff"], d.handoff, bounds.handoff[0], bounds.handoff[1]), stop);
+  const compact = Math.min(bounded(merged["compact"], d.compact, bounds.compact[0], bounds.compact[1]), handoff);
+  const compactLate = bounded(merged["compactLate"], compact + 10, compact, handoff);
+  const maxCompacts = bounded(merged["maxCompacts"], d.maxCompacts, bounds.maxCompacts[0], bounds.maxCompacts[1]);
+  const stopRepeatStep = bounded(merged["stopRepeatStep"], d.stopRepeatStep, 1, 100);
+  return { mode, window, compact, compactLate, handoff, stop, maxCompacts, stopRepeatStep };
+}
+
+/**
  * The band of a context percentage, before the compact count is taken into account.
  * @param {number} pct
+ * @param {GuardConfig} config
  * @returns {Band}
  */
-export function bandFor(pct) {
-  if (pct >= 65) return "stop";
-  if (pct >= 55) return "handoff";
-  if (pct >= 45) return "compact-late";
-  if (pct >= 35) return "compact";
+export function bandFor(pct, config = DEFAULT_CONFIG) {
+  if (pct >= config.stop) return "stop";
+  if (pct >= config.handoff) return "handoff";
+  if (pct >= config.compactLate) return "compact-late";
+  if (pct >= config.compact) return "compact";
   return "ok";
 }
 
 /**
- * The band that applies: once the compacts are used up, a compact band means a handoff.
+ * The band that applies: once the compacts are used up, or in handoff-only mode, a
+ * compact band means a handoff.
  * @param {number} pct
  * @param {number} compacts
+ * @param {GuardConfig} config
  * @returns {Band}
  */
-export function effectiveBand(pct, compacts) {
-  const band = bandFor(pct);
-  if ((band === "compact" || band === "compact-late") && compacts >= MAX_COMPACTS) return "handoff";
+export function effectiveBand(pct, compacts, config = DEFAULT_CONFIG) {
+  const band = bandFor(pct, config);
+  const noCompact = config.mode === "handoff-only" || compacts >= config.maxCompacts;
+  if ((band === "compact" || band === "compact-late") && noCompact) return "handoff";
   return band;
 }
 
@@ -81,24 +164,31 @@ const SAFE_POINT =
  * @param {number} pct
  * @param {number} compacts
  * @param {string} handoffDir
+ * @param {GuardConfig} config
  * @returns {string | null}
  */
-export function messageFor(band, pct, compacts, handoffDir) {
+export function messageFor(band, pct, compacts, handoffDir, config = DEFAULT_CONFIG) {
   const head = `[context-guard] Context at ${String(pct)} %`;
+  const used = `compacts used ${String(compacts)}/${String(config.maxCompacts)}`;
   const handoff = `write a handoff file in ${handoffDir}/<task-name>.md (checklist: docs/bootstrap/context-handoff.md)`;
   switch (band) {
     case "ok":
       return null;
     case "compact":
-      return `${head} (compact band 35-45 %, compacts used ${String(compacts)}/${String(MAX_COMPACTS)}). Finish the current step; at the next safe point say that a /compact is due (only the user can run it; a session started by another one tells that session). ${SAFE_POINT}`;
+      return `${head} (compact band ${String(config.compact)}-${String(config.compactLate)} %, ${used}). Finish the current step; at the next safe point say that a /compact is due (only the user can run it; a session started by another one tells that session). ${SAFE_POINT}`;
     case "compact-late":
-      return `${head}, past the compact band (compacts used ${String(compacts)}/${String(MAX_COMPACTS)}). A /compact is overdue: ask for it at the very next safe point, before any new step. ${SAFE_POINT}`;
+      return `${head}, past the compact band (${used}). A /compact is overdue: ask for it at the very next safe point, before any new step. ${SAFE_POINT}`;
     case "handoff": {
-      const why = compacts >= MAX_COMPACTS && pct < 55 ? `all ${String(MAX_COMPACTS)} compacts used` : "55 % or more";
+      const why =
+        pct >= config.handoff
+          ? `${String(config.handoff)} % or more`
+          : config.mode === "handoff-only"
+            ? "handoff-only mode: no compacts"
+            : `all ${String(config.maxCompacts)} compacts used`;
       return `${head} (${why}). No more compact: at the next safe point ${handoff}, then ask for a clear and a restart from that handoff. Start no new large step. ${SAFE_POINT}`;
     }
     case "stop":
-      return `${head} (65 % or more). Start no new work. Right after the current tool call (wait for running commands, never kill them), ${handoff} and ask for a clear and a restart from it.`;
+      return `${head} (${String(config.stop)} % or more, hard limit). Start no new work. Right after the current tool call (wait for running commands, never kill them), ${handoff} and ask for a clear and a restart from it.`;
   }
 }
 
@@ -106,20 +196,21 @@ export function messageFor(band, pct, compacts, handoffDir) {
  * Decides what to inject for a new measurement. Pure: returns the next state.
  * A band is announced once, when the session enters it; a drop (after a compact or a
  * clear) re-arms the lower bands. In the stop band the instruction repeats every
- * STOP_REPEAT_STEP points.
+ * `stopRepeatStep` points.
  * @param {GuardState} state
  * @param {number} pct
  * @param {string} handoffDir
+ * @param {GuardConfig} config
  * @returns {{ state: GuardState, message: string | null }}
  */
-export function decide(state, pct, handoffDir) {
-  const band = effectiveBand(pct, state.compacts);
+export function decide(state, pct, handoffDir, config = DEFAULT_CONFIG) {
+  const band = effectiveBand(pct, state.compacts, config);
   const entered = rank(band) > rank(state.lastBand);
-  const repeatStop = band === "stop" && state.lastBand === "stop" && pct >= state.lastPct + STOP_REPEAT_STEP;
+  const repeatStop = band === "stop" && state.lastBand === "stop" && pct >= state.lastPct + config.stopRepeatStep;
   if (entered || repeatStop) {
     return {
       state: { ...state, lastBand: band, lastPct: pct },
-      message: messageFor(band, pct, state.compacts, handoffDir),
+      message: messageFor(band, pct, state.compacts, handoffDir, config),
     };
   }
   if (rank(band) < rank(state.lastBand)) {
@@ -133,16 +224,17 @@ export function decide(state, pct, handoffDir) {
  * session starts from zero.
  * @param {GuardState} state
  * @param {string} source
+ * @param {GuardConfig} config
  * @returns {{ state: GuardState, message: string | null }}
  */
-export function onSessionStart(state, source) {
+export function onSessionStart(state, source, config = DEFAULT_CONFIG) {
   if (source === "compact") {
     const compacts = state.compacts + 1;
-    const left = MAX_COMPACTS - compacts;
+    const max = config.maxCompacts;
     const message =
-      left > 0
-        ? `[context-guard] Compact ${String(compacts)}/${String(MAX_COMPACTS)} recorded for this session.`
-        : `[context-guard] Compact ${String(compacts)}/${String(MAX_COMPACTS)} recorded: no compact left. At the next threshold (35 % or more) write a handoff and ask for a clear instead.`;
+      compacts < max && config.mode === "compact"
+        ? `[context-guard] Compact ${String(compacts)}/${String(max)} recorded for this session.`
+        : `[context-guard] Compact ${String(compacts)}/${String(max)} recorded: no compact left. At the next threshold (${String(config.compact)} % or more) write a handoff and ask for a clear instead.`;
     return { state: { lastBand: "ok", lastPct: 0, compacts }, message };
   }
   if (source === "clear" || source === "startup") return { state: initialState(), message: null };
@@ -181,15 +273,16 @@ export function latestUsage(jsonl) {
 }
 
 /**
- * The window size: FACTORY_CONTEXT_WINDOW when set, otherwise the default; a window the
- * measurement already exceeds cannot be the right one, so the large window is assumed.
+ * The window size: FACTORY_CONTEXT_WINDOW when set, otherwise the configured one; a window
+ * the measurement already exceeds cannot be the right one, so the large window is assumed.
  * @param {number} tokens
  * @param {string | undefined} override
+ * @param {number} configured
  * @returns {number}
  */
-export function windowSize(tokens, override) {
-  const configured = override !== undefined && /^\d+$/.test(override) ? Number(override) : DEFAULT_WINDOW;
-  const base = configured > 0 ? configured : DEFAULT_WINDOW;
+export function windowSize(tokens, override, configured = DEFAULT_WINDOW) {
+  const fromEnv = override !== undefined && /^\d+$/.test(override) ? Number(override) : 0;
+  const base = fromEnv > 0 ? fromEnv : configured > 0 ? configured : DEFAULT_WINDOW;
   return tokens > base ? Math.max(LARGE_WINDOW, tokens) : base;
 }
 
@@ -202,17 +295,58 @@ export function percent(tokens, window) {
 }
 
 /**
- * Where handoff files go: FACTORY_HANDOFF_DIR, or `factory-handoffs` next to the main
- * checkout (a worktree under `<main>/.claude/worktrees/` resolves to the main checkout).
+ * The main checkout of a project folder: a worktree under `<main>/.claude/worktrees/`
+ * resolves to `<main>`.
+ * @param {string} projectDir
+ */
+export function mainCheckout(projectDir) {
+  const marker = `${sep}.claude${sep}worktrees${sep}`;
+  const at = projectDir.indexOf(marker);
+  return at >= 0 ? projectDir.slice(0, at) : projectDir;
+}
+
+/**
+ * Where handoff files go: FACTORY_HANDOFF_DIR, or `factory-handoffs` next to the main checkout.
  * @param {string} projectDir
  * @param {string | undefined} override
  */
 export function handoffDirFor(projectDir, override) {
   if (override !== undefined && override !== "") return override;
-  const marker = `${sep}.claude${sep}worktrees${sep}`;
-  const at = projectDir.indexOf(marker);
-  const main = at >= 0 ? projectDir.slice(0, at) : projectDir;
-  return join(dirname(main), "factory-handoffs");
+  return join(dirname(mainCheckout(projectDir)), "factory-handoffs");
+}
+
+/**
+ * The machine-local tuning file, written by the cost loop (scripts/context-cost.mjs):
+ * FACTORY_CONTEXT_GUARD_CONFIG, or `factory-context/context-guard.json` next to the main checkout.
+ * @param {string} projectDir
+ * @param {Record<string, string | undefined>} env
+ */
+export function localConfigPath(projectDir, env) {
+  const override = env["FACTORY_CONTEXT_GUARD_CONFIG"];
+  if (override !== undefined && override !== "") return override;
+  return join(dirname(mainCheckout(projectDir)), "factory-context", "context-guard.json");
+}
+
+/** @param {string} path @returns {unknown} */
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The configuration in force: the repository file `.claude/context-guard.json` (defaults
+ * and bounds, changed by review), then the local tuning file, kept inside the bounds.
+ * @param {string} projectDir
+ * @param {Record<string, string | undefined>} env
+ * @returns {GuardConfig}
+ */
+export function loadConfig(projectDir, env) {
+  const repo = readJson(join(projectDir, ".claude", "context-guard.json"));
+  const repoRecord = isRecord(repo) ? repo : {};
+  return resolveConfig(repoRecord["config"], readJson(localConfigPath(projectDir, env)), resolveBounds(repoRecord["bounds"]));
 }
 
 /**
@@ -302,19 +436,21 @@ export function run(stdin, env) {
   const path = statePath(dir, sessionId);
   const state = loadState(path);
 
+  const projectDir = env["CLAUDE_PROJECT_DIR"] ?? (typeof input["cwd"] === "string" ? input["cwd"] : process.cwd());
+  const config = loadConfig(projectDir, env);
+
   /** @type {{ state: GuardState, message: string | null }} */
   let result;
   if (event === "SessionStart") {
     pruneOld(dir);
-    result = onSessionStart(state, typeof input["source"] === "string" ? input["source"] : "");
+    result = onSessionStart(state, typeof input["source"] === "string" ? input["source"] : "", config);
   } else if (event === "UserPromptSubmit" || event === "PostToolUse") {
     const transcript = input["transcript_path"];
     if (typeof transcript !== "string" || transcript === "") return;
     const usage = latestUsage(readTail(transcript));
     if (usage === null) return;
-    const pct = percent(usage.tokens, windowSize(usage.tokens, env["FACTORY_CONTEXT_WINDOW"]));
-    const projectDir = env["CLAUDE_PROJECT_DIR"] ?? (typeof input["cwd"] === "string" ? input["cwd"] : process.cwd());
-    result = decide(state, pct, handoffDirFor(projectDir, env["FACTORY_HANDOFF_DIR"]));
+    const pct = percent(usage.tokens, windowSize(usage.tokens, env["FACTORY_CONTEXT_WINDOW"], config.window));
+    result = decide(state, pct, handoffDirFor(projectDir, env["FACTORY_HANDOFF_DIR"]), config);
   } else {
     return;
   }

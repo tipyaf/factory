@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_BOUNDS,
+  DEFAULT_CONFIG,
   DEFAULT_WINDOW,
   LARGE_WINDOW,
-  MAX_COMPACTS,
   bandFor,
   decide,
   effectiveBand,
@@ -12,8 +13,12 @@ import {
   latestUsage,
   onSessionStart,
   percent,
+  resolveBounds,
+  resolveConfig,
   windowSize,
 } from "../../context-guard.mjs";
+
+const MAX_COMPACTS = DEFAULT_CONFIG.maxCompacts;
 
 const DIR = "/work/factory-handoffs";
 
@@ -34,8 +39,8 @@ function assistant(usage: Record<string, number>, extra: Record<string, unknown>
 }
 
 describe("bands (ADR-0069)", () => {
-  it("maps the thresholds 35, 45, 55 and 65 % to their bands", () => {
-    expect([0, 34, 35, 44, 45, 54, 55, 64, 65, 100].map(bandFor)).toEqual([
+  it("maps the default thresholds 35, 45, 55 and 60 % to their bands", () => {
+    expect([0, 34, 35, 44, 45, 54, 55, 59, 60, 100].map((pct) => bandFor(pct))).toEqual([
       "ok",
       "ok",
       "compact",
@@ -70,7 +75,7 @@ describe("once per band", () => {
   });
 
   it("announces each higher band once", () => {
-    const { messages } = feed([36, 46, 47, 56, 60, 66]);
+    const { messages } = feed([36, 46, 47, 56, 58, 61]);
     expect(messages[0]).toContain("compact band");
     expect(messages[1]).toContain("overdue");
     expect(messages[2]).toBeNull();
@@ -78,6 +83,7 @@ describe("once per band", () => {
     expect(messages[3]).toContain(`${DIR}/<task-name>.md`);
     expect(messages[4]).toBeNull();
     expect(messages[5]).toContain("Start no new work");
+    expect(messages[5]).toContain("60 % or more, hard limit");
   });
 
   it("jumps straight to the highest band reached, without replaying the lower ones", () => {
@@ -87,7 +93,7 @@ describe("once per band", () => {
   });
 
   it("repeats the stop instruction every 5 points, not on every prompt", () => {
-    const { messages } = feed([66, 68, 70, 71, 75]);
+    const { messages } = feed([61, 63, 65, 66, 70]);
     expect(messages.map((m) => m !== null)).toEqual([true, false, false, true, false]);
   });
 
@@ -109,6 +115,54 @@ describe("once per band", () => {
     const { messages } = feed([36]);
     expect(messages[0]).toContain("no live background task or monitor");
     expect(messages[0]).toContain("never kill");
+  });
+});
+
+describe("configuration", () => {
+  it("uses the defaults when nothing is configured", () => {
+    expect(resolveConfig(undefined, undefined, resolveBounds(undefined))).toEqual(DEFAULT_CONFIG);
+  });
+
+  it("lets the local file override the repository defaults", () => {
+    const config = resolveConfig({ compact: 35 }, { compact: 40, mode: "handoff-only" }, DEFAULT_BOUNDS);
+    expect(config.compact).toBe(40);
+    expect(config.mode).toBe("handoff-only");
+  });
+
+  it("keeps every value inside the bounds, and the hard stop at 60 % at most", () => {
+    const config = resolveConfig({}, { compact: 10, handoff: 70, stop: 90, maxCompacts: 9 }, DEFAULT_BOUNDS);
+    expect(config).toMatchObject({ compact: 30, handoff: 55, stop: 60, maxCompacts: 3 });
+    expect(resolveBounds({ stopMax: 80 }).stopMax).toBe(60);
+    expect(resolveConfig({}, { compact: 60 }, DEFAULT_BOUNDS).compact).toBe(50);
+  });
+
+  it("keeps the bands in order", () => {
+    const config = resolveConfig({}, { compact: 50, compactLate: 20, handoff: 50, stop: 50 }, DEFAULT_BOUNDS);
+    expect(config.compact).toBeLessThanOrEqual(config.compactLate);
+    expect(config.compactLate).toBeLessThanOrEqual(config.handoff);
+    expect(config.handoff).toBeLessThanOrEqual(config.stop);
+  });
+
+  it("ignores garbage values and unknown modes", () => {
+    const config = resolveConfig({ compact: "x", mode: "never" }, "not an object", resolveBounds([1, 2]));
+    expect(config.compact).toBe(DEFAULT_CONFIG.compact);
+    expect(config.mode).toBe("compact");
+  });
+
+  it("asks for a handoff instead of a compact in handoff-only mode", () => {
+    const config = resolveConfig({}, { mode: "handoff-only" }, DEFAULT_BOUNDS);
+    const result = decide(initialState(), 36, DIR, config);
+    expect(result.state.lastBand).toBe("handoff");
+    expect(result.message).toContain("handoff-only mode");
+    expect(onSessionStart(initialState(), "compact", config).message).toContain("no compact left");
+  });
+
+  it("follows tuned thresholds", () => {
+    const config = resolveConfig({}, { compact: 40, compactLate: 48, handoff: 52 }, DEFAULT_BOUNDS);
+    expect(bandFor(39, config)).toBe("ok");
+    expect(bandFor(40, config)).toBe("compact");
+    expect(bandFor(52, config)).toBe("handoff");
+    expect(decide(initialState(), 41, DIR, config).message).toContain("compact band 40-48 %");
   });
 });
 
@@ -154,6 +208,7 @@ describe("measure", () => {
 
   it("uses the configured window, the default otherwise, and a larger one when exceeded", () => {
     expect(windowSize(100_000, undefined)).toBe(DEFAULT_WINDOW);
+    expect(windowSize(100_000, undefined, 300_000)).toBe(300_000);
     expect(windowSize(100_000, "200000")).toBe(200_000);
     expect(windowSize(100_000, "garbage")).toBe(DEFAULT_WINDOW);
     expect(windowSize(250_000, "200000")).toBe(LARGE_WINDOW);

@@ -17,11 +17,18 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function hook(stdin: string, stateDir: string) {
+function hook(stdin: string, stateDir: string, localConfig = join(stateDir, "none.json")) {
   const result = spawnSync(process.execPath, [SCRIPT], {
     input: stdin,
     encoding: "utf8",
-    env: { ...process.env, FACTORY_CONTEXT_GUARD_DIR: stateDir, FACTORY_HANDOFF_DIR: "/handoffs", FACTORY_CONTEXT_WINDOW: "400000" },
+    env: {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: join(import.meta.dirname, "..", "..", ".."),
+      FACTORY_CONTEXT_GUARD_DIR: stateDir,
+      FACTORY_CONTEXT_GUARD_CONFIG: localConfig,
+      FACTORY_HANDOFF_DIR: "/handoffs",
+      FACTORY_CONTEXT_WINDOW: "400000",
+    },
   });
   return { status: result.status, stdout: result.stdout };
 }
@@ -53,6 +60,16 @@ describe("context-guard hook entry point (ADR-0069)", () => {
     expect(out.status).toBe(0);
     expect(out.stdout).toContain("Compact 1/3 recorded");
     expect(readdirSync(join(dir, "state"))).toEqual(["s-2.json"]);
+  });
+
+  it("reads the local tuning file: handoff-only mode asks for a handoff at the compact threshold", () => {
+    const dir = workspace();
+    const local = join(dir, "local.json");
+    writeFileSync(local, JSON.stringify({ mode: "handoff-only" }));
+    const input = JSON.stringify({ session_id: "s-3", hook_event_name: "UserPromptSubmit", transcript_path: transcript(dir, 150_000) });
+    const out = hook(input, join(dir, "state"), local);
+    expect(out.status).toBe(0);
+    expect(out.stdout).toContain("handoff-only mode");
   });
 
   it("exits 0 silently on bad input, a missing transcript or a subagent", () => {
