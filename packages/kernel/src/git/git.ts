@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
-import { worktreeGitProblems, worktreeOf, type DotGitEntry } from "../story/worktree-git.ts";
+import { gitSafetyArgs, nestedRepoProblems, worktreeGitProblems, worktreeOf, type DotGitEntry } from "../story/worktree-git.ts";
 
 export interface GitResult {
   readonly code: number;
@@ -28,11 +28,47 @@ async function readDotGit(worktree: string): Promise<{ entry: DotGitEntry; gitDi
  */
 export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<GitResult> {
   const place = worktreeOf(await realpath(cwd).catch(() => cwd));
-  if (place === undefined) return run(args, cwd, env);
+  const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd));
+  if (place === undefined) return run([...safety, ...args], cwd, env);
   const found = await readDotGit(place.worktree);
   const problems = worktreeGitProblems({ ...place, dotGit: found.entry, gitDir: found.gitDir, backPointer: found.backPointer });
   if (problems.length > 0 || found.gitDir === undefined) throw new Error(`${problems[0]?.code ?? "WORKTREE_GIT_TAMPERED"}: ${problems[0]?.message ?? place.worktree}`);
-  return run(["-c", "diff.ignoreSubmodules=all", ...args], cwd, { ...env, GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree });
+  const nested = nestedRepoProblems({
+    worktree: place.worktree,
+    nestedGitPaths: await nestedGitPaths(place.worktree),
+    gitmodules: await readFile(join(place.worktree, ".gitmodules"), "utf8").catch(() => undefined),
+    rootGitmodules: await readFile(join(place.root, ".gitmodules"), "utf8").catch(() => undefined),
+  });
+  if (nested[0] !== undefined) throw new Error(`${nested[0].code}: ${nested[0].message}`);
+  return run([...safety, "-c", "diff.ignoreSubmodules=all", ...args], cwd, { ...env, GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree });
+}
+
+const hooksDirs = new Map<string, Promise<string>>();
+
+/** The hooks folder git runs for the main checkout `folder`, found once per folder; `/dev/null` when `folder` is no repository. */
+export function hooksDirOf(folder: string): Promise<string> {
+  let found = hooksDirs.get(folder);
+  if (found === undefined) {
+    found = run(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], folder, {}).then((result) => (result.code === 0 && result.stdout.trim() !== "" ? result.stdout.trim() : "/dev/null"));
+    hooksDirs.set(folder, found);
+  }
+  return found;
+}
+
+/** Every entry named `.git` below the top of `worktree`, without following links and leaving out the top's own. */
+async function nestedGitPaths(worktree: string): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (folder: string): Promise<void> => {
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+    await Promise.all(entries.map(async (entry) => {
+      const path = join(folder, entry.name);
+      if (entry.name === ".git") {
+        if (folder !== worktree) found.push(path);
+      } else if (entry.isDirectory()) await walk(path);
+    }));
+  };
+  await walk(worktree);
+  return found.sort();
 }
 
 function run(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>): Promise<GitResult> {

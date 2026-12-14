@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { lstat, mkdtemp, readFile, readlink, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { git } from "../git/git.ts";
+import { git, hooksDirOf } from "../git/git.ts";
+import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
@@ -163,7 +164,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     const realWorktree = await real(worktree);
     const projectText = await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => "");
     const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
-    const protectedPaths = [join(realWorktree, ".git"), ...hosts];
+    const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: await hooksDirOf(await real(root)) })];
     const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
     const dependencies = readable.filter((path) => basename(path) === "node_modules");
     const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, [...roots, ...dependencies]))];
