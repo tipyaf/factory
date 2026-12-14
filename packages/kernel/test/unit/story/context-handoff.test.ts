@@ -46,7 +46,7 @@ function said(text: string, parent: string | null = null): Json {
 }
 
 function handoff(events: readonly Json[], worktree: Json = CLEAN, stop: Json = STOP): string {
-  return buildHandoff({ events, stop, worktree }) as string;
+  return buildHandoff({ events, stop, worktree });
 }
 
 /** The body of a section, without its heading and the blank lines around it. */
@@ -71,7 +71,7 @@ function fenced(body: string): { fence: string; lines: string[] } {
 }
 
 function decide(input: { mode: string; band: string; safePoint: boolean; restarts: number; maxRestarts: number; given: readonly string[] }): Decision {
-  return contextDecision(input) as Decision;
+  return contextDecision(input);
 }
 
 /** What a decision gave, as `given` lists it. */
