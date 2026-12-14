@@ -20,6 +20,7 @@ Taken by the user at the W0 review (decision 5), completed at the review of the 
 | Architect | Claude Opus 5.5 | high | Judgment: structural choices, tier frontier (design section 02); added with REQ-030 |
 | Verifier (gate layer 3, diagnosis) | Claude Opus 5.5 | high | Judgment, independent of the agent it checks; decided at the review of the W1 specs |
 | Spec writer | Claude Sonnet 5.5 | medium | Writes specs in an interactive session in W1; decided at the review of the W1 specs |
+| Designer | Claude Opus 5.5 | medium | Domain and product judgment, tier frontier (design section 02), but at most six turns, each corrected by the person who answers it, and the verifier at high judges the dossier; added with REQ-032 |
 | Mechanical reruns of a gate or check | Claude Haiku 5.5 | low | No judgment; none exists in W1, as gates are scripts |
 
 - The headless engine passes them as `--model` and `--effort`. Every run record keeps the **requested** model and effort next to the models the engine reports having used.
