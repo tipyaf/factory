@@ -50,7 +50,7 @@ export interface ContextReportInput {
   readonly target?: string;
 }
 
-const HANDOFF_ALLOWANCE = 2000;
+export const HANDOFF_ALLOWANCE = 2000;
 
 function round(value: number, decimals: number): number {
   const scale = 10 ** decimals;
@@ -118,7 +118,7 @@ function size(tokens: Tokens): number {
 }
 
 /** The prices of the model with the most tokens in the record; the smaller ID on a tie. */
-function mainPrices(record: RunRecord, tables: readonly PriceTable[]): Prices | undefined {
+export function mainPrices(record: RunRecord, tables: readonly PriceTable[]): Prices | undefined {
   const table = pickTable(tables, record.at);
   if (table === undefined) return undefined;
   const models = Object.entries(record.models).sort(([a, x], [b, y]) => size(y) - size(x) || (a < b ? -1 : a > b ? 1 : 0));
