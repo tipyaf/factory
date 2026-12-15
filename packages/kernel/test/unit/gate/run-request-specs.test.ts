@@ -86,11 +86,11 @@ describe("REQ-028/S-1 the specs gate run on a request target", () => {
     expect(record.problems).toEqual([]);
     expect(Object.keys(record.fingerprints).sort()).toEqual([`${REQ}/request.md`, `${REQ}/stories/S-1.md`, `${REQ}/stories/S-2.md`, RULE].sort());
     const records = [...RECORDS, record];
-    expect(await gateStatus(records, "REQ-010", ROOT, memoryFs(FILES))).toEqual({ specs: record, acceptance: null });
+    expect(await gateStatus(records, "REQ-010", ROOT, memoryFs(FILES))).toEqual({ architecture: null, specs: record, acceptance: null });
     const edited = memoryFs({ ...FILES, [`${ROOT}/${REQ}/stories/S-2.md`]: story("S-2") + "\nMore.\n" });
     const status = await gateStatus(records, "REQ-010", ROOT, edited);
     expect(status.specs).toBeNull();
-    expect(Object.keys(status)).toEqual(["specs", "acceptance"]);
+    expect(Object.keys(status)).toEqual(["architecture", "specs", "acceptance"]);
     expect(await gate("REQ-010/S-1")).toEqual({ kind: "missing-checklist", checklist: `${REQ}/checklists/specs-S-1.yaml` });
     expect(Object.keys(await gateStatus(RECORDS, "REQ-010/S-1", ROOT, memoryFs(FILES)))).toEqual(["specs", "build"]);
   });
