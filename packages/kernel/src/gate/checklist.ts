@@ -1,7 +1,7 @@
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node } from "yaml";
 import { isNonEmptyString, problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { isStage, REQUIRED_ITEMS, STORY_TARGET, targetKind, type Stage } from "./required-items.ts";
+import { isStage, REQUIRED_ITEMS, requiredItems, STORY_TARGET, targetKind, type Stage, type TargetKind } from "./required-items.ts";
 
 export { STORY_TARGET };
 export const TARGET = STORY_TARGET;
@@ -58,9 +58,9 @@ function readItem(value: unknown, line: number): ChecklistItem | string {
   return `item \`${id}\` has state ${JSON.stringify(state)}; use covered or missing`;
 }
 
-function compareItems(stage: Stage, ids: readonly { id: string; line: number }[], itemsLine: number): Problem[] {
+function compareItems(stage: Stage, kind: TargetKind, ids: readonly { id: string; line: number }[], itemsLine: number): Problem[] {
   const problems: Problem[] = [];
-  const required = REQUIRED_ITEMS[stage];
+  const required = requiredItems(stage, kind);
   const seen = new Set<string>();
   for (const { id, line } of ids) {
     if (seen.has(id)) problems.push(problem("CHECKLIST_ITEM_DUPLICATE", `item \`${id}\` is listed twice`, line));
@@ -108,8 +108,8 @@ export function checkChecklistText(text: string): ChecklistCheck {
   const kind = typeof target === "string" ? targetKind(target) : undefined;
   if (has("target") && kind === undefined) {
     problems.push(problem("TARGET_INVALID", "`target` must be a request ID such as `REQ-002` or a full story ID such as `REQ-002/S-1`", lineFor("target")));
-  } else if (isStage(stage) && kind !== undefined && (stage === "acceptance") !== (kind === "request")) {
-    const message = stage === "acceptance" ? "stage acceptance gates a request, not a story" : `stage ${stage} gates a story, not a request`;
+  } else if (isStage(stage) && kind !== undefined && (kind === "request" ? stage === "build" : stage === "acceptance")) {
+    const message = kind === "story" ? `stage ${stage} gates a request, not a story` : `stage ${stage} gates a story, not a request`;
     problems.push(problem("TARGET_STAGE_MISMATCH", message, lineFor("target")));
   }
 
@@ -129,7 +129,7 @@ export function checkChecklistText(text: string): ChecklistCheck {
     if (typeof read === "string") problems.push(problem("ITEM_INVALID", read, line));
     else items.push(read);
   });
-  if (isStage(stage)) problems.push(...compareItems(stage, ids, lineFor("items")));
+  if (isStage(stage)) problems.push(...compareItems(stage, kind ?? "story", ids, lineFor("items")));
   for (const item of items) {
     if (item.state === "missing") {
       problems.push(problem("ITEM_NOT_COVERED", `item \`${item.id}\` is not covered: ${item.reason ?? ""}`, item.line));

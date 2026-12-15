@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { parseReasonAndCause, planOverride, readActor } from "../../gate/override.ts";
-import { isStage, SEMANTIC_ITEMS, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
+import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { runAgent } from "../../engine/claude-code.ts";
@@ -11,7 +11,7 @@ import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
-import { verdictPrompt } from "../../story/prompts.ts";
+import { requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
 import { appendStep } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
@@ -29,7 +29,7 @@ const USAGE = [
 
 /** The line that refuses a stage on a target of the other kind; undefined when they fit. */
 function kindMismatch(stage: Stage, target: string): string | undefined {
-  if ((stage === "acceptance") === (targetKind(target) === "request")) return undefined;
+  if (stage === "specs" || (stage === "acceptance") === (targetKind(target) === "request")) return undefined;
   return stage === "acceptance" ? "stage acceptance gates a request, not a story" : `stage ${stage} gates a story, not a request`;
 }
 
@@ -128,17 +128,27 @@ function invalidVerdict(record: GateRecord, message: string): GateRecord {
   return { ...record, result: "fail", problems: [...record.problems, { path: VERDICT_FILE, line, code, message }] };
 }
 
+const STORY_FILE = /^S-[1-9]\d*\.md$/;
+
+/** The story files of a request folder, path and text, in story number order. */
+async function storyFiles(root: string, folder: string): Promise<{ readonly path: string; readonly text: string }[]> {
+  const names = (await nodeFs.list(join(root, folder, "stories"))).filter((name) => STORY_FILE.test(name)).sort((a, b) => Number(a.slice(2, -3)) - Number(b.slice(2, -3)));
+  return Promise.all(names.map(async (name) => ({ path: `${folder}/stories/${name}`, text: (await nodeFs.readText(join(root, folder, "stories", name))) ?? "" })));
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
-async function verify(root: string, stage: Stage, target: string, record: GateRecord): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
-  const items = SEMANTIC_ITEMS[stage];
+async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
+  if (!enabled) return { record };
+  const isRequest = targetKind(target) === "request";
+  const items = semanticItems(stage, isRequest ? "request" : "story");
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   if (record.result !== "pass" || items.length === 0 || !readGateVerify(projectText).includes(stage)) return { record };
   const [request = "", story = ""] = target.split("/");
   const folder = `.factory/requests/${request}`;
-  const storyPath = `${folder}/stories/${story}.md`;
-  const storyText = (await nodeFs.readText(join(root, storyPath))) ?? "";
-  const checklistText = (await nodeFs.readText(join(root, folder, "checklists", `${stage}-${story}.yaml`))) ?? "";
-  const parsed = parseSpecText(storyText);
+  const mainPath = isRequest ? `${folder}/request.md` : `${folder}/stories/${story}.md`;
+  const mainText = (await nodeFs.readText(join(root, mainPath))) ?? "";
+  const checklistText = (await nodeFs.readText(join(root, folder, "checklists", isRequest ? `${stage}.yaml` : `${stage}-${story}.yaml`))) ?? "";
+  const parsed = parseSpecText(mainText);
   const cited = parsed.ok ? parsed.file.frontMatter["rules"] : undefined;
   const ids = Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
   const rules = await Promise.all(ids.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
@@ -146,7 +156,10 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   if (!verifier.ok) return { record: invalidVerdict(record, `the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`) };
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });
-  const prompt = verdictPrompt({ templates: await promptTemplates(), target, storyPath, storyText, rules, items, checklistText });
+  const templates = await promptTemplates();
+  const prompt = isRequest
+    ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText })
+    : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText });
   const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
   const text = await nodeFs.readText(file);
   await rm(file, { force: true });
@@ -161,7 +174,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
 }
 
 /** Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record; the missing checklist path when there is none. */
-export async function recordGate(root: string, stage: Stage, target: string): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
+export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean } = {}): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
   const text = (await nodeFs.readText(join(root, GATES_FILE))) ?? "";
   const outcome = await runGate({
     root,
@@ -173,7 +186,7 @@ export async function recordGate(root: string, stage: Stage, target: string): Pr
     at: new Date().toISOString(),
   });
   if (outcome.kind === "missing-checklist") return { missing: outcome.checklist };
-  const { record, runId } = await verify(root, stage, target, outcome.record);
+  const { record, runId } = await verify(root, stage, target, outcome.record, options.verify ?? true);
   if (runId !== undefined) await appendStep(root, verifyStep({ at: new Date().toISOString(), level: record.level, target, runId, stage, result: record.result }));
   await appendRecord(join(root, GATES_FILE), record);
   return { record };

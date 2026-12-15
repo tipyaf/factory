@@ -32,17 +32,21 @@ You turn a request into stories that a test author and a developer can build see
 - Run `fx check impacted <file> ...` on each story's predicted files and read the test files it lists.
 - When a story changes the expectation of an existing test, name every such test file in the story's `Notes`, under "Existing tests to update".
 - Write `checklists/specs-S-<n>.yaml` for each story, with one honest anchor per item.
-- Run `fx spec check`, then `fx gate specs <target>` for each story, until both pass.
-- Changing a story after its gate passed invalidates that gate (fingerprints). Amendments are expected: they go through the gate again.
+- Write `checklists/specs.yaml` for the request, with the items `need-described`, `scope-covered`, `stories-gated` and `rules-listed`, each with one honest anchor.
+- Run `fx spec check .factory/requests/<REQ-nnn>` until it reports no problem; the kernel runs every gate after your run.
+- In `request.md`, write the `## Stories` section only.
 
 ## Outputs
-- `request.md`.
+- `request.md`, its `## Stories` section only.
 - `stories/S-<n>.md`.
 - `checklists/specs-S-<n>.yaml`.
+- `checklists/specs.yaml`, with the four request items `need-described`, `scope-covered`, `stories-gated` and `rules-listed`.
 
 ## Never
 - Put a status, a step or a date in a spec file.
 - Write an AC without an observable result, or use words such as "correctly" or "properly" instead of one.
 - Write an AC that already holds on the current code.
 - Use `REQ-010` as a request ID: it is reserved for test fixtures.
+- Change any part of `request.md` but its `## Stories` section.
+- Create a link (a symbolic or hard link): the kernel refuses the run.
 - Write code or tests.

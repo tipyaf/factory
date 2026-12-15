@@ -16,6 +16,16 @@ export const SEMANTIC_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
   acceptance: [],
 };
 
+/** The items a request target requires at a stage that gates a request; acceptance reads `REQUIRED_ITEMS`. */
+export const REQUEST_REQUIRED_ITEMS: Readonly<Partial<Record<Stage, readonly string[]>>> = {
+  specs: ["need-described", "scope-covered", "stories-gated", "rules-listed"],
+};
+
+/** The items of a request target only the verifier can judge. */
+export const REQUEST_SEMANTIC_ITEMS: Readonly<Partial<Record<Stage, readonly string[]>>> = {
+  specs: ["need-described", "scope-covered"],
+};
+
 export function isStage(value: unknown): value is Stage {
   return (STAGES as readonly unknown[]).includes(value);
 }
@@ -31,7 +41,17 @@ export function targetKind(target: string): TargetKind | undefined {
   return undefined;
 }
 
-/** The stages that gate a target: a story goes through specs and build, a request through acceptance. */
+/** The stages that gate a target: a story goes through specs and build, a request through specs and acceptance. */
 export function stagesOf(target: string): readonly Stage[] {
-  return targetKind(target) === "request" ? ["acceptance"] : ["specs", "build"];
+  return targetKind(target) === "request" ? ["specs", "acceptance"] : ["specs", "build"];
+}
+
+/** The items a stage requires of a target of this kind. */
+export function requiredItems(stage: Stage, kind: TargetKind): readonly string[] {
+  return (kind === "request" ? REQUEST_REQUIRED_ITEMS[stage] : undefined) ?? REQUIRED_ITEMS[stage];
+}
+
+/** The items of a stage only the verifier judges, for a target of this kind. */
+export function semanticItems(stage: Stage, kind: TargetKind): readonly string[] {
+  return (kind === "request" ? REQUEST_SEMANTIC_ITEMS[stage] : undefined) ?? SEMANTIC_ITEMS[stage];
 }
