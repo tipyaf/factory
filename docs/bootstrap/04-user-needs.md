@@ -99,6 +99,10 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-25 | **Per-run friction findings.** Three findings per run, each a number against a limit, with the evidence. | ai-framework `scripts/friction.py`. Overlaps P-3 and P-12. | UN-6 |
 | P-26 | **Small upstream fix judged by a script.** A build may fix a small bug in another story's code if a script accepts it. | ai-framework `scripts/check_upstream_fix.py`. Conflicts with ADR-0017 and the scope check. | UN-1 |
 | P-27 | **Split CI by platform.** Run lint, typecheck and the tests that do not need macOS on hosted Linux runners (plentiful, free on a public repository); keep a small macOS job for the OS sandbox tests only. | On 2026-12-15 the macos-15 job waited 15 min then was cancelled several times per PR; a successful run takes ~22 min. | UN-6, UN-16 |
+| P-28 | **Kernel hotfix of recurring blocker classes.** Fix the kernel defect classes that stop builds again and again (one story per class, fail-before tests, no gate weakened), instead of working around each occurrence by hand. | W2 timing analysis (2026-12-15): 238 h elapsed for 18 h of agent work; 60 h of the 85 h of build time was waiting on stories blocked by recurring kernel defects; red retried 28 %; 8 stuck defects "dispute file fails" and 9 "review proofs fails" on 5 stories each. Specified as REQ-041. | UN-2, UN-4, UN-6 |
+| P-29 | **Never idle.** A builder applies standing rulings for known cases without waiting; a story with an unknown or repeated case is parked and the build continues with every other runnable story; when a request is stuck, the orchestrator starts the next ready request. | Same analysis: 35 h of the waits were overnight, with runnable stories or ready requests left. Rulings: `factory-handoffs/standing-rulings.md` (R1-R5). | UN-1, UN-2, UN-6 |
+| P-30 | **Parallel builds within quota.** Up to three request builds at once, each in its own clone, while the weekly usage quota allows. | Same analysis: queue from specs-ready to build start 91 h; agents busy 8 % of elapsed time. | UN-6, UN-11 |
+| P-31 | **Decision watch with success criteria.** Each acceleration decision is checked against numbers at set checkpoints: wait share of build time < 30 %, red retries < 15 %, specs-gate verifier < 20 % of cost, quality unchanged (first-pass verify, clean records, CI green); a decision that does not work is changed. | Baseline 2026-12-15: wait share 70 %, red retried 28 %, verifier 38 % of 336 USD. | UN-4, UN-5, UN-6 |
 
 P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../analyses/autonomy-settings-study.md)), 2026-12-15.
 
@@ -131,5 +135,9 @@ P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../a
 | P-24 | Later, with P-11 | Folded into the P-11 decision at lot 2.11. |
 | P-25 | Rejected | Duplicates P-3 (not convinced) and P-12 (retro per wave); its numbers can become retro inputs. |
 | P-26 | Rejected | Contradicts ADR-0017 and the scope check, and opens a hole in the ADR-0068 floors. |
+| P-28 | Agreed (2026-12-15) | Same quality bar: fail-before tests, no weakened gate. Specified as REQ-041. |
+| P-29 | Agreed (2026-12-15) | Each rule application is logged; a second occurrence of the same case on a story parks it. |
+| P-30 | Agreed (2026-12-15) | At most three, and only while the weekly quota allows. |
+| P-31 | Agreed (2026-12-15) | The orchestrator keeps watching and proposes other decisions when a criterion is missed. |
 
 P-15 to P-26: the user validated the triage 2026-12-15; the orchestrator agrees; P-15 first after lot 2.11, P-16 within the W4 specs.
