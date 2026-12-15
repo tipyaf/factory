@@ -1,0 +1,1 @@
+passes when every entry of `Interfaces` states a shape a test can assert (a signature with types, the fields of a record, an exit code, a file format), and every interface a planned story lists is one the `Interfaces` section defines and builds.

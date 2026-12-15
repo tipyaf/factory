@@ -26,8 +26,8 @@ function reachedMessage(subject: string, key: string, cap: number, amount: numbe
 export function checkCostCaps(runs: readonly RunRecord[], target: string, caps: CostCaps): CostCapCheck {
   const requestId = target.split("/")[0] ?? target;
   const story = spent(runs.filter((run) => run.target === target));
-  const request = spent(runs.filter((run) => run.target.startsWith(`${requestId}/`)));
-  if (caps.story !== null && story >= caps.story) {
+  const request = spent(runs.filter((run) => run.target === requestId || run.target.startsWith(`${requestId}/`)));
+  if (target !== requestId && caps.story !== null && story >= caps.story) {
     return { story, request, reached: "story", problem: problem("COST_CAP_REACHED", reachedMessage(target, "story", caps.story, story), 1) };
   }
   if (caps.request !== null && request >= caps.request) {

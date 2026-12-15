@@ -1,9 +1,10 @@
-/** Stages that have a gate, in pipeline order. Later waves add design, breakdown, architecture. */
-export const STAGES = ["specs", "build", "acceptance"] as const;
+/** Stages that have a gate, in pipeline order. Later waves add design, breakdown. */
+export const STAGES = ["architecture", "specs", "build", "acceptance"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** The checklist items each stage requires (REQ-003 notes). The only place these lists are defined. */
 export const REQUIRED_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
+  architecture: ["stories-mapped", "interfaces-defined", "files-predicted", "choices-cited"],
   specs: ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"],
   build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified", "review-closed"],
   acceptance: ["stories-landed", "tests-green", "profile-checks-pass", "coverage-complete"],
@@ -11,6 +12,7 @@ export const REQUIRED_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
 
 /** The items only the verifier can judge (gate layer 3, ADR-0001); the build stage has none, its review step covers it. */
 export const SEMANTIC_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
+  architecture: ["stories-mapped", "interfaces-defined"],
   specs: ["behaviour-described", "ac-verifiable"],
   build: [],
   acceptance: [],
@@ -18,11 +20,13 @@ export const SEMANTIC_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
 
 /** The items a request target requires at a stage that gates a request; acceptance reads `REQUIRED_ITEMS`. */
 export const REQUEST_REQUIRED_ITEMS: Readonly<Partial<Record<Stage, readonly string[]>>> = {
+  architecture: ["stories-mapped", "interfaces-defined", "files-predicted", "choices-cited"],
   specs: ["need-described", "scope-covered", "stories-gated", "rules-listed"],
 };
 
 /** The items of a request target only the verifier can judge. */
 export const REQUEST_SEMANTIC_ITEMS: Readonly<Partial<Record<Stage, readonly string[]>>> = {
+  architecture: ["stories-mapped", "interfaces-defined"],
   specs: ["need-described", "scope-covered"],
 };
 
@@ -41,9 +45,9 @@ export function targetKind(target: string): TargetKind | undefined {
   return undefined;
 }
 
-/** The stages that gate a target: a story goes through specs and build, a request through specs and acceptance. */
+/** The stages that gate a target: a story goes through specs and build, a request through architecture, specs and acceptance. */
 export function stagesOf(target: string): readonly Stage[] {
-  return targetKind(target) === "request" ? ["specs", "acceptance"] : ["specs", "build"];
+  return targetKind(target) === "request" ? ["architecture", "specs", "acceptance"] : ["specs", "build"];
 }
 
 /** The items a stage requires of a target of this kind. */

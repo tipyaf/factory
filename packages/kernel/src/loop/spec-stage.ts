@@ -5,14 +5,18 @@ import { join } from "node:path";
 import { gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { classifyEntries, sameFile, type WalkEntry } from "../story/spec-stage.ts";
+import { classifyEntries, sameFile, SPEC_WRITER_POLICY, type StagePolicy, type WalkEntry } from "../story/spec-stage.ts";
 
 /** macOS 11 and later; `node:fs` does not export it, and it replaces `O_NOFOLLOW`. */
 const O_NOFOLLOW_ANY = 0x20000000;
 /** `O_NONBLOCK`: a FIFO swapped in after the walk must not hold the open; it has no effect on a regular file. */
 const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW_ANY | constants.O_NONBLOCK;
 
-export const PLATFORM_REFUSAL = "this platform cannot open a file without following a link in any component of its path (O_NOFOLLOW_ANY), so the spec writer's files are not read";
+export function platformRefusal(label: string): string {
+  return `this platform cannot open a file without following a link in any component of its path (O_NOFOLLOW_ANY), so the ${label}'s files are not read`;
+}
+
+export const PLATFORM_REFUSAL = platformRefusal(SPEC_WRITER_POLICY.label);
 
 export interface StagedFile {
   readonly path: string;
@@ -35,6 +39,8 @@ export interface StageInput {
   readonly request: string;
   readonly hooks?: StageHooks;
   readonly followAny?: boolean;
+  /** The agent's file names; the spec writer's when absent. */
+  readonly policy?: StagePolicy;
 }
 
 async function probe(): Promise<boolean> {
@@ -68,8 +74,10 @@ export function noFollowAnySupported(): Promise<boolean> {
   return probed;
 }
 
-function unsafe(message: string): Problem {
-  return problem("SPEC_WRITE_COPY_UNSAFE", message, 1);
+type Unsafe = (message: string) => Problem;
+
+function unsafeOf(policy: StagePolicy): Unsafe {
+  return (message) => problem(`${policy.code}_COPY_UNSAFE`, message, 1);
 }
 
 interface Folder {
@@ -106,7 +114,7 @@ async function trackedPaths(worktree: string, folder: string): Promise<string[]>
   return output.split("\0").filter((path) => path !== "");
 }
 
-async function rewalk(worktree: string, folders: readonly Folder[]): Promise<Problem[]> {
+async function rewalk(worktree: string, folders: readonly Folder[], unsafe: Unsafe): Promise<Problem[]> {
   const problems: Problem[] = [];
   for (const folder of folders) {
     const full = join(worktree, folder.path);
@@ -124,7 +132,7 @@ async function rewalk(worktree: string, folders: readonly Folder[]): Promise<Pro
   return problems;
 }
 
-async function readAccepted(worktree: string, accepted: readonly WalkEntry[]): Promise<{ files: StagedFile[]; problems: Problem[] }> {
+async function readAccepted(worktree: string, accepted: readonly WalkEntry[], unsafe: Unsafe): Promise<{ files: StagedFile[]; problems: Problem[] }> {
   const files: StagedFile[] = [];
   const problems: Problem[] = [];
   for (const seen of accepted.filter((entry) => entry.kind === "file")) {
@@ -152,8 +160,10 @@ async function readAccepted(worktree: string, accepted: readonly WalkEntry[]): P
  */
 export async function stageRequestFolder(input: StageInput): Promise<Staged> {
   const hooks = input.hooks ?? {};
+  const policy = input.policy ?? SPEC_WRITER_POLICY;
+  const unsafe = unsafeOf(policy);
   const supported = input.followAny === false ? false : await noFollowAnySupported();
-  if (!supported) return { files: [], problems: [unsafe(PLATFORM_REFUSAL)] };
+  if (!supported) return { files: [], problems: [unsafe(platformRefusal(policy.label))] };
   try {
     const worktree = await realpath(input.worktree);
     const request = `.factory/requests/${input.request}`;
@@ -168,12 +178,12 @@ export async function stageRequestFolder(input: StageInput): Promise<Staged> {
     const walked: Folder[] = [];
     await walk(worktree, request, hooks, entries, walked);
     folders.push(...walked);
-    const classified = classifyEntries({ request: input.request, entries, tracked: await trackedPaths(worktree, request) });
+    const classified = classifyEntries({ request: input.request, entries, tracked: await trackedPaths(worktree, request), policy });
     if (classified.problems.length > 0) return { files: [], problems: classified.problems };
     hooks.afterWalk?.();
-    const read = await readAccepted(worktree, classified.accepted);
+    const read = await readAccepted(worktree, classified.accepted, unsafe);
     hooks.afterRead?.();
-    const problems = [...read.problems, ...(await rewalk(worktree, folders))];
+    const problems = [...read.problems, ...(await rewalk(worktree, folders, unsafe))];
     return problems.length > 0 ? { files: [], problems } : { files: read.files, problems: [] };
   } catch (error) {
     return { files: [], problems: [unsafe(`the request folder could not be read (${(error as NodeJS.ErrnoException).code ?? "unknown"})`)] };

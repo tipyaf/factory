@@ -1,0 +1,1 @@
+passes when every item of the request's Scope is delivered by at least one planned story, every planned story serves an item of the Scope, and each planned story's `Depends on` lists every planned story whose result it needs.

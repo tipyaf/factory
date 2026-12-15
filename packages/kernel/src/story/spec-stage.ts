@@ -18,6 +18,8 @@ export interface ClassifyInput {
   readonly entries: readonly WalkEntry[];
   /** The paths of the request folder at the branch's tip. */
   readonly tracked: readonly string[];
+  /** The agent's file names; the spec writer's when absent. */
+  readonly policy?: StagePolicy;
 }
 
 export interface Classified {
@@ -30,24 +32,42 @@ export function pathsOutsideWritable(paths: readonly string[], writable: readonl
   return paths.filter((path) => !writable.some((glob) => matchesWritable(path, glob))).sort();
 }
 
-function writableOf(request: string): string[] {
-  const base = `.factory/requests/${request}`;
-  return [`${base}/request.md`, `${base}/stories/*.md`, `${base}/checklists/specs-S-*.yaml`, `${base}/checklists/specs.yaml`];
+/** What an agent may leave in the request folder, and how its refusals are named. */
+export interface StagePolicy {
+  /** The agent's name in messages. */
+  readonly label: string;
+  /** The prefix of the problem codes. */
+  readonly code: string;
+  /** True for a file the agent may leave; `path` is relative to the request folder. */
+  readonly accepts: (path: string) => boolean;
 }
+
+export const SPEC_WRITER_POLICY: StagePolicy = {
+  label: "spec writer",
+  code: "SPEC_WRITE",
+  accepts: (path) => path === "request.md" || path === "checklists/specs.yaml" || /^stories\/[^/]*\.md$/.test(path) || /^checklists\/specs-S-[^/]*\.yaml$/.test(path),
+};
+
+export const ARCHITECT_POLICY: StagePolicy = {
+  label: "architect",
+  code: "ARCH_WRITE",
+  accepts: (path) => path === "request.md" || path === "architecture.md" || path === "checklists/architecture.yaml" || /^adr\/P-[^/]*\.md$/.test(path),
+};
 
 /** Which entries of the request folder are accepted, and which are refused by name or by nature. */
 export function classifyEntries(input: ClassifyInput): Classified {
-  const writable = writableOf(input.request);
+  const policy = input.policy ?? SPEC_WRITER_POLICY;
+  const base = `.factory/requests/${input.request}/`;
   const tracked = new Set(input.tracked);
   const accepted: WalkEntry[] = [];
   const problems: Problem[] = [];
   for (const entry of input.entries) {
     const regular = entry.kind === "directory" || (entry.kind === "file" && entry.nlink === 1);
     if (!regular) {
-      problems.push(problem("SPEC_WRITE_COPY_UNSAFE", `${entry.path} is not a regular file of the request folder (link, hard link or other)`, 1));
+      problems.push(problem(`${policy.code}_COPY_UNSAFE`, `${entry.path} is not a regular file of the request folder (link, hard link or other)`, 1));
     } else if (entry.kind === "directory") accepted.push(entry);
-    else if (pathsOutsideWritable([entry.path], writable).length === 0) accepted.push(entry);
-    else if (!tracked.has(entry.path)) problems.push(problem("SPEC_WRITE_SCOPE", `${entry.path} is not one of the spec writer's writable paths`, 1));
+    else if (entry.path.startsWith(base) && policy.accepts(entry.path.slice(base.length))) accepted.push(entry);
+    else if (!tracked.has(entry.path)) problems.push(problem(`${policy.code}_SCOPE`, `${entry.path} is not one of the ${policy.label}'s writable paths`, 1));
   }
   return { accepted, problems };
 }

@@ -89,6 +89,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/gate-canaries.ts
       - run: pnpm lint
       - run: pnpm typecheck
       # check-tests, the platform list guard, the unit tests, then the integration tests without the macOS files.
@@ -115,6 +116,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-platform-tests.ts
+      # The gate canaries of `fx gate specs` and `fx gate build` need the macOS sandbox: the Linux job skips them.
+      - run: node scripts/gate-canaries.ts
       - name: Install Claude Code (pinned by version and checksum)
         # The sandbox tests run the real binary; it is checked before it runs, and no installer script is used.
         run: |
