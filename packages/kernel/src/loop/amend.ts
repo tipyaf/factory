@@ -9,8 +9,8 @@ import { checkProjectSpecs } from "../spec/check.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import { appendRecord, type GateRecord } from "../state/records.ts";
-import { readSteps } from "../state/steps.ts";
-import { amendAccepted, amendBranchMerged, amendedFiles, amendTargets, checkAmendInput, type AmendStory } from "../story/amend.ts";
+import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
+import { amendAccepted, amendBranchMerged, amendedFiles, amendTargets, checkAmendInput, supersededReviews, type AmendStory } from "../story/amend.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -31,6 +31,8 @@ export interface AmendOutcome {
   readonly gates: readonly GateRecord[];
   readonly files: readonly string[];
   readonly regated: readonly string[];
+  /** The targets whose current review got a `review_superseded` record. */
+  readonly superseded: readonly string[];
 }
 
 /** The stories of a request with their `depends_on`, in file order. */
@@ -106,13 +108,13 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   if (amendBranchMerged(await branchState(root, destination, mainBranch))) {
     const branch = `fx/${destination}/integration`;
     const refused = problem("AMEND_BRANCH_MERGED", `${branch} is merged and its request landed; name the lot's request with --on <REQ-nnn>`, 1);
-    return { ok: false, problems: [refused], gates: [], files: [], regated: [] };
+    return { ok: false, problems: [refused], gates: [], files: [], regated: [], superseded: [] };
   }
   const changed = await changedFiles(root);
   const tip = await branchTip(root, destination, mainBranch);
   const files = amendedFiles(changed, request, await committedPaths(root, tip, changed));
   const early = checkAmendInput(reason, files);
-  if (early.length > 0) return { ok: false, problems: early, gates: [], files, regated: [] };
+  if (early.length > 0) return { ok: false, problems: early, gates: [], files, regated: [], superseded: [] };
 
   const specs = await checkProjectSpecs(root, join(root, ".factory", "requests", request), nodeFs);
   const problems: Problem[] = [...specs.problems];
@@ -125,20 +127,27 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     else gates.push(outcome.record);
   }
   if (!amendAccepted({ problems, targets, gates })) {
-    return { ok: false, problems, gates, files, regated: targets };
+    return { ok: false, problems, gates, files, regated: targets, superseded: [] };
   }
 
   const by = (await git(["config", "user.name"], root)).stdout.trim();
   const at = new Date().toISOString();
   const recordsPath = join(root, AMENDMENTS_FILE);
   const before = await nodeFs.readText(recordsPath);
-  await appendRecord(recordsPath, { at, level: await projectLevel(root), target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets });
+  const stepsPath = join(root, STEPS_FILE);
+  const stepsBefore = await nodeFs.readText(stepsPath);
+  const level = await projectLevel(root);
+  await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets });
+  const records = supersededReviews({ steps: await readSteps(root), targets, reason, at, level });
   try {
+    for (const record of records) await appendStep(root, record);
     await commitAmendment(root, destination, target, mainBranch, files);
   } catch (error) {
     if (before === undefined) await rm(recordsPath, { force: true });
     else await writeFile(recordsPath, before);
+    if (stepsBefore === undefined) await rm(stepsPath, { force: true });
+    else await writeFile(stepsPath, stepsBefore);
     throw error;
   }
-  return { ok: true, problems, gates, files, regated: targets };
+  return { ok: true, problems, gates, files, regated: targets, superseded: records.map((record) => record.target) };
 }
