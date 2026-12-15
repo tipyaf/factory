@@ -17,3 +17,21 @@ export function advisoryFindings(steps: readonly StepRecord[], request: string):
     .sort((a, b) => storyNumber(a) - storyNumber(b))
     .flatMap((target) => (latest.get(target)?.findings ?? []).filter((item) => item.class === "advisory").map((item) => ({ ...item, target })));
 }
+
+export interface UnreviewedStory {
+  readonly target: string;
+  readonly kind: string;
+}
+
+/** The stories of the request with no `review` record, in story-number order. Pure. */
+export function unreviewedStories(
+  steps: readonly StepRecord[],
+  request: string,
+  stories: readonly { readonly id: string; readonly kind: string }[],
+): readonly UnreviewedStory[] {
+  const reviewed = new Set(steps.filter((record) => record.step === "review").map((record) => record.target));
+  return stories
+    .map((item) => ({ target: `${request}/${item.id}`, kind: item.kind }))
+    .filter((item) => !reviewed.has(item.target))
+    .sort((a, b) => storyNumber(a.target) - storyNumber(b.target));
+}
