@@ -28,8 +28,8 @@ describe("REQ-038 the gate canary harness and the missing sandbox", () => {
     }
   });
 
-  it("REQ-038/S-2 the macOS job of CI runs the harness, so the gate canaries the Linux job skips still run on main and nightly", async () => {
-    const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as {
+  it("REQ-038/S-2 the macOS workflow runs the harness, so the gate canaries the Linux job skips still run on main and nightly", async () => {
+    const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "macos.yml"), "utf8")) as {
       jobs: Record<string, { steps: { run?: string }[] }>;
     };
     const commands = (workflow.jobs["macos"]?.steps ?? []).map((step) => step.run?.trim());
