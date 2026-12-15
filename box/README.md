@@ -1,0 +1,16 @@
+# Factory box recipe
+
+The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where the factory's agents, tests and CI checks run. Install guide: `docs/install/factory-box.md`. Measurements and gaps: `docs/analyses/factory-box-spike.md`.
+
+| File | Role |
+|---|---|
+| `versions.env` | Pinned versions and SHA-256 of Node, pnpm, Claude Code, gitleaks; `RECIPE_VERSION` (bump on any change) |
+| `install.sh` | The recipe. Runs as root in the box, every boot; idempotent. Packages, toolchain, user `dev` without sudo, SSH key only, AppArmor profile for bubblewrap, nftables firewall (wall 1) |
+| `lima/factory.yaml` | Lima template: 4 CPU, 8 GB, 30 GB, no host mounts, Ubuntu image pinned by SHA-256 |
+| `host/box-up.sh` | On the Mac or Linux host: create or update the VM and apply the recipe (`versions.env` + `reach.list` + `install.sh`) |
+| `host/box-status.sh` | Recipe version, firewall, node, Claude Code, bubblewrap probe, sudo check |
+| `tests/canary.sh` | Firewall canary (run in the box) |
+| `tests/sandbox-proof.sh` | SEC-089 proof with the real Claude Code (run in the box, needs `claude login`) |
+| `tests/ci-timing.sh` | Runs the CI commands of the factory repo in the box and times them |
+
+To change what the box contains: edit `install.sh` or `versions.env`, bump `RECIPE_VERSION`, run `box/host/box-up.sh`.

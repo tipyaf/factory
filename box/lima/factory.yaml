@@ -1,0 +1,31 @@
+# Lima template of the factory box (ADR-0071). Create with box/host/box-up.sh, not by hand.
+# The recipe (../install.sh) runs as root at every boot through the system provision below; it is idempotent.
+minimumLimaVersion: "2.0.0"
+vmType: vz
+cpus: 4
+memory: "8GiB"
+disk: "30GiB"
+images:
+  # Dated release directory + SHA-256 (from the official SHA256SUMS of that release); never the rolling "release" path.
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+    digest: "sha256:ea34206e23c020547e9545654f3ac9369bfd6e02b5d29e0686b143a14cbe73a7"
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+    digest: "sha256:ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2"
+# Host folders are NOT mounted: nothing of the Mac is visible in the box.
+mounts: []
+# The box user is `dev`; the recipe removes its sudo right after the first run.
+user:
+  name: dev
+  home: /home/dev
+ssh:
+  localPort: 60222
+  forwardAgent: true
+  loadDotSSHPubKeys: false
+containerd:
+  system: false
+  user: false
+provision:
+  - mode: system
+    file: ./recipe.sh
