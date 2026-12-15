@@ -1,7 +1,8 @@
 import { basename, join, relative, sep } from "node:path";
 import { problem } from "./common.ts";
 import type { SpecFs } from "./fs.ts";
-import { readComponentPaths, readProjectComponents } from "./project.ts";
+import { checkArchitecture } from "./architecture.ts";
+import { readComponentPathMap, readComponentPaths, readDecisionsPath, readProjectComponents } from "./project.ts";
 import { checkPlaybook } from "./playbook.ts";
 import type { Problem } from "./read.ts";
 import { checkRequestSpecs } from "./references.ts";
@@ -44,12 +45,16 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
   const projectText = await fs.readText(projectPath);
   let componentIds = new Set<string>();
   let componentPaths: readonly string[] = [];
+  let componentPathMap = new Map<string, string>();
+  let decisionsPath = readDecisionsPath("");
   if (projectText === undefined) missing(projectPath);
   else {
     files++;
     const components = readProjectComponents(projectText);
     componentIds = new Set(components.ids);
     componentPaths = readComponentPaths(projectText);
+    componentPathMap = readComponentPathMap(projectText);
+    decisionsPath = readDecisionsPath(projectText);
     problems.push(...components.problems.map((item) => ({ ...item, path: shown(projectPath) })));
   }
 
@@ -75,6 +80,12 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
     }
   }
 
+  const adrIds = new Set<string>();
+  for (const name of await fs.list(join(root, decisionsPath))) {
+    const id = /^(ADR-\d{4})/.exec(name)?.[1];
+    if (id !== undefined && name.endsWith(".md")) adrIds.add(id);
+  }
+
   const requestsDir = join(factory, "requests");
   const folders =
     requestFolder === undefined
@@ -93,8 +104,27 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
       stories.push({ fileName: name, text: (await fs.readText(join(storiesDir, name))) ?? "" });
     }
     files += 1 + stories.length;
-    const found = checkRequestSpecs({ folder: basename(folder), requestText, stories, ruleIds, componentIds });
+    const planPath = join(folder, "architecture.md");
+    const planText = await fs.readText(planPath);
+    const found = checkRequestSpecs({ folder: basename(folder), requestText, stories, ruleIds, componentIds, ...(planText === undefined ? {} : { planText }) });
     problems.push(...found.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
+
+    const adrDir = join(folder, "adr");
+    const proposals = [];
+    for (const name of await listNames(fs, adrDir, (entry) => entry.endsWith(".md"))) {
+      proposals.push({ fileName: name, text: (await fs.readText(join(adrDir, name))) ?? "" });
+    }
+    if (planText === undefined && proposals.length === 0) continue;
+    files += (planText === undefined ? 0 : 1) + proposals.length;
+    const planned = checkArchitecture({
+      folder: basename(folder),
+      planText,
+      proposals,
+      ruleIds,
+      componentPaths: componentPathMap,
+      adrIds,
+    });
+    problems.push(...planned.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
   }
 
   return { problems: problems.sort(byPathThenLine), files };

@@ -11,8 +11,9 @@ import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
 import { decisionWithoutUnit } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
-import { storiesGated } from "./request-specs.ts";
-import { stagesOf, targetKind, type Stage } from "./required-items.ts";
+import { planRecordProblems, recorded, requestUpstream, STORY_FILE, storyFiles } from "./request-files.ts";
+import { stagesOf, targetKind } from "./required-items.ts";
+import type { Stage } from "./required-items.ts";
 
 export interface GateInput {
   /** Directory holding `.factory/`. */
@@ -36,13 +37,11 @@ export function latestRecord(records: readonly GateRecord[], stage: Stage, targe
   return records.findLast((record) => record.stage === stage && record.target === target);
 }
 
-function recorded(item: Problem, path: string): RecordedProblem {
-  return { path: item.path ?? path, line: item.line, code: item.code, message: item.message };
-}
-
 async function earlierStages(input: GateInput, storyPath: string): Promise<Problem[]> {
   const problems: Problem[] = [];
-  for (const stage of stagesOf(input.target).slice(0, stagesOf(input.target).indexOf(input.stage))) {
+  const stages = stagesOf(input.target);
+  const position = stages.indexOf(input.stage);
+  for (const stage of position < 0 ? [] : stages.slice(0, position)) {
     const latest = latestRecord(input.records, stage, input.target);
     if (latest?.result !== "pass") {
       const message = `stage ${stage} has no passing gate for ${input.target}`;
@@ -53,6 +52,7 @@ async function earlierStages(input: GateInput, storyPath: string): Promise<Probl
   }
   return problems;
 }
+
 
 async function decisionProblem(
   root: string,
@@ -74,8 +74,6 @@ async function decisionProblem(
     levels: summary?.criteria.map((criterion) => criterion.level) ?? [],
   });
 }
-
-const STORY_FILE = /^S-[1-9]\d*\.md$/;
 
 /** The same file system, where a `stories/` folder lists only its story files (a request target ignores notes there). */
 function storiesOnly(fs: SpecFs): SpecFs {
@@ -106,14 +104,16 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
 
   const problems: RecordedProblem[] = [];
   const specs = await checkProjectSpecs(root, join(root, folder), isRequest ? storiesOnly(fs) : fs);
-  problems.push(...specs.problems.map((item) => recorded(item, "")));
-
+  const waiting = isRequest && stage === "architecture" && (await storyFiles(fs, join(root, folder))).length === 0;
+  const kept = specs.problems.filter((item) => !(waiting && item.code === "SECTION_MISSING" && item.message === "missing section `Stories`"));
+  problems.push(...kept.map((item) => recorded(item, "")));
+  const planText = isRequest && stage === "architecture" ? await fs.readText(join(root, folder, "architecture.md")) : undefined;
+  if (isRequest && stage === "architecture" && planText === undefined) problems.push(recorded(problem("ARCHITECTURE_MISSING", "architecture.md not found", 1), `${folder}/architecture.md`));
   const checked = checkChecklistText(checklistText);
   problems.push(...checked.problems.map((item) => recorded(item, checklistPath)));
   const checklist = checked.checklist;
   if (checklist !== undefined && (checklist.stage !== stage || checklist.target !== target)) {
-    const message = `the checklist is for ${checklist.stage} ${checklist.target}, not ${stage} ${target}`;
-    problems.push(recorded(problem("CHECKLIST_MISMATCH", message, 1), checklistPath));
+    problems.push(recorded(problem("CHECKLIST_MISMATCH", `the checklist is for ${checklist.stage} ${checklist.target}, not ${stage} ${target}`, 1), checklistPath));
   }
   const anchors: string[] = [];
   for (const item of checklist?.items ?? []) {
@@ -123,21 +123,21 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     if (!resolved.ok) problems.push(recorded(problem(resolved.code, resolved.message, item.line), checklistPath));
   }
 
+
   let stories: readonly string[];
   let dependsOn: string[] = [];
-  let rules: string[] = [];
+  let rules: string[];
+  let extra: string[] = [];
+  if (stage === "specs" && (await fs.readText(join(root, folder, "architecture.md"))) !== undefined) {
+    problems.push(...(await planRecordProblems({ root, request, records: input.records, fs })).map((item) => recorded(item, `${folder}/architecture.md`)));
+    extra = [`${folder}/architecture.md`];
+  }
   if (isRequest) {
-    const names = await fs.list(join(root, folder, "stories"));
-    stories = names.filter((name) => STORY_FILE.test(name)).map((name) => name.slice(0, -3)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
-    if (stage === "specs") {
-      const requestText = (await fs.readText(join(root, folder, "request.md"))) ?? "";
-      const read = parseSpecText(requestText);
-      const cited = read.ok ? read.file.frontMatter["rules"] : undefined;
-      rules = Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
-      const paths = stories.flatMap((id) => Object.keys(latestRecord(input.records, "specs", `${request}/${id}`)?.fingerprints ?? {}));
-      const current = await fingerprintAll(root, paths, fs);
-      problems.push(...storiesGated({ request, stories, records: input.records, current }).map((item) => recorded(item, folder)));
-    }
+    const found = await requestUpstream({ root, folder, request, stage, planText, records: input.records, fs });
+    stories = found.stories;
+    rules = found.rules;
+    extra = found.extra ?? extra;
+    problems.push(...found.problems.map((item) => recorded(item, folder)));
   } else {
     problems.push(...(await earlierStages(input, storyPath)).map((item) => recorded(item, storyPath)));
     const storyText = (await fs.readText(join(root, storyPath))) ?? "";
@@ -150,7 +150,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     dependsOn = summary?.dependsOn.map((cited) => cited.id) ?? [];
     rules = summary?.rules.map((cited) => cited.id) ?? [];
   }
-  const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors });
+  const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors, extra });
   const record: GateRecord = {
     at: input.at,
     level: input.level,
