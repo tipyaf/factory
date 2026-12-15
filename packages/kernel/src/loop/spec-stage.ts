@@ -12,7 +12,7 @@ const O_NOFOLLOW_ANY = 0x20000000;
 /** `O_NONBLOCK`: a FIFO swapped in after the walk must not hold the open; it has no effect on a regular file. */
 const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW_ANY | constants.O_NONBLOCK;
 
-const PLATFORM_REFUSAL = "this platform cannot open a file without following a link in any component of its path (O_NOFOLLOW_ANY), so the spec writer's files are not read";
+export const PLATFORM_REFUSAL = "this platform cannot open a file without following a link in any component of its path (O_NOFOLLOW_ANY), so the spec writer's files are not read";
 
 export interface StagedFile {
   readonly path: string;
