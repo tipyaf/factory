@@ -155,8 +155,10 @@ describe("REQ-035/S-4 the engine ends a run at a safe point and still prices it"
   it("REQ-035/S-4/AC-8 the loop does not retry a run the engine stopped for its context", async () => {
     await withStoryRepo(async ({ root }) => {
       const calls = await useFake(root, [{ stream: THREE_TURNS, onTerm: [RESULT] }, { stream: THREE_TURNS, onTerm: [RESULT] }]);
-      const outcome: Record<string, unknown> = await runAgentWithRetry({ ...INPUT, root, workdir: root, context: ENFORCE, restarts: 0 }, [0]);
-      expect(outcome["stoppedFor"]).toBe("context");
+      const outcome = await runAgentWithRetry({ ...INPUT, root, workdir: root, context: { ...ENFORCE, max_restarts: 0 }, restarts: 0 }, [0]);
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) return;
+      expect(outcome.problems.map((problem) => problem.code)).toEqual(["CONTEXT_LIMIT_REACHED"]);
       expect(await jsonLines(root, ".factory/state/runs.jsonl")).toHaveLength(1);
       expect((await calls()).filter((entry: LogEntry) => "prompt" in entry)).toHaveLength(1);
     }, PRICED);
