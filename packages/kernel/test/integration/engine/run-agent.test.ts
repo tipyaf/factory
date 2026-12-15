@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgent } from "../../../src/engine/claude-code.ts";
-import { fakeClaude, jsonLines, SUCCESS_OUTPUT, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { FIXTURES, fakeClaude, jsonLines, SUCCESS_OUTPUT, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
 const INPUT = {
   agent: "test-author",
@@ -43,6 +43,18 @@ describe("REQ-004/S-2 run an agent through headless Claude Code", () => {
       const [call] = (await fake.calls()).filter((item) => "prompt" in item);
       expect(call?.["cwd"]).toBe(await import("node:fs/promises").then((fs) => fs.realpath(root)));
       expect(await readFile(join(root, "packages/kernel/test/unit/a.test.ts"), "utf8")).toBe("// a\n");
+    });
+  });
+
+  it("REQ-025/S-2/AC-5 a refused agent run records its reason in runs.jsonl", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const fake = await fakeClaude(join(root, "..", "fake"), [{ output: join(FIXTURES, "usage-limit-2.1.307.jsonl") }]);
+      Object.assign(process.env, fake.env);
+      const result = await runAgent({ ...INPUT, root, workdir: root });
+      expect(result).toMatchObject({ ok: true, status: "error" });
+      const last = (await jsonLines(root, ".factory/state/runs.jsonl")).at(-1);
+      expect(last?.["status"]).toBe("error");
+      expect(last?.["reason"]).toEqual({ code: "usage_limit_reached", message: "You've hit your session limit · resets 12:50am (Europe/Paris)" });
     });
   });
 

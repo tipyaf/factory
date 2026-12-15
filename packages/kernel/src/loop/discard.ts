@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { appendStep } from "../state/steps.ts";
+import { DISCARD_REASONS } from "../story/steps.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { discardChanges } from "./worktree.ts";
@@ -9,5 +10,5 @@ import { discardChanges } from "./worktree.ts";
 export async function discardLeftovers(context: StoryContext, clock: Clock): Promise<void> {
   await rm(join(context.names.worktree, ".fx/question.yaml"), { force: true });
   const paths = await discardChanges(context.names.worktree);
-  if (paths.length > 0) await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths });
+  if (paths.length > 0) await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, reason: DISCARD_REASONS.interrupted });
 }

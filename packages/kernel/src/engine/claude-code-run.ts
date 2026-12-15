@@ -6,6 +6,8 @@ import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { feedEvent, graceMs, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
 import { nextRunId, RAW_DIR } from "../measure/record.ts";
+import { runAlerts } from "../measure/thresholds.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readCostCaps } from "../story/config.ts";
@@ -202,7 +204,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   hooks.onStart?.();
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch);
   const at = new Date().toISOString();
-  const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
+  const history = await readRunRecords(input.root);
+  const runId = nextRunId(at, history.at(-1)?.run_id);
   const rawRef = `${RAW_DIR}${runId}.jsonl`;
   await mkdir(join(input.root, RAW_DIR), { recursive: true });
   await writeFile(join(input.root, rawRef), result.stdout);
@@ -223,7 +226,11 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     effort: input.effort ?? null,
     ...(stop === null ? {} : { stopped: true }),
   });
-  if (recorded.problems.length > 0) return { ok: false, problems: recorded.problems };
+  if (recorded.problems.length > 0 || recorded.record === undefined) return { ok: false, problems: recorded.problems };
+  const run = recorded.record;
+  for (const alert of runAlerts({ history, run, steps: await readSteps(input.root) })) {
+    await appendStep(input.root, { at: run.at, level: run.level, target: run.target, step: "alert", run_id: run.run_id, run_step: run.step, ...alert });
+  }
   return {
     ok: true,
     runId,

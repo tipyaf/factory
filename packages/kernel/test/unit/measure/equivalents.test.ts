@@ -73,7 +73,7 @@ const EXPECTED: readonly Expected[] = [
   [REVIEW, 104, "ArrayDeclaration", STRYKER_LIST, "const findings: Finding[] = []"],
   [REVIEW, 108, "ConditionalExpression", "true", "checked.finding !== undefined"],
   [REVIEW, 161, "ConditionalExpression", "true", "item.criterion !== undefined"],
-  [REVIEW, 171, "ArrayDeclaration", STRYKER_LIST, "(review.findings ?? [])"],
+  [REVIEW, 186, "ArrayDeclaration", STRYKER_LIST, "(review.findings ?? [])"],
   [SCOPE, 16, "ConditionalExpression", "false", "path === glob"],
   [SCOPE, 22, "ConditionalExpression", "false", "if (path === glob)"],
   [SCOPE, 24, "EqualityOperator", "index <= glob.length", "index < glob.length"],

@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { RunOutput, RunStatus, Tokens } from "./claude-code-output.ts";
+import type { RunOutput, RunReason, RunStatus, Tokens } from "./claude-code-output.ts";
 import { sampleSeries, type ContextMeasure } from "./context.ts";
 
 export const RAW_DIR = ".factory/state/raw/";
@@ -53,6 +53,8 @@ export interface RunRecord {
   readonly raw_ref: string;
   /** Absent from records written before REQ-035/S-1, and from runs with no main-chain turn. */
   readonly context?: RunContext;
+  /** Present on a failed run; absent from records written before REQ-025/S-2. */
+  readonly reason?: RunReason;
 }
 
 export interface RunContext {
@@ -133,6 +135,7 @@ export function buildRunRecord(input: RunRecordInput, context: RunRecordContext)
     status: output.status,
     raw_ref: input.rawRef,
     ...(output.context.turns > 0 ? { context: runContext(output.context, input.stopped === true) } : {}),
+    ...(output.reason === null ? {} : { reason: { code: output.reason.code, message: output.reason.message } }),
   };
   return { record, problems };
 }

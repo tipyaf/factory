@@ -2,13 +2,13 @@ import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { branchExists, git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
-import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
-import { readSteps } from "../state/steps.ts";
+import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type Actor, type OverrideRecord } from "../state/records.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
 import { planRetry } from "../story/retry.ts";
 import { openDispute } from "../story/dispute.ts";
 import { answersOf } from "../story/question.ts";
 import { nextAfterGreen, openDefect, type AnswerRecord, pausedUntil, planRun } from "../story/run.ts";
-import { reviewClosed } from "../story/review.ts";
+import { currentReview, reviewClosed } from "../story/review.ts";
 import { hasStep, type StepRecord } from "../story/steps.ts";
 import { arbitrateStep } from "./arbitrate.ts";
 import { fixStep } from "./fix.ts";
@@ -76,12 +76,13 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const start = await startStory(context, clock);
   entries.push({ name: "start", outcome: start });
   if (!start.ok) return { ok: false, landed: false, entries };
+  const current = await readSteps(root);
   const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
   const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [["red", plan.red, "red commit found", redStep]];
   if (context.kind !== "tests") later.push(["green", plan.green, "green commit found", greenStep]);
   if (context.config.review && context.kind !== "tests") {
-    later.push(["review", !hasStep(steps, target, "review"), "review record found", reviewStep]);
-    later.push(["fix", !reviewClosed(steps, target), "review closed", fixStep]);
+    later.push(["review", currentReview(current, target) === undefined, "review record found", reviewStep]);
+    later.push(["fix", !reviewClosed(current, target), "review closed", fixStep]);
   }
   later.push(["land", true, "", landStep]);
   for (const [name, needed, reason, step] of later) {
@@ -126,7 +127,7 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
 }
 
 /** Clears the open defect with a `build` override record and an overridden gate record (REQ-004/S-7, REQ-006/S-2). */
-export async function retryStory(context: StoryContext, reason: string, cause: string, clock: Clock): Promise<StepOutcome> {
+export async function retryStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor): Promise<StepOutcome> {
   const { root, target, config } = context;
   const name = (await git(["config", "user.name"], root)).stdout.trim();
   const plan = planRetry({
@@ -135,6 +136,7 @@ export async function retryStory(context: StoryContext, reason: string, cause: s
     target,
     reason,
     cause,
+    ...(actor === undefined ? {} : { actor }),
     by: name === "" ? "unknown" : name,
     level: config.level,
     at: clock(),
@@ -142,5 +144,7 @@ export async function retryStory(context: StoryContext, reason: string, cause: s
   if (!plan.ok) return { ok: false, problems: plan.problems };
   await appendRecord(join(root, OVERRIDES_FILE), plan.override);
   await appendRecord(join(root, GATES_FILE), plan.gate);
-  return { ok: true, detail: "defect cleared" };
+  if (plan.superseded === undefined) return { ok: true, detail: "defect cleared" };
+  await appendStep(root, plan.superseded);
+  return { ok: true, detail: "defect cleared, review superseded" };
 }

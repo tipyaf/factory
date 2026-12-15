@@ -29,6 +29,7 @@ describe("REQ-005/S-1 read a headless run's output", () => {
       warnings: [],
       usageLimit: null,
       context: { turns: 1, series: [42423], peak: 42423, peakTurn: 1, window: 1000000, drops: 0, compactEvents: 0 },
+      reason: null,
     });
   });
 

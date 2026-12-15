@@ -127,7 +127,7 @@ Listed instead of guessed:
 4. **The `attempt` field restarts at 1 after a story retry** (42 story-steps hold repeated attempt numbers). Attempt numbers identify a run only within one uninterrupted story run; there is no field linking a run to the retry that produced it.
 5. **`discard` records hold no reason**, only the discarded `paths`; the W1 review calls them "fix round or dispute leftovers".
 6. **The `by` field of every override is `yannickb`** (16/16), while W1 distinguishes "the user or the orchestrator"; the records do not tell which side acted.
-7. **`duration_ms` and the run's `at` measure different things**: a run record's `at` is the **end** of the run ([claude-code.ts:139](../../packages/kernel/src/engine/claude-code.ts), taken after the awaited `execute`), so a run's start is `at − duration_ms`. The first version of [run-costs.md](run-costs.md) read `at` as the start and reported 86 "negative gaps"; that reading is corrected there (PR #34). The wall-clock figures above use step-record `at` values (event times) only, never `duration_ms`.
+7. **`duration_ms` and the run's `at` measure different things**: a run record's `at` is the **end** of the run ([claude-code.ts:139](../../packages/kernel/src/engine/claude-code.ts), taken after the awaited `execute`), so a run's start is `at − duration_ms`. The first version of run-costs.md (removed in lean mode, see git history) read `at` as the start and reported 86 "negative gaps"; that reading is corrected there (PR #34). The wall-clock figures above use step-record `at` values (event times) only, never `duration_ms`.
 
 ## Appendix: commands
 

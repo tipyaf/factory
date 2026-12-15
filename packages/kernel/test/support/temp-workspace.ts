@@ -22,7 +22,9 @@ export async function createTempWorkspace(options: TempWorkspaceOptions = {}): P
     filter: (source) => {
       const rel = relative(repoRoot, source);
       if (rel === "") return true;
-      if (rel.split(sep).some((part) => SKIPPED_NAMES.has(part))) return false;
+      const parts = rel.split(sep);
+      if (parts.some((part) => SKIPPED_NAMES.has(part))) return false;
+      if (parts[0] === ".claude" && parts[1] === "worktrees") return false;
       return !omit.some((path) => rel === path || rel.startsWith(path + sep));
     },
   });
