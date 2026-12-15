@@ -253,13 +253,6 @@ export function verdictPrompt(input: VerdictPromptInput): string {
   });
 }
 
-const REQUEST_ITEM_RULES: Readonly<Record<string, string>> = {
-  "need-described":
-    "passes when the Need states why the request exists and for whom, with evidence a reader can check (a path, a record, a measure), and is not a restatement of the Scope.",
-  "scope-covered":
-    "passes when every item of the Scope is delivered by the Behaviour of at least one story and every story serves an item of the Scope, with no Scope item that no story builds.",
-};
-
 export interface RequestVerdictPromptInput {
   readonly target: string;
   readonly requestPath: string;
@@ -277,8 +270,8 @@ export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
     target: input.target,
     items: input.items
       .map((item) => {
-        const rule = REQUEST_ITEM_RULES[item];
-        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+        const rule = input.templates[["rule", item].join("-")];
+        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule.trimEnd()}\n`;
       })
       .join(""),
     "request-path": input.requestPath,
