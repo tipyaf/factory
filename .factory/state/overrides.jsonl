@@ -48,3 +48,4 @@
 {"at":"2026-12-15T10:23:33.345Z","level":"L1","stage":"build","target":"REQ-035/S-5","by":"tipyaf","reason":"review proof replay failed in the kernel replay environment only; the proof exits 0 by hand on the same staged code (diagnosis cause environment); redo the fix round","previous_result":"fail","cause":"environment"}
 {"at":"2026-12-15T14:50:36.689Z","level":"L1","stage":"build","target":"REQ-035/S-5","by":"tipyaf","reason":"REQ-040 #125","previous_result":"fail","cause":"kernel"}
 {"at":"2026-12-15T15:51:05.907Z","level":"L1","stage":"build","target":"REQ-035/S-7","by":"tipyaf","reason":"red refused twice RED_AC_UNCOVERED: AC-2 and AC-4 tests use it.each so the title scan finds no AC id; redo red with literal it(...) titles per AC","previous_result":"fail","cause":"test"}
+{"at":"2026-12-15T16:03:31.490Z","level":"L1","stage":"build","target":"REQ-035/S-7","by":"tipyaf","reason":"spec amended: literal AC test titles","previous_result":"fail","cause":"spec"}
