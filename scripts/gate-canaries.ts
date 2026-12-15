@@ -60,6 +60,19 @@ function hasProblem(stdout: string, code: string): boolean {
   return data["problems"].some((entry: unknown) => isRecord(entry) && entry["code"] === code);
 }
 
+/** A canary that was not run: the reason, to print after `skip`. */
+interface Skipped {
+  readonly skipped: string;
+}
+
+/**
+ * True when the gate refused to start because this machine has no macOS sandbox (REQ-037 preflight).
+ * Only off macOS: on darwin that output is a real failure, never a skip.
+ */
+function sandboxMissing(stdout: string): boolean {
+  return process.platform !== "darwin" && hasProblem(stdout, "ENGINE_SANDBOX_UNAVAILABLE");
+}
+
 /** The reason the canary fails, or undefined when it is ok. */
 function judge(canary: Canary, code: number | null, stdout: string): string | undefined {
   const ok = canary.exit === "non-zero" ? code !== 0 : code === canary.exit;
@@ -72,7 +85,7 @@ function fx(args: readonly string[], cwd: string) {
   return spawnSync("node", [kernelEntry, "--json", ...args], { cwd, env: process.env, encoding: "utf8" });
 }
 
-function runCanary(canary: Canary): string | undefined {
+function runCanary(canary: Canary): string | Skipped | undefined {
   const dir = mkdtempSync(join(tmpdir(), "fx-gate-canary-"));
   try {
     if (canary.check !== undefined) {
@@ -89,9 +102,11 @@ function runCanary(canary: Canary): string | undefined {
     cpSync(fixture, dir, { recursive: true });
     for (const args of canary.before ?? []) {
       const step = fx(args, dir);
+      if (step.status !== 0 && sandboxMissing(step.stdout)) return { skipped: "no macOS sandbox on this machine" };
       if (step.status !== 0) return `before ${args.join(" ")} exited ${String(step.status)}`;
     }
     const child = fx(canary.args, dir);
+    if (sandboxMissing(child.stdout)) return { skipped: "no macOS sandbox on this machine" };
     return judge(canary, child.status, child.stdout);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -143,7 +158,8 @@ for (const gate of await requiredGates(all.filter((canary) => canary.check !== u
 }
 for (const canary of all) {
   const reason = runCanary(canary);
-  if (reason === undefined) console.log(`ok    ${canary.gate}: ${canary.fixture}`);
+  if (typeof reason === "object") console.log(`skip  ${canary.gate}: ${canary.fixture} (${reason.skipped})`);
+  else if (reason === undefined) console.log(`ok    ${canary.gate}: ${canary.fixture}`);
   else {
     failed += 1;
     console.log(`FAIL  ${canary.gate}: ${canary.fixture} (${reason})`);

@@ -115,7 +115,7 @@ describe("REQ-038/S-2 build-side canaries, completeness and CI", () => {
     });
   });
 
-  it("REQ-038/S-2/AC-4 the suite job runs the harness after the frozen install and before pnpm test", async () => {
+  it("REQ-038/S-2/AC-4 the suite job runs the harness after the frozen install and before pnpm test:linux", async () => {
     const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
     const steps = workflow.jobs["suite"]?.steps ?? [];
     const index = (command: string): number => steps.findIndex((step) => step.run?.trim() === command);
@@ -123,6 +123,7 @@ describe("REQ-038/S-2 build-side canaries, completeness and CI", () => {
     const harness = index("node scripts/gate-canaries.ts");
     expect(harness).toBeGreaterThanOrEqual(0);
     expect(harness).toBeGreaterThan(index("pnpm install --frozen-lockfile"));
-    expect(harness).toBeLessThan(index("pnpm test"));
+    // CI split the platform sets: the suite job runs `pnpm test:linux` (ci/split-platform), not `pnpm test`
+    expect(harness).toBeLessThan(index("pnpm test:linux"));
   });
 });
