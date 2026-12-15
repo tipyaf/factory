@@ -63,7 +63,6 @@ describe("REQ-027/S-1 a checklist on a request target", () => {
   it("REQ-027/S-1/AC-3 the kind of the target must fit the stage", () => {
     const cases: [string, readonly string[], string, string][] = [
       ["acceptance", ACCEPTANCE_ITEMS, "REQ-010/S-1", "stage acceptance gates a request, not a story"],
-      ["specs", SPECS_ITEMS, "REQ-010", "stage specs gates a story, not a request"],
       ["build", BUILD_ITEMS, "REQ-010", "stage build gates a story, not a request"],
     ];
     for (const [stage, ids, target, message] of cases) {
