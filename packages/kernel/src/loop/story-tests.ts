@@ -92,6 +92,14 @@ export async function storyChangedFiles(context: StoryContext, worktree: string)
   return [...committed.split("\0").filter((path) => path !== ""), ...(await changedFiles(worktree))];
 }
 
+/** What the story changed: the worktree against the merge base with its integration branch, committed or not. */
+export async function storyDiff(context: StoryContext, worktree: string): Promise<string> {
+  const integration = context.names.integrationBranch;
+  const base = await git(["merge-base", "HEAD", integration], worktree);
+  const sha = base.stdout.trim();
+  return (await git(["diff", base.code === 0 && sha !== "" ? sha : integration], worktree)).stdout;
+}
+
 /** Test files the story runs: those naming the story and the existing test files it changed, when they still exist. */
 export async function storyTestPaths(context: StoryContext, worktree: string): Promise<string[]> {
   const testDir = `${context.componentPath}/test`;

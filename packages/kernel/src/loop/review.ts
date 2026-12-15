@@ -19,7 +19,7 @@ import { loadPlaybook } from "./red.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, profileMutation } from "./story-tests.ts";
+import { namedTestRunners, profileMutation, storyDiff } from "./story-tests.ts";
 import { exists, recorded } from "./util.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
@@ -99,7 +99,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const runners = await namedTestRunners(context);
   await discardLeftovers(context, clock);
-  const diff = (await git(["diff", names.integrationBranch], worktree)).stdout;
+  const diff = await storyDiff(context, worktree);
   let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
