@@ -198,7 +198,7 @@ export function roundTestEdits(input: {
     const before = head[path] ?? "";
     const current = sources[path];
     if (current === undefined) {
-      problems.push({ ...problem("ROUND_TEST_REMOVED", `${path} was removed or moved: an existing test file stays`, 1), path });
+      problems.push({ ...problem("ROUND_TEST_REMOVED", `${path} was removed or moved: an existing test file stays; restore the file and add new tests in a new file`, 1), path });
       continue;
     }
     if (!path.endsWith(".test.ts")) {
@@ -217,14 +217,14 @@ export function roundTestEdits(input: {
       if (used < free) edited.set(segment.title, used + 1);
       else removed.push(segment.title);
     }
-    for (const title of removed) problems.push({ ...problem("ROUND_TEST_REMOVED", `${path}: the test "${title}" was removed`, 1), path });
+    for (const title of removed) problems.push({ ...problem("ROUND_TEST_REMOVED", `${path}: the test "${title}" was removed; restore it as it was and add a new test instead`, 1), path });
     const taken = new Map<string, number>();
     for (const segment of nowLeft) {
       const used = taken.get(segment.title) ?? 0;
       if (used >= (edited.get(segment.title) ?? 0)) continue;
       taken.set(segment.title, used + 1);
       if (mayChange(path, segment.title, results, criteria)) changed.push({ file: path, title: segment.title });
-      else problems.push({ ...problem("ROUND_TEST_CHANGED", `${path}: the existing test "${segment.title}" was changed; it must fail and name a criterion of a fix finding`, 1), path });
+      else problems.push({ ...problem("ROUND_TEST_CHANGED", `${path}: the existing test "${segment.title}" was changed; restore it as it was and add a new test instead`, 1), path });
     }
     if (outsideCalls(before) !== outsideCalls(current)) support.add(path);
   }
