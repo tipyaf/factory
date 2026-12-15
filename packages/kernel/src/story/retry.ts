@@ -2,6 +2,7 @@ import { checkCause, MIN_REASON_LENGTH } from "../gate/override.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { Actor, GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
+import { currentReview } from "./review.ts";
 import { openDefect } from "./run.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -19,7 +20,7 @@ export interface RetryInput {
 
 export type RetryPlan =
   | { readonly ok: false; readonly problems: readonly Problem[] }
-  | { readonly ok: true; readonly override: OverrideRecord; readonly gate: GateRecord };
+  | { readonly ok: true; readonly override: OverrideRecord; readonly gate: GateRecord; readonly superseded?: StepRecord };
 
 /** The override and gate records that clear a story's open defect, or why the retry is refused (REQ-006/S-2). Pure. */
 export function planRetry(input: RetryInput): RetryPlan {
@@ -34,9 +35,11 @@ export function planRetry(input: RetryInput): RetryPlan {
   if (badCause !== undefined) problems.push(badCause);
   if (defect === undefined) problems.push(problem("RETRY_NOTHING", `${target} has no open defect`, 1));
   if (defect === undefined || problems.length > 0) return { ok: false, problems };
+  const review = cause === "spec" ? currentReview(input.steps, target) : undefined;
   return {
     ok: true,
     override: { at, level, stage: "build", target, by, reason, previous_result: "fail", ...(cause === undefined ? {} : { cause: cause as OverrideCause }), ...(actor === undefined ? {} : { actor }) },
     gate: { at, level, stage: "build", target, result: "fail", problems: defect.problems ?? [], fingerprints: {}, overridden: true },
+    ...(review === undefined ? {} : { superseded: { at, level, target, step: "review_superseded", source: "retry", reason, reviewAt: review.at } satisfies StepRecord }),
   };
 }
