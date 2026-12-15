@@ -173,7 +173,7 @@ mutants:
     replacement: 'true'
     reason: 'includes(undefined) is false: the criteria are texts.'
   - file: packages/kernel/src/story/review.ts
-    line: 179
+    line: 186
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no class, so it is not a finding to fix.'
