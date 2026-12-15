@@ -73,15 +73,21 @@ pnpm test:macos    # the integration files that need macOS (scripts/macos-integr
 pnpm mutation      # mutation testing (Stryker)
 ```
 
-### Factory box (planned)
+### Factory box
 
-The factory is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one install script ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)). Install on any machine and connecting Claude desktop to it: [docs/install/factory-box.md](docs/install/factory-box.md). The one-line install will be:
+The factory is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one idempotent recipe ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)); measurements in [box/MEASUREMENTS.md](box/MEASUREMENTS.md). Installing it and connecting Claude desktop: [docs/install/factory-box.md](docs/install/factory-box.md).
+
+**Works today** (Mac or Linux with [Lima](https://lima-vm.io), from a clone of this repository):
+
+```bash
+box/host/box-up.sh
+```
+
+**Planned** one-line install (does not exist yet; tracked as P-34 in `docs/bootstrap/04-user-needs.md`; it will be a pinned, checksummed, signed bootstrap that ends by calling `box/host/box-up.sh`, not an unpinned `curl | bash`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install.sh | bash
 ```
-
-It does not exist yet: the install request adds it.
 
 ### Continuous integration
 
