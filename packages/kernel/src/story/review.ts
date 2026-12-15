@@ -117,6 +117,46 @@ export type FindingClass = "fix" | "unproven" | "advisory";
 export interface Replay {
   readonly exitCode: number;
   readonly timedOut: boolean;
+  /** The last 2000 characters the proof wrote to its standard output and standard error. */
+  readonly output?: string;
+}
+
+const BEFORE_PATH = /[A-Za-z0-9._\-/]/;
+const AFTER_PATH = /[/'"\s;)]/;
+
+/** The paths of the story worktree and of the replay worktree, in the same order. */
+export interface ReplayPaths {
+  readonly story: readonly string[];
+  readonly replay: readonly string[];
+}
+
+/** Changes each whole-path occurrence of the story worktree's paths in a proof command to the replay worktree's; the longer path first. Pure. */
+export function proofInReplay(command: string, paths: ReplayPaths): string {
+  const pairs = paths.story
+    .map((from, index) => ({ from, to: paths.replay[index] ?? from }))
+    .filter((pair) => pair.from !== "")
+    .sort((a, b) => b.from.length - a.from.length);
+  let result = "";
+  let at = 0;
+  while (at < command.length) {
+    const before = at === 0 ? undefined : command[at - 1];
+    const hit =
+      before !== undefined && BEFORE_PATH.test(before)
+        ? undefined
+        : pairs.find((pair) => {
+            if (!command.startsWith(pair.from, at)) return false;
+            const after = command[at + pair.from.length];
+            return after === undefined || AFTER_PATH.test(after);
+          });
+    if (hit === undefined) {
+      result += command.charAt(at);
+      at += 1;
+    } else {
+      result += hit.to;
+      at += hit.from.length;
+    }
+  }
+  return result;
 }
 
 export type ClassifiedFinding = Finding & { readonly class: FindingClass };

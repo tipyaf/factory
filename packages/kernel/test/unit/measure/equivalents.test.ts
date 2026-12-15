@@ -40,12 +40,12 @@ const EXPECTED: readonly Expected[] = [
   [RUN, 65, "ConditionalExpression", "false", RUN_GUARD],
   [RUN, 73, "OptionalChaining", "summary.criteria", "summary?.criteria"],
   [RUN, 73, "ArrayDeclaration", STRYKER_LIST, "?? []"],
-  [RUN, 92, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
-  [RUN, 101, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
-  [RUN, 111, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
-  [RUN, 112, "StringLiteral", "``", "fileName: `${story}.md`"],
-  [RUN, 120, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
-  [RUN, 121, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
+  [RUN, 108, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
+  [RUN, 117, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
+  [RUN, 133, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
+  [RUN, 134, "StringLiteral", "``", "fileName: `${story}.md`"],
+  [RUN, 140, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
+  [RUN, 141, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
   [VERDICT, 30, "BlockStatement", "{}", "} catch {"],
   [VERDICT, 41, "ConditionalExpression", "true", OBJECT_GUARD],
   [VERDICT, 57, "ConditionalExpression", "true", OBJECT_GUARD],
@@ -72,8 +72,8 @@ const EXPECTED: readonly Expected[] = [
   [REVIEW, 86, "BlockStatement", "{}", "} catch {"],
   [REVIEW, 104, "ArrayDeclaration", STRYKER_LIST, "const findings: Finding[] = []"],
   [REVIEW, 108, "ConditionalExpression", "true", "checked.finding !== undefined"],
-  [REVIEW, 161, "ConditionalExpression", "true", "item.criterion !== undefined"],
-  [REVIEW, 186, "ArrayDeclaration", STRYKER_LIST, "(review.findings ?? [])"],
+  [REVIEW, 201, "ConditionalExpression", "true", "item.criterion !== undefined"],
+  [REVIEW, 226, "ArrayDeclaration", STRYKER_LIST, "(review.findings ?? [])"],
   [SCOPE, 16, "ConditionalExpression", "false", "path === glob"],
   [SCOPE, 22, "ConditionalExpression", "false", "if (path === glob)"],
   [SCOPE, 24, "EqualityOperator", "index <= glob.length", "index < glob.length"],
@@ -85,7 +85,7 @@ const EXPECTED: readonly Expected[] = [
   [REACH, 55, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
   [COVERAGE, 25, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
   [COVERAGE, 46, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
-  [COVERAGE, 127, "MethodExpression", "title", "title.slice(0, interpolation)"],
+  [COVERAGE, 171, "MethodExpression", "title", "title.slice(0, interpolation)"],
   [PLAYBOOK, 32, "ConditionalExpression", "true", 'typeof value === "string" && values.includes(value)'],
   [PROJECT, 15, "ObjectLiteral", "{}", "{ lineCounter }"],
   [PROJECT, 19, "OptionalChaining", "error.linePos[0]", "error.linePos?.[0]"],
@@ -153,7 +153,7 @@ describe("recorded equivalent mutants", () => {
     expect(entries).toHaveLength(53);
     const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
     expect(stale).toEqual([]);
-    expect(entries.some((entry) => entry.file === RUN && entry.line === 101 && entry.mutator === "ArrayDeclaration")).toBe(true);
+    expect(entries.some((entry) => entry.file === RUN && entry.line === 117 && entry.mutator === "ArrayDeclaration")).toBe(true);
     expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 252 && entry.mutator === "StringLiteral")).toBe(true);
   });
 });

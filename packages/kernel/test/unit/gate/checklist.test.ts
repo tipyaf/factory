@@ -37,6 +37,7 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
     expect(REQUIRED_ITEMS).toEqual({
       specs: ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"],
       build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified", "review-closed"],
+      acceptance: ["stories-landed", "tests-green", "profile-checks-pass", "coverage-complete"],
     });
     const build = checkChecklistText(checklist(REQUIRED_ITEMS.build.map((id) => item(id)), "build", "REQ-1234/S-10"));
     expect(build.problems).toEqual([]);
@@ -112,7 +113,7 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
 
   it("REQ-003/S-1/AC-5 unknown stage", () => {
     const result = checkChecklistText(checklist([item("anything")], "deploy"));
-    expect(brief(result.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use specs or build']);
+    expect(brief(result.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use specs or build or acceptance']);
     expect(result.checklist).toBeUndefined();
   });
 
@@ -123,7 +124,7 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
     expect(brief(checkChecklistText(text).problems)).toEqual([
       "17 UNKNOWN_KEY unknown key `owner`",
       "1 FORMAT_UNSUPPORTED format 2 is not supported; use 1",
-      "3 TARGET_INVALID `target` must be a full story ID such as `REQ-002/S-1`",
+      "3 TARGET_INVALID `target` must be a request ID such as `REQ-002` or a full story ID such as `REQ-002/S-1`",
     ]);
     for (const target of ["xREQ-003/S-2", "REQ-003/S-2x", "REQ-003/S-0", "REQ-003/S-", "7"]) {
       const result = checkChecklistText(checklist(SPECS_ITEMS.map((id) => item(id)), "specs", target));
