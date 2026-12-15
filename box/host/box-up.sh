@@ -10,12 +10,20 @@ command -v limactl >/dev/null || { echo "limactl not found. Mac: brew install li
 # Options (same idempotent recipe; the base install is unchanged without them): flags or ~/.config/factory-box/options,
 # one word per line. --with-ollama: the box may reach the host Ollama (Lima gateway 192.168.5.2:11434 -> host loopback;
 # Ollama keeps listening on 127.0.0.1 only, this script never changes its bind address). --with-openrouter: nothing to
-# open (openrouter.ai is a public host); the key is entered once with host/box-secret.sh (hidden prompt).
+# open (openrouter.ai is a public host). --with-openrouter is BLOCKED until its own ADR exists (see below).
 opts_file="${FACTORY_BOX_OPTIONS:-$HOME/.config/factory-box/options}"
 with_ollama=0; with_openrouter=0
 for o in $(grep -v '^[[:space:]]*#' "$opts_file" 2>/dev/null || true) "$@"; do
   case "${o#--with-}" in ollama) with_ollama=1 ;; openrouter) with_openrouter=1 ;; *) echo "unknown option: $o" >&2; exit 2 ;; esac
 done
+
+if [ "$with_openrouter" = 1 ]; then
+  # Code path kept below, blocked on purpose.
+  cat >&2 <<'MSG'
+OpenRouter is blocked: ADR-0065 says OpenRouter and Ollama return with their own ADR (terms, confidentiality levels), and a stored key is a new secret under SEC-091. The box has one user and interactive agent sessions run without the per-run sandbox, so a key in the box would be readable by agents. Needs: that ADR, a runner user and a root-owned /etc/factory-box/secrets/. See docs/decisions/ADR-0071 (amendment 11) and box/MEASUREMENTS.md A6. Nothing was stored.
+MSG
+  exit 3
+fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 cp "$here/lima/factory.yaml" "$work/factory.yaml"
@@ -43,7 +51,8 @@ if limactl list -q 2>/dev/null | grep -qx "$name"; then
   echo "box '$name' exists: replacing its recipe and restarting"
   limactl stop "$name" >/dev/null 2>&1 || true
   script_json="$(jq -Rs . < "$work/recipe.sh")"
-  limactl edit --tty=false "$name" --set ".provision = [{\"mode\": \"system\", \"script\": $script_json}]"
+  # Also pin forwardAgent=false on existing VMs: other template changes (cpus, memory) are not re-applied (edit them with limactl).
+  limactl edit --tty=false "$name" --set ".ssh.forwardAgent = false | .provision = [{\"mode\": \"system\", \"script\": $script_json}]"
   limactl start "$name"
 else
   limactl create --tty=false --name "$name" "$work/factory.yaml"

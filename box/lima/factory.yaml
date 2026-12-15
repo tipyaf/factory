@@ -21,7 +21,7 @@ user:
   home: /home/dev
 ssh:
   localPort: 60222
-  forwardAgent: true
+  forwardAgent: false
   loadDotSSHPubKeys: false
 containerd:
   system: false

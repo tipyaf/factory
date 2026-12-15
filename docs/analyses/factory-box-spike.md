@@ -28,7 +28,7 @@ Ubuntu 24.04 ships `kernel.apparmor_restrict_unprivileged_userns = 1`. Proof it 
 | unit (`vitest run`, 178 files, 901 tests) | 5 s | |
 | integration (`vitest run -c vitest.integration.config.ts`) | 84 s, **115 of 160 files fail on Linux** (causes below) | |
 | `pnpm mutation --dry-run` | 13 s | |
-| **Total, all steps** | **about 2 min** | **22 to 39 min, plus 15 min queue** (ADR-0071 context) |
+| **Total, all steps** | **about 2 min** | **22 to 39 min, plus 15 min queue** (ADR-0071 context; the macOS job; since #135 a PR runs a hosted Linux job instead) |
 
 The hosted job runs the whole suite on macOS with the sandbox; the box number covers the same commands, but 115 integration files do not run to completion on Linux today, so the integration time is a lower bound (about 3400 s of integration time on the hosted job, per the CI probe). Expect the box to stay far below the hosted job once they pass; measure again after R-A.
 
@@ -68,6 +68,7 @@ The original estimate was 103; the count here is 115 because the box has no darw
 ### R-C: `fx box` commands (install request)
 
 - `fx box up` is `box/host/box-up.sh`; `status` is `box/host/box-status.sh`; add `shell` and `upgrade` (same as `up`). `reach` should edit `~/.config/factory-box/reach.list` and re-apply.
+- **One-line installer** (owner request, tracked as P-34): a pinned, checksummed bootstrap that ends by calling `box/host/box-up.sh`. Until it exists the command is `box/host/box-up.sh` from a clone. The security study prefers a signed installer to `curl | bash`.
 - Recipe version stamp is in `/var/lib/factory-box/recipe-version`; `status` can compare it with `box/versions.env`.
 
 ## Findings that change the design

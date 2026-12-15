@@ -96,6 +96,53 @@ apparmor_parser -r /etc/apparmor.d/factory-bwrap
 # box-up.sh passes ~/.config/factory-box/reach.list in REACH_LIST; on a VPS edit /etc/factory-box/reach.list as root.
 touch "$CONF/reach.list"
 if [ -n "${REACH_LIST+x}" ]; then printf '%s\n' "$REACH_LIST" > "$CONF/reach.list"; fi
+# Boot base (fail closed): nftables rules do not survive a reboot, and the full firewall below loads only after the
+# network is up. This static table is loaded first (before network-pre.target): output is dropped except loopback,
+# replies, DHCP and DNS (DNS is needed to resolve reach-list names); SSH in is allowed. The full firewall replaces it in
+# one atomic transaction, so if the full firewall fails to load, this table stays and egress stays closed.
+cat > /usr/local/sbin/factory-box-firewall-base <<'BOXEOF'
+#!/bin/bash
+set -euo pipefail
+nft -f - <<'NFTEOF'
+table inet factory_box_base
+delete table inet factory_box_base
+table inet factory_box_base {
+  chain out {
+    type filter hook output priority -10; policy drop;
+    oifname "lo" accept
+    ct state established,related accept
+    udp sport 68 udp dport 67 accept
+    meta l4proto { udp, tcp } th dport 53 accept
+    meta l4proto ipv6-icmp accept
+  }
+  chain in {
+    type filter hook input priority -10; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    tcp dport 22 accept
+    udp sport 67 udp dport 68 accept
+    meta l4proto ipv6-icmp accept
+  }
+}
+NFTEOF
+BOXEOF
+chmod 0755 /usr/local/sbin/factory-box-firewall-base
+cat > /etc/systemd/system/factory-box-firewall-base.service <<'BOXEOF'
+[Unit]
+Description=Factory box firewall, boot base (fail closed)
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/factory-box-firewall-base
+
+[Install]
+WantedBy=sysinit.target
+BOXEOF
 cat > /usr/local/sbin/factory-box-firewall <<'BOXEOF'
 #!/bin/bash
 # Output: private ranges, link-local and cloud metadata, CGNAT, multicast, reserved refused (TCP reset at once, so a
@@ -104,6 +151,8 @@ set -euo pipefail
 reach=""
 while IFS= read -r line; do
   line="${line%%#*}"; line="$(echo "$line" | tr -d '[:space:]')"; [ -n "$line" ] || continue
+  # A bad line is skipped with a log line: it must not break the nft syntax (a failed load must never open egress).
+  if ! [[ "$line" =~ ^[A-Za-z0-9.-]+:[0-9]{1,5}$ ]]; then logger -t factory-box-firewall "skipped bad reach-list line: $line"; continue; fi
   h="${line%:*}"; p="${line##*:}"
   for ip in $(getent ahostsv4 "$h" | awk '{print $1}' | sort -u); do reach="$reach${reach:+, }$ip . $p"; done
 done < /etc/factory-box/reach.list
@@ -112,6 +161,8 @@ resolvers=$(awk '/^nameserver/{print $2}' /run/systemd/resolve/resolv.conf 2>/de
 priv4="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 224.0.0.0/4, 240.0.0.0/4"
 priv6="fc00::/7, fe80::/10, ff00::/8"
 nft -f - <<NFTEOF
+table inet factory_box_base
+delete table inet factory_box_base
 table inet factory_box
 delete table inet factory_box
 table inet factory_box {
@@ -157,7 +208,7 @@ ExecStart=/usr/local/sbin/factory-box-firewall
 WantedBy=multi-user.target
 BOXEOF
 systemctl daemon-reload
-systemctl enable factory-box-firewall.service >/dev/null 2>&1
+systemctl enable factory-box-firewall-base.service factory-box-firewall.service >/dev/null 2>&1
 systemctl restart factory-box-firewall.service
 
 # 7. Record ------------------------------------------------------------------------------------------
