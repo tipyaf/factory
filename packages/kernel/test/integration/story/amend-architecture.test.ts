@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
@@ -171,6 +171,24 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
       expect(result.code, result.stdout + result.stderr).toBe(1);
       const added = (await jsonLines(repo.root, GATES)).slice(before);
       expect(added.map((record) => [record["stage"], record["target"], record["result"]])).toEqual([["architecture", "REQ-010", "fail"]]);
+      expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
+      expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
+    });
+  }, 300_000);
+
+  it("REQ-030/S-6/AC-4 a missing plan checklist stops the amendment before the stories: no story gate, no verifier", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepare(repo);
+      const amendments = (await jsonLines(repo.root, AMENDMENTS)).length;
+      await rm(join(repo.root, REQ, "checklists", "architecture.yaml"));
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("CHECKLIST_MISSING");
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"], record["result"]]), result.stdout).toEqual([]);
+      expect(await fake.calls()).toEqual([]);
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
     });
