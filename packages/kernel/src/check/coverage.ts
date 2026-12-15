@@ -95,7 +95,7 @@ function regexEnd(source: string, start: number): number {
   while (i < source.length && source.charAt(i) !== "\n") {
     const c = source.charAt(i);
     if (c === "\\") {
-      i += 2;
+      i += source.charAt(i + 1) === "\n" ? 1 : 2;
       continue;
     }
     if (c === "[") inClass = true;
