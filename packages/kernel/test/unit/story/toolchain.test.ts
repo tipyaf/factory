@@ -52,6 +52,13 @@ describe("readNodeRange", () => {
       ],
     });
     expect(readNodeRange("v26", "engines")).toEqual({ ok: true, range: [{ op: "=", version: [26, 0, 0] }] });
+    expect(readNodeRange(">=26.14.0  <27", "engines")).toEqual({
+      ok: true,
+      range: [
+        { op: ">=", version: [26, 14, 0] },
+        { op: "<", version: [27, 0, 0] },
+      ],
+    });
   });
 
   it("REQ-037/S-1/AC-1 reads a .nvmrc version as the range of its major", () => {
@@ -155,6 +162,17 @@ describe("toolchainReport", () => {
     expect(lines[2]).toBe("- gh is not on the PATH. Fix: install gh or add its folder to the PATH");
     expect(report.endsWith("\n")).toBe(true);
     expect(lines).toHaveLength(6);
+  });
+
+  it("REQ-037/S-1/AC-5 keeps an unreadable .nvmrc problem on one line of the report", () => {
+    const result = readNodeRange("lts/*\n", "nvmrc");
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    const lines = toolchainReport([result.problem]).split("\n");
+    expect(lines[0]).toBe("fx cannot run here: 1 problem(s)");
+    expect(lines[1]).toBe(`- ${result.problem.message}`);
+    expect(lines[1]).toContain("lts/*");
+    expect(lines).toHaveLength(3);
   });
 
   it("REQ-037/S-1/AC-5 gives an empty string for no problem", () => {
