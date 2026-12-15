@@ -211,6 +211,22 @@ describe("REQ-027/S-6 fx request accept", () => {
     }, files);
   });
 
+  it("REQ-027/S-6/AC-5 with --json the report of a round that does not fix says why it stopped", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, MATH_BROKEN);
+      const fake = await developer(repo, [{}]);
+      const result = await fx(["request", "accept", "REQ-010", "--json"], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const report = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(report["result"]).toBe("not accepted");
+      expect(report["checks"]).toBe(2);
+      expect(report["rounds"]).toEqual([{ target: "REQ-010/S-1", result: "fail" }]);
+      expect(report["problems"], "the stop reason is missing from the JSON report").not.toEqual([]);
+      expect(JSON.stringify(report["problems"])).toContain("still failing after the fix round");
+    }, files);
+  });
+
   it("REQ-027/S-6/AC-6 a story whose round was used gets none on the next run", async () => {
     const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
     await withStoryRepo(async (repo) => {
