@@ -123,6 +123,26 @@ async function useFake(root: string, runs: readonly FakeRun[]): Promise<() => Pr
   return () => fake.calls();
 }
 
+/**
+ * The launch arguments with the `hiddenPaths()` list left out of the `--settings` JSON. That list is read again from
+ * /private/tmp on every launch, so a folder created between two launches changes it; everything else must stay equal.
+ */
+function withoutHiddenList(args: unknown, root: string): unknown {
+  if (!Array.isArray(args)) return args;
+  const keep = (entries: unknown): unknown => (Array.isArray(entries) ? entries.filter((entry) => typeof entry !== "string" || !entry.startsWith("/private/tmp/") || entry === root) : entries);
+  const list: readonly unknown[] = args;
+  return list.map((arg, index): unknown => {
+    if (list[index - 1] !== "--settings" || typeof arg !== "string") return arg;
+    const settings = JSON.parse(arg) as { sandbox?: { filesystem?: Record<string, unknown> } };
+    const filesystem = settings.sandbox?.filesystem;
+    if (filesystem !== undefined) {
+      filesystem["denyRead"] = keep(filesystem["denyRead"]);
+      filesystem["denyWrite"] = keep(filesystem["denyWrite"]);
+    }
+    return settings;
+  });
+}
+
 describe("REQ-035/S-4 the engine ends a run at a safe point and still prices it", () => {
   it("REQ-035/S-4/AC-4 in enforce mode the run is ended after the tool result and still recorded", async () => {
     await withStoryRepo(async ({ root }) => {
@@ -223,7 +243,7 @@ describe("REQ-035/S-4 the engine ends a run at a safe point and still prices it"
       expect(indexOfSignal(log)).toBe(-1);
       const runCalls = log.filter((entry: LogEntry) => "prompt" in entry);
       expect(runCalls).toHaveLength(2);
-      expect(runCalls[0]?.["args"]).toEqual(runCalls[1]?.["args"]);
+      expect(withoutHiddenList(runCalls[0]?.["args"], root)).toEqual(withoutHiddenList(runCalls[1]?.["args"], root));
       expect(started).toHaveLength(1);
       expect(started[0]).toBeLessThanOrEqual(Number(runCalls[0]?.["at"]));
     }, PRICED);
