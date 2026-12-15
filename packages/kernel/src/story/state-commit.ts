@@ -49,6 +49,8 @@ export function stateCommitPlan(files: Readonly<Record<string, StateFileTexts>>)
   const writes: Record<string, string> = {};
   const problems: Problem[] = [];
   for (const [path, { work, tip }] of Object.entries(files)) {
+    // The PR walk accepts only these names; a commit holding another one would make `fx request pr` refuse.
+    if (!STATE_FILE.test(path)) continue;
     if (![...recordLines(work), ...recordLines(tip ?? "")].every(isObjectLine)) {
       problems.push(diverged(path, "holds a line that is not a JSON object"));
       continue;
