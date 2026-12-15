@@ -252,3 +252,32 @@ export function verdictPrompt(input: VerdictPromptInput): string {
     checklist: input.checklistText.trim(),
   });
 }
+
+export interface RequestVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly stories: readonly { readonly path: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+/** The prompt of a verifier run that judges the semantic items of a request's specs gate (REQ-028/S-2). Pure. */
+export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
+  return render(input.templates, "request-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        const rule = input.templates[["rule", item].join("-")];
+        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule.trimEnd()}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    rules: ruleSections(input.rules),
+    stories: input.stories.map((story) => `\n### ${story.path}\n\n${story.text.trim()}\n`).join(""),
+    checklist: input.checklistText.trim(),
+  });
+}

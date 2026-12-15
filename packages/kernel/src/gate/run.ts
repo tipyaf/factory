@@ -11,6 +11,7 @@ import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
 import { decisionWithoutUnit } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
+import { storiesGated } from "./request-specs.ts";
 import { stagesOf, targetKind, type Stage } from "./required-items.ts";
 
 export interface GateInput {
@@ -127,7 +128,16 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   let rules: string[] = [];
   if (isRequest) {
     const names = await fs.list(join(root, folder, "stories"));
-    stories = names.filter((name) => STORY_FILE.test(name)).map((name) => name.slice(0, -3)).sort();
+    stories = names.filter((name) => STORY_FILE.test(name)).map((name) => name.slice(0, -3)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+    if (stage === "specs") {
+      const requestText = (await fs.readText(join(root, folder, "request.md"))) ?? "";
+      const read = parseSpecText(requestText);
+      const cited = read.ok ? read.file.frontMatter["rules"] : undefined;
+      rules = Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
+      const paths = stories.flatMap((id) => Object.keys(latestRecord(input.records, "specs", `${request}/${id}`)?.fingerprints ?? {}));
+      const current = await fingerprintAll(root, paths, fs);
+      problems.push(...storiesGated({ request, stories, records: input.records, current }).map((item) => recorded(item, folder)));
+    }
   } else {
     problems.push(...(await earlierStages(input, storyPath)).map((item) => recorded(item, storyPath)));
     const storyText = (await fs.readText(join(root, storyPath))) ?? "";
