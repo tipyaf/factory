@@ -1,0 +1,28 @@
+format: 1
+stage: build
+target: REQ-001/S-1
+items:
+  - id: red-gate-passed
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: tests-intact
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: commit-order
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: story-tests-green
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: profile-rules-pass
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: no-forbidden-pattern
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: sources-classified
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
+  - id: review-closed
+    state: covered
+    anchor: .factory/requests/REQ-001/stories/S-1.md#behaviour
