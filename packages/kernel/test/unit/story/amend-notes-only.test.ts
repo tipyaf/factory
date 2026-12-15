@@ -38,6 +38,7 @@ describe("REQ-028/S-3 a change confined to Notes", () => {
     expect(notesOnly(TEXT, TEXT.replace("### AC-1 — Squares", "### AC-1 — Squares a number"))).toBe(false);
     expect(notesOnly(TEXT, TEXT.replace("depends_on: [S-1]", "depends_on: []"))).toBe(false);
     expect(notesOnly(TEXT, TEXT.replace("- Cubes.", "- Cubes and roots."))).toBe(false);
+    expect(notesOnly(TEXT, TEXT.replace("## Behaviour\nSquare.", "## Behaviour\n    Square."))).toBe(false);
     expect(notesOnly(undefined, TEXT)).toBe(false);
   });
 });
