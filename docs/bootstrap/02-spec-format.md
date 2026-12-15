@@ -179,7 +179,7 @@ Every test names the full ID of the AC it proves at the start of its title.
 
 ## State records (L0–L2)
 
-JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`. Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. Records are never rewritten; the current state is the last record per target.
+JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`. Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
 
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored.
 

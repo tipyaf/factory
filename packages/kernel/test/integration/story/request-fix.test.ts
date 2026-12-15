@@ -139,8 +139,9 @@ async function changedFiles(repo: StoryRepo, from: string, to: string): Promise<
 
 /** A project whose integration tip fails `REQ-010/S-1/AC-1 doubles`, with the failed check of `fx request check`. */
 async function brokenMath(repo: StoryRepo, runs: readonly FakeRun[]): Promise<{ head: string; fake: Awaited<ReturnType<typeof fakeClaude>> }> {
-  const head = await integrate(repo, MATH_BROKEN);
+  await integrate(repo, MATH_BROKEN);
   await failedCheck(repo);
+  const head = await tip(repo);
   const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), runs);
   return { head, fake };
 }
@@ -325,8 +326,9 @@ describe("REQ-027/S-5 the rounds of several stories", () => {
   it("REQ-027/S-5/AC-9 the second story's round is cut from the first one's fix", async () => {
     const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
     await withStoryRepo(async (repo) => {
-      const head = await integrate(repo, BOTH_BROKEN);
+      await integrate(repo, BOTH_BROKEN);
       await failedCheck(repo);
+      const head = await tip(repo);
       const log = join(repo.root, "..", "s2-log.txt");
       const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [
         { write: { [MATH_FILE]: MATH_GOOD } },
@@ -356,8 +358,9 @@ describe("REQ-027/S-5 the rounds of several stories", () => {
   it("REQ-027/S-5/AC-10 a failed second round keeps the first one's fix", async () => {
     const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
     await withStoryRepo(async (repo) => {
-      const head = await integrate(repo, BOTH_BROKEN);
+      await integrate(repo, BOTH_BROKEN);
       await failedCheck(repo);
+      const head = await tip(repo);
       const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [{ write: { [MATH_FILE]: MATH_GOOD } }, {}]);
       const result = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(1);
@@ -438,6 +441,85 @@ describe("REQ-027/S-5 rounds left behind or overtaken", () => {
       const last = (await jsonLines(repo.root, STEPS)).at(-1);
       expect(last).toMatchObject({ step: "acceptance_fix", target: "REQ-010/S-1", result: "fail", head: moved });
       expect(problemCodes(last)).toContain("TIP_MOVED");
+    }, files);
+  });
+});
+
+describe("REQ-034/S-4 the failed check is found below the state-only commit of the check", () => {
+  it("REQ-034/S-4/AC-2 fx request fix starts its round from the check's state commit and lands the fix on top of it", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const tested = await integrate(repo, MATH_BROKEN);
+      await failedCheck(repo);
+      const head = await tip(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      expect(await git(["rev-parse", `${head}^`], repo.root)).toBe(tested);
+      expect((await changedFiles(repo, tested, head)).filter((file) => !file.startsWith(".factory/state/"))).toEqual([]);
+      const checked = (await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "request_checked");
+      expect(checked.at(-1)).toMatchObject({ result: "fail", head: tested });
+      const result = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(result.stdout)).toContain("REQ-010/S-1: fixed");
+      const commits = await newCommits(repo, head);
+      expect(commits).toHaveLength(1);
+      expect(commits[0]?.slice(1)).toEqual([head]);
+      expect(await subject(repo, commits[0]?.[0] ?? "")).toBe("fix(REQ-010/S-1): acceptance");
+    }, files);
+  });
+
+  it("REQ-034/S-4/AC-2 fx request accept finds its first check below the state commit and fixes the story on top of it", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const tested = await integrate(repo, MATH_BROKEN);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      const result = await fx(["request", "accept", "REQ-010"], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(result.stdout)).toContain("REQ-010/S-1: fixed");
+      const fixes = await fixRecords(repo.root);
+      expect(fixes).toHaveLength(1);
+      expect(fixes[0]).toMatchObject({ target: "REQ-010/S-1", result: "pass" });
+      const fix = String(fixes[0]?.["head"]);
+      expect(await subject(repo, fix)).toBe("fix(REQ-010/S-1): acceptance");
+      const start = await git(["rev-parse", `${fix}^`], repo.root);
+      expect(await git(["rev-parse", `${start}^`], repo.root)).toBe(tested);
+      expect((await changedFiles(repo, tested, start)).filter((file) => !file.startsWith(".factory/state/"))).toEqual([]);
+    }, files);
+  });
+});
+
+describe("REQ-034/S-4 a real commit on top of the failed check keeps the refusal", () => {
+  it("REQ-034/S-4/AC-3 a second fx request fix after the round's fix, or a fix after a real commit by hand, is refused with REQUEST_NOT_FAILED", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const { fake } = await brokenMath(repo, [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      const first = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(first.code, first.stdout + first.stderr).toBe(0);
+      const fixed = await tip(repo);
+      expect(await subject(repo, fixed)).toBe("fix(REQ-010/S-1): acceptance");
+      const second = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(second.code, second.stdout + second.stderr).toBe(1);
+      expect(second.stdout + second.stderr).toContain("REQUEST_NOT_FAILED");
+      expect(second.stdout + second.stderr).toContain(`at the tip ${fixed.slice(0, 7)} `);
+      expect(await tip(repo)).toBe(fixed);
+    }, files);
+    await withStoryRepo(async (repo) => {
+      const { head, fake } = await brokenMath(repo, [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      const build = join(repo.root, "..", "by-hand");
+      await git(["worktree", "add", "-q", build, INTEGRATION], repo.root);
+      await writeFile(join(build, "notes.txt"), "a note\n");
+      await git(["add", "-A"], build);
+      await git(["commit", "-q", "-m", "by hand"], build);
+      await git(["worktree", "remove", "--force", build], repo.root);
+      const real = await tip(repo);
+      expect(await git(["rev-parse", `${real}^`], repo.root)).toBe(head);
+      const before = await stepsText(repo.root);
+      const result = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("REQUEST_NOT_FAILED");
+      expect(result.stdout + result.stderr).toContain(`at the tip ${real.slice(0, 7)} `);
+      expect(await fake.prompts()).toEqual([]);
+      expect(await stepsText(repo.root)).toBe(before);
+      expect(await tip(repo)).toBe(real);
     }, files);
   });
 });

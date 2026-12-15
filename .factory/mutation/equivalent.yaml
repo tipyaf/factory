@@ -267,3 +267,38 @@ mutants:
     mutator: BooleanLiteral
     replacement: 'false'
     reason: 'A mapping comes back as the same node, and anything else is not a mapping either way.'
+  - file: packages/kernel/src/story/sandbox.ts
+    line: 74
+    mutator: Regex
+    replacement: '/(.)\/$/'
+    reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
+  - file: packages/kernel/src/story/sandbox.ts
+    line: 77
+    mutator: Regex
+    replacement: '/(.)\/$/'
+    reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
+  - file: packages/kernel/src/story/sandbox.ts
+    line: 87
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
+  - file: packages/kernel/src/story/sandbox.ts
+    line: 87
+    mutator: StringLiteral
+    replacement: '"Stryker was here!"'
+    reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
+  - file: packages/kernel/src/story/sandbox.ts
+    line: 209
+    mutator: EqualityOperator
+    replacement: 'index <= path.length'
+    reason: 'In unsafeCharacter, at index === path.length charCodeAt is NaN and every comparison of the condition is false.'
+  - file: packages/kernel/src/story/worktree-git.ts
+    line: 21
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Both survivors, on base === undefined and on name === undefined: both groups of the match are defined together or not at all.'
+  - file: packages/kernel/src/story/worktree-git.ts
+    line: 21
+    mutator: LogicalOperator
+    replacement: 'base === undefined && name === undefined'
+    reason: 'In worktreeOf, both groups of the match are defined together or not at all.'

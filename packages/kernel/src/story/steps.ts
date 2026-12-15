@@ -1,9 +1,8 @@
-import type { RecordedProblem } from "../state/records.ts";
+import type { OverrideCause, RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "architect_written" | "architect_gated";
-
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "architect_written" | "architect_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted";
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
 export type RulingVerdict = "accepted" | "rejected";
@@ -46,6 +45,7 @@ export interface StepRecord {
   readonly reviewAt?: string;
   /** `paused`: when the usage-limit window resets. */
   readonly until?: string;
+  /** `environment_refused`: its problems are in `problems`. */
   /** `red_refused`: the attempt, from 1; its problems are in `problems`. */
   readonly attempt?: number;
   /** `review`: the findings with their class. */
@@ -59,14 +59,29 @@ export interface StepRecord {
   readonly supportChanged?: readonly string[];
   /** `pr_opened`: the URL of the request's pull request (`head` is the pushed tip). */
   readonly url?: string;
-  /** `alert` and `verify`: the run, its step, the measure, its value and its threshold. */
+  /** `context_restart`, `context_alert` and `context_tuned` (REQ-035): the agent step and run, the context size and turn, the band, the alert, its detail. `context_tuned` (target `factory`) holds the configuration `before` and `after` and the `reasons`. */
+  readonly agent_step?: string;
   readonly run_id?: string;
+  readonly size?: number;
+  readonly turn?: number;
+  readonly band?: string;
+  readonly alert?: string;
+  readonly detail?: string;
+  readonly before?: Readonly<Record<string, unknown>>;
+  readonly after?: Readonly<Record<string, unknown>>;
+  readonly reasons?: readonly string[];
+  /** `alert` and `verify`: the run (`run_id` above), its step, the measure, its value and its threshold. */
   readonly run_step?: string;
   readonly metric?: string;
   readonly value?: number;
   readonly threshold?: number;
   /** `verify`: the gate's stage. */
   readonly stage?: string;
+  /** `restarted` (REQ-034/S-2): the cause (its `reason` is the command's), the story tip put aside, the integration tip and the backup tag. */
+  readonly cause?: OverrideCause;
+  readonly from?: string;
+  readonly integration?: string;
+  readonly backup?: string;
   /** `spec_written` and `architect_written`: the paths copied to the main checkout. */
   readonly files?: readonly string[];
 }
@@ -93,4 +108,13 @@ export function verifyStep(input: VerifyStepInput): StepRecord {
 
 export function hasStep(records: readonly StepRecord[], target: string, step: StepName): boolean {
   return records.some((record) => record.target === target && record.step === step);
+}
+
+/** The records the loop reads: for each target with a `restarted` record, those before its latest one are left out (REQ-034/S-2). Pure. */
+export function liveSteps(records: readonly StepRecord[]): StepRecord[] {
+  const latest = new Map<string, number>();
+  records.forEach((record, index) => {
+    if (record.step === "restarted") latest.set(record.target, index);
+  });
+  return records.filter((record, index) => index >= (latest.get(record.target) ?? 0));
 }

@@ -106,3 +106,33 @@ describe("REQ-027/S-5 the rounds of an acceptance fix", () => {
     for (const target of ["REQ-010/S-1", "REQ-010/S-2", "REQ-010/S-10"]) expect(message).toMatch(new RegExp(`${target}(?!\\d)`));
   });
 });
+
+describe("REQ-034/S-4 the plan reads a failed check below the tip's state-only commits", () => {
+  const H1 = "1111111111aaaaaaaaaa1111111111aaaaaaaaaa";
+  const H2 = "2222222222bbbbbbbbbb2222222222bbbbbbbbbb";
+  const attributed = { attributed: { "REQ-010/S-1": ["REQ-010/S-1/AC-1 doubles"] }, unattributed: [] };
+  const message = "REQ-010 has no failed request check at the tip 2222222 of its integration branch; run fx request check REQ-010";
+
+  it("REQ-034/S-4/AC-1 a failed check at a head that same accepts gives the round; no same, a same refusing it, a pass or no head give REQUEST_NOT_FAILED", () => {
+    const below = acceptanceFixPlan({ request: "REQ-010", head: H2, steps: [...LANDED, checked(H1, "fail", attributed)], same: (recorded: string) => recorded === H1 || recorded === H2 });
+    expect(below.problems).toEqual([]);
+    expect(targets(below.rounds)).toEqual(["REQ-010/S-1"]);
+    const atTip = acceptanceFixPlan({ request: "REQ-010", head: H2, steps: [...LANDED, checked(H2, "fail", attributed)] });
+    expect(atTip.problems).toEqual([]);
+    expect(targets(atTip.rounds)).toEqual(["REQ-010/S-1"]);
+    const headless: Fixture = { at: AT, level: "L0", target: "REQ-010", step: "request_checked", result: "fail", checks: [{ name: "unit tests", ok: false }], ...attributed };
+    const cases: { steps: Fixture[]; same?: (recorded: string) => boolean }[] = [
+      { steps: [...LANDED, checked(H1, "fail", attributed)] },
+      { steps: [...LANDED, checked(H1, "fail", attributed)], same: (recorded: string) => recorded === H2 },
+      { steps: [...LANDED, checked(H1, "pass")], same: (recorded: string) => recorded === H1 },
+      { steps: [...LANDED, headless], same: () => true },
+    ];
+    for (const { steps, same } of cases) {
+      const plan = acceptanceFixPlan(same === undefined ? { request: "REQ-010", head: H2, steps } : { request: "REQ-010", head: H2, steps, same });
+      expect(codes(plan.problems)).toEqual(["REQUEST_NOT_FAILED"]);
+      const problems: readonly PlanProblem[] = plan.problems;
+      expect(problems[0]?.message).toBe(message);
+      expect(plan.rounds).toEqual([]);
+    }
+  });
+});

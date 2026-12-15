@@ -5,9 +5,11 @@ import { greenStep } from "../../loop/green.ts";
 import { landStep } from "../../loop/land.ts";
 import { reviewStep } from "../../loop/review.ts";
 import { redStep } from "../../loop/red.ts";
+import { restartStory } from "../../loop/restart.ts";
 import { retryStory, runStory, storyStatus, type StoryRun } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { parseReasonAndCause, readActor } from "../../gate/override.ts";
+import { commitStateRecords, type StateCommitOutcome } from "../../loop/state-commit.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
@@ -20,7 +22,7 @@ import { join } from "node:path";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -75,8 +77,21 @@ async function run(context: CommandContext, story: StoryContext): Promise<number
 function valid(name: string, target: string | undefined, rest: readonly string[]): target is string {
   if (target === undefined || !TARGET.test(target)) return false;
   if (name === "correct") return parseCorrectOptions(rest) !== undefined;
-  if (name === "retry") return parseReasonAndCause(rest) !== undefined;
+  if (name === "retry" || name === "restart") return parseReasonAndCause(rest) !== undefined;
   return rest.length === 0 && (name in STEPS || name === "run" || name === "status");
+}
+
+/** The text lines a state commit adds to a command's output (REQ-034/S-1). */
+export function stateLines(request: string, outcome: StateCommitOutcome, pushed: boolean): string[] {
+  if ("problems" in outcome) return outcome.problems.map((item) => `${item.code} ${item.message}`);
+  if (outcome.state === "unchanged") return ["state unchanged"];
+  if (outcome.state === "no-branch") return [`state not committed: fx/${request}/integration is missing or merged`];
+  return [`state committed: ${outcome.commit.slice(0, 7)}${pushed ? "" : " (not pushed)"}`];
+}
+
+/** The `--json` fields a state commit adds to a command's output. */
+export function stateFields(outcome: StateCommitOutcome): Record<string, unknown> {
+  return "problems" in outcome ? { problems: outcome.problems } : { state: outcome.state };
 }
 
 /** `fx story correct`: appends the correction record of a landed story (REQ-020/S-6). */
@@ -102,14 +117,16 @@ async function correct(context: CommandContext, json: boolean, root: string, tar
     return EXIT.problems;
   }
   await appendRecord(join(root, CORRECTIONS_FILE), plan.correction);
-  context.stdout(json ? JSON.stringify({ step: "correct", target, ok: true, correction: plan.correction }) + "\n" : `corrected ${target}: ${plan.correction.cause}\n`);
-  return EXIT.ok;
+  const state = await commitStateRecords(root, target.split("/")[0] ?? "", `state(${target}): correction`);
+  const refused = "problems" in state;
+  context.stdout(json ? JSON.stringify({ step: "correct", target, ok: !refused, correction: plan.correction, ...stateFields(state) }) + "\n" : [`corrected ${target}: ${plan.correction.cause}`, ...stateLines(target.split("/")[0] ?? "", state, true)].map((line) => `${line}\n`).join(""));
+  return refused ? EXIT.problems : EXIT.ok;
 }
 
 /** `fx story <step> <target>`, `fx story run|status <target>` and `fx story retry` (REQ-004). */
 export const storyCommand: Command = {
   name: "story",
-  summary: "Run the story loop: story start|red|green|land|review|fix|run|status|retry <REQ-nnn/S-n>",
+  summary: "Run the story loop: story start|red|green|land|review|fix|run|status|retry|restart <REQ-nnn/S-n>",
   async run(context) {
     const [name = "", target, ...all] = context.args;
     const rest = name === "correct" ? all.filter((arg) => arg !== "--json") : all;
@@ -130,6 +147,15 @@ export const storyCommand: Command = {
       const declared = readActor(process.env["FX_ACTOR"]);
       if ("problem" in declared) return invalidActor(context, context.json, declared.problem);
       return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock, declared.actor));
+    }
+    if (name === "restart") {
+      const options = parseReasonAndCause(rest);
+      const outcome = await restartStory(story, options?.reason ?? "", options?.cause ?? "", systemClock);
+      if (!outcome.ok) return report(context, name, target, outcome);
+      const finished = outcome.detail.endsWith(" (finished)");
+      const tag = finished ? outcome.detail.slice(0, -" (finished)".length) : outcome.detail;
+      context.stdout(context.json ? JSON.stringify({ step: "restart", target, ok: true, tag, records: finished ? 0 : 3 }) + "\n" : `restarted ${target}: ${outcome.detail}\n`);
+      return EXIT.ok;
     }
     if (name === "status") {
       const lines = await storyStatus(story);

@@ -15,6 +15,7 @@ import { readLoopConfig, readProjectBudget, readTestBudget, testBudget, type Loo
 import { readProfileChecks, ruleCommand } from "../story/green.ts";
 import { acceptanceChecklist, attributeFailures, notLandedProblems, requestCheckRecord, type Attribution, type FailedTest, type RequestCheckReport } from "../story/request.ts";
 import { requestStories } from "./amend.ts";
+import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { installStore } from "../story/sandbox.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
@@ -26,6 +27,8 @@ export interface RequestCheckRun {
   readonly checks: readonly RequestCheckReport[];
   readonly attribution: Attribution;
   readonly acceptance: "pass" | "fail";
+  /** The commit of the records on the integration branch (REQ-034/S-1). */
+  readonly state: StateCommitOutcome;
 }
 
 export type RequestCheckOutcome = { readonly ok: true; readonly run: RequestCheckRun } | { readonly ok: false; readonly problems: readonly Problem[] };
@@ -197,6 +200,11 @@ async function acceptanceGate(root: string, request: string, checks: readonly Re
   return outcome.record.result === "pass" ? "pass" : "fail";
 }
 
+async function commitRecords(root: string, request: string, head: string, checks: readonly RequestCheckReport[]): Promise<StateCommitOutcome> {
+  const result = checks.every((check) => check.ok) ? "pass" : "fail";
+  return commitStateRecords(root, request, `state(${request}): request check ${result} at ${head.slice(0, 7)}`);
+}
+
 /** Runs the request's checks in a worktree at the integration tip and records the result (REQ-022/S-2). */
 export async function checkRequest(root: string, request: string, clock: () => string): Promise<RequestCheckOutcome> {
   const stories = (await requestStories(root, request)).map((story) => story.id);
@@ -219,7 +227,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));
       const acceptance = await acceptanceGate(root, request, installs, false, config.level, clock);
-      return { ok: true, run: { head, checks: installs, attribution, acceptance } };
+      return { ok: true, run: { head, checks: installs, attribution, acceptance, state: await commitRecords(root, request, head, installs) } };
     }
     const scratch = await makeCommandTempDir("fx-request-");
     try {
@@ -233,7 +241,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution }));
       const acceptance = await acceptanceGate(root, request, checks, true, config.level, clock);
-      return { ok: true, run: { head, checks, attribution, acceptance } };
+      return { ok: true, run: { head, checks, attribution, acceptance, state: await commitRecords(root, request, head, checks) } };
     } finally {
       await rm(scratch, { recursive: true, force: true });
       await rm(join(worktree, ".vitest"), { recursive: true, force: true });

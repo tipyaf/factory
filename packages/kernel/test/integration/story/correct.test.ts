@@ -1,5 +1,8 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { appendLine, fx, jsonLines, PROJECT_FILES, STEPS, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { changedPaths, commitOnto, setBranch, tipOf } from "../../support/state-branch.ts";
+import { appendLine, fx, git, jsonLines, PROJECT_FILES, STEPS, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const CORRECTIONS = ".factory/state/corrections.jsonl";
 const L1 = { ".factory/project.yaml": (PROJECT_FILES[".factory/project.yaml"] ?? "").replace("autonomy_level: L0", "autonomy_level: L1") };
@@ -35,6 +38,66 @@ describe("REQ-020/S-6 fx story correct", () => {
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(() => JSON.parse(result.stdout) as unknown).not.toThrow();
       expect((await jsonLines(repo.root, CORRECTIONS)).at(-1)).toMatchObject({ target: TARGET, cause: "kernel", commit: "5146475" });
+    }, L1);
+  });
+});
+
+const INTEGRATION = "fx/REQ-010/integration";
+const HAND = "fixed by hand in a1b2c3d";
+
+/** Records `landed` for REQ-010/S-1 in the main checkout and commits the same `steps.jsonl` on a new integration branch; returns its tip. */
+async function landedOnBranch(repo: StoryRepo): Promise<string> {
+  await appendLine(repo.root, STEPS, { at: "2026-12-07T10:00:00.000Z", level: "L1", target: TARGET, step: "landed" });
+  const main = await git(["rev-parse", "main"], repo.root);
+  const tip = await commitOnto(repo.root, main, { [STEPS]: await readFile(join(repo.root, STEPS), "utf8") }, "land(REQ-010/S-1)");
+  await setBranch(repo.root, INTEGRATION, tip);
+  return tip;
+}
+
+describe("REQ-034/S-1 fx story correct commits its record on the integration branch", () => {
+  it("REQ-034/S-1/AC-3 commits the correction on the integration branch and leaves the main checkout alone", async () => {
+    await withStoryRepo(async (repo) => {
+      const t = await landedOnBranch(repo);
+      const head = await git(["rev-parse", "HEAD"], repo.root);
+      const index = await git(["ls-files", "-s"], repo.root);
+      const result = await fx(["story", "correct", TARGET, "--reason", HAND, "--cause", "kernel"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const { tip, parent, subject } = await tipOf(repo.root, INTEGRATION);
+      expect(parent).toBe(t);
+      expect(subject).toBe(`state(${TARGET}): correction`);
+      expect(await changedPaths(repo.root, tip)).toEqual([`A\t${CORRECTIONS}`]);
+      expect(result.stdout.split("\n")).toContain(`state committed: ${tip.slice(0, 7)}`);
+      const local = await readFile(join(repo.root, CORRECTIONS), "utf8");
+      expect(await git(["show", `${tip}:${CORRECTIONS}`], repo.root)).toBe(local.trimEnd());
+      expect(await jsonLines(repo.root, CORRECTIONS)).toHaveLength(1);
+      expect(await git(["rev-parse", "HEAD"], repo.root)).toBe(head);
+      expect(await git(["ls-files", "-s"], repo.root)).toBe(index);
+      expect((await git(["status", "--porcelain"], repo.root)).split("\n")).toContain(`?? ${CORRECTIONS}`);
+    }, L1);
+  });
+
+  it("REQ-034/S-1/AC-3 refuses a story not landed and a branch checked out in a worktree, keeping the branch where it was", async () => {
+    await withStoryRepo(async (repo) => {
+      const t = await landedOnBranch(repo);
+
+      const notLanded = await fx(["story", "correct", "REQ-010/S-2", "--reason", HAND, "--cause", "kernel"], repo.root);
+      expect(notLanded.code, notLanded.stdout + notLanded.stderr).toBe(1);
+      expect(notLanded.stdout).toContain("CORRECT_NOT_LANDED");
+      expect(await jsonLines(repo.root, CORRECTIONS)).toEqual([]);
+      expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(t);
+
+      await git(["worktree", "add", "-q", join(repo.root, "..", "second"), INTEGRATION], repo.root);
+      const listed = (await git(["worktree", "list", "--porcelain"], repo.root)).split("\n\n").find((entry) => entry.includes(`branch refs/heads/${INTEGRATION}`));
+      const path = listed?.split("\n")[0]?.replace(/^worktree /, "") ?? "";
+      expect(path).not.toBe("");
+      const result = await fx(["story", "correct", TARGET, "--reason", HAND, "--cause", "kernel"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const problem = (result.stdout + result.stderr).split("\n").find((line) => line.includes("STATE_COMMIT_CHECKED_OUT"));
+      expect(problem, result.stdout + result.stderr).toContain(path);
+      expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(t);
+      const corrections = await jsonLines(repo.root, CORRECTIONS);
+      expect(corrections).toHaveLength(1);
+      expect(corrections[0]).toMatchObject({ target: TARGET, reason: HAND, cause: "kernel" });
     }, L1);
   });
 });
