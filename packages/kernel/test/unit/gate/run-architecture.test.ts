@@ -195,4 +195,10 @@ describe("REQ-030/S-2 the architecture gate on a request target", () => {
     expect(build.problems).toEqual([]);
     expect(build.result).toBe("pass");
   });
+
+  it("REQ-030/S-2/AC-5 an architecture gate on a story target asks for no earlier stage", async () => {
+    const storyArchitecture = ["format: 1", "stage: architecture", "target: REQ-010/S-1", "items: []"].join("\n");
+    const result = await record({ ...FILES, [`${ROOT}/${REQ}/checklists/architecture-S-1.yaml`]: storyArchitecture }, "architecture", "REQ-010/S-1");
+    expect(result.problems.filter((problem) => problem.code === "STAGE_NOT_PASSED")).toEqual([]);
+  });
 });
