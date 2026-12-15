@@ -7,6 +7,8 @@ export interface AcceptanceFixInput {
   /** The tip of `fx/<REQ-nnn>/integration`. */
   readonly head: string;
   readonly steps: readonly StepRecord[];
+  /** Whether a recorded head has the content of `head`; by default only `head` itself does. */
+  readonly same?: (recorded: string) => boolean;
 }
 
 export interface AcceptanceFixPlan {
@@ -23,9 +25,9 @@ function storyNumber(target: string): number {
 
 /** The stories a failed request check names that have no round yet, and why there is none otherwise (REQ-027/S-5). Pure. */
 export function acceptanceFixPlan(input: AcceptanceFixInput): AcceptanceFixPlan {
-  const { request, head, steps } = input;
+  const { request, head, steps, same = (recorded: string) => recorded === head } = input;
   const latest = steps.findLast((record) => record.target === request && record.step === "request_checked");
-  if (latest === undefined || latest.result !== "fail" || latest.head !== head) {
+  if (latest === undefined || latest.result !== "fail" || latest.head === undefined || !same(latest.head)) {
     const message = `${request} has no failed request check at the tip ${head.slice(0, 7)} of its integration branch; run fx request check ${request}`;
     return { rounds: [], used: [], problems: [problem("REQUEST_NOT_FAILED", message, 1)] };
   }

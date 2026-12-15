@@ -12,8 +12,7 @@ import { readRunRecords } from "../state/runs.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { prBody, prDecision, type PrStory } from "../story/pr-body.ts";
 import { requestStories } from "./amend.ts";
-import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
-import { stateOnlyCommit, type FileChange } from "../story/state-commit.ts";
+import { commitStateRecords, sameHeads, type StateCommitOutcome } from "./state-commit.ts";
 import { runCommand } from "./story-tests.ts";
 
 export type RequestPrOutcome =
@@ -40,33 +39,6 @@ async function prStories(root: string, request: string, branch: string): Promise
 
 function failed(code: string, output: string): RequestPrOutcome {
   return { ok: false, problems: [problem(code, output.trim(), 1)], output };
-}
-
-async function changesOf(root: string, commit: string): Promise<FileChange[]> {
-  const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root);
-  const fields = raw.stdout.split("\0");
-  const changes: FileChange[] = [];
-  for (let at = 0; at + 1 < fields.length; at += 2) {
-    const [, , mode = "", , , status = ""] = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)/.exec(fields[at] ?? "") ?? [];
-    const path = fields[at + 1] ?? "";
-    const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root);
-    const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root);
-    changes.push({ path, status, mode, before: before?.stdout, after: after?.stdout });
-  }
-  return changes;
-}
-
-/** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not. */
-async function sameHeads(root: string, head: string): Promise<Set<string>> {
-  const heads = new Set([head]);
-  let commit = head;
-  for (;;) {
-    const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root)).stdout.trim().split(" ").slice(1);
-    const [parent] = parents;
-    if (parents.length !== 1 || parent === undefined || !stateOnlyCommit(await changesOf(root, commit))) return heads;
-    heads.add(parent);
-    commit = parent;
-  }
 }
 
 /** Pushes the request's integration branch and opens its pull request from the records (REQ-022/S-4). */

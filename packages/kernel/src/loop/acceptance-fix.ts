@@ -21,6 +21,7 @@ import { openStory, type StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests, storyTestPaths } from "./story-tests.ts";
 import { commitAll, filesUnder, fingerprintFiles } from "./worktree.ts";
 import { recorded } from "./util.ts";
+import { sameHeads } from "./state-commit.ts";
 
 export interface FixRound {
   readonly target: string;
@@ -152,7 +153,8 @@ async function fixRound(story: StoryContext, clock: Clock): Promise<FixRound> {
 /** Gives each story the failed request check names one fix round, one after the other (REQ-027/S-5). */
 export async function acceptanceFix(root: string, request: string, clock: Clock): Promise<AcceptanceFixOutcome> {
   const head = await tipOf(root, `fx/${request}/integration`);
-  const plan = acceptanceFixPlan({ request, head, steps: await readSteps(root) });
+  const heads = await sameHeads(root, head);
+  const plan = acceptanceFixPlan({ request, head, steps: await readSteps(root), same: (recorded) => heads.has(recorded) });
   const rounds: FixRound[] = [];
   if (plan.problems.length > 0) return { rounds, problems: plan.problems };
   for (const target of plan.rounds) {
