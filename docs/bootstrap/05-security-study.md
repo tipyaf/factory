@@ -1,6 +1,6 @@
 # 05 — Security study: the apps the factory builds, and the factory itself
 
-- Date: 2026-12-15. Status: study for the user's decision (UN-19, P-32); nothing here is decided or installed.
+- Date: 2026-12-15. Status: study **accepted by the owner on 2026-12-15** (see "Owner decisions" at the end); nothing is installed yet.
 - Scope: what is already covered, what is missing, which tools close the gaps, in which wave, and whether ARTEX belongs in the factory.
 - Method: repository state read on `main` (`.github/workflows/ci.yml`, `.gitleaks.toml`, `packages/kernel`, ADR-0068, `docs/analyses/security-checklist-w3-w5.md`), GitHub settings read through the API, ADR-0071 read from PRs #131/#132 (not merged), ARTEX read through `gh api` only (nothing cloned, installed or run, none of its code copied).
 - Limits: facts about ARTEX come from its README, SECURITY.md and docs as of 2026-12-15, not from running it. Licences and prices of the other tools are from the author's knowledge and **must be re-checked when a tool is pinned**.
@@ -181,3 +181,21 @@ Asked in French in the session report; kept here in English for the record.
 | Q5 | Should `pentest` ever block a release before W6? | Advisory in W5, blocking in W6 after the false-positive rate is known. |
 | Q6 | Must staging always use synthetic data? | Yes, as a hard rule in the app security ADR. |
 | Q7 | Evaluate Strix/Shannon and ZAP+Nuclei in the same pilot, to avoid depending on one maintainer? | Yes; the pilot decides which tool(s) become the gate. |
+
+## 6. Owner decisions (2026-12-15)
+
+The owner accepted all seven recommendations of section 5 on 2026-12-15 ("Ok, je valide"). Each answer below is the recommended one.
+
+| # | Decision |
+|---|---|
+| Q1 | AGPL stance accepted for the pilot: unmodified release, separate VM, HTTP API only, nothing copied. Lawyer check if the factory is ever sold or hosted for others. |
+| Q2 | Capped API key (hard monthly limit) for the pilot; local model tried later. The subscription login is never shared with a third-party tool. |
+| Q3 | Pilot on a second Lima VM on the Mac, destroyed after each scan; a VPS only when staging is hosted remotely. |
+| Q4 | GitHub baseline now, before W3: CodeQL, `SECURITY.md` and private vulnerability reporting, required status checks in the "Protect main" ruleset. Done by another session, not by this study. |
+| Q5 | `pentest` gate advisory in W5, blocking in W6 once the false-positive rate is known. |
+| Q6 | Staging always uses synthetic data and test-mode integrations: a hard rule of the future app security ADR. |
+| Q7 | The pilot compares ARTEX, Strix/Shannon and ZAP + Nuclei; the pilot report decides which tool(s) become the gate. |
+
+**Hard condition (owner-confirmed, restates C4):** ARTEX's offensive skills (EDR bypass, Android, reverse engineering, external recon) are **disabled and checked on every start**. If they are not, or the tool cannot enforce it, the run does not start and the integration is a no-go.
+
+Placement in `04-user-needs.md`: UN-19 and P-32 are "decided 2026-12-15"; GitHub baseline now, pilot planned in the wave plan, gate advisory W5, blocking W6. Each download for the pilot still needs the owner's explicit OK (name, source, size).
