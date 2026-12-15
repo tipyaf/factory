@@ -57,7 +57,10 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
   if (green === undefined) return replayAll(findings, worktree, root);
   const replayTree = `${worktree}.proofs`;
   const registered = (await gitOk(["worktree", "list", "--porcelain"], root)).split("\n").includes(`worktree ${replayTree}`);
-  if (registered) await git(["worktree", "remove", "--force", replayTree], root);
+  if (registered) {
+    await git(["worktree", "unlock", replayTree], root);
+    await git(["worktree", "remove", "--force", "--force", replayTree], root);
+  }
   await rm(replayTree, { recursive: true, force: true });
   await gitOk(["worktree", "prune"], root);
   const head = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
