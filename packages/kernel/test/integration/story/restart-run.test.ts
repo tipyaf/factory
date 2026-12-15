@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../../../src/measure/record.ts";
@@ -99,6 +99,54 @@ describe("REQ-034/S-2 a restarted story runs again", () => {
       expect(await Promise.all(RECORDS.map((file) => text(repo.root, file)))).toEqual(before);
 
       await runToLanding(repo);
+    });
+  });
+
+  it("REQ-034/S-2/AC-7 a restart whose append fails writes no record, and its re-run writes the three records once", async () => {
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      const oldTip = await git(["rev-parse", STORY_BRANCH], repo.root);
+      await moveIntegration(repo.root);
+      const tag = `backup/REQ-010-S-1-${oldTip.slice(0, 7)}`;
+      const overrides = join(repo.root, OVERRIDES);
+      await writeFile(overrides, await text(repo.root, OVERRIDES));
+      const before = await Promise.all(RECORDS.map((file) => text(repo.root, file)));
+
+      await chmod(overrides, 0o444);
+      try {
+        const first = await fx(RESTART_ARGS, repo.root);
+        expect(first.code, first.stdout + first.stderr).toBe(1);
+        expect(first.stdout + first.stderr).toContain("RESTART_GIT_FAILED");
+      } finally {
+        await chmod(overrides, 0o644);
+      }
+      expect(await Promise.all(RECORDS.map((file) => text(repo.root, file)))).toEqual(before);
+      expect(await git(["rev-parse", STORY_BRANCH], repo.root)).toBe(oldTip);
+
+      const second = await fx(RESTART_ARGS, repo.root);
+      expect(second.code, second.stdout + second.stderr).toBe(0);
+      expect(second.stdout).toContain(`restarted ${TARGET}: ${tag}`);
+      expect(second.stdout).not.toContain("(finished)");
+      const after = await Promise.all(RECORDS.map((file) => text(repo.root, file)));
+      after.forEach((now, index) => {
+        const old = before[index] ?? "";
+        expect(now.startsWith(old)).toBe(true);
+        expect(now.slice(old.length).split("\n").filter((row) => row !== "")).toHaveLength(1);
+      });
+      const override = (await jsonLines(repo.root, OVERRIDES)).filter((row) => row["target"] === TARGET && row["cause"] === "kernel");
+      expect(override).toHaveLength(1);
+    });
+  });
+
+  it("REQ-034/S-2/AC-7 a resumed restart whose backup tag was moved keeps a ref on the old story tip", async () => {
+    await withStoryRepo(async (repo) => {
+      const { oldTip, tag } = await restarted(repo);
+      await git(["branch", STORY_BRANCH, oldTip], repo.root);
+      await git(["tag", "-f", tag, INTEGRATION], repo.root);
+
+      await fx(RESTART_ARGS, repo.root);
+      const refs = await git(["for-each-ref", "--contains", oldTip, "--format=%(refname)"], repo.root);
+      expect(refs).not.toBe("");
     });
   });
 });
