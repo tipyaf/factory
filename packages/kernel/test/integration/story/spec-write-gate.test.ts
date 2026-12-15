@@ -121,6 +121,23 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
     });
   }, 300_000);
 
+  it("REQ-028/S-6/AC-1 the amended line counts the amendment's files, not the copied ones", async () => {
+    await withSpecRepo(async (repo) => {
+      const fake = await prepare(repo, [WRITER, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+      await writeFile(join(repo.root, ".factory/requests/REQ-010/notes.md"), "human notes\n");
+      const result = await fx(["spec", "write", "REQ-010"], repo.root, fake.env);
+      if (!DARWIN) {
+        await expectRefusedWithoutGate(repo, result, fake);
+        return;
+      }
+      const printed = output(result);
+      expect(result.code, printed).toBe(0);
+      const files = ((await jsonLines(repo.root, AMENDMENTS)).at(-1)?.["files"] ?? []) as string[];
+      expect(files).toContain(".factory/requests/REQ-010/notes.md");
+      expect(printed, JSON.stringify(files)).toContain(`amended REQ-010: ${String(files.length)} files, re-gated`);
+    });
+  }, 300_000);
+
   it("REQ-028/S-6/AC-2 --no-gate stops after the copy: no gate, no record, no branch", async () => {
     await withSpecRepo(async (repo) => {
       const fake = await prepare(repo, [WRITER, STORY_PASS, STORY_PASS, REQUEST_PASS]);
