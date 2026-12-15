@@ -202,9 +202,27 @@ function readStories(file: SpecFile, problems: Problem[]): RawStory[] {
   return stories;
 }
 
+/** The text with its front matter replaced by an empty one, when the front matter is closed but unreadable. */
+function readableBody(text: string): SpecFile | undefined {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0] !== "---") return undefined;
+  const closing = lines.indexOf("---", 1);
+  if (closing === -1) return undefined;
+  const blanked = ["---", "{}", ...lines.slice(2, closing).map(() => ""), ...lines.slice(closing)];
+  const result = parseSpecText(blanked.join("\n"));
+  return result.ok ? result.file : undefined;
+}
+
 function parsePlan(text: string): Parsed {
   const result = parseSpecText(text);
-  if (!result.ok) return { file: undefined, problems: [...result.problems], stories: [], decisions: [], interfaces: [], decisionsLine: 1 };
+  if (!result.ok) {
+    const body = readableBody(text);
+    const scratch: Problem[] = [];
+    const stories = body === undefined ? [] : readStories(body, scratch);
+    const decisions = body === undefined ? [] : readDecisions(body, scratch);
+    const interfaces = body === undefined ? [] : readInterfaces(body, scratch);
+    return { file: undefined, problems: [...result.problems], stories, decisions, interfaces, decisionsLine: 1 };
+  }
   const file = result.file;
   const problems: Problem[] = [];
   const interfaces = readInterfaces(file, problems);
