@@ -10,8 +10,8 @@ export type Fingerprints = Readonly<Record<string, string>>;
 export interface UpstreamSource {
   /** Request ID, for example `REQ-003`. */
   readonly request: string;
-  /** Story ID, for example `S-3`. */
-  readonly story: string;
+  /** Story IDs, for example `S-3`: the one story of a story target, every story of a request target. */
+  readonly stories: readonly string[];
   readonly dependsOn: readonly string[];
   readonly rules: readonly string[];
   /** Anchors of the target's checklist, `<path>#<target>`. */
@@ -28,7 +28,7 @@ export function upstreamSet(source: UpstreamSource): string[] {
   const folder = `.factory/requests/${source.request}`;
   const paths = [
     `${folder}/request.md`,
-    `${folder}/stories/${source.story}.md`,
+    ...source.stories.map((story) => `${folder}/stories/${story}.md`),
     ...source.dependsOn.map((story) => `${folder}/stories/${story}.md`),
     ...source.rules.map((rule) => `.factory/rules/${rule}.md`),
     ...source.anchors.map((anchor) => posix.normalize(anchor.split("#")[0] ?? "")),

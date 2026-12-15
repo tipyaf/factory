@@ -1,5 +1,7 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { acceptRequest } from "../../loop/accept.ts";
+import { acceptanceFix } from "../../loop/acceptance-fix.ts";
 import { requestStories } from "../../loop/amend.ts";
 import { checkRequest } from "../../loop/request-check.ts";
 import { openRequestPr } from "../../loop/request-pr.ts";
@@ -7,12 +9,13 @@ import { runStory, type StoryRun } from "../../loop/run.ts";
 import { openStory } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { storyOrder } from "../../story/order.ts";
+import { roundLine } from "../../story/acceptance-fix.ts";
 import { attributionTitles, requestCheckLines } from "../../story/request.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun } from "./story.ts";
 
-const USAGE = "usage: fx request run|check|pr <REQ-nnn>\n";
+const USAGE = "usage: fx request run|check|fix|accept|pr <REQ-nnn>\n";
 
 interface StoryReport {
   readonly target: string;
@@ -61,11 +64,51 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
     else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
     return EXIT.problems;
   }
-  const { head, checks, attribution } = outcome.run;
+  const { head, checks, attribution, acceptance } = outcome.run;
   const passed = checks.every((check) => check.ok);
-  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution) }) + "\n");
-  else context.stdout(requestCheckLines(request, checks, attribution).join("\n") + "\n");
-  return passed ? EXIT.ok : EXIT.problems;
+  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution), acceptance }) + "\n");
+  else context.stdout([...requestCheckLines(request, checks, attribution), `acceptance gate: ${acceptance}`].join("\n") + "\n");
+  return passed && acceptance === "pass" ? EXIT.ok : EXIT.problems;
+}
+
+async function fixCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
+  const outcome = await acceptanceFix(root, request, () => new Date().toISOString());
+  const failed = outcome.problems.length > 0 || outcome.rounds.some((round) => round.result === "fail");
+  if (context.json) {
+    const rounds = outcome.rounds.map((round) => ({ target: round.target, result: round.result, problems: round.problems }));
+    context.stdout(JSON.stringify({ request, rounds, problems: outcome.problems }) + "\n");
+  } else {
+    context.stdout([...outcome.rounds.map((round) => roundLine(round.target, round.result, round.problems)), ...outcome.problems.map((item) => `${item.code} ${item.message}`)].map((line) => `${line}\n`).join(""));
+  }
+  return failed ? EXIT.problems : EXIT.ok;
+}
+
+async function acceptCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
+  const outcome = await acceptRequest(root, request, () => new Date().toISOString());
+  if (!outcome.ok) {
+    if (context.json) context.stdout(JSON.stringify({ request, problems: outcome.problems }) + "\n");
+    else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+    return EXIT.problems;
+  }
+  const { accepted, checks, rounds, failed, problems } = outcome;
+  if (context.json) {
+    const report = rounds.map((round) => ({ target: round.target, result: round.result }));
+    const stillFailing = { code: "REQUEST_STILL_FAILING", message: `still failing after the fix round: ${failed.join(", ")}`, line: 0 };
+    const reported = accepted || problems.length > 0 ? problems : [stillFailing];
+    context.stdout(JSON.stringify({ request, result: accepted ? "accepted" : "not accepted", checks, rounds: report, problems: reported }) + "\n");
+    return accepted ? EXIT.ok : EXIT.problems;
+  }
+  const lines = rounds.map((round) => roundLine(round.target, round.result, round.problems));
+  if (accepted) {
+    lines.push(rounds.length === 0 ? `request accept ${request}: accepted` : `request accept ${request}: accepted after ${String(rounds.length)} fix round${rounds.length === 1 ? "" : "s"}`);
+  } else {
+    lines.push(...problems.map((item) => `${item.code} ${item.message}`));
+    if (problems.length > 0) lines.push(`no story to fix: ${[...new Set(problems.map((item) => item.code))].join(", ")}`);
+    else lines.push(`still failing after the fix round: ${failed.join(", ")}`);
+    lines.push(`request accept ${request}: not accepted`);
+  }
+  context.stdout(lines.map((line) => `${line}\n`).join(""));
+  return accepted ? EXIT.ok : EXIT.problems;
 }
 
 async function prCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
@@ -83,10 +126,11 @@ async function prCommandRun(context: CommandContext, root: string, request: stri
 /** `fx request run <REQ-nnn>`: runs the stories of a request in dependency order (REQ-022). */
 export const requestCommand: Command = {
   name: "request",
-  summary: "Run the stories of a request in dependency order, or its checks: request run|check|pr <REQ-nnn>",
-  async run(context) {
+  summary: "Run the stories of a request in dependency order, or its checks: request run|check|fix|accept|pr <REQ-nnn>",
+  async run(given) {
+    const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
     const [name, request, ...rest] = context.args;
-    if ((name !== "run" && name !== "check" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
+    if ((name !== "run" && name !== "check" && name !== "fix" && name !== "accept" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
@@ -100,6 +144,8 @@ export const requestCommand: Command = {
       return EXIT.usage;
     }
     if (name === "pr") return prCommandRun(context, root, request);
+    if (name === "accept") return acceptCommandRun(context, root, request);
+    if (name === "fix") return fixCommandRun(context, root, request);
     return name === "check" ? checkCommandRun(context, root, request) : runRequest(context, root, request);
   },
 };

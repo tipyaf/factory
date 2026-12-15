@@ -1,17 +1,19 @@
-import { lstat, readFile, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { parse } from "yaml";
+import { runGate } from "../gate/run.ts";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../check/coverage.ts";
 import { coverageLines, fullCriterionIds } from "../check/report.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git, gitOk } from "../git/git.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
+import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { readLoopConfig, readProjectBudget, readTestBudget, testBudget, type LoopConfig } from "../story/config.ts";
 import { readProfileChecks, ruleCommand } from "../story/green.ts";
-import { attributeFailures, notLandedProblems, requestCheckRecord, type Attribution, type FailedTest, type RequestCheckReport } from "../story/request.ts";
+import { acceptanceChecklist, attributeFailures, notLandedProblems, requestCheckRecord, type Attribution, type FailedTest, type RequestCheckReport } from "../story/request.ts";
 import { requestStories } from "./amend.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { installStore } from "../story/sandbox.ts";
@@ -23,6 +25,7 @@ export interface RequestCheckRun {
   readonly head: string;
   readonly checks: readonly RequestCheckReport[];
   readonly attribution: Attribution;
+  readonly acceptance: "pass" | "fail";
 }
 
 export type RequestCheckOutcome = { readonly ok: true; readonly run: RequestCheckRun } | { readonly ok: false; readonly problems: readonly Problem[] };
@@ -182,6 +185,18 @@ async function coverageCheck(root: string, worktree: string, request: string, co
   return { name: "coverage", ok: problems.length === 0, output: coverageLines({ problems, criteria, tests: titles.length }).join("\n") };
 }
 
+/** Writes the `acceptance` checklist and records the `acceptance` gate; `pass` or `fail`. */
+async function acceptanceGate(root: string, request: string, checks: readonly RequestCheckReport[], complete: boolean, level: string, clock: () => string): Promise<"pass" | "fail"> {
+  const checklist = join(root, ".factory", "requests", request, "checklists", "acceptance.yaml");
+  await mkdir(dirname(checklist), { recursive: true });
+  await writeFile(checklist, acceptanceChecklist({ request, checks, complete }));
+  const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+  const outcome = await runGate({ root, stage: "acceptance", target: request, fs: nodeFs, records, level, at: clock() });
+  if (outcome.kind === "missing-checklist") return "fail";
+  await appendRecord(join(root, GATES_FILE), outcome.record);
+  return outcome.record.result === "pass" ? "pass" : "fail";
+}
+
 /** Runs the request's checks in a worktree at the integration tip and records the result (REQ-022/S-2). */
 export async function checkRequest(root: string, request: string, clock: () => string): Promise<RequestCheckOutcome> {
   const stories = (await requestStories(root, request)).map((story) => story.id);
@@ -203,7 +218,8 @@ export async function checkRequest(root: string, request: string, clock: () => s
     if (installs.some((check) => !check.ok)) {
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));
-      return { ok: true, run: { head, checks: installs, attribution } };
+      const acceptance = await acceptanceGate(root, request, installs, false, config.level, clock);
+      return { ok: true, run: { head, checks: installs, attribution, acceptance } };
     }
     const scratch = await makeCommandTempDir("fx-request-");
     try {
@@ -216,7 +232,8 @@ export async function checkRequest(root: string, request: string, clock: () => s
       ];
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution }));
-      return { ok: true, run: { head, checks, attribution } };
+      const acceptance = await acceptanceGate(root, request, checks, true, config.level, clock);
+      return { ok: true, run: { head, checks, attribution, acceptance } };
     } finally {
       await rm(scratch, { recursive: true, force: true });
       await rm(join(worktree, ".vitest"), { recursive: true, force: true });

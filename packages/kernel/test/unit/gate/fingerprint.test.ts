@@ -14,14 +14,14 @@ describe("REQ-003/S-3 fingerprints and invalidation", () => {
   });
 
   it("REQ-003/S-3/AC-2 upstream set", () => {
-    const set = upstreamSet({ request: "REQ-003", story: "S-3", dependsOn: ["S-1"], rules: ["TST-001"], anchors: ["docs/x.md#y"] });
+    const set = upstreamSet({ request: "REQ-003", stories: ["S-3"], dependsOn: ["S-1"], rules: ["TST-001"], anchors: ["docs/x.md#y"] });
     expect(set).toEqual([`${REQ}/request.md`, `${REQ}/stories/S-3.md`, `${REQ}/stories/S-1.md`, ".factory/rules/TST-001.md", "docs/x.md"]);
   });
 
   it("REQ-003/S-3/AC-2 anchor paths are normalized and listed once", () => {
     const set = upstreamSet({
       request: "REQ-003",
-      story: "S-3",
+      stories: ["S-3"],
       dependsOn: [],
       rules: [],
       anchors: [`${REQ}/stories/S-3.md#AC-1`, "./docs/../docs/x.md#a", "docs/x.md", "README.md#intro"],

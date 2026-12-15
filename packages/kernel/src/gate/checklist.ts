@@ -1,9 +1,10 @@
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node } from "yaml";
 import { isNonEmptyString, problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { isStage, REQUIRED_ITEMS, type Stage } from "./required-items.ts";
+import { isStage, REQUIRED_ITEMS, STORY_TARGET, targetKind, type Stage } from "./required-items.ts";
 
-export const TARGET = /^REQ-\d{3,}\/S-[1-9]\d*$/;
+export { STORY_TARGET };
+export const TARGET = STORY_TARGET;
 
 export interface ChecklistItem {
   readonly id: string;
@@ -104,8 +105,12 @@ export function checkChecklistText(text: string): ChecklistCheck {
     problems.push(problem("STAGE_UNKNOWN", `stage ${JSON.stringify(stage)} has no gate; use ${Object.keys(REQUIRED_ITEMS).join(" or ")}`, lineFor("stage")));
   }
   const target = data["target"];
-  if (has("target") && (typeof target !== "string" || !TARGET.test(target))) {
-    problems.push(problem("TARGET_INVALID", "`target` must be a full story ID such as `REQ-002/S-1`", lineFor("target")));
+  const kind = typeof target === "string" ? targetKind(target) : undefined;
+  if (has("target") && kind === undefined) {
+    problems.push(problem("TARGET_INVALID", "`target` must be a request ID such as `REQ-002` or a full story ID such as `REQ-002/S-1`", lineFor("target")));
+  } else if (isStage(stage) && kind !== undefined && (stage === "acceptance") !== (kind === "request")) {
+    const message = stage === "acceptance" ? "stage acceptance gates a request, not a story" : `stage ${stage} gates a story, not a request`;
+    problems.push(problem("TARGET_STAGE_MISMATCH", message, lineFor("target")));
   }
 
   const itemsNode = root.get("items", true);
