@@ -42,7 +42,7 @@ export interface AmendOutcome {
 /** The stories of a request with their `depends_on`, in file order. */
 export async function requestStories(root: string, request: string): Promise<AmendStory[]> {
   const folder = join(root, ".factory", "requests", request, "stories");
-  const names = (await readdir(folder).catch(() => [])).filter((name) => /^S-[1-9]\d*\.md$/.test(name)).sort();
+  const names = (await readdir(folder).catch(() => [])).filter((name) => /^S-[1-9]\d*\.md$/.test(name)).sort((a, b) => Number.parseInt(a.slice(2), 10) - Number.parseInt(b.slice(2), 10));
   const stories: AmendStory[] = [];
   for (const name of names) {
     const text = await readFile(join(folder, name), "utf8");
