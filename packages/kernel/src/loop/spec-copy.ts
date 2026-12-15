@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
@@ -39,8 +39,14 @@ interface Checked {
 async function checkDestinations(root: string, request: string, paths: readonly string[]): Promise<Checked> {
   const base = join(root, ".factory", "requests", request);
   const realBase = await realpath(base).catch(() => base);
+  const realRoot = await realpath(root).catch(() => root);
   const named = new Set<string>();
   const missing: string[] = [];
+  const baseInfo = await lstat(base).catch(() => undefined);
+  if (baseInfo === undefined || !baseInfo.isDirectory() || !realBase.startsWith(`${realRoot}${sep}`)) {
+    named.add(relative(root, base).split(sep).join("/"));
+    return { named, missing };
+  }
   for (const path of paths) {
     const parts = relative(base, join(root, path)).split(sep);
     let current = base;
@@ -69,10 +75,13 @@ async function checkDestinations(root: string, request: string, paths: readonly 
 
 /** Each missing folder one level at a time, never recursive: an entry that appeared meanwhile is `EEXIST` and is not followed. */
 async function createFolders(root: string, folders: readonly string[]): Promise<string | undefined> {
+  const created: string[] = [];
   for (const folder of folders) {
     try {
       await mkdir(folder);
+      created.push(folder);
     } catch (error) {
+      for (const done of created.reverse()) await rmdir(done).catch(() => undefined);
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return relative(root, folder).split(sep).join("/");
       throw error;
     }
