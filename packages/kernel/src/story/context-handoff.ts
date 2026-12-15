@@ -168,10 +168,6 @@ function shownPart(lines: readonly string[], empty: string): string[] {
   return more > 0 ? [...shown, `[${String(more)} more lines]`] : shown;
 }
 
-function worktreeLines(status: readonly string[], diff: readonly string[]): readonly string[] {
-  return [...status, ...diff];
-}
-
 interface Cuts {
   readonly words: boolean;
   readonly files: number;
@@ -197,11 +193,13 @@ function filesBody(files: readonly string[], keep: number): string {
 }
 
 function worktreeBody(parts: Parts, keep: number | undefined): string {
-  if (keep === undefined) return fence([...shownPart(parts.status, "clean"), ...shownPart(parts.diff, "no changes")]);
-  const all = worktreeLines(parts.status, parts.diff);
-  const placeholders = all.length === 0 ? ["clean", "no changes"] : all;
-  const shown = placeholders.slice(0, keep);
-  return fence([...shown, `[${String(placeholders.length - shown.length)} more lines]`]);
+  const lines = [...shownPart(parts.status, "clean"), ...shownPart(parts.diff, "no changes")];
+  if (keep === undefined) return fence(lines);
+  const real = (list: readonly string[]): number =>
+    list.filter((line) => line !== "clean" && line !== "no changes" && !/^\[\d+ more lines\]$/.test(line)).length;
+  const shown = lines.slice(0, keep);
+  const dropped = parts.status.length + parts.diff.length - real(shown);
+  return fence([...shown, `[${String(dropped)} more lines]`]);
 }
 
 function render(parts: Parts, cuts: Cuts): string {
@@ -245,7 +243,7 @@ export function buildHandoff(input: HandoffInput): string {
     out = render(parts, cuts);
   }
   if (out.length > MAX_TEXT) {
-    const total = Math.max(1, worktreeLines(parts.status, parts.diff).length);
+    const total = shownPart(parts.status, "clean").length + shownPart(parts.diff, "no changes").length;
     cuts = { ...cuts, worktree: total - 1 };
     out = render(parts, cuts);
     while (out.length > MAX_TEXT && (cuts.worktree ?? 0) > 0) {
