@@ -28,6 +28,8 @@ export interface StepRecord {
   readonly problems?: readonly RecordedProblem[];
   /** `defect`: the verifier's diagnosis, or `null` when it gave none; absent when no verifier ran. */
   readonly diagnosis?: Diagnosis | null;
+  /** `defect`: the last 4000 characters of the failed checks' output; absent when there was none. */
+  readonly output?: string;
   /** `dispute` and `ruling` (REQ-009 notes): the number of the dispute, from 1. */
   readonly n?: number;
   /** `dispute`: the contested test, its title, the criterion, the claim and the evidence. */

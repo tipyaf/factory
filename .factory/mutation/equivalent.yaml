@@ -168,12 +168,12 @@ mutants:
     replacement: 'true'
     reason: 'An undefined finding only comes with problems, and then the findings are not returned.'
   - file: packages/kernel/src/story/review.ts
-    line: 161
+    line: 201
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'includes(undefined) is false: the criteria are texts.'
   - file: packages/kernel/src/story/review.ts
-    line: 186
+    line: 226
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no class, so it is not a finding to fix.'
@@ -233,7 +233,7 @@ mutants:
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
   - file: packages/kernel/src/check/coverage.ts
-    line: 127
+    line: 171
     mutator: MethodExpression
     replacement: 'title'
     reason: 'The prefix pattern is anchored at the start and the character after the AC id is $, not a digit.'

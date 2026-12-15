@@ -16,6 +16,7 @@ import { promptTemplates } from "./prompt-templates.ts";
 import { recorded } from "./util.ts";
 
 const DIAGNOSIS_FILE = ".fx/diagnosis.yaml";
+const OUTPUT_TAIL = 4000;
 
 /** Runs the verifier on a defect about to be recorded; null when it gave no valid diagnosis (no retry), `paused` when the usage limit refused it. */
 async function diagnose(context: StoryContext, clock: Clock, kind: DefectKind, problems: readonly Problem[], checkOutput: string): Promise<Diagnosis | null | { paused: Problem[] }> {
@@ -45,6 +46,6 @@ export async function appendDefect(context: StoryContext, clock: Clock, kind: De
     if (diagnosed !== null && "paused" in diagnosed) return diagnosed.paused;
     diagnosis = { diagnosis: diagnosed };
   }
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)), ...diagnosis });
+  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)), ...diagnosis, ...(checkOutput === "" ? {} : { output: checkOutput.slice(-OUTPUT_TAIL) }) });
   return [...problems];
 }

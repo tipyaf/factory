@@ -10,7 +10,7 @@ import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../st
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewClosed } from "../story/review.ts";
 import { redFingerprints } from "../story/integrity.ts";
-import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, type BuildItem, type StoryCommit } from "../story/land.ts";
+import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -34,7 +34,7 @@ export async function storyCommits(context: StoryContext): Promise<StoryCommit[]
 
 /** The commit order problems of the story branch (REQ-004/S-6). */
 export async function checkStoryCommitOrder(context: StoryContext): Promise<Problem[]> {
-  return checkCommitOrder({ target: context.target, testDir: `${context.componentPath}/test`, commits: await storyCommits(context), kind: context.kind, predictedFiles: context.predictedFiles });
+  return checkCommitOrder({ target: context.target, testDir: `${context.componentPath}/test`, commits: await storyCommits(context), kind: context.kind, predictedFiles: context.predictedFiles, supersededRounds: supersededRounds(await readSteps(context.root), context.target) });
 }
 
 function item(id: string, problems: readonly Problem[]): BuildItem {
