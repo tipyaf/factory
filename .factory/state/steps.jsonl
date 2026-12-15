@@ -969,3 +969,4 @@
 {"at":"2026-12-15T16:53:55.934Z","level":"L1","target":"REQ-034/S-4","step":"review","findings":[]}
 {"at":"2026-12-15T16:56:58.216Z","level":"L1","target":"REQ-034/S-4","step":"landed"}
 {"at":"2026-12-15T17:01:13.036Z","level":"L1","target":"REQ-034","step":"request_checked","head":"51133c2171366264dab4c636f8941291f82b19f5","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
+{"at":"2026-12-15T17:01:30.283Z","level":"L1","target":"REQ-034","step":"pr_opened","head":"1324e86940f72a6fa9d2531f5b3313318b8597dc","url":"https://github.com/tipyaf/factory/pull/129"}
