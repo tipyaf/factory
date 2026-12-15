@@ -267,7 +267,14 @@ describe("REQ-035/S-5 a stopped step restarts with a fresh agent, inside the cos
       await useFake(root, [growing(root, "a.ts", 95000)]);
       const outcome: Entry = await runAgent({ ...INPUT, root, workdir: root });
       await expectMeasured(root, outcome, 1);
-      expect(await alerts(root, "hard_band")).toHaveLength(1);
+      const hard = await alerts(root, "hard_band");
+      expect(hard).toHaveLength(1);
+      // The detail names the run, the turn and the size (step 3).
+      const records = await jsonLines(root, ".factory/state/runs.jsonl");
+      const detail = String(hard[0]?.["detail"]);
+      expect(detail).toContain(String(records[0]?.["run_id"]));
+      expect(detail).toMatch(/turn\D{0,3}2\b/);
+      expect(detail).toContain("95000");
     }, project(""));
     await withStoryRepo(async ({ root }) => {
       await useFake(root, [growing(root, "a.ts", 85000)]);
