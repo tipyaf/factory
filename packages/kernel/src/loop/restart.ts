@@ -68,9 +68,10 @@ export async function restartStory(context: StoryContext, reason: string, cause:
   }
   if (!plan.resume) {
     try {
-      await appendStep(root, plan.step);
+      // the `restarted` step marks the records as written (a re-run resumes on it), so it goes last
       await appendRecord(join(root, OVERRIDES_FILE), plan.override);
       await appendRecord(join(root, GATES_FILE), plan.gate);
+      await appendStep(root, plan.step);
     } catch (error) {
       return failed(`the records of the restart were not appended: ${error instanceof Error ? error.message : String(error)}`);
     }

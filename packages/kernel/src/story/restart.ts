@@ -83,9 +83,9 @@ export function planRestart(input: RestartInput): RestartPlan {
     if (input.cap !== null && input.spent >= input.cap) {
       problems.push(problem("COST_CAP_REACHED", `${target} has spent ${String(input.spent)} USD of its ${String(input.cap)} USD cap; raise cost_caps.story in .factory/project.yaml before restarting`, 1));
     }
-    if (input.tagAt !== undefined && input.tagAt !== storyTip) {
-      problems.push(problem("RESTART_GIT_FAILED", `the tag ${tag ?? ""} points at ${input.tagAt}, not at the story tip`, 1));
-    }
+  }
+  if (input.tagAt !== undefined && input.tagAt !== storyTip) {
+    problems.push(problem("RESTART_GIT_FAILED", `the tag ${tag ?? ""} points at ${input.tagAt}, not at the story tip`, 1));
   }
   if (problems.length > 0 || storyTip === undefined || tag === undefined) return { ok: false, problems };
   if (resume) return { ok: true, tag, resume: true };
