@@ -303,7 +303,7 @@ const ARCHITECTURE_RULES: Readonly<Record<string, string>> = {
 };
 
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
-function neutralise(text: string): string {
+export function neutralise(text: string): string {
   return text
     .split("\n")
     .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
