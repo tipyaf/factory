@@ -5,6 +5,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StoryKind } from "../spec/story.ts";
 import { isUnder } from "./red.ts";
+import { attemptSteps, currentReview } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
 /** One commit of a story branch since the integration branch. */
@@ -133,8 +134,8 @@ export function branchProblems(input: BranchInput): Problem[] {
 
 /** One problem when the records say a fix round wrote tests but no commit of the story branch holds them. Pure. */
 export function roundCommitProblems(steps: readonly StepRecord[], target: string, subjects: readonly string[]): Problem[] {
-  const mine = steps.filter((record) => record.target === target);
-  const review = mine.findLast((record) => record.step === "review");
+  const mine = attemptSteps(steps, target);
+  const review = currentReview(steps, target);
   if (review === undefined || !mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return [];
   const subject = `test(${target}): review`;
   return subjects.includes(subject) ? [] : [moved(`the round's commit "${subject}" is not on the story branch fx/${target}`)];

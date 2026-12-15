@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
-import { git, gitOk } from "../git/git.ts";
+import { gitOk } from "../git/git.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
@@ -17,12 +17,12 @@ import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
-import { replayAll } from "./review.ts";
+import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
 import { isHostTest } from "../story/host-tests.ts";
@@ -50,7 +50,7 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
     checks.push({ name: `rule ${rule.id}`, ok: run.code === 0, output: run.output });
   }
   await gitOk(["add", "--all", "--intent-to-add"], worktree);
-  const diff = (await git(["diff", context.names.integrationBranch], worktree)).stdout;
+  const diff = await storyDiff(context, worktree);
   const forbidden = findForbidden({ diff, patterns: profile.forbidden, testDir: `${context.componentPath}/test` });
   checks.push({ name: "forbidden patterns", ok: forbidden.length === 0, output: problemLines(forbidden) });
   const component = Object.values(context.config.components).find((item) => item.path === context.componentPath);
@@ -129,7 +129,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
-      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree, context.root));
+      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayOnReviewedTests(options.proofs, context));
       if (open.length > 0) {
         await gitOk(["reset", "--soft", "HEAD~1"], worktree);
         failures = [{ name: "review proofs", ok: false, output: problemLines(open) }];
