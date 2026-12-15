@@ -1,0 +1,87 @@
+import { realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { nodeFs } from "../cli/node-fs.ts";
+import { branchExists, git } from "../git/git.ts";
+import { checkCostCaps } from "../measure/caps.ts";
+import { problem } from "../spec/common.ts";
+import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
+import { readRunRecords } from "../state/runs.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
+import { backupTag, changedPaths, parseWorktrees, planRestart } from "../story/restart.ts";
+import { readCostCaps } from "../story/config.ts";
+import type { Clock, StepOutcome } from "./start.ts";
+import type { StoryContext } from "./story-context.ts";
+import { exists } from "./util.ts";
+
+const failed = (message: string): StepOutcome => ({ ok: false, problems: [problem("RESTART_GIT_FAILED", message, 1)] });
+
+async function real(path: string): Promise<string> {
+  return realpath(path).catch(() => path);
+}
+
+/** `fx story restart`: puts the story branch aside in a tag, records it, and removes the branch and its worktree (REQ-034/S-2). */
+export async function restartStory(context: StoryContext, reason: string, cause: string, clock: Clock): Promise<StepOutcome> {
+  const { root, target, names, config } = context;
+  const storyRef = `refs/heads/${names.storyBranch}`;
+  const tipOf = async (ref: string): Promise<string | undefined> => {
+    const result = await git(["rev-parse", "-q", "--verify", ref], root);
+    return result.code === 0 ? result.stdout.trim() : undefined;
+  };
+  const storyTip = (await branchExists(root, names.storyBranch)) ? await tipOf(storyRef) : undefined;
+  const integrationTip = (await tipOf(`refs/heads/${names.integrationBranch}`)) ?? "";
+  const integrationInStory = storyTip !== undefined && integrationTip !== "" && (await git(["merge-base", "--is-ancestor", integrationTip, storyTip], root)).code === 0;
+  const ownWorktree = await real(names.worktree);
+  const worktrees = parseWorktrees((await git(["worktree", "list", "--porcelain"], root)).stdout);
+  const registered = await Promise.all(worktrees.map(async (entry) => ({ ...entry, path: await real(entry.path) })));
+  const checkedOutElsewhere = registered.filter((entry) => entry.branch === storyRef && entry.path !== ownWorktree).map((entry) => entry.path);
+  const hasWorktree = registered.some((entry) => entry.path === ownWorktree);
+  const uncommitted = hasWorktree && (await exists(names.worktree)) ? changedPaths((await git(["status", "--porcelain", "--untracked-files=all"], names.worktree)).stdout) : [];
+  const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
+  const caps = readCostCaps(projectText);
+  const spent = checkCostCaps(await readRunRecords(root), target, caps).story;
+  const name = (await git(["config", "user.name"], root)).stdout.trim();
+  const overrides = parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? "");
+  const tagFor = storyTip === undefined ? undefined : backupTag(target, storyTip);
+  const plan = planRestart({
+    steps: await readSteps(root),
+    overrides,
+    target,
+    reason,
+    cause,
+    by: name === "" ? "unknown" : name,
+    level: config.level,
+    at: clock(),
+    storyTip,
+    integrationTip,
+    integrationInStory,
+    uncommitted,
+    checkedOutElsewhere,
+    tagAt: tagFor === undefined ? undefined : await tipOf(`refs/tags/${tagFor}`),
+    spent,
+    cap: caps.story,
+  });
+  if (!plan.ok) return { ok: false, problems: plan.problems };
+
+  if (storyTip !== undefined && (await tipOf(`refs/tags/${plan.tag}`)) === undefined) {
+    const tagged = await git(["tag", plan.tag, storyTip], root);
+    if (tagged.code !== 0) return failed(`git tag ${plan.tag} failed: ${tagged.stderr.trim()}`);
+  }
+  if (!plan.resume) {
+    try {
+      await appendStep(root, plan.step);
+      await appendRecord(join(root, OVERRIDES_FILE), plan.override);
+      await appendRecord(join(root, GATES_FILE), plan.gate);
+    } catch (error) {
+      return failed(`the records of the restart were not appended: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (hasWorktree) {
+    const removed = await git(["worktree", "remove", "--force", names.worktree], root);
+    if (removed.code !== 0) return failed(`git worktree remove failed: ${removed.stderr.trim()}`);
+  } else {
+    await git(["worktree", "prune"], root);
+  }
+  const deleted = await git(["branch", "-D", names.storyBranch], root);
+  if (deleted.code !== 0) return failed(`git branch -D failed: ${deleted.stderr.trim()}`);
+  return { ok: true, detail: plan.resume ? `${plan.tag} (finished)` : plan.tag };
+}
