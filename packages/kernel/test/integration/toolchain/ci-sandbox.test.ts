@@ -22,20 +22,21 @@ async function workflow(): Promise<Workflow> {
   return parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
 }
 
-async function suite(): Promise<Job> {
-  const job = Object.values((await workflow()).jobs).find((candidate) => candidate.steps.some((step) => step.run?.trim() === "pnpm test"));
-  if (job === undefined) throw new Error("no job runs pnpm test");
+async function jobRunning(command: string): Promise<Job> {
+  const job = Object.values((await workflow()).jobs).find((candidate) => candidate.steps.some((step) => step.run?.trim() === command));
+  if (job === undefined) throw new Error(`no job runs ${command}`);
   return job;
 }
 
 describe("REQ-026/S-2 CI proves the sandbox", () => {
-  it("REQ-026/S-2/AC-3 the test job runs on macos-15 and puts a checksum-checked Claude Code on the PATH before pnpm test, with no installer script and the mutation dry run last", async () => {
+  // The split by platform (P-27): the sandbox tests run in the macOS job (`pnpm test:macos`), the mutation dry run ends the Linux job.
+  it("REQ-026/S-2/AC-3 the macOS test job runs on macos-15 and puts a checksum-checked Claude Code on the PATH before pnpm test:macos, with no installer script, and the Linux job ends with the mutation dry run", async () => {
     const manifest = JSON.parse(await readFile(join(repoRoot, "packages", "kernel", "package.json"), "utf8")) as { fx: { claudeCodeSha256?: unknown } };
     expect(manifest.fx.claudeCodeSha256).toMatch(/^[0-9a-f]{64}$/);
 
-    const job = await suite();
+    const job = await jobRunning("pnpm test:macos");
     expect(job["runs-on"]).toBe("macos-15");
-    const testIndex = job.steps.findIndex((step) => step.run?.trim() === "pnpm test");
+    const testIndex = job.steps.findIndex((step) => step.run?.trim() === "pnpm test:macos");
     const before = job.steps
       .slice(0, testIndex)
       .map((step) => step.run ?? "")
@@ -53,6 +54,8 @@ describe("REQ-026/S-2 CI proves the sandbox", () => {
 
     const steps = Object.values((await workflow()).jobs).flatMap((candidate) => candidate.steps);
     expect(steps.filter((step) => (step.run ?? "").includes("install.sh")).map((step) => step.run)).toEqual([]);
-    expect(job.steps.at(-1)?.run?.trim()).toBe("pnpm mutation --dry-run");
+    const linux = await jobRunning("pnpm test:linux");
+    expect(linux["runs-on"]).toBe("ubuntu-latest");
+    expect(linux.steps.at(-1)?.run?.trim()).toBe("pnpm mutation --dry-run");
   });
 });
