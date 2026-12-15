@@ -146,4 +146,11 @@ describe("REQ-030/S-7 the stories are checked against the plan", () => {
     const outside = planProblems(check([story("S-1", { files: ["packages/kernel/src/a.ts", "packages/kernel/src/z.ts"] }), S2]))[0];
     expect(outside?.message).toContain("packages/kernel/src/z.ts");
   });
+
+  it("REQ-030/S-7/AC-1 a depends_on that repeats an entry of the plan's set is the same set and gives no problem", () => {
+    const repeated = story("S-2", { dependsOn: ["S-1", "S-1"], files: ["packages/kernel/src/c.ts"] });
+    expect(planProblems(check([S1, repeated]))).toEqual([]);
+    const missing = story("S-2", { dependsOn: ["S-3", "S-3"], files: ["packages/kernel/src/c.ts"] });
+    expect(planProblems(check([S1, missing])).map((item) => `${item.code} ${item.path ?? "?"}`)).toEqual(["PLAN_DEPENDS_MISMATCH stories/S-2.md"]);
+  });
 });

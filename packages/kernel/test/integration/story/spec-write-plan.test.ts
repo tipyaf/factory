@@ -61,13 +61,19 @@ const CHECKLIST_TEXT = [
   "",
 ].join("\n");
 
+/** The same plan with a decision that cites the proposal `P-1` of the request's `adr/` folder. */
+const CITING_PLAN = PLAN_TEXT.replace("(cites: TST-001)", "(cites: TST-001, P-1)");
+
+const PROPOSAL = `${REQ}/adr/P-1.md`;
+const PROPOSAL_TEXT = ["---", "format: 1", "id: P-1", "title: One function per operation", "---", "## Context", "Math.", "## Decision", "Pure functions.", "## Consequences", "Small files.", ""].join("\n");
+
 const OUTSIDE: FakeRun = {
   write: { ...AGENT_FILES, [STORY]: (AGENT_FILES[STORY] ?? "").replace("  - packages/kernel/src/math.ts", "  - packages/kernel/src/other.ts") },
 };
 
-/** Writes the empty `Stories` section, the plan (uncommitted) and its checklist, and gates the plan when `gated`. */
-async function preparePlan(repo: SpecRepo, gated: boolean): Promise<void> {
-  const files: Readonly<Record<string, string>> = { [REQUEST]: `${REQUEST_TEXT}## Stories\n`, [PLAN]: PLAN_TEXT, [CHECKLIST]: CHECKLIST_TEXT };
+/** Writes the empty `Stories` section, the plan (uncommitted) and its checklist, and `extra`, and gates the plan when `gated`. */
+async function preparePlan(repo: SpecRepo, gated: boolean, extra: Readonly<Record<string, string>> = {}): Promise<void> {
+  const files: Readonly<Record<string, string>> = { [REQUEST]: `${REQUEST_TEXT}## Stories\n`, [PLAN]: PLAN_TEXT, [CHECKLIST]: CHECKLIST_TEXT, ...extra };
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(repo.root, path)), { recursive: true });
     await writeFile(join(repo.root, path), text);
@@ -86,7 +92,7 @@ async function expectRefusedOffDarwin(result: RunResult, calls: () => Promise<un
 describe("REQ-030/S-7 fx spec write follows the plan", () => {
   it("REQ-030/S-7/AC-4 stories that match a gated plan are written and the prompt holds the plan", async () => {
     await withSpecRepo(async (repo) => {
-      await preparePlan(repo, true);
+      await preparePlan(repo, true, { [PLAN]: CITING_PLAN, [PROPOSAL]: PROPOSAL_TEXT });
       const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }]);
       const result = await fx(["spec", "write", "REQ-010", "--no-gate"], repo.root, fake.env);
       if (!DARWIN) {
@@ -97,7 +103,7 @@ describe("REQ-030/S-7 fx spec write follows the plan", () => {
       expect(output(result)).toContain("spec write REQ-010: 2 stories written");
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(1);
-      expect(prompts[0]).toContain(PLAN_TEXT.trim());
+      expect(prompts[0]).toContain(CITING_PLAN.trim());
     });
   }, 120_000);
 

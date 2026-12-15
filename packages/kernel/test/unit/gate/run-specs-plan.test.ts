@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { gateStatus, runGate } from "../../../src/gate/run.ts";
+import { EQUIVALENT_FILE, readEquivalents } from "../../../src/measure/mutation.ts";
 import type { GateRecord } from "../../../src/state/records.ts";
 import { memoryFs } from "../../support/memory-fs.ts";
 
@@ -119,6 +123,27 @@ async function record(target: string, records: readonly GateRecord[], files: Rea
   return outcome.record;
 }
 
+const REPO = fileURLToPath(new URL("../../../../../", import.meta.url));
+const RUN_FILE = "packages/kernel/src/gate/run.ts";
+const RUN_GUARD = "!read.ok || projectText === undefined || componentId === undefined";
+const STRYKER_TEXT = '"Stryker was here!"';
+const STRYKER_LIST = '["Stryker was here"]';
+
+/** The equivalent mutants recorded for gate/run.ts before this story: line, mutator, replacement, expression the line holds. */
+const RUN_EQUIVALENTS: readonly (readonly [number, string, string, string])[] = [
+  [66, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
+  [66, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
+  [66, "ConditionalExpression", "false", RUN_GUARD],
+  [74, "OptionalChaining", "summary.criteria", "summary?.criteria"],
+  [74, "ArrayDeclaration", STRYKER_LIST, "?? []"],
+  [109, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
+  [118, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
+  [143, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
+  [144, "StringLiteral", "``", "fileName: `${story}.md`"],
+  [150, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
+  [151, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
+];
+
 function located(result: GateRecord): string[] {
   return result.problems.map((problem) => `${problem.code} ${problem.path}`);
 }
@@ -152,6 +177,13 @@ describe("REQ-030/S-7 a specs gate of a request with a plan needs the plan's gat
     expect(other.problems).toEqual([]);
     expect(other.result).toBe("pass");
     expect(Object.keys(other.fingerprints).filter((path) => path.endsWith("architecture.md"))).toEqual([]);
+    const { entries } = readEquivalents(readFileSync(join(REPO, EQUIVALENT_FILE), "utf8"));
+    const recorded = entries.filter((entry) => entry.file === RUN_FILE).map((entry) => `${String(entry.line)} ${entry.mutator} ${entry.replacement}`);
+    expect([...recorded].sort()).toEqual(RUN_EQUIVALENTS.map(([line, mutator, replacement]) => `${String(line)} ${mutator} ${replacement}`).sort());
+    const source = readFileSync(join(REPO, RUN_FILE), "utf8").split("\n");
+    for (const [line, mutator, replacement, expression] of RUN_EQUIVALENTS) {
+      expect(source[line - 1], `${RUN_FILE}:${String(line)} ${mutator} ${replacement}`).toContain(expression);
+    }
   });
 
   it("REQ-030/S-7/AC-2 a line added to the plan stales its gate, both specs gates and the story's specs status", async () => {
