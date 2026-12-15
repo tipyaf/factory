@@ -48,6 +48,20 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-12 | **One generated retrospective per wave.** Built from records and the error ledger by a script, then read by the user; it replaces per-lot findings. | The W1 retro was the most useful document; per-lot findings duplicated the log. | UN-6 |
 | P-13 | **Usage-aware scheduling.** Read the remaining quota when the provider exposes it, alert at thresholds, keep urgent work running and defer the rest; with no limit, run at full parallelism. | Work had to be handed over by hand near the 5-hour limit. | UN-11 |
 | P-14 | **Rotate the coordination log, segment the state records.** The coordination log keeps only open items and the last days; closed entries move to a dated archive that nobody reads by default, plus a one-paragraph summary. Kernel state records are audit data and are never deleted, but they are split by wave so that tools and agents read only the current segment. | After 3 days the coordination log holds 1,241 lines (635 KB, about 160k tokens) and its rule says to read it whole before each task; `.factory/state/steps.jsonl` is 4.1 MB. | UN-6, UN-12 |
+| P-15 | **Gate canaries.** A harness runs every real gate on good and bad fixtures and reads the real exit code, extending `scripts/secret-guard-canaries.sh`. | ai-framework: an audit found three gates inoperative on every story while the old harness stayed green (`_meta/test_framework_rules.sh`). Ours exist only for the secret guard. | UN-4, UN-14 |
+| P-16 | **Breaking-change migrations.** Every breaking change of a config or format ships an idempotent migration (`[CHANGE]`/`[SKIP]`/`[FAIL]`, project files only); one upgrade command replays them in order. | ai-framework `rules/breaking_changes.md`. Ours: the validator rejects any `format` other than 1 and no migration exists, while the per-story `autonomy:` key of UN-14 needs `format: 2`. | UN-1, UN-14 |
+| P-17 | **Bounded retries with a progress measure.** Each retry is a fresh session; stop when the failure count stops falling or the same failure returns; a guard fails the pass if a test was weakened. | ai-framework `scripts/fix_loop.py`. Ours: `max_green_runs: 2` is a fixed number (ADR-0042). | UN-2 |
+| P-18 | **Every bug proven in review has a test.** A committed red test, or an explicit "not reproduced", checked by a script. | ai-framework `scripts/check_review_tests.py`. Ours: a fix round already needs a new red test naming its criterion; the "not reproduced" outcome is unchecked. | UN-4, UN-5 |
+| P-19 | **Stale-lock sweep with proof of death.** A lock records pid, host and session; only a holder proven dead is cleared, by a move-reread-delete procedure. | ai-framework `scripts/stale_locks.py`, `scripts/build_lock.py`. Ours: no lock exists yet. | UN-2 |
+| P-20 | **Precomputed stage context.** A script checks the test environment before RED and lists fixtures, instead of each agent exploring. | ai-framework `scripts/stage_context.py`: three builds died on an unchecked Docker. Extends P-10. | UN-2, UN-6 |
+| P-21 | **Decision log injected by scope.** A short decision table; a prompt receives only the lines that name its layer or files; no agent writes it. | ai-framework `LESSONS.md` model. Risk: duplicates the ADRs. | UN-6 |
+| P-22 | **Executable rules for classic failure classes.** Silent `catch` returning empty, mocks in integration tests, test/code ratio, as stack-profile rules. | ai-framework `scripts/check_silent_catch.py`, `scan_for_fakes.py`, `check_test_budget.py`. Ours: the mechanism exists (ADR-0022, `packages/rules`). | UN-4 |
+| P-23 | **Per-read git memo.** A repeated read-only git command is answered once; any write clears the memo. | ai-framework `scripts/once.py`: 430 git processes per UI view before. | UN-3 |
+| P-24 | **Local-first rules.** Never move a checked-out branch with `update-ref`; refuse to start when the checkout is behind. | ai-framework `rules/local_first.md`. | UN-2 |
+| P-25 | **Per-run friction findings.** Three findings per run, each a number against a limit, with the evidence. | ai-framework `scripts/friction.py`. Overlaps P-3 and P-12. | UN-6 |
+| P-26 | **Small upstream fix judged by a script.** A build may fix a small bug in another story's code if a script accepts it. | ai-framework `scripts/check_upstream_fix.py`. Conflicts with ADR-0017 and the scope check. | UN-1 |
+
+P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../analyses/autonomy-settings-study.md)), 2026-12-15.
 
 ## User answers on the proposals (2026-12-15)
 
@@ -66,3 +80,17 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-11 | Left to the orchestrator | Do it only if it is needed and gives better results; test it in practice. |
 | P-12 | Agreed, adapt | One retro per wave, or per part of a wave when the wave is large. |
 | P-13 | Agreed | Define how the factory knows whether limits exist (provider, plan, account) before planning around them. |
+| P-15 | Later (first after lot 2.11) | One small kernel request: extend `scripts/secret-guard-canaries.sh` to every gate. Lean mode makes only blockers immediate; this one is not yet, but mechanical checks now replace LLM verifiers (P-7). |
+| P-16 | Now, within W4 specs | Mandatory input of the W4 autonomy specs (same request as UN-14), not a lot of its own. No W4 spec without it. |
+| P-17 | Later | Needs run data first (P-12, P-3) to set thresholds. |
+| P-18 | Later | Whoever specs it checks `loop/fix.ts` for the "not reproduced" outcome; the red-test rule already exists. |
+| P-19 | Later, with P-11 | Folded into the P-11 decision at lot 2.11, when the scheduler adds locks. No lock exists today, so nothing to sweep. |
+| P-20 | Now, folded into P-10 | Verify the environment before RED; Node 20 vs 26 incident. |
+| P-21 | Later | Read ADR-0070 first: risk of duplicating the ADRs. |
+| P-22 | Later | Add the failure classes as rules when each stack profile is written (mechanism exists, ADR-0022). |
+| P-23 | Rejected | Optimisation of their UI, no measurement on our side. Reopen only if the board is measured slow. |
+| P-24 | Later, with P-11 | Folded into the P-11 decision at lot 2.11. |
+| P-25 | Rejected | Duplicates P-3 (not convinced) and P-12 (retro per wave); its numbers can become retro inputs. |
+| P-26 | Rejected | Contradicts ADR-0017 and the scope check, and opens a hole in the ADR-0068 floors. |
+
+P-15 to P-26: the user validated the triage 2026-12-15; the orchestrator agrees; P-15 first after lot 2.11, P-16 within the W4 specs.
