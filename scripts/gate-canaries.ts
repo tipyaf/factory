@@ -4,9 +4,9 @@
  * Run from the repository root: `node scripts/gate-canaries.ts`.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 interface Canary {
@@ -29,7 +29,7 @@ const CANARIES: readonly Canary[] = [
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(scriptsDir, "canaries", "fixtures", "gates");
-const kernelEntry = process.env["FX_CANARY_KERNEL"] ?? join(scriptsDir, "..", "packages", "kernel", "src", "cli", "main.ts");
+const kernelEntry = resolve(process.env["FX_CANARY_KERNEL"] ?? join(scriptsDir, "..", "packages", "kernel", "src", "cli", "main.ts"));
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -57,7 +57,9 @@ function judge(canary: Canary, code: number | null, stdout: string): string | un
 function runCanary(canary: Canary): string | undefined {
   const dir = mkdtempSync(join(tmpdir(), "fx-gate-canary-"));
   try {
-    cpSync(join(fixturesDir, canary.fixture), dir, { recursive: true });
+    const fixture = join(fixturesDir, canary.fixture);
+    if (!existsSync(fixture)) return `fixture folder missing: ${canary.fixture}`;
+    cpSync(fixture, dir, { recursive: true });
     const child = spawnSync("node", [kernelEntry, "--json", ...canary.args], { cwd: dir, env: process.env, encoding: "utf8" });
     return judge(canary, child.status, child.stdout);
   } finally {
