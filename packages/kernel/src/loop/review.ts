@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -8,7 +8,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
-import { attemptSteps, classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
+import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardLeftovers } from "./discard.ts";
 import { storyCommits } from "./land.ts";
@@ -26,6 +26,7 @@ const REVIEW_FILE = ".fx/review.yaml";
 const ATTEMPTS = 2;
 
 const REPLAY_TIMEOUT_MS = 120_000;
+const OUTPUT_TAIL = 2000;
 
 /**
  * Runs a finding's proof command with `sh -c` from the worktree, in the story-loop sandbox and with only the allowlisted
@@ -34,14 +35,20 @@ const REPLAY_TIMEOUT_MS = 120_000;
  * sandbox never guesses it from the worktree, which the proof itself can change.
  */
 export async function replayProof(command: string, worktree: string, root: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
+  const { exitCode, timedOut } = await replayWithOutput(command, worktree, root, timeoutMs);
+  return { exitCode, timedOut };
+}
+
+/** `replayProof` with the tail of what the proof wrote. */
+async function replayWithOutput(command: string, worktree: string, root: string, timeoutMs = REPLAY_TIMEOUT_MS): Promise<Replay> {
   const run = await runSandboxed("sh -c", [command], worktree, { root, timeoutMs });
-  return { exitCode: run.code, timedOut: run.timedOut ?? false };
+  return { exitCode: run.code, timedOut: run.timedOut ?? false, output: run.output.slice(-OUTPUT_TAIL) };
 }
 
 /** Replays every finding's proof on the worktree as it is, in order, with the story's main checkout `root`. */
 export async function replayAll(findings: readonly { readonly proof: { readonly command: string } }[], worktree: string, root: string): Promise<Replay[]> {
   const replays: Replay[] = [];
-  for (const item of findings) replays.push(await replayProof(item.proof.command, worktree, root));
+  for (const item of findings) replays.push(await replayWithOutput(item.proof.command, worktree, root));
   return replays;
 }
 
@@ -71,7 +78,11 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
     await rm(join(replayTree, folder), { recursive: true, force: true });
     await gitOk(["checkout", green.sha, "--", folder], replayTree);
     await linkDependencies(root, replayTree);
-    return await replayAll(findings, replayTree, root);
+    const real = await realpath(worktree);
+    const paths = { story: [worktree, real].sort((a, b) => b.length - a.length), replay: [] as string[] };
+    paths.replay = paths.story.map((path) => `${path}.proofs`);
+    const inReplay = findings.map((item) => ({ proof: { command: proofInReplay(item.proof.command, paths) } }));
+    return await replayAll(inReplay, replayTree, root);
   } finally {
     await git(["worktree", "remove", "--force", replayTree], root);
   }
@@ -118,7 +129,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     const mutation = await profileMutation(context);
     const replays: Replay[] = [];
     for (const item of read.findings) {
-      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false } : await replayProof(item.proof.command, worktree, root));
+      replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false, output: "" } : await replayWithOutput(item.proof.command, worktree, root));
     }
     const findings = classifyFindings(read.findings, replays, context.criteria, mutation);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review", findings });
