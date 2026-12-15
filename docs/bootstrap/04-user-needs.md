@@ -25,6 +25,8 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-10 | **Cleanup of sessions and worktrees.** The factory removes finished sessions and worktrees on its own, without losing work, to keep storage under control. | Add | W3 | to specify |
 | UN-11 | **Usage limits.** The factory alerts on usage limits and plans work around them. Limits may exist or not, depending on the provider and plan. | Add | W3 | to specify |
 | UN-12 | **Cleanup of coordination files.** Coordination logs grow without end; the factory must keep them short (archive what is closed, keep what is open). | Add | W3 | to specify |
+| UN-13 | **Several Git hosting services.** GitHub today; the factory must also work with Azure DevOps, GitLab and any other Git hosting service (PRs, CI, checks, merge). | Add | W6 | to specify |
+| UN-14 | **Adjustable autonomy.** A general setting per stage, and an override per story, from fully human-dependent to fully autonomous (range sliders in the UI). Reference to study: https://github.com/sco34/ai-framework, which the user wants matched. Extends the autonomy ladder ([01](01-autonomy-ladder.md)). | Add | W4 | to specify |
 
 ## Proposals (to discuss, not decided)
 
@@ -46,3 +48,21 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-12 | **One generated retrospective per wave.** Built from records and the error ledger by a script, then read by the user; it replaces per-lot findings. | The W1 retro was the most useful document; per-lot findings duplicated the log. | UN-6 |
 | P-13 | **Usage-aware scheduling.** Read the remaining quota when the provider exposes it, alert at thresholds, keep urgent work running and defer the rest; with no limit, run at full parallelism. | Work had to be handed over by hand near the 5-hour limit. | UN-11 |
 | P-14 | **Rotate the coordination log, segment the state records.** The coordination log keeps only open items and the last days; closed entries move to a dated archive that nobody reads by default, plus a one-paragraph summary. Kernel state records are audit data and are never deleted, but they are split by wave so that tools and agents read only the current segment. | After 3 days the coordination log holds 1,241 lines (635 KB, about 160k tokens) and its rule says to read it whole before each task; `.factory/state/steps.jsonl` is 4.1 MB. | UN-6, UN-12 |
+
+## User answers on the proposals (2026-12-15)
+
+| Id | Answer | Conditions and additions |
+|---|---|---|
+| P-1 | Agreed | The ledger must show which model or agent makes many errors; the factory alerts on its own, names the faulty model or agent and proposes a replacement. |
+| P-2 | Agreed | — |
+| P-3 | Agreed, not convinced | Test it; decide from use. |
+| P-4 | Agreed | Each agent receives only its events, under a super-orchestrator that steers the whole. |
+| P-5 | Agreed | Not tied to GitHub: see UN-13. |
+| P-6 | Agreed, to deepen | A faulty PR must never block the others (a broken-down train must not stop all traffic): skip or park it, keep merging the rest. |
+| P-7 | Agreed | Mechanical checks first: cheaper and strict. When a mechanical check keeps blocking, an LLM arbitrates after a set point. |
+| P-8 | Agreed, to deepen | No loss of quality. Each task gets its own model and effort; who decides (an orchestrator, or a mechanical score) is to be studied. |
+| P-9 | Agreed, essential | With many agents at once, context management must be automatic; the human may step in but is never required. |
+| P-10 | Agreed | — |
+| P-11 | Left to the orchestrator | Do it only if it is needed and gives better results; test it in practice. |
+| P-12 | Agreed, adapt | One retro per wave, or per part of a wave when the wave is large. |
+| P-13 | Agreed | Define how the factory knows whether limits exist (provider, plan, account) before planning around them. |
