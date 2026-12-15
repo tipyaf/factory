@@ -152,13 +152,19 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const verified = verifierTargets({ targets, landed, notesOnlyChange });
   const verifierSkipped = targets.filter((item) => !verified.includes(item));
   const gates: GateRecord[] = [];
+  let planStopped = false;
   for (const { stage, target: item } of steps) {
     const failed = gates.some((gate) => gate.result !== "pass");
-    if (stage === "specs" && gates.some((gate) => gate.stage === "architecture" && gate.result !== "pass")) break;
+    if (stage === "specs" && planStopped) break;
     if (item === request && stage === "specs" && (problems.length > specs.problems.length || failed)) break;
     const outcome = await recordGate(root, stage, item, { verify: stage === "architecture" || verified.includes(item) });
-    if ("missing" in outcome) problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
-    else gates.push(outcome.record);
+    if ("missing" in outcome) {
+      problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
+      if (stage === "architecture") planStopped = true;
+    } else {
+      gates.push(outcome.record);
+      if (stage === "architecture" && outcome.record.result !== "pass") planStopped = true;
+    }
   }
   const architecture = steps.some((step) => step.stage === "architecture");
   if (!amendAccepted({ problems, targets: steps, gates })) {
