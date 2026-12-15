@@ -17,7 +17,7 @@ import { redFingerprints } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
-import { replayAll } from "./review.ts";
+import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -129,7 +129,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
-      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayAll(options.proofs, worktree, context.root));
+      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayOnReviewedTests(options.proofs, context));
       if (open.length > 0) {
         await gitOk(["reset", "--soft", "HEAD~1"], worktree);
         failures = [{ name: "review proofs", ok: false, output: problemLines(open) }];

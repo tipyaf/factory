@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { usagePause } from "./agent.ts";
-import { git } from "../git/git.ts";
+import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -11,6 +11,8 @@ import { reviewPrompt } from "../story/prompts.ts";
 import { attemptSteps, classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardLeftovers } from "./discard.ts";
+import { storyCommits } from "./land.ts";
+import { linkDependencies } from "./start.ts";
 import { discardChanges } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -41,6 +43,35 @@ export async function replayAll(findings: readonly { readonly proof: { readonly 
   const replays: Replay[] = [];
   for (const item of findings) replays.push(await replayProof(item.proof.command, worktree, root));
   return replays;
+}
+
+/**
+ * Replays the proofs of a fix round on the round's commit with the component's test folder as the review saw it: the
+ * tree of the latest `feat(<target>): green` commit. The replay runs in a detached worktree beside the story's, which is
+ * removed at the end; the story worktree is not touched. Without a green commit it replays on the worktree as it is.
+ */
+export async function replayOnReviewedTests(findings: readonly { readonly proof: { readonly command: string } }[], context: StoryContext): Promise<Replay[]> {
+  const { root, target, names, componentPath } = context;
+  const worktree = names.worktree;
+  const green = (await storyCommits(context)).filter((commit) => commit.subject === `feat(${target}): green`).at(-1);
+  if (green === undefined) return replayAll(findings, worktree, root);
+  const replayTree = `${worktree}.proofs`;
+  const registered = (await gitOk(["worktree", "list", "--porcelain"], root)).split("\n").includes(`worktree ${replayTree}`);
+  if (registered) await git(["worktree", "remove", "--force", replayTree], root);
+  await rm(replayTree, { recursive: true, force: true });
+  await gitOk(["worktree", "prune"], root);
+  const head = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
+  await gitOk(["worktree", "add", "--detach", "--quiet", replayTree, head], root);
+  try {
+    const folder = `${componentPath}/test`;
+    await gitOk(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder], replayTree);
+    await rm(join(replayTree, folder), { recursive: true, force: true });
+    await gitOk(["checkout", green.sha, "--", folder], replayTree);
+    await linkDependencies(root, replayTree);
+    return await replayAll(findings, replayTree, root);
+  } finally {
+    await git(["worktree", "remove", "--force", replayTree], root);
+  }
 }
 
 /** Reads and deletes the review file. */
