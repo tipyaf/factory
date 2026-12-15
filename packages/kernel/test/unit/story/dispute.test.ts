@@ -126,7 +126,7 @@ describe("REQ-041/S-1 the dispute reader", () => {
     const words = readDispute(withCriterion("REQ-010/S-1/AC-2 — halves the total"));
     expect(words.problems).toEqual([]);
     expect(words.dispute?.criterion).toBe("REQ-010/S-1/AC-2");
-    for (const criterion of ["the AC-2 test", "REQ-010/S-1/AC-2x"]) {
+    for (const criterion of ["the AC-2 test", "REQ-010/S-1/AC-2x", " REQ-010/S-1/AC-2", "\nREQ-010/S-1/AC-2 halves"]) {
       const refused = readDispute(withCriterion(criterion));
       expect(refused.dispute, criterion).toBeUndefined();
       expect(refused.problems.map(({ code, message }) => ({ code, message })), criterion).toEqual([{ code: "DISPUTE_INVALID", message: NOT_FULL_ID }]);
