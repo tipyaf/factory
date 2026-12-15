@@ -1,5 +1,5 @@
 import { problem } from "../spec/common.ts";
-import type { Problem } from "../spec/read.ts";
+import { parseSpecText, type Problem } from "../spec/read.ts";
 import { currentReview } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -93,4 +93,48 @@ export function supersededReviews(input: SupersededInput): StepRecord[] {
     records.push({ at: input.at, level: input.level, target, step: "review_superseded", source: "amend", reason: input.reason.trim(), reviewAt: review.at });
   }
   return records;
+}
+
+interface Section {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** The front matter and the `##` sections other than `Notes` of a story text, with `\n` line endings; undefined when it does not parse. */
+function storyParts(text: string): { readonly front: string; readonly sections: readonly Section[] } | undefined {
+  const parsed = parseSpecText(text);
+  if (!parsed.ok) return undefined;
+  const { lines, headings, frontMatter, bodyLine } = parsed.file;
+  const starts = headings.filter((heading) => heading.level === 2).map((heading) => ({ title: heading.text, index: heading.line - 1 }));
+  const first = starts[0]?.index ?? lines.length;
+  const sections: Section[] = [{ title: "", text: lines.slice(bodyLine - 1, first).join("\n").trim() }];
+  starts.forEach((start, position) => {
+    if (start.title === "Notes") return;
+    sections.push({ title: start.title, text: lines.slice(start.index + 1, starts[position + 1]?.index ?? lines.length).join("\n").trim() });
+  });
+  const front = JSON.stringify(Object.keys(frontMatter).sort().map((key) => [key, frontMatter[key]]));
+  return { front, sections };
+}
+
+/** True when a story file differs from its earlier text only in its `## Notes` section, or not at all; `before` is undefined for a file the tip does not hold (REQ-028/S-3). Pure. */
+export function notesOnly(before: string | undefined, after: string): boolean {
+  if (before === undefined) return false;
+  const was = storyParts(before);
+  const now = storyParts(after);
+  if (was === undefined || now === undefined || was.front !== now.front || was.sections.length !== now.sections.length) return false;
+  return was.sections.every((section, index) => {
+    const other = now.sections[index];
+    return other !== undefined && section.title === other.title && section.text === other.text;
+  });
+}
+
+export interface VerifierInput {
+  readonly targets: readonly string[];
+  readonly landed: readonly string[];
+  readonly notesOnlyChange: Readonly<Record<string, boolean>>;
+}
+
+/** The targets that get the verifier: those not landed, and the landed ones with a change beyond Notes. Pure. */
+export function verifierTargets(input: VerifierInput): string[] {
+  return input.targets.filter((target) => !input.landed.includes(target) || input.notesOnlyChange[target] !== true);
 }

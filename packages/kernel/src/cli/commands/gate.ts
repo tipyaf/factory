@@ -137,7 +137,8 @@ async function storyFiles(root: string, folder: string): Promise<{ readonly path
 }
 
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
-async function verify(root: string, stage: Stage, target: string, record: GateRecord): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
+async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
+  if (!enabled) return { record };
   const isRequest = targetKind(target) === "request";
   const items = semanticItems(stage, isRequest ? "request" : "story");
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
@@ -173,7 +174,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
 }
 
 /** Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record; the missing checklist path when there is none. */
-export async function recordGate(root: string, stage: Stage, target: string): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
+export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean } = {}): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
   const text = (await nodeFs.readText(join(root, GATES_FILE))) ?? "";
   const outcome = await runGate({
     root,
@@ -185,7 +186,7 @@ export async function recordGate(root: string, stage: Stage, target: string): Pr
     at: new Date().toISOString(),
   });
   if (outcome.kind === "missing-checklist") return { missing: outcome.checklist };
-  const { record, runId } = await verify(root, stage, target, outcome.record);
+  const { record, runId } = await verify(root, stage, target, outcome.record, options.verify ?? true);
   if (runId !== undefined) await appendStep(root, verifyStep({ at: new Date().toISOString(), level: record.level, target, runId, stage, result: record.result }));
   await appendRecord(join(root, GATES_FILE), record);
   return { record };
