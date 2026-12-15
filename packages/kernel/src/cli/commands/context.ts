@@ -27,7 +27,7 @@ function parseArgs(args: readonly string[], json: boolean): Args | undefined {
       continue;
     }
     const value = args[++index];
-    if (value === undefined) return undefined;
+    if (value === undefined || value.startsWith("--")) return undefined;
     if (flag === "--target") target = value;
     else if (flag === "--by" && (value === "agent" || value === "step" || value === "request" || value === "target")) by = value;
     else return undefined;
