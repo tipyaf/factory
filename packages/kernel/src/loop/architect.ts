@@ -8,11 +8,13 @@ import { problem } from "../spec/common.ts";
 import { checkArchitecture } from "../spec/architecture.ts";
 import { readComponentPathMap, readDecisionsPath } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
+import type { GateRecord, RecordedProblem } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { architectChecklistProblems, architectPlan, architectPrompt, architectWritablePaths, requestChanged } from "../story/architect.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
 import { ARCHITECT_POLICY, pathsOutsideWritable } from "../story/spec-stage.ts";
 import { promptTemplates } from "./prompt-templates.ts";
+import { amendSpec } from "./amend.ts";
 import { loadPlaybook } from "./red.ts";
 import { linkDependencies } from "./start.ts";
 import { copyStaged } from "./spec-copy.ts";
@@ -187,4 +189,36 @@ export async function runArchitect(input: ArchitectInput): Promise<ArchitectOutc
     ...(ok ? { files } : { problems: run.problems.map((item) => recorded(item)) }),
   });
   return { ok, written: files, proposals: files.filter((path) => path.includes("/adr/")).length, problems: run.problems };
+}
+
+export const ARCHITECT_REASON = "plan written by the architect";
+
+export interface ArchitectGatedOutcome extends ArchitectOutcome {
+  /** The gate records the amendment appended, in order. */
+  readonly gates: readonly GateRecord[];
+  /** The amendment's problems, then each gate's; empty when the run failed. */
+  readonly gateProblems: readonly RecordedProblem[];
+  /** True when the gate ran. */
+  readonly gated: boolean;
+  /** The files the amendment committed. */
+  readonly amendedFiles: readonly string[];
+}
+
+/** `fx spec architect <REQ-nnn>`: S-5's run, then the gate and the commit of `fx spec amend` (REQ-030/S-6). */
+export async function runArchitectGated(input: ArchitectInput): Promise<ArchitectGatedOutcome> {
+  const written = await runArchitect(input);
+  if (!written.ok) return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [] };
+  const { root, request } = input;
+  const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
+  const outcome = await amendSpec({ root, target: request, reason: ARCHITECT_REASON });
+  const gateProblems = [...outcome.problems.map((item) => recorded(item)), ...outcome.gates.flatMap((record) => record.problems)];
+  await appendStep(root, {
+    at: new Date().toISOString(),
+    level,
+    target: request,
+    step: "architect_gated",
+    result: outcome.ok ? "pass" : "fail",
+    ...(outcome.ok ? {} : { problems: gateProblems }),
+  });
+  return { ...written, ok: outcome.ok, gates: outcome.gates, gateProblems, gated: true, amendedFiles: outcome.files, problems: [] };
 }
