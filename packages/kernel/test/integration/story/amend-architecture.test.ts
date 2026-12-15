@@ -188,6 +188,7 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
       expect(result.stdout + result.stderr).toContain("CHECKLIST_MISSING");
       const added = (await jsonLines(repo.root, GATES)).slice(before);
       expect(added.map((record) => [record["stage"], record["target"], record["result"]]), result.stdout).toEqual([]);
+      expect(result.stdout).not.toContain("gate specs");
       expect(await fake.calls()).toEqual([]);
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
