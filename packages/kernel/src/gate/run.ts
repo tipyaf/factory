@@ -1,6 +1,8 @@
 import { join } from "node:path";
+import { readPlan } from "../spec/architecture.ts";
 import { checkProjectSpecs } from "../spec/check.ts";
 import { problem } from "../spec/common.ts";
+import { readDecisionsPath } from "../spec/project.ts";
 import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
@@ -90,6 +92,42 @@ function storiesOnly(fs: SpecFs): SpecFs {
   };
 }
 
+async function storyFiles(fs: SpecFs, requestDir: string): Promise<string[]> {
+  return (await fs.list(join(requestDir, "stories"))).filter((name) => STORY_FILE.test(name));
+}
+
+async function requestRules(fs: SpecFs, requestDir: string): Promise<string[]> {
+  const read = parseSpecText((await fs.readText(join(requestDir, "request.md"))) ?? "");
+  const cited = read.ok ? read.file.frontMatter["rules"] : undefined;
+  return Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
+}
+
+const ADR_ID = /^ADR-\d+$/;
+const PROPOSAL_ID = /^P-\d+$/;
+
+/** What a plan's decisions bring upstream: the proposals of the folder, the rules and the ADR files they cite. */
+async function planUpstream(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly planText: string | undefined;
+  readonly fs: SpecFs;
+}): Promise<{ rules: string[]; paths: string[] }> {
+  const { root, folder, planText, fs } = input;
+  const cites = (planText === undefined ? [] : readPlan(planText).decisions).flatMap((decision) => decision.cites);
+  const projectText = await fs.readText(join(root, ".factory/project.yaml"));
+  const decisions = readDecisionsPath(projectText ?? "");
+  const decisionFiles = [...(await fs.list(join(root, decisions)))].sort();
+  const paths = [`${folder}/architecture.md`];
+  for (const name of [...(await fs.list(join(root, folder, "adr")))].sort()) {
+    if (/^P-[1-9]\d*\.md$/.test(name)) paths.push(`${folder}/adr/${name}`);
+  }
+  for (const id of cites.filter((cite) => ADR_ID.test(cite))) {
+    for (const name of decisionFiles) if (name.startsWith(`${id}-`) && name.endsWith(".md")) paths.push(`${decisions}/${name}`);
+  }
+  const rules = cites.filter((cite) => !ADR_ID.test(cite) && !PROPOSAL_ID.test(cite));
+  return { rules, paths };
+}
+
 /**
  * Runs gate layers 1 and 2 for one stage of one story: spec checks, checklist, anchors, earlier stages.
  * Reads through `fs` and writes nothing; the caller appends the record.
@@ -106,7 +144,14 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
 
   const problems: RecordedProblem[] = [];
   const specs = await checkProjectSpecs(root, join(root, folder), isRequest ? storiesOnly(fs) : fs);
-  problems.push(...specs.problems.map((item) => recorded(item, "")));
+  const waiting = isRequest && stage === "architecture" && (await storyFiles(fs, join(root, folder))).length === 0;
+  const kept = specs.problems.filter((item) => !(waiting && item.code === "SECTION_MISSING" && item.message === "missing section `Stories`"));
+  problems.push(...kept.map((item) => recorded(item, "")));
+  const planText = isRequest && stage === "architecture" ? await fs.readText(join(root, folder, "architecture.md")) : undefined;
+  if (isRequest && stage === "architecture" && planText === undefined) {
+    const path = `${folder}/architecture.md`;
+    problems.push(recorded(problem("ARCHITECTURE_MISSING", "architecture.md not found", 1), path));
+  }
 
   const checked = checkChecklistText(checklistText);
   problems.push(...checked.problems.map((item) => recorded(item, checklistPath)));
@@ -126,10 +171,16 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   let stories: readonly string[];
   let dependsOn: string[] = [];
   let rules: string[] = [];
+  let extra: string[] = [];
   if (isRequest) {
     const names = await fs.list(join(root, folder, "stories"));
     stories = names.filter((name) => STORY_FILE.test(name)).map((name) => name.slice(0, -3)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
-    if (stage === "specs") {
+    if (stage === "architecture") {
+      stories = [];
+      const upstream = await planUpstream({ root, folder, planText, fs });
+      rules = [...(await requestRules(fs, join(root, folder))), ...upstream.rules];
+      extra = upstream.paths;
+    } else if (stage === "specs") {
       const requestText = (await fs.readText(join(root, folder, "request.md"))) ?? "";
       const read = parseSpecText(requestText);
       const cited = read.ok ? read.file.frontMatter["rules"] : undefined;
@@ -150,7 +201,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     dependsOn = summary?.dependsOn.map((cited) => cited.id) ?? [];
     rules = summary?.rules.map((cited) => cited.id) ?? [];
   }
-  const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors });
+  const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors, extra });
   const record: GateRecord = {
     at: input.at,
     level: input.level,
