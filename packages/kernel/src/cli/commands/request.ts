@@ -61,11 +61,11 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
     else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
     return EXIT.problems;
   }
-  const { head, checks, attribution } = outcome.run;
+  const { head, checks, attribution, acceptance } = outcome.run;
   const passed = checks.every((check) => check.ok);
-  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution) }) + "\n");
-  else context.stdout(requestCheckLines(request, checks, attribution).join("\n") + "\n");
-  return passed ? EXIT.ok : EXIT.problems;
+  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution), acceptance }) + "\n");
+  else context.stdout([...requestCheckLines(request, checks, attribution), `acceptance gate: ${acceptance}`].join("\n") + "\n");
+  return passed && acceptance === "pass" ? EXIT.ok : EXIT.problems;
 }
 
 async function prCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
@@ -84,7 +84,8 @@ async function prCommandRun(context: CommandContext, root: string, request: stri
 export const requestCommand: Command = {
   name: "request",
   summary: "Run the stories of a request in dependency order, or its checks: request run|check|pr <REQ-nnn>",
-  async run(context) {
+  async run(given) {
+    const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
     const [name, request, ...rest] = context.args;
     if ((name !== "run" && name !== "check" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);

@@ -7,7 +7,7 @@ export interface AmendStory {
   readonly dependsOn: readonly string[];
 }
 
-const BUILD_CHECKLIST = /\/checklists\/build-S-[^/]+\.yaml$/;
+const BUILD_CHECKLIST = /\/checklists\/(?:build-S-[^/]+|acceptance)\.yaml$/;
 const MIN_REASON = 10;
 
 function number(id: string): number {
@@ -30,7 +30,7 @@ export function amendTargets(stories: readonly AmendStory[], target: string): st
   return [...reached].sort((a, b) => number(a) - number(b));
 }
 
-/** The amended files: the changed files under the request folder, `build` checklists and the `committed` paths left out. Pure. */
+/** The amended files: the changed files under the request folder, `build` and `acceptance` checklists and the `committed` paths left out. Pure. */
 export function amendedFiles(changed: readonly string[], request: string, committed: readonly string[] = []): string[] {
   const prefix = `.factory/requests/${request}/`;
   const done = new Set(committed);
