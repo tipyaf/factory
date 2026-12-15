@@ -114,6 +114,18 @@ async function checkVersion(bin: string, cwd: string): Promise<Problem[]> {
   return [];
 }
 
+/** The output without its `result` events: one written after a stop signal says nothing of the run as it was ended. */
+function withoutResult(stdout: string): string {
+  const isResult = (line: string): boolean => {
+    try {
+      return (JSON.parse(line) as Json | null)?.["type"] === "result";
+    } catch {
+      return false;
+    }
+  };
+  return splitLines("", `${stdout}\n`).lines.filter((line) => !isResult(line)).join("\n");
+}
+
 /** The events of a run as they are read, and what the context asks of the engine (REQ-035/S-4). */
 class LiveRun {
   readonly events: Json[] = [];
@@ -194,8 +206,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const rawRef = `${RAW_DIR}${runId}.jsonl`;
   await mkdir(join(input.root, RAW_DIR), { recursive: true });
   await writeFile(join(input.root, rawRef), result.stdout);
-  const parsed = parseRunOutput(result.stdout);
   const stop = live?.stop ?? null;
+  const parsed = parseRunOutput(stop === null ? result.stdout : withoutResult(result.stdout));
   const output = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };
   const recorded = await recordRun({
     root: input.root,
