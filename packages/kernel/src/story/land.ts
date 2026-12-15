@@ -24,6 +24,15 @@ export interface CommitOrderInput {
   /** `tests` for a test-only story: the red commit alone; default `code`. */
   readonly kind?: StoryKind;
   readonly predictedFiles?: readonly string[];
+  /** Review commits of withdrawn rounds, oldest first, none of them a second review commit; default 0. */
+  readonly supersededRounds?: number;
+}
+
+/** The `review_red` records of the target's current attempt that come before its latest `review_superseded`; 0 without one. Pure. */
+export function supersededRounds(steps: readonly StepRecord[], target: string): number {
+  const mine = attemptSteps(steps, target);
+  const at = mine.map((record) => record.step).lastIndexOf("review_superseded");
+  return at < 0 ? 0 : mine.slice(0, at).filter((record) => record.step === "review_red").length;
 }
 
 function order(message: string): Problem {
@@ -64,7 +73,7 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   for (const commit of rest) {
     if (commit.subject === review) {
       if (!afterGreen) problems.push(order(`${named(commit)} comes before the green commit`));
-      else if (reviews > 0) problems.push(order(`${named(commit)} is a second review commit`));
+      else if (reviews > (input.supersededRounds ?? 0)) problems.push(order(`${named(commit)} is a second review commit`));
       else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
       reviews += 1;
       continue;
