@@ -104,11 +104,11 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
       stories.push({ fileName: name, text: (await fs.readText(join(storiesDir, name))) ?? "" });
     }
     files += 1 + stories.length;
-    const found = checkRequestSpecs({ folder: basename(folder), requestText, stories, ruleIds, componentIds });
-    problems.push(...found.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
-
     const planPath = join(folder, "architecture.md");
     const planText = await fs.readText(planPath);
+    const found = checkRequestSpecs({ folder: basename(folder), requestText, stories, ruleIds, componentIds, ...(planText === undefined ? {} : { planText }) });
+    problems.push(...found.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
+
     const adrDir = join(folder, "adr");
     const proposals = [];
     for (const name of await listNames(fs, adrDir, (entry) => entry.endsWith(".md"))) {

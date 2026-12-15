@@ -10,6 +10,8 @@ export interface SpecWritePlanInput {
   readonly requestText: string | undefined;
   /** The spec files already in the request folder, each as `<folder>/<name>`. */
   readonly existing: readonly string[];
+  /** The request's `architecture.md`, when it has one, and whether its `architecture` gate is valid (REQ-030/S-7). */
+  readonly plan?: { readonly text: string; readonly gated: boolean };
 }
 
 export interface SpecWritePlan {
@@ -48,6 +50,9 @@ export function specWritePlan(input: SpecWritePlanInput): SpecWritePlan {
       if (!hasText(read.file, title)) problems.push({ ...problem("SPEC_WRITE_REQUEST_INVALID", `section \`${title}\` has no text`, findSection(read.file, title)?.heading ?? 1), path });
     }
   }
+  if (input.plan !== undefined && !input.plan.gated) {
+    problems.push({ ...problem("SPEC_WRITE_PLAN_NOT_GATED", `architecture.md of ${request} has no passing architecture gate; run fx gate architecture ${request}`, 1), path: `.factory/requests/${request}/architecture.md` });
+  }
   return { problems };
 }
 
@@ -64,6 +69,8 @@ export interface SpecWritePromptInput {
   readonly components: Readonly<Record<string, { readonly path: string; readonly businessLogic: readonly string[]; readonly io: readonly string[] }>>;
   readonly rules: readonly { readonly id: string; readonly text: string }[];
   readonly writablePaths: readonly string[];
+  /** The text of the request's gated `architecture.md`, quoted in the prompt. */
+  readonly planText?: string;
   readonly templates: PromptTemplates;
 }
 
@@ -79,6 +86,7 @@ export function specWritePrompt(input: SpecWritePromptInput): string {
     components: components.join("\n"),
     rules: ruleSections(input.rules),
     writable: input.writablePaths.map((path) => `- ${path}`).join("\n"),
+    plan: input.planText?.trim() ?? "",
   });
 }
 

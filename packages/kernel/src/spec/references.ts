@@ -1,5 +1,6 @@
+import { readPlan } from "./architecture.ts";
 import { problem, type Cited } from "./common.ts";
-import type { Problem } from "./read.ts";
+import { parseSpecText, type Problem } from "./read.ts";
 import { checkRequestSource } from "./request.ts";
 import { checkStorySource, type StorySummary } from "./story.ts";
 
@@ -16,6 +17,8 @@ export interface RequestSpecs {
   readonly stories: readonly StoryText[];
   readonly ruleIds: ReadonlySet<string>;
   readonly componentIds: ReadonlySet<string>;
+  /** The text of the request's `architecture.md`, when it has one. */
+  readonly planText?: string;
 }
 
 function at(path: string, problems: readonly Problem[]): Problem[] {
@@ -72,6 +75,60 @@ export function findCycles(stories: readonly Dependent[]): Cycle[] {
   return cycles;
 }
 
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === new Set(a).size && a.every((item) => b.includes(item)) && b.every((item) => a.includes(item));
+}
+
+/** The lines of a story file's `predicted_files` entries, each with its path. */
+function predictedFiles(text: string): { path: string; line: number }[] {
+  const read = parseSpecText(text);
+  const listed = read.ok ? read.file.frontMatter["predicted_files"] : undefined;
+  if (!Array.isArray(listed)) return [];
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const key = lines.findIndex((line) => line.startsWith("predicted_files:")) + 1;
+  return listed
+    .filter((item): item is string => typeof item === "string")
+    .map((path) => {
+      const found = lines.findIndex((line, index) => index >= key && line.trim().replace(/^-\s*/, "").replace(/^["']|["']$/g, "") === path && line.trim().startsWith("-"));
+      return { path, line: found === -1 ? Math.max(key, 1) : found + 1 };
+    });
+}
+
+/** The stories against the plan: the same stories, components and dependencies, and files among the plan's. */
+function planProblems(planText: string, stories: readonly StoryText[], summaries: ReadonlyMap<string, StorySummary>): Problem[] {
+  const plan = readPlan(planText);
+  const problems: Problem[] = [];
+  const files = new Map(stories.map((story) => [story.fileName.replace(/\.md$/, ""), story]));
+  const planned = new Set(plan.stories.map((story) => story.id));
+  const at = (path: string, code: string, message: string, line: number): void => {
+    problems.push({ ...problem(code, message, line), path });
+  };
+  for (const item of plan.stories) {
+    const file = files.get(item.id);
+    if (file === undefined) {
+      at("architecture.md", "PLAN_STORY_MISSING", `${item.id} is planned but has no story file`, item.line);
+      continue;
+    }
+    const path = `stories/${file.fileName}`;
+    const summary = summaries.get(item.id);
+    if (summary?.component !== undefined && summary.component.id !== item.component) {
+      at(path, "PLAN_COMPONENT_MISMATCH", `${item.id} is of component ${summary.component.id}; architecture.md plans ${item.component ?? "none"}`, summary.component.line);
+    }
+    if (summary !== undefined && !sameSet(summary.dependsOn.map((cited) => cited.id), item.dependsOn)) {
+      const line = summary.dependsOn[0]?.line ?? 1;
+      at(path, "PLAN_DEPENDS_MISMATCH", `${item.id} depends on ${summary.dependsOn.map((cited) => cited.id).join(", ") || "none"}; architecture.md plans ${item.dependsOn.join(", ") || "none"}`, line);
+    }
+    for (const entry of predictedFiles(file.text).filter((listed) => !item.files.includes(listed.path))) {
+      at(path, "PLAN_FILES_OUTSIDE", `${item.id} predicts ${entry.path}, which architecture.md does not list for it`, entry.line);
+    }
+  }
+  for (const story of stories) {
+    const id = story.fileName.replace(/\.md$/, "");
+    if (!planned.has(id)) at(`stories/${story.fileName}`, "PLAN_STORY_UNPLANNED", `${id} is not in architecture.md`, 1);
+  }
+  return problems;
+}
+
 /**
  * Checks one request folder: the request, each story, and the references between them and to rules and
  * components. Pure. Each problem's `path` is relative to the request folder.
@@ -90,6 +147,7 @@ export function checkRequestSpecs(specs: RequestSpecs): Problem[] {
   const storyIds = new Set(specs.stories.map((story) => story.fileName.replace(/\.md$/, "")));
   const summaries: StorySummary[] = [];
   const paths = new Map<string, string>();
+  const byId = new Map<string, StorySummary>();
   const ordered = [...specs.stories].sort(
     (a, b) => storyNumber(a.fileName.replace(/\.md$/, "")) - storyNumber(b.fileName.replace(/\.md$/, "")),
   );
@@ -109,11 +167,13 @@ export function checkRequestSpecs(specs: RequestSpecs): Problem[] {
     if (summary !== undefined) {
       summaries.push(summary);
       paths.set(summary.id, path);
+      byId.set(story.fileName.replace(/\.md$/, ""), summary);
     }
   }
   for (const cycle of findCycles(summaries)) {
     const message = `dependency cycle: ${cycle.path.join(" → ")}`;
     problems.push({ ...problem("DEPENDENCY_CYCLE", message, cycle.line), path: paths.get(cycle.story) ?? "" });
   }
+  if (specs.planText !== undefined && specs.stories.length > 0) problems.push(...planProblems(specs.planText, ordered, byId));
   return problems;
 }

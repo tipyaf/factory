@@ -58,6 +58,17 @@ async function earlierStages(input: GateInput, storyPath: string): Promise<Probl
   return problems;
 }
 
+/** A request's plan, when it has one, needs a passing `architecture` gate that is still valid (S-7). */
+async function planRecordProblems(input: GateInput, folder: string): Promise<Problem[]> {
+  const request = input.target.split("/")[0] ?? "";
+  const path = `${folder}/architecture.md`;
+  const latest = latestRecord(input.records, "architecture", request);
+  if (latest?.result !== "pass") {
+    return [{ ...problem("PLAN_NOT_GATED", `architecture.md of ${request} has no passing architecture gate`, 1), path }];
+  }
+  return checkGateRecord(latest, input.root, input.fs);
+}
+
 async function decisionProblem(
   root: string,
   storyText: string,
@@ -174,6 +185,10 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   let dependsOn: string[] = [];
   let rules: string[] = [];
   let extra: string[] = [];
+  if (stage === "specs" && (await fs.readText(join(root, folder, "architecture.md"))) !== undefined) {
+    problems.push(...(await planRecordProblems(input, folder)).map((item) => recorded(item, `${folder}/architecture.md`)));
+    extra = [`${folder}/architecture.md`];
+  }
   if (isRequest) {
     const names = await fs.list(join(root, folder, "stories"));
     stories = names.filter((name) => STORY_FILE.test(name)).map((name) => name.slice(0, -3)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));

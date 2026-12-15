@@ -3,12 +3,13 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
+import { gateStatus } from "../gate/run.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import { checkProjectSpecs } from "../spec/check.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
-import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { GATES_FILE, parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
 import { pathsOutsideWritable, SPEC_WRITER_POLICY } from "../story/spec-stage.ts";
@@ -53,8 +54,10 @@ function stagedFs(root: string, request: string, staged: ReadonlyMap<string, str
   const folder = `.factory/requests/${request}`;
   const relativeTo = (path: string): string => relative(root, path).split(sep).join("/");
   const inside = (path: string): boolean => path === folder || path.startsWith(`${folder}/`);
+  // The plan is read from the main checkout, never from the worktree (REQ-030/S-7).
+  const plan = `${folder}/architecture.md`;
   return {
-    readText: async (path) => (inside(relativeTo(path)) ? staged.get(relativeTo(path)) : nodeFs.readText(path)),
+    readText: async (path) => (inside(relativeTo(path)) && relativeTo(path) !== plan ? staged.get(relativeTo(path)) : nodeFs.readText(path)),
     list: async (dir) => {
       const name = relativeTo(dir);
       if (!inside(name)) return nodeFs.list(dir);
@@ -95,7 +98,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(root: string, request: string, before: string, worktree: string): Promise<Run> {
+async function runInWorktree(root: string, request: string, before: string, worktree: string, planText: string | undefined): Promise<Run> {
   const none = (problems: readonly Problem[]): Run => ({ written: [], problems });
   const folder = `.factory/requests/${request}`;
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
@@ -113,6 +116,7 @@ async function runInWorktree(root: string, request: string, before: string, work
     components: config.components,
     rules,
     writablePaths,
+    ...(planText === undefined ? {} : { planText }),
     templates: await promptTemplates(),
   });
   const run = await runAgent({ root, agent: "spec-writer", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "spec_write", attempt: 1, reapProcesses: true, ...loaded.settings });
@@ -144,7 +148,7 @@ async function runInWorktree(root: string, request: string, before: string, work
 }
 
 /** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
-async function runSpecWriter(root: string, request: string, before: string): Promise<Run> {
+async function runSpecWriter(root: string, request: string, before: string, planText: string | undefined): Promise<Run> {
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/specs`;
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-specs`);
@@ -154,7 +158,7 @@ async function runSpecWriter(root: string, request: string, before: string): Pro
     await linkDependencies(root, worktree);
     await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
     await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
-    return await runInWorktree(root, request, before, worktree);
+    return await runInWorktree(root, request, before, worktree, planText);
   } catch (error) {
     return { written: [], problems: [failure("SPEC_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
@@ -166,12 +170,15 @@ async function runSpecWriter(root: string, request: string, before: string): Pro
 export async function specWrite(root: string, request: string, clock: Clock): Promise<SpecWriteOutcome> {
   const folder = join(root, ".factory", "requests", request);
   const requestText = await nodeFs.readText(join(folder, "request.md"));
-  const plan = specWritePlan({ request, requestText, existing: await existingSpecFiles(folder) });
+  const planText = await nodeFs.readText(join(folder, "architecture.md"));
+  const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+  const gated = planText !== undefined && ((await gateStatus(records, request, root, nodeFs)).architecture ?? null) !== null;
+  const plan = specWritePlan({ request, requestText, existing: await existingSpecFiles(folder), ...(planText === undefined ? {} : { plan: { text: planText, gated } }) });
   if (plan.problems.length > 0 || requestText === undefined) return { ok: false, written: [], stories: 0, problems: plan.problems };
 
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
   const run: Run = (await noFollowAnySupported())
-    ? await runSpecWriter(root, request, requestText)
+    ? await runSpecWriter(root, request, requestText, planText)
     : { written: [], problems: [failure("SPEC_WRITE_COPY_UNSAFE", PLATFORM_REFUSAL)] };
   const ok = run.problems.length === 0;
   const files = run.written.map((file) => file.path).sort();
