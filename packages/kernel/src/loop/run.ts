@@ -127,7 +127,7 @@ export async function storyStatus(context: StoryContext): Promise<string[]> {
 }
 
 /** Clears the open defect with a `build` override record and an overridden gate record (REQ-004/S-7, REQ-006/S-2). */
-export async function retryStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor): Promise<StepOutcome> {
+export async function retryStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor, newReview = false): Promise<StepOutcome> {
   const { root, target, config } = context;
   const name = (await git(["config", "user.name"], root)).stdout.trim();
   const plan = planRetry({
@@ -136,6 +136,7 @@ export async function retryStory(context: StoryContext, reason: string, cause: s
     target,
     reason,
     cause,
+    newReview,
     ...(actor === undefined ? {} : { actor }),
     by: name === "" ? "unknown" : name,
     level: config.level,

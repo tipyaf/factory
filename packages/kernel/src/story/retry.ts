@@ -9,6 +9,7 @@ import type { StepRecord } from "./steps.ts";
 export interface RetryInput {
   readonly actor?: Actor;
   readonly cause?: string;
+  readonly newReview?: boolean;
   readonly steps: readonly StepRecord[];
   readonly overrides: readonly OverrideRecord[];
   readonly target: string;
@@ -34,8 +35,10 @@ export function planRetry(input: RetryInput): RetryPlan {
   const badCause = checkCause(cause);
   if (badCause !== undefined) problems.push(badCause);
   if (defect === undefined) problems.push(problem("RETRY_NOTHING", `${target} has no open defect`, 1));
+  const current = currentReview(input.steps, target);
+  if (defect !== undefined && input.newReview === true && current === undefined) problems.push(problem("RETRY_NO_REVIEW", `${target} has no current review to withdraw`, 1));
   if (defect === undefined || problems.length > 0) return { ok: false, problems };
-  const review = cause === "spec" ? currentReview(input.steps, target) : undefined;
+  const review = cause === "spec" || input.newReview === true ? current : undefined;
   return {
     ok: true,
     override: { at, level, stage: "build", target, by, reason, previous_result: "fail", ...(cause === undefined ? {} : { cause: cause as OverrideCause }), ...(actor === undefined ? {} : { actor }) },
