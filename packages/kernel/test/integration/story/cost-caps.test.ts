@@ -37,7 +37,7 @@ function runRecord(target: string, cost: number, step = "red", at = "2026-12-07T
 async function started(repo: StoryRepo, spentOn: string, cost: number): Promise<void> {
   const start = await fx(["story", "start", TARGET], repo.root);
   if (start.code !== 0) throw new Error(`start failed: ${start.stdout}${start.stderr}`);
-  await appendLine(repo.root, RUNS, runRecord(spentOn, cost));
+  await appendLine(repo.root, RUNS, runRecord(spentOn, cost, "red", new Date(Date.now() + 1000).toISOString()));
 }
 
 describe("REQ-014/S-1 fx story run with cost caps", () => {
