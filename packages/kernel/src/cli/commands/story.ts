@@ -8,6 +8,7 @@ import { redStep } from "../../loop/red.ts";
 import { retryStory, runStory, storyStatus, type StoryRun } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { parseReasonAndCause, readActor } from "../../gate/override.ts";
+import { commitStateRecords, type StateCommitOutcome } from "../../loop/state-commit.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
@@ -79,6 +80,19 @@ function valid(name: string, target: string | undefined, rest: readonly string[]
   return rest.length === 0 && (name in STEPS || name === "run" || name === "status");
 }
 
+/** The text lines a state commit adds to a command's output (REQ-034/S-1). */
+export function stateLines(request: string, outcome: StateCommitOutcome, pushed: boolean): string[] {
+  if ("problems" in outcome) return outcome.problems.map((item) => `${item.code} ${item.message}`);
+  if (outcome.state === "unchanged") return ["state unchanged"];
+  if (outcome.state === "no-branch") return [`state not committed: fx/${request}/integration is missing or merged`];
+  return [`state committed: ${outcome.commit.slice(0, 7)}${pushed ? "" : " (not pushed)"}`];
+}
+
+/** The `--json` fields a state commit adds to a command's output. */
+export function stateFields(outcome: StateCommitOutcome): Record<string, unknown> {
+  return "problems" in outcome ? { problems: outcome.problems } : { state: outcome.state };
+}
+
 /** `fx story correct`: appends the correction record of a landed story (REQ-020/S-6). */
 function invalidActor(context: CommandContext, json: boolean, found: Problem): number {
   context.stdout(json ? JSON.stringify({ problems: [found] }) + "\n" : `${found.code} ${found.message}\n`);
@@ -102,8 +116,10 @@ async function correct(context: CommandContext, json: boolean, root: string, tar
     return EXIT.problems;
   }
   await appendRecord(join(root, CORRECTIONS_FILE), plan.correction);
-  context.stdout(json ? JSON.stringify({ step: "correct", target, ok: true, correction: plan.correction }) + "\n" : `corrected ${target}: ${plan.correction.cause}\n`);
-  return EXIT.ok;
+  const state = await commitStateRecords(root, target.split("/")[0] ?? "", `state(${target}): correction`);
+  const refused = "problems" in state;
+  context.stdout(json ? JSON.stringify({ step: "correct", target, ok: !refused, correction: plan.correction, ...stateFields(state) }) + "\n" : [`corrected ${target}: ${plan.correction.cause}`, ...stateLines(target.split("/")[0] ?? "", state, true)].map((line) => `${line}\n`).join(""));
+  return refused ? EXIT.problems : EXIT.ok;
 }
 
 /** `fx story <step> <target>`, `fx story run|status <target>` and `fx story retry` (REQ-004). */
