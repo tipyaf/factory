@@ -62,7 +62,7 @@ async function write(base: CommandContext, all: readonly string[]): Promise<numb
     return EXIT.usage;
   }
   const clock = (): string => new Date().toISOString();
-  const outcome = noGate ? { ...(await specWrite(root, request, clock)), gates: [], gateProblems: [], gated: false } : await specWriteGated(root, request, clock);
+  const outcome = noGate ? { ...(await specWrite(root, request, clock)), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await specWriteGated(root, request, clock);
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
   const problems = [...copyProblems, ...outcome.gateProblems];
   if (context.json) {
@@ -77,7 +77,7 @@ async function write(base: CommandContext, all: readonly string[]): Promise<numb
     const lines = outcome.gateProblems.map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
     const gates = outcome.gates.map((record) => `gate specs ${record.target}: ${record.result}\n`);
     const last = outcome.ok
-      ? `amended ${request}: ${String(outcome.written.length)} files, re-gated ${outcome.gates.map((record) => record.target).join(", ")}\n`
+      ? `amended ${request}: ${String(outcome.amendedFiles.length)} files, re-gated ${outcome.gates.map((record) => record.target).join(", ")}\n`
       : `fix the files, then run fx spec amend ${request} --reason "<text>"\n`;
     context.stdout([head, ...gates, ...lines, last].join(""));
   }

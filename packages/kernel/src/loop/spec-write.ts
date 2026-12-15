@@ -248,6 +248,8 @@ export interface SpecWriteGatedOutcome extends SpecWriteOutcome {
   readonly gateProblems: readonly RecordedProblem[];
   /** True when the gate ran. */
   readonly gated: boolean;
+  /** The files the amendment committed (the copied ones and any other change of the request). */
+  readonly amendedFiles: readonly string[];
 }
 
 export const SPEC_WRITE_REASON = "specs written by the spec writer";
@@ -255,7 +257,7 @@ export const SPEC_WRITE_REASON = "specs written by the spec writer";
 /** `fx spec write <REQ-nnn>`: S-5's run, then the gate and the commit of `fx spec amend` (REQ-028/S-6). */
 export async function specWriteGated(root: string, request: string, clock: Clock): Promise<SpecWriteGatedOutcome> {
   const written = await specWrite(root, request, clock);
-  if (!written.ok) return { ...written, gates: [], gateProblems: [], gated: false };
+  if (!written.ok) return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [] };
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
   const outcome = await amendSpec({ root, target: request, reason: SPEC_WRITE_REASON });
   const gateProblems = [...outcome.problems.map((item) => recorded(item)), ...outcome.gates.flatMap((record) => record.problems)];
@@ -267,5 +269,5 @@ export async function specWriteGated(root: string, request: string, clock: Clock
     result: outcome.ok ? "pass" : "fail",
     ...(outcome.ok ? {} : { problems: gateProblems }),
   });
-  return { ...written, ok: outcome.ok, gates: outcome.gates, gateProblems, gated: true, problems: [] };
+  return { ...written, ok: outcome.ok, gates: outcome.gates, gateProblems, gated: true, amendedFiles: outcome.files, problems: [] };
 }
