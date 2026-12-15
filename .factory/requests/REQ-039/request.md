@@ -37,4 +37,4 @@ Kernel hotfix request of ADR-0067 for the defects that parked REQ-035 and REQ-02
 
 **Fail before the code.** Each AC fails on `origin/main` (`829f568`) and on the three parked integration branches, which hold no part of the fix.
 
-**Size.** S-1: four source files, small edits, one unit AC and one integration AC, about 3 USD of build. S-2: two source files, one integration AC with two cases, about 3 USD. Plus the specs gate runs. Both under the 5 USD story cap (ADR-0066).
+**Size.** S-1: five source files, small edits, one unit AC and one integration AC, about 3 USD of build. S-2: two source files, one integration AC with two cases, about 3 USD. Plus the specs gate runs. Both under the 5 USD story cap (ADR-0066).
