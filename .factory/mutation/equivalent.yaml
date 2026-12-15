@@ -223,12 +223,12 @@ mutants:
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
   - file: packages/kernel/src/check/coverage.ts
-    line: 25
+    line: 27
     mutator: EqualityOperator
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
   - file: packages/kernel/src/check/coverage.ts
-    line: 46
+    line: 48
     mutator: EqualityOperator
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
