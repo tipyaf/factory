@@ -119,19 +119,22 @@ async function unsafeDestinations(root: string, request: string, paths: readonly
   return [...named].map((name) => failure("SPEC_WRITE_COPY_UNSAFE", `${name} ${UNSAFE}`, name));
 }
 
+/** Every temporary file is created before any rename, so a failure while creating them leaves the main checkout as it was. */
 async function copyFiles(root: string, files: readonly StagedFile[]): Promise<void> {
-  for (const file of files) {
-    const destination = join(root, file.path);
-    await mkdir(dirname(destination), { recursive: true });
-    const temporary = join(dirname(destination), `.${basename(destination)}.${randomUUID()}.tmp`);
-    try {
+  const pending: { temporary: string; destination: string }[] = [];
+  try {
+    for (const file of files) {
+      const destination = join(root, file.path);
+      await mkdir(dirname(destination), { recursive: true });
+      const temporary = join(dirname(destination), `.${basename(destination)}.${randomUUID()}.tmp`);
       await writeFile(temporary, file.bytes, { flag: "wx" });
-      await rename(temporary, destination);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
+      pending.push({ temporary, destination });
     }
+  } catch (error) {
+    await Promise.all(pending.map((item) => rm(item.temporary, { force: true })));
+    throw error;
   }
+  for (const item of pending) await rename(item.temporary, item.destination);
 }
 
 interface Run {
@@ -184,6 +187,8 @@ async function runInWorktree(root: string, request: string, before: string, work
   if (now === undefined || fingerprintText(now) !== fingerprintText(before)) {
     return none([failure("SPEC_WRITE_REQUEST_CHANGED", `request.md of ${request} changed in the main checkout while the spec writer ran; nothing was copied`, `${folder}/request.md`)]);
   }
+  const appeared = specWritePlan({ request, requestText: now, existing: await existingSpecFiles(join(root, folder)) }).problems.filter((item) => item.code === "SPEC_WRITE_EXISTS");
+  if (appeared.length > 0) return none(appeared);
   const unsafe = await unsafeDestinations(root, request, files.map((file) => file.path));
   if (unsafe.length > 0) return none(unsafe);
 

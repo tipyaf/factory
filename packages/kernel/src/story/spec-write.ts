@@ -142,6 +142,7 @@ export function checklistProblems(request: string, name: string, text: string): 
   const checked = checkChecklistText(text);
   const problems = [...checked.problems];
   const story = /^specs-S-(\d+)\.yaml$/.exec(name);
+  if (story === null && name !== "specs.yaml") problems.push(problem("CHECKLIST_NAME", `${name} is neither specs.yaml nor specs-S-<n>.yaml`, 1));
   const expected = story === null ? request : `${request}/S-${story[1] ?? ""}`;
   if (checked.checklist !== undefined) {
     if (checked.checklist.stage !== "specs") problems.push(problem("CHECKLIST_STAGE", `stage is ${checked.checklist.stage}; the spec writer's checklists are of stage specs`, 1));
