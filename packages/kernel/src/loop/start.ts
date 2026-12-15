@@ -78,7 +78,7 @@ export async function startStory(context: StoryContext, clock: Clock): Promise<S
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const status = await gateStatus(records, target, root, nodeFs);
   const steps = await readSteps(root);
-  const problems = startProblems({ target, specsPassed: status.specs !== null, dependsOn: context.dependsOn, steps });
+  const problems = startProblems({ target, specsPassed: (status.specs ?? null) !== null, dependsOn: context.dependsOn, steps });
   if (problems.length > 0) return { ok: false, problems };
 
   if (!(await branchExists(root, names.integrationBranch))) await gitOk(["branch", names.integrationBranch, config.mainBranch], root);

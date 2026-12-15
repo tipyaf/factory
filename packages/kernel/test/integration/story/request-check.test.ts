@@ -214,3 +214,134 @@ describe("REQ-023/S-1 fx request check installs the dependencies", () => {
     }, { ".factory/profiles/node-ts.yaml": profile });
   });
 });
+
+const GATES = ".factory/state/gates.jsonl";
+const ACCEPTANCE = ".factory/requests/REQ-010/checklists/acceptance.yaml";
+const ITEMS = ["stories-landed", "tests-green", "profile-checks-pass", "coverage-complete"];
+
+interface AcceptanceItem {
+  readonly id: string;
+  readonly state: string;
+  readonly reason?: string;
+}
+
+async function acceptanceItems(root: string): Promise<AcceptanceItem[]> {
+  return (parse(await readFile(join(root, ACCEPTANCE), "utf8")) as { items: AcceptanceItem[] }).items;
+}
+
+async function gatesText(root: string): Promise<string> {
+  return readFile(join(root, GATES), "utf8").catch(() => "");
+}
+
+/** Gives the main checkout an `origin` whose `main` gained one commit, as `originAhead` of `sync.test.ts`; returns it. */
+async function originAhead(repo: StoryRepo): Promise<string> {
+  const bare = join(repo.root, "..", "origin.git");
+  const other = join(repo.root, "..", "other");
+  await git(["clone", "-q", "--bare", repo.root, bare], repo.root);
+  await git(["remote", "add", "origin", bare], repo.root);
+  await git(["fetch", "-q", "origin"], repo.root);
+  await git(["clone", "-q", bare, other], repo.root);
+  await git(["config", "user.name", "Ada"], other);
+  await git(["config", "user.email", "ada@example.com"], other);
+  const committed = await readFile(join(other, STEPS), "utf8").catch(() => "");
+  const local = await readFile(join(repo.root, STEPS), "utf8");
+  const added = local.slice(committed.length).split("\n").slice(0, 2).map((line) => line + "\n").join("");
+  await mkdir(dirname(join(other, STEPS)), { recursive: true });
+  await writeFile(join(other, STEPS), committed + added);
+  await mkdir(join(other, "docs"), { recursive: true });
+  await writeFile(join(other, "docs/x.md"), "# X\n");
+  await git(["add", "-A"], other);
+  await git(["commit", "-q", "-m", "state(REQ-010/S-1): records"], other);
+  await git(["push", "-q", "origin", "main"], other);
+  return git(["rev-parse", "HEAD"], other);
+}
+
+describe("REQ-027/S-3 fx request check records the acceptance gate", () => {
+  it("REQ-027/S-3/AC-3 a passing request check records a passing acceptance gate, run after run", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, PASSING, BOTH);
+      const first = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(first.code, first.stdout + first.stderr).toBe(0);
+      expect(lines(first.stdout)).toContain("acceptance gate: pass");
+      const second = await fx(["request", "check", "REQ-010", "--json"], repo.root);
+      expect(second.code, second.stdout + second.stderr).toBe(0);
+      const report = JSON.parse(second.stdout) as Record<string, unknown>;
+      expect(report["acceptance"]).toBe("pass");
+      const items = await acceptanceItems(repo.root);
+      expect(items.map((item) => [item.id, item.state])).toEqual(ITEMS.map((id) => [id, "covered"]));
+      const gates = (await jsonLines(repo.root, GATES)).slice(-2);
+      expect(gates).toHaveLength(2);
+      for (const gate of gates) expect(gate).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "pass" });
+      const steps = (await jsonLines(repo.root, STEPS)).slice(-2);
+      for (const step of steps) expect(step).toMatchObject({ step: "request_checked", target: "REQ-010", result: "pass" });
+    }, files);
+  });
+
+  it("REQ-027/S-3/AC-4 a failing unit test records a failing acceptance gate naming it", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { ...PASSING, [RED_TEST_FILE]: RED_TEST.replace("toBe(4)", "toBe(5)") }, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("acceptance gate: fail");
+      const gate = (await jsonLines(repo.root, GATES)).at(-1);
+      expect(gate).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "fail" });
+      const problems = (gate?.["problems"] ?? []) as { code: string; message: string }[];
+      const notCovered = problems.filter((item) => item.code === "ITEM_NOT_COVERED").map((item) => item.message);
+      expect(notCovered.some((message) => message.includes("tests-green") && message.includes("unit tests fails")), JSON.stringify(problems)).toBe(true);
+      const last = (await jsonLines(repo.root, STEPS)).at(-1);
+      expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", result: "fail" });
+      expect(last?.["attributed"]).toEqual({ "REQ-010/S-1": ["REQ-010/S-1/AC-1 doubles"] });
+    }, files);
+  });
+
+  it("REQ-027/S-3/AC-5 a failed install is recorded too, a request not landed records nothing", async () => {
+    const profile = await installProfile("echo store missing >&2; exit 3");
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, PASSING, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("acceptance gate: fail");
+      expect(await acceptanceItems(repo.root)).toEqual([
+        { id: "stories-landed", state: "covered", anchor: ".factory/requests/REQ-010/request.md#stories" },
+        { id: "tests-green", state: "missing", reason: "install fails" },
+        { id: "profile-checks-pass", state: "missing", reason: "not run: install fails" },
+        { id: "coverage-complete", state: "missing", reason: "not run: install fails" },
+      ]);
+      const gate = (await jsonLines(repo.root, GATES)).at(-1);
+      expect(gate).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "fail" });
+    }, { ".factory/profiles/node-ts.yaml": profile });
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, PASSING, ["REQ-010/S-1"]);
+      const before = await gatesText(repo.root);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("REQUEST_NOT_LANDED");
+      expect(await exists(join(repo.root, ACCEPTANCE))).toBe(false);
+      expect(await gatesText(repo.root)).toBe(before);
+    }, { ".factory/profiles/node-ts.yaml": await fixtureProfile() });
+  });
+
+  it("REQ-027/S-3/AC-7 fx state sync keeps the acceptance checklist and the local records", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, PASSING, BOTH);
+      const checked = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(checked.code, checked.stdout + checked.stderr).toBe(0);
+      const checklist = await readFile(join(repo.root, ACCEPTANCE), "utf8");
+      const gates = await jsonLines(repo.root, GATES);
+      const steps = await jsonLines(repo.root, STEPS);
+      const target = await originAhead(repo);
+      const result = await fx(["state", "sync"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain("SYNC_DIRTY");
+      expect(await git(["rev-parse", "HEAD"], repo.root)).toBe(target);
+      expect(await readFile(join(repo.root, ACCEPTANCE), "utf8")).toBe(checklist);
+      const gatesAfter = await jsonLines(repo.root, GATES);
+      for (const record of gates) expect(gatesAfter).toContainEqual(record);
+      const stepsAfter = await jsonLines(repo.root, STEPS);
+      for (const record of steps) expect(stepsAfter).toContainEqual(record);
+    }, files);
+  });
+});

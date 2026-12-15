@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../../../src/measure/record.ts";
+import type { GateRecord } from "../../../src/state/records.ts";
 import { prBody, prDecision } from "../../../src/story/pr-body.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
@@ -56,6 +57,17 @@ function opened(head: string, url: string): StepRecord {
 
 const LANDED = step({ step: "landed" });
 
+const ACCEPTED: GateRecord = {
+  at: "2026-12-07T10:00:00.000Z",
+  level: "L1",
+  stage: "acceptance",
+  target: "REQ-010",
+  result: "pass",
+  problems: [],
+  fingerprints: { ".factory/requests/REQ-010/request.md": "sha256:0" },
+  overridden: false,
+};
+
 const NOT_CHECKED = {
   code: "REQUEST_NOT_CHECKED",
   message: `REQ-010 has no passing request check at the tip ${H.slice(0, 7)} of its integration branch; run fx request check REQ-010`,
@@ -95,24 +107,24 @@ describe("REQ-024/S-2 the pull request body and decision", () => {
 
   it("REQ-024/S-2/AC-3 refuses a failed check or a check at another head", () => {
     for (const steps of [[checked(H, "fail")], [checked(H2, "pass")]]) {
-      expect(prDecision("REQ-010", H, steps)).toEqual({ kind: "refused", problem: NOT_CHECKED });
+      expect(prDecision("REQ-010", H, steps, ACCEPTED)).toEqual({ kind: "refused", problem: NOT_CHECKED });
     }
   });
 
   it("REQ-024/S-2/AC-3 refuses without a check of the request", () => {
     for (const steps of [[], [checked(H, "pass", undefined, "REQ-999")]]) {
-      expect(prDecision("REQ-010", H, steps)).toEqual({ kind: "refused", problem: NOT_CHECKED });
+      expect(prDecision("REQ-010", H, steps, ACCEPTED)).toEqual({ kind: "refused", problem: NOT_CHECKED });
     }
   });
 
   it("REQ-024/S-2/AC-4 reports the open PR at this head, the last pr_opened record deciding", () => {
-    expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U)])).toEqual({ kind: "already", url: U });
-    expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U), opened(H, U2)])).toEqual({ kind: "already", url: U2 });
-    expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U), LANDED])).toEqual({ kind: "already", url: U });
+    expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U)], ACCEPTED)).toEqual({ kind: "already", url: U });
+    expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U), opened(H, U2)], ACCEPTED)).toEqual({ kind: "already", url: U2 });
+    expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U), LANDED], ACCEPTED)).toEqual({ kind: "already", url: U });
   });
 
   it("REQ-024/S-2/AC-4 refuses an open PR at another head", () => {
-    const decision = prDecision("REQ-010", H, [checked(H, "pass"), opened(H2, U)]);
+    const decision = prDecision("REQ-010", H, [checked(H, "pass"), opened(H2, U)], ACCEPTED);
     expect(decision.kind).toBe("refused");
     if (decision.kind !== "refused") return;
     expect(decision.problem.code).toBe("PR_EXISTS");
@@ -120,12 +132,30 @@ describe("REQ-024/S-2 the pull request body and decision", () => {
   });
 
   it("REQ-024/S-2/AC-5 opens with the check's checks, none without the checks key", () => {
-    expect(prDecision("REQ-010", H, [checked(H, "pass", [{ name: "unit tests", ok: true }])])).toEqual({ kind: "open", checks: [{ name: "unit tests", ok: true }] });
-    expect(prDecision("REQ-010", H, [checked(H, "pass")])).toEqual({ kind: "open", checks: [] });
-    expect(prDecision("REQ-010", H, [checked(H, "pass"), LANDED])).toEqual({ kind: "open", checks: [] });
+    expect(prDecision("REQ-010", H, [checked(H, "pass", [{ name: "unit tests", ok: true }])], ACCEPTED)).toEqual({ kind: "open", checks: [{ name: "unit tests", ok: true }] });
+    expect(prDecision("REQ-010", H, [checked(H, "pass")], ACCEPTED)).toEqual({ kind: "open", checks: [] });
+    expect(prDecision("REQ-010", H, [checked(H, "pass"), LANDED], ACCEPTED)).toEqual({ kind: "open", checks: [] });
   });
 
   it("REQ-024/S-2/AC-5 refuses when the last check failed at another head", () => {
-    expect(prDecision("REQ-010", H, [checked(H, "pass"), checked(H2, "fail")])).toEqual({ kind: "refused", problem: NOT_CHECKED });
+    expect(prDecision("REQ-010", H, [checked(H, "pass"), checked(H2, "fail")], ACCEPTED)).toEqual({ kind: "refused", problem: NOT_CHECKED });
+  });
+});
+
+describe("REQ-027/S-4 the pull request decision reads the acceptance gate", () => {
+  it("REQ-027/S-4/AC-1 refuses without a valid acceptance gate, opens with one, after the earlier decisions", () => {
+    const steps = [checked("abc1234", "pass")];
+    const refused = prDecision("REQ-010", "abc1234", steps, null);
+    expect(refused.kind).toBe("refused");
+    if (refused.kind !== "refused") return;
+    expect(refused.problem.code).toBe("REQUEST_NOT_ACCEPTED");
+    expect(refused.problem.message).toBe("REQ-010 has no valid passing acceptance gate; run fx request check REQ-010, which records it");
+    expect(prDecision("REQ-010", "abc1234", steps, ACCEPTED)).toEqual({ kind: "open", checks: [] });
+
+    const failed = prDecision("REQ-010", "abc1234", [checked("abc1234", "fail")], null);
+    expect(failed.kind === "refused" ? failed.problem.code : failed.kind).toBe("REQUEST_NOT_CHECKED");
+    expect(prDecision("REQ-010", "abc1234", [checked("abc1234", "pass"), opened("abc1234", U)], null)).toEqual({ kind: "already", url: U });
+    const exists = prDecision("REQ-010", "abc1234", [checked("abc1234", "pass"), opened(H2, U)], null);
+    expect(exists.kind === "refused" ? exists.problem.code : exists.kind).toBe("PR_EXISTS");
   });
 });

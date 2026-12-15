@@ -129,10 +129,16 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);
-      const open = options.proofs === undefined ? [] : openProofs(options.proofs, await replayOnReviewedTests(options.proofs, context));
+      const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
+      const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
       if (open.length > 0) {
         await gitOk(["reset", "--soft", "HEAD~1"], worktree);
-        failures = [{ name: "review proofs", ok: false, output: problemLines(open) }];
+        const lines = (options.proofs ?? []).flatMap((item, index) => {
+          const still = openProofs([item], replays.slice(index, index + 1));
+          const output = replays[index]?.output ?? "";
+          return still.length === 0 ? [] : [problemLines(still), ...(output === "" ? [] : [output])];
+        });
+        failures = [{ name: "review proofs", ok: false, output: lines.join("\n") }];
         continue;
       }
       await appendStep(root, { at: clock(), level: config.level, target, step: options.step });

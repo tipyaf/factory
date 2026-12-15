@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "request_checked" | "pr_opened" | "alert" | "verify" | "context_restart" | "context_alert" | "context_tuned";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "context_restart" | "context_alert" | "context_tuned";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
@@ -28,6 +28,8 @@ export interface StepRecord {
   readonly problems?: readonly RecordedProblem[];
   /** `defect`: the verifier's diagnosis, or `null` when it gave none; absent when no verifier ran. */
   readonly diagnosis?: Diagnosis | null;
+  /** `defect`: the last 4000 characters of the failed checks' output; absent when there was none. */
+  readonly output?: string;
   /** `dispute` and `ruling` (REQ-009 notes): the number of the dispute, from 1. */
   readonly n?: number;
   /** `dispute`: the contested test, its title, the criterion, the claim and the evidence. */

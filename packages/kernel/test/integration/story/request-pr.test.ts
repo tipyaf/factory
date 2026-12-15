@@ -2,13 +2,24 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run } from "../../support/temp-workspace.ts";
-import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, REQ, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
 const URL = "https://example.test/pr/1";
 const AT = "2026-12-07T10:00:00.000Z";
 const SQUARE_FILE = "packages/kernel/src/square.ts";
 const SQUARE_GOOD = "export function square(n: number): number { return n * n; }\n";
+
+/** The acceptance checklist of REQ-010: the four items covered, anchored to the request's stories. */
+const ACCEPTANCE: Readonly<Record<string, string>> = {
+  [`${REQ}/checklists/acceptance.yaml`]: [
+    "format: 1",
+    "stage: acceptance",
+    "target: REQ-010",
+    "items:",
+    ...["stories-landed", "tests-green", "profile-checks-pass", "coverage-complete"].flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${REQ}/request.md#stories`]),
+  ].join("\n") + "\n",
+};
 
 interface FakeGh {
   readonly env: Readonly<Record<string, string>>;
@@ -105,6 +116,12 @@ async function checked(repo: StoryRepo, head: string, result: "pass" | "fail"): 
   });
 }
 
+/** Records a passing acceptance gate of REQ-010 with `fx gate acceptance`. */
+async function accepted(repo: StoryRepo): Promise<void> {
+  const gate = await fx(["gate", "acceptance", "REQ-010"], repo.root);
+  if (gate.code !== 0) throw new Error(`acceptance gate failed: ${gate.stdout}${gate.stderr}`);
+}
+
 async function originBranch(bare: string): Promise<string | null> {
   // `--git-dir` names the bare repository: a git configured with `safe.bareRepository=explicit` (the desktop terminal's environment) refuses one found from the working folder.
   const result = await run("git", ["--git-dir", bare, "rev-parse", "--verify", "-q", `refs/heads/${INTEGRATION}`], bare);
@@ -121,6 +138,7 @@ describe("REQ-022/S-4 fx request pr", () => {
       const bare = await bareOrigin(repo);
       const head = await landBoth(repo);
       await checked(repo, head, "pass");
+      await accepted(repo);
       const gh = await fakeGh(join(repo.root, "..", "fake gh"), `Creating pull request...\n${URL}`);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -132,7 +150,7 @@ describe("REQ-022/S-4 fx request pr", () => {
       expect(calls[0]).toContain("--body-file");
       const last = (await jsonLines(repo.root, STEPS)).at(-1);
       expect(last).toMatchObject({ target: "REQ-010", step: "pr_opened", head, url: URL });
-    });
+    }, ACCEPTANCE);
   });
 
   it("REQ-022/S-4/AC-2 a failed gh call reports PR_FAILED and records nothing", async () => {
@@ -140,6 +158,7 @@ describe("REQ-022/S-4 fx request pr", () => {
       await bareOrigin(repo);
       const head = await landBoth(repo);
       await checked(repo, head, "pass");
+      await accepted(repo);
       const gh = await fakeGh(join(repo.root, "..", "fake-gh"), "GraphQL: could not create the pull request", 1);
       const before = await jsonLines(repo.root, STEPS);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
@@ -147,7 +166,7 @@ describe("REQ-022/S-4 fx request pr", () => {
       expect(result.stdout + result.stderr).toContain("PR_FAILED");
       expect(result.stdout + result.stderr).toContain("could not create the pull request");
       expect(await jsonLines(repo.root, STEPS)).toEqual(before);
-    });
+    }, ACCEPTANCE);
   });
 
   it("REQ-022/S-4/AC-2 a gh call that prints no URL reports PR_FAILED and records nothing", async () => {
@@ -155,13 +174,14 @@ describe("REQ-022/S-4 fx request pr", () => {
       await bareOrigin(repo);
       const head = await landBoth(repo);
       await checked(repo, head, "pass");
+      await accepted(repo);
       const gh = await fakeGh(join(repo.root, "..", "fake-gh"), "");
       const before = await jsonLines(repo.root, STEPS);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(1);
       expect(result.stdout + result.stderr).toContain("PR_FAILED");
       expect(await jsonLines(repo.root, STEPS)).toEqual(before);
-    });
+    }, ACCEPTANCE);
   });
 
   it("REQ-022/S-4/AC-1 cites each story's land commit, not a later commit that mentions it", async () => {
@@ -171,11 +191,12 @@ describe("REQ-022/S-4 fx request pr", () => {
       const land = await git(["rev-parse", "--short", `${INTEGRATION}~1`], repo.root);
       const head = await followUp(repo);
       await checked(repo, head, "pass");
+      await accepted(repo);
       const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(lines(await gh.body())).toContain(`| REQ-010/S-1 | Double and half | ${land} |`);
-    });
+    }, ACCEPTANCE);
   });
 
   it("REQ-022/S-4/AC-3 a failed request check refuses the PR and pushes nothing", async () => {
@@ -223,6 +244,7 @@ describe("REQ-029/S-2 fx request pr lists what fix rounds changed in the tests",
       });
       const head = await landBoth(repo);
       await checked(repo, head, "pass");
+      await accepted(repo);
       const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -235,6 +257,51 @@ describe("REQ-029/S-2 fx request pr lists what fix rounds changed in the tests",
       expect(testLine).toBeGreaterThan(tests);
       expect(support).toBeGreaterThan(testLine);
       expect(supportLine).toBeGreaterThan(support);
-    });
+    }, ACCEPTANCE);
+  });
+});
+
+describe("REQ-027/S-4 fx request pr needs a valid acceptance gate", () => {
+  it("REQ-027/S-4/AC-2 refuses the PR without the acceptance gate, then opens it once the gate passed", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+
+      const refused = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(refused.code, refused.stdout + refused.stderr).toBe(1);
+      expect(refused.stdout + refused.stderr).toContain("REQUEST_NOT_ACCEPTED");
+      expect(await gh.calls()).toEqual([]);
+      expect(await originBranch(bare)).toBeNull();
+
+      const gate = await fx(["gate", "acceptance", "REQ-010"], repo.root);
+      expect(gate.code, gate.stdout + gate.stderr).toBe(0);
+
+      const opened = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(opened.code, opened.stdout + opened.stderr).toBe(0);
+      expect(lines(opened.stdout)).toContain(URL);
+      const calls = await gh.calls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.slice(0, 2)).toEqual(["pr", "create"]);
+    }, ACCEPTANCE);
+  });
+
+  it("REQ-027/S-4/AC-3 a story changed after the acceptance gate refuses the PR and pushes nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const head = await landBoth(repo);
+      await checked(repo, head, "pass");
+      await accepted(repo);
+      const story = join(repo.root, REQ, "stories", "S-2.md");
+      await writeFile(story, (await readFile(story, "utf8")) + "\nA changed line.\n");
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("REQUEST_NOT_ACCEPTED");
+      expect(await gh.calls()).toEqual([]);
+      expect(await originBranch(bare)).toBeNull();
+    }, ACCEPTANCE);
   });
 });
