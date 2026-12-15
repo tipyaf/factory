@@ -22,6 +22,8 @@ const REACH = "packages/kernel/src/story/reach.ts";
 const COVERAGE = "packages/kernel/src/check/coverage.ts";
 const PLAYBOOK = "packages/kernel/src/spec/playbook.ts";
 const PROJECT = "packages/kernel/src/spec/project.ts";
+const SANDBOX = "packages/kernel/src/story/sandbox.ts";
+const WORKTREE_GIT = "packages/kernel/src/story/worktree-git.ts";
 
 const STRYKER_TEXT = '"Stryker was here!"';
 const STRYKER_LIST = '["Stryker was here"]';
@@ -92,6 +94,13 @@ const EXPECTED: readonly Expected[] = [
   [PROJECT, 21, "BooleanLiteral", "false", 'get("components", true)'],
   [PROJECT, 45, "ConditionalExpression", "true", 'typeof level === "string"'],
   [PROJECT, 52, "BooleanLiteral", "false", 'get("components", true)'],
+  [SANDBOX, 74, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
+  [SANDBOX, 77, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
+  [SANDBOX, 87, "ConditionalExpression", "false", 'store === ""'],
+  [SANDBOX, 87, "StringLiteral", STRYKER_TEXT, 'store === ""'],
+  [SANDBOX, 209, "EqualityOperator", "index <= path.length", "index < path.length"],
+  [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
+  [WORKTREE_GIT, 21, "LogicalOperator", "base === undefined && name === undefined", "base === undefined || name === undefined"],
 ];
 
 function keyOf(file: string, line: number, mutator: string, replacement: string): string {
@@ -128,10 +137,10 @@ describe("recorded equivalent mutants", () => {
     }
   });
 
-  it("REQ-019/S-6/AC-1 the file is valid and holds the 53 entries, each once", () => {
+  it("REQ-019/S-6/AC-1 the file is valid and holds the 60 entries, each once", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(EXPECTED).toHaveLength(53);
+    expect(EXPECTED).toHaveLength(60);
     const recorded = entries.map((entry) => keyOf(entry.file, entry.line, entry.mutator, entry.replacement));
     const expected = EXPECTED.map((row) => rowKey(row));
     expect([...recorded].sort()).toEqual([...expected].sort());
@@ -147,10 +156,10 @@ describe("recorded equivalent mutants", () => {
     }
   });
 
-  it("REQ-024/S-3/AC-1 the file holds the 53 entries, and none for gate/run.ts line 102", () => {
+  it("REQ-024/S-3/AC-1 the file holds the 60 entries, and none for gate/run.ts line 102", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(entries).toHaveLength(53);
+    expect(entries).toHaveLength(60);
     const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
     expect(stale).toEqual([]);
     expect(entries.some((entry) => entry.file === RUN && entry.line === 117 && entry.mutator === "ArrayDeclaration")).toBe(true);
