@@ -93,7 +93,9 @@ async function acceptCommandRun(context: CommandContext, root: string, request: 
   const { accepted, checks, rounds, failed, problems } = outcome;
   if (context.json) {
     const report = rounds.map((round) => ({ target: round.target, result: round.result }));
-    context.stdout(JSON.stringify({ request, result: accepted ? "accepted" : "not accepted", checks, rounds: report, problems }) + "\n");
+    const stillFailing = { code: "REQUEST_STILL_FAILING", message: `still failing after the fix round: ${failed.join(", ")}`, line: 0 };
+    const reported = accepted || problems.length > 0 ? problems : [stillFailing];
+    context.stdout(JSON.stringify({ request, result: accepted ? "accepted" : "not accepted", checks, rounds: report, problems: reported }) + "\n");
     return accepted ? EXIT.ok : EXIT.problems;
   }
   const lines = rounds.map((round) => roundLine(round.target, round.result, round.problems));
