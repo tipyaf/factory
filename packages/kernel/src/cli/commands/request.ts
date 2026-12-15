@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { acceptanceFix } from "../../loop/acceptance-fix.ts";
 import { requestStories } from "../../loop/amend.ts";
 import { checkRequest } from "../../loop/request-check.ts";
 import { openRequestPr } from "../../loop/request-pr.ts";
@@ -7,12 +8,13 @@ import { runStory, type StoryRun } from "../../loop/run.ts";
 import { openStory } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { storyOrder } from "../../story/order.ts";
+import { roundLine } from "../../story/acceptance-fix.ts";
 import { attributionTitles, requestCheckLines } from "../../story/request.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun } from "./story.ts";
 
-const USAGE = "usage: fx request run|check|pr <REQ-nnn>\n";
+const USAGE = "usage: fx request run|check|fix|pr <REQ-nnn>\n";
 
 interface StoryReport {
   readonly target: string;
@@ -68,6 +70,18 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
   return passed && acceptance === "pass" ? EXIT.ok : EXIT.problems;
 }
 
+async function fixCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
+  const outcome = await acceptanceFix(root, request, () => new Date().toISOString());
+  const failed = outcome.problems.length > 0 || outcome.rounds.some((round) => round.result === "fail");
+  if (context.json) {
+    const rounds = outcome.rounds.map((round) => ({ target: round.target, result: round.result, problems: round.problems }));
+    context.stdout(JSON.stringify({ request, rounds, problems: outcome.problems }) + "\n");
+  } else {
+    context.stdout([...outcome.rounds.map((round) => roundLine(round.target, round.result, round.problems)), ...outcome.problems.map((item) => `${item.code} ${item.message}`)].map((line) => `${line}\n`).join(""));
+  }
+  return failed ? EXIT.problems : EXIT.ok;
+}
+
 async function prCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
   const outcome = await openRequestPr(root, request, () => new Date().toISOString());
   if (!outcome.ok) {
@@ -83,11 +97,11 @@ async function prCommandRun(context: CommandContext, root: string, request: stri
 /** `fx request run <REQ-nnn>`: runs the stories of a request in dependency order (REQ-022). */
 export const requestCommand: Command = {
   name: "request",
-  summary: "Run the stories of a request in dependency order, or its checks: request run|check|pr <REQ-nnn>",
+  summary: "Run the stories of a request in dependency order, or its checks: request run|check|fix|pr <REQ-nnn>",
   async run(given) {
     const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
     const [name, request, ...rest] = context.args;
-    if ((name !== "run" && name !== "check" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
+    if ((name !== "run" && name !== "check" && name !== "fix" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
@@ -101,6 +115,7 @@ export const requestCommand: Command = {
       return EXIT.usage;
     }
     if (name === "pr") return prCommandRun(context, root, request);
+    if (name === "fix") return fixCommandRun(context, root, request);
     return name === "check" ? checkCommandRun(context, root, request) : runRequest(context, root, request);
   },
 };
