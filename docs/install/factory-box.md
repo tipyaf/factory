@@ -88,7 +88,7 @@ It prints one line per step (install, lint, typecheck, check-tests, unit, integr
      ForwardAgent no
    Include ~/.lima/*/ssh.config
    ```
-   The box is then the SSH host `lima-factory` (user `dev`, port 60222 on `127.0.0.1`, your Lima key). The first two lines are defence in depth: the box template sets `forwardAgent: false`, so the box never receives your Mac's SSH agent (an earlier template set it to true: if your VM predates recipe version 2, run `box/host/box-up.sh` once). The box does not push to GitHub: you (or the orchestrator on your Mac) fetch its branches over SSH and push them. A standalone Host block (no `Include`) is in `box/MEASUREMENTS.md`, A5.
+   The box is then the SSH host `lima-factory` (user `dev`, port 60222 on `127.0.0.1`, your Lima key). The first two lines are defence in depth: the box template sets `forwardAgent: false`, so the box never receives your Mac's SSH agent (an earlier template set it to true: if your VM predates recipe version 2, run `box/host/box-up.sh` once). Agent forwarding is a box option, off by default (`box/host/box-up.sh --forward-agent` turns it on; while a session is open, any process in the box could then sign with your Mac's keys: leave it off). The box does not push to GitHub: you (or the orchestrator on your Mac) fetch its branches over SSH and push them. A standalone Host block (no `Include`) is in `box/MEASUREMENTS.md`, A5.
 2. Check it:
    ```bash
    ssh lima-factory 'uname -a; id'

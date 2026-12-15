@@ -12,9 +12,11 @@ command -v limactl >/dev/null || { echo "limactl not found. Mac: brew install li
 # Ollama keeps listening on 127.0.0.1 only, this script never changes its bind address). --with-openrouter: nothing to
 # open (openrouter.ai is a public host). --with-openrouter is BLOCKED until its own ADR exists (see below).
 opts_file="${FACTORY_BOX_OPTIONS:-$HOME/.config/factory-box/options}"
-with_ollama=0; with_openrouter=0
+# --forward-agent: forward the Mac's SSH agent into the box. OFF by default and never needed by the recipe. RISK: while a
+# session is open, any process in the box (an agent, a postinstall script) can sign with the Mac's keys.
+with_ollama=0; with_openrouter=0; forward_agent=false
 for o in $(grep -v '^[[:space:]]*#' "$opts_file" 2>/dev/null || true) "$@"; do
-  case "${o#--with-}" in ollama) with_ollama=1 ;; openrouter) with_openrouter=1 ;; *) echo "unknown option: $o" >&2; exit 2 ;; esac
+  case "${o#--with-}" in --forward-agent|forward-agent) forward_agent=true ;; ollama) with_ollama=1 ;; openrouter) with_openrouter=1 ;; *) echo "unknown option: $o" >&2; exit 2 ;; esac
 done
 
 if [ "$with_openrouter" = 1 ]; then
@@ -27,6 +29,7 @@ fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 cp "$here/lima/factory.yaml" "$work/factory.yaml"
+"$here/tests/template-check.sh" "$work/factory.yaml" || exit 4  # the committed template must keep forwardAgent false
 reach_file="${FACTORY_BOX_REACH:-$HOME/.config/factory-box/reach.list}"
 reach="$(grep -v '^[[:space:]]*#' "$reach_file" 2>/dev/null || true)"
 if [ "$with_ollama" = 1 ]; then
@@ -51,14 +54,15 @@ if limactl list -q 2>/dev/null | grep -qx "$name"; then
   echo "box '$name' exists: replacing its recipe and restarting"
   limactl stop "$name" >/dev/null 2>&1 || true
   script_json="$(jq -Rs . < "$work/recipe.sh")"
-  # Also pin forwardAgent=false on existing VMs: other template changes (cpus, memory) are not re-applied (edit them with limactl).
-  limactl edit --tty=false "$name" --set ".ssh.forwardAgent = false | .provision = [{\"mode\": \"system\", \"script\": $script_json}]"
+  # Also set forwardAgent (false unless --forward-agent) on existing VMs: other template changes (cpus, memory) are not re-applied (edit them with limactl).
+  limactl edit --tty=false "$name" --set ".ssh.forwardAgent = $forward_agent | .provision = [{\"mode\": \"system\", \"script\": $script_json}]"
   limactl start "$name"
 else
-  limactl create --tty=false --name "$name" "$work/factory.yaml"
+  limactl create --tty=false --name "$name" "$work/factory.yaml" --set ".ssh.forwardAgent = $forward_agent"
   limactl start "$name"
 fi
 echo "box '$name' is up. Check: box/host/box-status.sh"
+[ "$forward_agent" = true ] && echo "WARNING: SSH agent forwarding is ON (--forward-agent): any process in the box can sign with your Mac's keys while a session is open." >&2
 if [ "$with_openrouter" = 1 ]; then
   limactl shell "$name" test -s .config/factory-box/secrets/openrouter.key 2>/dev/null \
     || echo "OpenRouter key not set yet: run box/host/box-secret.sh openrouter (you type it once, hidden)."

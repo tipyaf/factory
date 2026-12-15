@@ -7,11 +7,12 @@ The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where t
 | `versions.env` | Pinned versions and SHA-256 of Node, pnpm, Claude Code, gitleaks; `RECIPE_VERSION` (bump on any change) |
 | `install.sh` | The recipe. Runs as root in the box, every boot; idempotent. Packages, toolchain, user `dev` without sudo, SSH key only, AppArmor profile for bubblewrap, nftables firewall (wall 1) |
 | `lima/factory.yaml` | Lima template: 6 CPU, 8 GB, 30 GB, no host mounts, Ubuntu image pinned by SHA-256 |
-| `host/box-up.sh` | On the Mac or Linux host: create or update the VM and apply the recipe (`versions.env` + `reach.list` + `install.sh`); options `--with-ollama`, `--with-openrouter` |
+| `host/box-up.sh` | On the Mac or Linux host: create or update the VM and apply the recipe (`versions.env` + `reach.list` + `install.sh`); options `--with-ollama`, `--forward-agent` (off by default), `--with-openrouter` (blocked) |
 | `host/box-status.sh` | Recipe version, firewall, node, Claude Code, bubblewrap probe, sudo check, Ollama and OpenRouter reachability |
 | `host/box-secret.sh` | Store a secret (OpenRouter key) typed once on a hidden prompt |
 | `checks.draft.yaml` | Draft, not wired: the CI checks as a declared list (what runs where) |
 | `MEASUREMENTS.md` | Capacity, timing, Desktop access and Ollama/OpenRouter measurements, ARTEX decisions |
+| `tests/template-check.sh` | Fails if the Lima template enables SSH agent forwarding (run by `box-up.sh`) |
 | `tests/canary.sh` | Firewall canary (run in the box) |
 | `tests/sandbox-proof.sh` | SEC-089 proof with the real Claude Code (run in the box, needs `claude login`) |
 | `tests/ci-timing.sh` | Runs the CI commands of the factory repo in the box and times them |
