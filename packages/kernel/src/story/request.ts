@@ -1,3 +1,5 @@
+import { stringify } from "yaml";
+import { REQUIRED_ITEMS } from "../gate/required-items.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { hasStep, type StepRecord } from "./steps.ts";
@@ -100,4 +102,28 @@ export function attributionLines(attribution: Attribution): string[] {
   const lines = Object.entries(attribution.attributed).map(([story, tests]) => `${story}: ${String(tests.length)} failing tests`);
   if (attribution.unattributed.length > 0) lines.push(`unattributed: ${String(attribution.unattributed.length)} failing tests`);
   return lines;
+}
+
+const PROFILE_CHECK = /^(test check |rule |request check )/;
+const TESTS_GREEN = new Set(["install", "unit tests", "integration tests"]);
+
+function itemChecks(id: string, checks: readonly RequestCheckOutcome[]): readonly RequestCheckOutcome[] | undefined {
+  if (id === "stories-landed") return undefined;
+  if (id === "tests-green") return checks.filter((check) => TESTS_GREEN.has(check.name));
+  if (id === "profile-checks-pass") return checks.filter((check) => PROFILE_CHECK.test(check.name));
+  return checks.filter((check) => check.name === "coverage");
+}
+
+/** The `acceptance` checklist text the request check writes from its own outcomes, every covered item anchored to the request's stories. Pure. */
+export function acceptanceChecklist(input: { request: string; checks: readonly RequestCheckOutcome[]; complete: boolean }): string {
+  const anchor = `.factory/requests/${input.request}/request.md#stories`;
+  const items = REQUIRED_ITEMS.acceptance.map((id) => {
+    const group = itemChecks(id, input.checks);
+    if (group === undefined) return { id, state: "covered", anchor };
+    const failed = group.filter((check) => !check.ok);
+    if (failed.length > 0) return { id, state: "missing", reason: failed.map((check) => `${check.name} fails`).join("; ") };
+    if (group.length === 0 && !input.complete) return { id, state: "missing", reason: "not run: install fails" };
+    return { id, state: "covered", anchor };
+  });
+  return stringify({ format: 1, stage: "acceptance", target: input.request, items });
 }

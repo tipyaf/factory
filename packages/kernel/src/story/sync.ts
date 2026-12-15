@@ -2,7 +2,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
 const RECORDS = /^\.factory\/state\/[^/]+\.jsonl$/;
-const CHECKLIST = /^\.factory\/requests\/[^/]+\/checklists\/build-S-[^/]+\.yaml$/;
+const CHECKLIST = /^\.factory\/requests\/[^/]+\/checklists\/(?:build-S-[^/]+|acceptance)\.yaml$/;
 
 /** True for the state files `fx state sync` keeps: the records of `.factory/state/` and the `build` checklists (REQ-006/S-7). Pure. */
 export function isStateFile(path: string): boolean {
