@@ -38,32 +38,32 @@ mutants:
     replacement: '["Stryker was here"]'
     reason: 'summary is defined on this path, so the fallback list is never used.'
   - file: packages/kernel/src/gate/run.ts
-    line: 92
+    line: 108
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Every problem of checkProjectSpecs carries its own path, so the default path is never used.'
   - file: packages/kernel/src/gate/run.ts
-    line: 101
+    line: 117
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'The extra text names no file, and fingerprints skip files that do not exist.'
   - file: packages/kernel/src/gate/run.ts
-    line: 111
+    line: 133
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Neither text has front matter, so the summary is the same for a missing story file.'
   - file: packages/kernel/src/gate/run.ts
-    line: 112
+    line: 134
     mutator: StringLiteral
     replacement: '``'
     reason: 'Only the summary''s unused id depends on the file name.'
   - file: packages/kernel/src/gate/run.ts
-    line: 120
+    line: 140
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'The fallback is used only without a summary, where the extra text names no file and fingerprints skip it.'
   - file: packages/kernel/src/gate/run.ts
-    line: 121
+    line: 141
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'The fallback is used only without a summary, where the extra rule id names no file and fingerprints skip it.'
@@ -173,7 +173,7 @@ mutants:
     replacement: 'true'
     reason: 'includes(undefined) is false: the criteria are texts.'
   - file: packages/kernel/src/story/review.ts
-    line: 171
+    line: 186
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no class, so it is not a finding to fix.'

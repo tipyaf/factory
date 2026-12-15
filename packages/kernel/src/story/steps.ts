@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "paused" | "red_refused" | "request_checked" | "pr_opened" | "alert" | "verify";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
@@ -39,6 +39,9 @@ export interface StepRecord {
   /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `fingerprints`. */
   readonly verdict?: RulingVerdict;
   readonly reason?: string;
+  /** `review_superseded`: the command that wrote the record, and the `at` of the `review` record it withdraws; its `reason` is the command's. */
+  readonly source?: "retry" | "amend";
+  readonly reviewAt?: string;
   /** `paused`: when the usage-limit window resets. */
   readonly until?: string;
   /** `red_refused`: the attempt, from 1; its problems are in `problems`. */

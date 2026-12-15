@@ -1,0 +1,226 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
+
+const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
+const REQ = ".factory/requests/REQ-010";
+const STORY = `${REQ}/stories/S-1.md`;
+const CHECKLIST = `${REQ}/checklists/acceptance.yaml`;
+const GATES = ".factory/state/gates.jsonl";
+const OVERRIDES = ".factory/state/overrides.jsonl";
+const REASON = "the lint rule is wrong for this file";
+
+const ACCEPTANCE_ITEMS = ["stories-landed", "tests-green", "profile-checks-pass", "coverage-complete"];
+const SPECS_ITEMS = ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"];
+
+const STORY_LINES = [
+  "---",
+  "format: 1",
+  "id: S-1",
+  "request: REQ-010",
+  "title: First",
+  "component: kernel",
+  "rules: [TST-001]",
+  "---",
+  "## Behaviour",
+  "Does it.",
+  "## Acceptance criteria",
+  "### AC-1 — Works",
+  "Given a",
+  "When b",
+  "Then c",
+  "Level: unit",
+];
+
+function acceptance(missing?: [string, string]): string {
+  const lines = ["format: 1", "stage: acceptance", "target: REQ-010", "items:"];
+  for (const id of ACCEPTANCE_ITEMS) {
+    if (missing?.[0] === id) lines.push(`  - id: ${id}`, "    state: missing", `    reason: ${missing[1]}`);
+    else lines.push(`  - id: ${id}`, "    state: covered", `    anchor: ${REQ}/request.md#stories`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+const PROJECT: Readonly<Record<string, string>> = {
+  ".factory/project.yaml": "format: 1\nproject:\n  id: demo\n  autonomy_level: L0\ncomponents:\n  kernel:\n    path: packages/kernel\n",
+  ".factory/rules/TST-001.md": "---\nformat: 1\nid: TST-001\nkind: mandatory\n---\nTests name their AC.\n",
+  [`${REQ}/request.md`]: [
+    "---",
+    "format: 1",
+    "id: REQ-010",
+    "type: feature",
+    "title: Demo",
+    "wave: W0",
+    "components: [kernel]",
+    "---",
+    "## Need",
+    "Why.",
+    "## Scope",
+    "- What.",
+    "## Stories",
+    "- S-1 — First",
+  ].join("\n"),
+  [STORY]: STORY_LINES.join("\n"),
+  [`${REQ}/checklists/specs-S-1.yaml`]: [
+    "format: 1",
+    "stage: specs",
+    "target: REQ-010/S-1",
+    "items:",
+    ...SPECS_ITEMS.flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${STORY}#AC-1`]),
+  ].join("\n") + "\n",
+};
+
+const FILES: Readonly<Record<string, string>> = { ...PROJECT, [CHECKLIST]: acceptance() };
+
+async function withWorkspace<T>(files: Readonly<Record<string, string>>, fn: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "fx-gate-request-"));
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(dir, path)), { recursive: true });
+      await writeFile(join(dir, path), text);
+    }
+    await run("git", ["init", "-q"], dir);
+    await run("git", ["config", "user.name", "Ada"], dir);
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function fx(args: readonly string[], cwd: string): Promise<RunResult> {
+  return run(process.execPath, [MAIN, ...args], cwd);
+}
+
+async function records(dir: string, file: string): Promise<Record<string, unknown>[]> {
+  const text = await readFile(join(dir, file), "utf8").catch(() => "");
+  return text
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+describe("REQ-027/S-2 fx gate takes a request target", () => {
+  it("REQ-027/S-2/AC-1 fx gate acceptance runs the gate on a request", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      const result = await fx(["gate", "acceptance", "REQ-010"], dir);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain("gate acceptance REQ-010: pass");
+      const last = (await records(dir, GATES)).at(-1);
+      expect(last).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "pass" });
+      expect(last).not.toHaveProperty("verifier");
+    });
+  });
+
+  it("REQ-027/S-2/AC-1 the JSON output is the record", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      const result = await fx(["--json", "gate", "acceptance", "REQ-010"], dir);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual((await records(dir, GATES)).at(-1));
+    });
+  });
+
+  it("REQ-027/S-2/AC-2 a failing item exits 1 and records the failure", async () => {
+    await withWorkspace({ ...PROJECT, [CHECKLIST]: acceptance(["coverage-complete", "coverage fails"]) }, async (dir) => {
+      const result = await fx(["gate", "acceptance", "REQ-010"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toContain("ITEM_NOT_COVERED");
+      expect(result.stdout).toContain("gate acceptance REQ-010: fail");
+      const gates = await records(dir, GATES);
+      expect(gates).toHaveLength(1);
+      expect(gates[0]).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "fail" });
+    });
+  });
+
+  it("REQ-027/S-2/AC-2 a missing checklist exits 2 and appends nothing", async () => {
+    await withWorkspace(PROJECT, async (dir) => {
+      const result = await fx(["gate", "acceptance", "REQ-010"], dir);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain(`checklist not found: ${CHECKLIST}`);
+      expect(await records(dir, GATES)).toEqual([]);
+    });
+  });
+
+  it("REQ-027/S-2/AC-3 a stage and a target of different kinds are refused", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      const cases: readonly [readonly string[], string][] = [
+        [["gate", "specs", "REQ-010"], "stage specs gates a story, not a request"],
+        [["gate", "build", "REQ-010"], "stage build gates a story, not a request"],
+        [["gate", "acceptance", "REQ-010/S-1"], "stage acceptance gates a request, not a story"],
+      ];
+      for (const [args, message] of cases) {
+        const result = await fx(args, dir);
+        expect(result.code, args.join(" ")).toBe(2);
+        expect(result.stderr, args.join(" ")).toContain(message);
+        expect(result.stderr).toContain("fx gate <stage> <REQ-nnn/S-n | REQ-nnn>");
+        expect(result.stderr).toContain("fx gate status <REQ-nnn/S-n | REQ-nnn>");
+        expect(result.stderr).toContain('fx gate override <stage> <REQ-nnn/S-n | REQ-nnn> --reason "<text>" --cause code|test|spec|environment|kernel');
+      }
+      expect(await records(dir, GATES)).toEqual([]);
+    });
+  });
+
+  it("REQ-027/S-2/AC-3 a target that is neither form is refused", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      for (const args of [["gate", "acceptance", "REQ-10"], ["gate", "status", "REQ-10"], ["gate", "acceptance", "S-1"]]) {
+        const result = await fx(args, dir);
+        expect(result.code, args.join(" ")).toBe(2);
+        expect(result.stderr, args.join(" ")).toContain("fx gate <stage> <REQ-nnn/S-n | REQ-nnn>");
+        expect(result.stderr).not.toContain("gates a");
+      }
+      expect(await records(dir, GATES)).toEqual([]);
+    });
+  });
+
+  it("REQ-027/S-2/AC-4 status lists the stages of the target and goes stale with the spec", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      const before = await fx(["gate", "status", "REQ-010"], dir);
+      expect(before.code).toBe(0);
+      expect(before.stdout.trim()).toBe("acceptance: no valid gate");
+      expect((await fx(["gate", "acceptance", "REQ-010"], dir)).code).toBe(0);
+      const passed = await fx(["gate", "status", "REQ-010"], dir);
+      expect(passed.stdout.trim()).toMatch(/^acceptance: pass \S+$/);
+      await writeFile(join(dir, STORY), STORY_LINES.join("\n").replace("Does it.", "Does it differently."));
+      const stale = await fx(["gate", "status", "REQ-010"], dir);
+      expect(stale.stdout.trim()).toBe("acceptance: no valid gate");
+      const story = await fx(["gate", "status", "REQ-010/S-1"], dir);
+      expect(story.stdout).toMatch(/^specs:/m);
+      expect(story.stdout).toMatch(/^build:/m);
+      expect(story.stdout).not.toMatch(/^acceptance:/m);
+    });
+  });
+
+  it("REQ-027/S-2/AC-4 the JSON status holds the target and its stages", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      const result = await fx(["--json", "gate", "status", "REQ-010"], dir);
+      expect(JSON.parse(result.stdout)).toEqual({ target: "REQ-010", stages: { acceptance: null } });
+    });
+  });
+
+  it("REQ-027/S-2/AC-5 a request's acceptance gate can be overridden", async () => {
+    await withWorkspace({ ...PROJECT, [CHECKLIST]: acceptance(["coverage-complete", "coverage fails"]) }, async (dir) => {
+      expect((await fx(["gate", "acceptance", "REQ-010"], dir)).code).toBe(1);
+      const result = await fx(["gate", "override", "acceptance", "REQ-010", "--reason", REASON, "--cause", "spec"], dir);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const overrides = await records(dir, OVERRIDES);
+      expect(overrides).toHaveLength(1);
+      expect(overrides[0]).toMatchObject({ stage: "acceptance", target: "REQ-010", previous_result: "fail" });
+      const gates = await records(dir, GATES);
+      expect(gates).toHaveLength(2);
+      expect(gates[1]).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "pass", overridden: true });
+      const status = await fx(["gate", "status", "REQ-010"], dir);
+      expect(status.stdout.trim()).toMatch(/^acceptance: pass \S+ \(overridden\)$/);
+    });
+  });
+
+  it("REQ-027/S-2/AC-5 a request with no acceptance record has nothing to override", async () => {
+    await withWorkspace(FILES, async (dir) => {
+      const result = await fx(["gate", "override", "acceptance", "REQ-011", "--reason", REASON, "--cause", "spec"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stdout + result.stderr).toContain("OVERRIDE_NOTHING");
+      expect(await records(dir, OVERRIDES)).toEqual([]);
+      expect(await records(dir, GATES)).toEqual([]);
+    });
+  });
+});

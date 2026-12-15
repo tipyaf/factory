@@ -1,4 +1,5 @@
 import type { RunRecord } from "../measure/record.ts";
+import type { GateRecord } from "../state/records.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StepRecord } from "./steps.ts";
@@ -85,7 +86,7 @@ export type PrDecision =
   | { readonly kind: "refused"; readonly problem: Problem };
 
 /** Whether `fx request pr` may open the PR at `head`, from the request's step records. Pure. */
-export function prDecision(request: string, head: string, steps: readonly StepRecord[]): PrDecision {
+export function prDecision(request: string, head: string, steps: readonly StepRecord[], acceptance: GateRecord | null): PrDecision {
   const own = steps.filter((record) => record.target === request);
   const checked = own.filter((record) => record.step === "request_checked").at(-1);
   if (checked?.result !== "pass" || checked.head !== head) {
@@ -95,6 +96,9 @@ export function prDecision(request: string, head: string, steps: readonly StepRe
   if (opened?.url !== undefined) {
     if (opened.head === head) return { kind: "already", url: opened.url };
     return { kind: "refused", problem: problem("PR_EXISTS", `${request} already has the open PR ${opened.url} at another head; push the new commits to it`, 1) };
+  }
+  if (acceptance === null) {
+    return { kind: "refused", problem: problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1) };
   }
   return { kind: "open", checks: checked.checks ?? [] };
 }
