@@ -281,3 +281,47 @@ export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
     checklist: input.checklistText.trim(),
   });
 }
+
+export interface ArchitectureVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly planPath: string;
+  readonly planText: string;
+  readonly proposals: readonly { readonly path: string; readonly text: string }[];
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+const ARCHITECTURE_RULES: Readonly<Record<string, string>> = {
+  "stories-mapped":
+    "passes when every item of the request's Scope is delivered by at least one planned story, every planned story serves an item of the Scope, and each planned story's `Depends on` lists every planned story whose result it needs.",
+  "interfaces-defined":
+    "passes when every entry of `Interfaces` states a shape a test can assert (a signature with types, the fields of a record, an exit code, a file format), and every interface a planned story lists is one the `Interfaces` section defines and builds.",
+};
+
+function quote(path: string, text: string): string {
+  return `--- BEGIN ${path} ---\n${text.trim()}\n--- END ${path} ---`;
+}
+
+/** The prompt of a verifier run that judges the semantic items of a request's architecture gate (REQ-030/S-3). Pure. */
+export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput): string {
+  return render(input.templates, "architecture-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        const rule = ARCHITECTURE_RULES[item];
+        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    "plan-path": input.planPath,
+    "plan-text": input.planText.trim(),
+    proposals: input.proposals.length === 0 ? "\nno proposal\n" : input.proposals.map((proposal) => `\n${quote(proposal.path, proposal.text)}\n`).join(""),
+    rules: ruleSections(input.rules),
+    checklist: input.checklistText.trim(),
+  });
+}
