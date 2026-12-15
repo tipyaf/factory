@@ -5,6 +5,7 @@ import { acceptNext } from "../story/accept.ts";
 import { acceptanceFixPlan } from "../story/acceptance-fix.ts";
 import { acceptanceFix, type FixRound } from "./acceptance-fix.ts";
 import { checkRequest, type RequestCheckOutcome } from "./request-check.ts";
+import { sameHeads } from "./state-commit.ts";
 
 export type AcceptOutcome =
   | { readonly ok: false; readonly problems: readonly Problem[] }
@@ -30,7 +31,8 @@ export async function acceptRequest(root: string, request: string, clock: () => 
   if (!first.ok) return first;
   const passedOf = (outcome: typeof first): boolean => outcome.run.checks.every((check) => check.ok) && outcome.run.acceptance === "pass";
   const head = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/fx/${request}/integration`], root)).stdout.trim();
-  const plan = acceptanceFixPlan({ request, head, steps: await readSteps(root) });
+  const heads = await sameHeads(root, head);
+  const plan = acceptanceFixPlan({ request, head, steps: await readSteps(root), same: (recorded) => heads.has(recorded) });
   const next = acceptNext({ checks: 1, passed: passedOf(first), fixable: plan.problems.length === 0 });
   if (next === "accepted") return { ok: true, accepted: true, checks: 1, rounds: [], failed: [], problems: [] };
   if (next === "stopped") return { ok: true, accepted: false, checks: 1, rounds: [], failed: failedChecks(first), problems: plan.problems };
