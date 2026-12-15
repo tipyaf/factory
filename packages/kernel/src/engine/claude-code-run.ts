@@ -131,6 +131,7 @@ class LiveRun {
   readonly events: Json[] = [];
   readonly given: string[] = [];
   stop: ContextStop | null = null;
+  readonly spots: Partial<Record<ContextAlert, { turn: number; size: number }>> = {};
   private state: LiveState = { turn: 0, size: 0, pending: [], safePoint: false };
 
   private readonly config: ContextConfig;
@@ -156,7 +157,10 @@ class LiveRun {
     this.state = feedEvent(this.state, json);
     const band = bandOf(this.state.size, this.config);
     const decision = contextDecision({ mode: this.config.mode, band, safePoint: this.state.safePoint, restarts: this.restarts, maxRestarts: this.config.max_restarts, given: this.given });
-    if (decision.alert !== undefined) this.given.push(decision.alert);
+    if (decision.alert !== undefined) {
+      this.given.push(decision.alert);
+      this.spots[decision.alert] = { turn: this.state.turn, size: this.state.size };
+    }
     if (decision.action === "note") this.given.push("note");
     if (decision.action !== "stop") return false;
     this.stop = { turn: this.state.turn, size: this.state.size, band, final: decision.final === true };
@@ -230,7 +234,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     exitCode: result.code,
     status: output.status,
     output,
-    ...(live === null ? {} : { alerts: live.alerts() }),
+    ...(live === null ? {} : { alerts: live.alerts(), alertSpots: live.spots }),
     ...(stop === null ? {} : { stoppedFor: "context" as const, stop }),
   };
 }

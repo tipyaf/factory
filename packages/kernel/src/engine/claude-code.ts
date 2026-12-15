@@ -30,7 +30,8 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     for (const alert of run.alerts ?? []) {
       if (given.has(alert)) continue;
       given.add(alert);
-      const where = run.stop === undefined ? "" : `, turn ${String(run.stop.turn)}, size ${String(run.stop.size)}`;
+      const spot = run.alertSpots?.[alert] ?? run.stop;
+      const where = spot === undefined ? "" : `, turn ${String(spot.turn)}, size ${String(spot.size)}`;
       await appendAlert(input, alert, `run ${run.runId}${where}`);
     }
     const stop = run.stop;
