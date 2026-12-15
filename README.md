@@ -67,7 +67,9 @@ Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running
 pnpm install
 pnpm lint
 pnpm typecheck
-pnpm test          # unit and integration suites
+pnpm test          # unit and integration suites (all of them; needs macOS)
+pnpm test:linux    # what the pull request CI runs: everything that works off macOS
+pnpm test:macos    # the integration files that need macOS (scripts/macos-integration-tests.txt)
 pnpm mutation      # mutation testing (Stryker)
 ```
 
@@ -80,6 +82,10 @@ curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install
 ```
 
 It does not exist yet: the install request adds it.
+
+### Continuous integration
+
+A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, unit tests, the integration tests that work off macOS, the Stryker dry run) and the secret scan. The integration tests that need macOS (the OS sandbox, the pinned darwin Claude Code binary, `/private/tmp` fixtures; the one list is [`scripts/macos-integration-tests.txt`](scripts/macos-integration-tests.txt)) run in the `macOS sandbox tests` job after a merge on `main`, every night and on demand (`workflow_dispatch`), not on a pull request, because hosted macOS runners are scarce and slow. This is safe because builds already run the full suite locally (`fx request check`, checked on the exact head) and a verifier reviews each PR; a failure on `main` is fixed or reverted at once. `scripts/check-platform-tests.ts` (run by `pnpm test:linux` and by the macOS job) keeps the list right so that every test file runs in exactly one job. The factory box ([ADR-0071](docs/decisions)) will move these files to Linux.
 
 ## Repository layout
 
