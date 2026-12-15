@@ -889,3 +889,10 @@
 {"at":"2026-12-15T10:57:53.861Z","level":"L1","target":"REQ-027/S-6","step":"review_fixed"}
 {"at":"2026-12-15T10:58:39.509Z","level":"L1","target":"REQ-027/S-6","step":"landed"}
 {"at":"2026-12-15T11:02:01.491Z","level":"L1","target":"REQ-027","step":"request_checked","head":"a35d598841d7c4e2b4bafc884164f25eb7502075","result":"fail","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":false},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}],"attributed":{},"unattributed":["REQ-017/S-4/AC-2 each entry names a line holding its mutated expression","REQ-019/S-6/AC-2 each listed entry names the line of its expression"]}
+{"at":"2026-12-15T12:02:18.394Z","level":"L1","target":"REQ-040/S-3","step":"verify","run_id":"run-20261215T120218353Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-15T12:02:23.766Z","level":"L1","target":"REQ-040/S-2","step":"verify","run_id":"run-20261215T120223725Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-15T12:03:45.772Z","level":"L1","target":"REQ-040/S-2","step":"verify","run_id":"run-20261215T120345746Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-15T12:03:47.511Z","level":"L1","target":"REQ-040/S-1","step":"verify","run_id":"run-20261215T120347476Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-15T12:04:58.851Z","level":"L1","target":"REQ-040/S-1","step":"verify","run_id":"run-20261215T120458821Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-15T12:06:04.475Z","level":"L1","target":"REQ-040/S-2","step":"verify","run_id":"run-20261215T120604435Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-15T12:06:45.513Z","level":"L1","target":"REQ-040/S-3","step":"verify","run_id":"run-20261215T120645467Z-0000","stage":"specs","result":"pass"}
