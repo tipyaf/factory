@@ -2,7 +2,7 @@ import { checkChecklistText } from "../gate/checklist.ts";
 import { findSection, problem } from "../spec/common.ts";
 import { checkRequestSource } from "../spec/request.ts";
 import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
-import { ruleSections, render, type PromptTemplates } from "./prompts.ts";
+import { neutralise, ruleSections, render, type PromptTemplates } from "./prompts.ts";
 
 export interface SpecWritePlanInput {
   readonly request: string;
@@ -86,7 +86,7 @@ export function specWritePrompt(input: SpecWritePromptInput): string {
     components: components.join("\n"),
     rules: ruleSections(input.rules),
     writable: input.writablePaths.map((path) => `- ${path}`).join("\n"),
-    plan: input.planText?.trim() ?? "",
+    plan: neutralise(input.planText?.trim() ?? ""),
   });
 }
 

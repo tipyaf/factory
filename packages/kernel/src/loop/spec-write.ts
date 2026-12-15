@@ -53,11 +53,11 @@ async function removeWorktree(root: string, worktree: string, branch: string): P
 function stagedFs(root: string, request: string, staged: ReadonlyMap<string, string>): SpecFs {
   const folder = `.factory/requests/${request}`;
   const relativeTo = (path: string): string => relative(root, path).split(sep).join("/");
-  const inside = (path: string): boolean => path === folder || path.startsWith(`${folder}/`);
-  // The plan is read from the main checkout, never from the worktree (REQ-030/S-7).
-  const plan = `${folder}/architecture.md`;
+  // The plan and its proposals are read from the main checkout, never from the worktree (REQ-030/S-7).
+  const fromMain = (name: string): boolean => name === `${folder}/architecture.md` || name === `${folder}/adr` || name.startsWith(`${folder}/adr/`);
+  const inside = (path: string): boolean => (path === folder || path.startsWith(`${folder}/`)) && !fromMain(path);
   return {
-    readText: async (path) => (inside(relativeTo(path)) && relativeTo(path) !== plan ? staged.get(relativeTo(path)) : nodeFs.readText(path)),
+    readText: async (path) => (inside(relativeTo(path)) ? staged.get(relativeTo(path)) : nodeFs.readText(path)),
     list: async (dir) => {
       const name = relativeTo(dir);
       if (!inside(name)) return nodeFs.list(dir);

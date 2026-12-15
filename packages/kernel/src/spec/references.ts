@@ -76,7 +76,7 @@ export function findCycles(stories: readonly Dependent[]): Cycle[] {
 }
 
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === new Set(a).size && a.every((item) => b.includes(item)) && b.every((item) => a.includes(item));
+  return a.every((item) => b.includes(item)) && b.every((item) => a.includes(item));
 }
 
 /** The lines of a story file's `predicted_files` entries, each with its path. */
