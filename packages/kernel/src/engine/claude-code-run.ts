@@ -28,7 +28,7 @@ type Json = Readonly<Record<string, unknown>>;
 /** What a caller may hook into a run. */
 export interface RunHooks {
   /** Called once, after every check and right before the child is spawned. */
-  readonly onStart?: () => void;
+  readonly onStart?: () => void | Promise<void>;
 }
 
 interface Spawned {
@@ -133,6 +133,7 @@ class LiveRun {
   readonly events: Json[] = [];
   readonly given: string[] = [];
   stop: ContextStop | null = null;
+  readonly spots: Partial<Record<ContextAlert, { turn: number; size: number }>> = {};
   private state: LiveState = { turn: 0, size: 0, pending: [], safePoint: false };
 
   private readonly config: ContextConfig;
@@ -158,7 +159,10 @@ class LiveRun {
     this.state = feedEvent(this.state, json);
     const band = bandOf(this.state.size, this.config);
     const decision = contextDecision({ mode: this.config.mode, band, safePoint: this.state.safePoint, restarts: this.restarts, maxRestarts: this.config.max_restarts, given: this.given });
-    if (decision.alert !== undefined) this.given.push(decision.alert);
+    if (decision.alert !== undefined) {
+      this.given.push(decision.alert);
+      this.spots[decision.alert] = { turn: this.state.turn, size: this.state.size };
+    }
     if (decision.action === "note") this.given.push("note");
     if (decision.action !== "stop") return false;
     this.stop = { turn: this.state.turn, size: this.state.size, band, final: decision.final === true };
@@ -201,7 +205,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
   const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
   const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
-  hooks.onStart?.();
+  await hooks.onStart?.();
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch);
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
@@ -237,7 +241,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     exitCode: result.code,
     status: output.status,
     output,
-    ...(live === null ? {} : { alerts: live.alerts() }),
+    ...(live === null ? {} : { alerts: live.alerts(), alertSpots: live.spots }),
     ...(stop === null ? {} : { stoppedFor: "context" as const, stop }),
   };
 }

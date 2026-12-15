@@ -52,6 +52,8 @@ export type AgentResult =
       readonly stop?: ContextStop;
       /** The alerts given during the run, when it was watched. */
       readonly alerts?: readonly ContextAlert[];
+      /** The turn and the context size at which each alert was given. */
+      readonly alertSpots?: Readonly<Partial<Record<ContextAlert, { readonly turn: number; readonly size: number }>>>;
     }
   | { readonly ok: false; readonly problems: readonly Problem[] };
 
