@@ -46,3 +46,4 @@
 {"at":"2026-12-15T10:01:07.304Z","level":"L1","stage":"build","target":"REQ-027/S-5","by":"tipyaf","reason":"REQ-039 #121 merged","previous_result":"fail","cause":"kernel"}
 {"at":"2026-12-15T10:13:49.605Z","level":"L1","stage":"build","target":"REQ-027/S-5","by":"tipyaf","reason":"land conflict in steps.ts (StepName union) after integration took REQ-039; S-5 restarted on a fresh branch from the new integration (orchestrator option b)","previous_result":"fail","cause":"environment"}
 {"at":"2026-12-15T10:23:33.345Z","level":"L1","stage":"build","target":"REQ-035/S-5","by":"tipyaf","reason":"review proof replay failed in the kernel replay environment only; the proof exits 0 by hand on the same staged code (diagnosis cause environment); redo the fix round","previous_result":"fail","cause":"environment"}
+{"at":"2026-12-15T14:50:36.689Z","level":"L1","stage":"build","target":"REQ-035/S-5","by":"tipyaf","reason":"REQ-040 #125","previous_result":"fail","cause":"kernel"}
