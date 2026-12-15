@@ -40,6 +40,12 @@ describe("REQ-034/S-1 the state commit plan", () => {
     const tips: Readonly<Record<string, string | undefined>> = { [STEPS]: A, [CORRECTIONS]: undefined };
     expect(stateOnlyCommit(Object.entries(a.writes).map(([path, text]) => changeOf(path, tips[path], text)))).toBe(true);
     expect(stateOnlyCommit(Object.entries(c.writes).map(([path, text]) => changeOf(path, A + B, text)))).toBe(true);
+
+    // A state file whose name the PR walk refuses (a space) is never part of a write the walk would refuse.
+    const odd = stateCommitPlan({ [STEPS]: { work: A + B, tip: A }, [".factory/state/run log.jsonl"]: { work: '{"r":1}\n', tip: undefined } });
+    const oddTips: Readonly<Record<string, string | undefined>> = { [STEPS]: A };
+    const oddChanges = Object.entries(odd.writes).map(([path, text]) => changeOf(path, oddTips[path], text));
+    expect(oddChanges.length === 0 || stateOnlyCommit(oddChanges)).toBe(true);
   });
 
   it("REQ-034/S-1/AC-1 refuses a line that is not a JSON object, or a tip without its final line feed, and writes nothing", () => {
