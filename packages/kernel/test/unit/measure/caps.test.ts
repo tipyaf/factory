@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkCostCaps } from "../../../src/measure/caps.ts";
 import type { RunRecord } from "../../../src/measure/record.ts";
 import type { CostCaps } from "../../../src/story/config.ts";
+import type { StepRecord } from "../../../src/story/steps.ts";
 
 function run(partial: Partial<RunRecord>): RunRecord {
   return {
@@ -80,5 +81,40 @@ describe("REQ-014/S-2 spent against the caps", () => {
     const result = checkCostCaps(RUNS, "REQ-010/S-2", caps(1, 1.5));
     expect(result.reached).toBe("story");
     expect(result.problem?.message).toContain("cost_caps.story");
+  });
+});
+
+describe("REQ-041/S-3 the story cap counts the build runs of the current attempt", () => {
+  const ATTEMPTS: readonly RunRecord[] = [
+    run({ target: "REQ-010/S-1", step: "verify", at: "2026-12-07T10:00:00.000Z", cost_computed: 3 }),
+    run({ target: "REQ-010/S-1", step: "red", at: "2026-12-07T10:10:00.000Z", cost_computed: 2 }),
+    run({ target: "REQ-010/S-1", step: "green", at: "2026-12-07T11:10:00.000Z", cost_computed: 1 }),
+    run({ target: "REQ-010/S-2", step: "red", at: "2026-12-07T11:20:00.000Z", cost_computed: 1.5 }),
+  ];
+  const STARTS: readonly StepRecord[] = [
+    { at: "2026-12-07T10:05:00.000Z", level: "L0", target: "REQ-010/S-1", step: "started" },
+    { at: "2026-12-07T11:00:00.000Z", level: "L0", target: "REQ-010/S-1", step: "started" },
+  ];
+
+  it("REQ-041/S-3/AC-1 the story spend counts the non-verify runs since the latest start", () => {
+    expect(checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(2, 100), STARTS)).toEqual({ story: 1, request: 7.5, reached: null, problem: null });
+  });
+
+  it("REQ-041/S-3/AC-1 the story cap and the request cap are reached on their own spend", () => {
+    const story = checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(1, 100), STARTS);
+    expect(story.reached).toBe("story");
+    expect(story.problem?.code).toBe("COST_CAP_REACHED");
+    const message = story.problem?.message ?? "";
+    expect(message).toContain("REQ-010/S-1");
+    expect(message).toContain("cost_caps.story");
+    expect(message).toContain("on the build runs of its current attempt");
+    expect(message).toContain(".factory/project.yaml");
+    const request = checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(2, 7), STARTS);
+    expect(request).toMatchObject({ story: 1, request: 7.5, reached: "request" });
+    expect(request.problem?.code).toBe("COST_CAP_REACHED");
+  });
+
+  it("REQ-041/S-3/AC-1 without step records every non-verify run of the target counts", () => {
+    expect(checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(null, null))).toMatchObject({ story: 3, request: 7.5 });
   });
 });

@@ -38,7 +38,7 @@ export async function restartStory(context: StoryContext, reason: string, cause:
   const uncommitted = hasWorktree && (await exists(names.worktree)) ? changedPaths((await git(["status", "--porcelain", "--untracked-files=all"], names.worktree)).stdout) : [];
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const caps = readCostCaps(projectText);
-  const spent = checkCostCaps(await readRunRecords(root), target, caps).story;
+  const spent = checkCostCaps(await readRunRecords(root), target, caps, await readSteps(root)).story;
   const name = (await git(["config", "user.name"], root)).stdout.trim();
   const overrides = parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? "");
   const tagFor = storyTip === undefined ? undefined : backupTag(target, storyTip);
