@@ -8,9 +8,10 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
-import { classifyFindings, isMutationProof, readReview, type Replay } from "../story/review.ts";
+import { classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
 import { hasStep } from "../story/steps.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
+import { discardLeftovers } from "./discard.ts";
 import { discardChanges } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -58,12 +59,13 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   const worktree = names.worktree;
   const steps = await readSteps(root);
   if (!hasStep(steps, target, "green")) return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story green`, 1)] };
-  if (hasStep(steps, target, "review")) return { ok: true, detail: `REVIEW_DONE: ${target} was already reviewed` };
+  if (currentReview(steps, target) !== undefined) return { ok: true, detail: `REVIEW_DONE: ${target} was already reviewed` };
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
   const reviewer = await loadPlaybook("reviewer", context.agents["reviewer"]);
   if (!reviewer.ok) return { ok: false, problems: [...reviewer.problems] };
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const runners = await namedTestRunners(context);
+  await discardLeftovers(context, clock);
   const diff = (await git(["diff", names.integrationBranch], worktree)).stdout;
   let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {

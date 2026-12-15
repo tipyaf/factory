@@ -2,13 +2,13 @@ import { testSegments, type TestSegment } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { titleNamesCriterion, type TestFileResult } from "./red.ts";
-import type { ClassifiedFinding, Replay } from "./review.ts";
+import { currentReview, type ClassifiedFinding, type Replay } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
 /** The `fix` findings of the target's latest review, or none once a `review_fixed` record follows it. Pure. */
 export function fixFindings(records: readonly StepRecord[], target: string): readonly ClassifiedFinding[] {
   const mine = records.filter((record) => record.target === target);
-  const review = mine.findLast((record) => record.step === "review");
+  const review = currentReview(records, target);
   if (review === undefined || mine.some((record, index) => record.step === "review_fixed" && index > mine.lastIndexOf(review))) return [];
   return (review.findings ?? []).filter((item) => item.class === "fix");
 }
@@ -122,17 +122,20 @@ export type FixRoundStart = "fresh" | "resume" | "reset";
 
 /**
  * Resuming a fix round from git and state records (hotfix after REQ-012/S-7): `resume` when a `review_red` record
- * follows the latest review and the review commit is on the story branch (the round's tests are in: skip the test
+ * follows the current review and the review commit is on the story branch (the round's tests are in: skip the test
  * author); `reset` when the review commit is the branch's last commit but was never recorded (the round stopped
  * while its proofs were replayed: take the commit back); `fresh` otherwise. Pure.
  */
 export function planFixRound(records: readonly StepRecord[], target: string, subjects: readonly string[]): FixRoundStart {
   const mine = records.filter((record) => record.target === target);
-  const review = mine.findLast((record) => record.step === "review");
+  const review = currentReview(records, target);
   if (review === undefined) return "fresh";
   const subject = `test(${target}): review`;
   if (mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return subjects.includes(subject) ? "resume" : "fresh";
-  return subjects.at(-1) === subject ? "reset" : "fresh";
+  if (subjects.at(-1) !== subject) return "fresh";
+  if (!mine.some((record) => record.step === "review_superseded")) return "reset";
+  const recorded = mine.filter((record) => record.step === "review_red").length;
+  return subjects.filter((item) => item === subject).length > recorded ? "reset" : "fresh";
 }
 
 export interface RoundTestEdits {

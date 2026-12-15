@@ -163,10 +163,18 @@ export function classifyFindings(
   });
 }
 
-/** True when the target has a `review` record and either none of its findings is `fix` or a `review_fixed` record follows it. Pure. */
-export function reviewClosed(steps: readonly StepRecord[], target: string): boolean {
+/** The target's latest `review` record, unless a `review_superseded` record of the target follows it. Pure. */
+export function currentReview(steps: readonly StepRecord[], target: string): StepRecord | undefined {
   const mine = steps.filter((record) => record.target === target);
   const review = mine.findLast((record) => record.step === "review");
+  if (review === undefined) return undefined;
+  return mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_superseded") ? undefined : review;
+}
+
+/** True when the target has a current review and either none of its findings is `fix` or a `review_fixed` record follows it. Pure. */
+export function reviewClosed(steps: readonly StepRecord[], target: string): boolean {
+  const mine = steps.filter((record) => record.target === target);
+  const review = currentReview(steps, target);
   if (review === undefined) return false;
   if (!(review.findings ?? []).some((item) => item.class === "fix")) return true;
   return mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_fixed");

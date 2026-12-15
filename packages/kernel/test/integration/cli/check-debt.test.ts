@@ -7,7 +7,7 @@ import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
 const REQ = "REQ-010";
 
-function story(id: string): string {
+function story(id: string, kind?: string): string {
   return [
     "---",
     "format: 1",
@@ -15,6 +15,7 @@ function story(id: string): string {
     `request: ${REQ}`,
     `title: Story ${id}`,
     "component: kernel",
+    ...(kind === undefined ? [] : [`kind: ${kind}`]),
     "---",
     "## Behaviour",
     "Numbers.",
@@ -67,10 +68,13 @@ const FILES: Readonly<Record<string, string>> = {
   ].join("\n"),
 };
 
-async function withProject<T>(fn: (root: string) => Promise<T>): Promise<T> {
+async function withProject<T>(
+  fn: (root: string) => Promise<T>,
+  overrides: Readonly<Record<string, string>> = {},
+): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), "fx-debt-"));
   try {
-    for (const [path, text] of Object.entries(FILES)) {
+    for (const [path, text] of Object.entries({ ...FILES, ...overrides })) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await writeFile(join(root, path), text);
     }
@@ -113,5 +117,75 @@ describe("REQ-016/S-1 the fx check debt command", () => {
       const notes = await fx(["check", "debt", "notes"], root);
       expect(notes.code, notes.stdout).toBe(2);
     });
+  });
+});
+
+const S1_ONLY_REVIEWED: Readonly<Record<string, string>> = {
+  ".factory/state/steps.jsonl": [
+    review(`${REQ}/S-1`, [
+      finding("Negative numbers untested", "advisory", "low", { criterion: `${REQ}/S-1/AC-1` }),
+      finding("Double is wrong", "fix", "high", { criterion: `${REQ}/S-1/AC-1` }),
+    ]),
+    JSON.stringify({ at: "2026-12-07T10:05:00.000Z", level: "L0", target: `${REQ}/S-2`, step: "green" }),
+    "",
+  ].join("\n"),
+};
+
+const S2_TESTS_UNREVIEWED: Readonly<Record<string, string>> = {
+  ...S1_ONLY_REVIEWED,
+  [`.factory/requests/${REQ}/stories/S-2.md`]: story("S-2", "tests"),
+};
+
+describe("REQ-025/S-5 fx check debt names the stories with no review", () => {
+  it("REQ-025/S-5/AC-2 names a test-only story with no review between the findings and the count", async () => {
+    await withProject(async (root) => {
+      const result = await fx(["check", "debt", REQ], root);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout.trim().split("\n")).toEqual([
+        `${REQ}/S-1 low Negative numbers untested (${REQ}/S-1/AC-1)`,
+        `${REQ}/S-2 had no review: test-only story`,
+        "1 advisory findings",
+      ]);
+    }, S2_TESTS_UNREVIEWED);
+  });
+
+  it("REQ-025/S-5/AC-2 names a code story with no review record as having none yet", async () => {
+    await withProject(async (root) => {
+      const result = await fx(["check", "debt", REQ], root);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout.trim().split("\n")).toEqual([
+        `${REQ}/S-1 low Negative numbers untested (${REQ}/S-1/AC-1)`,
+        `${REQ}/S-2 had no review: no review record yet`,
+        "1 advisory findings",
+      ]);
+    }, S1_ONLY_REVIEWED);
+  });
+
+  it("REQ-025/S-5/AC-3 the JSON document lists the unreviewed stories beside the findings", async () => {
+    await withProject(async (root) => {
+      const json = await fx(["check", "debt", REQ, "--json"], root);
+      expect(json.code, json.stderr).toBe(0);
+      const document = JSON.parse(json.stdout) as { findings: { target: string; title: string }[]; unreviewed: unknown };
+      expect(document.findings.map((item) => [item.target, item.title])).toEqual([
+        [`${REQ}/S-1`, "Negative numbers untested"],
+      ]);
+      expect(document.unreviewed).toEqual([{ target: `${REQ}/S-2`, kind: "tests" }]);
+    }, S2_TESTS_UNREVIEWED);
+  });
+
+  it("REQ-025/S-5/AC-3 a request whose stories all have a review lists none and prints the findings and the count", async () => {
+    await withProject(async (root) => {
+      const json = await fx(["check", "debt", REQ, "--json"], root);
+      expect(json.code, json.stderr).toBe(0);
+      const document = JSON.parse(json.stdout) as { unreviewed: unknown };
+      expect(document.unreviewed).toEqual([]);
+      const result = await fx(["check", "debt", REQ], root);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout.trim().split("\n")).toEqual([
+        `${REQ}/S-1 low Negative numbers untested (${REQ}/S-1/AC-1)`,
+        `${REQ}/S-2 medium Error thrown (CODE-002)`,
+        "2 advisory findings",
+      ]);
+    }, { [`.factory/requests/${REQ}/stories/S-2.md`]: story("S-2", "tests") });
   });
 });
