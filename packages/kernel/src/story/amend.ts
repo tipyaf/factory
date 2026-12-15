@@ -11,6 +11,8 @@ export interface AmendStory {
 
 const BUILD_CHECKLIST = /\/checklists\/(?:build-S-[^/]+|acceptance)\.yaml$/;
 const MIN_REASON = 10;
+/** Blank lines around a section text; the indentation of its first line is kept. */
+const EDGE_NEWLINES = /^\n+|\n+$/g;
 
 function number(id: string): number {
   return Number(id.replace(/^S-/, ""));
@@ -107,10 +109,10 @@ function storyParts(text: string): { readonly front: string; readonly sections: 
   const { lines, headings, frontMatter, bodyLine } = parsed.file;
   const starts = headings.filter((heading) => heading.level === 2).map((heading) => ({ title: heading.text, index: heading.line - 1 }));
   const first = starts[0]?.index ?? lines.length;
-  const sections: Section[] = [{ title: "", text: lines.slice(bodyLine - 1, first).join("\n").trim() }];
+  const sections: Section[] = [{ title: "", text: lines.slice(bodyLine - 1, first).join("\n").replace(EDGE_NEWLINES, "") }];
   starts.forEach((start, position) => {
     if (start.title === "Notes") return;
-    sections.push({ title: start.title, text: lines.slice(start.index + 1, starts[position + 1]?.index ?? lines.length).join("\n").trim() });
+    sections.push({ title: start.title, text: lines.slice(start.index + 1, starts[position + 1]?.index ?? lines.length).join("\n").replace(EDGE_NEWLINES, "") });
   });
   const front = JSON.stringify(Object.keys(frontMatter).sort().map((key) => [key, frontMatter[key]]));
   return { front, sections };
