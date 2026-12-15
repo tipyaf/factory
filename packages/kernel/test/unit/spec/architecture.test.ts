@@ -178,6 +178,13 @@ describe("REQ-030/S-1 the technical plan and the ADR proposals", () => {
     expect(read.interfaces).toEqual(["parsePlan", "Plan"]);
   });
 
+  it("REQ-030/S-1/AC-1 readPlan reads the body when the front matter is not valid YAML", () => {
+    const read = readPlan(plan({ 3: ["request: [REQ-010"] }));
+    expect(read.stories.map((story) => `${story.id} ${String(story.line)}`)).toEqual(["S-1 16", "S-2 23"]);
+    expect(read.decisions.map((decision) => decision.id)).toEqual(["D-1", "D-2", "D-3"]);
+    expect(read.interfaces).toEqual(["parsePlan", "Plan"]);
+  });
+
   it("REQ-030/S-1/AC-2 the shape of the plan: front matter, sections and planned stories", () => {
     const nine = Array.from({ length: 9 }, (_, index) => storyLines(index + 1)).flat();
     const cases: Case[] = [
