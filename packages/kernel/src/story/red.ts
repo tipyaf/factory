@@ -39,7 +39,8 @@ export function isUnder(path: string, folder: string): boolean {
 
 /** True when a test title in `source` starts with the full AC ID. */
 export function namesCriterion(source: string, criterion: string): boolean {
-  return new RegExp(`\\b(?:it|test)\\s*\\(\\s*["'\`]${escape(criterion)}(?!\\d)`).test(source);
+  if (new RegExp(`\\b(?:it|test)\\s*\\(\\s*["'\`]${escape(criterion)}(?!\\d)`).test(source)) return true;
+  return testTitles(source).some((title) => titleNamesCriterion(title, criterion));
 }
 
 /** True when a test's own title starts with the full AC ID. */
