@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
+import { runAgentWithRetry } from "../../../src/loop/agent.ts";
 import { checkCostCaps } from "../../../src/measure/caps.ts";
 import { readRunRecords } from "../../../src/state/runs.ts";
 import { DEFAULT_CONTEXT } from "../../../src/story/context-config.ts";
@@ -132,6 +133,32 @@ describe("REQ-035/S-4 the engine ends a run at a safe point and still prices it"
       expect(indexOfWrote(log, RESULT_2)).toBeGreaterThan(-1);
       expect(indexOfWrote(log, TURN_3)).toBe(-1);
       await expectStoppedAtTurnTwo(root, result);
+    }, PRICED);
+  });
+
+  it("REQ-035/S-4/AC-4 a result event written after the signal is ignored by the output and the record", async () => {
+    await withStoryRepo(async ({ root }) => {
+      await useFake(root, [{ stream: THREE_TURNS, onTerm: [RESULT] }]);
+      const outcome = await runAgentOnce({ ...INPUT, root, workdir: root, context: ENFORCE, restarts: 0 });
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) return;
+      expect(outcome.stoppedFor).toBe("context");
+      expect(outcome.output.problems.map((problem) => problem.code)).toContain("MEASURE_NO_RESULT");
+      const [run] = await jsonLines(root, ".factory/state/runs.jsonl");
+      expect(run?.["turns"]).not.toBe(3);
+      expect(run?.["duration_ms"]).not.toBe(1500);
+      expect(run?.["context"]).toMatchObject({ stopped: true, turns: 2 });
+      expect((run?.["context"] as Record<string, unknown> | undefined)?.["window"]).not.toBe(200000);
+    }, PRICED);
+  });
+
+  it("REQ-035/S-4/AC-8 the loop does not retry a run the engine stopped for its context", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const calls = await useFake(root, [{ stream: THREE_TURNS, onTerm: [RESULT] }, { stream: THREE_TURNS, onTerm: [RESULT] }]);
+      const outcome: Record<string, unknown> = await runAgentWithRetry({ ...INPUT, root, workdir: root, context: ENFORCE, restarts: 0 }, [0]);
+      expect(outcome["stoppedFor"]).toBe("context");
+      expect(await jsonLines(root, ".factory/state/runs.jsonl")).toHaveLength(1);
+      expect((await calls()).filter((entry: LogEntry) => "prompt" in entry)).toHaveLength(1);
     }, PRICED);
   });
 
