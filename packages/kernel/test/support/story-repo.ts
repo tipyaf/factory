@@ -214,6 +214,8 @@ export interface FakeRun {
   readonly commit?: string;
   /** Files written after the commit, left uncommitted. */
   readonly after?: Readonly<Record<string, string>>;
+  /** A file where the fake writes the pid of a background `sleep 60` left in its process group, then its own pid. */
+  readonly background?: string;
 }
 
 export interface FakeClaude {

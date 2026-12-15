@@ -19,6 +19,8 @@ export interface AgentInput {
   readonly model?: string;
   readonly effort?: Effort;
   readonly cacheTtl?: CacheTtl;
+  /** End every process of the agent's group when it exits, and wait until none is left (REQ-028/S-7). */
+  readonly reapProcesses?: boolean;
 }
 
 export type AgentResult =

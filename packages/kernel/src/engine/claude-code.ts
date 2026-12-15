@@ -108,15 +108,49 @@ export function buildInvocation(input: InvocationInput): Invocation {
   };
 }
 
+const POLL_MS = 50;
+
+/** Sends SIGKILL to the process group, then polls until no process is left; false when some remain after `waitMs`. */
+export async function endProcessGroup(pgid: number, options: { readonly alive?: (pgid: number) => boolean; readonly waitMs?: number } = {}): Promise<boolean> {
+  const alive =
+    options.alive ??
+    ((group: number): boolean => {
+      try {
+        process.kill(-group, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  try {
+    process.kill(-pgid, "SIGKILL");
+  } catch {
+    // no such group: nothing left to end
+  }
+  const deadline = Date.now() + (options.waitMs ?? 5000);
+  while (alive(pgid)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((done) => setTimeout(done, POLL_MS));
+  }
+  return true;
+}
+
 interface Spawned {
+  readonly left?: boolean;
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>): Promise<Spawned> {
+function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>, reap = false): Promise<Spawned> {
   return new Promise((resolve) => {
-    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: reap });
+    let reaped: Promise<boolean> = Promise.resolve(true);
+    if (reap) {
+      child.on("exit", () => {
+        reaped = endProcessGroup(child.pid ?? 0);
+      });
+    }
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
@@ -125,8 +159,12 @@ function execute(command: string, args: readonly string[], cwd: string, stdin: s
       resolve({ code: 127, stdout, stderr: stderr + error.message });
     });
     child.on("close", (code) => {
-      resolve({ code: code ?? 1, stdout, stderr });
+      void reaped.then((gone) => {
+        resolve({ code: code ?? 1, stdout, stderr, left: !gone });
+      });
     });
+    // an agent that exits before reading its prompt closes the pipe: the exit code tells the story
+    child.stdin.on("error", () => undefined);
     child.stdin.end(stdin);
   });
 }
@@ -180,7 +218,8 @@ async function runSandboxed(input: AgentInput, readable: readonly string[], temp
   const extra = worktreeRun ? worktreeProtectedPaths({ root: input.root, worktree: input.workdir, hooksDir }) : [];
   const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
   const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
-  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env);
+  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, input.reapProcesses === true);
+  if (result.left === true) return { ok: false, problems: [problem("AGENT_PROCESS_LEFT", "a process of the agent is still running after its run; nothing was read", 1)] };
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
   const runId = nextRunId(at, history.at(-1)?.run_id);
