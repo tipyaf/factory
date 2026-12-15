@@ -1,6 +1,8 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { REQUEST_TARGET } from "../gate/required-items.ts";
+import { gateStatus } from "../gate/run.ts";
 import { projectLevel, recordGate } from "../cli/commands/gate.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git, gitOk } from "../git/git.ts";
@@ -8,9 +10,9 @@ import { problem } from "../spec/common.ts";
 import { checkProjectSpecs } from "../spec/check.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
-import { appendRecord, type GateRecord } from "../state/records.ts";
+import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
-import { amendAccepted, amendBranchMerged, amendedFiles, amendTargets, checkAmendInput, notesOnly, supersededReviews, verifierTargets, type AmendStory } from "../story/amend.ts";
+import { amendAccepted, amendBranchMerged, amendedFiles, amendTargets, checkAmendInput, notesOnly, staleSpecsTargets, supersededReviews, verifierTargets, type AmendStory } from "../story/amend.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -101,6 +103,14 @@ async function commitAmendment(root: string, request: string, target: string, ma
   }
 }
 
+/** The stories with no valid specs gate, then the request (REQ-028/S-4). */
+async function staleTargets(root: string, request: string, stories: readonly AmendStory[]): Promise<string[]> {
+  const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+  const status: Record<string, boolean> = {};
+  for (const { id } of stories) status[id] = ((await gateStatus(records, `${request}/${id}`, root, nodeFs)).specs ?? null) !== null;
+  return staleSpecsTargets({ request, stories: stories.map(({ id }) => id), status });
+}
+
 /** `fx spec amend`: re-gates the target and its dependents, commits the amendment on the integration branch and records it (REQ-016/S-3). */
 export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const { root, target, reason } = input;
@@ -121,7 +131,8 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const specs = await checkProjectSpecs(root, join(root, ".factory", "requests", request), nodeFs);
   const problems: Problem[] = [...specs.problems];
   const stories = await requestStories(root, request);
-  const targets = amendTargets(stories, story).map((id) => `${request}/${id}`);
+  const forRequest = REQUEST_TARGET.test(target);
+  const targets = forRequest ? await staleTargets(root, request, stories) : amendTargets(stories, story).map((id) => `${request}/${id}`);
   const landed = (await readSteps(root)).filter((record) => record.step === "landed").map((record) => record.target);
   const notesOnlyChange: Record<string, boolean> = {};
   for (const item of targets.filter((name) => landed.includes(name))) {
@@ -134,6 +145,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const verifierSkipped = targets.filter((item) => !verified.includes(item));
   const gates: GateRecord[] = [];
   for (const item of targets) {
+    if (item === request && (problems.length > specs.problems.length || gates.some((gate) => gate.result !== "pass"))) break;
     const outcome = await recordGate(root, "specs", item, { verify: verified.includes(item) });
     if ("missing" in outcome) problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
     else gates.push(outcome.record);

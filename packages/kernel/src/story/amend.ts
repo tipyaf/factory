@@ -34,6 +34,20 @@ export function amendTargets(stories: readonly AmendStory[], target: string): st
   return [...reached].sort((a, b) => number(a) - number(b));
 }
 
+export interface StaleSpecsInput {
+  readonly request: string;
+  /** Story IDs of the request, in number order. */
+  readonly stories: readonly string[];
+  /** Whether each story holds a valid passing `specs` gate. */
+  readonly status: Readonly<Record<string, boolean>>;
+}
+
+/** The stories whose specs gate is not valid, in number order, then the request itself (REQ-028/S-4). Pure. */
+export function staleSpecsTargets(input: StaleSpecsInput): string[] {
+  const stale = input.stories.filter((id) => input.status[id] !== true).map((id) => `${input.request}/${id}`);
+  return [...stale, input.request];
+}
+
 /** The amended files: the changed files under the request folder, `build` and `acceptance` checklists and the `committed` paths left out. Pure. */
 export function amendedFiles(changed: readonly string[], request: string, committed: readonly string[] = []): string[] {
   const prefix = `.factory/requests/${request}/`;
