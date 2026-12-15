@@ -9,9 +9,10 @@ import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { runAgent } from "../../engine/claude-code.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
+import { readPlan } from "../../spec/architecture.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
-import { requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
+import { architectureVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
 import { appendStep } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
@@ -29,8 +30,9 @@ const USAGE = [
 
 /** The line that refuses a stage on a target of the other kind; undefined when they fit. */
 function kindMismatch(stage: Stage, target: string): string | undefined {
-  if (stage === "specs" || (stage === "acceptance") === (targetKind(target) === "request")) return undefined;
-  return stage === "acceptance" ? "stage acceptance gates a request, not a story" : `stage ${stage} gates a story, not a request`;
+  const forRequests = stage === "acceptance" || stage === "architecture";
+  if (stage === "specs" || forRequests === (targetKind(target) === "request")) return undefined;
+  return forRequests ? `stage ${stage} gates a request, not a story` : `stage ${stage} gates a story, not a request`;
 }
 
 interface Workspace {
@@ -136,6 +138,14 @@ async function storyFiles(root: string, folder: string): Promise<{ readonly path
   return Promise.all(names.map(async (name) => ({ path: `${folder}/stories/${name}`, text: (await nodeFs.readText(join(root, folder, "stories", name))) ?? "" })));
 }
 
+const PROPOSAL_FILE = /^P-[1-9]\d*\.md$/;
+
+/** The proposals of a request folder, path and text, in proposal number order. */
+async function proposalFiles(root: string, folder: string): Promise<{ readonly path: string; readonly text: string }[]> {
+  const names = (await nodeFs.list(join(root, folder, "adr"))).filter((name) => PROPOSAL_FILE.test(name)).sort((a, b) => Number(a.slice(2, -3)) - Number(b.slice(2, -3)));
+  return Promise.all(names.map(async (name) => ({ path: `${folder}/adr/${name}`, text: (await nodeFs.readText(join(root, folder, "adr", name))) ?? "" })));
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
 async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
   if (!enabled) return { record };
@@ -145,19 +155,23 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   if (record.result !== "pass" || items.length === 0 || !readGateVerify(projectText).includes(stage)) return { record };
   const [request = "", story = ""] = target.split("/");
   const folder = `.factory/requests/${request}`;
-  const mainPath = isRequest ? `${folder}/request.md` : `${folder}/stories/${story}.md`;
+  const isPlan = isRequest && stage === "architecture";
+  const mainPath = isPlan ? `${folder}/architecture.md` : isRequest ? `${folder}/request.md` : `${folder}/stories/${story}.md`;
   const mainText = (await nodeFs.readText(join(root, mainPath))) ?? "";
   const checklistText = (await nodeFs.readText(join(root, folder, "checklists", isRequest ? `${stage}.yaml` : `${stage}-${story}.yaml`))) ?? "";
   const parsed = parseSpecText(mainText);
   const cited = parsed.ok ? parsed.file.frontMatter["rules"] : undefined;
-  const ids = Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
-  const rules = await Promise.all(ids.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
+  const ids = isPlan ? [...new Set(readPlan(mainText).decisions.flatMap((decision) => decision.cites))].sort() : Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
+  const texts = await Promise.all(ids.map(async (id) => ({ id, text: await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`)) })));
+  const rules = texts.flatMap((rule) => (rule.text === undefined && isPlan ? [] : [{ id: rule.id, text: rule.text ?? "" }]));
   const verifier = await loadPlaybook("verifier", readAgentSettings(projectText).settings["verifier"]);
   if (!verifier.ok) return { record: invalidVerdict(record, `the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`) };
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });
   const templates = await promptTemplates();
-  const prompt = isRequest
+  const prompt = isPlan
+    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
+    : isRequest
     ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText })
     : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText });
   const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
