@@ -956,3 +956,5 @@
 {"at":"2026-12-15T16:23:01.568Z","level":"L1","target":"REQ-035/S-7","step":"alert","run_id":"run-20261215T162301568Z-0000","run_step":"review","metric":"duration_ms","value":626148,"threshold":287766}
 {"at":"2026-12-15T16:26:06.617Z","level":"L1","target":"REQ-035/S-7","step":"review","findings":[]}
 {"at":"2026-12-15T16:26:19.083Z","level":"L1","target":"REQ-035/S-7","step":"landed"}
+{"at":"2026-12-15T16:30:30.392Z","level":"L1","target":"REQ-035","step":"request_checked","head":"d33b959bdc776be05dd69e22fcb0ad96ef62f8d8","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
+{"at":"2026-12-15T16:31:29.208Z","level":"L1","target":"REQ-035","step":"pr_opened","head":"d33b959bdc776be05dd69e22fcb0ad96ef62f8d8","url":"https://github.com/tipyaf/factory/pull/128"}
