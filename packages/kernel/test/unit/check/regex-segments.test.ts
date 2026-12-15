@@ -36,6 +36,11 @@ describe("REQ-040/S-2 testSegments: regex literals", () => {
     expect(segments(D + B)[0]?.text).toBe(call(D));
     expect(segments(D + B)[1]?.text).toBe(call(B));
   });
+
+  it("REQ-040/S-2/AC-1 ends an unclosed regex literal at the end of its line, even when the line ends with `\\`", () => {
+    const open = 'it("REQ-010/S-1/AC-1 a", () => {\n  f(/a\\\n  );\n});\n';
+    expect(segments(open + B)[0]?.text).toBe(call(open));
+  });
 });
 
 describe("REQ-040/S-2 roundTestEdits: regex literals", () => {
