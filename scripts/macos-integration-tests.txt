@@ -122,4 +122,7 @@ packages/kernel/test/integration/story/sync-amended.test.ts
 packages/kernel/test/integration/story/sync-merge.test.ts
 packages/kernel/test/integration/story/sync.test.ts
 packages/kernel/test/integration/story/usage-limit.test.ts
+packages/kernel/test/integration/toolchain/gate-canaries-build.test.ts
+packages/kernel/test/integration/toolchain/gate-canaries-sandbox.test.ts
+packages/kernel/test/integration/toolchain/gate-canaries.test.ts
 packages/kernel/test/integration/toolchain/test-runner.test.ts
