@@ -5,6 +5,7 @@ import { exists } from "../../../src/loop/util.ts";
 import {
   appendLine,
   fakeClaude,
+  FIXTURES,
   fx,
   git,
   jsonLines,
@@ -23,6 +24,7 @@ import { repoRoot } from "../../support/temp-workspace.ts";
 const INTEGRATION = "fx/REQ-010/integration";
 const PROFILE = join(repoRoot, ".factory", "profiles", "node-ts.yaml");
 const ROUND_BRANCH_1 = "fx/REQ-010/S-1-acceptance";
+const USAGE_LIMIT_OUTPUT = join(FIXTURES, "usage-limit-2.1.307.jsonl");
 
 const MATH_BAD = "export function double(n: number): number { return n * 3; }\nexport function half(n: number): number { return n / 2; }\n";
 
@@ -193,6 +195,19 @@ describe("REQ-027/S-5 one fix round of a story", () => {
     }, files);
   });
 
+  it("REQ-027/S-5/AC-4 a developer that switches the round's worktree to another branch is not landed", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const { head, fake } = await brokenMath(repo, [{ git: [["switch", "-q", "-c", "evil"]], write: { [MATH_FILE]: MATH_GOOD } }]);
+      const result = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout).some((line) => line.startsWith("REQ-010/S-1: not fixed")), result.stdout).toBe(true);
+      expect(await tip(repo)).toBe(head);
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "acceptance_fix", target: "REQ-010/S-1", result: "fail", head });
+      expect(await leftovers(repo)).toEqual([]);
+    }, files);
+  });
+
   it("REQ-027/S-5/AC-5 a developer that fixes nothing fails the round and leaves the integration branch alone", async () => {
     const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
     await withStoryRepo(async (repo) => {
@@ -238,6 +253,47 @@ describe("REQ-027/S-5 one fix round of a story", () => {
       expect(second.stdout + second.stderr).toContain("FIX_ROUND_USED");
       expect(await fake.prompts()).toHaveLength(calls);
       expect(await stepsText(repo.root)).toBe(before);
+    }, files);
+  });
+
+  it("REQ-027/S-5/AC-7 a usage-limit refusal pauses the story and does not use its round", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const { head, fake } = await brokenMath(repo, [{ output: USAGE_LIMIT_OUTPUT, exit: 1 }]);
+      const first = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(first.code, first.stdout + first.stderr).toBe(1);
+      expect(first.stdout + first.stderr).toContain("USAGE_LIMIT");
+      expect(await fixRecords(repo.root)).toEqual([]);
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "paused", target: "REQ-010/S-1" });
+      expect(await tip(repo)).toBe(head);
+      expect(await leftovers(repo)).toEqual([]);
+      const good = await fakeClaude(join(repo.root, "..", "fake-dev-2"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      const second = await fx(["request", "fix", "REQ-010"], repo.root, good.env);
+      expect(second.code, second.stdout + second.stderr).toBe(0);
+      expect(lines(second.stdout)).toContain("REQ-010/S-1: fixed");
+      expect((await good.prompts()).length).toBeGreaterThan(0);
+      const records = await fixRecords(repo.root);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ target: "REQ-010/S-1", result: "pass" });
+    }, files);
+  });
+
+  it("REQ-027/S-5/AC-7 a second fx request fix started during a round gives the story no second round", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const { fake } = await brokenMath(repo, [{ git: [["-c", "alias.wait=!sleep 8", "wait"]], write: { [MATH_FILE]: MATH_GOOD } }]);
+      const running = fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      for (let i = 0; i < 600 && (await fake.prompts()).length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      const second = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      const first = await running;
+      expect(first.code, first.stdout + first.stderr).toBe(0);
+      expect(lines(first.stdout)).toContain("REQ-010/S-1: fixed");
+      expect(second.code, second.stdout + second.stderr).toBe(1);
+      expect(await fake.prompts()).toHaveLength(1);
+      const records = await fixRecords(repo.root);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ target: "REQ-010/S-1", result: "pass" });
+      expect(await leftovers(repo)).toEqual([]);
     }, files);
   });
 
@@ -345,6 +401,23 @@ describe("REQ-027/S-5 rounds left behind or overtaken", () => {
       expect(await git(["ls-tree", "--name-only", commit, other], repo.root)).toBe("");
       expect(await fixRecords(repo.root)).toHaveLength(1);
       expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "acceptance_fix", target: "REQ-010/S-1", result: "pass", head: commit });
+      expect(await leftovers(repo)).toEqual([]);
+    }, files);
+  });
+
+  it("REQ-027/S-5/AC-11 a locked worktree left by a crashed round is removed and the round runs again", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const { head, fake } = await brokenMath(repo, [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      const stale = join(repo.worktrees, "REQ-010-S-1-acceptance");
+      await git(["worktree", "add", "-q", "--lock", "-b", ROUND_BRANCH_1, stale, INTEGRATION], repo.root);
+      const result = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(result.stdout)).toContain("REQ-010/S-1: fixed");
+      const commits = await newCommits(repo, head);
+      expect(commits).toHaveLength(1);
+      expect(await changedFiles(repo, head, commits[0]?.[0] ?? "")).toEqual([MATH_FILE]);
+      expect(await fixRecords(repo.root)).toHaveLength(1);
       expect(await leftovers(repo)).toEqual([]);
     }, files);
   });
