@@ -2,9 +2,8 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import { TARGET } from "../../gate/checklist.ts";
 import { parseReasonAndCause, planOverride, readActor } from "../../gate/override.ts";
-import { isStage, SEMANTIC_ITEMS, STAGES, stagesOf, type Stage } from "../../gate/required-items.ts";
+import { isStage, SEMANTIC_ITEMS, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { runAgent } from "../../engine/claude-code.ts";
@@ -22,11 +21,17 @@ import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 const USAGE = [
-  "usage: fx gate <stage> <REQ-nnn/S-n>",
-  "       fx gate status <REQ-nnn/S-n>",
-  '       fx gate override <stage> <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel',
+  "usage: fx gate <stage> <REQ-nnn/S-n | REQ-nnn>",
+  "       fx gate status <REQ-nnn/S-n | REQ-nnn>",
+  '       fx gate override <stage> <REQ-nnn/S-n | REQ-nnn> --reason "<text>" --cause code|test|spec|environment|kernel',
   "",
 ].join("\n");
+
+/** The line that refuses a stage on a target of the other kind; undefined when they fit. */
+function kindMismatch(stage: Stage, target: string): string | undefined {
+  if ((stage === "acceptance") === (targetKind(target) === "request")) return undefined;
+  return stage === "acceptance" ? "stage acceptance gates a request, not a story" : `stage ${stage} gates a story, not a request`;
+}
 
 interface Workspace {
   readonly root: string;
@@ -75,8 +80,13 @@ async function gitUser(cwd: string): Promise<string> {
 async function override(context: CommandContext, args: readonly string[]): Promise<number> {
   const [stage, target, ...options] = args;
   const parsed = parseReasonAndCause(options);
-  if (!isStage(stage) || target === undefined || !TARGET.test(target) || parsed === undefined) {
+  if (!isStage(stage) || target === undefined || targetKind(target) === undefined || parsed === undefined) {
     context.stderr(USAGE);
+    return EXIT.usage;
+  }
+  const mismatch = kindMismatch(stage, target);
+  if (mismatch !== undefined) {
+    context.stderr(`${mismatch}\n${USAGE}`);
     return EXIT.usage;
   }
   const declared = readActor(process.env["FX_ACTOR"]);
@@ -174,6 +184,11 @@ async function gate(context: CommandContext, stage: string, target: string): Pro
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
     return EXIT.usage;
   }
+  const mismatch = kindMismatch(stage, target);
+  if (mismatch !== undefined) {
+    context.stderr(`${mismatch}\n${USAGE}`);
+    return EXIT.usage;
+  }
   const workspace = await openWorkspace(context);
   if (workspace === undefined) return EXIT.usage;
   const outcome = await recordGate(workspace.root, stage, target);
@@ -198,7 +213,7 @@ export const gateCommand: Command = {
   async run(context) {
     if (context.args[0] === "override") return override(context, context.args.slice(1));
     const [first, target, ...rest] = context.args;
-    if (first === undefined || target === undefined || rest.length > 0 || !TARGET.test(target)) {
+    if (first === undefined || target === undefined || rest.length > 0 || targetKind(target) === undefined) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
