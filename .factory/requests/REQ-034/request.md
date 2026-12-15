@@ -31,6 +31,7 @@ Kernel hotfix request of ADR-0067 for three defects logged in `factory-coord.md`
 - S-1 — The hand records are committed on the integration branch
 - S-2 — A story that has not landed restarts from the integration tip
 - S-3 — The sandbox and git helper files are proved to the mutation line
+- S-4 — The failed request check is found through the state-only commits on the tip
 
 ## Notes
 Three stories (ADR-0056: 3 to 8). Type `bug`, component `kernel` (ADR-0067, rule 2). S-1 and S-2 are code stories, S-2 after S-1 because both edit `src/cli/commands/story.ts`; S-3 is a test-only story (`kind: tests`, REQ-016/S-6) that does not depend on them and runs last, so its mutation run sees the final code. ADR-0067 asks for one story per hotfix request (rule 3) and a loop-blocking defect (rule 1); none of the three defects stops a story, and the specs go through this PR to `main`, not through `fx spec amend` on an integration branch (rule 4). These deviations are authorised by the orchestrator's DECISION of 2026-12-14T16:12Z (coordination log): one request of three stories, one story per defect, each with its own ACs.
@@ -44,3 +45,5 @@ Size, counting the specs-gate runs, which sit in the story cap (`checkCostCaps`,
 Defect found by the S-3 audit, not fixed by this request: `worktreeOf` (`src/story/worktree-git.ts:18`) does not recognise a worktree subfolder whose name holds a newline (`/p/repo.worktrees/w/a\nb`), so `git()` (`src/git/git.ts:30`) skips the worktree checks there. S-3 leaves the two mutants of that pattern alive on purpose and the specs session reports the defect to the orchestrator for the hotfix lane.
 
 Build setup (F5 of the verification of PR #108): `fx/REQ-017/integration`, `fx/REQ-026/integration` and `fx/REQ-029/integration` are checked out in worktrees today, and S-1 refuses to commit on a checked-out branch (`STATE_COMMIT_CHECKED_OUT`). The REQ-034 build runs with `fx/REQ-034/integration` not checked out in any worktree: the builder works on a detached `HEAD` (`git worktree add --detach`), as the orchestrator decided on 2026-12-14T18:59Z.
+
+**S-4 (added after the first request check of the build).** `fx request check REQ-034` failed on the integration branch: since S-1 the check's record sits under a state-only commit and `acceptanceFixPlan` (REQ-027/S-5) still wanted it at the tip, so `fx request fix` and `fx request accept` refused with `REQUEST_NOT_FAILED` (18 REQ-027 tests). S-4 widens that rule through the same `sameHeads` walk S-1 gave `fx request pr`. Code story, after S-1, outside the order of S-2 and S-3; ruled by the orchestrator (coordination log, 2026-12-15, option b of `factory-handoffs/diag-REQ-034-check.md`). Four stories (ADR-0056: 3 to 8).
