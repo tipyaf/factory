@@ -2,12 +2,12 @@ import { testSegments, type TestSegment } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { titleNamesCriterion, type TestFileResult } from "./red.ts";
-import { currentReview, type ClassifiedFinding, type Replay } from "./review.ts";
+import { attemptSteps, currentReview, type ClassifiedFinding, type Replay } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
 /** The `fix` findings of the target's latest review, or none once a `review_fixed` record follows it. Pure. */
 export function fixFindings(records: readonly StepRecord[], target: string): readonly ClassifiedFinding[] {
-  const mine = records.filter((record) => record.target === target);
+  const mine = attemptSteps(records, target);
   const review = currentReview(records, target);
   if (review === undefined || mine.some((record, index) => record.step === "review_fixed" && index > mine.lastIndexOf(review))) return [];
   return (review.findings ?? []).filter((item) => item.class === "fix");
@@ -127,7 +127,7 @@ export type FixRoundStart = "fresh" | "resume" | "reset";
  * while its proofs were replayed: take the commit back); `fresh` otherwise. Pure.
  */
 export function planFixRound(records: readonly StepRecord[], target: string, subjects: readonly string[]): FixRoundStart {
-  const mine = records.filter((record) => record.target === target);
+  const mine = attemptSteps(records, target);
   const review = currentReview(records, target);
   if (review === undefined) return "fresh";
   const subject = `test(${target}): review`;

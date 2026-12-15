@@ -76,12 +76,13 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const start = await startStory(context, clock);
   entries.push({ name: "start", outcome: start });
   if (!start.ok) return { ok: false, landed: false, entries };
+  const current = await readSteps(root);
   const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
   const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [["red", plan.red, "red commit found", redStep]];
   if (context.kind !== "tests") later.push(["green", plan.green, "green commit found", greenStep]);
   if (context.config.review && context.kind !== "tests") {
-    later.push(["review", currentReview(steps, target) === undefined, "review record found", reviewStep]);
-    later.push(["fix", !reviewClosed(steps, target), "review closed", fixStep]);
+    later.push(["review", currentReview(current, target) === undefined, "review record found", reviewStep]);
+    later.push(["fix", !reviewClosed(current, target), "review closed", fixStep]);
   }
   later.push(["land", true, "", landStep]);
   for (const [name, needed, reason, step] of later) {
