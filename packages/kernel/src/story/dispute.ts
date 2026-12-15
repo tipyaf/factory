@@ -34,7 +34,7 @@ const AC_ID_THEN_TEXT = /^(REQ-\d+\/S-\d+\/AC-\d+)(?:$|[\s:,;.\-—(])/;
 
 /** The AC ID a criterion value starts with, when the ID is followed by the end or a separator. Pure. */
 function criterionId(value: string): string | undefined {
-  return AC_ID_THEN_TEXT.exec(value.trim())?.[1];
+  return AC_ID_THEN_TEXT.exec(value)?.[1];
 }
 
 /** The problem of a text the YAML parser refuses, with the line and column of the error; undefined when it parses. Pure. */
