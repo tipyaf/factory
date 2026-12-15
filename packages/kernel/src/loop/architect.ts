@@ -49,7 +49,8 @@ async function existingPlanFiles(folder: string): Promise<string[]> {
 }
 
 async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
-  await git(["worktree", "remove", "--force", worktree], root);
+  await git(["worktree", "unlock", worktree], root);
+  await git(["worktree", "remove", "--force", "--force", worktree], root);
   await rm(worktree, { recursive: true, force: true });
   await git(["worktree", "prune"], root);
   await git(["branch", "-D", branch], root);
