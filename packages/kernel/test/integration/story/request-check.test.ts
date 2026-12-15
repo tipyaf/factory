@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { exists } from "../../../src/loop/util.ts";
 import { readProfileChecks } from "../../../src/story/green.ts";
+import { changedPaths, commitOnto, setBranch, tipOf } from "../../support/state-branch.ts";
 import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, withoutTestChecks, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
@@ -342,6 +343,86 @@ describe("REQ-027/S-3 fx request check records the acceptance gate", () => {
       for (const record of gates) expect(gatesAfter).toContainEqual(record);
       const stepsAfter = await jsonLines(repo.root, STEPS);
       for (const record of steps) expect(stepsAfter).toContainEqual(record);
+    }, files);
+  });
+});
+
+/** The lines of `steps.jsonl` in the commit `commit`. */
+async function committedSteps(root: string, commit: string): Promise<string[]> {
+  return (await git(["show", `${commit}:${STEPS}`], root)).split("\n");
+}
+
+async function localSteps(root: string): Promise<string[]> {
+  return (await readFile(join(root, STEPS), "utf8")).split("\n").filter((line) => line !== "");
+}
+
+describe("REQ-034/S-1 fx request check commits its record on the integration branch", () => {
+  it("REQ-034/S-1/AC-4 a passing check commits its records on the tested tip", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const t = await integrate(repo, PASSING, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const { tip, parent, subject } = await tipOf(repo.root, INTEGRATION);
+      expect(parent).toBe(t);
+      expect(subject).toBe(`state(REQ-010): request check pass at ${t.slice(0, 7)}`);
+      const changed = await changedPaths(repo.root, tip);
+      expect(changed.length).toBeGreaterThan(0);
+      for (const line of changed) expect(line).toMatch(/^[AM]\t\.factory\/state\/[^/]+\.jsonl$/);
+      const last = JSON.parse((await committedSteps(repo.root, tip)).at(-1) ?? "{}") as Record<string, unknown>;
+      expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", head: t, result: "pass" });
+      expect(lines(result.stdout)).toContain(`state committed: ${tip.slice(0, 7)}`);
+    }, files);
+  });
+
+  it("REQ-034/S-1/AC-4 a failed install commits its failing record too and still exits 1", async () => {
+    const profile = await installProfile("exit 1");
+    await withStoryRepo(async (repo) => {
+      const t = await integrate(repo, PASSING, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const { tip, parent, subject } = await tipOf(repo.root, INTEGRATION);
+      expect(parent).toBe(t);
+      expect(subject.endsWith(`request check fail at ${t.slice(0, 7)}`), subject).toBe(true);
+      const last = JSON.parse((await committedSteps(repo.root, tip)).at(-1) ?? "{}") as Record<string, unknown>;
+      expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", head: t, result: "fail" });
+    }, { ".factory/profiles/node-ts.yaml": profile });
+  });
+
+  it("REQ-034/S-1/AC-6 a line that is not JSON on the branch refuses the commit and keeps the record", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const t0 = await integrate(repo, PASSING, BOTH);
+      const [l1, l2] = await localSteps(repo.root);
+      const t = await commitOnto(repo.root, t0, { [STEPS]: `${String(l1)}\n${String(l2)}\n{bad\n` }, "hand edit");
+      await setBranch(repo.root, INTEGRATION, t);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const problem = (result.stdout + result.stderr).split("\n").find((line) => line.includes("STATE_COMMIT_DIVERGED"));
+      expect(problem, result.stdout + result.stderr).toContain(STEPS);
+      expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(t);
+      const local = await localSteps(repo.root);
+      expect(local).toHaveLength(3);
+      expect(local.slice(0, 2)).toEqual([l1, l2]);
+      expect(JSON.parse(local[2] ?? "{}")).toMatchObject({ step: "request_checked", target: "REQ-010", head: t });
+    }, files);
+  });
+
+  it("REQ-034/S-1/AC-6 lines in another order in the main checkout are appended after the branch's lines", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const t0 = await integrate(repo, PASSING, BOTH);
+      const [l1, l2] = await localSteps(repo.root);
+      const t = await commitOnto(repo.root, t0, { [STEPS]: `${String(l1)}\n${String(l2)}\n` }, "state(REQ-010): records");
+      await setBranch(repo.root, INTEGRATION, t);
+      await writeFile(join(repo.root, STEPS), `${String(l2)}\n${String(l1)}\n`);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const { tip, parent } = await tipOf(repo.root, INTEGRATION);
+      expect(parent).toBe(t);
+      const r = (await localSteps(repo.root)).at(-1);
+      expect(JSON.parse(r ?? "{}")).toMatchObject({ step: "request_checked", target: "REQ-010", head: t });
+      expect(await committedSteps(repo.root, tip)).toEqual([l1, l2, r]);
     }, files);
   });
 });

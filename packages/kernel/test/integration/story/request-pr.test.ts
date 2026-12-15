@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run } from "../../support/temp-workspace.ts";
+import { changedPaths, commitOnto, setBranch, stateFiles, tipOf, type TreeEdit } from "../../support/state-branch.ts";
 import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, REQ, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
@@ -302,6 +303,90 @@ describe("REQ-027/S-4 fx request pr needs a valid acceptance gate", () => {
       expect(result.stdout + result.stderr).toContain("REQUEST_NOT_ACCEPTED");
       expect(await gh.calls()).toEqual([]);
       expect(await originBranch(bare)).toBeNull();
+    }, ACCEPTANCE);
+  });
+});
+
+const GATES = ".factory/state/gates.jsonl";
+
+/**
+ * Lands both stories at `t0`, records a passing check at `t0` and the acceptance gate, then commits the
+ * main checkout's whole `.factory/state/*.jsonl` in one state-only commit `t` on top of `t0`.
+ */
+async function checkedThenStateCommit(repo: StoryRepo): Promise<{ t0: string; t: string; state: Record<string, string> }> {
+  const t0 = await landBoth(repo);
+  await checked(repo, t0, "pass");
+  await accepted(repo);
+  const state = await stateFiles(repo.root);
+  const t = await commitOnto(repo.root, t0, state, `state(REQ-010): request check pass at ${t0.slice(0, 7)}`);
+  await setBranch(repo.root, INTEGRATION, t);
+  return { t0, t, state };
+}
+
+function prOpened(records: readonly Record<string, unknown>[]): Record<string, unknown>[] {
+  return records.filter((record) => record["step"] === "pr_opened");
+}
+
+describe("REQ-034/S-1 fx request pr on a tip that holds the check", () => {
+  it("REQ-034/S-1/AC-5 opens the PR on a state-only commit after the checked tip, commits pr_opened, then reports it", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const { t } = await checkedThenStateCommit(repo);
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+
+      const first = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(first.code, first.stdout + first.stderr).toBe(0);
+      expect(lines(first.stdout)).toContain(URL);
+      expect(await originBranch(bare)).toBe(t);
+      const opened = prOpened(await jsonLines(repo.root, STEPS));
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toMatchObject({ target: "REQ-010", head: t, url: URL });
+      const { tip, parent, subject } = await tipOf(repo.root, INTEGRATION);
+      expect(parent).toBe(t);
+      expect(subject).toBe(`state(REQ-010): pr opened at ${t.slice(0, 7)}`);
+      expect(await changedPaths(repo.root, tip)).toEqual([`M\t${STEPS}`]);
+      expect(lines(first.stdout)).toContain(`state committed: ${tip.slice(0, 7)} (not pushed)`);
+
+      const before = await readFile(join(repo.root, STEPS), "utf8");
+      const second = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(second.code, second.stdout + second.stderr).toBe(0);
+      expect(lines(second.stdout)).toContain(`already opened: ${URL}`);
+      expect(await readFile(join(repo.root, STEPS), "utf8")).toBe(before);
+      expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(tip);
+    }, ACCEPTANCE);
+  });
+
+  it("REQ-034/S-1/AC-5 a commit that is not an append to state files after the check refuses the PR, the state-only tip opens it", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await bareOrigin(repo);
+      const { t, state } = await checkedThenStateCommit(repo);
+      const steps = state[STEPS] ?? "";
+      const rewritten = steps.replace('"level":"L0"', '"level":"L1"');
+      expect(rewritten).not.toBe(steps);
+      const cases: Record<string, Record<string, TreeEdit>> = {
+        "a source change": { "packages/kernel/src/index.ts": 'export const name = "changed";\n' },
+        "a deleted state file": { [STEPS]: null },
+        "a rewritten line": { [STEPS]: rewritten },
+        "a state file turned into a symlink": { [GATES]: { symlink: "steps.jsonl" } },
+      };
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      for (const [name, edits] of Object.entries(cases)) {
+        const tip = await commitOnto(repo.root, t, edits, `after the check: ${name}`);
+        await setBranch(repo.root, INTEGRATION, tip);
+        const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+        expect(result.code, `${name}: ${result.stdout}${result.stderr}`).toBe(1);
+        expect(result.stdout + result.stderr, name).toContain("REQUEST_NOT_CHECKED");
+        expect(await gh.calls(), name).toEqual([]);
+        expect(await originBranch(bare), name).toBeNull();
+        expect(prOpened(await jsonLines(repo.root, STEPS)), name).toEqual([]);
+        expect(await git(["rev-parse", INTEGRATION], repo.root), name).toBe(tip);
+      }
+
+      // Without the commit after the state-only one, the same repository opens the PR.
+      await setBranch(repo.root, INTEGRATION, t);
+      const opened = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(opened.code, opened.stdout + opened.stderr).toBe(0);
+      expect(await originBranch(bare)).toBe(t);
     }, ACCEPTANCE);
   });
 });

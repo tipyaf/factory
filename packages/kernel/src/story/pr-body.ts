@@ -85,16 +85,16 @@ export type PrDecision =
   | { readonly kind: "already"; readonly url: string }
   | { readonly kind: "refused"; readonly problem: Problem };
 
-/** Whether `fx request pr` may open the PR at `head`, from the request's step records. Pure. */
-export function prDecision(request: string, head: string, steps: readonly StepRecord[], acceptance: GateRecord | null): PrDecision {
+/** Whether `fx request pr` may open the PR at `head`, from the request's step records; `same` tells which recorded heads count as `head`. Pure. */
+export function prDecision(request: string, head: string, steps: readonly StepRecord[], acceptance: GateRecord | null, same: (recorded: string) => boolean = (recorded) => recorded === head): PrDecision {
   const own = steps.filter((record) => record.target === request);
   const checked = own.filter((record) => record.step === "request_checked").at(-1);
-  if (checked?.result !== "pass" || checked.head !== head) {
+  if (checked?.result !== "pass" || checked.head === undefined || !same(checked.head)) {
     return { kind: "refused", problem: problem("REQUEST_NOT_CHECKED", `${request} has no passing request check at the tip ${head.slice(0, 7)} of its integration branch; run fx request check ${request}`, 1) };
   }
   const opened = own.filter((record) => record.step === "pr_opened").at(-1);
   if (opened?.url !== undefined) {
-    if (opened.head === head) return { kind: "already", url: opened.url };
+    if (opened.head !== undefined && same(opened.head)) return { kind: "already", url: opened.url };
     return { kind: "refused", problem: problem("PR_EXISTS", `${request} already has the open PR ${opened.url} at another head; push the new commits to it`, 1) };
   }
   if (acceptance === null) {
