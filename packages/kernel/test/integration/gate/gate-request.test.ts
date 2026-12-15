@@ -144,8 +144,11 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
 
   it("REQ-027/S-2/AC-3 a stage and a target of different kinds are refused", async () => {
     await withWorkspace(FILES, async (dir) => {
+      const specs = await fx(["gate", "specs", "REQ-010"], dir);
+      expect(specs.code).toBe(2);
+      expect(specs.stderr).toContain(`checklist not found: ${REQ}/checklists/specs.yaml`);
+      expect(specs.stderr).not.toContain("gates a story, not a request");
       const cases: readonly [readonly string[], string][] = [
-        [["gate", "specs", "REQ-010"], "stage specs gates a story, not a request"],
         [["gate", "build", "REQ-010"], "stage build gates a story, not a request"],
         [["gate", "acceptance", "REQ-010/S-1"], "stage acceptance gates a request, not a story"],
       ];
