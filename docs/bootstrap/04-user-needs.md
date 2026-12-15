@@ -58,7 +58,7 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-3 | Agreed, not convinced | Test it; decide from use. |
 | P-4 | Agreed | Each agent receives only its events, under a super-orchestrator that steers the whole. |
 | P-5 | Agreed | Not tied to GitHub: see UN-13. |
-| P-6 | Agreed, to deepen | A faulty PR must never block the others (a broken-down train must not stop all traffic): skip or park it, keep merging the rest. |
+| P-6 | Agreed, to deepen | A faulty PR must never block the others (a broken-down train must not stop all traffic): skip or park it, keep merging the rest. But a PR that depends on the parked one (code, stories or state) must not merge either: the queue tracks dependencies and parks the dependents with it. |
 | P-7 | Agreed | Mechanical checks first: cheaper and strict. When a mechanical check keeps blocking, an LLM arbitrates after a set point. |
 | P-8 | Agreed, to deepen | No loss of quality. Each task gets its own model and effort; who decides (an orchestrator, or a mechanical score) is to be studied. |
 | P-9 | Agreed, essential | With many agents at once, context management must be automatic; the human may step in but is never required. |
