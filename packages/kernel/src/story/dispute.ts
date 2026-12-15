@@ -1,4 +1,4 @@
-import { parse } from "yaml";
+import { parse, YAMLParseError } from "yaml";
 import { testTitles } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -30,7 +30,25 @@ export interface RulingRead {
   readonly problems: readonly Problem[];
 }
 
-const FULL_AC_ID = /^REQ-\d+\/S-\d+\/AC-\d+$/;
+const AC_ID_THEN_TEXT = /^(REQ-\d+\/S-\d+\/AC-\d+)(?:$|[\s:,;.\-—(])/;
+
+/** The AC ID a criterion value starts with, when the ID is followed by the end or a separator. Pure. */
+function criterionId(value: string): string | undefined {
+  return AC_ID_THEN_TEXT.exec(value.trim())?.[1];
+}
+
+/** The problem of a text the YAML parser refuses, with the line and column of the error; undefined when it parses. Pure. */
+function yamlProblem(text: string, code: string): Problem | undefined {
+  try {
+    parse(text);
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof YAMLParseError)) return undefined;
+    const at = error.linePos?.[0];
+    const first = error.message.split("\n")[0] ?? "";
+    return problem(code, `the file is not valid YAML at line ${String(at?.line ?? 1)}, column ${String(at?.col ?? 1)}: ${first}`, 1);
+  }
+}
 
 function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
@@ -77,15 +95,17 @@ export function readKeys(
 /** Reads the text of `.fx/dispute.yaml`: the dispute or its problems. Pure. */
 export function readDispute(text: string): DisputeRead {
   const keys = ["test", "title", "criterion", "claim", "evidence"];
+  const refused = yamlProblem(text, "DISPUTE_INVALID");
+  if (refused !== undefined) return { problems: [refused] };
   const { values, problems } = readKeys(text, "DISPUTE_INVALID", keys, (key, value) =>
-    key === "criterion" && !FULL_AC_ID.test(value) ? "must be a full AC ID (REQ-<n>/S-<n>/AC-<n>)" : undefined,
+    key === "criterion" && criterionId(value) === undefined ? "must be a full AC ID (REQ-<n>/S-<n>/AC-<n>)" : undefined,
   );
   if (values === undefined) return { problems };
   return {
     dispute: {
       test: values["test"] ?? "",
       title: values["title"] ?? "",
-      criterion: values["criterion"] ?? "",
+      criterion: criterionId(values["criterion"] ?? "") ?? "",
       claim: values["claim"] ?? "",
       evidence: values["evidence"] ?? "",
     },
