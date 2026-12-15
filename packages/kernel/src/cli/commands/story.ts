@@ -7,9 +7,10 @@ import { reviewStep } from "../../loop/review.ts";
 import { redStep } from "../../loop/red.ts";
 import { retryStory, runStory, storyStatus, type StoryRun } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
-import { parseReasonAndCause } from "../../gate/override.ts";
+import { parseReasonAndCause, readActor } from "../../gate/override.ts";
 import { openStory, type StoryContext } from "../../loop/story-context.ts";
 import { problem } from "../../spec/common.ts";
+import type { Problem } from "../../spec/read.ts";
 import { git } from "../../git/git.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, CORRECTIONS_FILE } from "../../state/records.ts";
@@ -79,6 +80,11 @@ function valid(name: string, target: string | undefined, rest: readonly string[]
 }
 
 /** `fx story correct`: appends the correction record of a landed story (REQ-020/S-6). */
+function invalidActor(context: CommandContext, json: boolean, found: Problem): number {
+  context.stdout(json ? JSON.stringify({ problems: [found] }) + "\n" : `${found.code} ${found.message}\n`);
+  return EXIT.problems;
+}
+
 async function correct(context: CommandContext, json: boolean, root: string, target: string, rest: readonly string[]): Promise<number> {
   const options = parseCorrectOptions(rest);
   const level = readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
@@ -86,8 +92,10 @@ async function correct(context: CommandContext, json: boolean, root: string, tar
     context.stderr(USAGE);
     return EXIT.usage;
   }
+  const declared = readActor(process.env["FX_ACTOR"]);
+  if ("problem" in declared) return invalidActor(context, json, declared.problem);
   const name = (await git(["config", "user.name"], root)).stdout.trim();
-  const plan = planCorrection({ ...options, steps: await readSteps(root), target, by: name === "" ? "unknown" : name, level, at: systemClock() });
+  const plan = planCorrection({ ...options, ...declared, steps: await readSteps(root), target, by: name === "" ? "unknown" : name, level, at: systemClock() });
   if (!plan.ok) {
     const failed = { step: "correct", target, ok: false, problems: plan.problems };
     context.stdout(json ? JSON.stringify(failed) + "\n" : plan.problems.map((item) => `${item.code} ${item.message}\n`).join("") + `correct ${target}: failed\n`);
@@ -118,7 +126,11 @@ export const storyCommand: Command = {
     const story = await openStory(root, target);
     if (Array.isArray(story)) return report(context, name, target, { ok: false, problems: story });
     if (name === "run") return run(context, story);
-    if (name === "retry") return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock));
+    if (name === "retry") {
+      const declared = readActor(process.env["FX_ACTOR"]);
+      if ("problem" in declared) return invalidActor(context, context.json, declared.problem);
+      return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock, declared.actor));
+    }
     if (name === "status") {
       const lines = await storyStatus(story);
       context.stdout(context.json ? JSON.stringify({ target, status: lines }) + "\n" : lines.join("\n") + "\n");
