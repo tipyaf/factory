@@ -1,0 +1,153 @@
+# Factory box: measurements (spike, phase 2)
+
+Measured 2026-12-15 and 2026-12-16 on one Mac: Apple M3 Pro, 12 cores (6 performance + 6 efficiency), 18 GB RAM, Lima VM `factory` (vz, Ubuntu 24.04, kernel 6.8). Repository measured: `tipyaf/factory` at 06d0c83 (178 unit files / 901 tests, 160 integration files / 526 tests). Context: [ADR-0071](../docs/decisions/ADR-0071-factory-box-linux-sandbox.md), spike analysis `docs/analyses/factory-box-spike.md`, script `box/tests/parallel-capacity.sh`. Every number below was measured here unless the text says "estimate" or "not verified".
+
+## Answers in short
+
+| Question | Answer |
+|---|---|
+| A1 How many builds in parallel? | **3** for unit and gate steps (CPU is the limit, not RAM). Integration x3 is CPU bound too (x2.9 of one run): do not go past 3. |
+| A1 Box size | **6 CPU, 8 GB** is enough (3 parallel builds use about 5 GB); 10 GB is comfortable. Recipe default changed from 4 CPU to 6 CPU. 8 GB kept (owner question Q5 of the local-inference study). |
+| A2 Mac host against box | Mac host runs the whole suite (all 160 integration files pass) in about 6.5 min; the hosted macOS job takes 22 to 39 min plus queue. Lint, typecheck, unit and mutation dry run are about as fast on the Mac as in the box. |
+| A3 Integration cost | Wall is bounded by one 55 s test file, not by worker count. Keep default workers. Re-measure after R-A. |
+| A4 Declared checks | Draft in `box/checks.draft.yaml` (not wired). Saves about 25 to 45 min per PR now, about 30 to 40 min after R-A (estimate). |
+| A5 Desktop, orchestrator, phone | Saved SSH connection to the box: Host block below (**`ForwardAgent no`**, unlike Lima's default). Orchestrator reads the box over SSH; the box pushes branches. Remote Control exists in the box's Claude Code; not tested. |
+| A6 Ollama and OpenRouter | **Host Ollama reachable without `OLLAMA_HOST=0.0.0.0`**: the Lima gateway `192.168.5.2` forwards to host loopback (tested: 4 to 23 ms). Two ways work: one reach-list line, or a host-started reverse tunnel. OpenRouter needs no firewall change. No wall exception needed. |
+
+## A1. Parallel capacity (VM)
+
+Wall time is the same for every clone of a run. Peak CPU 100 % of all cores in every parallel run.
+
+| Config | 4 CPU / 8 GB | 6 CPU / 10 GB |
+|---|---|---|
+| unit x1 (warm) | 7.3 s and 8.6 s; peak memory about 0.9 GB used | |
+| unit x3 in parallel | 16.1 s and 12.7 s; min MemAvailable 6.65 of 7.9 GB (about 1.3 GB used) | |
+| unit x3, `--maxWorkers=2` | 12.7 s and 12.8 s (no gain) | |
+| gate (lint + typecheck + unit) x3 | 39.5 s and 39.4 s; min MemAvailable 3.0 GB (about 4.9 GB used of 7.9) | 29.4 s; min MemAvailable 5.1 GB (about 4.8 GB used of 9.9) |
+| integration x1 | 79 s | 110 s (one noisy run) |
+| integration x3 | 231 s (x2.9 of one run: CPU bound); min MemAvailable 2.8 GB (about 5.1 GB used) | 443 s (worse than 4 CPU; noisy, not understood) |
+
+- First cold runs after a clone take about 65 s (cold vitest and transform caches); always warm up before timing.
+- Integration numbers are for the **failing set**: 115 of 160 files fail fast on Linux until R-A (see `docs/analyses/factory-box-spike.md`), so the real Linux cost is higher.
+- Idle VM: 363 MB used of 9.9 GB.
+- Memory budget for the host (18 GB, see `docs/bootstrap/06-local-inference-study.md` when merged): the box at 8 GB leaves about 10 GB for macOS, Claude Desktop and a local model. Peak use of the box with 3 parallel builds is about 5 GB of its 8 GB, so 8 GB holds if the runner never starts more than 3 builds (the "memory guard" of owner question Q5 is then a cap of 3 concurrent builds, not a memory monitor). With only 1 build at a time, 4 GB would be enough (about 1.3 GB per build).
+- Recommendation: **6 CPU / 8 GB** default (`box/lima/factory.yaml`, install guide, README and ADR sizing updated). A user who also runs a local model can lower it to 4 CPU / 6 GB and limit to 2 builds. A 6 CPU / 8 GB VM itself was not measured; memory use does not depend on CPU count, CPU data comes from the 6 CPU / 10 GB run.
+
+## A2. The same steps on the Mac host (no VM)
+
+Scratch clone outside the main checkout, Node 26.14.0 (the pinned one; the system Node is 20), pnpm store warm, `TMPDIR=/private/var/tmp/boxspike` (outside any repository). Each step run twice where short.
+
+| Step | Mac host (12 cores) | Box (6 CPU VM) | Hosted macOS job |
+|---|---|---|---|
+| `pnpm install --frozen-lockfile` | 3.3 s (warm store); box 4 s cold | 4 s | in the total |
+| `pnpm lint` | 8.9 s and 8.3 s | 11 s | |
+| `pnpm typecheck` | 3.0 s and 2.4 s | 3 s | |
+| `node scripts/check-tests.ts` | 0.1 s | | |
+| unit (`vitest run`, 901 tests) | 3.2 s and 2.6 s | 5 to 9 s | |
+| integration (160 files, 526 tests) | **360 s, all 160 files pass** | 79 to 110 s for the failing set only (not comparable) | about 4400 s of file time |
+| `pnpm mutation --dry-run` | 12.6 s | 13 s | |
+| **Whole `pnpm test` + lint + typecheck + mutation dry run** | **about 6.5 min** | about 2 min until R-A (partial) | **22 to 39 min, plus about 15 min queue** |
+
+- Which steps are faster in the box: none of the short steps (lint, typecheck, unit, mutation dry run); they are equal or the Mac host is slightly faster (12 cores against 6). The box wins against the **hosted** job (22 to 39 min) and removes the queue; it does not win against running the suite on this Mac.
+- The Mac host passes all 160 integration files because it has `sandbox-exec` and real macOS paths. In the box, 115 files fail until R-A lands. After R-A, estimate for the box: the same total file time on 6 cores, about 8 to 12 min (hosted data: about 4400 s of file time over 6 cores = 12 min upper bound; the Mac needs 6 min on 12 cores).
+- Not run on the Mac: the pinned Claude Code darwin binary (not installed in the scratch clone); the integration run passed without it. The main checkout was not touched.
+
+## A3. Integration test profile (VM, 6 CPU, JSON reporter, failing set)
+
+- `vitest.integration.config.ts` sets no pool, worker or isolate option (default: worker count = cores); test timeout 180 s, hook timeout 60 s.
+- Sum of file times 227 s (failed files 112 s, passed 115 s). Long poles: `toolchain/workspace.test.ts` 55 s, `host/toolchain/mutation.test.ts` 15.7 s, `toolchain/test-runner.test.ts` 13.4 s.
+- Wall by `--maxWorkers`: default (6) 77 to 81 s, 4: 71 s, 8: 74 and 79 s, 12: 85 s. The worker count does **not** matter; the wall is bounded by the 55 s file plus startup.
+- Same pass/fail set in 4 of 5 runs; one run with 8 workers had one more failing file (`host/toolchain/mutation.test.ts`, flaky under oversubscription; cause not read).
+- Proposals: keep default workers (or 4); do not oversubscribe; start `toolchain/workspace.test.ts` first or split it; `isolate: false` for unit tests is not worth the risk (unit is already 6 to 9 s). After R-A the hosted data says integration is about 4400 s of file time (3400 s in the 103 files that fail on Linux today): re-measure then.
+
+## A4. Declared checks and hosted time saved
+
+- Draft: [`box/checks.draft.yaml`](checks.draft.yaml). It lists exactly what `.github/workflows/ci.yml` on main runs (job `secrets`: gitleaks 8.30.1 pinned by checksum, history scan, canary script, 10 min timeout; job `suite` on macos-15, 45 min timeout: install, lint, typecheck, pinned Claude Code, `pnpm test`, `pnpm mutation --dry-run`), plus the changes of PR #135 (fast Linux job per PR, macOS job only on main and nightly). Each check says where it runs and whether the box can run it today (only the Claude Code darwin install and the macOS sandbox tests cannot). **Not wired**: nothing reads the file.
+- Hosted time per PR today: 22 to 39 min of job time plus about 15 min of queue = **37 to 54 min**. Box today: about 2 min (measured; partial integration). Box after R-A: about 8 to 12 min (estimate, A2). Saved per PR: about **25 to 45 min** now, about **25 to 40 min** after R-A. After #135 the per-PR hosted job is a Linux job (shorter than macOS, not measured here) and the box saves less; the macOS sandbox tests still need a Mac (hosted runner or the host).
+
+## A5. Claude Desktop, orchestrator, phone (UN-22)
+
+**1. Claude Desktop connects to the box as a saved SSH connection.** Nothing of the user's Desktop settings or `~/.ssh/config` was changed. Facts read from Lima: host `lima-factory`, user `dev`, `127.0.0.1` port 60222, key `~/.lima/_config/user`, host key file `~/.lima/factory/ssh.known_hosts`. Lima's own file (`~/.lima/factory/ssh.config`) sets **`ForwardAgent yes`**: do not copy that, it would give the box access to the Mac's SSH agent. Host block the user adds to `~/.ssh/config`:
+
+```
+Host factory-box
+  HostName 127.0.0.1
+  Port 60222
+  User dev
+  IdentityFile ~/.lima/_config/user
+  IdentitiesOnly yes
+  PreferredAuthentications publickey
+  StrictHostKeyChecking yes
+  UserKnownHostsFile ~/.lima/factory/ssh.known_hosts
+  HostKeyAlias lima-factory
+  ForwardAgent no
+```
+
+Steps for the user: (a) add the block; (b) check `ssh factory-box id` prints `uid=501(dev)`; (c) in Claude Desktop, add an SSH connection to the host `factory-box`; (d) in the first session on it, run `claude login` once in the box (the box has its own login; the Mac's login is not shared). The Lima port can change if the VM is recreated: re-read `limactl list`. **Not verified**: the Desktop SSH connection itself (I cannot click in Desktop). Reasoned: a Desktop session on that host runs the box's Claude Code, with the box's own login, the box firewall and the per-run sandbox; it sees only the box's files.
+
+**2. Orchestrator visibility of box activity.** Options compared:
+
+| Option | Writable path into the Mac | Verdict |
+|---|---|---|
+| Box pushes integration branches and posts commit statuses (already the design: `fx box ci`) | none | **Adopt** as the system of record |
+| Orchestrator reads the box over SSH (`ssh factory-box tail -n 50 ...`, `.factory` state) | none for the box; the orchestrator holds a shell as `dev` | **Adopt** for live view; "read-only" is by convention until the key is restricted with a forced command in `authorized_keys` (to design in the recipe) |
+| Read-only shared folder from the box to the Mac | a mount | Reject: breaks "nothing of the Mac is mounted" (ADR-0071) |
+| Box writes into the Mac's coord log | yes | Reject |
+
+Recommendation: branches and statuses for results, SSH read for live activity. Not verified: the orchestrator's own SSH access (not exercised); the SSH host key check works with the block above.
+
+**3. Remote Control (phone).** `claude --remote-control [name]` and `claude remote-control --name <name>` exist in the box's Claude Code 2.1.307 (read from `claude --help`). **Not tested**: it needs the user's login and approval and a phone. The firewall allows outbound traffic to Anthropic (internet is open; only private ranges are refused), so no firewall change is expected.
+
+## A6. Ollama and OpenRouter in the box (UN-21)
+
+Rule kept: **Ollama never listens on the network** (no `OLLAMA_HOST=0.0.0.0`). Host Ollama listens on `127.0.0.1:11434` only (checked with `lsof`; this recipe never changes it). Model on this Mac: `gpt-oss:20b-cloud` (a cloud-proxied model: requests go to ollama.com; no local weights).
+
+**1. Reaching host Ollama, two ways, both tested (VM firewall on):**
+
+| Way | How | Result |
+|---|---|---|
+| **A. Gateway + one reach-list line** (recommended) | `192.168.5.2:11434` in `~/.config/factory-box/reach.list` (or `box-up.sh --with-ollama`) | `curl http://192.168.5.2:11434/api/tags` = 200 in 14 to 23 ms; TCP connect 4 to 9 ms. **The Lima gateway forwards to the host's loopback**, so Ollama stays on `127.0.0.1`. |
+| B. Reverse tunnel started by the host | `ssh -F ~/.lima/factory/ssh.config -N -R 127.0.0.1:11434:127.0.0.1:11434 lima-factory` | `curl http://127.0.0.1:11434/api/tags` in the box = 200 in 15 to 36 ms. No firewall line (loopback is open), but a process must stay alive on the host and the port is then open to every process in the box. |
+
+Recommendation: **A**. Zero extra process, one narrow firewall line, survives reboots, and the canary proves it. B stays as the fallback when the reach list must stay empty. Neither exposes Ollama to the LAN.
+
+Canary results (`CANARY_OPEN=192.168.5.2:11434 box/tests/canary.sh 192.168.5.2:9222`, all pass): with that single line, a connect to the other host ports of the same gateway is refused in 3 to 9 ms (tested: 22, 80, 3000, 5432, 8080, 11435, 5353, and 9222, 4720, 6985, 5000, 50081, which are services really listening on the host), `192.168.5.1`, `192.168.1.1`, 10/8, 172.16/12, CGNAT and cloud metadata stay refused, and `192.168.5.2:11434` connects in 9 ms. Without the line, `192.168.5.2:11434` is refused (tested first). **Consequence to know**: the gateway reaches *any* loopback service of the host, so the reach list must stay a narrow list of exact `ip:port` lines; never add the whole gateway.
+
+Latency of a prompt: not measurable with this model. `POST /api/generate` with `gpt-oss:20b-cloud` returned HTTP 402 ("Add usage credits or subscribe", ollama.com) in 0.59 s: the cloud-proxied model needs an Ollama subscription. A local model was **not** downloaded (needs the user's OK: name, source, size) so local inference speed is not measured. `/api/tags` latency above is the transport cost (about 15 to 20 ms per request).
+
+Other machines, not tested: WSL2 (Windows): the host is reachable from the VM through the WSL gateway address or `host.docker.internal`-like name with mirrored networking; Ollama for Windows listens on loopback, and mirrored networking forwards loopback both ways, so a reach line with the host name:port is the same recipe. VPS: Ollama runs inside the box (CPU or GPU machine) or on another machine by an explicit `address:port` line in `/etc/factory-box/reach.list`; a home Ollama is reached with way B (`ssh -R` from the user's computer).
+
+**2. OpenRouter.** `openrouter.ai` is a public host: the firewall only refuses private ranges, so **no firewall change**. Tested in the box: DNS resolves, `openrouter.ai:443` connects in 24 to 31 ms, `GET https://openrouter.ai/api/v1/models` = 200 in 0.28 s. The canary now checks it (`box/tests/canary.sh`). The per-run list of domains an agent may call is Claude Code's sandbox `network.allowedDomains`, set by the runner, not by the firewall.
+
+**3. Where the OpenRouter key lives.** `~dev/.config/factory-box/secrets/openrouter.key`, folder 0700, file 0600, written by `box/host/box-secret.sh openrouter`: the user types it **once** on a hidden prompt (never echoed, not an argument, not in the shell history), it travels over the SSH connection on standard input. Tested with a fake value (file mode, no trace in the shell history, then deleted); I never asked for or saw a real key. Limit, stated plainly: the box has one user (`dev`, no sudo), so Unix permissions do not separate the runner from the agent. The protection is the agent sandbox, which denies reading `~/` (the SEC-089 proof in `box/tests/sandbox-proof.sh`; a canary on this exact path is not added yet). A root-owned `/etc/factory-box/secrets/*.key` `0640 root:runner` needs a second user for the runner service: not in the recipe today. Root writes are impossible from the host anyway (dev has no sudo; the recipe is the only root path and must not carry the key).
+
+**4. Options of the same recipe** (base install unchanged):
+
+- `box/host/box-up.sh [--with-ollama] [--with-openrouter]`, or one word per line in `~/.config/factory-box/options`. `--with-ollama` adds the line `192.168.5.2:11434` to the reach list, warns if Ollama listens beyond loopback and never changes it. `--with-openrouter` prints the next step if the key is missing.
+- `box/host/box-status.sh` now shows Ollama (host) reachability with latency, OpenRouter reachability, and whether the key file exists (never its value). Tested.
+- Not implemented: installing Ollama or pulling a model (a download: it needs the user's explicit OK with name, source and size first).
+
+**Wall exceptions for ADR-0071: none.** Way A adds one exact `ip:port` line to the existing reach list (a mechanism ADR-0071 already provides); way B and OpenRouter add nothing.
+
+## ARTEX ideas (read only, no code read or copied; AGPL)
+
+Source: `factory-handoffs/artex-design-notes.md`. Decision per idea:
+
+| # | Idea | Decision | Reason |
+|---|---|---|---|
+| 1 | DNS-driven egress allowlist (dnsmasq + nftables sets with timeout, monitor then enforce, fail closed) | **Adapt, later** | Today wall 1 is "internet open, private ranges closed", which already stops lateral movement but not exfiltration to a public host. A name allowlist closes that. Cost: a local resolver, IP expiry, a calibration (monitor) period; npm, github.com, api.anthropic.com and openrouter.ai change IPs. Keep as an optional strict mode for VPS boxes; build monitor mode first. Already adopted: the rules are loaded in one atomic `nft -f`, rejects first, so a failed setup does not open egress. Not built in the spike. |
+| 2 | Landlock filesystem table | **Adapt** as a review table, **reject** as a third wall for now | Landlock is enabled in the box kernel (`lsm`: lockdown, capability, landlock, yama, apparmor). The engine (Claude Code) already sandboxes with bubblewrap; a third wall needs us to launch every worker ourselves. Use the table (workspace rw+x, `/tmp` rw no exec, `/usr` `/bin` `/lib` `/opt` r+x, `/etc` `/proc` `/sys` `/dev` `/run` `/var` read only) to review the bubblewrap profile in a later pass. Keep secrets out of the binds (Landlock does not see mounts). |
+| 3 | Acceptance checklist for an execution profile | **Adopt** | Becomes the acceptance list of the box next to SEC-089: no silent fallback to the host when isolation fails (`box-status` bwrap probe, to make a hard gate in `fx box`), limits proven not only configured (canary, `sandbox-proof.sh`), timeout and cancel cleanup tested (not yet), prompt-injection fixtures (not yet), versions, owner, upgrade and rollback named (`versions.env`, `RECIPE_VERSION`, re-run `box-up.sh`). The two "not yet" items are open tasks. |
+| 4 | Egress proxy with final-address pinning | **Adapt, unverified** | Not verified whether the Claude Code sandbox proxy checks the address it dials. What holds today: wall 1 (nftables) checks the address actually dialed at connect time, so a DNS-rebinding name that resolves to a private address is refused whatever the proxy decided (canary covers the private ranges). It does not cover rebinding to a *public* host outside `allowedDomains`. Open item: test the proxy with a name resolving to a private address and a name resolving to a public one. |
+| 5 | Untrusted-output markers (nonce-tagged tool results) | **Adopt**, outside the box | A prompt-injection defence for the kernel prompts that feed repository files, web pages and CI logs to agents; not box work. For the orchestrator to place as a request or proposal. |
+| 6 | Budget admission (noted) | Not box work | Related to the story cost cap counting old attempts; a hotfix or request candidate. |
+
+ARTEX moved to Docker workers; our choice stays bubblewrap because Claude Code sandboxes with it on Linux.
+
+## Open items
+
+- R-A (Linux integration tests) lands, then re-measure A1 integration x3 and A2 (box against Mac).
+- Measure local inference speed once a local model is installed (needs the user's OK for the download).
+- Test Remote Control and the Desktop SSH connection with the user.
+- Canary on the secrets path; second user for the runner; forced-command SSH key for the orchestrator.
+- Ideas 1 (monitor mode), 3 (timeout and injection items) and 4 (proxy test) above.

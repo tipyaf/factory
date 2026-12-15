@@ -82,11 +82,13 @@ It prints one line per step (install, lint, typecheck, check-tests, unit, integr
 
 ## Connect Claude desktop to the box
 
-1. Make the box reachable by name. Add this line at the top of `~/.ssh/config` on your Mac:
+1. Make the box reachable by name. Add these lines at the top of `~/.ssh/config` on your Mac:
    ```
+   Host lima-factory
+     ForwardAgent no
    Include ~/.lima/*/ssh.config
    ```
-   The box is then the SSH host `lima-factory` (user `dev`, port 60222 on `127.0.0.1`, your Lima key).
+   The box is then the SSH host `lima-factory` (user `dev`, port 60222 on `127.0.0.1`, your Lima key). The first two lines matter: Lima's own file says `ForwardAgent yes`, which would hand your Mac's SSH agent to the box; SSH keeps the first value it reads, so `no` wins. A standalone Host block (no `Include`) is in `box/MEASUREMENTS.md`, A5.
 2. Check it:
    ```bash
    ssh lima-factory 'uname -a; id'
@@ -104,6 +106,13 @@ mkdir -p ~/.config/factory-box && echo '192.168.1.20:5432' >> ~/.config/factory-
 ```
 
 Only that pair is opened (lines may end with a `# comment`). Remove the line and run `box-up.sh` again to close it. The list lives on your Mac because `dev` cannot change the firewall.
+
+## Let the box use Ollama and OpenRouter (optional)
+
+Both are options of the same install; without them nothing changes. Run `box/host/box-up.sh --with-ollama --with-openrouter` (or put the words `ollama` and `openrouter`, one per line, in `~/.config/factory-box/options` and run `box-up.sh` as usual).
+
+- **Ollama on your Mac.** `--with-ollama` adds the line `192.168.5.2:11434` to the reach list. Ollama keeps listening on `127.0.0.1` only (do not set `OLLAMA_HOST=0.0.0.0`; the script warns if it finds Ollama listening wider and never changes it). The box reaches it through the Lima gateway, which forwards to your Mac's loopback. Check: `box/host/box-status.sh` shows `ollama (host)` with a status 200. The script does not install Ollama or download a model: that is a download, done only with your explicit OK.
+- **OpenRouter.** `openrouter.ai` is a public host, so the firewall needs no change. Type your key once with `box/host/box-secret.sh openrouter`: the prompt is hidden, nothing is shown or kept in your shell history, and the key is stored in the box with mode 0600 where the agent's sandbox cannot read it. `box-status.sh` tells whether it is set, never its value.
 
 ## Security in short
 
