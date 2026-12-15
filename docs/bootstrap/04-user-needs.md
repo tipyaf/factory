@@ -31,6 +31,7 @@ Decided by the user and the orchestrator on 2026-12-15. P-15 to P-26 are describ
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
+| UN-15 | W4 (before the first screen) | Design system completed and built as code, then used by every W4 screen | to specify |
 | UN-7 | W6 | Several agents, local or cloud | to specify |
 | UN-8 + P-8 | W6 | Several providers; model routing by evidence | to specify |
 | UN-13 | W6 | Several Git hosting services | to specify |
@@ -59,6 +60,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-12 | **Cleanup of coordination files.** Coordination logs grow without end; the factory must keep them short (archive what is closed, keep what is open). | Add | W3 | to specify |
 | UN-13 | **Several Git hosting services.** GitHub today; the factory must also work with Azure DevOps, GitLab and any other Git hosting service (PRs, CI, checks, merge). | Add | W6 | to specify |
 | UN-14 | **Adjustable autonomy.** A general setting per stage, and an override per story, from fully human-dependent to fully autonomous (range sliders in the UI). Reference to study: https://github.com/sco34/ai-framework, which the user wants matched. Extends the autonomy ladder ([01](01-autonomy-ladder.md)). | Add | W4 | to specify |
+| UN-15 | **Design system for the factory.** The factory UI needs a complete design system. Already in place: ADR-0051 (principles, [`docs/design-system/`](../design-system/README.md) with `tokens.json` and 11 component guidelines, documentation only), ADR-0060 (React Aria Components), ADR-0015 (compliance script in UI acceptance), W4 outline in [03-waves.md](03-waves.md). Still missing: the gaps ADR-0051 lists (icon set, data tables, forms, mockup viewer with annotations, charts, notifications, empty and error states per view) and the design system as code (tokens and components package, compliance script). Plan it as its own work before the first W4 screen lot, not piece by piece per screen. | Add | W4 | to specify |
 
 ## Proposals (to discuss, not decided)
 
