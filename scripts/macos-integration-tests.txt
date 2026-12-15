@@ -1,7 +1,7 @@
 # Integration test files that need macOS (one path per line, sorted, `#` starts a comment).
 #
-# This is the ONLY list. It is read by vitest.integration.config.ts (FX_INTEGRATION_SET=linux leaves these files out,
-# FX_INTEGRATION_SET=macos runs only these) and by scripts/check-platform-tests.ts (the guard run by `pnpm test:linux` and by the macOS job).
+# This is the ONLY list. It is read by vitest.integration.linux.config.ts (leaves these files out) and
+# vitest.integration.macos.config.ts (runs only these) and by scripts/check-platform-tests.ts (the guard run by `pnpm test:linux` and by the macOS job).
 # Why they need macOS: agents and sandboxed commands run only in the macOS sandbox (sandboxProblems in
 # packages/kernel/src/story/sandbox.ts refuses any other platform, SEC-089), fixtures live under /private/tmp, the
 # pinned Claude Code darwin-arm64 binary or /usr/bin/sandbox-exec is needed.
