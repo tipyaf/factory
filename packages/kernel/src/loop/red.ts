@@ -12,6 +12,8 @@ import { testCheckProblems } from "../story/green.ts";
 import { redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
 import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
+import { redEnvironment } from "../engine/toolchain.ts";
+import { redEnvironmentProblems } from "../story/toolchain.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -134,6 +136,11 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [{ code: "STORY_NOT_STARTED", message: `${target} has no worktree; run fx story start`, line: 1 }] };
   await discardLeftovers(context, clock);
+  const environment = redEnvironmentProblems(await redEnvironment(context));
+  if (environment.length > 0) {
+    await appendStep(root, { at: clock(), level: config.level, target, step: "environment_refused", problems: environment.map((item) => recorded(item)) });
+    return { ok: false, problems: environment };
+  }
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const helpers = (await filesUnder(worktree, testDir)).filter((path) => !/\.test\.[cm]?[jt]sx?$/.test(path));

@@ -32,6 +32,7 @@ export interface RunHooks {
 }
 
 interface Spawned {
+  readonly left?: boolean;
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -43,6 +44,33 @@ interface Watch {
   readonly onLine: (line: string) => boolean;
 }
 
+const POLL_MS = 50;
+
+/** Sends SIGKILL to the process group, then polls until no process is left; false when some remain after `waitMs` (REQ-028/S-7). */
+export async function endProcessGroup(pgid: number, options: { readonly alive?: (pgid: number) => boolean; readonly waitMs?: number } = {}): Promise<boolean> {
+  const alive =
+    options.alive ??
+    ((group: number): boolean => {
+      try {
+        process.kill(-group, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  try {
+    process.kill(-pgid, "SIGKILL");
+  } catch {
+    // no such group: nothing left to end
+  }
+  const deadline = Date.now() + (options.waitMs ?? 5000);
+  while (alive(pgid)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((done) => setTimeout(done, POLL_MS));
+  }
+  return true;
+}
+
 function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
   if (pid === undefined) return;
   try {
@@ -52,9 +80,10 @@ function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
   }
 }
 
-function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>, watch?: Watch): Promise<Spawned> {
+function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>, watch?: Watch, reap = false): Promise<Spawned> {
   return new Promise((resolve) => {
-    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: watch?.detached === true });
+    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: watch?.detached === true || reap });
+    let reaped: Promise<boolean> = Promise.resolve(true);
     let stdout = "";
     let stderr = "";
     let rest = "";
@@ -86,12 +115,17 @@ function execute(command: string, args: readonly string[], cwd: string, stdin: s
     });
     child.on("exit", () => {
       if (stopped) signalGroup(child.pid, "SIGKILL");
+      if (reap) reaped = endProcessGroup(child.pid ?? 0);
     });
     child.on("close", (code) => {
       clearTimeout(killTimer);
       if (watch !== undefined) splitLines(rest, "\n").lines.forEach((line) => void watch.onLine(line));
-      resolve({ code: code ?? 1, stdout, stderr });
+      void reaped.then((gone) => {
+        resolve({ code: code ?? 1, stdout, stderr, left: !gone });
+      });
     });
+    // an agent that exits before reading its prompt closes the pipe: the exit code tells the story
+    child.stdin.on("error", () => undefined);
     child.stdin.end(stdin);
   });
 }
@@ -206,7 +240,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
   const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
   await hooks.onStart?.();
-  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch);
+  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch, input.reapProcesses === true);
+  if (result.left === true) return { ok: false, problems: [problem("AGENT_PROCESS_LEFT", "a process of the agent is still running after its run; nothing was read", 1)] };
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
   const runId = nextRunId(at, history.at(-1)?.run_id);

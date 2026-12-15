@@ -5,6 +5,7 @@ import { runAgentOnce } from "./claude-code-run.ts";
 import { appendAlert, appendRestart, contextConfigOf, readHandoff } from "./context-restart.ts";
 
 export { buildInvocation, type Invocation, type InvocationInput } from "./invocation.ts";
+export { endProcessGroup } from "./claude-code-run.ts";
 
 /** Runs one agent through headless Claude Code, restarting it with a fresh context when it was stopped for its context (REQ-035/S-5). */
 export async function runAgent(input: AgentInput): Promise<AgentResult> {

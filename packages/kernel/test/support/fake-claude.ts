@@ -9,7 +9,7 @@
  * logs each line written and every `SIGTERM` received with its time, and can ignore `SIGTERM`.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 interface FakeRun {
@@ -39,6 +39,17 @@ interface FakeRun {
   readonly child?: readonly string[];
   /** Milliseconds to wait after the stream before exiting. */
   readonly linger?: number;
+  /**
+   * A file where the pid of a background `sleep 60` and the fake's own pid are written, space-separated: the sleep stays in
+   * the fake's process group after the fake exits.
+   */
+  readonly background?: string;
+  /** Symbolic links to make after the writes, by path relative to the working folder: the absolute target of each. */
+  readonly symlinks?: Readonly<Record<string, string>>;
+  /** Hard links to make after the writes, by path relative to the working folder: the absolute file each names. */
+  readonly hardLinks?: Readonly<Record<string, string>>;
+  /** Text to append to files by absolute path, outside the working folder too, as a human editing during the run would. */
+  readonly append?: Readonly<Record<string, string>>;
 }
 
 interface Scenario {
@@ -87,6 +98,19 @@ for (const [path, text] of Object.entries(run.write ?? {})) {
   writeFileSync(full, text);
 }
 for (const path of run.delete ?? []) rmSync(join(process.cwd(), path), { force: true });
+for (const [path, target] of Object.entries(run.symlinks ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  rmSync(full, { force: true });
+  symlinkSync(target, full);
+}
+for (const [path, target] of Object.entries(run.hardLinks ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  rmSync(full, { force: true });
+  linkSync(target, full);
+}
+for (const [path, text] of Object.entries(run.append ?? {})) appendFileSync(path, text);
 if (run.stage === true) execFileSync("git", ["add", "-A"], { stdio: "ignore" });
 if (run.commit !== undefined) {
   execFileSync("git", ["add", "--", ...Object.keys(run.write ?? {}), ...(run.delete ?? [])], { stdio: "ignore" });
@@ -98,6 +122,11 @@ for (const [path, text] of Object.entries(run.after ?? {})) {
   writeFileSync(full, text);
 }
 if (run.stream !== undefined) await playStream(run, run.stream);
+if (run.background !== undefined) {
+  const child = spawn("sleep", ["60"], { stdio: "ignore" });
+  writeFileSync(run.background, `${String(child.pid)} ${String(process.pid)}`);
+  child.unref();
+}
 if (run.output !== undefined) process.stdout.write(readFileSync(run.output, "utf8"));
 process.exit(run.exit ?? 0);
 

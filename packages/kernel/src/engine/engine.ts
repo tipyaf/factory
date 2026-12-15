@@ -25,6 +25,8 @@ export interface AgentInput {
   readonly context?: ContextConfig;
   /** Restarts already made for this story step, 0 by default. */
   readonly restarts?: number;
+  /** End every process of the agent's group when it exits, and wait until none is left (REQ-028/S-7). */
+  readonly reapProcesses?: boolean;
 }
 
 /**
