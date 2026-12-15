@@ -11,6 +11,7 @@ import { reviewPrompt } from "../story/prompts.ts";
 import { classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
 import { hasStep } from "../story/steps.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
+import { discardLeftovers } from "./discard.ts";
 import { discardChanges } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -64,6 +65,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   if (!reviewer.ok) return { ok: false, problems: [...reviewer.problems] };
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const runners = await namedTestRunners(context);
+  await discardLeftovers(context, clock);
   const diff = (await git(["diff", names.integrationBranch], worktree)).stdout;
   let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
