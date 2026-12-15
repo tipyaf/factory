@@ -23,8 +23,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # A newer push cancels the older pull request run only: a run on main (macOS tests after a merge) always finishes.
+  # Pull request: one group per PR, and a newer push cancels the older run.
+  # Push on main, nightly, manual: one group per run, so no run is cancelled. A shared group is not enough even
+  # without cancel-in-progress: GitHub keeps one pending run per group and cancels it when a newer one is queued, so
+  # merges close together (macOS job still queued) lost their run (e.g. 3176ff2 and 68fd2e6 on 2026-12-15).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
