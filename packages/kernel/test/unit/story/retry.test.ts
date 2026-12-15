@@ -52,3 +52,37 @@ describe("REQ-016/S-4 retry plan with a cause", () => {
     for (const value of ["code", "test", "spec", "environment", "kernel"]) expect(problems[0]?.message).toContain(value);
   });
 });
+
+describe("REQ-041/S-2 retry plan that withdraws the review", () => {
+  const REVIEW_AT = "2026-12-07T09:00:00.000Z";
+  const REASON = "the reviewer proof cannot be replayed";
+  const base: StepRecord[] = [
+    { at: "2026-12-07T08:00:00.000Z", level: "L1", target: T, step: "started" },
+    { at: "2026-12-07T08:10:00.000Z", level: "L1", target: T, step: "red" },
+    { at: "2026-12-07T08:20:00.000Z", level: "L1", target: T, step: "green" },
+  ];
+  const reviewed: StepRecord[] = [
+    ...base,
+    { at: REVIEW_AT, level: "L1", target: T, step: "review", findings: [] },
+    { at: "2026-12-07T09:30:00.000Z", level: "L1", target: T, step: "review_red" },
+    defect("2026-12-07T10:00:00.000Z"),
+  ];
+
+  it("REQ-041/S-2/AC-1 with newReview the cause test supersedes the current review, without it nothing", () => {
+    const plan = planRetry({ ...input(reviewed, [], REASON), cause: "test", newReview: true });
+    expect(plan.ok).toBe(true);
+    const superseded = (plan as { superseded?: StepRecord }).superseded;
+    expect(superseded).toMatchObject({ target: T, step: "review_superseded", source: "retry", reason: REASON, reviewAt: REVIEW_AT });
+    const plain = planRetry({ ...input(reviewed, [], REASON), cause: "test" });
+    expect(plain.ok).toBe(true);
+    expect(JSON.stringify(plain)).not.toContain("review_superseded");
+  });
+
+  it("REQ-041/S-2/AC-1 with newReview and no review, it is refused RETRY_NO_REVIEW", () => {
+    const plan = planRetry({ ...input([...base, defect("2026-12-07T10:00:00.000Z")], [], REASON), cause: "test", newReview: true });
+    expect(plan.ok).toBe(false);
+    expect("override" in plan).toBe(false);
+    const problems = (plan as unknown as { problems: readonly { code: string }[] }).problems;
+    expect(problems.map((item) => item.code)).toEqual(["RETRY_NO_REVIEW"]);
+  });
+});
