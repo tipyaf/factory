@@ -252,3 +252,39 @@ export function verdictPrompt(input: VerdictPromptInput): string {
     checklist: input.checklistText.trim(),
   });
 }
+
+const REQUEST_ITEM_RULES: Readonly<Record<string, string>> = {
+  "need-described":
+    "passes when the Need states why the request exists and for whom, with evidence a reader can check (a path, a record, a measure), and is not a restatement of the Scope.",
+  "scope-covered":
+    "passes when every item of the Scope is delivered by the Behaviour of at least one story and every story serves an item of the Scope, with no Scope item that no story builds.",
+};
+
+export interface RequestVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly stories: readonly { readonly path: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+/** The prompt of a verifier run that judges the semantic items of a request's specs gate (REQ-028/S-2). Pure. */
+export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
+  return render(input.templates, "request-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        const rule = REQUEST_ITEM_RULES[item];
+        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    rules: ruleSections(input.rules),
+    stories: input.stories.map((story) => `\n### ${story.path}\n\n${story.text.trim()}\n`).join(""),
+    checklist: input.checklistText.trim(),
+  });
+}
