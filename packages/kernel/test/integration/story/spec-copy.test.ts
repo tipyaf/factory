@@ -152,5 +152,33 @@ describe("REQ-030/S-4 the copy of an agent's staged files", () => {
       expect(await readlink(destination)).toBe(checkout.canary);
       expect((await readdir(checkout.folder)).sort()).toEqual(["architecture.md", "request.md"]);
     });
+    await withCheckout(async (checkout) => {
+      await rm(checkout.folder, { recursive: true });
+      await writeFile(join(checkout.outside, "request.md"), REQUEST_TEXT);
+      await symlink(checkout.outside, checkout.folder, "dir");
+      const result = await copy(checkout, ARCHITECT_POLICY);
+      expect(copiedPaths(result)).toEqual([]);
+      expectProblem(result, "ARCH_WRITE_COPY_UNSAFE", REGULAR);
+      expect(await readdir(checkout.outside)).toEqual(["request.md"]);
+    });
+    await withCheckout(async (checkout) => {
+      await writeFile(join(checkout.parent, "case-probe"), "");
+      const caseInsensitive = await lstat(join(checkout.parent, "CASE-PROBE")).then(
+        () => true,
+        () => false,
+      );
+      const files: readonly StagedFile[] = [
+        { path: `${REQ}/stories/S-1.md`, bytes: Buffer.from("x") },
+        { path: `${REQ}/Stories/S-2.md`, bytes: Buffer.from("y") },
+      ];
+      const result: Copied = await copyStaged({ root: checkout.root, request: "REQ-010", files, started: fingerprintText(REQUEST_TEXT) });
+      if (caseInsensitive) {
+        expectProblem(result, "SPEC_WRITE_COPY_UNSAFE", REGULAR);
+      }
+      if (result.problems.length > 0) {
+        expect(copiedPaths(result)).toEqual([]);
+        expect(await readdir(checkout.folder)).toEqual(["request.md"]);
+      }
+    });
   });
 });
