@@ -90,6 +90,14 @@ describe("REQ-027/S-1 the gate run on a request target", () => {
     expect(Object.keys(outcome.record.fingerprints).sort()).toEqual([...UPSTREAM].sort());
   });
 
+  it("REQ-027/S-1/AC-4 the spec checks run on a request target", async () => {
+    const files = Object.fromEntries(Object.entries(FILES).filter(([path]) => path !== `${ROOT}/${REQ}/request.md`));
+    const anchored = checklist().replaceAll(`${REQ}/request.md#stories`, `${REQ}/stories/README.md`);
+    const broken = await record({ ...files, [`${ROOT}/${CHECKLIST}`]: anchored, [`${ROOT}/${REQ}/stories/S-1.md`]: "not a story" });
+    expect(broken.result).toBe("fail");
+    expect(broken.problems.map((problem) => problem.code)).toContain("FILE_MISSING");
+  });
+
   it("REQ-027/S-1/AC-5 a missing checklist gives no record", async () => {
     expect(await gate(PROJECT)).toEqual({ kind: "missing-checklist", checklist: CHECKLIST });
   });
