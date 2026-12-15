@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "fx": "./src/cli/main.ts"
+    "fx": "./bin/fx.js"
   },
   "engines": {
     "node": ">=26.14.0 <27"
