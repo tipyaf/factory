@@ -89,7 +89,7 @@ describe("REQ-035/S-6 the fx context report command", () => {
 
   it("REQ-035/S-6/AC-7 an unknown value or a missing one is a usage error", async () => {
     await withRepo(PROJECT, RUNS, async (dir) => {
-      for (const args of [["context", "report", "--by", "color"], ["context", "report", "--target"]]) {
+      for (const args of [["context", "report", "--by", "color"], ["context", "report", "--target"], ["context", "report", "--target", "--json"]]) {
         const result = await fx(args, dir);
         expect(result.stderr, args.join(" ")).toBe(USAGE);
         expect(result.stderr).not.toContain("unknown command");
