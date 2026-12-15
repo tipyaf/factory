@@ -15,7 +15,7 @@ export async function runAgentWithRetry(input: AgentInput, delays: readonly numb
   for (let tries = 1; ; tries += 1) {
     const run = await runAgent(input);
     if (!run.ok) return run;
-    const next = infraRetry({ exitCode: run.exitCode, status: run.status, tries, delays });
+    const next = infraRetry({ exitCode: run.exitCode, status: run.status, stoppedFor: run.stoppedFor, tries, delays });
     if (run.output.usageLimit !== null || !next.retry) return run;
     await sleep(next.delayMs);
   }
