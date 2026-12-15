@@ -96,4 +96,19 @@ describe("REQ-039/S-2 the fix round replays the review proofs on the tests the r
       expect(await git(["log", "-1", "--format=%s"], worktree)).toBe(`test(${TARGET}): review`);
     });
   });
+
+  it("REQ-039/S-2/AC-1 clears a locked replay worktree left by an interrupted run", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await reviewed(repo);
+      const leftover = `${worktree}.proofs`;
+      await git(["worktree", "add", "--detach", "--quiet", leftover, "HEAD"], repo.root);
+      await git(["worktree", "lock", "--reason", "initializing", leftover], repo.root);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [AUTHOR_RUN, { write: { [MATH_FILE]: MATH_FIXED } }]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await git(["log", "-1", "--format=%s"], worktree)).toBe(`feat(${TARGET}): review fix`);
+      const pathsAfter = await worktreePaths(repo.root);
+      expect(pathsAfter.some((line) => line.endsWith(".proofs"))).toBe(false);
+    });
+  });
 });
