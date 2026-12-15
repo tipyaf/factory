@@ -163,9 +163,16 @@ export function classifyFindings(
   });
 }
 
-/** The target's latest `review` record, unless a `review_superseded` record of the target follows it. Pure. */
-export function currentReview(steps: readonly StepRecord[], target: string): StepRecord | undefined {
+/** The target's records from its latest `started` record on (that record included); all of them when it has none. Pure. */
+export function attemptSteps(steps: readonly StepRecord[], target: string): readonly StepRecord[] {
   const mine = steps.filter((record) => record.target === target);
+  const started = mine.findLastIndex((record) => record.step === "started");
+  return started === -1 ? mine : mine.slice(started);
+}
+
+/** The current attempt's latest `review` record, unless a `review_superseded` record of the target follows it. Pure. */
+export function currentReview(steps: readonly StepRecord[], target: string): StepRecord | undefined {
+  const mine = attemptSteps(steps, target);
   const review = mine.findLast((record) => record.step === "review");
   if (review === undefined) return undefined;
   return mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_superseded") ? undefined : review;
@@ -173,7 +180,7 @@ export function currentReview(steps: readonly StepRecord[], target: string): Ste
 
 /** True when the target has a current review and either none of its findings is `fix` or a `review_fixed` record follows it. Pure. */
 export function reviewClosed(steps: readonly StepRecord[], target: string): boolean {
-  const mine = steps.filter((record) => record.target === target);
+  const mine = attemptSteps(steps, target);
   const review = currentReview(steps, target);
   if (review === undefined) return false;
   if (!(review.findings ?? []).some((item) => item.class === "fix")) return true;
