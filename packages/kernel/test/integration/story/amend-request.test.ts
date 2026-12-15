@@ -64,6 +64,22 @@ function lineIndex(lines: readonly string[], text: string): number {
 }
 
 describe("REQ-028/S-4 fx spec amend on a request", () => {
+  it("REQ-028/S-4/AC-1 re-gates the stale stories in number order, S-2 before S-10", async () => {
+    const files = {
+      [REQUEST_FILE]: (PROJECT_FILES[REQUEST_FILE] ?? "").replace("- S-2 — Square", "- S-2 — Square\n- S-10 — Ten"),
+      [`${REQ}/stories/S-10.md`]: S2.replace("id: S-2", "id: S-10"),
+      [`${REQ}/checklists/specs-S-10.yaml`]: (PROJECT_FILES[`${REQ}/checklists/specs-S-2.yaml`] ?? "").replaceAll("S-2", "S-10"),
+    };
+    await withStoryRepo(async (repo) => {
+      const path = join(repo.root, REQUEST_FILE);
+      await writeFile(path, `${await readFile(path, "utf8")}\nA new sentence.\n`);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON, "--json"], repo.root);
+      const outcome = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(outcome["regated"], result.stdout + result.stderr).toEqual(["REQ-010/S-1", "REQ-010/S-2", "REQ-010/S-10", "REQ-010"]);
+    }, files);
+  });
+
   it("REQ-028/S-4/AC-2 re-gates every story then the request, and commits the amendment on the integration branch", async () => {
     await withStoryRepo(async (repo) => {
       const before = await prepare(repo);
