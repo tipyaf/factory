@@ -10,13 +10,13 @@ function withCaps(caps: string): Readonly<Record<string, string>> {
   return { ".factory/project.yaml": `${PROJECT}cost_caps:\n${caps}` };
 }
 
-function runRecord(target: string, cost: number): Record<string, unknown> {
+function runRecord(target: string, cost: number, step = "red", at = "2026-12-07T10:00:00.000Z"): Record<string, unknown> {
   return {
     run_id: "run-20261207T100000000Z-0000",
-    at: "2026-12-07T10:00:00.000Z",
+    at,
     level: "L0",
     target,
-    step: "red",
+    step,
     agent: "test-author",
     attempt: 1,
     engine: "claude-code",
@@ -87,6 +87,34 @@ describe("REQ-014/S-3 no agent run past a cap", () => {
       expect(again.code, again.stdout + again.stderr).toBe(0);
       expect(await fake.prompts()).toHaveLength(2);
       expect((await fx(["story", "status", TARGET], repo.root)).stdout).toContain("landed");
+    }, withCaps("  story: 1\n"));
+  });
+});
+
+describe("REQ-041/S-3 the story cap leaves out the specs gating", () => {
+  it("REQ-041/S-3/AC-2 a verify run past the cap before the start does not stop the red run", async () => {
+    await withStoryRepo(async (repo) => {
+      await appendLine(repo.root, RUNS, runRecord(TARGET, 5, "verify", "2026-12-07T10:00:00.000Z"));
+      const start = await fx(["story", "start", TARGET], repo.root);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [RED_TEST_FILE]: RED_TEST } }]);
+      const result = await fx(["story", "red", TARGET], repo.root, fake.env);
+      expect(result.stdout + result.stderr).not.toContain("COST_CAP_REACHED");
+      expect(await fake.prompts()).toHaveLength(1);
+    }, withCaps("  story: 1\n"));
+  });
+
+  it("REQ-041/S-3/AC-2 a build run of the current attempt past the cap stops the red run", async () => {
+    await withStoryRepo(async (repo) => {
+      const start = await fx(["story", "start", TARGET], repo.root);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      await appendLine(repo.root, RUNS, runRecord(TARGET, 5, "red", new Date(Date.now() + 1000).toISOString()));
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [RED_TEST_FILE]: RED_TEST } }]);
+      const result = await fx(["story", "red", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("COST_CAP_REACHED");
+      expect(result.stdout + result.stderr).toContain("on the build runs of its current attempt");
+      expect(await fake.prompts()).toEqual([]);
     }, withCaps("  story: 1\n"));
   });
 });
