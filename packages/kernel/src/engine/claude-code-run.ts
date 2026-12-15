@@ -1,0 +1,224 @@
+import { spawn } from "node:child_process";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parseRunOutput } from "../measure/claude-code-output.ts";
+import { checkCostCaps } from "../measure/caps.ts";
+import { feedEvent, graceMs, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
+import { nextRunId, RAW_DIR } from "../measure/record.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { readCostCaps } from "../story/config.ts";
+import { bandOf, type ContextConfig } from "../story/context-config.ts";
+import { contextDecision, type ContextAlert } from "../story/context-handoff.ts";
+import { readRunRecords, recordRun } from "../state/runs.ts";
+import type { AgentInput, AgentResult, ContextStop } from "./engine.ts";
+import { readLoopConfig } from "../story/config.ts";
+import { hooksDirOf } from "../git/git.ts";
+import { worktreeProtectedPaths } from "../story/worktree-git.ts";
+import { hostFolder } from "../story/host-tests.ts";
+import { pathProblems, sandboxProblems } from "../story/sandbox.ts";
+import { buildInvocation } from "./invocation.ts";
+import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
+
+type Json = Readonly<Record<string, unknown>>;
+
+/** What a caller may hook into a run. */
+export interface RunHooks {
+  /** Called once, after every check and right before the child is spawned. */
+  readonly onStart?: () => void;
+}
+
+interface Spawned {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Watches the lines of a run; `onLine` returns true when the run must be ended. */
+interface Watch {
+  readonly detached: boolean;
+  readonly onLine: (line: string) => boolean;
+}
+
+function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // The group is already gone.
+  }
+}
+
+function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>, watch?: Watch): Promise<Spawned> {
+  return new Promise((resolve) => {
+    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: watch?.detached === true });
+    let stdout = "";
+    let stderr = "";
+    let rest = "";
+    let stopped = false;
+    let killTimer: NodeJS.Timeout | undefined;
+    const stop = (): void => {
+      stopped = true;
+      signalGroup(child.pid, "SIGTERM");
+      killTimer = setTimeout(() => {
+        signalGroup(child.pid, "SIGKILL");
+      }, graceMs(process.env["FX_CONTEXT_KILL_GRACE_MS"]));
+    };
+    const read = (line: string): void => {
+      if (watch?.onLine(line) === true && !stopped) stop();
+    };
+    child.stdout.on("data", (chunk: Buffer) => {
+      const text = chunk.toString();
+      stdout += text;
+      if (watch === undefined) return;
+      const cut = splitLines(rest, text);
+      rest = cut.rest;
+      cut.lines.forEach(read);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      resolve({ code: 127, stdout, stderr: stderr + error.message });
+    });
+    child.on("exit", () => {
+      if (stopped) signalGroup(child.pid, "SIGKILL");
+    });
+    child.on("close", (code) => {
+      clearTimeout(killTimer);
+      if (watch !== undefined) splitLines(rest, "\n").lines.forEach((line) => void watch.onLine(line));
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+    child.stdin.end(stdin);
+  });
+}
+
+async function pinnedVersion(): Promise<string> {
+  const manifest = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")) as { fx?: { claudeCodeVersion?: string } };
+  return manifest.fx?.claudeCodeVersion ?? "";
+}
+
+const checked = new Set<string>();
+
+async function checkVersion(bin: string, cwd: string): Promise<Problem[]> {
+  if (checked.has(bin)) return [];
+  const pinned = await pinnedVersion();
+  const result = await execute(bin, ["--version"], cwd, "", process.env);
+  const installed = /^\s*(\S+)/.exec(result.stdout)?.[1] ?? "none";
+  if (result.code !== 0 || installed !== pinned) {
+    const message = `Claude Code ${installed} is installed (${bin}); the factory is pinned to ${pinned}`;
+    return [problem("ENGINE_VERSION_MISMATCH", message, 1)];
+  }
+  checked.add(bin);
+  return [];
+}
+
+/** The events of a run as they are read, and what the context asks of the engine (REQ-035/S-4). */
+class LiveRun {
+  readonly events: Json[] = [];
+  readonly given: string[] = [];
+  stop: ContextStop | null = null;
+  private state: LiveState = { turn: 0, size: 0, pending: [], safePoint: false };
+
+  private readonly config: ContextConfig;
+  private readonly restarts: number;
+
+  constructor(config: ContextConfig, restarts: number) {
+    this.config = config;
+    this.restarts = restarts;
+  }
+
+  /** Reads one line; true when the run must be ended now. */
+  onLine = (line: string): boolean => {
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return false;
+    }
+    if (typeof event !== "object" || event === null || Array.isArray(event)) return false;
+    const json = event as Json;
+    this.events.push(json);
+    if (this.stop !== null) return false;
+    this.state = feedEvent(this.state, json);
+    const band = bandOf(this.state.size, this.config);
+    const decision = contextDecision({ mode: this.config.mode, band, safePoint: this.state.safePoint, restarts: this.restarts, maxRestarts: this.config.max_restarts, given: this.given });
+    if (decision.alert !== undefined) this.given.push(decision.alert);
+    if (decision.action === "note") this.given.push("note");
+    if (decision.action !== "stop") return false;
+    this.stop = { turn: this.state.turn, size: this.state.size, band, final: decision.final === true };
+    return true;
+  };
+
+  alerts(): ContextAlert[] {
+    return this.given.filter((kind): kind is ContextAlert => kind !== "note");
+  }
+}
+
+/** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
+export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
+  const unavailable = sandboxProblems({ platform: process.platform, sandboxExec: hasSandboxExec() });
+  if (unavailable.length > 0) return { ok: false, problems: unavailable };
+  const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
+  const home = await realpath(homedir()).catch(() => homedir());
+  const unsafe = pathProblems({ home, paths: await withRealPaths([input.workdir, ...readable]) });
+  if (unsafe.length > 0) return { ok: false, problems: unsafe };
+  const tempDir = await makeTempDir();
+  try {
+    return await runSandboxed(input, hooks, readable, tempDir, await hiddenPaths());
+  } finally {
+    await removeTempDir(tempDir);
+  }
+}
+
+async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readonly string[], tempDir: string, hidden: readonly string[]): Promise<AgentResult> {
+  const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
+  const version = await checkVersion(bin, input.workdir);
+  if (version.length > 0) return { ok: false, problems: version };
+  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
+  const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
+  if (capped !== null) return { ok: false, problems: [capped] };
+  const worktreeRun = input.workdir !== input.root;
+  const hosts = worktreeRun ? Object.values(readLoopConfig(projectText).components).map((component) => hostFolder(component.path)) : [];
+  const hooksDir = worktreeRun ? await hooksDirOf(input.root) : "/dev/null";
+  const extra = worktreeRun ? worktreeProtectedPaths({ root: input.root, worktree: input.workdir, hooksDir }) : [];
+  const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
+  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
+  const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
+  const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
+  hooks.onStart?.();
+  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch);
+  const at = new Date().toISOString();
+  const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
+  const rawRef = `${RAW_DIR}${runId}.jsonl`;
+  await mkdir(join(input.root, RAW_DIR), { recursive: true });
+  await writeFile(join(input.root, rawRef), result.stdout);
+  const parsed = parseRunOutput(result.stdout);
+  const stop = live?.stop ?? null;
+  const output = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };
+  const recorded = await recordRun({
+    root: input.root,
+    at,
+    runId,
+    target: input.target,
+    step: input.step,
+    agent: input.agent,
+    attempt: input.attempt,
+    rawRef,
+    output,
+    requestedModel: input.model ?? null,
+    effort: input.effort ?? null,
+    ...(stop === null ? {} : { stopped: true }),
+  });
+  if (recorded.problems.length > 0) return { ok: false, problems: recorded.problems };
+  return {
+    ok: true,
+    runId,
+    exitCode: result.code,
+    status: output.status,
+    output,
+    ...(live === null ? {} : { alerts: live.alerts() }),
+    ...(stop === null ? {} : { stoppedFor: "context" as const, stop }),
+  };
+}

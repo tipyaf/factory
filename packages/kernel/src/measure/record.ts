@@ -18,6 +18,8 @@ export interface RunRecordInput {
   readonly requestedModel?: string | null;
   /** Effort the run asked for; `null` when the engine default was used. */
   readonly effort?: string | null;
+  /** True when the engine ended the run for its context (REQ-035/S-4). */
+  readonly stopped?: boolean;
 }
 
 export interface RunRecordContext {
@@ -62,6 +64,8 @@ export interface RunContext {
   readonly compact_events: number;
   readonly series: readonly number[];
   readonly series_step: number;
+  /** Present, and true, only on a run the engine ended for its context (REQ-035/S-4). */
+  readonly stopped?: true;
 }
 
 const SERIES_LIMIT = 200;
@@ -82,7 +86,7 @@ function required(value: string, key: string): Problem[] {
   return value.trim() === "" ? [problem("RUN_RECORD_INVALID", `\`${key}\` is required`, 1)] : [];
 }
 
-function runContext(measure: ContextMeasure): RunContext {
+function runContext(measure: ContextMeasure, stopped: boolean): RunContext {
   const sampled = sampleSeries(measure.series, SERIES_LIMIT);
   return {
     window: measure.window,
@@ -93,6 +97,7 @@ function runContext(measure: ContextMeasure): RunContext {
     compact_events: measure.compactEvents,
     series: sampled.series,
     series_step: sampled.step,
+    ...(stopped ? { stopped: true as const } : {}),
   };
 }
 
@@ -127,7 +132,7 @@ export function buildRunRecord(input: RunRecordInput, context: RunRecordContext)
     cost_computed: context.cost,
     status: output.status,
     raw_ref: input.rawRef,
-    ...(output.context.turns > 0 ? { context: runContext(output.context) } : {}),
+    ...(output.context.turns > 0 ? { context: runContext(output.context, input.stopped === true) } : {}),
   };
   return { record, problems };
 }
