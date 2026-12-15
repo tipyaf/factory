@@ -183,6 +183,21 @@ describe("REQ-035/S-3 the handoff, the restart prompt and the decision to stop",
     expect(section(text, "How to continue")).toBe(CONTINUE);
   });
 
+  it("REQ-035/S-3/AC-4 keeps the 40-line cut per part and the clean status when the size cut reaches the worktree", () => {
+    const diffStat = (width: number): string => Array.from({ length: 40 }, (_, index) => ` d${String(index)} `.padEnd(width, "x")).join("\n") + "\n";
+    const status = Array.from({ length: 100 }, (_, index) => `?? s${String(index)}`).join("\n") + "\n";
+    const long = handoff([], { root: "/w", status, diffStat: diffStat(194) }, { turn: 1, size: 1, band: "hard", n: 1 });
+    expect(long.length).toBeLessThanOrEqual(8000);
+    const shown = fenced(section(long, "Worktree")).lines;
+    expect(shown.filter((line) => line.startsWith("?? s")).length).toBeLessThanOrEqual(40);
+    expect(shown.at(-1)).toMatch(/^\[\d+ more lines\]$/);
+    const empty = handoff([], { root: "/w", status: "", diffStat: diffStat(199) }, { turn: 1, size: 1, band: "hard", n: 1 });
+    expect(empty.length).toBeLessThanOrEqual(8000);
+    const lines = fenced(section(empty, "Worktree")).lines;
+    expect(lines[0]).toBe("clean");
+    expect(lines.at(-1)).toMatch(/^\[\d+ more lines\]$/);
+  });
+
   it("REQ-035/S-3/AC-4 cuts nothing when the text fits", () => {
     const words = "short last words";
     const events = [...tool("Write", { file_path: "/w/a.ts", content: "a" }), ...tool("Bash", { command: "pnpm test" }), said(words)];
