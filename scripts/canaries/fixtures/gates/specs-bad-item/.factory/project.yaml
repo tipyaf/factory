@@ -1,0 +1,15 @@
+format: 1
+project:
+  id: canary
+  confidentiality: internal
+  autonomy_level: L1
+  repositories:
+    - { url: https://example.invalid/canary, main_branch: main }
+components:
+  app:
+    path: .
+    stack_profile: profiles/node-ts.yaml
+    business_logic: ["src/**"]
+    io: []
+gates:
+  verify: []
