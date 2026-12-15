@@ -70,6 +70,37 @@ describe("REQ-038/S-1 the gate canary harness", () => {
     });
   });
 
+  it("REQ-038/S-1/AC-2 resolves a relative FX_CANARY_KERNEL against the harness's current folder", async () => {
+    await withTempDir(async (tmp) => {
+      const result = await run("node", ["scripts/gate-canaries.ts"], repoRoot, {
+        TMPDIR: tmp,
+        FX_CANARY_KERNEL: join("packages", "kernel", "src", "cli", "main.ts"),
+      });
+
+      expect(canaryLines(result.stdout)).toEqual(CANARIES.map((c) => `ok    ${c.gate}: ${c.fixture}`));
+      expect(result.code, result.stderr).toBe(0);
+    });
+  });
+
+  it("REQ-038/S-1/AC-2 fails the canary of a missing fixture folder, and still runs the others and prints the summary", async () => {
+    await withTempDir(async (tmp) => {
+      await cp(join(repoRoot, "scripts"), join(tmp, "scripts"), { recursive: true });
+      await rm(join(tmp, "scripts", "canaries", "fixtures", "gates", "spec-bad-no-then"), { recursive: true, force: true });
+
+      const result = await run("node", [join(tmp, "scripts", "gate-canaries.ts")], tmp, { FX_CANARY_KERNEL: KERNEL });
+
+      const got = canaryLines(result.stdout);
+      expect(got).toHaveLength(CANARIES.length);
+      CANARIES.forEach((c, i) => {
+        if (c.fixture === "spec-bad-no-then") expect(got[i]?.startsWith("FAIL  spec check: spec-bad-no-then (")).toBe(true);
+        else expect(got[i]).toBe(`ok    ${c.gate}: ${c.fixture}`);
+      });
+      const out = lines(result.stdout);
+      expect(out[out.length - 1]).toBe("1 gate canary check(s) failed.");
+      expect(result.code).toBe(1);
+    });
+  });
+
   it("REQ-038/S-1/AC-3 fails every canary when the expected problem code is not in the output", async () => {
     await withTempDir(async (tmp) => {
       const stub = join(tmp, "stub-kernel.mjs");
