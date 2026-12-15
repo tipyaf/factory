@@ -129,7 +129,7 @@ describe("REQ-041/S-1 the dispute reader", () => {
     for (const criterion of ["the AC-2 test", "REQ-010/S-1/AC-2x"]) {
       const refused = readDispute(withCriterion(criterion));
       expect(refused.dispute, criterion).toBeUndefined();
-      expect(refused.problems, criterion).toEqual([{ code: "DISPUTE_INVALID", message: NOT_FULL_ID }]);
+      expect(refused.problems.map(({ code, message }) => ({ code, message })), criterion).toEqual([{ code: "DISPUTE_INVALID", message: NOT_FULL_ID }]);
     }
   });
 
