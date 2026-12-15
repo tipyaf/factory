@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, STEPS, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const TEST_FILE = "packages/kernel/test/unit/math.test.ts";
 
@@ -99,6 +99,21 @@ describe("REQ-004/S-3 red step and red gate", () => {
       const result = await red(repo, [{ write: { [TEST_FILE]: other } }]);
       expect(result.code).toBe(1);
       expect(result.stdout).toContain(`RED_LOAD_ERROR ${TEST_FILE}`);
+    });
+  });
+});
+
+describe("REQ-041/S-4 red step and it.each titles", () => {
+  it("REQ-041/S-4/AC-3 a red whose only test of a criterion is an it.each test passes", async () => {
+    await withStoryRepo(async (repo) => {
+      const plain = 'it("REQ-010/S-1/AC-1 doubles", () => { expect(double(2)).toBe(4); });';
+      const each = 'it.each([[1]])("REQ-010/S-1/AC-1 doubles %i", () => { expect(double(2)).toBe(4); });';
+      expect(RED_TEST).toContain(plain);
+      const result = await red(repo, [{ write: { [RED_TEST_FILE]: RED_TEST.replace(plain, each) } }]);
+      expect(result.code, result.stdout).toBe(0);
+      const mine = (await jsonLines(repo.root, STEPS)).filter((record) => record["target"] === TARGET);
+      expect(mine.at(-1)?.["step"]).toBe("red");
+      expect(result.stdout).not.toContain("RED_AC_UNCOVERED");
     });
   });
 });

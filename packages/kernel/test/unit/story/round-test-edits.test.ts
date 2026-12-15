@@ -103,7 +103,7 @@ describe("REQ-029/S-2 roundTestEdits: support changes", () => {
   const T = "REQ-010/S-1/AC-2 halves";
   const EACH = 'it.each([1, 2])("REQ-010/S-1/AC-1 each %i", (n) => { expect(n).toBe(n); })';
 
-  it("REQ-029/S-2/AC-3 lists what changed outside the test calls and refuses none of it", () => {
+  it("REQ-041/S-4/AC-4 (REQ-029/S-2/AC-3) lists what changed outside the test calls and refuses only the removed it.each call", () => {
     const head = {
       "a.test.ts": file([call(T, "expect(1).toBe(1);")]),
       "b.test.ts": file([call(T, "expect(2).toBe(2);")]),
@@ -128,8 +128,9 @@ describe("REQ-029/S-2 roundTestEdits: support changes", () => {
       result("f.test.ts", [[T, "passed"]]),
     ];
     const edits = roundTestEdits({ head, sources, results, criteria: ["REQ-010/S-1/AC-2"] });
-    expect(edits.support).toEqual(["a.test.ts", "c.test.ts", "support/helper.ts", "support/new-helper.ts"]);
-    expect(edits.problems).toEqual([]);
+    expect(edits.support).toEqual(["a.test.ts", "support/helper.ts", "support/new-helper.ts"]);
+    expect(edits.problems.map((problem: Found) => [problem.code, problem.path])).toEqual([["ROUND_TEST_REMOVED", "c.test.ts"]]);
+    expect(edits.problems[0]?.message).toContain("REQ-010/S-1/AC-1 each %i");
     expect(edits.changed).toEqual([{ file: "b.test.ts", title: T }]);
   });
 
