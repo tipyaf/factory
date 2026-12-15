@@ -109,4 +109,17 @@ packages/kernel/test/integration/story/review-step.test.ts
 packages/kernel/test/integration/story/run-answers.test.ts
 packages/kernel/test/integration/story/run-clock.test.ts
 packages/kernel/test/integration/story/run-dispute.test.ts
+packages/kernel/test/integration/story/run-kind-tests.test.ts
+packages/kernel/test/integration/story/run-review.test.ts
+packages/kernel/test/integration/story/run.test.ts
+packages/kernel/test/integration/story/scope.test.ts
+packages/kernel/test/integration/story/start.test.ts
+packages/kernel/test/integration/story/story-branch.test.ts
+packages/kernel/test/integration/story/story-diff.test.ts
+packages/kernel/test/integration/story/story-kind-refusals.test.ts
+packages/kernel/test/integration/story/subscription-login.test.ts
+packages/kernel/test/integration/story/sync-amended.test.ts
+packages/kernel/test/integration/story/sync-merge.test.ts
+packages/kernel/test/integration/story/sync.test.ts
+packages/kernel/test/integration/story/usage-limit.test.ts
 packages/kernel/test/integration/toolchain/test-runner.test.ts
