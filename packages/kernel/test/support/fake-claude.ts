@@ -6,7 +6,7 @@
  * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of
  * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -27,6 +27,11 @@ interface FakeRun {
   readonly commit?: string;
   /** Files to write once the commit is made, so they stay uncommitted. */
   readonly after?: Readonly<Record<string, string>>;
+  /**
+   * A file where the pid of a background `sleep 60` and the fake's own pid are written, space-separated: the sleep stays in
+   * the fake's process group after the fake exits.
+   */
+  readonly background?: string;
 }
 
 interface Scenario {
@@ -82,6 +87,11 @@ for (const [path, text] of Object.entries(run.after ?? {})) {
   const full = join(process.cwd(), path);
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, text);
+}
+if (run.background !== undefined) {
+  const child = spawn("sleep", ["60"], { stdio: "ignore" });
+  writeFileSync(run.background, `${String(child.pid)} ${String(process.pid)}`);
+  child.unref();
 }
 if (run.output !== undefined) process.stdout.write(readFileSync(run.output, "utf8"));
 process.exit(run.exit ?? 0);
