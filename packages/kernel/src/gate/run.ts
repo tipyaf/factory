@@ -74,6 +74,21 @@ async function decisionProblem(
   });
 }
 
+const STORY_FILE = /^S-[1-9]\d*\.md$/;
+
+/** The same file system, where a `stories/` folder lists only its story files (a request target ignores notes there). */
+function storiesOnly(fs: SpecFs): SpecFs {
+  return {
+    ...fs,
+    readText: (path) => fs.readText(path),
+    isDirectory: (path) => fs.isDirectory(path),
+    list: async (dir) => {
+      const names = await fs.list(dir);
+      return dir.endsWith("/stories") ? names.filter((name) => STORY_FILE.test(name)) : names;
+    },
+  };
+}
+
 /**
  * Runs gate layers 1 and 2 for one stage of one story: spec checks, checklist, anchors, earlier stages.
  * Reads through `fs` and writes nothing; the caller appends the record.
@@ -89,10 +104,8 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   if (checklistText === undefined) return { kind: "missing-checklist", checklist: checklistPath };
 
   const problems: RecordedProblem[] = [];
-  if (!isRequest) {
-    const specs = await checkProjectSpecs(root, join(root, folder), fs);
-    problems.push(...specs.problems.map((item) => recorded(item, "")));
-  }
+  const specs = await checkProjectSpecs(root, join(root, folder), isRequest ? storiesOnly(fs) : fs);
+  problems.push(...specs.problems.map((item) => recorded(item, "")));
 
   const checked = checkChecklistText(checklistText);
   problems.push(...checked.problems.map((item) => recorded(item, checklistPath)));
@@ -114,7 +127,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   let rules: string[] = [];
   if (isRequest) {
     const names = await fs.list(join(root, folder, "stories"));
-    stories = names.filter((name) => /^S-[1-9]\d*\.md$/.test(name)).map((name) => name.slice(0, -3)).sort();
+    stories = names.filter((name) => STORY_FILE.test(name)).map((name) => name.slice(0, -3)).sort();
   } else {
     problems.push(...(await earlierStages(input, storyPath)).map((item) => recorded(item, storyPath)));
     const storyText = (await fs.readText(join(root, storyPath))) ?? "";
