@@ -243,7 +243,11 @@ async function originAhead(repo: StoryRepo): Promise<string> {
   await git(["clone", "-q", bare, other], repo.root);
   await git(["config", "user.name", "Ada"], other);
   await git(["config", "user.email", "ada@example.com"], other);
-  for (const record of [{ step: "one" }, { step: "two" }]) await appendLine(other, STEPS, record);
+  const committed = await readFile(join(other, STEPS), "utf8").catch(() => "");
+  const local = await readFile(join(repo.root, STEPS), "utf8");
+  const added = local.slice(committed.length).split("\n").slice(0, 2).map((line) => line + "\n").join("");
+  await mkdir(dirname(join(other, STEPS)), { recursive: true });
+  await writeFile(join(other, STEPS), committed + added);
   await mkdir(join(other, "docs"), { recursive: true });
   await writeFile(join(other, "docs/x.md"), "# X\n");
   await git(["add", "-A"], other);
