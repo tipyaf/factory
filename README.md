@@ -71,6 +71,16 @@ pnpm test          # unit and integration suites
 pnpm mutation      # mutation testing (Stryker)
 ```
 
+### Factory box (planned)
+
+The factory is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one install script ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)). Install on any machine and connecting Claude desktop to it: [docs/install/factory-box.md](docs/install/factory-box.md). The one-line install will be:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install.sh | bash
+```
+
+It does not exist yet: the install request adds it.
+
 ## Repository layout
 
 | Path | Content |

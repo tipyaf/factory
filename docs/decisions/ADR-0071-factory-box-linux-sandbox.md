@@ -1,0 +1,36 @@
+# ADR-0071 — The factory box: a Linux sandbox machine, local or remote
+
+- Status: Proposed (design agreed with the user on 2026-12-15; the spike confirms or amends it)
+- Date: 2026-12-15
+- Builds on: ADR-0003, ADR-0008, ADR-0065, ADR-0068 (SEC-089, SEC-090, SEC-091), UN-17
+- Inspired by: github.com/sco34/ai-framework (`factory/vm_*.py`, `sandbox_*.py`, `envs.py`, `service.py`, `operations.py`), read only, no code copied
+
+## Context
+- Agents run under the engine's OS sandbox (SEC-089). The kernel accepts only macOS Seatbelt (`sandboxProblems` refuses any platform but `darwin`), so the integration suite needs macOS CI runners, which are scarce: on 2026-12-15 the macOS job waited ~15 min and was cancelled several times per PR; a green run takes 22 to 39 min. A CI split by platform (P-27) was probed and stopped: 103 of 160 integration files (77 % of integration time) fail on Linux, 78 of them only because the kernel refuses to run an agent off macOS.
+- The engine's sandbox already supports Linux: Claude Code uses Seatbelt on macOS and **bubblewrap** on Linux (ADR-0068 section 5.1). What is missing is a Linux machine the factory controls, and the kernel accepting it.
+- The user's needs (UN-17, 2026-12-15): agents and tools run in an OS image (Linux) that carries the factory's tools; it runs on the user's Mac first, later on any machine (Mac, Linux, Windows, a VPS or cloud VM); it must be simple to install, locally and deployed; its first job is to run CI work (lint, typecheck, tests, builds, checks) so that hosted CI (GitHub, GitLab, Azure DevOps) has less to do; deterministic checks in it should save LLM tokens where they can.
+
+## Decision
+1. **The factory box.** A Linux machine (Ubuntu 24.04 LTS) built by **one versioned, idempotent recipe** (an install script plus cloud-init): run again, it repairs or updates. The recipe installs the pinned toolchain (Node per `.nvmrc`, pnpm, git, gitleaks, Claude Code, bubblewrap, socat, rootless Docker) and records the installed recipe version; the factory shows when the box is behind.
+   - **Mac**: a Lima VM (open source; `vz` on Apple silicon; Ubuntu cloud image checked by SHA-256; host mounts off).
+   - **Linux desktop**: the same Lima VM (needs KVM).
+   - **Windows**: a dedicated WSL2 distribution (automount and interop off).
+   - **VPS or cloud VM**: the recipe runs on the machine itself; the VM is the box. A KVM-based VPS is required (container-based VPS such as OpenVZ or LXC lack the user namespaces bubblewrap needs).
+   Apple `container` is not used: macOS only. Docker Desktop is not used (licence).
+2. **One box per factory**, one clone per project inside it.
+3. **Environments.** The factory knows three kinds of environment: `local` (a folder on this computer), `box` (a box the factory made) and `ssh` (a project folder on a remote machine reached with the user's own SSH). The client (Claude desktop, a terminal, later the UI) stays outside the box and reaches it by SSH; the kernel, the agents and the CI work run inside. Local and deployed are the same model: only the address changes.
+4. **Two walls.**
+   - **Wall 1, the box**: the VM boundary, plus an nftables firewall applied as root at every boot: outbound TCP to private ranges (10/8, 172.16/12, 192.168/16, 169.254/16 including cloud metadata, 100.64/10, fc00::/7, fe80::/10) and discovery UDP refused; internet, DNS, loopback and the box's own container bridges allowed. A canary (a TCP connect to 169.254.255.254:7 is reset at once) proves it is on. A project may open named private `host:port` pairs (a reach list), resolved on the host. Inbound: SSH only, key only.
+   - **Wall 2, per run**: the engine sandbox of SEC-089 on Linux (bubblewrap), strict, with the same deny lists and network allowlist as on macOS. The kernel's `sandboxProblems` accepts Linux when `bwrap` and `socat` are present and user namespaces work; it keeps refusing anything else. The container per run of SEC-090 (W3) lands inside the box as **rootless** containers. No rootful Docker daemon (root would turn the firewall off). The box user `dev` has no sudo.
+   - A guard refuses to run project scripts outside a box unless the user accepts the risk on that computer (a guard against mistakes, not a wall).
+5. **CI work in the box, results on the commit.** A project declares its checks (the commands hosted CI runs: lint, typecheck, tests, build, audits). The box runs them and publishes the outcome as a **commit status** (GitHub first; GitLab and Azure DevOps later), so hosted CI keeps only what must run there. The box is **never** a self-hosted runner of a public repository, and never runs code from a PR the factory did not create (ADR-0068 section 6 unchanged). The token that posts statuses is held by kernel scripts, never readable by agents.
+6. **Credentials.** The user signs the engine in inside the box (`claude login`, subscription, ADR-0065); nobody handles that secret for them. Interactive git uses SSH agent forwarding. Unattended work on a remote box (nights, no one connected) needs a stored git credential: that is the machine account of ADR-0031 (a GitHub App, short-lived tokens) and falls under SEC-091; until it exists, an unattended remote box does not push.
+7. **Installation.** One command per platform (`fx box up`, `fx box upgrade`), documented in `docs/install/factory-box.md` and the README, plus a prompt a user can paste into Claude Code to do it for them. The factory itself can later run as a user service in a remote box (systemd user unit, never root), reachable behind a key over HTTPS.
+8. **Spike first** (local, no product code): build the box on the user's Mac with the recipe; prove the firewall and canary; prove the SEC-089 properties with Claude Code's bubblewrap sandbox in the box (reading `~/.ssh` fails through `Read`, `cat`, `node -e`, `python -c`; `gh auth token` fails; a host outside the allowlist fails); run Claude Code there; run lint, typecheck, unit and integration in the box and time them against the hosted macOS job; list the product gaps. Output: this ADR amended to Accepted or changed, and the request spec(s).
+
+## Consequences
+- CI: the integration suite can run on Linux once the kernel accepts the Linux sandbox; hosted CI can move to `ubuntu-latest`, with macOS kept only for the Seatbelt tests.
+- Product gaps to close (from the CI probe, to confirm in the spike): `sandboxProblems` (Linux backend checks), fixtures under `/private/tmp`, the pinned darwin-arm64 Claude Code binary in tests, `getconf DARWIN_USER_TEMP_DIR`, `/usr/bin/sandbox-exec` in review replay.
+- Token economy (ADR-0003): mechanical checks that agents do today move to deterministic scripts run in the box (static analysis, architecture rules, proof replay, impacted tests); the orchestrator plans them as stories.
+- Difficulties accepted: Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor (bubblewrap and rootless Docker need a profile or a setting; the spike settles which); many VPS offers do not allow nested virtualization, hence "the VPS is the box"; a box needs about 4 vCPU, 8 GB RAM and 30 GB disk for CI work plus agents.
+- Deployment for every user (Windows, GitLab, Azure DevOps statuses, the factory as a service, HTTPS) is designed in later lots; this ADR fixes the model they follow.
