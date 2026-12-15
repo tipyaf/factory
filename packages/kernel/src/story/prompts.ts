@@ -302,8 +302,16 @@ const ARCHITECTURE_RULES: Readonly<Record<string, string>> = {
     "passes when every entry of `Interfaces` states a shape a test can assert (a signature with types, the fields of a record, an exit code, a file format), and every interface a planned story lists is one the `Interfaces` section defines and builds.",
 };
 
+/** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
+function neutralise(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .join("\n");
+}
+
 function quote(path: string, text: string): string {
-  return `--- BEGIN ${path} ---\n${text.trim()}\n--- END ${path} ---`;
+  return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
 }
 
 /** The prompt of a verifier run that judges the semantic items of a request's architecture gate (REQ-030/S-3). Pure. */
@@ -319,7 +327,7 @@ export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput)
     "request-path": input.requestPath,
     "request-text": input.requestText.trim(),
     "plan-path": input.planPath,
-    "plan-text": input.planText.trim(),
+    "plan-text": neutralise(input.planText.trim()),
     proposals: input.proposals.length === 0 ? "\nno proposal\n" : input.proposals.map((proposal) => `\n${quote(proposal.path, proposal.text)}\n`).join(""),
     rules: ruleSections(input.rules),
     checklist: input.checklistText.trim(),
