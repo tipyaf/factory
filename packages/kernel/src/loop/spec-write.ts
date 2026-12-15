@@ -1,5 +1,4 @@
-import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -12,12 +11,13 @@ import { parseSpecText, type Problem } from "../spec/read.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
-import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { pathsOutsideWritable, SPEC_WRITER_POLICY } from "../story/spec-stage.ts";
 import { checklistProblems, protectedChanges, specWritablePaths, specWritePlan, specWritePrompt } from "../story/spec-write.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { amendSpec } from "./amend.ts";
 import { linkDependencies, type Clock } from "./start.ts";
+import { copyStaged } from "./spec-copy.ts";
 import { noFollowAnySupported, PLATFORM_REFUSAL, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
 import { recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
@@ -30,8 +30,6 @@ export interface SpecWriteOutcome {
   readonly stories: number;
   readonly problems: readonly Problem[];
 }
-
-const UNSAFE = "is not a regular file of the request folder (link, hard link or other)";
 
 function failure(code: string, message: string, path?: string): Problem {
   return path === undefined ? problem(code, message, 1) : { ...problem(code, message, 1), path };
@@ -91,54 +89,6 @@ async function invalidFiles(root: string, request: string, files: readonly Stage
   return [failure("SPEC_WRITE_INVALID", `${String(found.length)} problems in the spec writer's files`), ...found];
 }
 
-/** Step 7: the destinations are regular files, in folders that are the request folder's own. */
-async function unsafeDestinations(root: string, request: string, paths: readonly string[]): Promise<Problem[]> {
-  const base = join(root, ".factory", "requests", request);
-  const realBase = await realpath(base).catch(() => base);
-  const named = new Set<string>();
-  for (const path of paths) {
-    const parts = relative(base, join(root, path)).split(sep);
-    let current = base;
-    let missing = false;
-    for (const part of parts.slice(0, -1)) {
-      current = join(current, part);
-      const info = await lstat(current).catch(() => undefined);
-      if (info === undefined) {
-        missing = true;
-        break;
-      }
-      const real = await realpath(current).catch(() => "");
-      if (!info.isDirectory() || !real.startsWith(`${realBase}${sep}`)) {
-        named.add(relative(root, current).split(sep).join("/"));
-        missing = true;
-        break;
-      }
-    }
-    if (missing) continue;
-    const info = await lstat(join(root, path)).catch(() => undefined);
-    if (info !== undefined && (!info.isFile() || info.nlink > 1)) named.add(path);
-  }
-  return [...named].map((name) => failure("SPEC_WRITE_COPY_UNSAFE", `${name} ${UNSAFE}`, name));
-}
-
-/** Every temporary file is created before any rename, so a failure while creating them leaves the main checkout as it was. */
-async function copyFiles(root: string, files: readonly StagedFile[]): Promise<void> {
-  const pending: { temporary: string; destination: string }[] = [];
-  try {
-    for (const file of files) {
-      const destination = join(root, file.path);
-      await mkdir(dirname(destination), { recursive: true });
-      const temporary = join(dirname(destination), `.${basename(destination)}.${randomUUID()}.tmp`);
-      await writeFile(temporary, file.bytes, { flag: "wx" });
-      pending.push({ temporary, destination });
-    }
-  } catch (error) {
-    await Promise.all(pending.map((item) => rm(item.temporary, { force: true })));
-    throw error;
-  }
-  for (const item of pending) await rename(item.temporary, item.destination);
-}
-
 interface Run {
   readonly written: readonly StagedFile[];
   readonly problems: readonly Problem[];
@@ -186,15 +136,10 @@ async function runInWorktree(root: string, request: string, before: string, work
   if (invalid.length > 0) return none(invalid);
 
   const now = await nodeFs.readText(join(root, folder, "request.md"));
-  if (now === undefined || fingerprintText(now) !== fingerprintText(before)) {
-    return none([failure("SPEC_WRITE_REQUEST_CHANGED", `request.md of ${request} changed in the main checkout while the spec writer ran; nothing was copied`, `${folder}/request.md`)]);
-  }
   const appeared = specWritePlan({ request, requestText: now, existing: await existingSpecFiles(join(root, folder)) }).problems.filter((item) => item.code === "SPEC_WRITE_EXISTS");
-  if (appeared.length > 0) return none(appeared);
-  const unsafe = await unsafeDestinations(root, request, files.map((file) => file.path));
-  if (unsafe.length > 0) return none(unsafe);
-
-  await copyFiles(root, files);
+  if (appeared.length > 0 && now !== undefined && fingerprintText(now) === fingerprintText(before)) return none(appeared);
+  const copied = await copyStaged({ root, request, files, started: fingerprintText(before), policy: SPEC_WRITER_POLICY });
+  if (copied.problems.length > 0) return none(copied.problems);
   return { written: files, problems: [] };
 }
 
