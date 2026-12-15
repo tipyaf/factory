@@ -148,6 +148,40 @@ export function toolchainProblems(input: ToolchainInput): Problem[] {
   return [...nodeProblem(input.node), ...missing, ...sandbox];
 }
 
+export interface RedEnvironmentInput {
+  readonly node: {
+    readonly version: string | null;
+    readonly rangeText?: string;
+    readonly range?: readonly Comparator[];
+    readonly rangeFile?: string;
+    readonly fixFolder?: string;
+    readonly rangeProblem?: Problem;
+  };
+  readonly programs: readonly { readonly name: string; readonly found: boolean }[];
+  readonly dependencies: { readonly folder: string; readonly present: boolean };
+  readonly sandbox: { readonly platform: string; readonly sandboxExec: boolean };
+}
+
+function missingTool(name: string): Problem {
+  return problem("TOOLCHAIN_TOOL_MISSING", `${name} is not on the PATH. Fix: install ${name} or add its folder to the PATH`, 1);
+}
+
+/** The problems of the environment the red step's agent and gate will use, in the order of the report. */
+export function redEnvironmentProblems(input: RedEnvironmentInput): Problem[] {
+  const { node } = input;
+  const problems: Problem[] = [];
+  if (node.version === null) problems.push(missingTool("node"));
+  if (node.rangeProblem !== undefined) problems.push(node.rangeProblem);
+  else if (node.version !== null && node.range !== undefined) {
+    problems.push(...nodeProblem({ version: node.version, rangeText: node.rangeText ?? "", range: node.range, rangeFile: node.rangeFile ?? "", ...(node.fixFolder === undefined ? {} : { fixFolder: node.fixFolder }) }));
+  }
+  for (const program of input.programs) if (!program.found) problems.push(missingTool(program.name));
+  if (!input.dependencies.present) {
+    problems.push(problem("TOOLCHAIN_DEPENDENCIES_MISSING", `${input.dependencies.folder} does not lead to installed dependencies. Fix: run \`pnpm install\` in the main checkout, then \`fx story start\` again`, 1));
+  }
+  return [...problems, ...sandboxProblems(input.sandbox)];
+}
+
 export function toolchainReport(problems: readonly Problem[]): string {
   if (problems.length === 0) return "";
   const lines = problems.map((item) => `- ${item.message}`);
