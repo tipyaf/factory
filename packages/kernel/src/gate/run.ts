@@ -44,7 +44,9 @@ function recorded(item: Problem, path: string): RecordedProblem {
 
 async function earlierStages(input: GateInput, storyPath: string): Promise<Problem[]> {
   const problems: Problem[] = [];
-  for (const stage of stagesOf(input.target).slice(0, stagesOf(input.target).indexOf(input.stage))) {
+  const stages = stagesOf(input.target);
+  const position = stages.indexOf(input.stage);
+  for (const stage of position < 0 ? [] : stages.slice(0, position)) {
     const latest = latestRecord(input.records, stage, input.target);
     if (latest?.result !== "pass") {
       const message = `stage ${stage} has no passing gate for ${input.target}`;
