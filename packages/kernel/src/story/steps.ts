@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "context_restart" | "context_alert" | "context_tuned";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
@@ -60,8 +60,18 @@ export interface StepRecord {
   readonly supportChanged?: readonly string[];
   /** `pr_opened`: the URL of the request's pull request (`head` is the pushed tip). */
   readonly url?: string;
-  /** `alert` and `verify`: the run, its step, the measure, its value and its threshold. */
+  /** `context_restart`, `context_alert` and `context_tuned` (REQ-035): the agent step and run, the context size and turn, the band, the alert, its detail. `context_tuned` (target `factory`) holds the configuration `before` and `after` and the `reasons`. */
+  readonly agent_step?: string;
   readonly run_id?: string;
+  readonly size?: number;
+  readonly turn?: number;
+  readonly band?: string;
+  readonly alert?: string;
+  readonly detail?: string;
+  readonly before?: Readonly<Record<string, unknown>>;
+  readonly after?: Readonly<Record<string, unknown>>;
+  readonly reasons?: readonly string[];
+  /** `alert` and `verify`: the run (`run_id` above), its step, the measure, its value and its threshold. */
   readonly run_step?: string;
   readonly metric?: string;
   readonly value?: number;

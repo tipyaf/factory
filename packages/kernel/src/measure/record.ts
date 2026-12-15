@@ -1,6 +1,7 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { RunOutput, RunReason, RunStatus, Tokens } from "./claude-code-output.ts";
+import { sampleSeries, type ContextMeasure } from "./context.ts";
 
 export const RAW_DIR = ".factory/state/raw/";
 
@@ -17,6 +18,8 @@ export interface RunRecordInput {
   readonly requestedModel?: string | null;
   /** Effort the run asked for; `null` when the engine default was used. */
   readonly effort?: string | null;
+  /** True when the engine ended the run for its context (REQ-035/S-4). */
+  readonly stopped?: boolean;
 }
 
 export interface RunRecordContext {
@@ -48,9 +51,26 @@ export interface RunRecord {
   readonly cost_computed: number | null;
   readonly status: RunStatus;
   readonly raw_ref: string;
+  /** Absent from records written before REQ-035/S-1, and from runs with no main-chain turn. */
+  readonly context?: RunContext;
   /** Present on a failed run; absent from records written before REQ-025/S-2. */
   readonly reason?: RunReason;
 }
+
+export interface RunContext {
+  readonly window: number | null;
+  readonly turns: number;
+  readonly peak: number;
+  readonly peak_turn: number | null;
+  readonly drops: number;
+  readonly compact_events: number;
+  readonly series: readonly number[];
+  readonly series_step: number;
+  /** Present, and true, only on a run the engine ended for its context (REQ-035/S-4). */
+  readonly stopped?: true;
+}
+
+const SERIES_LIMIT = 200;
 
 const RUN_ID = /^run-(\d{8}T\d{9}Z)-(\d{4})$/;
 
@@ -66,6 +86,21 @@ export function nextRunId(at: string, last: string | undefined): string {
 
 function required(value: string, key: string): Problem[] {
   return value.trim() === "" ? [problem("RUN_RECORD_INVALID", `\`${key}\` is required`, 1)] : [];
+}
+
+function runContext(measure: ContextMeasure, stopped: boolean): RunContext {
+  const sampled = sampleSeries(measure.series, SERIES_LIMIT);
+  return {
+    window: measure.window,
+    turns: measure.turns,
+    peak: measure.peak,
+    peak_turn: measure.peakTurn,
+    drops: measure.drops,
+    compact_events: measure.compactEvents,
+    series: sampled.series,
+    series_step: sampled.step,
+    ...(stopped ? { stopped: true as const } : {}),
+  };
 }
 
 /** Checks the inputs and builds the record. Pure. */
@@ -99,6 +134,7 @@ export function buildRunRecord(input: RunRecordInput, context: RunRecordContext)
     cost_computed: context.cost,
     status: output.status,
     raw_ref: input.rawRef,
+    ...(output.context.turns > 0 ? { context: runContext(output.context, input.stopped === true) } : {}),
     ...(output.reason === null ? {} : { reason: { code: output.reason.code, message: output.reason.message } }),
   };
   return { record, problems };
