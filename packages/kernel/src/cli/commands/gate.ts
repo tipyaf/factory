@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { TARGET } from "../../gate/checklist.ts";
 import { parseReasonAndCause, planOverride, readActor } from "../../gate/override.ts";
-import { isStage, SEMANTIC_ITEMS, STAGES, type Stage } from "../../gate/required-items.ts";
+import { isStage, SEMANTIC_ITEMS, STAGES, stagesOf, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { runAgent } from "../../engine/claude-code.ts";
@@ -50,9 +50,9 @@ async function status(context: CommandContext, target: string): Promise<number> 
   if (context.json) {
     context.stdout(JSON.stringify({ target, stages }) + "\n");
   } else {
-    const lines = STAGES.map((stage) => {
+    const lines = stagesOf(target).map((stage) => {
       const record = stages[stage];
-      return record === null ? `${stage}: no valid gate` : `${stage}: pass ${record.at}${record.overridden ? " (overridden)" : ""}`;
+      return record === null || record === undefined ? `${stage}: no valid gate` : `${stage}: pass ${record.at}${record.overridden ? " (overridden)" : ""}`;
     });
     context.stdout(lines.join("\n") + "\n");
   }
