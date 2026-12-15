@@ -99,4 +99,26 @@ describe("REQ-030/S-5 an invalid output, a stray write or a touched request copi
       }
     });
   }, 300_000);
+
+  it("REQ-030/S-5/AC-4 a run whose agent locked its worktree still removes its worktree and branch, and the next run works", async () => {
+    await withArchitectRepo(async (repo) => {
+      const locking = await fakeClaude(join(repo.parent, "locking"), [
+        { git: [["worktree", "lock", "."]], write: { [PLAN]: AGENT_FILES[PLAN] ?? "" } },
+      ]);
+      const first = await fx(["spec", "architect", "REQ-010"], repo.root, locking.env);
+      if (!DARWIN) {
+        await expectPlatformRefusal(repo, first, locking, 1);
+        return;
+      }
+      expect(first.code, output(first)).toBe(1);
+      expect(output(first)).toContain("checklists/architecture.yaml was not written");
+      await expectNothingCopied(repo.root);
+      await expectCleanedUp(repo);
+      const valid = await fakeClaude(join(repo.parent, "valid"), [{ write: AGENT_FILES }]);
+      const second = await fx(["spec", "architect", "REQ-010"], repo.root, valid.env);
+      expect(second.code, output(second)).toBe(0);
+      expect(output(second)).toContain("spec architect REQ-010: plan written, 1 proposals");
+      await expectCleanedUp(repo);
+    });
+  }, 120_000);
 });
