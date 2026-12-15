@@ -1,12 +1,12 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { normalize } from "node:path/posix";
-import { advisoryFindings } from "../../check/debt.ts";
+import { advisoryFindings, unreviewedStories } from "../../check/debt.ts";
 import { readSteps } from "../../state/steps.ts";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../../check/coverage.ts";
 import { coverageLines, fullCriterionIds } from "../../check/report.ts";
 import { parseSpecText } from "../../spec/read.ts";
-import { checkStorySource } from "../../spec/story.ts";
+import { checkStorySource, storyKind } from "../../spec/story.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { readLoopConfig, readProjectBudget, readTestBudget, testBudget } from "../../story/config.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -68,11 +68,22 @@ async function debt(context: CommandContext, json: boolean, requested: readonly 
     context.stderr(`not a request of the project: ${request}\n`);
     return EXIT.usage;
   }
-  const findings = advisoryFindings(await readSteps(root), request);
-  if (json) context.stdout(JSON.stringify({ findings }) + "\n");
+  const steps = await readSteps(root);
+  const findings = advisoryFindings(steps, request);
+  const stories: { id: string; kind: string }[] = [];
+  const storiesDir = join(root, ".factory", "requests", request, "stories");
+  for (const name of await nodeFs.list(storiesDir)) {
+    const id = /^(S-\d+)\.md$/.exec(name)?.[1];
+    if (id === undefined) continue;
+    const read = parseSpecText((await nodeFs.readText(join(storiesDir, name))) ?? "");
+    stories.push({ id, kind: read.ok ? storyKind(read.file.frontMatter["kind"]) : "code" });
+  }
+  const unreviewed = unreviewedStories(steps, request, stories);
+  if (json) context.stdout(JSON.stringify({ findings, unreviewed }) + "\n");
   else {
     const lines = findings.map((item) => `${item.target} ${item.severity} ${item.title} (${item.criterion ?? item.rule ?? ""})`);
-    context.stdout([...lines, `${String(findings.length)} advisory findings`].join("\n") + "\n");
+    const missing = unreviewed.map((item) => `${item.target} had no review: ${item.kind === "tests" ? "test-only story" : "no review record yet"}`);
+    context.stdout([...lines, ...missing, `${String(findings.length)} advisory findings`].join("\n") + "\n");
   }
   return EXIT.ok;
 }
