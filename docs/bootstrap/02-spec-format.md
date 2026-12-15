@@ -14,9 +14,12 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
     REQ-001/
       request.md             the request and its design summary
       dossier/               design questions, decisions, mockups (from W2)
+      architecture.md        the technical plan (from W2)
+      adr/P-<n>.md           ADR proposals, one file each (from W2)
       stories/S-1.md         one file per story
       checklists/<stage>-S-<n>.yaml  story gate checklists, written by the producing agent
       checklists/<stage>.yaml      request gate checklists (from W2)
+      checklists/architecture.yaml the architecture gate checklist (from W2)
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```
 
@@ -88,6 +91,61 @@ Level: unit
 - **Tests** name the full AC ID at the start of their title: `it("REQ-002/S-2/AC-1 rejects an unknown format version", …)`.
 - `depends_on` lists stories of the same request; cross-request dependencies go through the request's `Notes` until W2.
 - No status, step or date in spec files: those are state records.
+
+## Architecture plan (from W2)
+
+`architecture.md` in the request folder. Front matter: `format: 1` and `request: REQ-nnn` (the folder's name), nothing else. Level-2 sections, required, in this order, each with a non-blank line: `Modules`, `Interfaces`, `Data changes`, `Stories`, `Decisions`, `Risks`. `Data changes` and `Risks` may be the line `None.`.
+
+- **Interfaces**: list items ``- `<name>` — <shape>`` (a signature, the fields of a record, an exit code, a file format); a name once; the single line `None.` when the plan adds none.
+- **Stories**: one `### S-<n> — <title>` heading per planned story, numbered from 1 without a gap, one to eight. Under each, once each: `Component: <id>` (a component of `project.yaml`), `Depends on: none` or `Depends on: S-a, S-b`, `Interfaces: none` or `Interfaces: <name>, <name>` (names the `Interfaces` section defines), and `Predicted files:` followed by one to seven items `- <path>`: repository-relative, `/` separators, no `..`, no leading `/` or `./`, under the component's path.
+- **Decisions**: items `- D-<n> — <choice> (cites: <ref>, <ref>)`, numbered from 1 without a gap, at least one, each citing at least one `ref`: a rule ID of `.factory/rules/`, an `ADR-<nnnn>` of the decisions folder (`paths.decisions` of `project.yaml`, else `docs/decisions`), or `P-<n>`, a proposal of the request.
+
+```markdown
+---
+format: 1
+request: REQ-030
+---
+## Modules
+The kernel gains a plan parser.
+
+## Interfaces
+- `readPlan` — (text: string) => Plan
+
+## Data changes
+None.
+
+## Stories
+### S-1 — Read the plan
+Component: kernel
+Depends on: none
+Interfaces: readPlan
+Predicted files:
+- packages/kernel/src/spec/architecture.ts
+
+## Decisions
+- D-1 — Read the plan with one pure function (cites: CODE-004, P-1)
+
+## Risks
+None.
+```
+
+**ADR proposal** — `adr/P-<n>.md`, one file per proposal, numbered from 1 without a gap. Front matter: `format: 1`, `id` equal to the file's stem, `title`. Sections `Context`, `Decision`, `Consequences`, required, in this order, non-blank. A proposal has no status and no date: it is a proposal because it sits in the request folder, and a human makes it an ADR by moving it into the decisions folder. A proposal that no decision cites is a problem.
+
+```markdown
+---
+format: 1
+id: P-1
+title: One function reads the plan
+---
+## Context
+The checker and the stage both read the plan.
+
+## Decision
+One pure function reads it.
+
+## Consequences
+The two share one parse.
+```
 
 ## Gate checklist
 
