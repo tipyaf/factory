@@ -295,12 +295,7 @@ export interface ArchitectureVerdictPromptInput {
   readonly templates: PromptTemplates;
 }
 
-const ARCHITECTURE_RULES: Readonly<Record<string, string>> = {
-  "stories-mapped":
-    "passes when every item of the request's Scope is delivered by at least one planned story, every planned story serves an item of the Scope, and each planned story's `Depends on` lists every planned story whose result it needs.",
-  "interfaces-defined":
-    "passes when every entry of `Interfaces` states a shape a test can assert (a signature with types, the fields of a record, an exit code, a file format), and every interface a planned story lists is one the `Interfaces` section defines and builds.",
-};
+const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interfaces-defined"];
 
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
@@ -320,8 +315,7 @@ export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput)
     target: input.target,
     items: input.items
       .map((item) => {
-        const rule = ARCHITECTURE_RULES[item];
-        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+        return ARCHITECTURE_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `architecture-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
       })
       .join(""),
     "request-path": input.requestPath,
