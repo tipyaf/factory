@@ -8,8 +8,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
-import { classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
-import { hasStep } from "../story/steps.ts";
+import { attemptSteps, classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardLeftovers } from "./discard.ts";
 import { discardChanges } from "./worktree.ts";
@@ -58,7 +57,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   const steps = await readSteps(root);
-  if (!hasStep(steps, target, "green")) return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story green`, 1)] };
+  if (!attemptSteps(steps, target).some((record) => record.step === "green")) return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story green`, 1)] };
   if (currentReview(steps, target) !== undefined) return { ok: true, detail: `REVIEW_DONE: ${target} was already reviewed` };
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
   const reviewer = await loadPlaybook("reviewer", context.agents["reviewer"]);
