@@ -1,4 +1,5 @@
-import { constants, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, openSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { link, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -278,6 +279,31 @@ describe("REQ-028/S-7 the spec writer's files are staged before the kernel reads
         } else expectPlatformRefusal(result, calls);
       });
     }
+  });
+
+  it("REQ-028/S-7/AC-4 a file swapped for a FIFO after the walk is not returned and does not hold the run", async () => {
+    await withRepo(async (fixture) => {
+      const path = join(fixture.root, REQ, "stories", "S-1.md");
+      const calls: string[] = [];
+      const running = stage(fixture.root, {
+        afterWalk: () => {
+          unlinkSync(path);
+          execFileSync("mkfifo", [path]);
+        },
+      }, calls);
+      const outcome = await Promise.race([running, new Promise<"pending">((resolve) => setTimeout(() => { resolve("pending"); }, 3000))]);
+      if (outcome === "pending") {
+        // Unblock the open stuck on the FIFO so that the run ends and the fixture can be removed.
+        closeSync(openSync(path, constants.O_WRONLY | constants.O_NONBLOCK));
+        await running;
+      }
+      expect(outcome, "stageRequestFolder still pending after 3 s: the open of stories/S-1.md, a FIFO, blocks").not.toBe("pending");
+      if (outcome === "pending") return;
+      if (DARWIN) {
+        expect(outcome.files).toEqual([]);
+        expectProblem(outcome, UNSAFE, /stories\/S-1\.md (is not the file the walk saw|could not be opened without following a link \()/);
+      } else expectPlatformRefusal(outcome, calls);
+    });
   });
 
   it("REQ-028/S-7/AC-5 a folder swapped for a link before its listing, after the reads, or there and back, is never read", async () => {
