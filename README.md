@@ -73,6 +73,16 @@ pnpm test:macos    # the integration files that need macOS (scripts/macos-integr
 pnpm mutation      # mutation testing (Stryker)
 ```
 
+### Factory box (planned)
+
+The factory is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one install script ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)). Install on any machine and connecting Claude desktop to it: [docs/install/factory-box.md](docs/install/factory-box.md). The one-line install will be:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install.sh | bash
+```
+
+It does not exist yet: the install request adds it.
+
 ### Continuous integration
 
 A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, unit tests, the integration tests that work off macOS, the Stryker dry run) and the secret scan. The integration tests that need macOS (the OS sandbox, the pinned darwin Claude Code binary, `/private/tmp` fixtures; the one list is [`scripts/macos-integration-tests.txt`](scripts/macos-integration-tests.txt)) run in the `macOS sandbox tests` job after a merge on `main`, every night and on demand (`workflow_dispatch`), not on a pull request, because hosted macOS runners are scarce and slow. This is safe because builds already run the full suite locally (`fx request check`, checked on the exact head) and a verifier reviews each PR; a failure on `main` is fixed or reverted at once. `scripts/check-platform-tests.ts` (run by `pnpm test:linux` and by the macOS job) keeps the list right so that every test file runs in exactly one job. The factory box ([ADR-0071](docs/decisions)) will move these files to Linux.
