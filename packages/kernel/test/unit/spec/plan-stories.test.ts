@@ -102,14 +102,16 @@ function request(stories: readonly StoryText[]): string {
 const S1 = story("S-1", { files: ["packages/kernel/src/a.ts", "packages/kernel/src/b.ts"] });
 const S2 = story("S-2", { dependsOn: ["S-1"], files: ["packages/kernel/src/c.ts"] });
 
-function check(stories: readonly StoryText[], planText: string | undefined = PLAN): readonly Problem[] {
+// An explicit undefined means a request with no plan; only an omitted argument uses PLAN.
+function check(stories: readonly StoryText[], ...plan: [] | [string | undefined]): readonly Problem[] {
+  const planText = plan.length === 0 ? PLAN : plan[0];
   return checkRequestSpecs({
     folder: "REQ-010",
     requestText: request(stories),
     stories,
     ruleIds: new Set(["CODE-004"]),
     componentIds: new Set(["kernel", "web"]),
-    planText,
+    ...(planText === undefined ? {} : { planText }),
   });
 }
 
