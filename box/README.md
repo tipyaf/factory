@@ -6,7 +6,7 @@ The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where t
 |---|---|
 | `versions.env` | Pinned versions and SHA-256 of Node, pnpm, Claude Code, gitleaks; `RECIPE_VERSION` (bump on any change) |
 | `install.sh` | The recipe. Runs as root in the box, every boot; idempotent. Packages, toolchain, user `dev` without sudo, SSH key only, AppArmor profile for bubblewrap, nftables firewall (wall 1) |
-| `lima/factory.yaml` | Lima template: 4 CPU, 8 GB, 30 GB, no host mounts, Ubuntu image pinned by SHA-256 |
+| `lima/factory.yaml` | Lima template: 6 CPU, 8 GB, 30 GB, no host mounts, Ubuntu image pinned by SHA-256 |
 | `host/box-up.sh` | On the Mac or Linux host: create or update the VM and apply the recipe (`versions.env` + `reach.list` + `install.sh`) |
 | `host/box-status.sh` | Recipe version, firewall, node, Claude Code, bubblewrap probe, sudo check |
 | `tests/canary.sh` | Firewall canary (run in the box) |

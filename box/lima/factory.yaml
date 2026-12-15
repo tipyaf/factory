@@ -2,7 +2,7 @@
 # The recipe (../install.sh) runs as root at every boot through the system provision below; it is idempotent.
 minimumLimaVersion: "2.0.0"
 vmType: vz
-cpus: 4
+cpus: 6
 memory: "8GiB"
 disk: "30GiB"
 images:

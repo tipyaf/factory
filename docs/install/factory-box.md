@@ -6,7 +6,7 @@ The factory box is the Linux machine (Ubuntu 24.04) where the factory's agents, 
 
 ## Before you start (Mac)
 
-- macOS 13 or later, [Homebrew](https://brew.sh), about 4 CPU, 8 GB RAM and 30 GB disk free for the box.
+- macOS 13 or later, [Homebrew](https://brew.sh), about 6 CPU, 8 GB RAM and 30 GB disk free for the box.
 - Two downloads, which you approve before they happen:
   - **Lima** (open-source VM manager, `brew install lima`, version 2.3.1 when tested, a few tens of MB).
   - **Ubuntu 24.04 cloud image** (arm64, about 577 MB, from `cloud-images.ubuntu.com`). Lima checks its SHA-256 against the value pinned in `box/lima/factory.yaml`, taken from Ubuntu's official `SHA256SUMS`.
@@ -26,7 +26,7 @@ brew install lima
 box/host/box-up.sh
 ```
 
-It creates the VM `factory` (4 CPU, 8 GB, 30 GB, no folder of your Mac mounted), runs the recipe `box/install.sh` as root inside it, and starts it. First run: about a minute after the image is downloaded. Run it again at any time: it replaces the recipe stored in the VM, restarts the VM, and the recipe repairs or updates everything (about 10 seconds when nothing changed).
+It creates the VM `factory` (6 CPU, 8 GB, 30 GB, no folder of your Mac mounted), runs the recipe `box/install.sh` as root inside it, and starts it. First run: about a minute after the image is downloaded. Run it again at any time: it replaces the recipe stored in the VM, restarts the VM, and the recipe repairs or updates everything (about 10 seconds when nothing changed).
 
 Check the box:
 

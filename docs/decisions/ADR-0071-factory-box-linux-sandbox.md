@@ -32,7 +32,7 @@
 - CI: the integration suite can run on Linux once the kernel accepts the Linux sandbox; hosted CI can move to `ubuntu-latest`, with macOS kept only for the Seatbelt tests.
 - Product gaps to close (from the CI probe, to confirm in the spike): `sandboxProblems` (Linux backend checks), fixtures under `/private/tmp`, the pinned darwin-arm64 Claude Code binary in tests, `getconf DARWIN_USER_TEMP_DIR`, `/usr/bin/sandbox-exec` in review replay.
 - Token economy (ADR-0003): mechanical checks that agents do today move to deterministic scripts run in the box (static analysis, architecture rules, proof replay, impacted tests); the orchestrator plans them as stories.
-- Difficulties accepted: Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor (bubblewrap and rootless Docker need a profile or a setting; the spike settles which); many VPS offers do not allow nested virtualization, hence "the VPS is the box"; a box needs about 4 vCPU, 8 GB RAM and 30 GB disk for CI work plus agents.
+- Difficulties accepted: Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor (bubblewrap and rootless Docker need a profile or a setting; the spike settles which); many VPS offers do not allow nested virtualization, hence "the VPS is the box"; a box needs about 6 vCPU (4 is enough for one build at a time), 8 GB RAM and 30 GB disk for CI work plus agents (measured: box/MEASUREMENTS.md).
 - Deployment for every user (Windows, GitLab, Azure DevOps statuses, the factory as a service, HTTPS) is designed in later lots; this ADR fixes the model they follow.
 
 ## Amendments from the spike (2026-12-15, Mac, Lima 2.3.1, Ubuntu 24.04.5 arm64)
