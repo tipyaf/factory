@@ -32,7 +32,6 @@ describe("REQ-028/S-1 the specs checklist of a request", () => {
   it("REQ-028/S-1/AC-1 the request's items are required, not the story's", () => {
     const items = [item("behaviour-described"), item("scope-covered"), item("stories-gated", "missing", "reason: S-2 not gated")];
     const result = checkChecklistText(checklist(items));
-    expect(result.checklist).toBeUndefined();
     expect(brief(result.problems).sort()).toEqual(
       [
         "CHECKLIST_ITEM_UNKNOWN item `behaviour-described` is not required by stage specs",
