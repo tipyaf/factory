@@ -4,10 +4,12 @@
  * changes in its working folder, prints that run's output file and exits with its code.
  * `--version` prints the scenario's version. Every call is logged to the scenario's log file, with whether
  * `ANTHROPIC_API_KEY` was set, the sorted names of the environment variables it received, and the values of
- * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`.
+ * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`,
+ * its process ID and its time. A run with a `stream` writes its lines each after a delay instead of its output file,
+ * logs each line written and every `SIGTERM` received with its time, and can ignore `SIGTERM`.
  */
-import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 interface FakeRun {
@@ -27,6 +29,27 @@ interface FakeRun {
   readonly commit?: string;
   /** Files to write once the commit is made, so they stay uncommitted. */
   readonly after?: Readonly<Record<string, string>>;
+  /** Lines written to stdout in order, each after its delay, in place of `output`. */
+  readonly stream?: readonly { readonly line: string; readonly delayMs?: number }[];
+  /** Lines written when `SIGTERM` arrives, right before exiting with 143. */
+  readonly onTerm?: readonly string[];
+  /** Log `SIGTERM` and go on. */
+  readonly ignoreTerm?: boolean;
+  /** A command started before the stream, left running; its process ID is logged. */
+  readonly child?: readonly string[];
+  /** Milliseconds to wait after the stream before exiting. */
+  readonly linger?: number;
+  /**
+   * A file where the pid of a background `sleep 60` and the fake's own pid are written, space-separated: the sleep stays in
+   * the fake's process group after the fake exits.
+   */
+  readonly background?: string;
+  /** Symbolic links to make after the writes, by path relative to the working folder: the absolute target of each. */
+  readonly symlinks?: Readonly<Record<string, string>>;
+  /** Hard links to make after the writes, by path relative to the working folder: the absolute file each names. */
+  readonly hardLinks?: Readonly<Record<string, string>>;
+  /** Text to append to files by absolute path, outside the working folder too, as a human editing during the run would. */
+  readonly append?: Readonly<Record<string, string>>;
 }
 
 interface Scenario {
@@ -62,6 +85,8 @@ appendFileSync(
     xdgConfigHome,
     xdgConfigHomeExists: xdgConfigHome !== undefined && existsSync(xdgConfigHome),
     claudeCodeTmpdir: process.env["CLAUDE_CODE_TMPDIR"],
+    pid: process.pid,
+    at: Date.now(),
   }) + "\n",
 );
 const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
@@ -73,6 +98,19 @@ for (const [path, text] of Object.entries(run.write ?? {})) {
   writeFileSync(full, text);
 }
 for (const path of run.delete ?? []) rmSync(join(process.cwd(), path), { force: true });
+for (const [path, target] of Object.entries(run.symlinks ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  rmSync(full, { force: true });
+  symlinkSync(target, full);
+}
+for (const [path, target] of Object.entries(run.hardLinks ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  rmSync(full, { force: true });
+  linkSync(target, full);
+}
+for (const [path, text] of Object.entries(run.append ?? {})) appendFileSync(path, text);
 if (run.stage === true) execFileSync("git", ["add", "-A"], { stdio: "ignore" });
 if (run.commit !== undefined) {
   execFileSync("git", ["add", "--", ...Object.keys(run.write ?? {}), ...(run.delete ?? [])], { stdio: "ignore" });
@@ -83,5 +121,33 @@ for (const [path, text] of Object.entries(run.after ?? {})) {
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, text);
 }
+if (run.stream !== undefined) await playStream(run, run.stream);
+if (run.background !== undefined) {
+  const child = spawn("sleep", ["60"], { stdio: "ignore" });
+  writeFileSync(run.background, `${String(child.pid)} ${String(process.pid)}`);
+  child.unref();
+}
 if (run.output !== undefined) process.stdout.write(readFileSync(run.output, "utf8"));
 process.exit(run.exit ?? 0);
+
+function log(entry: Readonly<Record<string, unknown>>): void {
+  appendFileSync(scenario.log, JSON.stringify(entry) + "\n");
+}
+
+async function playStream(fake: FakeRun, lines: readonly { readonly line: string; readonly delayMs?: number }[]): Promise<never> {
+  process.on("SIGTERM", () => {
+    log({ signal: "SIGTERM", at: Date.now() });
+    if (fake.ignoreTerm === true) return;
+    for (const line of fake.onTerm ?? []) writeSync(1, line + "\n");
+    process.exit(143);
+  });
+  const [command, ...rest] = fake.child ?? [];
+  if (command !== undefined) log({ childPid: spawn(command, rest, { stdio: "ignore" }).pid });
+  for (const item of lines) {
+    await new Promise((resolve) => setTimeout(resolve, item.delayMs ?? 0));
+    writeSync(1, item.line + "\n");
+    log({ wrote: item.line, at: Date.now() });
+  }
+  await new Promise((resolve) => setTimeout(resolve, fake.linger ?? 0));
+  process.exit(fake.exit ?? 0);
+}

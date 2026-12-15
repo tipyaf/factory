@@ -214,6 +214,29 @@ export interface FakeRun {
   readonly commit?: string;
   /** Files written after the commit, left uncommitted. */
   readonly after?: Readonly<Record<string, string>>;
+  /** Lines written each after its delay, in place of `output`; each line written is logged with its time. */
+  readonly stream?: readonly StreamLine[];
+  /** Lines written on `SIGTERM`, right before exiting with 143. */
+  readonly onTerm?: readonly string[];
+  /** Log `SIGTERM` and go on. */
+  readonly ignoreTerm?: boolean;
+  /** A command started before the stream and left running (`["sleep", "30"]`); its process ID is logged. */
+  readonly child?: readonly string[];
+  /** Milliseconds to wait after the stream before exiting. */
+  readonly linger?: number;
+  /** A file where the fake writes the pid of a background `sleep 60` left in its process group, then its own pid. */
+  readonly background?: string;
+  /** Symbolic links made after the writes: path in the working folder → absolute target. */
+  readonly symlinks?: Readonly<Record<string, string>>;
+  /** Hard links made after the writes: path in the working folder → absolute file. */
+  readonly hardLinks?: Readonly<Record<string, string>>;
+  /** Text appended to files by absolute path during the run. */
+  readonly append?: Readonly<Record<string, string>>;
+}
+
+export interface StreamLine {
+  readonly line: string;
+  readonly delayMs?: number;
 }
 
 export interface FakeClaude {

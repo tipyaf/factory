@@ -53,6 +53,7 @@ describe("REQ-005/S-3 run records, pure parts", () => {
       cost_computed: 0.339456,
       status: "success",
       raw_ref: ".factory/state/raw/run-1.jsonl",
+      context: { window: 1000000, turns: 1, peak: 42423, peak_turn: 1, drops: 0, compact_events: 0, series: [42423], series_step: 1 },
     });
   });
 

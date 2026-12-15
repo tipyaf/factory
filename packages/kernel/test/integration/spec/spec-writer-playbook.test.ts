@@ -42,9 +42,10 @@ describe("REQ-007/S-6 the spec writer playbook", () => {
 
   it("REQ-007/S-6/AC-3 Steps states the decisions and the gate", async () => {
     const steps = section(await readFile(PLAYBOOK, "utf8"), "Steps");
-    for (const term of ["business_logic", "unit", "Existing tests to update", "checklists/specs-S-", "fx spec check", "fx gate specs"]) {
+    for (const term of ["business_logic", "unit", "Existing tests to update", "checklists/specs-S-", "fx spec check", "the kernel runs every gate"]) {
       expect(steps, term).toContain(term);
     }
+    expect(steps).not.toContain("fx gate");
   });
 
   it("REQ-007/S-6/AC-4 Never forbids statuses, vague results, REQ-010 and code", async () => {
@@ -52,5 +53,37 @@ describe("REQ-007/S-6 the spec writer playbook", () => {
     for (const term of ["status", "correctly", "REQ-010", "code"]) {
       expect(never, term).toContain(term);
     }
+  });
+});
+
+describe("REQ-028/S-5 the spec writer playbook leaves the gates to the kernel", () => {
+  it("REQ-028/S-5/AC-6 the header is unchanged and Steps check the files without running a gate", async () => {
+    const text = await readFile(PLAYBOOK, "utf8");
+    expect(checkPlaybook({ fileName: FILE_NAME, text })).toEqual([]);
+    const read = parseSpecText(text);
+    const header = read.ok ? read.file.frontMatter : {};
+    expect([header["agent"], header["stage"], header["tier"], header["effort"]]).toEqual(["spec-writer", "specs", "standard", "medium"]);
+    const steps = section(text, "Steps");
+    expect(steps).toContain("fx spec check .factory/requests/");
+    expect(steps).toContain("the kernel runs every gate");
+    expect(steps).not.toContain("fx gate specs");
+    expect(steps).not.toContain("fx gate");
+  });
+
+  it("REQ-028/S-5/AC-6 Outputs list the request checklist and Never forbids rewriting request.md and links", async () => {
+    const text = await readFile(PLAYBOOK, "utf8");
+    const outputs = section(text, "Outputs");
+    const checklist = outputs.split("\n").find((line) => line.includes("checklists/specs.yaml"));
+    expect(checklist, outputs).toBeDefined();
+    for (const item of ["need-described", "scope-covered", "stories-gated", "rules-listed"]) expect(checklist, item).toContain(item);
+    const never = section(text, "Never").split("\n");
+    expect(
+      never.some((line) => line.includes("request.md") && line.includes("## Stories")),
+      never.join("\n"),
+    ).toBe(true);
+    expect(
+      never.some((line) => /\blink\b/.test(line)),
+      never.join("\n"),
+    ).toBe(true);
   });
 });
