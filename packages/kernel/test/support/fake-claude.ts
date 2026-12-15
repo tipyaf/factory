@@ -7,7 +7,7 @@
  * `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` with whether that folder exists during the call, and `CLAUDE_CODE_TMPDIR`.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 interface FakeRun {
@@ -32,6 +32,12 @@ interface FakeRun {
    * the fake's process group after the fake exits.
    */
   readonly background?: string;
+  /** Symbolic links to make after the writes, by path relative to the working folder: the absolute target of each. */
+  readonly symlinks?: Readonly<Record<string, string>>;
+  /** Hard links to make after the writes, by path relative to the working folder: the absolute file each names. */
+  readonly hardLinks?: Readonly<Record<string, string>>;
+  /** Text to append to files by absolute path, outside the working folder too, as a human editing during the run would. */
+  readonly append?: Readonly<Record<string, string>>;
 }
 
 interface Scenario {
@@ -78,6 +84,19 @@ for (const [path, text] of Object.entries(run.write ?? {})) {
   writeFileSync(full, text);
 }
 for (const path of run.delete ?? []) rmSync(join(process.cwd(), path), { force: true });
+for (const [path, target] of Object.entries(run.symlinks ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  rmSync(full, { force: true });
+  symlinkSync(target, full);
+}
+for (const [path, target] of Object.entries(run.hardLinks ?? {})) {
+  const full = join(process.cwd(), path);
+  mkdirSync(dirname(full), { recursive: true });
+  rmSync(full, { force: true });
+  linkSync(target, full);
+}
+for (const [path, text] of Object.entries(run.append ?? {})) appendFileSync(path, text);
 if (run.stage === true) execFileSync("git", ["add", "-A"], { stdio: "ignore" });
 if (run.commit !== undefined) {
   execFileSync("git", ["add", "--", ...Object.keys(run.write ?? {}), ...(run.delete ?? [])], { stdio: "ignore" });
