@@ -31,12 +31,13 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     ...outcome.gates.flatMap((record) => record.problems),
   ];
   if (context.json) {
-    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, gates: outcome.gates, problems }) + "\n");
+    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, superseded: outcome.superseded, gates: outcome.gates, problems }) + "\n");
   } else {
     const lines = outcome.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}\n`);
     const gates = outcome.gates.map((record) => `gate specs ${record.target}: ${record.result}\n`);
     const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
-    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${outcome.regated.join(", ")}\n` : "";
+    const superseded = outcome.superseded.length === 0 ? "" : `, review superseded ${outcome.superseded.join(", ")}`;
+    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${outcome.regated.join(", ")}${superseded}\n` : "";
     context.stdout([...lines, ...gateLines, ...gates, last].join(""));
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;

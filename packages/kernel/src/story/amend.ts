@@ -1,5 +1,7 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { currentReview } from "./review.ts";
+import type { StepRecord } from "./steps.ts";
 
 export interface AmendStory {
   /** Story number ID, for example `S-2`. */
@@ -71,4 +73,24 @@ export interface AmendDecision {
 /** True when no problem was found and every target's gate passed. */
 export function amendAccepted(input: AmendDecision): boolean {
   return input.problems.length === 0 && input.gates.length >= input.targets.length && input.gates.every((gate) => gate.result === "pass");
+}
+
+export interface SupersededInput {
+  readonly steps: readonly StepRecord[];
+  readonly targets: readonly string[];
+  readonly reason: string;
+  readonly at: string;
+  readonly level: string;
+}
+
+/** One `review_superseded` record per target, in order, that has a current review and has not landed (REQ-036/S-2). Pure. */
+export function supersededReviews(input: SupersededInput): StepRecord[] {
+  const records: StepRecord[] = [];
+  for (const target of input.targets) {
+    if (input.steps.some((record) => record.target === target && record.step === "landed")) continue;
+    const review = currentReview(input.steps, target);
+    if (review === undefined) continue;
+    records.push({ at: input.at, level: input.level, target, step: "review_superseded", source: "amend", reason: input.reason.trim(), reviewAt: review.at });
+  }
+  return records;
 }

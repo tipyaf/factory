@@ -3,21 +3,23 @@ import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { usagePause } from "./agent.ts";
-import { git } from "../git/git.ts";
+import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
-import { classifyFindings, isMutationProof, readReview, type Replay } from "../story/review.ts";
-import { hasStep } from "../story/steps.ts";
+import { attemptSteps, classifyFindings, currentReview, isMutationProof, readReview, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
+import { discardLeftovers } from "./discard.ts";
+import { storyCommits } from "./land.ts";
+import { linkDependencies } from "./start.ts";
 import { discardChanges } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { namedTestRunners, profileMutation } from "./story-tests.ts";
+import { namedTestRunners, profileMutation, storyDiff } from "./story-tests.ts";
 import { exists, recorded } from "./util.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
@@ -43,6 +45,38 @@ export async function replayAll(findings: readonly { readonly proof: { readonly 
   return replays;
 }
 
+/**
+ * Replays the proofs of a fix round on the round's commit with the component's test folder as the review saw it: the
+ * tree of the latest `feat(<target>): green` commit. The replay runs in a detached worktree beside the story's, which is
+ * removed at the end; the story worktree is not touched. Without a green commit it replays on the worktree as it is.
+ */
+export async function replayOnReviewedTests(findings: readonly { readonly proof: { readonly command: string } }[], context: StoryContext): Promise<Replay[]> {
+  const { root, target, names, componentPath } = context;
+  const worktree = names.worktree;
+  const green = (await storyCommits(context)).filter((commit) => commit.subject === `feat(${target}): green`).at(-1);
+  if (green === undefined) return replayAll(findings, worktree, root);
+  const replayTree = `${worktree}.proofs`;
+  const registered = (await gitOk(["worktree", "list", "--porcelain"], root)).split("\n").includes(`worktree ${replayTree}`);
+  if (registered) {
+    await git(["worktree", "unlock", replayTree], root);
+    await git(["worktree", "remove", "--force", "--force", replayTree], root);
+  }
+  await rm(replayTree, { recursive: true, force: true });
+  await gitOk(["worktree", "prune"], root);
+  const head = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
+  await gitOk(["worktree", "add", "--detach", "--quiet", replayTree, head], root);
+  try {
+    const folder = `${componentPath}/test`;
+    await gitOk(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder], replayTree);
+    await rm(join(replayTree, folder), { recursive: true, force: true });
+    await gitOk(["checkout", green.sha, "--", folder], replayTree);
+    await linkDependencies(root, replayTree);
+    return await replayAll(findings, replayTree, root);
+  } finally {
+    await git(["worktree", "remove", "--force", replayTree], root);
+  }
+}
+
 /** Reads and deletes the review file. */
 async function takeReview(worktree: string): Promise<ReturnType<typeof readReview>> {
   const file = join(worktree, REVIEW_FILE);
@@ -57,14 +91,15 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   const steps = await readSteps(root);
-  if (!hasStep(steps, target, "green")) return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story green`, 1)] };
-  if (hasStep(steps, target, "review")) return { ok: true, detail: `REVIEW_DONE: ${target} was already reviewed` };
+  if (!attemptSteps(steps, target).some((record) => record.step === "green")) return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story green`, 1)] };
+  if (currentReview(steps, target) !== undefined) return { ok: true, detail: `REVIEW_DONE: ${target} was already reviewed` };
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
   const reviewer = await loadPlaybook("reviewer", context.agents["reviewer"]);
   if (!reviewer.ok) return { ok: false, problems: [...reviewer.problems] };
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const runners = await namedTestRunners(context);
-  const diff = (await git(["diff", names.integrationBranch], worktree)).stdout;
+  await discardLeftovers(context, clock);
+  const diff = await storyDiff(context, worktree);
   let problems: readonly Problem[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
