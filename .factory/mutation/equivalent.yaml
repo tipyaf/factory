@@ -1,14 +1,14 @@
 format: 1
 mutants:
   - file: packages/kernel/src/story/dispute.ts
-    line: 252
+    line: 272
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: >-
       In lintDispute, the fallback text of a missing source holds no test title,
       whether it is "" or "Stryker was here!", so testAt finds no test either way.
   - file: packages/kernel/src/story/dispute.ts
-    line: 200
+    line: 220
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'In reachDispute, neither fallback text holds a test title, so testAt finds no test either way (the same expression as the entry of line 252, in lintDispute).'
@@ -233,7 +233,7 @@ mutants:
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
   - file: packages/kernel/src/check/coverage.ts
-    line: 171
+    line: 194
     mutator: MethodExpression
     replacement: 'title'
     reason: 'The prefix pattern is anchored at the start and the character after the AC id is $, not a digit.'
