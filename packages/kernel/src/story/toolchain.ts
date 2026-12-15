@@ -37,10 +37,10 @@ function unreadable(text: string): RangeResult {
 
 export function readNodeRange(text: string, source: "engines" | "nvmrc"): RangeResult {
   const trimmed = text.trim();
-  if (trimmed === "") return unreadable(text);
+  if (trimmed === "") return unreadable(trimmed);
   if (source === "nvmrc") {
     const match = BARE_VERSION.exec(trimmed);
-    if (match === null) return unreadable(text);
+    if (match === null) return unreadable(trimmed);
     const [major, minor, patch] = versionOf(match, 1);
     return {
       ok: true,
@@ -51,9 +51,9 @@ export function readNodeRange(text: string, source: "engines" | "nvmrc"): RangeR
     };
   }
   const range: Comparator[] = [];
-  for (const part of trimmed.split(" ")) {
+  for (const part of trimmed.split(/\s+/)) {
     const match = COMPARATOR.exec(part);
-    if (match === null) return unreadable(text);
+    if (match === null) return unreadable(trimmed);
     range.push({ op: match[1] ?? "=", version: versionOf(match, 2) });
   }
   return { ok: true, range };
