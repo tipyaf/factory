@@ -34,7 +34,7 @@ function states(events: readonly Json[]): LiveState[] {
   let state: Parameters<typeof feedEvent>[0] = START;
   for (const event of events) {
     state = feedEvent(state, event);
-    seen.push(state as LiveState);
+    seen.push(state);
   }
   return seen;
 }
