@@ -2,7 +2,7 @@ import type { RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify";
 
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
@@ -44,6 +44,7 @@ export interface StepRecord {
   readonly reviewAt?: string;
   /** `paused`: when the usage-limit window resets. */
   readonly until?: string;
+  /** `environment_refused`: its problems are in `problems`. */
   /** `red_refused`: the attempt, from 1; its problems are in `problems`. */
   readonly attempt?: number;
   /** `review`: the findings with their class. */
