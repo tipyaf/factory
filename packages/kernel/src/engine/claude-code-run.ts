@@ -26,7 +26,7 @@ type Json = Readonly<Record<string, unknown>>;
 /** What a caller may hook into a run. */
 export interface RunHooks {
   /** Called once, after every check and right before the child is spawned. */
-  readonly onStart?: () => void;
+  readonly onStart?: () => void | Promise<void>;
 }
 
 interface Spawned {
@@ -199,7 +199,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
   const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
   const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
-  hooks.onStart?.();
+  await hooks.onStart?.();
   const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch);
   const at = new Date().toISOString();
   const runId = nextRunId(at, (await readRunRecords(input.root)).at(-1)?.run_id);
