@@ -1060,3 +1060,5 @@
 {"at":"2026-12-15T20:55:26.913Z","level":"L1","target":"REQ-030/S-8","step":"green"}
 {"at":"2026-12-15T20:56:25.664Z","level":"L1","target":"REQ-030/S-8","step":"review","findings":[]}
 {"at":"2026-12-15T20:56:51.272Z","level":"L1","target":"REQ-030/S-8","step":"landed"}
+{"at":"2026-12-15T21:03:25.867Z","level":"L1","target":"REQ-030/S-6","step":"verify","run_id":"run-20261215T210325795Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-15T21:03:25.896Z","level":"L1","target":"REQ-030/S-6","step":"review_superseded","source":"amend","reason":"S-6 Notes: a review proof must be a test under the component test folder, not a config under .fx/proofs (the unbundlable proof config blocked the S-6 review twice; re-opens the review)","reviewAt":"2026-12-15T20:10:52.709Z"}
