@@ -37,7 +37,8 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     const gates = outcome.gates.map((record) => `gate specs ${record.target}: ${record.result}\n`);
     const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
     const superseded = outcome.superseded.length === 0 ? "" : `, review superseded ${outcome.superseded.join(", ")}`;
-    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${outcome.regated.join(", ")}${superseded}\n` : "";
+    const skipped = outcome.verifierSkipped.length === 0 ? "" : `verifier skipped: ${outcome.verifierSkipped.join(", ")}\n`;
+    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${outcome.regated.join(", ")}${superseded}\n${skipped}` : "";
     context.stdout([...lines, ...gateLines, ...gates, last].join(""));
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;
