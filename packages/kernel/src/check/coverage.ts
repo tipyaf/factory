@@ -17,6 +17,8 @@ export interface TestTitle {
 }
 
 const CALL = /(?<![\w$.])(?:it|test)\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|(`))/g;
+const EACH = /(?<![\w$.])(?:it|test)\.each(?![\w$])/g;
+const TITLE = /\s*(?:"([^"\n]*)"|'([^'\n]*)'|(`))/y;
 const AC_PREFIX = /^(REQ-\d+\/S-\d+)\/AC-\d+(?!\d)/;
 
 /** Index of the backtick closing the template whose text starts at `start`, or -1. */
@@ -159,25 +161,58 @@ function callEnd(source: string, open: number): number {
  * closing parenthesis runs to the start of the next listed call, or to the end of the file.
  */
 export function testSegments(source: string): TestSegment[] {
-  const found: { title: string; start: number }[] = [];
+  const found: { title: string; start: number; open: number }[] = [];
   for (const match of source.matchAll(CALL)) {
-    let title = match[1] ?? match[2];
-    if (title === undefined) {
-      const start = match.index + match[0].length;
-      const end = templateEnd(source, start);
-      if (end === -1) continue;
-      title = source.slice(start, end);
-      const interpolation = title.indexOf("${");
-      if (interpolation !== -1 && !AC_PREFIX.test(title.slice(0, interpolation))) continue;
-    }
-    found.push({ title, start: match.index });
+    const title = titleOf(source, match);
+    if (title !== undefined) found.push({ title, start: match.index, open: source.indexOf("(", match.index) });
   }
+  for (const match of source.matchAll(EACH)) {
+    const open = eachTitleCall(source, match.index + match[0].length);
+    if (open === -1) continue;
+    TITLE.lastIndex = open + 1;
+    const head = TITLE.exec(source);
+    const title = head === null ? undefined : titleOf(source, head);
+    if (title !== undefined) found.push({ title, start: match.index, open });
+  }
+  found.sort((left, right) => left.start - right.start);
   return found.map((item, index) => {
-    const open = source.indexOf("(", item.start);
-    const close = callEnd(source, open);
+    const close = callEnd(source, item.open);
     const limit = found[index + 1]?.start ?? source.length;
     return { title: item.title, text: source.slice(item.start, close === -1 ? limit : close + 1) };
   });
+}
+
+/** The title a call head matched by `CALL` or `TITLE` gives, or undefined when it is not a listed title. */
+function titleOf(source: string, match: RegExpExecArray): string | undefined {
+  let title = match[1] ?? match[2];
+  if (title === undefined) {
+    const start = match.index + match[0].length;
+    const end = templateEnd(source, start);
+    if (end === -1) return undefined;
+    title = source.slice(start, end);
+    const interpolation = title.indexOf("${");
+    if (interpolation !== -1 && !AC_PREFIX.test(title.slice(0, interpolation))) return undefined;
+  }
+  return title;
+}
+
+/** Index of the `(` of the title call that follows `.each` (whose end is `from`) and its table, or -1. */
+function eachTitleCall(source: string, from: number): number {
+  let i = from;
+  while (/\s/.test(source.charAt(i))) i += 1;
+  if (source.charAt(i) === "(") {
+    const end = callEnd(source, i);
+    if (end === -1) return -1;
+    i = end + 1;
+  } else if (source.charAt(i) === "`") {
+    const end = templateEnd(source, i + 1);
+    if (end === -1) return -1;
+    i = end + 1;
+  } else {
+    return -1;
+  }
+  while (/\s/.test(source.charAt(i))) i += 1;
+  return source.charAt(i) === "(" ? i : -1;
 }
 
 /** Titles of the calls of `testSegments`: string literals, or template literals whose text before a `${` starts with a full AC ID. */
