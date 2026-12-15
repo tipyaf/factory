@@ -13,7 +13,7 @@ import { roundLine } from "../../story/acceptance-fix.ts";
 import { attributionTitles, requestCheckLines } from "../../story/request.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
-import { printRun } from "./story.ts";
+import { printRun, stateFields, stateLines } from "./story.ts";
 
 const USAGE = "usage: fx request run|check|fix|accept|pr <REQ-nnn>\n";
 
@@ -66,9 +66,10 @@ async function checkCommandRun(context: CommandContext, root: string, request: s
   }
   const { head, checks, attribution, acceptance } = outcome.run;
   const passed = checks.every((check) => check.ok);
-  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution), acceptance }) + "\n");
-  else context.stdout([...requestCheckLines(request, checks, attribution), `acceptance gate: ${acceptance}`].join("\n") + "\n");
-  return passed && acceptance === "pass" ? EXIT.ok : EXIT.problems;
+  const { state } = outcome.run;
+  if (context.json) context.stdout(JSON.stringify({ request, head, result: passed ? "pass" : "fail", checks, ...attributionTitles(attribution), acceptance, ...stateFields(state) }) + "\n");
+  else context.stdout([...requestCheckLines(request, checks, attribution), `acceptance gate: ${acceptance}`, ...stateLines(request, state, true)].join("\n") + "\n");
+  return passed && acceptance === "pass" && !("problems" in state) ? EXIT.ok : EXIT.problems;
 }
 
 async function fixCommandRun(context: CommandContext, root: string, request: string): Promise<number> {
@@ -118,8 +119,9 @@ async function prCommandRun(context: CommandContext, root: string, request: stri
     else context.stdout(outcome.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
     return EXIT.problems;
   }
-  if (context.json) context.stdout(JSON.stringify({ request, url: outcome.url, head: outcome.head }) + "\n");
-  else context.stdout(outcome.already ? `already opened: ${outcome.url}\n` : `${outcome.url}\n`);
+  const { state } = outcome;
+  if (context.json) context.stdout(JSON.stringify({ request, url: outcome.url, head: outcome.head, ...(state === undefined ? {} : stateFields(state)) }) + "\n");
+  else context.stdout([outcome.already ? `already opened: ${outcome.url}` : outcome.url, ...(state === undefined ? [] : stateLines(request, state, false))].map((line) => `${line}\n`).join(""));
   return EXIT.ok;
 }
 

@@ -12,10 +12,12 @@ import { readRunRecords } from "../state/runs.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { prBody, prDecision, type PrStory } from "../story/pr-body.ts";
 import { requestStories } from "./amend.ts";
+import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
+import { stateOnlyCommit, type FileChange } from "../story/state-commit.ts";
 import { runCommand } from "./story-tests.ts";
 
 export type RequestPrOutcome =
-  | { readonly ok: true; readonly url: string; readonly head: string; readonly already: boolean }
+  | { readonly ok: true; readonly url: string; readonly head: string; readonly already: boolean; readonly state?: StateCommitOutcome }
   | { readonly ok: false; readonly problems: readonly Problem[]; readonly output?: string };
 
 async function readText(path: string): Promise<string> {
@@ -40,6 +42,33 @@ function failed(code: string, output: string): RequestPrOutcome {
   return { ok: false, problems: [problem(code, output.trim(), 1)], output };
 }
 
+async function changesOf(root: string, commit: string): Promise<FileChange[]> {
+  const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root);
+  const fields = raw.stdout.split("\0");
+  const changes: FileChange[] = [];
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [, , mode = "", , , status = ""] = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)/.exec(fields[at] ?? "") ?? [];
+    const path = fields[at + 1] ?? "";
+    const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root);
+    const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root);
+    changes.push({ path, status, mode, before: before?.stdout, after: after?.stdout });
+  }
+  return changes;
+}
+
+/** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not. */
+async function sameHeads(root: string, head: string): Promise<Set<string>> {
+  const heads = new Set([head]);
+  let commit = head;
+  for (;;) {
+    const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root)).stdout.trim().split(" ").slice(1);
+    const [parent] = parents;
+    if (parents.length !== 1 || parent === undefined || !stateOnlyCommit(await changesOf(root, commit))) return heads;
+    heads.add(parent);
+    commit = parent;
+  }
+}
+
 /** Pushes the request's integration branch and opens its pull request from the records (REQ-022/S-4). */
 export async function openRequestPr(root: string, request: string, clock: () => string): Promise<RequestPrOutcome> {
   const config = readLoopConfig(await readText(join(root, ".factory", "project.yaml")));
@@ -48,7 +77,8 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const steps = await readSteps(root);
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const acceptance = (await gateStatus(records, request, root, nodeFs)).acceptance ?? null;
-  const decision = prDecision(request, head, steps, acceptance);
+  const passed = await sameHeads(root, head);
+  const decision = prDecision(request, head, steps, acceptance, (recorded) => passed.has(recorded));
   if (decision.kind === "refused") return { ok: false, problems: [decision.problem] };
   if (decision.kind === "already") return { ok: true, url: decision.url, head, already: true };
   const push = await git(["push", "origin", `${branch}:refs/heads/${branch}`], root);
@@ -65,7 +95,8 @@ export async function openRequestPr(root: string, request: string, clock: () => 
     const url = created.output.split("\n").map((line) => line.trim()).filter((line) => line !== "").at(-1) ?? "";
     if (url === "") return failed("PR_FAILED", `${gh} printed no URL`);
     await appendStep(root, { at: clock(), level: config.level, target: request, step: "pr_opened", head, url });
-    return { ok: true, url, head, already: false };
+    const state = await commitStateRecords(root, request, `state(${request}): pr opened at ${head.slice(0, 7)}`);
+    return { ok: true, url, head, already: false, state };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
