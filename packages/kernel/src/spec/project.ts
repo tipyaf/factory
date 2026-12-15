@@ -56,3 +56,27 @@ export function readComponentPaths(text: string): string[] {
     return typeof path === "string" && path !== "" ? [path] : [];
   });
 }
+
+/** The `path` of each component by ID, from the text of `.factory/project.yaml`; empty when the file is invalid. Pure. */
+export function readComponentPathMap(text: string): Map<string, string> {
+  const result = new Map<string, string>();
+  const document = parseDocument(text);
+  if (document.errors.length > 0 || !isMap(document.contents)) return result;
+  const components = document.contents.get("components", true);
+  if (!isMap(components)) return result;
+  for (const pair of components.items) {
+    const path = isMap(pair.value) ? pair.value.get("path") : undefined;
+    if (isScalar(pair.key) && typeof path === "string" && path !== "") result.set(String(pair.key.value), path);
+  }
+  return result;
+}
+
+const DEFAULT_DECISIONS_PATH = "docs/decisions";
+
+/** `paths.decisions` from the text of `.factory/project.yaml`, `docs/decisions` when absent or invalid. Pure. */
+export function readDecisionsPath(text: string): string {
+  const document = parseDocument(text);
+  if (document.errors.length > 0) return DEFAULT_DECISIONS_PATH;
+  const path = document.getIn(["paths", "decisions"]);
+  return typeof path === "string" && path.trim() !== "" ? path.trim() : DEFAULT_DECISIONS_PATH;
+}

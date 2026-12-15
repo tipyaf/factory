@@ -31,19 +31,25 @@ function storyNumber(id: string): number {
   return Number.isInteger(number) ? number : Number.MAX_SAFE_INTEGER;
 }
 
-interface Cycle {
+export interface Cycle {
   readonly story: string;
   readonly line: number;
   readonly path: readonly string[];
 }
 
+/** A story with the stories it depends on, for the cycle search. */
+export interface Dependent {
+  readonly id: string;
+  readonly dependsOn: readonly Cited[];
+}
+
 /** Each dependency cycle once, reported on the story that closes it. */
-function findCycles(stories: readonly StorySummary[]): Cycle[] {
+export function findCycles(stories: readonly Dependent[]): Cycle[] {
   const byId = new Map(stories.map((story) => [story.id, story]));
   const state = new Map<string, "active" | "done">();
   const stack: string[] = [];
   const cycles: Cycle[] = [];
-  const visit = (story: StorySummary): void => {
+  const visit = (story: Dependent): void => {
     state.set(story.id, "active");
     stack.push(story.id);
     for (const dependency of story.dependsOn) {
