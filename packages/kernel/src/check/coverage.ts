@@ -73,14 +73,55 @@ export interface TestSegment {
   readonly text: string;
 }
 
-/** Index of the parenthesis closing the one at `open`, not counting strings, templates and comments, or -1. */
+const REGEX_KEYWORDS = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
+]);
+
+/** Whether a `/` after the code ending at index `last` (-1 when none) starts a regex literal rather than a division. */
+function startsRegex(source: string, last: number): boolean {
+  if (last < 0) return true;
+  const c = source.charAt(last);
+  if (/[A-Za-z0-9_$]/.test(c)) {
+    const word = /[A-Za-z0-9_$]+$/.exec(source.slice(0, last + 1));
+    return word !== null && REGEX_KEYWORDS.has(word[0]);
+  }
+  return !")]}".includes(c);
+}
+
+/** Index after the regex literal starting at `start` (a `/`): to its closing `/` and flags, or to the end of the line. */
+function regexEnd(source: string, start: number): number {
+  let i = start + 1;
+  let inClass = false;
+  while (i < source.length && source.charAt(i) !== "\n") {
+    const c = source.charAt(i);
+    if (c === "\\") {
+      i += 2;
+      continue;
+    }
+    if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) {
+      i += 1;
+      while (/[A-Za-z]/.test(source.charAt(i))) i += 1;
+      return i;
+    }
+    i += 1;
+  }
+  return Math.min(i, source.length);
+}
+
+/** Index of the parenthesis closing the one at `open`, not counting strings, templates, regex literals and comments, or -1. */
 function callEnd(source: string, open: number): number {
   let depth = 0;
   let i = open;
+  let last = -1;
   while (i < source.length) {
     const c = source.charAt(i);
     const next = source.charAt(i + 1);
-    if (c === "/" && next === "/") {
+    if (c === "/" && next !== "/" && next !== "*" && startsRegex(source, last)) {
+      i = regexEnd(source, i);
+      last = i - 1;
+    } else if (c === "/" && next === "/") {
       const newline = source.indexOf("\n", i);
       if (newline === -1) return -1;
       i = newline + 1;
@@ -92,13 +133,16 @@ function callEnd(source: string, open: number): number {
       const end = templateEnd(source, i + 1);
       if (end === -1) return -1;
       i = end + 1;
+      last = end;
     } else if (c === '"' || c === "'") {
       i += 1;
       while (i < source.length && source.charAt(i) !== c && source.charAt(i) !== "\n") {
         i += source.charAt(i) === "\\" ? 2 : 1;
       }
       i += 1;
+      last = i - 1;
     } else {
+      if (c !== " " && c !== "\t" && c !== "\n" && c !== "\r") last = i;
       if (c === "(") depth += 1;
       if (c === ")") {
         depth -= 1;
