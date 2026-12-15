@@ -1,0 +1,126 @@
+import { rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { nodeFs } from "../cli/node-fs.ts";
+import { git, gitOk } from "../git/git.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
+import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
+import { acceptanceFixPlan, fixNothingProblem, tipMovedProblem } from "../story/acceptance-fix.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { compareTests } from "../story/integrity.ts";
+import { isInfraFailure } from "../story/retry-policy.ts";
+import { runAgentWithRetry } from "./agent.ts";
+import { runChecks } from "./green.ts";
+import { protectTests } from "./integrity.ts";
+import { promptTemplates } from "./prompt-templates.ts";
+import { loadPlaybook } from "./red.ts";
+import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
+import { linkDependencies, type Clock } from "./start.ts";
+import { openStory, type StoryContext } from "./story-context.ts";
+import { namedTestRunners, runStoryTests, storyTestPaths } from "./story-tests.ts";
+import { commitAll, filesUnder, fingerprintFiles } from "./worktree.ts";
+import { recorded } from "./util.ts";
+
+export interface FixRound {
+  readonly target: string;
+  readonly result: "pass" | "fail";
+  readonly problems: readonly Problem[];
+}
+
+export type AcceptanceFixOutcome = { readonly rounds: readonly FixRound[]; readonly problems: readonly Problem[] };
+
+async function tipOf(root: string, branch: string): Promise<string> {
+  return (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], root)).stdout.trim();
+}
+
+/** Removes a round's worktree and branch, as `checkRequest` removes the worktree of a request check. */
+async function removeRound(root: string, worktree: string, branch: string): Promise<void> {
+  await git(["worktree", "remove", "--force", worktree], root);
+  await rm(worktree, { recursive: true, force: true });
+  await git(["worktree", "prune"], root);
+  await git(["branch", "-D", branch], root);
+}
+
+interface Attempt {
+  readonly problems: readonly Problem[];
+  readonly commit?: string;
+}
+
+/** The developer's runs on the round's worktree, until the story's tests and the checks pass. */
+async function developerRuns(context: StoryContext, clock: Clock, baseline: Readonly<Record<string, string>>, failingTests: string): Promise<Attempt> {
+  const { root, target, names, config } = context;
+  const worktree = names.worktree;
+  const testDir = `${context.componentPath}/test`;
+  const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
+  const developer = await loadPlaybook("developer", context.agents["developer"]);
+  if (!developer.ok) return { problems: developer.problems };
+  const paths = { ...(await protectTests(context)), writablePaths: greenWritablePaths(context.componentPath, context.predictedFiles) };
+  const runners = await namedTestRunners(context);
+  let failures: CheckResult[] = [];
+  for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
+    const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir: `${context.componentPath}/src`, testDir, predictedFiles: context.predictedFiles, failingTests, failures, component: context.componentPath, runners });
+    const before = await takeSnapshot(worktree);
+    const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: "acceptance_fix", attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+    if (!run.ok) return { problems: run.problems };
+    if (run.output.usageLimit !== null) return { problems: [problem("USAGE_LIMIT", "the usage limit refused the run", 1)] };
+    if (isInfraFailure(run)) return { problems: [problem("ENGINE_FAILED", `the engine failed: exit code ${String(run.exitCode)}, status ${run.status}`, 1)] };
+    const tampering = compareTests(baseline, await fingerprintFiles(worktree, await filesUnder(worktree, testDir)));
+    if (tampering.length > 0) return { problems: tampering };
+    const outside = await restoreOutOfScope(context, clock, before, paths.writablePaths, "developer");
+    failures = [
+      ...(outside.length === 0 ? [] : [{ name: "writable paths", ok: false, output: outside.map((path) => `${path} is outside the writable paths and was restored`).join("\n") }]),
+      ...(await runChecks(context)).filter((check) => !check.ok),
+    ];
+    if (failures.length === 0) {
+      await commitAll(worktree, `fix(${target}): acceptance`);
+      return { problems: [], commit: await gitOk(["rev-parse", "HEAD"], worktree) };
+    }
+  }
+  return { problems: checkProblems(failures) };
+}
+
+/** What a round does from the integration tip to the landing; the record and the clean-up are the caller's. */
+async function runRound(story: StoryContext, clock: Clock, tip: string, worktree: string, branch: string): Promise<readonly Problem[]> {
+  const { root, names } = story;
+  await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, tip], root);
+  await linkDependencies(root, worktree);
+  const context: StoryContext = { ...story, names: { ...names, worktree, storyBranch: branch } };
+  const baseline = await fingerprintFiles(worktree, await filesUnder(worktree, `${context.componentPath}/test`));
+  const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  if (storyTestsPass(failing.results)) return [fixNothingProblem(context.target)];
+  const attempt = await developerRuns(context, clock, baseline, failing.output);
+  if (attempt.commit === undefined) return attempt.problems;
+  const landed = await git(["update-ref", `refs/heads/${names.integrationBranch}`, attempt.commit, tip], root);
+  if (landed.code === 0) return [];
+  return [tipMovedProblem(names.integrationBranch, tip, await tipOf(root, names.integrationBranch))];
+}
+
+/** One fix round of a story, cut from the integration tip, and its `acceptance_fix` record (REQ-027/S-5). */
+async function fixRound(story: StoryContext, clock: Clock): Promise<FixRound> {
+  const { root, target, names, config } = story;
+  const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${names.request}-${names.story}-acceptance`);
+  const branch = `fx/${names.request}/${names.story}-acceptance`;
+  await removeRound(root, worktree, branch);
+  const tip = await tipOf(root, names.integrationBranch);
+  const problems = await runRound(story, clock, tip, worktree, branch);
+  const result = problems.length === 0 ? "pass" : "fail";
+  const head = await tipOf(root, names.integrationBranch);
+  await appendStep(root, { at: clock(), level: config.level, target, step: "acceptance_fix", result, head, ...(problems.length === 0 ? {} : { problems: problems.map((item) => recorded(item)) }) });
+  await removeRound(root, worktree, branch);
+  return { target, result, problems };
+}
+
+/** Gives each story the failed request check names one fix round, one after the other (REQ-027/S-5). */
+export async function acceptanceFix(root: string, request: string, clock: Clock): Promise<AcceptanceFixOutcome> {
+  const head = await tipOf(root, `fx/${request}/integration`);
+  const plan = acceptanceFixPlan({ request, head, steps: await readSteps(root) });
+  const rounds: FixRound[] = [];
+  if (plan.problems.length > 0) return { rounds, problems: plan.problems };
+  for (const target of plan.rounds) {
+    const story = await openStory(root, target);
+    if (Array.isArray(story)) return { rounds, problems: story };
+    rounds.push(await fixRound(story, clock));
+  }
+  return { rounds, problems: [] };
+}
