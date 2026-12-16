@@ -12,12 +12,12 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "ai": "7.0.188",
-    "ai-sdk-provider-claude-code": "4.4.1",
+    "ai": "7.1.5",
+    "ai-sdk-provider-claude-code": "4.6.1",
     "zod": "4.6.7"
   }
 }
