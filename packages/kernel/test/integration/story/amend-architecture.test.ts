@@ -1,0 +1,197 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+
+const GATES = ".factory/state/gates.jsonl";
+const AMENDMENTS = ".factory/state/amendments.jsonl";
+const BRANCH = "fx/REQ-010/integration";
+const REQUEST_FILE = `${REQ}/request.md`;
+const PLAN = `${REQ}/architecture.md`;
+const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
+const VERIFY = `${PROJECT}gates:\n  verify: [specs, architecture]\n`;
+const REASON = "Scope reworded after review";
+const SCOPE = "- Double and half.";
+const REQUEST_ITEMS = ["need-described", "scope-covered", "stories-gated", "rules-listed"];
+const PLAN_ITEMS: Readonly<Record<string, string>> = {
+  "stories-mapped": "stories",
+  "interfaces-defined": "interfaces",
+  "files-predicted": "stories",
+  "choices-cited": "decisions",
+};
+
+/** A plan whose stories match S-1 and S-2 of the repository: component, `depends_on` and predicted files. */
+const PLAN_TEXT = [
+  "---",
+  "format: 1",
+  "request: REQ-010",
+  "---",
+  "## Modules",
+  "The kernel gains a math module.",
+  "",
+  "## Interfaces",
+  "- `double` — (n: number) => number",
+  "- `square` — (n: number) => number",
+  "",
+  "## Data changes",
+  "None.",
+  "",
+  "## Stories",
+  "### S-1 — Double and half",
+  "Component: kernel",
+  "Depends on: none",
+  "Interfaces: double",
+  "Predicted files:",
+  "- packages/kernel/src/math.ts",
+  "",
+  "### S-2 — Square",
+  "Component: kernel",
+  "Depends on: S-1",
+  "Interfaces: square",
+  "Predicted files:",
+  "- packages/kernel/src/square.ts",
+  "",
+  "## Decisions",
+  "- D-1 — One pure function per operation (cites: TST-001, P-1)",
+  "",
+  "## Risks",
+  "None.",
+  "",
+].join("\n");
+
+const PROPOSAL = [
+  "---",
+  "format: 1",
+  "id: P-1",
+  "title: One function per operation",
+  "---",
+  "## Context",
+  "The numbers need operations.",
+  "",
+  "## Decision",
+  "Each operation is one pure function.",
+  "",
+  "## Consequences",
+  "Each is tested alone.",
+  "",
+].join("\n");
+
+const PLAN_CHECKLIST = [
+  "format: 1",
+  "stage: architecture",
+  "target: REQ-010",
+  "items:",
+  ...Object.entries(PLAN_ITEMS).flatMap(([id, heading]) => [`  - id: ${id}`, "    state: covered", `    anchor: ${PLAN}#${heading}`]),
+  "",
+].join("\n");
+
+const REQUEST_CHECKLIST = [
+  "format: 1",
+  "stage: specs",
+  "target: REQ-010",
+  "items:",
+  ...REQUEST_ITEMS.flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${REQUEST_FILE}#stories`]),
+  "",
+].join("\n");
+
+function verdict(items: readonly (readonly [string, string])[]): FakeRun {
+  const lines = ["format: 1", "items:"];
+  for (const [id, reason] of items) {
+    lines.push(`  - id: ${id}`, reason === "" ? "    verdict: pass" : "    verdict: refuse");
+    if (reason !== "") lines.push(`    reason: ${reason}`);
+  }
+  return { write: { ".fx/verdict.yaml": `${lines.join("\n")}\n` } };
+}
+
+const PLAN_PASS = verdict([["stories-mapped", ""], ["interfaces-defined", ""]]);
+const PLAN_REFUSE = verdict([["stories-mapped", ""], ["interfaces-defined", "square has no story"]]);
+const STORY_PASS = verdict([["behaviour-described", ""], ["ac-verifiable", ""]]);
+const REQUEST_PASS = verdict([["need-described", ""], ["scope-covered", ""]]);
+
+async function gate(root: string, stage: string, target: string, env: Readonly<Record<string, string>>): Promise<void> {
+  const result = await fx(["gate", stage, target], root, env);
+  if (result.code !== 0) throw new Error(`${stage} gate for ${target} failed: ${result.stdout}${result.stderr}`);
+}
+
+/**
+ * The repository of AC-4: a plan and two stories gated with the verifier, everything committed, then a line of the
+ * Scope reworded. Returns the count of the gate records before the amendment.
+ */
+async function prepare(repo: StoryRepo): Promise<number> {
+  await writeFile(join(repo.root, ".factory", "project.yaml"), VERIFY);
+  await mkdir(join(repo.root, REQ, "adr"), { recursive: true });
+  await writeFile(join(repo.root, PLAN), PLAN_TEXT);
+  await writeFile(join(repo.root, REQ, "adr", "P-1.md"), PROPOSAL);
+  await writeFile(join(repo.root, REQ, "checklists", "architecture.yaml"), PLAN_CHECKLIST);
+  await writeFile(join(repo.root, REQ, "checklists", "specs.yaml"), REQUEST_CHECKLIST);
+  const fake = await fakeClaude(join(repo.root, "..", "fake-setup"), [PLAN_PASS, STORY_PASS, STORY_PASS]);
+  await gate(repo.root, "architecture", "REQ-010", fake.env);
+  for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) await gate(repo.root, "specs", target, fake.env);
+  await git(["add", "-A"], repo.root);
+  await git(["commit", "-q", "-m", "gated"], repo.root);
+  const text = await readFile(join(repo.root, REQUEST_FILE), "utf8");
+  expect(text).toContain(SCOPE);
+  await writeFile(join(repo.root, REQUEST_FILE), text.replace(SCOPE, "- Double and half of a number."));
+  return (await jsonLines(repo.root, GATES)).length;
+}
+
+describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
+  it("REQ-030/S-6/AC-4 re-gates the plan, then the stories, then the request, and commits", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepare(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [PLAN_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"]])).toEqual([
+        ["architecture", "REQ-010"],
+        ["specs", "REQ-010/S-1"],
+        ["specs", "REQ-010/S-2"],
+        ["specs", "REQ-010"],
+      ]);
+      expect(result.stdout).toContain("gate architecture REQ-010: pass");
+      expect(result.stdout).toContain("amended REQ-010: 1 files, re-gated architecture, REQ-010/S-1, REQ-010/S-2, REQ-010");
+
+      expect(await git(["log", "-1", "--format=%s", BRANCH], repo.root)).toBe("spec(REQ-010): amend");
+      const amendment = (await jsonLines(repo.root, AMENDMENTS)).at(-1) ?? {};
+      expect(amendment["target"]).toBe("REQ-010");
+      expect(amendment["architecture"]).toBe(true);
+      expect(amendment["regated"]).toEqual(["REQ-010/S-1", "REQ-010/S-2", "REQ-010"]);
+    });
+  }, 300_000);
+
+  it("REQ-030/S-6/AC-4 a refused plan stops the amendment before the stories: one record, no commit", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepare(repo);
+      const amendments = (await jsonLines(repo.root, AMENDMENTS)).length;
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [PLAN_REFUSE, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"], record["result"]])).toEqual([["architecture", "REQ-010", "fail"]]);
+      expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
+      expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
+    });
+  }, 300_000);
+
+  it("REQ-030/S-6/AC-4 a missing plan checklist stops the amendment before the stories: no story gate, no verifier", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepare(repo);
+      const amendments = (await jsonLines(repo.root, AMENDMENTS)).length;
+      await rm(join(repo.root, REQ, "checklists", "architecture.yaml"));
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("CHECKLIST_MISSING");
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"], record["result"]]), result.stdout).toEqual([]);
+      expect(result.stdout).not.toContain("gate specs");
+      expect(await fake.calls()).toEqual([]);
+      expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
+      expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
+    });
+  }, 300_000);
+});

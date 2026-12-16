@@ -36,8 +36,8 @@ function attemptRuns(runs: readonly RunRecord[], target: string, steps: readonly
 export function checkCostCaps(runs: readonly RunRecord[], target: string, caps: CostCaps, steps?: readonly StepRecord[]): CostCapCheck {
   const requestId = target.split("/")[0] ?? target;
   const story = spent(attemptRuns(runs, target, steps ?? []));
-  const request = spent(runs.filter((run) => run.target.startsWith(`${requestId}/`)));
-  if (caps.story !== null && story >= caps.story) {
+  const request = spent(runs.filter((run) => run.target === requestId || run.target.startsWith(`${requestId}/`)));
+  if (target !== requestId && caps.story !== null && story >= caps.story) {
     return { story, request, reached: "story", problem: problem("COST_CAP_REACHED", reachedMessage(target, "story", caps.story, story, " on the build runs of its current attempt"), 1) };
   }
   if (caps.request !== null && request >= caps.request) {

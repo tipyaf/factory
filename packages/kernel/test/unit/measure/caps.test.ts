@@ -118,3 +118,55 @@ describe("REQ-041/S-3 the story cap counts the build runs of the current attempt
     expect(checkCostCaps(ATTEMPTS, "REQ-010/S-1", caps(null, null))).toMatchObject({ story: 3, request: 7.5 });
   });
 });
+
+const REQUEST_RUNS: readonly RunRecord[] = [
+  run({ target: "REQ-010", cost_computed: 3 }),
+  run({ target: "REQ-010", cost_computed: 2.5 }),
+  run({ target: "REQ-010/S-1", cost_computed: 0.75 }),
+  run({ target: "REQ-011", cost_computed: 9 }),
+  run({ target: "REQ-0100", cost_computed: 3 }),
+];
+
+describe("REQ-030/S-8 a run whose target is a request is capped by the request's cap", () => {
+  it("REQ-030/S-8/AC-1 a request-target run is not refused at the story cap", () => {
+    expect(checkCostCaps(REQUEST_RUNS, "REQ-010", caps(5, 40))).toEqual({ story: 5.5, request: 6.25, reached: null, problem: null });
+  });
+
+  it("REQ-030/S-8/AC-1 a story cap below the spent does not apply to a request target", () => {
+    expect(checkCostCaps(REQUEST_RUNS, "REQ-010", caps(1, null))).toMatchObject({ reached: null, problem: null });
+  });
+
+  it("REQ-030/S-8/AC-2 a request cap equal to the spent refuses a request-target run", () => {
+    const result = checkCostCaps(REQUEST_RUNS, "REQ-010", caps(1, 6.25));
+    expect(result.reached).toBe("request");
+    expect(result.problem?.code).toBe("COST_CAP_REACHED");
+    const message = result.problem?.message ?? "";
+    expect(message).toContain("REQ-010");
+    expect(message).toContain("cost_caps.request");
+    expect(message).toMatch(/6\.25[\s\S]*6\.25/);
+    expect(message).toContain(".factory/project.yaml");
+    expect(message).not.toContain("cost_caps.story");
+  });
+
+  it("REQ-030/S-8/AC-2 a request cap above the spent does not refuse a request-target run", () => {
+    expect(checkCostCaps(REQUEST_RUNS, "REQ-010", caps(1, 6.26))).toMatchObject({ reached: null, problem: null });
+  });
+
+  it("REQ-030/S-8/AC-3 a story's request total counts the request's own runs and the story cap still applies", () => {
+    expect(checkCostCaps(REQUEST_RUNS, "REQ-010/S-1", caps(null, null))).toMatchObject({ story: 0.75, request: 6.25, reached: null });
+    const result = checkCostCaps(REQUEST_RUNS, "REQ-010/S-1", caps(0.75, null));
+    expect(result.reached).toBe("story");
+    const message = result.problem?.message ?? "";
+    expect(message).toContain("REQ-010/S-1");
+    expect(message).toContain("cost_caps.story");
+  });
+
+  it("REQ-030/S-8/AC-3 a story target stops at the request cap passed by the request's own runs", () => {
+    const result = checkCostCaps(REQUEST_RUNS, "REQ-010/S-1", caps(5, 6));
+    expect(result.reached).toBe("request");
+    const message = result.problem?.message ?? "";
+    expect(message).toContain("REQ-010");
+    expect(message).not.toContain("REQ-010/S-1");
+    expect(message).toContain("cost_caps.request");
+  });
+});

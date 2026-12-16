@@ -1,23 +1,24 @@
-import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
+import { gateStatus } from "../gate/run.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import { checkProjectSpecs } from "../spec/check.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
-import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { GATES_FILE, parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
-import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { pathsOutsideWritable, SPEC_WRITER_POLICY } from "../story/spec-stage.ts";
 import { checklistProblems, protectedChanges, specWritablePaths, specWritePlan, specWritePrompt } from "../story/spec-write.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { amendSpec } from "./amend.ts";
 import { linkDependencies, type Clock } from "./start.ts";
+import { copyStaged } from "./spec-copy.ts";
 import { noFollowAnySupported, PLATFORM_REFUSAL, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
 import { recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
@@ -30,8 +31,6 @@ export interface SpecWriteOutcome {
   readonly stories: number;
   readonly problems: readonly Problem[];
 }
-
-const UNSAFE = "is not a regular file of the request folder (link, hard link or other)";
 
 function failure(code: string, message: string, path?: string): Problem {
   return path === undefined ? problem(code, message, 1) : { ...problem(code, message, 1), path };
@@ -54,7 +53,9 @@ async function removeWorktree(root: string, worktree: string, branch: string): P
 function stagedFs(root: string, request: string, staged: ReadonlyMap<string, string>): SpecFs {
   const folder = `.factory/requests/${request}`;
   const relativeTo = (path: string): string => relative(root, path).split(sep).join("/");
-  const inside = (path: string): boolean => path === folder || path.startsWith(`${folder}/`);
+  // The plan and its proposals are read from the main checkout, never from the worktree (REQ-030/S-7).
+  const fromMain = (name: string): boolean => name === `${folder}/architecture.md` || name === `${folder}/adr` || name.startsWith(`${folder}/adr/`);
+  const inside = (path: string): boolean => (path === folder || path.startsWith(`${folder}/`)) && !fromMain(path);
   return {
     readText: async (path) => (inside(relativeTo(path)) ? staged.get(relativeTo(path)) : nodeFs.readText(path)),
     list: async (dir) => {
@@ -91,61 +92,13 @@ async function invalidFiles(root: string, request: string, files: readonly Stage
   return [failure("SPEC_WRITE_INVALID", `${String(found.length)} problems in the spec writer's files`), ...found];
 }
 
-/** Step 7: the destinations are regular files, in folders that are the request folder's own. */
-async function unsafeDestinations(root: string, request: string, paths: readonly string[]): Promise<Problem[]> {
-  const base = join(root, ".factory", "requests", request);
-  const realBase = await realpath(base).catch(() => base);
-  const named = new Set<string>();
-  for (const path of paths) {
-    const parts = relative(base, join(root, path)).split(sep);
-    let current = base;
-    let missing = false;
-    for (const part of parts.slice(0, -1)) {
-      current = join(current, part);
-      const info = await lstat(current).catch(() => undefined);
-      if (info === undefined) {
-        missing = true;
-        break;
-      }
-      const real = await realpath(current).catch(() => "");
-      if (!info.isDirectory() || !real.startsWith(`${realBase}${sep}`)) {
-        named.add(relative(root, current).split(sep).join("/"));
-        missing = true;
-        break;
-      }
-    }
-    if (missing) continue;
-    const info = await lstat(join(root, path)).catch(() => undefined);
-    if (info !== undefined && (!info.isFile() || info.nlink > 1)) named.add(path);
-  }
-  return [...named].map((name) => failure("SPEC_WRITE_COPY_UNSAFE", `${name} ${UNSAFE}`, name));
-}
-
-/** Every temporary file is created before any rename, so a failure while creating them leaves the main checkout as it was. */
-async function copyFiles(root: string, files: readonly StagedFile[]): Promise<void> {
-  const pending: { temporary: string; destination: string }[] = [];
-  try {
-    for (const file of files) {
-      const destination = join(root, file.path);
-      await mkdir(dirname(destination), { recursive: true });
-      const temporary = join(dirname(destination), `.${basename(destination)}.${randomUUID()}.tmp`);
-      await writeFile(temporary, file.bytes, { flag: "wx" });
-      pending.push({ temporary, destination });
-    }
-  } catch (error) {
-    await Promise.all(pending.map((item) => rm(item.temporary, { force: true })));
-    throw error;
-  }
-  for (const item of pending) await rename(item.temporary, item.destination);
-}
-
 interface Run {
   readonly written: readonly StagedFile[];
   readonly problems: readonly Problem[];
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(root: string, request: string, before: string, worktree: string): Promise<Run> {
+async function runInWorktree(root: string, request: string, before: string, worktree: string, planText: string | undefined): Promise<Run> {
   const none = (problems: readonly Problem[]): Run => ({ written: [], problems });
   const folder = `.factory/requests/${request}`;
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
@@ -163,6 +116,7 @@ async function runInWorktree(root: string, request: string, before: string, work
     components: config.components,
     rules,
     writablePaths,
+    ...(planText === undefined ? {} : { planText }),
     templates: await promptTemplates(),
   });
   const run = await runAgent({ root, agent: "spec-writer", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "spec_write", attempt: 1, reapProcesses: true, ...loaded.settings });
@@ -186,20 +140,15 @@ async function runInWorktree(root: string, request: string, before: string, work
   if (invalid.length > 0) return none(invalid);
 
   const now = await nodeFs.readText(join(root, folder, "request.md"));
-  if (now === undefined || fingerprintText(now) !== fingerprintText(before)) {
-    return none([failure("SPEC_WRITE_REQUEST_CHANGED", `request.md of ${request} changed in the main checkout while the spec writer ran; nothing was copied`, `${folder}/request.md`)]);
-  }
   const appeared = specWritePlan({ request, requestText: now, existing: await existingSpecFiles(join(root, folder)) }).problems.filter((item) => item.code === "SPEC_WRITE_EXISTS");
-  if (appeared.length > 0) return none(appeared);
-  const unsafe = await unsafeDestinations(root, request, files.map((file) => file.path));
-  if (unsafe.length > 0) return none(unsafe);
-
-  await copyFiles(root, files);
+  if (appeared.length > 0 && now !== undefined && fingerprintText(now) === fingerprintText(before)) return none(appeared);
+  const copied = await copyStaged({ root, request, files, started: fingerprintText(before), policy: SPEC_WRITER_POLICY });
+  if (copied.problems.length > 0) return none(copied.problems);
   return { written: files, problems: [] };
 }
 
 /** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
-async function runSpecWriter(root: string, request: string, before: string): Promise<Run> {
+async function runSpecWriter(root: string, request: string, before: string, planText: string | undefined): Promise<Run> {
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/specs`;
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-specs`);
@@ -209,7 +158,7 @@ async function runSpecWriter(root: string, request: string, before: string): Pro
     await linkDependencies(root, worktree);
     await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
     await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
-    return await runInWorktree(root, request, before, worktree);
+    return await runInWorktree(root, request, before, worktree, planText);
   } catch (error) {
     return { written: [], problems: [failure("SPEC_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
@@ -221,12 +170,15 @@ async function runSpecWriter(root: string, request: string, before: string): Pro
 export async function specWrite(root: string, request: string, clock: Clock): Promise<SpecWriteOutcome> {
   const folder = join(root, ".factory", "requests", request);
   const requestText = await nodeFs.readText(join(folder, "request.md"));
-  const plan = specWritePlan({ request, requestText, existing: await existingSpecFiles(folder) });
+  const planText = await nodeFs.readText(join(folder, "architecture.md"));
+  const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+  const gated = planText !== undefined && ((await gateStatus(records, request, root, nodeFs)).architecture ?? null) !== null;
+  const plan = specWritePlan({ request, requestText, existing: await existingSpecFiles(folder), ...(planText === undefined ? {} : { plan: { text: planText, gated } }) });
   if (plan.problems.length > 0 || requestText === undefined) return { ok: false, written: [], stories: 0, problems: plan.problems };
 
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
   const run: Run = (await noFollowAnySupported())
-    ? await runSpecWriter(root, request, requestText)
+    ? await runSpecWriter(root, request, requestText, planText)
     : { written: [], problems: [failure("SPEC_WRITE_COPY_UNSAFE", PLATFORM_REFUSAL)] };
   const ok = run.problems.length === 0;
   const files = run.written.map((file) => file.path).sort();

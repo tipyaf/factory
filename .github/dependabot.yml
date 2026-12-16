@@ -1,0 +1,33 @@
+# Dependency updates (ADR-0068, section 6): weekly, grouped, never auto-merged.
+# Dependabot only opens pull requests; every one goes through the normal CI and review.
+# `cooldown` is the Dependabot form of the "do not take a freshly published version at once"
+# rule (ADR-0068 sets minimumReleaseAge to 3 days for pnpm itself). Security updates ignore it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/packages/*"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        update-types:
+          - minor
+          - patch

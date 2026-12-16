@@ -48,6 +48,23 @@ export function staleSpecsTargets(input: StaleSpecsInput): string[] {
   return [...stale, input.request];
 }
 
+export interface AmendStepsInput extends StaleSpecsInput {
+  /** `absent`: no `architecture.md`; `valid`: a valid passing `architecture` record; `stale`: the file without one. */
+  readonly plan: "absent" | "valid" | "stale";
+}
+
+export interface AmendStep {
+  readonly stage: "architecture" | "specs";
+  readonly target: string;
+}
+
+/** The gates of a request amendment, in order: a stale plan, the stale stories, then the request when it has stories (REQ-030/S-6). Pure. */
+export function amendSteps(input: AmendStepsInput): AmendStep[] {
+  const plan: AmendStep[] = input.plan === "stale" ? [{ stage: "architecture", target: input.request }] : [];
+  if (input.stories.length === 0) return plan;
+  return [...plan, ...staleSpecsTargets(input).map((target): AmendStep => ({ stage: "specs", target }))];
+}
+
 /** The amended files: the changed files under the request folder, `build` and `acceptance` checklists and the `committed` paths left out. Pure. */
 export function amendedFiles(changed: readonly string[], request: string, committed: readonly string[] = []): string[] {
   const prefix = `.factory/requests/${request}/`;
@@ -82,7 +99,8 @@ export function checkAmendInput(reason: string, files: readonly string[]): Probl
 
 export interface AmendDecision {
   readonly problems: readonly Problem[];
-  readonly targets: readonly string[];
+  /** The targets, or the steps, to gate. */
+  readonly targets: readonly unknown[];
   readonly gates: readonly { readonly result: string }[];
 }
 

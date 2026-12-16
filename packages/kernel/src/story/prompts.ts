@@ -281,3 +281,49 @@ export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
     checklist: input.checklistText.trim(),
   });
 }
+
+export interface ArchitectureVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly planPath: string;
+  readonly planText: string;
+  readonly proposals: readonly { readonly path: string; readonly text: string }[];
+  readonly rules: readonly { readonly id: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interfaces-defined"];
+
+/** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
+export function neutralise(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .join("\n");
+}
+
+function quote(path: string, text: string): string {
+  return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
+}
+
+/** The prompt of a verifier run that judges the semantic items of a request's architecture gate (REQ-030/S-3). Pure. */
+export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput): string {
+  return render(input.templates, "architecture-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        return ARCHITECTURE_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `architecture-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    "plan-path": input.planPath,
+    "plan-text": neutralise(input.planText.trim()),
+    proposals: input.proposals.length === 0 ? "\nno proposal\n" : input.proposals.map((proposal) => `\n${quote(proposal.path, proposal.text)}\n`).join(""),
+    rules: ruleSections(input.rules),
+    checklist: input.checklistText.trim(),
+  });
+}
