@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -30,12 +31,15 @@ async function text(path: string): Promise<string> {
 }
 
 describe("CI infra rerun workflow", () => {
-  it("runs after a CI run on main completes, with least privilege, pinned actions and no secret", async () => {
+  it("runs after a CI or macOS sandbox run on main completes, with least privilege, pinned actions and no secret", async () => {
     const source = await text("ci-infra-rerun.yml");
     const workflow = parse(source) as Workflow;
     const ci = parse(await text("ci.yml")) as { readonly name: string };
+    const macos = existsSync(join(repoRoot, ".github", "workflows", "macos.yml")) ? (parse(await text("macos.yml")) as { readonly name: string }) : undefined;
 
-    expect(workflow.on).toEqual({ workflow_run: { workflows: [ci.name], types: ["completed"], branches: ["main"] } });
+    expect(workflow.on).toEqual({ workflow_run: { workflows: ["CI", "macOS sandbox"], types: ["completed"], branches: ["main"] } });
+    expect(workflow.on.workflow_run?.workflows).toContain(ci.name);
+    if (macos !== undefined) expect(workflow.on.workflow_run?.workflows).toContain(macos.name);
     expect(workflow.permissions).toEqual({});
     const jobs = Object.values(workflow.jobs);
     expect(jobs).toHaveLength(1);

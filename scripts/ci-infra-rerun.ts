@@ -3,7 +3,7 @@
  *
  * Hosted macOS arm64 runners are often short: the job queues about 15 minutes, GitHub gives up with the annotation
  * "The job was not acquired by Runner of type hosted even after multiple attempts", the job ends `cancelled` and the
- * run `failure`, although no step ran. Run by .github/workflows/ci-infra-rerun.yml when a CI run completes on main.
+ * run `failure`, although no step ran. Run by .github/workflows/ci-infra-rerun.yml when a CI or macOS sandbox run completes on main.
  *
  * It re-runs the failed jobs only when all of these hold (`decide`):
  * - the run is on main, from a push or the nightly schedule, concluded `failure`, and is at its first attempt;

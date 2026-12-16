@@ -1,14 +1,15 @@
 name: CI infra rerun
 
-# One automatic re-run of a CI run on main that failed only because GitHub never gave a job a runner
+# One automatic re-run of a CI or macOS sandbox run on main that failed only because GitHub never gave a job a runner
 # ("The job was not acquired by Runner": hosted macOS arm64 capacity). The decision is in scripts/ci-infra-rerun.ts:
 # first attempt only, head still the tip of main, and every failed job carries that annotation (read from the API).
 # A real failure is never re-run. The re-run attempt completes as attempt 2, so this workflow then does nothing.
 # workflow_run always runs this file and the checkout from the default branch (main): no pull request code runs here.
 
+# Both workflows that run tests on main: CI (Linux, secrets) and macOS sandbox (.github/workflows/macos.yml).
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, macOS sandbox]
     types: [completed]
     branches: [main]
 
