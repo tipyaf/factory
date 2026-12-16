@@ -135,3 +135,32 @@ describe("REQ-009/S-4 the green step stops on a dispute", () => {
     });
   });
 });
+
+const BAD_YAML = [
+  "format: 1",
+  `test: ${RED_TEST_FILE}`,
+  "title: the test: halves",
+  "criterion: REQ-010/S-1/AC-1",
+  "claim: The AC asks for a double.",
+  "evidence: expected 4 to be 6",
+  "",
+].join("\n");
+
+describe("REQ-041/S-1 an invalid dispute file does not hide the failing checks", () => {
+  it("REQ-041/S-1/AC-2 the next prompt shows the YAML line and the failing story tests, and the stuck defect names DISPUTE_INVALID", async () => {
+    await withStoryRepo(async (repo) => {
+      const runs = [1, 2, 3].map(() => ({ write: { [DISPUTE_FILE]: BAD_YAML } }));
+      const result = await green(repo, runs);
+      expect(result.code, result.stdout).toBe(1);
+      const second = result.prompts[1] ?? "";
+      expect(second).toContain("DISPUTE_INVALID");
+      expect(second).toContain("line 3");
+      expect(second).toContain("story tests");
+      const defect = result.steps.filter((record) => record["target"] === TARGET).at(-1);
+      expect(defect).toMatchObject({ step: "defect", kind: "stuck" });
+      const problems = (defect?.["problems"] ?? []) as { code?: string; message?: string }[];
+      expect(problems.some((problem) => problem.code === "DISPUTE_INVALID" && (problem.message ?? "").includes("line 3"))).toBe(true);
+      expect(problems.some((problem) => problem.message === "dispute file fails")).toBe(false);
+    });
+  });
+});

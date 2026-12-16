@@ -94,3 +94,16 @@ describe("REQ-004/S-3 red prompt and load errors", () => {
     expect(brief({ results: mixed })).toEqual([]);
   });
 });
+
+describe("REQ-041/S-4 red gate and it.each titles", () => {
+  const EACH_SOURCE = `it("${AC1} plain", () => {});\nit.each([[1, 2]])("${AC2} halves %i", (a, b) => {});\n`;
+  const EACH_RESULTS = [{ file: FILE, tests: [{ title: `${AC1} plain`, status: "failed" }, { title: `${AC2} halves 1`, status: "failed" }] }];
+
+  it("REQ-041/S-4/AC-2 an it.each title names its criterion and stays within the budget", () => {
+    const codes = checkRed({ ...GOOD, sources: { [FILE]: EACH_SOURCE }, results: EACH_RESULTS, budget: 1 }).map((item) => `${item.code} ${item.message}`);
+    expect(codes.filter((item) => item.startsWith("RED_AC_UNCOVERED") || item.startsWith("RED_OVER_BUDGET"))).toEqual([]);
+    expect(namesCriterion(EACH_SOURCE, AC2)).toBe(true);
+    expect(namesCriterion(EACH_SOURCE, "REQ-010/S-1/AC-3")).toBe(false);
+    expect(namesCriterion(`foo.it.each([[1, 2]])("${AC2} halves %i", () => {});\n`, AC2)).toBe(false);
+  });
+});

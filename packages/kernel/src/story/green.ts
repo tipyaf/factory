@@ -23,9 +23,19 @@ export function storyTestsPass(results: readonly TestFileResult[]): boolean {
   return results.length > 0 && results.every((file) => file.loadError === undefined && file.tests.length > 0 && file.tests.every((test) => test.status === "passed"));
 }
 
+/** The `DISPUTE_INVALID` problems of a dispute file check, from its `CODE message` lines. Pure. */
+function disputeProblems(output: string): Problem[] {
+  return output
+    .split("\n")
+    .map((line) => /^(DISPUTE_INVALID) (.*)$/.exec(line))
+    .flatMap((match) => (match?.[1] === undefined || match[2] === undefined ? [] : [problem(match[1], match[2], 1)]));
+}
+
 /** One problem per failed check, for the `stuck` defect. Pure. */
 export function checkProblems(checks: readonly CheckResult[]): Problem[] {
-  return checks.filter((check) => !check.ok).map((check) => problem("GREEN_CHECK_FAILED", `${check.name} fails`, 1));
+  return checks
+    .filter((check) => !check.ok)
+    .flatMap((check) => (check.name === "dispute file" ? disputeProblems(check.output) : [problem("GREEN_CHECK_FAILED", `${check.name} fails`, 1)]));
 }
 
 /**

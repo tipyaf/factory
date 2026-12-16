@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--new-review]', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -129,7 +129,8 @@ export const storyCommand: Command = {
   summary: "Run the story loop: story start|red|green|land|review|fix|run|status|retry|restart <REQ-nnn/S-n>",
   async run(context) {
     const [name = "", target, ...all] = context.args;
-    const rest = name === "correct" ? all.filter((arg) => arg !== "--json") : all;
+    const newReview = name === "retry" && all.includes("--new-review");
+    const rest = name === "correct" ? all.filter((arg) => arg !== "--json") : name === "retry" ? all.filter((arg) => arg !== "--new-review") : all;
     if (!valid(name, target, rest)) {
       context.stderr(USAGE);
       return EXIT.usage;
@@ -146,7 +147,7 @@ export const storyCommand: Command = {
     if (name === "retry") {
       const declared = readActor(process.env["FX_ACTOR"]);
       if ("problem" in declared) return invalidActor(context, context.json, declared.problem);
-      return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock, declared.actor));
+      return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock, declared.actor, newReview));
     }
     if (name === "restart") {
       const options = parseReasonAndCause(rest);

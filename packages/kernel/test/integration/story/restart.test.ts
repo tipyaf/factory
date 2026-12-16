@@ -135,7 +135,7 @@ const CAPPED = { [PROJECT]: `${PROJECT_FILES[PROJECT] ?? ""}cost_caps:\n  story:
 function runRecord(cost: number): Record<string, unknown> {
   return {
     run_id: "run-20261207T100000000Z-0001",
-    at: "2026-12-07T10:00:00.000Z",
+    at: new Date().toISOString(),
     level: "L0",
     target: TARGET,
     step: "green",
