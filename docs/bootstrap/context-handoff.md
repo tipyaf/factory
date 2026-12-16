@@ -15,6 +15,14 @@ The file lives outside the repository, in `factory-handoffs/<task-name>.md` next
 - **Open questions:** what waits on the user or another session, and whom to ask.
 - **Context counter:** the compacts used in the session before the handoff.
 
+## Orchestrator handoff
+The orchestrator's handoff also holds a **Lots in flight** table, so that no lot is lost when the orchestrator clears its context (build process rules, [README](README.md)):
+
+| Lot | Request | Session | Expected | Done | Remaining | Last report (UTC) |
+|---|---|---|---|---|---|---|
+
+A lot stays in the table until it has landed and its records are complete. Each session that runs a lot reports what it did, where it stands and what remains, in the coordination log, at least when it starts, at each stage end and when it stops; the orchestrator copies the last report into the table.
+
 ## Template
 
 ```markdown
