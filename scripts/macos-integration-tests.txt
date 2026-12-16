@@ -104,11 +104,13 @@ packages/kernel/test/integration/story/request-run.test.ts
 packages/kernel/test/integration/story/restart-review.test.ts
 packages/kernel/test/integration/story/restart-run.test.ts
 packages/kernel/test/integration/story/restart.test.ts
+packages/kernel/test/integration/story/retry-new-review.test.ts
 packages/kernel/test/integration/story/retry-review.test.ts
 packages/kernel/test/integration/story/retry.test.ts
 packages/kernel/test/integration/story/review-mutation.test.ts
 packages/kernel/test/integration/story/review-replay-isolation.test.ts
 packages/kernel/test/integration/story/review-replay.test.ts
+packages/kernel/test/integration/story/review-scratch.test.ts
 packages/kernel/test/integration/story/review-step.test.ts
 packages/kernel/test/integration/story/run-answers.test.ts
 packages/kernel/test/integration/story/run-clock.test.ts
