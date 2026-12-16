@@ -1,0 +1,63 @@
+name: macOS sandbox
+
+# The integration tests that need macOS: the OS sandbox, the pinned darwin Claude Code binary, /private/tmp fixtures. They
+# are listed in ONE place (scripts/macos-integration-tests.txt, kept right by scripts/check-platform-tests.ts) and the
+# Linux job of ci.yml runs every other test file. Never on a pull request: hosted macOS runners are scarce and slow (22 to
+# 40 min plus queueing). The builds already run the full suite locally (`fx request check`, `pnpm test:macos`) and a
+# verifier reviews each PR; this run on main is informational. A failure of this workflow is a test failure to fix or
+# revert at once, but a run cancelled with "The job was not acquired by Runner of type hosted" is macOS runner
+# capacity, not a test failure.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Pull request: one group per PR, and a newer push cancels the older run.
+  # Push on main, nightly, manual: one group per run, so no run is cancelled. A shared group is not enough even
+  # without cancel-in-progress: GitHub keeps one pending run per group and cancels it when a newer one is queued, so
+  # merges close together (macOS job still queued) lost their run (e.g. 3176ff2 and 68fd2e6 on 2026-12-15).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: macOS sandbox tests
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-platform-tests.ts
+      # The gate canaries of `fx gate specs` and `fx gate build` need the macOS sandbox: the Linux job skips them.
+      - run: node scripts/gate-canaries.ts
+      - name: Install Claude Code (pinned by version and checksum)
+        # The sandbox tests run the real binary; it is checked before it runs, and no installer script is used.
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeVersion")
+          sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256")
+          folder="$RUNNER_TEMP/claude-code"
+          mkdir -p "$folder"
+          curl -fsSL -o "$folder/claude" "https://downloads.claude.ai/claude-code-releases/${version}/darwin-arm64/claude"
+          echo "$sha256  $folder/claude" | shasum -a 256 -c -
+          chmod +x "$folder/claude"
+          echo "$folder" >> "$GITHUB_PATH"
+      # Only the files of scripts/macos-integration-tests.txt.
+      - run: pnpm test:macos
