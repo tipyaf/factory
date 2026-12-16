@@ -19,3 +19,10 @@ The specs of the current wave live in [`/.factory/requests`](../../.factory/requ
 - Scripts decide when a step is done; an agent's claim is never enough (ADR-0001).
 - Every run is measured from the first one (ADR-0005).
 - Spec files hold content only. Progress (step, status, gate results, runs) lives in state records, so changing a status never changes a fingerprint.
+
+## Build process rules (trial, 2026-12-16)
+Decided by the user on 2026-12-16, after the W2 spec audit found decisions missing from the flow and lots left half done. They apply while the factory is built; whether the factory product enforces them is decided after the W2 and W3 close-outs (P-36).
+- **The spec is the source of truth.** The repository holds what defines what we build and how we build it: specs, rules, ADRs, waves, user needs and these process rules. A decision that changes one of them goes into the repository, not only into a chat or a session's memory.
+- **Handoffs stay out of the repository.** A handoff file only frees a session's context (ADR-0069); its content is never committed. What a handoff must contain is a rule, and lives in [context-handoff.md](context-handoff.md).
+- **Parallel lots, always tracked.** Lots may run in parallel. For every lot in flight the orchestrator knows what is expected, what is done and what remains: the session that runs the lot reports it, and the orchestrator's handoff carries it.
+- **Every wave ends with a close-out lot.** It checks that nothing is forgotten, everything works as planned, no debt is untracked and the next wave is ready: an exit-check script, an independent audit by a session that built nothing in the wave, and a review in [reviews/](reviews/) with a GO or NO-GO signed by the user. The next wave starts only on GO (UN-23).
