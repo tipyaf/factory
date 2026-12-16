@@ -35,8 +35,8 @@ const OBJECT_GUARD = 'typeof raw === "object" && raw !== null';
 type Expected = readonly [string, number, string, string, string];
 
 const EXPECTED: readonly Expected[] = [
-  [DISPUTE, 252, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
-  [DISPUTE, 200, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
+  [DISPUTE, 272, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
+  [DISPUTE, 220, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
   [RUN, 66, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
   [RUN, 66, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
   [RUN, 66, "ConditionalExpression", "false", RUN_GUARD],
@@ -85,9 +85,9 @@ const EXPECTED: readonly Expected[] = [
   [REACH, 52, "StringLiteral", STRYKER_TEXT, 'lines[index + 1] ?? ""'],
   [REACH, 53, "MethodExpression", "text", 'text.trim() !== ""'],
   [REACH, 55, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
-  [COVERAGE, 25, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
-  [COVERAGE, 46, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
-  [COVERAGE, 171, "MethodExpression", "title", "title.slice(0, interpolation)"],
+  [COVERAGE, 27, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
+  [COVERAGE, 48, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
+  [COVERAGE, 194, "MethodExpression", "title", "title.slice(0, interpolation)"],
   [PLAYBOOK, 32, "ConditionalExpression", "true", 'typeof value === "string" && values.includes(value)'],
   [PROJECT, 15, "ObjectLiteral", "{}", "{ lineCounter }"],
   [PROJECT, 19, "OptionalChaining", "error.linePos[0]", "error.linePos?.[0]"],
@@ -119,7 +119,7 @@ describe("recorded equivalent mutants", () => {
   it("REQ-017/S-4/AC-1 the file is valid and holds the dispute.ts entry", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    const entry = entries.find((item) => item.file === DISPUTE && item.line === 252);
+    const entry = entries.find((item) => item.file === DISPUTE && item.line === 272);
     expect(entry?.mutator).toBe("StringLiteral");
     expect(entry?.replacement).toBe('"Stryker was here!"');
     expect(entry?.reason.trim().length).toBeGreaterThanOrEqual(10);
@@ -163,6 +163,6 @@ describe("recorded equivalent mutants", () => {
     const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
     expect(stale).toEqual([]);
     expect(entries.some((entry) => entry.file === RUN && entry.line === 118 && entry.mutator === "ArrayDeclaration")).toBe(true);
-    expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 252 && entry.mutator === "StringLiteral")).toBe(true);
+    expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 272 && entry.mutator === "StringLiteral")).toBe(true);
   });
 });

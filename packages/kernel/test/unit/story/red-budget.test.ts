@@ -43,3 +43,15 @@ describe("REQ-008/S-3 test budget in the red gate", () => {
     expect(messages[0]).not.toContain(AC1);
   });
 });
+
+describe("REQ-041/S-4 test budget and it.each titles", () => {
+  it("REQ-041/S-4/AC-2 two it.each titles of one criterion over a budget of 1 are RED_OVER_BUDGET", () => {
+    const source = [`it("${AC1} plain", () => {});`, `it.each([[1, 2]])("${AC2} halves %i", (a, b) => {});`, `it.each([[5, 6]])("${AC2} again %i", (a, b) => {});`, ""].join("\n");
+    const tests = [`${AC1} plain`, `${AC2} halves 1`, `${AC2} again 5`].map((title) => ({ title, status: "failed" }));
+    const check = { ...input([], 1), sources: { [FILE]: source }, results: [{ file: FILE, tests }] };
+    const messages = overBudget(check);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain(AC2);
+    expect(messages[0]).not.toContain(AC1);
+  });
+});

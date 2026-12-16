@@ -229,7 +229,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const version = await checkVersion(bin, input.workdir);
   if (version.length > 0) return { ok: false, problems: version };
   const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
-  const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText)).problem;
+  const capped = checkCostCaps(await readRunRecords(input.root), input.target, readCostCaps(projectText), await readSteps(input.root)).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
   const worktreeRun = input.workdir !== input.root;
   const hosts = worktreeRun ? Object.values(readLoopConfig(projectText).components).map((component) => hostFolder(component.path)) : [];

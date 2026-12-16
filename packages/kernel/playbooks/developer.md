@@ -47,6 +47,17 @@ When a protected test contradicts its acceptance criterion, do not work around i
 - `claim`: what is wrong in the test.
 - `evidence`: the output or reasoning that shows it.
 
+```yaml
+format: 1
+test: "packages/kernel/test/unit/math.test.ts: halves the total"
+title: "The test expects the wrong total"
+criterion: "REQ-010/S-1/AC-2"
+claim: "The test expects 3 where the criterion says 2."
+evidence: "expected 3 to be 2 at math.test.ts:12"
+```
+
+Quote every text value; `format` is the number 1; `criterion` is the full AC ID alone.
+
 When only the linter fails, on a story test, the factory opens the dispute itself.
 
 ## Questions

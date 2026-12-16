@@ -16,6 +16,8 @@ export interface UpstreamSource {
   readonly rules: readonly string[];
   /** Anchors of the target's checklist, `<path>#<target>`. */
   readonly anchors: readonly string[];
+  /** Further repository-relative paths, appended as they are. */
+  readonly extra?: readonly string[];
 }
 
 /** `sha256:<hex>` of the text with `\r\n` replaced by `\n`. */
@@ -32,6 +34,7 @@ export function upstreamSet(source: UpstreamSource): string[] {
     ...source.dependsOn.map((story) => `${folder}/stories/${story}.md`),
     ...source.rules.map((rule) => `.factory/rules/${rule}.md`),
     ...source.anchors.map((anchor) => posix.normalize(anchor.split("#")[0] ?? "")),
+    ...(source.extra ?? []),
   ];
   return [...new Set(paths)];
 }

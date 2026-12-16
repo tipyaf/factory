@@ -1,0 +1,43 @@
+name: CI infra rerun
+
+# One automatic re-run of a CI or macOS sandbox run on main that failed only because GitHub never gave a job a runner
+# ("The job was not acquired by Runner": hosted macOS arm64 capacity). The decision is in scripts/ci-infra-rerun.ts:
+# first attempt only, head still the tip of main, and every failed job carries that annotation (read from the API).
+# A real failure is never re-run. The re-run attempt completes as attempt 2, so this workflow then does nothing.
+# workflow_run always runs this file and the checkout from the default branch (main): no pull request code runs here.
+
+# Both workflows that run tests on main: CI (Linux, secrets) and macOS sandbox (.github/workflows/macos.yml).
+on:
+  workflow_run:
+    workflows: [CI, macOS sandbox]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run a CI run the runners never picked up
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # re-run the jobs
+      checks: read # read the jobs' annotations
+      contents: read # checkout, tip of main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - run: node scripts/ci-infra-rerun.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

@@ -117,7 +117,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     failures = [
       ...(outside.length === 0 ? [] : [{ name: "writable paths", ok: false, output: outside.map((path) => `${path} is outside the writable paths and was restored`).join("\n") }]),
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
-      ...(disputed.failures ?? (await runChecks(context)).filter((check) => !check.ok)),
+      ...(disputed.failures ?? []),
+      ...(await runChecks(context)).filter((check) => !check.ok),
     ];
     let sourceLinted = false;
     if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
@@ -125,7 +126,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
       if (automatic === "developer") sourceLinted = true;
       else if (automatic !== undefined) return openDisputeStep(context, clock, automatic);
     }
-    const stopped = sourceLinted ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
+    const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
       await commitAll(worktree, options.subject);

@@ -23,6 +23,7 @@ import { namedTestRunners, profileMutation, storyDiff } from "./story-tests.ts";
 import { exists, recorded } from "./util.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
+const PROOFS_DIR = ".fx/proofs";
 const ATTEMPTS = 2;
 
 const REPLAY_TIMEOUT_MS = 120_000;
@@ -117,12 +118,19 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     const prompt = reviewPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, diff, problems, component: context.componentPath, runners });
     const before = await takeSnapshot(worktree);
     const run = await runAgent({ root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
-    if (!run.ok) return { ok: false, problems: run.problems };
+    if (!run.ok) {
+      await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+      return { ok: false, problems: run.problems };
+    }
     const paused = await usagePause(context, clock, run);
-    if (paused.length > 0) return { ok: false, problems: paused };
+    if (paused.length > 0) {
+      await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+      return { ok: false, problems: paused };
+    }
     await restoreOutOfScope(context, clock, before, [REVIEW_FILE], "reviewer");
     const read = await takeReview(worktree);
     if (read.findings === undefined) {
+      await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
       problems = read.problems;
       continue;
     }
@@ -131,6 +139,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     for (const item of read.findings) {
       replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false, output: "" } : await replayWithOutput(item.proof.command, worktree, root));
     }
+    await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
     const findings = classifyFindings(read.findings, replays, context.criteria, mutation);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review", findings });
     const lines = findings.map((item) => `${item.class} ${item.severity} ${item.title}`);
