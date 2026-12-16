@@ -1,13 +1,10 @@
 name: CI
 
-# Two test jobs, split by platform (docs/bootstrap/04-user-needs.md P-27):
-# - `suite` ("Lint, typecheck, test") runs on Linux for every pull request and on main: lint, typecheck, the unit tests,
-#   the integration tests that work off macOS, and Stryker's initial test run (`pnpm mutation --dry-run`).
-# - `macos` ("macOS sandbox tests") runs the integration files that need macOS, listed in ONE place
-#   (scripts/macos-integration-tests.txt, kept right by scripts/check-platform-tests.ts), after a merge on main, every
-#   night and on demand. It does not run on a pull request: the hosted macOS runners are scarce and slow (22 to 39 min
-#   plus queueing). The builds already run the full suite locally (`fx request check`) and a verifier reviews each PR;
-#   a failure of the macOS job on main is fixed or reverted at once. Every test file runs in exactly one of the two jobs.
+# Pull request and main: the `secrets` job and the `suite` job ("Lint, typecheck, test"), both on Linux. `suite` runs lint,
+# typecheck, the unit tests, the integration tests that work off macOS and Stryker's initial test run
+# (`pnpm mutation --dry-run`). The integration files that need macOS run in their own workflow, macos.yml ("macOS
+# sandbox"), so that a hosted macOS runner that is never acquired cannot turn this one red (docs/bootstrap/04-user-needs.md
+# P-27). Every test file runs in exactly one of the two workflows.
 # The full mutation run stays manual (`pnpm mutation`).
 # The `secrets` job is the CI layer of the secret guard (docs/kernel/secret-guard.md).
 
@@ -15,8 +12,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -75,8 +70,6 @@ jobs:
 
   suite:
     name: Lint, typecheck, test
-    # Not on the nightly run: that one is for the macOS job (the Linux job ran on every merge).
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -98,40 +91,3 @@ jobs:
       # check-tests, the platform list guard, the unit tests, then the integration tests without the macOS files.
       - run: pnpm test:linux
       - run: pnpm mutation --dry-run
-
-  macos:
-    name: macOS sandbox tests
-    # Never on a pull request (see the header). On main, every night, and on demand.
-    if: github.event_name != 'pull_request'
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: node scripts/check-platform-tests.ts
-      # The gate canaries of `fx gate specs` and `fx gate build` need the macOS sandbox: the Linux job skips them.
-      - run: node scripts/gate-canaries.ts
-      - name: Install Claude Code (pinned by version and checksum)
-        # The sandbox tests run the real binary; it is checked before it runs, and no installer script is used.
-        run: |
-          set -euo pipefail
-          version=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeVersion")
-          sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256")
-          folder="$RUNNER_TEMP/claude-code"
-          mkdir -p "$folder"
-          curl -fsSL -o "$folder/claude" "https://downloads.claude.ai/claude-code-releases/${version}/darwin-arm64/claude"
-          echo "$sha256  $folder/claude" | shasum -a 256 -c -
-          chmod +x "$folder/claude"
-          echo "$folder" >> "$GITHUB_PATH"
-      # Only the files of scripts/macos-integration-tests.txt.
-      - run: pnpm test:macos
