@@ -72,10 +72,6 @@ export interface LotStatus extends Work {
 const ORDER: readonly LotState[] = ["planned", "specified", "building", "built", "pr_open", "merged"];
 const IN_FLIGHT: readonly LotState[] = ["building", "built", "pr_open"];
 
-function belongs(target: string, request: string): boolean {
-  return target === request || target.startsWith(`${request}/`);
-}
-
 function latest(values: readonly string[]): string | null {
   return values.reduce<string | null>((best, value) => (best === null || value > best ? value : best), null);
 }
@@ -120,7 +116,7 @@ function runTotals(runs: readonly RunRecord[]): Pick<Work, "tokens" | "costUsd" 
 export function requestStatus(facts: StatusFacts, request: string): RequestStatus {
   const info = facts.requests[request] ?? { folder: false, wave: "", stories: [] };
   const storyTargets = info.stories.map((story) => `${request}/${story}`);
-  const mine = (target: string): boolean => belongs(target, request);
+  const mine = (target: string): boolean => target === request || storyTargets.includes(target);
 
   const mainSteps = unique(facts.sources.filter((source) => source.main).flatMap((source) => source.steps.filter((record) => mine(record.target))));
   const allSteps = unique(facts.sources.flatMap((source) => source.steps.filter((record) => mine(record.target))));
@@ -130,7 +126,7 @@ export function requestStatus(facts: StatusFacts, request: string): RequestStatu
   const gates = facts.sources.flatMap((source) => source.gates.filter((record) => mine(record.target)));
   const tips = facts.branches[request] ?? [];
 
-  const landed = (target: string): StepRecord | undefined => live.find((record) => record.target === target && record.step === "landed");
+  const landed = (target: string): StepRecord | undefined => live.findLast((record) => record.target === target && record.step === "landed");
   const landedStories = storyTargets.filter((target) => landed(target) !== undefined);
   const allLanded = storyTargets.length > 0 && landedStories.length === storyTargets.length;
   const lastActivity = latest([...allSteps.map((record) => record.at), ...tips.map((tip) => tip.tip)]);
