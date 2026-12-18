@@ -2,6 +2,7 @@ import { basename, join, relative, sep } from "node:path";
 import { problem } from "./common.ts";
 import type { SpecFs } from "./fs.ts";
 import { checkArchitecture } from "./architecture.ts";
+import { checkBreakdown } from "./breakdown.ts";
 import { readComponentPathMap, readComponentPaths, readDecisionsPath, readProjectComponents } from "./project.ts";
 import { checkPlaybook } from "./playbook.ts";
 import type { Problem } from "./read.ts";
@@ -108,6 +109,13 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
     const planText = await fs.readText(planPath);
     const found = checkRequestSpecs({ folder: basename(folder), requestText, stories, ruleIds, componentIds, ...(planText === undefined ? {} : { planText }) });
     problems.push(...found.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
+
+    const breakdownText = await fs.readText(join(folder, "breakdown.md"));
+    if (breakdownText !== undefined) {
+      files++;
+      const listed = checkBreakdown({ folder: basename(folder), text: breakdownText, requestText, componentIds });
+      problems.push(...listed.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
+    }
 
     const adrDir = join(folder, "adr");
     const proposals = [];
