@@ -112,4 +112,28 @@ describe("REQ-044/S-1 parsePlan", () => {
     expect(problem?.message).toContain("2.2");
     expect(result.plan ?? undefined).toBeUndefined();
   });
+
+  it("REQ-044/S-1/AC-1 reads a YAML alias to a list as the list it names", () => {
+    const result = parsePlan(oneLot([
+      '  - id: "2.1"', "    wave: W2", "    depends_on: &none []", '    summary: "a"',
+      '  - id: "2.2"', "    wave: W2", "    depends_on: *none", '    summary: "b"',
+    ]));
+    expect(result.problems).toEqual([]);
+    expect(result.plan?.lots[1]?.dependsOn).toEqual([]);
+  });
+
+  it("REQ-044/S-1/AC-2 refuses a plan without the format key with PLAN_FORMAT", () => {
+    const text = ["lots:", '  - id: "0.1"', "    wave: W0", '    summary: "x"'].join("\n");
+    expect(codes(text)).toContain("PLAN_FORMAT");
+    expect(parsePlan(text).plan ?? undefined).toBeUndefined();
+  });
+
+  it("REQ-044/S-1/AC-3 does not call a dependency on an invalid lot unknown", () => {
+    const text = oneLot([
+      '  - id: "0.1"', "    wave: W0",
+      '  - id: "0.2"', "    wave: W0", '    depends_on: ["0.1"]', '    summary: "y"',
+    ]);
+    expect(codes(text)).toContain("PLAN_FIELD_INVALID");
+    expect(codes(text)).not.toContain("PLAN_UNKNOWN_DEPENDENCY");
+  });
 });
