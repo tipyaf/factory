@@ -275,6 +275,30 @@ describe("npxProblems", () => {
     for (const text of quiet) expect(problemsOf(problems, at(text)), text).toEqual([]);
   });
 
+  it("REQ-043/S-2/AC-15 reads a package option only before the command word, a corepack manager version, an xargs replacement token, and a backtick that closes a code span", () => {
+    const dependencies = new Set(["vitest", "tsc", "typescript", "yaml"]);
+    const notDep = ["npx cowsay -p vitest", "npx cowsay --package=vitest", "npm exec -- cowsay -p vitest", "bunx cowsay -p vitest", "corepack npm@11 exec cowsay"];
+    const dlx: [string, string][] = [
+      ["corepack pnpm@10.32.1 dlx cowsay", "pnpm dlx"],
+      ["corepack yarn@4 dlx cowsay", "yarn dlx"],
+    ];
+    const token: [string, string][] = [
+      ["echo cowsay | xargs -I % npx %", "%"],
+      ["echo cowsay | xargs -I PKG npx PKG", "PKG"],
+    ];
+    const quiet = ["npx tsc -p tsconfig.json", "npx tsc --noEmit -p packages/kernel", "corepack pnpm@10.32.1 exec vitest run", "echo `npm init -y` then", "Run `npx vitest run` first"];
+    const texts = [...notDep, "npx -y cowsay@latest --package yaml", ...dlx.map(([text]) => text), ...token.map(([text]) => text), ...quiet];
+    const files = texts.map((text, index) => sh(`r${String(index)}.sh`, text));
+    const problems = npxProblems(files, dependencies);
+    const at = (text: string): string => `r${String(texts.indexOf(text))}.sh`;
+    const found = (text: string): (string | undefined)[][] => problemsOf(problems, at(text)).map((problem) => [problem.code, problem.message]);
+    for (const text of notDep) expect(found(text), text).toEqual([["NPX_NOT_DEPENDENCY", notDependency(at(text), "cowsay")]]);
+    expect(found("npx -y cowsay@latest --package yaml").map((entry) => entry[0])).toEqual(["NPX_PINNED"]);
+    for (const [text, tool] of dlx) expect(found(text), text).toEqual([["NPX_DLX", downloads(at(text), tool)]]);
+    for (const [text, name] of token) expect(found(text), text).toEqual([["NPX_UNCHECKABLE", `${at(text)}:1: npx of ${name} cannot be checked`]]);
+    for (const text of quiet) expect(found(text), text).toEqual([]);
+  });
+
   it("REQ-043/S-2/AC-11 scans the file kinds that run commands and nothing else", () => {
     const scanned = [".github/workflows/ci.yml", ".githooks/pre-push", "packages/kernel/playbooks/test-author.md", ".factory/profiles/node-ts.yaml", ".claude/settings.json", "box/install.sh", "scripts/a.ts", "scripts/preflight.ts", "packages/kernel/src/a.ts", "package.json", "packages/kernel/package.json", "a.sh"];
     const left = ["scripts/test/a.ts", "scripts/npx-check.ts", "node_modules/x/a.sh", "docs/a.md"];

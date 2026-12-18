@@ -28,7 +28,7 @@ const ALWAYS_DOWNLOAD = new Set(["pnpx", "pnx"]);
 const MANAGERS = ["npm", "pnpm", "pn", "yarn", "bun"];
 /** A path before the tool word (`/usr/local/bin/npx`), a letter case (`NPX`), a quote after it, and an argument that is not an end of command. */
 const CALL = new RegExp(
-  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]{0,200}/)?)(${[...TOOLS, ...MANAGERS].join("|")})["']?(?=[ \\t]+(?:["']?[A-Za-z0-9@$\`{<>:\\\\-]|&>))`,
+  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]{0,200}/)?)(${[...TOOLS, ...MANAGERS].join("|")})(?:@[^\\s"'\`;&|()<>]*)?["']?(?=[ \\t]+(?:["']?[A-Za-z0-9@$\`{<>:%\\\\-]|&>))`,
   "gi",
 );
 /** A run-only tool that ends its command, after `xargs` or `parallel`: its package comes from the input. */
@@ -92,7 +92,7 @@ const PACKAGE_OPTION = /^-+(?:p|package)(=.*)?$/;
 /** Flags that take no value and name no package. */
 const KNOWN_FLAGS = new Set([...SKIPPED_OPTIONS, "--", "-h", "--help", "-v", "--version"]);
 
-/** The `--package` values among `words`: they are packages of the call. */
+/** The `--package` values among `words`: they are packages of the call. Only the words before the command word are options of the tool. */
 function packagesBefore(words: readonly string[]): string[] {
   const packages: string[] = [];
   for (let index = 0; index < words.length; index += 1) {
@@ -108,12 +108,14 @@ function packagesBefore(words: readonly string[]): string[] {
 }
 
 /**
- * The packages an npx-like call runs: the `-p` values only when there are some, else every word that can be the command.
- * An option that is not a known flag and has no `=` may take the next word as its value, so a word that follows one is a
- * candidate and the words after it are read again: `npx --cache vitest cowsay` runs `cowsay`, and `vitest` may be it too.
+ * The packages an npx-like call runs: the `-p` values given before the command word only when there are some (npx puts
+ * `--` before the first positional argument, so what follows the command belongs to the command: `npx tsc -p tsconfig.json`),
+ * else every word that can be the command. An option that is not a known flag and has no `=` may take the next word as its
+ * value, so a word that follows one is a candidate and the words after it are read again: `npx --cache vitest cowsay` runs
+ * `cowsay`, and `vitest` may be it too.
  */
 function packagesOf(words: readonly string[], before: readonly string[] = []): string[] {
-  const explicit: string[] = [...before, ...packagesBefore(words)];
+  const explicit: string[] = [...before];
   const candidates: string[] = [];
   let mayBeValue = false;
   for (let index = 0; index < words.length; index += 1) {
@@ -122,7 +124,10 @@ function packagesOf(words: readonly string[], before: readonly string[] = []): s
     if (KNOWN_FLAGS.has(word)) {
       mayBeValue = false;
     } else if (option !== null) {
-      if (option[1] === undefined) index += 1;
+      if (option[1] === undefined) {
+        index += 1;
+        explicit.push(unquote(words[index] ?? ""));
+      } else explicit.push(unquote(option[1].slice(1)));
       mayBeValue = false;
     } else if (word.startsWith("-")) {
       mayBeValue = !word.includes("=");
@@ -147,7 +152,7 @@ function downloadWord(tool: string, words: readonly string[]): { readonly word: 
 
 function packageProblem(path: string, line: number, name: string, dependencies: ReadonlySet<string>): NpxProblem | undefined {
   const at = `${path}:${String(line)}: npx of ${name}`;
-  if (/[$`{}]/.test(name)) return { code: "NPX_UNCHECKABLE", path, line, message: `${at} cannot be checked` };
+  if (/[$`{}%]/.test(name)) return { code: "NPX_UNCHECKABLE", path, line, message: `${at} cannot be checked` };
   if (PINNED.test(name)) return { code: "NPX_PINNED", path, line, message: `${at} pins a version that may not be the installed one` };
   if (!dependencies.has(name)) return { code: "NPX_NOT_DEPENDENCY", path, line, message: `${at}, which is not a dependency of the repository` };
   return undefined;
@@ -170,32 +175,35 @@ function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxP
     }
   };
   /** The packages of a run-only call, or the one problem that they cannot be known: the input of `xargs` or `parallel` (`:::`), or arguments that name none. */
-  const run = (line: number, names: readonly string[], words: readonly string[], piped: boolean): void => {
+  const run = (line: number, names: readonly string[], words: readonly string[], piped: boolean, replace = ""): void => {
     if (names.some((name) => name.startsWith(":::"))) fromInput(line);
+    else if (names.some((name) => replace !== "" && name === replace)) fromInput(line, replace);
     else if (names.length === 0 && (piped || words.some((word) => !KNOWN_FLAGS.has(word)))) fromInput(line, piped ? "its input" : "its arguments");
     else check(line, names);
   };
   /** `xargs` or `parallel` earlier in the same command: the package may come from the input. */
-  const afterXargs = (start: number): boolean => {
+  const segmentBefore = (start: number): string => {
     const before = joined.slice(Math.max(joined.lastIndexOf("\n", start - 1) + 1, start - 4096), start);
     const separator = Math.max(...["\n", ";", "|", "&", "("].map((char) => before.lastIndexOf(char)));
-    return XARGS_BEFORE.test(before.slice(separator + 1));
+    return before.slice(separator + 1);
   };
+  const afterXargs = (start: number): boolean => XARGS_BEFORE.test(segmentBefore(start));
+  /** The replacement token of `xargs -I <tok>`, `-I<tok>` or `--replace=<tok>`: a package equal to it comes from the input. */
+  const replaceToken = (start: number): string => /(?:^|\s)(?:-I\s*|--replace=)(\S+)/.exec(segmentBefore(start))?.[1] ?? "";
   for (const match of joined.matchAll(CALL)) {
     const tool = (match[3] ?? "").toLowerCase();
     const start = match.index + (match[1] ?? "").length;
     const line = lineAt[start] ?? 1;
     const wordStart = start + (match[2] ?? "").length;
-    const end = wordStart + tool.length;
     handled.add(wordStart);
-    const words = argumentsOf(joined, /["']/.test(joined[end] ?? "") ? end + 1 : end);
+    const words = argumentsOf(joined, match.index + match[0].length);
     if (ALWAYS_DOWNLOAD.has(tool)) download(line, tool);
-    else if (TOOLS.includes(tool)) run(line, packagesOf(words), words, afterXargs(start));
+    else if (TOOLS.includes(tool)) run(line, packagesOf(words), words, afterXargs(start), replaceToken(start));
     else {
       const found = downloadWord(tool, words);
       if (found === undefined) continue;
       const rest = words.slice(found.index + 1);
-      if (tool === "bun" ? found.word === "x" : tool === "npm" && NPM_EXEC.has(found.word)) run(line, packagesOf(rest, packagesBefore(words.slice(0, found.index))), rest, afterXargs(start));
+      if (tool === "bun" ? found.word === "x" : tool === "npm" && NPM_EXEC.has(found.word)) run(line, packagesOf(rest, packagesBefore(words.slice(0, found.index))), rest, afterXargs(start), replaceToken(start));
       else if (tool === "npm" && NPM_INIT.has(found.word)) {
         if (rest.some((word) => !word.startsWith("-"))) download(line, `${tool} ${found.word}`);
         else if (afterXargs(start)) fromInput(line);
