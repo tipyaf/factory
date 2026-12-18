@@ -15,7 +15,7 @@ interface NpxProblem {
 
 type NpxProblems = (files: readonly SourceFile[], dependencies: ReadonlySet<string>) => readonly NpxProblem[];
 
-const { npxProblems } = check as unknown as { readonly npxProblems: NpxProblems };
+const { npxProblems, isScanned } = check as unknown as { readonly npxProblems: NpxProblems; readonly isScanned: (path: string) => boolean };
 
 function sh(path: string, text: string): SourceFile {
   return { path, text: `${text}\n` };
@@ -137,5 +137,55 @@ describe("npxProblems", () => {
       { path: "scripts/a.ts", text: 'execSync("npx vitest", { stdio: "inherit" });\n' },
     ];
     expect(npxProblems(files, new Set(["vitest"]))).toEqual([]);
+  });
+
+  it("REQ-043/S-2/AC-8 refuses a call whose manager has options before its subcommand, a tab, or the innit alias", () => {
+    const calls: [string, string][] = [
+      ["pnpm --package=cowsay dlx cowsay", "pnpm dlx"],
+      ["pnpm --package cowsay dlx cowsay", "pnpm dlx"],
+      ["pnpm -s dlx cowsay", "pnpm dlx"],
+      ["pnpm --silent dlx cowsay", "pnpm dlx"],
+      ["pnpm\tdlx cowsay", "pnpm dlx"],
+      ["npm init --force vite", "npm init"],
+      ["npm init -w packages/a vite", "npm init"],
+      ["npm init --scope=@me vite", "npm init"],
+      ["npm innit vite", "npm innit"],
+    ];
+    const exec = ["npm --yes exec cowsay", "npm -y exec -- cowsay", "npm --prefix . exec cowsay", "npm --package=cowsay exec say", "npm\texec cowsay"];
+    const files = [...calls.map(([text], index) => sh(`d${String(index)}.sh`, text)), ...exec.map((text, index) => sh(`e${String(index)}.sh`, text))];
+    const problems = npxProblems(files, new Set());
+    for (const [index, [, tool]] of calls.entries()) {
+      expect(problemsOf(problems, `d${String(index)}.sh`).map((problem) => [problem.code, problem.message])).toEqual([["NPX_DLX", downloads(`d${String(index)}.sh`, tool)]]);
+    }
+    for (const index of exec.keys()) {
+      expect(problemsOf(problems, `e${String(index)}.sh`).map((problem) => [problem.code, problem.line])).toEqual([["NPX_NOT_DEPENDENCY", 1]]);
+    }
+    const quiet = npxProblems([sh("a.sh", "npm run create x"), sh("b.sh", "npm install exec"), sh("c.sh", "npm init --scope=@me")], new Set());
+    expect(quiet).toEqual([]);
+  });
+
+  it("REQ-043/S-2/AC-9 refuses pnx, pn dlx and pn create", () => {
+    const problems = npxProblems([sh("a.sh", "pnx cowsay"), sh("b.sh", "pn dlx cowsay"), sh("c.sh", "pn create vite")], new Set());
+    expect(problems.map((problem) => [problem.code, problem.message])).toEqual([
+      ["NPX_DLX", downloads("a.sh", "pnx")],
+      ["NPX_DLX", downloads("b.sh", "pn dlx")],
+      ["NPX_DLX", downloads("c.sh", "pn create")],
+    ]);
+  });
+
+  it("REQ-043/S-2/AC-10 refuses a call written with a path, another letter case, quotes or a redirection", () => {
+    const texts = ["./node_modules/.bin/npx cowsay", "/usr/local/bin/npx cowsay", '"npx" cowsay', "'npx' cowsay", "NPX cowsay", "NPM EXEC cowsay", "npx </dev/null cowsay"];
+    const problems = npxProblems([...texts.map((text, index) => sh(`f${String(index)}.sh`, text)), sh("g.sh", "/usr/local/bin/npx vitest run")], new Set(["vitest"]));
+    for (const index of texts.keys()) {
+      expect(problemsOf(problems, `f${String(index)}.sh`).map((problem) => [problem.code, problem.message])).toEqual([["NPX_NOT_DEPENDENCY", notDependency(`f${String(index)}.sh`, "cowsay")]]);
+    }
+    expect(problemsOf(problems, "g.sh")).toEqual([]);
+  });
+
+  it("REQ-043/S-2/AC-11 scans the file kinds that run commands and nothing else", () => {
+    const scanned = [".github/workflows/ci.yml", ".githooks/pre-push", "packages/kernel/playbooks/test-author.md", ".factory/profiles/node-ts.yaml", ".claude/settings.json", "box/install.sh", "scripts/a.ts", "scripts/preflight.ts", "packages/kernel/src/a.ts", "package.json", "packages/kernel/package.json", "a.sh"];
+    const left = ["scripts/test/a.ts", "scripts/npx-check.ts", "node_modules/x/a.sh", "docs/a.md"];
+    expect(scanned.filter((path) => !isScanned(path))).toEqual([]);
+    expect(left.filter((path) => isScanned(path))).toEqual([]);
   });
 });

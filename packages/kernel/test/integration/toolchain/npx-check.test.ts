@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -174,5 +174,15 @@ describe("scripts/npx-check.ts on real files", () => {
     } finally {
       process.env["PATH"] = path;
     }
+  });
+
+  it("REQ-043/S-2/AC-11 reports a tracked link to a missing file of a scanned kind, not a skipped file", () => {
+    const root = repository({ "package.json": "{}", "ok.sh": "echo ok\n" });
+    symlinkSync("missing-target", join(root, "dead.sh"));
+    git(["add", "-A"], root);
+    git(["commit", "-q", "-m", "link"], root);
+    return Promise.resolve(scanRepository(root)).then((problems) => {
+      expect(problems.map((problem) => [problem.code, problem.message])).toEqual([["NPX_UNREADABLE", "dead.sh: cannot be read"]]);
+    });
   });
 });

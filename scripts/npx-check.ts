@@ -22,11 +22,19 @@ export interface NpxProblem {
 /** The one file left out of the scan: its own text names the tools. */
 const SELF = "scripts/npx-check.ts";
 
-const CALL =
-  /(^|[^A-Za-z0-9_./-])(npx|pnpx|bunx|bun +x|npm +exec|npm +x|pnpm +dlx|yarn +dlx|(?:npm|pnpm|yarn|bun) +create|npm +init)(?=[ \t]+["']?[A-Za-z0-9@$`-])/g;
-const DOWNLOADERS = new Set(["pnpm dlx", "yarn dlx", "npm create", "pnpm create", "yarn create", "bun create", "npm init"]);
+/** The words that start a call: the run-only tools, and the package managers whose subcommand is read next. */
+const TOOLS = ["npx", "pnpx", "pnx", "bunx"];
+const MANAGERS = ["npm", "pnpm", "pn", "yarn", "bun"];
+/** A path before the tool word (`/usr/local/bin/npx`), a letter case (`NPX`), a quote after it, and an argument that is not an end of command. */
+const CALL = new RegExp(
+  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]*/)?)(${[...TOOLS, ...MANAGERS].join("|")})["']?(?=[ \\t]+["']?[A-Za-z0-9@$\`<>-])`,
+  "gi",
+);
+/** Options that take the next word as their value, between a package manager and its subcommand. */
+const VALUE_OPTIONS = new Set(["--package", "-p", "--prefix", "-C", "--dir", "--workspace", "-w", "--filter", "-F", "--registry", "--userconfig", "--cwd", "--loglevel", "--scope", "--cache", "--config"]);
+const NPX_SUBCOMMANDS = new Set(["exec", "x"]);
+const DOWNLOADS = new Set(["pnpm dlx", "pn dlx", "yarn dlx", "npm create", "pnpm create", "pn create", "yarn create", "bun create"]);
 const SKIPPED_OPTIONS = new Set(["-y", "--yes", "--no", "--no-install", "-q", "--quiet"]);
-const INIT_OPTIONS = new Set(["-y", "--yes"]);
 const PINNED = /^(@[^/@]+\/[^@]+|[^@]+)@/;
 
 /** A backslash at the end of a line joins it to the next; `lineAt` gives the original line of each character. */
@@ -62,12 +70,21 @@ function argumentsOf(joined: string, from: number): string[] {
   return (cut < 0 ? rest : rest.slice(0, cut)).split(/\s+/).filter((word) => word !== "");
 }
 
+/** True for a shell redirection word (`<file`, `>`, `2>`): not an argument of the call. */
+function redirection(word: string): boolean {
+  return /^\d*[<>]/.test(word);
+}
+
 /** The packages an npx-like call runs: the `-p` values only when there are some, else the command word. */
-function packagesOf(words: readonly string[]): string[] {
-  const explicit: string[] = [];
+function packagesOf(words: readonly string[], before: readonly string[] = []): string[] {
+  const explicit: string[] = [...before];
   let command = "";
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? "";
+    if (redirection(word)) {
+      if (/^\d*[<>]+$/.test(word)) index += 1;
+      continue;
+    }
     if (SKIPPED_OPTIONS.has(word)) continue;
     if (word === "-p" || word === "--package") {
       index += 1;
@@ -82,10 +99,24 @@ function packagesOf(words: readonly string[]): string[] {
   return (explicit.length > 0 ? explicit : [command]).filter((name) => name !== "");
 }
 
-/** True when `npm init` has a package word after its `-y` and `--yes` options. */
+/** The subcommand after a package manager's options, the `--package` values given before it, and the words after it. */
+function subcommandOf(words: readonly string[]): { readonly sub: string; readonly packages: string[]; readonly rest: string[] } {
+  const packages: string[] = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? "";
+    if (!word.startsWith("-")) return { sub: unquote(word).toLowerCase(), packages, rest: words.slice(index + 1) };
+    if (word.startsWith("--package=")) packages.push(unquote(word.slice("--package=".length)));
+    else if (VALUE_OPTIONS.has(word)) {
+      index += 1;
+      if (word === "--package" || word === "-p") packages.push(unquote(words[index] ?? ""));
+    }
+  }
+  return { sub: "", packages, rest: [] };
+}
+
+/** True when `npm init` has a package word after its options: it runs `create-<word>` through npx. */
 function initDownloads(words: readonly string[]): boolean {
-  const word = words.find((candidate) => !INIT_OPTIONS.has(candidate));
-  return word !== undefined && !word.startsWith("-");
+  return words.some((word) => !word.startsWith("-") && !redirection(word));
 }
 
 function packageProblem(path: string, line: number, name: string, dependencies: ReadonlySet<string>): NpxProblem | undefined {
@@ -99,20 +130,28 @@ function packageProblem(path: string, line: number, name: string, dependencies: 
 function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxProblem[] {
   const { joined, lineAt } = joinLines(file.text);
   const problems: NpxProblem[] = [];
-  for (const match of joined.matchAll(CALL)) {
-    const tool = (match[2] ?? "").replace(/ +/g, " ");
-    const start = match.index + (match[1] ?? "").length;
-    const line = lineAt[start] ?? 1;
-    const words = argumentsOf(joined, start + (match[2] ?? "").length);
-    if (DOWNLOADERS.has(tool)) {
-      if (tool === "npm init" && !initDownloads(words)) continue;
-      const message = `${file.path}:${String(line)}: ${tool} downloads a package; add it to devDependencies and use pnpm exec`;
-      problems.push({ code: "NPX_DLX", path: file.path, line, message });
-      continue;
-    }
-    for (const name of packagesOf(words)) {
+  const download = (line: number, tool: string): void => {
+    problems.push({ code: "NPX_DLX", path: file.path, line, message: `${file.path}:${String(line)}: ${tool} downloads a package; add it to devDependencies and use pnpm exec` });
+  };
+  const check = (line: number, names: readonly string[]): void => {
+    for (const name of names) {
       const problem = packageProblem(file.path, line, name, dependencies);
       if (problem !== undefined) problems.push(problem);
+    }
+  };
+  for (const match of joined.matchAll(CALL)) {
+    const tool = (match[3] ?? "").toLowerCase();
+    const start = match.index + (match[1] ?? "").length;
+    const line = lineAt[start] ?? 1;
+    const end = start + (match[2] ?? "").length + tool.length;
+    const words = argumentsOf(joined, /["']/.test(joined[end] ?? "") ? end + 1 : end);
+    if (tool === "pnx") download(line, tool);
+    else if (TOOLS.includes(tool)) check(line, packagesOf(words));
+    else {
+      const { sub, packages, rest } = subcommandOf(words);
+      if (tool === "bun" ? sub === "x" : tool === "npm" && NPX_SUBCOMMANDS.has(sub)) check(line, packagesOf(rest, packages));
+      else if (DOWNLOADS.has(`${tool} ${sub}`)) download(line, `${tool} ${sub}`);
+      else if (tool === "npm" && (sub === "init" || sub === "innit") && initDownloads(rest)) download(line, `${tool} ${sub}`);
     }
   }
   return problems;
@@ -200,9 +239,11 @@ export function scanRepository(root: string): readonly NpxProblem[] {
   const manifests = tracked.filter((path) => path === "package.json" || /^packages\/[^/]+\/package\.json$/.test(path));
   const { names, problems } = readDependencies(root, manifests);
   const files: SourceFile[] = [];
+  const unreadable: NpxProblem[] = [];
   for (const path of tracked.filter(isScanned)) {
     const text = readText(join(root, path));
-    if (text !== undefined) files.push({ path, text });
+    if (text === undefined) unreadable.push({ code: "NPX_UNREADABLE", path, line: 0, message: `${path}: cannot be read` });
+    else files.push({ path, text });
   }
-  return [...problems, ...npxProblems(files, names)];
+  return [...problems, ...unreadable, ...npxProblems(files, names)];
 }
