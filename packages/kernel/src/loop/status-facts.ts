@@ -1,0 +1,130 @@
+import { join } from "node:path";
+import { nodeFs } from "../cli/node-fs.ts";
+import { git } from "../git/git.ts";
+import { parseRecords, waveOf } from "../measure/status-format.ts";
+import type { BranchTip, RecordSource, RequestFacts, StatusFacts } from "../measure/status.ts";
+import type { RunRecord } from "../measure/record.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import type { GateRecord } from "../state/records.ts";
+import { readLoopConfig } from "../story/config.ts";
+import type { StepRecord } from "../story/steps.ts";
+import { readPlan } from "./plan-file.ts";
+
+const STEPS = ".factory/state/steps.jsonl";
+const RUNS = ".factory/state/runs.jsonl";
+const GATES = ".factory/state/gates.jsonl";
+const REQUESTS = ".factory/requests";
+const REVIEWS = "docs/bootstrap/reviews";
+const INTEGRATION = /^refs\/(?:heads|remotes\/origin)\/fx\/(REQ-\d+)\/integration$/;
+
+export interface StatusReadOptions {
+  /** Other clones of the repository, read with `git -C`. */
+  readonly clones: readonly string[];
+}
+
+export type StatusRead =
+  | { readonly ok: true; readonly facts: StatusFacts; readonly main: { readonly ref: string; readonly sha: string } }
+  | { readonly ok: false; readonly usage: boolean; readonly problems: readonly Problem[] };
+
+/** The text of `path` at `ref` in the repository `cwd`; undefined when the path does not exist there. */
+async function show(cwd: string, ref: string, path: string): Promise<string | undefined> {
+  const result = await git(["show", `${ref}:${path}`], cwd);
+  return result.code === 0 ? result.stdout : undefined;
+}
+
+/** The entry names of the folder `path` at `ref`; empty when it does not exist there. */
+async function names(cwd: string, ref: string, path: string): Promise<string[]> {
+  const result = await git(["ls-tree", "--name-only", `${ref}:${path}`], cwd);
+  return result.code === 0 ? result.stdout.split("\n").filter((name) => name !== "") : [];
+}
+
+interface Files {
+  readonly steps: readonly StepRecord[];
+  readonly runs: readonly RunRecord[];
+  readonly gates: readonly GateRecord[];
+}
+
+/** The three record files at `ref`, or the problem of the first line that is not JSON. */
+async function recordsAt(cwd: string, ref: string, name: string): Promise<{ files: Files } | { problem: Problem }> {
+  const read: Record<string, readonly unknown[]> = {};
+  for (const file of [STEPS, RUNS, GATES]) {
+    const parsed = parseRecords((await show(cwd, ref, file)) ?? "");
+    if (!parsed.ok) {
+      return { problem: problem("STATUS_RECORDS_INVALID", `${name}: ${file} line ${String(parsed.line)} is not a JSON record`, parsed.line) };
+    }
+    read[file] = parsed.records;
+  }
+  return { files: { steps: (read[STEPS] ?? []) as StepRecord[], runs: (read[RUNS] ?? []) as RunRecord[], gates: (read[GATES] ?? []) as GateRecord[] } };
+}
+
+async function mainRef(root: string, branch: string): Promise<{ ref: string; sha: string } | undefined> {
+  for (const [ref, full] of [
+    [`origin/${branch}`, `refs/remotes/origin/${branch}`],
+    [branch, `refs/heads/${branch}`],
+  ] as const) {
+    const found = await git(["rev-parse", "--verify", "--quiet", `${full}^{commit}`], root);
+    if (found.code === 0) return { ref, sha: found.stdout.trim() };
+  }
+  return undefined;
+}
+
+async function requestFacts(root: string, sha: string): Promise<Record<string, RequestFacts>> {
+  const requests: Record<string, RequestFacts> = {};
+  for (const id of (await names(root, sha, REQUESTS)).filter((name) => /^REQ-\d+$/.test(name))) {
+    const wave = waveOf((await show(root, sha, `${REQUESTS}/${id}/request.md`)) ?? "");
+    const stories = (await names(root, sha, `${REQUESTS}/${id}/stories`)).filter((name) => name.endsWith(".md")).map((name) => name.slice(0, -3));
+    requests[id] = { folder: true, wave, stories };
+  }
+  return requests;
+}
+
+/** The commit time of `ref`, as an ISO UTC time like the records'. */
+async function tipTime(cwd: string, ref: string): Promise<string> {
+  const seconds = Number((await git(["show", "-s", "--format=%ct", ref], cwd)).stdout.trim());
+  return new Date(seconds * 1000).toISOString();
+}
+
+/**
+ * The facts of `fx status`, read with git only: no fetch, no network, nothing written. The main source is
+ * `origin/<main>` when it exists, else `<main>`; branch sources are the integration branches of the repository and of each clone.
+ */
+export async function readStatusFacts(root: string, options: StatusReadOptions): Promise<StatusRead> {
+  for (const clone of options.clones) {
+    if ((await git(["rev-parse", "--git-dir"], clone)).code !== 0) {
+      return { ok: false, usage: true, problems: [problem("STATUS_CLONE_INVALID", `--clone ${clone} is not a git repository`, 1)] };
+    }
+  }
+  const planRead = await readPlan(root);
+  if (planRead.plan === undefined) return { ok: false, usage: false, problems: planRead.problems };
+  const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
+  const main = await mainRef(root, config.mainBranch);
+  if (main === undefined) {
+    return { ok: false, usage: true, problems: [problem("STATUS_MAIN_MISSING", `the main branch ${config.mainBranch} does not exist in ${root}`, 1)] };
+  }
+
+  const sources: RecordSource[] = [];
+  const mainRecords = await recordsAt(root, main.sha, "main");
+  if ("problem" in mainRecords) return { ok: false, usage: false, problems: [mainRecords.problem] };
+  sources.push({ name: "main", main: true, ...mainRecords.files });
+
+  const requests = await requestFacts(root, main.sha);
+  const reviews = (await names(root, main.sha, REVIEWS)).flatMap((name) => (/^W\d+\.md$/.test(name) ? [name.slice(0, -3)] : []));
+  const branches: Record<string, BranchTip[]> = {};
+
+  const places = [{ cwd: root, prefix: "" }, ...options.clones.map((clone) => ({ cwd: clone, prefix: `${clone}:` }))];
+  for (const { cwd, prefix } of places) {
+    const listed = await git(["for-each-ref", "--format=%(refname)", "refs/heads/fx", "refs/remotes/origin/fx"], cwd);
+    for (const ref of listed.stdout.split("\n")) {
+      const request = INTEGRATION.exec(ref)?.[1];
+      if (request === undefined) continue;
+      const name = `${prefix}${ref}`;
+      const records = await recordsAt(cwd, ref, name);
+      if ("problem" in records) return { ok: false, usage: false, problems: [records.problem] };
+      sources.push({ name, main: false, ...records.files });
+      (branches[request] ??= []).push({ name, tip: await tipTime(cwd, ref) });
+    }
+  }
+
+  return { ok: true, main, facts: { plan: planRead.plan, requests, sources, branches, reviews } };
+}

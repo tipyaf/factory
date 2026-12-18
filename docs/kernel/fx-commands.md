@@ -168,6 +168,20 @@ usage: fx state sync
 - Subcommands: `sync` — the only accepted form (`state.ts:15-18`).
 - Options: `--json` is global only (`state.ts:26` reads `context.json`).
 
+## `fx status`
+
+- Summary: "Show where each lot stands, from the records of main and of the integration branches" (`packages/kernel/src/cli/commands/status.ts`).
+- Usage:
+
+```
+usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]
+```
+
+- Purpose: computes the state of each lot of `.factory/plan.yaml` (REQ-044/S-3's rules) from git, read only: no fetch, no network, nothing written. The main source is `origin/<main>` when that ref exists, else `<main>`; branch sources are every `fx/REQ-<n>/integration` ref (local and `origin`) of the repository and of each `--clone` folder.
+- Output: the line `main <ref> <sha>`, then one line per lot in plan order: `<lot> <state> <done>/<expected> <reason> last <lastActivity or ->`.
+- Options: `--wave W<n>` keeps the lots of one wave. `--in-flight` prints instead the lots-in-flight table of the orchestrator handoff, or `no lot in flight`. `--clone <path>` (repeatable) adds the integration branches of another clone; a folder that is not a git repository is wrong usage. `--ci` adds `ci` to each `pr_open` request of the `--json` document, from `gh pr view <url> --json state,statusCheckRollup`: `{ state: success | failure | pending | unknown, pr }`, or `{ state: unknown, error }` when `gh` fails or is not found (the command still exits 0); without `--ci`, `gh` is never run, and `fx status` needs `git` only. `--json` prints one document `{ main: { ref, sha }, lots, requests }`; each request also holds `sources`, the record sources that hold one of its step records.
+- Exit codes: 0 the facts were read, 1 plan problems or `STATUS_RECORDS_INVALID` (a record line that is not JSON, with its source, file and line), 2 wrong usage.
+
 ## `fx story`
 
 - Summary (captured): "Run the story loop: story start|red|green|land|review|fix|run|status|retry <REQ-nnn/S-n>" (`packages/kernel/src/cli/commands/story.ts:73`).
