@@ -30,6 +30,7 @@ export interface BlockStep {
 }
 
 export interface PreflightBlock {
+  readonly versioned: boolean;
   readonly head: string | undefined;
   readonly base: string | undefined;
   readonly platform: string | undefined;
@@ -74,7 +75,9 @@ export function parseBlock(text: string): PreflightBlock | undefined {
   if (start < 0) return undefined;
   const fields = new Map<string, string>();
   const steps: BlockStep[] = [];
+  let versioned = false;
   for (const line of lines.slice(start + 1, end)) {
+    if (line === "preflight v1") versioned = true;
     const stepMatch = /^step (\S+) (\S+)(?: (.*))?$/.exec(line);
     if (stepMatch !== null) {
       steps.push({ name: stepMatch[1] ?? "", status: stepMatch[2] ?? "", detail: stepMatch[3] ?? "" });
@@ -83,7 +86,7 @@ export function parseBlock(text: string): PreflightBlock | undefined {
     const fieldMatch = /^(head|base|platform|result) (.*)$/.exec(line);
     if (fieldMatch !== null && !fields.has(fieldMatch[1] ?? "")) fields.set(fieldMatch[1] ?? "", fieldMatch[2] ?? "");
   }
-  return { head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), steps, result: fields.get("result") };
+  return { versioned, head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), steps, result: fields.get("result") };
 }
 
 function problem(code: string, message: string): PreflightProblem {
@@ -98,11 +101,29 @@ export function checkPreflight(
   const block = parseBlock(text);
   if (block === undefined) return [problem("BLOCK_MISSING", "no preflight block")];
   const problems: PreflightProblem[] = [];
+  let follows = true;
+  if (!block.versioned) {
+    problems.push(problem("VERSION_MISSING", "preflight v1 line missing"));
+    follows = false;
+  }
+  if (block.platform === undefined) {
+    problems.push(problem("PLATFORM_MISSING", "platform missing"));
+    follows = false;
+  }
+  if (block.base === undefined) {
+    problems.push(problem("BASE_MISSING", "base missing"));
+    follows = false;
+  }
+  for (const step of block.steps) {
+    if (!(STEP_NAMES as readonly string[]).includes(step.name)) {
+      problems.push(problem("STEP_UNKNOWN", `step ${step.name} unknown`));
+      follows = false;
+    }
+  }
   if (block.head !== expected.head) problems.push(problem("HEAD_MISMATCH", `head is ${block.head ?? "missing"}, expected ${expected.head}`));
   if (expected.base !== undefined && block.base !== expected.base) {
     problems.push(problem("BASE_MISMATCH", `base is ${block.base ?? "missing"}, expected ${expected.base}`));
   }
-  let follows = true;
   for (const name of STEP_NAMES) {
     const found = block.steps.filter((step) => step.name === name);
     const step = found[0];

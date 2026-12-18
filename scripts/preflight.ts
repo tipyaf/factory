@@ -111,7 +111,8 @@ class Checks {
   }
 
   changed(filter: string): string[] {
-    return lines(this.git(["diff", "--name-only", ...(filter === "" ? [] : [`--diff-filter=${filter}`]), "origin/main...HEAD"]).stdout);
+    const diff = this.git(["diff", "--name-only", "-z", ...(filter === "" ? [] : [`--diff-filter=${filter}`]), "origin/main...HEAD"]);
+    return diff.stdout.split("\0").filter((path) => path !== "");
   }
 
   clean(): StepResult {
@@ -177,7 +178,7 @@ class Checks {
   }
 
   flaky(platform: string): StepResult {
-    let tests = this.changed("AM").filter((path) => path.endsWith(".test.ts"));
+    let tests = this.changed("AMR").filter((path) => path.endsWith(".test.ts"));
     const listFile = join(this.root, "scripts", "macos-integration-tests.txt");
     if (platform !== "darwin" && existsSync(listFile)) {
       const macOnly = new Set(lines(readFileSync(listFile, "utf8")).filter((line) => !line.startsWith("#")).map((line) => line.trim()));
@@ -197,7 +198,7 @@ class Checks {
   }
 
   shellcheck(): StepResult {
-    const files = this.changed("AM").filter((path) => path.endsWith(".sh") || path.startsWith(".githooks/"));
+    const files = this.changed("AMR").filter((path) => path.endsWith(".sh") || path.startsWith(".githooks/"));
     if (files.length === 0) return outcome("shellcheck", "skip", "no shell file changed");
     if (spawnSync("shellcheck", ["--version"], { stdio: "ignore" }).error !== undefined) return outcome("shellcheck", "fail", SHELLCHECK_MISSING);
     const status = this.command("shellcheck", files);
