@@ -181,5 +181,18 @@ describe("scripts/preflight.sh", () => {
     }
     const result = await preflight(clone, { PATH: bin });
     expect(expectFailedRun(result, "shellcheck")).toBe("step shellcheck fail shellcheck is not installed (installing it needs the user's OK)");
+
+    const body = ["#!/bin/sh", "# body line one of the script", "# body line two of the script", "# body line three of the script", 'echo "$1"', ""].join("\n");
+    const renamed = fixture({ "run.sh": body });
+    git(["mv", "run.sh", "tool.sh"], renamed.clone);
+    commit(renamed.clone, { "tool.sh": `${body}echo $x\n` }, "rename and edit a shell file");
+    expect(git(["diff", "--name-status", "origin/main...HEAD"], renamed.clone)).toMatch(/^R\d+\trun\.sh\ttool\.sh$/m);
+    const afterRename = await preflight(renamed.clone, { PATH: bin });
+    expect(expectFailedRun(afterRename, "shellcheck")).toBe("step shellcheck fail shellcheck is not installed (installing it needs the user's OK)");
+
+    const accented = fixture();
+    commit(accented.clone, { "déploy.sh": "#!/bin/sh\necho $x\n" }, "add a shell file with a non-ASCII name");
+    const withAccent = await preflight(accented.clone, { PATH: bin });
+    expect(expectFailedRun(withAccent, "shellcheck")).toBe("step shellcheck fail shellcheck is not installed (installing it needs the user's OK)");
   });
 });

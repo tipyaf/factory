@@ -55,5 +55,12 @@ describe("preflight block checker", () => {
     const withoutFlaky = STEPS.filter((name) => name !== "flaky").map(stepLine);
     expect(messages(checkPreflight(block({ lines: withoutFlaky }), { head: A }))).toContain("step flaky missing");
     expect(messages(checkPreflight(block({ platform: "darwin" }), { head: A }))).toContain("step test-macos skipped without its reason");
+    for (const missing of ["preflight v1", `base ${B}`, "platform linux"]) {
+      const malformed = block().replace(`${missing}\n`, "");
+      expect(malformed).not.toBe(block());
+      expect(messages(checkPreflight(malformed, { head: A })), `a block without "${missing}"`).not.toEqual([]);
+    }
+    const unknown = [...STEPS.map(stepLine), "step deploy pass ok"];
+    expect(messages(checkPreflight(block({ lines: unknown }), { head: A })), "a block with an unknown step").not.toEqual([]);
   });
 });
