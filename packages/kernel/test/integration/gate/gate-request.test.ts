@@ -180,13 +180,13 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
     await withWorkspace(FILES, async (dir) => {
       const before = await fx(["gate", "status", "REQ-010"], dir);
       expect(before.code).toBe(0);
-      expect(before.stdout.trim()).toBe("architecture: no valid gate\nspecs: no valid gate\nacceptance: no valid gate");
+      expect(before.stdout.trim()).toBe("breakdown: no valid gate\narchitecture: no valid gate\nspecs: no valid gate\nacceptance: no valid gate");
       expect((await fx(["gate", "acceptance", "REQ-010"], dir)).code).toBe(0);
       const passed = await fx(["gate", "status", "REQ-010"], dir);
-      expect(passed.stdout.trim()).toMatch(/^architecture: no valid gate\nspecs: no valid gate\nacceptance: pass \S+$/);
+      expect(passed.stdout.trim()).toMatch(/^breakdown: no valid gate\narchitecture: no valid gate\nspecs: no valid gate\nacceptance: pass \S+$/);
       await writeFile(join(dir, STORY), STORY_LINES.join("\n").replace("Does it.", "Does it differently."));
       const stale = await fx(["gate", "status", "REQ-010"], dir);
-      expect(stale.stdout.trim()).toBe("architecture: no valid gate\nspecs: no valid gate\nacceptance: no valid gate");
+      expect(stale.stdout.trim()).toBe("breakdown: no valid gate\narchitecture: no valid gate\nspecs: no valid gate\nacceptance: no valid gate");
       const story = await fx(["gate", "status", "REQ-010/S-1"], dir);
       expect(story.stdout).toMatch(/^specs:/m);
       expect(story.stdout).toMatch(/^build:/m);
@@ -197,7 +197,7 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
   it("REQ-027/S-2/AC-4 the JSON status holds the target and its stages", async () => {
     await withWorkspace(FILES, async (dir) => {
       const result = await fx(["--json", "gate", "status", "REQ-010"], dir);
-      expect(JSON.parse(result.stdout)).toEqual({ target: "REQ-010", stages: { architecture: null, specs: null, acceptance: null } });
+      expect(JSON.parse(result.stdout)).toEqual({ target: "REQ-010", stages: { breakdown: null, architecture: null, specs: null, acceptance: null } });
     });
   });
 
@@ -213,7 +213,7 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
       expect(gates).toHaveLength(2);
       expect(gates[1]).toMatchObject({ stage: "acceptance", target: "REQ-010", result: "pass", overridden: true });
       const status = await fx(["gate", "status", "REQ-010"], dir);
-      expect(status.stdout.trim()).toMatch(/^architecture: no valid gate\nspecs: no valid gate\nacceptance: pass \S+ \(overridden\)$/);
+      expect(status.stdout.trim()).toMatch(/^breakdown: no valid gate\narchitecture: no valid gate\nspecs: no valid gate\nacceptance: pass \S+ \(overridden\)$/);
     });
   });
 

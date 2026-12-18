@@ -1,9 +1,10 @@
-/** Stages that have a gate, in pipeline order. Later waves add design, breakdown. */
-export const STAGES = ["architecture", "specs", "build", "acceptance"] as const;
+/** Stages that have a gate, in pipeline order. Later waves add design. */
+export const STAGES = ["breakdown", "architecture", "specs", "build", "acceptance"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** The checklist items each stage requires (REQ-003 notes). The only place these lists are defined. */
 export const REQUIRED_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
+  breakdown: ["needs-mapped", "graph-acyclic", "stories-sized", "mapping-faithful"],
   architecture: ["stories-mapped", "interfaces-defined", "files-predicted", "choices-cited"],
   specs: ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"],
   build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified", "review-closed"],
@@ -12,6 +13,7 @@ export const REQUIRED_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
 
 /** The items only the verifier can judge (gate layer 3, ADR-0001); the build stage has none, its review step covers it. */
 export const SEMANTIC_ITEMS: Readonly<Record<Stage, readonly string[]>> = {
+  breakdown: ["stories-sized", "mapping-faithful"],
   architecture: ["stories-mapped", "interfaces-defined"],
   specs: ["behaviour-described", "ac-verifiable"],
   build: [],
@@ -45,9 +47,9 @@ export function targetKind(target: string): TargetKind | undefined {
   return undefined;
 }
 
-/** The stages that gate a target: a story goes through specs and build, a request through architecture, specs and acceptance. */
+/** The stages that gate a target: a story goes through specs and build, a request through breakdown, architecture, specs and acceptance. */
 export function stagesOf(target: string): readonly Stage[] {
-  return targetKind(target) === "request" ? ["architecture", "specs", "acceptance"] : ["specs", "build"];
+  return targetKind(target) === "request" ? ["breakdown", "architecture", "specs", "acceptance"] : ["specs", "build"];
 }
 
 /** The items a stage requires of a target of this kind. */

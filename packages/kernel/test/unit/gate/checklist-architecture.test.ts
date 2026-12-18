@@ -45,11 +45,11 @@ describe("REQ-030/S-2 a checklist of the architecture stage", () => {
     const story = checkChecklistText(checklist(ARCHITECTURE_ITEMS.map((id) => item(id)), "architecture", "REQ-010/S-1"));
     expect(brief(story.problems)).toEqual(["3 TARGET_STAGE_MISMATCH stage architecture gates a request, not a story"]);
     const unknown = checkChecklistText(checklist([item("anything")], "deploy"));
-    expect(brief(unknown.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use architecture or specs or build or acceptance']);
-    expect(STAGES).toEqual(["architecture", "specs", "build", "acceptance"]);
-    expect(Object.keys(REQUIRED_ITEMS)).toEqual(["architecture", "specs", "build", "acceptance"]);
-    expect(Object.keys(SEMANTIC_ITEMS)).toEqual(["architecture", "specs", "build", "acceptance"]);
-    expect(stagesOf("REQ-010")).toEqual(["architecture", "specs", "acceptance"]);
+    expect(brief(unknown.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use breakdown or architecture or specs or build or acceptance']);
+    expect(STAGES).toEqual(["breakdown", "architecture", "specs", "build", "acceptance"]);
+    expect(Object.keys(REQUIRED_ITEMS)).toEqual(["breakdown", "architecture", "specs", "build", "acceptance"]);
+    expect(Object.keys(SEMANTIC_ITEMS)).toEqual(["breakdown", "architecture", "specs", "build", "acceptance"]);
+    expect(stagesOf("REQ-010")).toEqual(["breakdown", "architecture", "specs", "acceptance"]);
     expect(stagesOf("REQ-010/S-1")).toEqual(["specs", "build"]);
     expect(requiredItems("architecture", "request")).toEqual(ARCHITECTURE_ITEMS);
     expect(semanticItems("architecture", "request")).toEqual(["stories-mapped", "interfaces-defined"]);
