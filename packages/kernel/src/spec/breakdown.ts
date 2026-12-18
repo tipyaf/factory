@@ -31,7 +31,7 @@ export interface BreakdownInput {
 }
 
 const ITEM = /^[-*] (.*)$/;
-const STORY_HEADING = /^S-(\d+)[ \t]+—(?:[ \t]+(.*))?$/;
+const STORY_HEADING = /^S-([1-9]\d*)[ \t]+—(?:[ \t]+(.*))?$/;
 const FIELD = /^(Component|Depends on|Needs):(.*)$/;
 const NEED_ID = /^N-\d+$/;
 const MAX_STORIES = 8;
@@ -78,6 +78,13 @@ function list(value: string): string[] {
   return trimmed.split(",").map((item) => item.trim()).filter((item) => item !== "");
 }
 
+/** A `Needs` value keeps every item, so that `none` or an empty item is reported, not dropped. */
+function needList(value: string): string[] {
+  const trimmed = value.trim();
+  if (trimmed === "") return [];
+  return trimmed.split(",").map((item) => item.trim());
+}
+
 function parseStories(file: SpecFile): Parsed {
   const section = findSection(file, "Stories");
   if (section === undefined) return { file, storiesLine: undefined, sectionLines: [], parsed: [], badHeadings: [] };
@@ -105,7 +112,7 @@ function parseStories(file: SpecFile): Parsed {
       title,
       component: component === undefined || component === "" ? undefined : component,
       dependsOn: list(fields["Depends on"]?.[0]?.value ?? ""),
-      needs: list(fields["Needs"]?.[0]?.value ?? ""),
+      needs: needList(fields["Needs"]?.[0]?.value ?? ""),
       line: heading.line,
     };
     parsed.push({ story, number: Number(match[1]), fields });
@@ -116,7 +123,14 @@ function parseStories(file: SpecFile): Parsed {
 /** The stories of a breakdown as far as the text could be read. Pure. */
 export function readBreakdown(text: string): Breakdown {
   const read = parseSpecText(text);
-  if (!read.ok) return { stories: [] };
+  if (!read.ok) {
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    const closing = lines.indexOf("---", 1);
+    if (lines[0] !== "---" || closing === -1) return { stories: [] };
+    const blanked = [...lines.slice(0, 1), ...lines.slice(1, closing).map((_, index) => (index === 0 ? "format: 1" : "")), ...lines.slice(closing)];
+    const body = parseSpecText(blanked.join("\n"));
+    return body.ok ? { stories: parseStories(body.file).parsed.map((item) => item.story) } : { stories: [] };
+  }
   return { stories: parseStories(read.file).parsed.map((item) => item.story) };
 }
 
@@ -188,7 +202,7 @@ function mappingProblems(parsed: Parsed, input: BreakdownInput): Problem[] {
     problems.push(problem("BREAKDOWN_NO_SCOPE", "request.md has no list item in Scope to map", line));
   }
   for (const need of needs.filter((item) => !listed.has(item.id))) {
-    const text = need.text.slice(0, TEXT_CUT);
+    const text = Array.from(need.text).slice(0, TEXT_CUT).join("");
     problems.push(problem("BREAKDOWN_NEED_UNCOVERED", `${need.id} (${text}) is in no story's Needs`, line));
   }
   return problems;
@@ -203,6 +217,10 @@ export function checkBreakdown(input: BreakdownInput): Problem[] {
     const file = read.file;
     const parsed = parseStories(file);
     found.push(...frontMatterProblems(file, input.folder), ...checkSections(file, { required: ["Stories"], optional: [] }));
+    const sections = file.headings.filter((heading) => heading.level === 2 && heading.text === "Stories");
+    for (const extra of sections.slice(1)) {
+      found.push(problem("SECTION_DUPLICATE", "section `Stories` appears more than once", extra.line));
+    }
     if (parsed.storiesLine !== undefined) {
       if (parsed.sectionLines.every((line) => line.trim() === "")) {
         found.push(problem("SECTION_EMPTY", "section `Stories` is empty", parsed.storiesLine));
