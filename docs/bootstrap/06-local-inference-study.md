@@ -254,4 +254,4 @@ routing_evidence:                  # P-8: promotion to local needs a passed fixt
 - Read-only: nothing installed, downloaded or started; no model was run on this Mac. Every tokens-per-second figure for this machine is an estimate from a formula, flagged as such.
 - Web sources are vendor posts and documentation as of 2026-12-15; the Ollama MLX default status and several licences were not confirmed.
 - The wired-memory limit (about 75 %) and the macOS and apps footprint (4 to 5 GB) are assumptions to be measured.
-- The box-spike facts come from ADR-0071 and the spike handoff, which are on unmerged branches (PR #131, #132) at the time of writing.
+- The box-spike facts come from ADR-0071 and the spike handoff, which were on unmerged branches (PR #131, #132) at the time of writing; both were merged on 2026-12-15 (UTC).

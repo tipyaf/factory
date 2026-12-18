@@ -18,7 +18,12 @@ export const MACOS_MARKERS: readonly RegExp[] = [
   /pinnedClaude/,
   /DARWIN_USER_TEMP_DIR/,
   /ENGINE_SANDBOX_UNAVAILABLE/,
+  /withStoryRepo\(/,
+  /"gate", "specs"/,
 ];
+
+/** A file that branches on the platform itself runs on both and needs no place in the list. */
+const PLATFORM_BRANCH = /expectPlatformRefusal\(|\b(?:skipIf|runIf)\(\s*process\.platform/;
 
 export function parseMacosList(text: string): string[] {
   return text
@@ -70,7 +75,9 @@ export function platformProblems(
   if (list.join("\n") !== [...list].sort().join("\n")) problems.push(`${MACOS_LIST_FILE}: entries must be sorted`);
   for (const file of files) {
     if (seen.has(file)) continue;
-    const marker = MACOS_MARKERS.find((pattern) => pattern.test(read(file)));
+    const text = read(file);
+    if (PLATFORM_BRANCH.test(text)) continue;
+    const marker = MACOS_MARKERS.find((pattern) => pattern.test(text));
     if (marker) problems.push(`needs macOS (${marker.source}) but is not in ${MACOS_LIST_FILE}: ${file}`);
   }
   return problems;

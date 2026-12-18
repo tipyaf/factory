@@ -112,3 +112,57 @@ describe("REQ-016/S-5 the runs report grouped by request", () => {
     ]);
   });
 });
+
+describe("REQ-043/S-7 the runs report by effort, and the gates' verifier runs by request", () => {
+  const effortRecords = [
+    run({ agent: "reviewer", step: "review", target: "REQ-010/S-1", effort: "medium", attempt: 1 }),
+    run({ agent: "reviewer", step: "review", target: "REQ-010/S-1", effort: "medium", attempt: 2 }),
+    run({ agent: "reviewer", step: "review", target: "REQ-010/S-2", effort: "medium", attempt: 1 }),
+    run({ agent: "reviewer", step: "review", target: "REQ-010/S-3", effort: "high", attempt: 1 }),
+    run({ agent: "reviewer", step: "review", target: "REQ-010/S-4", attempt: 1 }),
+    run({ agent: "developer", step: "green", target: "REQ-010/S-1", effort: "medium", attempt: 2 }),
+  ];
+
+  it("REQ-043/S-7/AC-1 groups the reviewer's runs by effort with stories and retried runs", () => {
+    const report = buildReport(effortRecords, { by: "effort", agent: "reviewer" });
+    expect(report.groups.map((group) => group.key)).toEqual(["high", "medium", "none"]);
+    expect(report.groups).toMatchObject([
+      { key: "high", runs: 1, stories: 1, retried: 0 },
+      { key: "medium", runs: 3, stories: 2, retried: 1 },
+      { key: "none", runs: 1, stories: 1, retried: 0 },
+    ]);
+    const lines = formatReport(report).split("\n");
+    const medium = lines.findIndex((line) => line.startsWith("medium: "));
+    expect(lines[medium]?.startsWith("medium: 3 runs, cost ")).toBe(true);
+    expect(lines[medium + 1]).toBe("  stories 2, runs after a refused attempt 1, per story 0.50");
+    expect(lines).toContain("  stories 1, runs after a refused attempt 0, per story 0.00");
+  });
+
+  it("REQ-043/S-7/AC-1 keeps the other groupings free of the stories line", () => {
+    const byAgent = buildReport(effortRecords, { by: "agent" });
+    expect(byAgent.groups.map((group) => [group.key, group.runs])).toEqual([
+      ["developer", 1],
+      ["reviewer", 5],
+    ]);
+    expect(formatReport(byAgent)).not.toContain("stories");
+    const reviewerOnly = buildReport(effortRecords, { by: "agent", agent: "reviewer" });
+    expect(reviewerOnly.groups.map((group) => [group.key, group.runs])).toEqual([["reviewer", 5]]);
+  });
+
+  it("REQ-043/S-7/AC-2 keys the gates' verifier runs apart from the build runs of a request", () => {
+    const report = buildReport(
+      [
+        run({ target: "REQ-010/S-1", step: "verify", agent: "verifier", cost_computed: 1 }),
+        run({ target: "REQ-010/S-1", step: "red", agent: "test-author", cost_computed: 2 }),
+        run({ target: "REQ-010", step: "verify", agent: "verifier", cost_computed: 0.5 }),
+        run({ target: "REQ-011/S-1", step: "green", cost_computed: 3 }),
+      ],
+      { by: "request" },
+    );
+    expect(report.groups.map((group) => [group.key, group.runs, group.cost])).toEqual([
+      ["REQ-010", 1, 2],
+      ["REQ-010 gates", 2, 1.5],
+      ["REQ-011", 1, 3],
+    ]);
+  });
+});

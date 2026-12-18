@@ -25,6 +25,8 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Update the existing tests the story names under "Existing tests to update", in the same red commit.
 - Reuse the existing test helpers listed in the prompt.
 - Run only the story's tests, with the test commands given in the prompt.
+- Before you finish, run the linter and the type check on the test files you wrote (`pnpm exec eslint <files>` and `pnpm exec tsc --noEmit -p <component>/tsconfig.json`).
+- For every protection the story claims (a refusal, a limit, a sandbox, a guard), write a canary test that tries to get past it and expects the refusal.
 - Check that every test fails now, for the right reason: an assertion that does not hold yet, or an import of a file the story predicts and that does not exist yet. A test that passes before the code is written proves nothing.
 
 - For a story with `kind: tests`, the tests prove behaviour the current code already has: each must pass. The prompt names the predicted files outside the source folder you may also write.
@@ -40,6 +42,8 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Skip, focus or weaken a test.
 - Put an asymmetric matcher (`expect.stringContaining`, `expect.any`, …) as a property value in an object literal: it is typed `any`, and the typed linter rejects it once the code exists. Assert that field on its own.
 - Run git commit; the factory commits after its checks.
+- Write a fixed temp path (`/tmp/…`, `/private/tmp/…`): make temp folders with `mkdtemp(join(tmpdir(), …))`; the factory sets `TMPDIR`.
+- Assume a test runs on macOS: a test that runs an agent or the specs gate (`withStoryRepo`, `fx gate specs`) runs only on macOS and its file must be listed in `scripts/macos-integration-tests.txt`; say so in the story's Notes when it is not yet listed.
 
 ## Test budget
 - Per acceptance criterion: one happy case and one rejection case.

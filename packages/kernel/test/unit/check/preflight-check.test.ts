@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import * as checker from "../../../../../scripts/preflight-check.ts";
+
+type Problem = string | { readonly message: string };
+type CheckPreflight = (text: string, expected: { readonly head: string; readonly base?: string }) => readonly Problem[];
+
+const { checkPreflight } = checker as unknown as { readonly checkPreflight: CheckPreflight };
+
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const C = "c".repeat(40);
+
+const S1_STEPS = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck"];
+const STEPS = [...S1_STEPS, "npx"];
+
+function stepLine(name: string): string {
+  return name === "test-macos" ? "step test-macos skip not macOS" : `step ${name} pass ok`;
+}
+
+function block(options: { readonly platform?: string; readonly lines?: readonly string[] } = {}): string {
+  return [
+    "Some pull request text.",
+    "",
+    "<!-- preflight v1 -->",
+    "preflight v1",
+    `head ${A}`,
+    `base ${B}`,
+    `platform ${options.platform ?? "linux"}`,
+    ...(options.lines ?? STEPS.map(stepLine)),
+    "result pass",
+    "<!-- /preflight -->",
+    "",
+  ].join("\n");
+}
+
+function messages(problems: readonly Problem[]): string[] {
+  return problems.map((problem: Problem) => (typeof problem === "string" ? problem : problem.message));
+}
+
+describe("preflight block checker", () => {
+  it("REQ-043/S-1/AC-1 gives no problem for a computed block with the expected head", () => {
+    expect(messages(checkPreflight(block(), { head: A }))).toEqual([]);
+    expect(messages(checkPreflight(block(), { head: A, base: B }))).toEqual([]);
+  });
+
+  it("REQ-043/S-1/AC-1 refuses a stale head, a failed step under result pass, and a missing block", () => {
+    expect(messages(checkPreflight(block(), { head: C }))).toEqual([`head is ${A}, expected ${C}`]);
+    const failed = STEPS.map((name) => (name === "lint" ? "step lint fail exit 1" : stepLine(name)));
+    const failedProblems = messages(checkPreflight(block({ lines: failed }), { head: A }));
+    expect(failedProblems).toContain("step lint failed");
+    expect(failedProblems).toContain("result pass does not follow from the steps");
+    expect(messages(checkPreflight("A pull request body without any block.\n", { head: A }))).toEqual(["no preflight block"]);
+  });
+
+  it("REQ-043/S-1/AC-1 refuses a missing step and a macOS skip on darwin", () => {
+    const withoutFlaky = STEPS.filter((name) => name !== "flaky").map(stepLine);
+    expect(messages(checkPreflight(block({ lines: withoutFlaky }), { head: A }))).toContain("step flaky missing");
+    expect(messages(checkPreflight(block({ platform: "darwin" }), { head: A }))).toContain("step test-macos skipped without its reason");
+    for (const missing of ["preflight v1", `base ${B}`, "platform linux"]) {
+      const malformed = block().replace(`${missing}\n`, "");
+      expect(malformed).not.toBe(block());
+      expect(messages(checkPreflight(malformed, { head: A })), `a block without "${missing}"`).not.toEqual([]);
+    }
+    const unknown = [...STEPS.map(stepLine), "step deploy pass ok"];
+    expect(messages(checkPreflight(block({ lines: unknown }), { head: A })), "a block with an unknown step").not.toEqual([]);
+  });
+
+  it("REQ-043/S-2/AC-7 requires the npx step after shellcheck", () => {
+    expect(messages(checkPreflight(block({ lines: S1_STEPS.map(stepLine) }), { head: A }))).toContain("step npx missing");
+    expect(messages(checkPreflight(block({ lines: [...S1_STEPS.map(stepLine), "step npx pass"] }), { head: A }))).toEqual([]);
+  });
+});

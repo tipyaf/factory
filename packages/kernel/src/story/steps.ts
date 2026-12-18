@@ -48,6 +48,8 @@ export interface StepRecord {
   /** `environment_refused`: its problems are in `problems`. */
   /** `red_refused`: the attempt, from 1; its problems are in `problems`. */
   readonly attempt?: number;
+  /** `red_refused`: true when the refusal is the pre-check's (lint and type check before the red gate), not the red gate's. */
+  readonly precheck?: boolean;
   /** `review`: the findings with their class. */
   readonly findings?: readonly ClassifiedFinding[];
   /** `request_checked`: the integration tip, the result and each check's outcome. */

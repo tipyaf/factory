@@ -90,7 +90,7 @@ Level: unit
 - **IDs**: request `REQ-<3+ digits>`; story `S-<n>`; full forms `REQ-002/S-2` and `REQ-002/S-2/AC-1`. `REQ-010` is reserved for test fixtures of the kernel and is never a real request: the loop finds a story's tests by their AC IDs, and kernel tests already use `REQ-010/S-1/AC-…` in their sources.
 - **Tests** name the full AC ID at the start of their title: `it("REQ-002/S-2/AC-1 rejects an unknown format version", …)`.
 - `depends_on` lists stories of the same request; cross-request dependencies go through the request's `Notes` until W2.
-- No status, step or date in spec files: those are state records.
+- No status, step or date in spec files: those are state records. The same holds for the plan and bootstrap documents ([03-waves.md](03-waves.md), [04-user-needs.md](04-user-needs.md), the READMEs): a status is computed from records, never written by hand ([README.md](README.md), build process rules).
 
 ## Architecture plan (from W2)
 
@@ -179,7 +179,7 @@ Every test names the full ID of the AC it proves at the start of its title.
 
 ## State records (L0–L2)
 
-JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`. Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
+JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`) and `questions.jsonl` (the question inbox). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
 
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored.
 
