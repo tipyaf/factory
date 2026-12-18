@@ -171,7 +171,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   await rm(file, { force: true });
   const templates = await promptTemplates();
   const prompt = isBreakdown
-    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", breakdownPath: mainPath, breakdownText: mainText, items, checklistText })
+    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
     : isPlan
     ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest

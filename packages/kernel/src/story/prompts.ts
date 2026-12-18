@@ -319,7 +319,7 @@ const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interface
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
-    .split("\n")
+    .split(/\r\n|\r|\n/)
     .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
@@ -355,6 +355,7 @@ export interface BreakdownVerdictPromptInput {
   readonly breakdownText: string;
   readonly items: readonly string[];
   readonly checklistText: string;
+  readonly checklistPath?: string;
   readonly templates: PromptTemplates;
 }
 
@@ -377,6 +378,7 @@ export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): stri
     "request-text": input.requestText.trim(),
     "breakdown-path": input.breakdownPath,
     "breakdown-text": neutralise(input.breakdownText.trim()),
-    checklist: input.checklistText.trim(),
+    "checklist-path": input.checklistPath ?? `${input.requestPath.replace(/[^/]*$/, "")}checklists/breakdown.yaml`,
+    checklist: neutralise(input.checklistText.trim()),
   });
 }
