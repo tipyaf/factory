@@ -1498,3 +1498,4 @@
 {"at":"2026-12-18T17:48:48.685Z","level":"L1","target":"REQ-043/S-2","step":"verify","run_id":"run-20261218T174848629Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-18T18:00:04.276Z","level":"L1","target":"REQ-043/S-2","step":"verify","run_id":"run-20261218T180004221Z-0000","stage":"specs","result":"fail"}
 {"at":"2026-12-18T18:01:21.364Z","level":"L1","target":"REQ-043/S-2","step":"verify","run_id":"run-20261218T180121305Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T18:29:14.542Z","level":"L1","target":"REQ-043","step":"request_checked","head":"bfdad1c6b9225a0bd63cde8a96ad86ffeca2db9f","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
