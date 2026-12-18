@@ -3,18 +3,20 @@
  * Context guard (ADR-0069): a Claude Code hook that applies the factory's context rule
  * to every session on this repository.
  *
- * Run on SessionStart, UserPromptSubmit and PostToolUse (see .claude/settings.json).
+ * Run on SessionStart, UserPromptSubmit, PostToolUse and PreToolUse (see .claude/settings.json).
  * It estimates how full the session's context window is from the transcript, and when
  * the session enters a new band it injects one short instruction (additionalContext).
- * It never blocks: any error, missing input or unknown shape ends silently with exit 0.
+ * It never blocks below the stop; at the stop, PreToolUse refuses every tool call but reading
+ * and writing the handoff and the coordination log. Any error, missing input or unknown shape
+ * ends silently with exit 0.
  *
  * Plain JavaScript with no dependency, so it runs on whatever `node` the hook shell finds
  * (the hook shell may not use the repository's Node version).
  */
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
-import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, sep } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
@@ -488,12 +490,111 @@ export function reportError(error, env, now = Date.now()) {
   process.stderr.write(`context-guard: ${line}`);
 }
 
+/** Tools that only read, or only stop work: allowed at the stop. */
+const STOP_ALLOWED_TOOLS = new Set(["Read", "Grep", "Glob", "TaskStop", "KillShell"]);
+/** Tools that write a file: allowed at the stop only inside the handoff folder or on the coordination log. */
+const STOP_WRITE_TOOLS = new Set(["Write", "Edit"]);
+
+/** @param {string} path @returns {string | null} */
+function realOf(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {string} child
+ * @param {string} parent
+ */
+function isInside(child, parent) {
+  const base = parent.endsWith(sep) ? parent : parent + sep;
+  return child === parent || child.startsWith(base);
+}
+
+/** @param {string} path */
+function isLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a `Write` or `Edit` of `target` is allowed at the stop (ADR-0069): inside the
+ * handoff folder, or the coordination log, decided on real paths. A path that cannot be
+ * resolved is refused.
+ * @param {unknown} target
+ * @param {string} projectDir
+ * @param {string} handoffDir
+ * @param {Record<string, string | undefined>} env
+ */
+export function writeAllowedAtStop(target, projectDir, handoffDir, env) {
+  if (typeof target !== "string" || !isAbsolute(target)) return false;
+  const parent = realOf(dirname(target));
+  if (parent === null || isLink(target)) return false;
+  const main = mainCheckout(projectDir);
+  const log = join(dirname(main), "factory-coord.md");
+  const realLog = realOf(log);
+  const realTarget = realOf(target);
+  if (realLog !== null && realTarget === realLog) return true;
+  const handoff = realOf(handoffDir);
+  if (handoff === null) return false;
+  const home = realOf(env["HOME"] ?? homedir());
+  const protectedFolders = [realOf(projectDir), realOf(main)];
+  if (handoff === dirname(handoff) || handoff === home) return false;
+  for (const folder of protectedFolders) {
+    if (folder !== null && (isInside(handoff, folder) || isInside(folder, handoff))) return false;
+  }
+  return isInside(parent, handoff);
+}
+
+/**
+ * @param {number} pct
+ * @param {GuardConfig} config
+ * @param {string} handoffDir
+ */
+export function denyMessage(pct, config, handoffDir) {
+  return `[context-guard] Context at ${String(pct)} % (stop ${String(config.stop)} %): new work is refused. Write the handoff in ${handoffDir}/<task-name>.md (checklist: docs/bootstrap/context-handoff.md) and ask for a clear and a restart from it.`;
+}
+
 /**
  * @param {string} event
  * @param {string} text
  */
 function output(event, text) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
+}
+
+/**
+ * PreToolUse: at the stop, refuses the call unless it is allowed. Never writes the state file.
+ * @param {Record<string, unknown>} input
+ * @param {Record<string, string | undefined>} env
+ */
+function preToolUse(input, env) {
+  const tool = input["tool_name"];
+  const transcript = input["transcript_path"];
+  if (typeof tool !== "string" || typeof transcript !== "string" || transcript === "") return;
+  const projectDir = env["CLAUDE_PROJECT_DIR"] ?? (typeof input["cwd"] === "string" ? input["cwd"] : process.cwd());
+  const config = loadConfig(projectDir, env);
+  const usage = latestUsage(readTail(transcript));
+  if (usage === null) return;
+  const pct = percent(usage.tokens, windowSize(usage.tokens, env["FACTORY_CONTEXT_WINDOW"], config.window));
+  if (bandFor(pct, config) !== "stop") return;
+  const handoffDir = handoffDirFor(projectDir, env["FACTORY_HANDOFF_DIR"]);
+  if (STOP_ALLOWED_TOOLS.has(tool)) return;
+  if (STOP_WRITE_TOOLS.has(tool)) {
+    const toolInput = input["tool_input"];
+    const target = isRecord(toolInput) ? toolInput["file_path"] : undefined;
+    if (writeAllowedAtStop(target, projectDir, handoffDir, env)) return;
+  }
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denyMessage(pct, config, handoffDir) },
+    }),
+  );
 }
 
 /**
@@ -510,6 +611,11 @@ export function run(stdin, env) {
   const sessionId = input["session_id"];
   const event = input["hook_event_name"];
   if (typeof sessionId !== "string" || sessionId === "" || typeof event !== "string") return;
+
+  if (event === "PreToolUse") {
+    preToolUse(input, env);
+    return;
+  }
 
   const dir = stateDir(env);
   mkdirSync(dir, { recursive: true });
