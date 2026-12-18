@@ -50,6 +50,8 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-34 | W2, lot 2.17 (user, 2026-12-16) | Signed one-line installer, part of R-C | to specify |
 | P-35 | After lot 2.16 | Private repository, decided by the user 2026-12-16; before the switch, measure the Actions minutes a private repository would cost and tell the user | to specify |
 | UN-26 + P-40 | W2, lot 2.19, before lots 2.15 to 2.17; then every new piece of work | Computed status: plan as data, `fx status`, exit-check invariants | specified (REQ-044) |
+| UN-27 | W4 (with UN-3; an idea to refine, not a decision) | Tracking view in the factory UI, at least in the dev section | to specify |
+| UN-28 | Naming only; no rename planned yet | Product name "Factoria" | to specify |
 | P-41 | Not before W4 (user, 2026-12-16: "not planned until W4") | Sprints and suggested reordering | to specify |
 | P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
@@ -90,6 +92,8 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-24 | **Know where every lot stands.** Lots run in parallel when it saves time, but at any moment the orchestrator knows, for each lot in flight, what is expected, what is done and what remains, also after a context clear. The spec, not a chat or a handoff, is the source of truth for what is built. | Fix | all |
 | UN-25 | **Token cost in line with output.** Token use is far too high for what the factory produces. It must be measured per request and per lot and brought down. | Fix | W2 close-out, then all |
 | UN-26 | **Status computed, never declared.** What works and stays reliable is what a script checks. The state of every lot, wave, request and need is computed by a script from the plan, the records, git and CI; no document, label or table keeps a status by hand. LLM judgments stay (specs, code, design, reviews), each leaving a structured record a script checks. Every new piece of work applies it once REQ-042 and REQ-043 are done. Stated 2026-12-16, with "finish W2 fast": no new W2 scope beyond what is planned. | Fix | W2 (lot 2.19), then all |
+| UN-27 | **Tracking view in the factory UI.** The wave and story tracking view built as a local board (mock-up outside the repository) is very practical, and the user wants it reachable in the factory interface, at least in the dev section. It shows every wave with a progress bar, its name and a short description; a click on a wave shows its lots and stories with status, dates and open questions. All data is computed by script from the plan, records, git and CI, never entered by hand (UN-26). Stated 2026-12-19. It is an idea to refine, not a decision: the user does not yet know what the factory UI will look like, or whether the view will be needed. It serves as inspiration for the UI (with UN-3 and UN-18) and may be deepened later. | Add | W4 |
+| UN-28 | **Product name "Factoria".** The product will be called Factoria. Stated 2026-12-19. Nothing is renamed in the repository for now; the rename gets its own request when the user decides. | Add | Later |
 
 ## Proposals (to discuss, not decided)
 
