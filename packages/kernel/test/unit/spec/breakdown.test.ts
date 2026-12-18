@@ -205,4 +205,54 @@ describe("REQ-031/S-1 the breakdown checker and reader", () => {
     expect(long?.message).not.toContain("TAILX");
     expect(long?.message).not.toContain("and these");
   });
+
+  it("REQ-031/S-1/AC-5 a Needs field that names no need is a problem", () => {
+    const allNeeds = BREAKDOWN.replaceAll(/^Needs: .*$/gm, "Needs: N-1, N-2, N-3");
+    for (const needs of ["Needs: none", "Needs: ,"]) {
+      const problems = check(atLine(allNeeds, 19, needs));
+      const atField = problems.filter(
+        (found) => found.line === 19 && (found.code === "BREAKDOWN_NEED_UNKNOWN" || found.code === "BREAKDOWN_STORY_FIELD"),
+      );
+      expect(atField.length, `${needs}: ${JSON.stringify(problems)}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("REQ-031/S-1/AC-5 the cut of an uncovered need's text keeps whole characters", () => {
+    const emoji = "\u{1F600}";
+    const head = `${"x".repeat(59)}${emoji}`; // 60 characters, 61 code units
+    const uncovered = check(WITHOUT_S3, REQUEST.replace("- Gamma", `- ${head} tail`)).find((found) => found.code === "BREAKDOWN_NEED_UNCOVERED");
+    const message = uncovered?.message ?? "";
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(message), message).toBe(false);
+    expect(message).toContain(head);
+    expect(message).not.toContain("tail");
+  });
+
+  it("REQ-031/S-1/AC-3 a zero-padded story number is not a story heading of the form S-<n>", () => {
+    const text = swap(BREAKDOWN, "### S-1 — Double the input", "### S-01 — Double the input");
+    const problems = check(text);
+    const atHeading = problems.filter(
+      (found) => found.line === 6 && (found.code === "BREAKDOWN_STORY_HEADING" || found.code === "BREAKDOWN_STORY_NUMBERING"),
+    );
+    expect(atHeading.length, JSON.stringify(problems)).toBeGreaterThan(0);
+  });
+
+  it("REQ-031/S-1/AC-3 a second Stories section is not silently ignored", () => {
+    const text = `${BREAKDOWN}## Stories\n### S-4 — Cube the input\nComponent: web\nDepends on: S-7\n`;
+    const second = text.split("\n").lastIndexOf("## Stories") + 1;
+    const problems = check(text);
+    for (const found of problems) expect(found.path).toBe("breakdown.md");
+    expect(
+      problems.filter((found) => found.line >= second),
+      JSON.stringify(problems),
+    ).not.toEqual([]);
+  });
+
+  it("REQ-031/S-1/AC-2 the reader returns the stories of a body whose front matter is not valid YAML", () => {
+    const text = swap(BREAKDOWN, "request: REQ-010", "request: [REQ-010");
+    expect(readBreakdown(text).stories).toEqual([
+      { id: "S-1", title: "Double the input", component: "kernel", dependsOn: [], needs: ["N-1"], line: 6 },
+      { id: "S-2", title: "Halve the input", component: "kernel", dependsOn: ["S-1"], needs: ["N-1", "N-2"], line: 11 },
+      { id: "S-3", title: "Square the input", component: "kernel", dependsOn: [], needs: ["N-3"], line: 16 },
+    ]);
+  });
 });
