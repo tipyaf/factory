@@ -6,6 +6,7 @@
   "coverageAnalysis": "perTest",
   "reporters": ["json", "clear-text"],
   "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
+  "tsconfigFile": "tsconfig.stryker-unused.json",
   "tempDirName": ".stryker-tmp",
   "cleanTempDir": "always",
   "thresholds": { "high": 90, "low": 80, "break": null }

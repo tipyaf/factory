@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import ts from "typescript";
+import ts from "typescript6";
 import { describe, expect, it } from "vitest";
 
 const SOURCE = new URL("../../../src/story/prompts.ts", import.meta.url);
