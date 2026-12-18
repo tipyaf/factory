@@ -1,7 +1,7 @@
 import { basename, join, relative, sep } from "node:path";
 import { problem } from "./common.ts";
 import type { SpecFs } from "./fs.ts";
-import { checkArchitecture } from "./architecture.ts";
+import { checkArchitecture, checkPlanAgainstBreakdown } from "./architecture.ts";
 import { checkBreakdown } from "./breakdown.ts";
 import { readComponentPathMap, readComponentPaths, readDecisionsPath, readProjectComponents } from "./project.ts";
 import { checkPlaybook } from "./playbook.ts";
@@ -115,6 +115,10 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
       files++;
       const listed = checkBreakdown({ folder: basename(folder), text: breakdownText, requestText, componentIds });
       problems.push(...listed.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
+      if (planText !== undefined) {
+        const compared = checkPlanAgainstBreakdown(planText, breakdownText);
+        problems.push(...compared.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
+      }
     }
 
     const adrDir = join(folder, "adr");

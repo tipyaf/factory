@@ -63,6 +63,24 @@ export async function planRecordProblems(input: {
   return checkGateRecord(latest, root, fs);
 }
 
+/** A request with a `breakdown.md` needs its passing `breakdown` gate for the plan's, and fingerprints the file (REQ-031/S-6). */
+async function breakdownUpstream(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly request: string;
+  readonly records: readonly GateRecord[];
+  readonly fs: SpecFs;
+}): Promise<{ paths: string[]; problems: Problem[] }> {
+  const { root, folder, request, records, fs } = input;
+  const path = `${folder}/breakdown.md`;
+  if ((await fs.readText(join(root, path))) === undefined) return { paths: [], problems: [] };
+  const latest = records.findLast((record) => record.stage === "breakdown" && record.target === request);
+  if (latest?.result !== "pass") {
+    return { paths: [path], problems: [{ ...problem("BREAKDOWN_NOT_GATED", `breakdown.md of ${request} has no passing breakdown gate`, 1), path }] };
+  }
+  return { paths: [path], problems: await checkGateRecord(latest, root, fs) };
+}
+
 export interface RequestUpstream {
   readonly stories: readonly string[];
   readonly rules: string[];
@@ -90,7 +108,8 @@ export async function requestUpstream(input: {
   }
   if (stage === "architecture") {
     const upstream = await planUpstream({ root, folder, planText, fs });
-    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...upstream.rules], extra: upstream.paths, problems: [] };
+    const breakdown = await breakdownUpstream({ root, folder, request, records, fs });
+    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...upstream.rules], extra: [...upstream.paths, ...breakdown.paths], problems: breakdown.problems };
   }
   if (stage !== "specs") return { stories, rules: [], extra: undefined, problems: [] };
   const paths = stories.flatMap((id) => Object.keys(records.findLast((record) => record.stage === "specs" && record.target === `${request}/${id}`)?.fingerprints ?? {}));
