@@ -1,4 +1,4 @@
-import { buildReport, formatReport, type GroupBy } from "../../measure/report.ts";
+import { buildReport, isIsoDate, formatReport, type GroupBy } from "../../measure/report.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { readRunRecords } from "../../state/runs.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -25,7 +25,7 @@ function parseArgs(args: readonly string[]): ReportArgs | undefined {
     if (value === undefined) return undefined;
     if (flag === "--target") target = value;
     else if (flag === "--agent") agent = value;
-    else if (flag === "--since" && !Number.isNaN(Date.parse(value))) since = value;
+    else if (flag === "--since" && isIsoDate(value)) since = value;
     else if (flag === "--by" && GROUPINGS.includes(value)) by = value as GroupBy;
     else return undefined;
   }

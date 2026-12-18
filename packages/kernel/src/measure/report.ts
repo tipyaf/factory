@@ -38,6 +38,11 @@ export interface RunsReport {
 
 const CATEGORIES = ["input", "cache_write_5m", "cache_write_1h", "cache_read", "output"] as const;
 
+/** Whether the text is an ISO date (`2026-12-16`) or an ISO date-time that names a real instant. Pure. */
+export function isIsoDate(text: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(text) && !Number.isNaN(Date.parse(text));
+}
+
 export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
