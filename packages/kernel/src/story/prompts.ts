@@ -94,6 +94,25 @@ export function redPrompt(input: RedPromptInput): string {
   });
 }
 
+export interface RedCheckPromptInput {
+  readonly target: string;
+  readonly testDir: string;
+  /** The lint and type problems of the pre-check. */
+  readonly problems: readonly Pick<Problem, "code" | "message">[];
+  readonly writableFiles?: readonly string[];
+  readonly templates: PromptTemplates;
+}
+
+/** The prompt of the test author run that fixes the lint and type problems of its own tests (REQ-043/S-5). Pure. */
+export function redCheckPrompt(input: RedCheckPromptInput): string {
+  return render(input.templates, "red-check", {
+    target: input.target,
+    "test-dir": input.testDir,
+    "writable-files": (input.writableFiles ?? []).join(", "),
+    problems: problemLines(input.problems).join("\n"),
+  });
+}
+
 export interface DisputePromptInput {
   readonly target: string;
   readonly storyPath: string;

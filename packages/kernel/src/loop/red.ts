@@ -9,7 +9,7 @@ import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { testCheckProblems } from "../story/green.ts";
-import { redPrompt } from "../story/prompts.ts";
+import { redCheckPrompt, redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
 import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { redEnvironment } from "../engine/toolchain.ts";
@@ -172,13 +172,33 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     questionProblems = [];
+    const changed = await changedFiles(worktree);
+    const precheck = [...(await redLint(worktree, changed, testDir, root)), ...(await redTypeCheck(context, changed, testDir))];
+    if (precheck.length > 0) {
+      await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, precheck: true, problems: precheck.map((item) => recorded(item)) });
+      const fixPrompt = redCheckPrompt({ templates: await promptTemplates(), target, testDir, problems: precheck, writableFiles });
+      const fixRun = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt: fixPrompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+      if (!fixRun.ok) return { ok: false, problems: fixRun.problems };
+      const fixPaused = await usagePause(context, clock, fixRun);
+      if (fixPaused.length > 0) return { ok: false, problems: fixPaused };
+      const fixInfra = await infraDefect(context, clock, fixRun);
+      if (fixInfra.length > 0) return { ok: false, problems: fixInfra };
+      const fixAsked = await handleQuestion(context, clock, "test-author");
+      if (fixAsked.stop !== undefined) return { ok: false, problems: fixAsked.stop };
+      if (fixAsked.invalid !== undefined) {
+        problems = [];
+        questionProblems = [...fixAsked.invalid];
+        output = "";
+        continue;
+      }
+    }
     ({ problems, output } = await redGate(context, budget));
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
       await appendStep(root, { at: clock(), level: config.level, target, step: "red", fingerprints });
-      return { ok: true, detail: `red committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
+      return { ok: true, detail: `red committed after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}` };
     }
   }
   const failed = [...problems, ...questionProblems];
