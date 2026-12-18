@@ -7,7 +7,7 @@
 - **Order**: each wave builds the tool that builds the next one. W0 kernel (L0) → W1 one complete story loop (L1) → W2 chained stages (target L2) → W3 core: API, database, Runner, events → W4 UI, auth, PWA and push → W5 switch: the factory builds itself (target L3), deployment, mutation, UI acceptance → W6 onboarding, multiple providers, improvement.
 - **Lot** = one request = one PR (ADR-0016), 3 to 8 stories. A wave is several lots and ends with a **wave review**: promotion criteria checked (ADR-0052), measurements read, plan for the next wave adjusted.
 - Specs of a wave are written at its start, in the current format, by the means of the current level (by hand at L0, by the spec writer from W1 on).
-- Plan: `docs/bootstrap/03-waves.md`.
+- Plan: `.factory/plan.yaml` (REQ-044); the lot tables of `docs/bootstrap/03-waves.md` are generated from it.
 
 ## Consequences
 - No UI before W4: the pre-factory is driven from the command line and git (ADR-0005).
