@@ -532,14 +532,10 @@ function isLink(path) {
  * @param {Record<string, string | undefined>} env
  */
 export function writeAllowedAtStop(target, projectDir, handoffDir, env) {
-  if (typeof target !== "string" || !isAbsolute(target)) return false;
+  if (typeof target !== "string" || !isAbsolute(target) || target.endsWith(sep)) return false;
   const parent = realOf(dirname(target));
   if (parent === null || isLink(target)) return false;
   const main = mainCheckout(projectDir);
-  const log = join(dirname(main), "factory-coord.md");
-  const realLog = realOf(log);
-  const realTarget = realOf(target);
-  if (realLog !== null && realTarget === realLog) return true;
   const handoff = realOf(handoffDir);
   if (handoff === null) return false;
   const home = realOf(env["HOME"] ?? homedir());
@@ -548,6 +544,8 @@ export function writeAllowedAtStop(target, projectDir, handoffDir, env) {
   for (const folder of protectedFolders) {
     if (folder !== null && (isInside(handoff, folder) || isInside(folder, handoff))) return false;
   }
+  const realLog = realOf(join(dirname(main), "factory-coord.md"));
+  if (realLog !== null && realOf(target) === realLog) return true;
   return isInside(parent, handoff);
 }
 
