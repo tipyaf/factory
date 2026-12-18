@@ -21,7 +21,7 @@ The orchestrator's handoff also holds a **Lots in flight** table, so that no lot
 | Lot | Request | Session | Expected | Done | Remaining | Last report (UTC) |
 |---|---|---|---|---|---|---|
 
-A lot stays in the table until it has landed and its records are complete. Each session that runs a lot reports what it did, where it stands and what remains, in the coordination log, at least when it starts, at each stage end and when it stops; the orchestrator copies the last report into the table.
+The table is generated, never kept by hand (determinism principle, [README](README.md)): once lot 2.19 lands, `fx status` computes it, expected from the plan's stories, done from the landed records, remaining as the difference, last activity from the last record or pull request, and the handoff pastes its output with the commit it was computed at. Until then the orchestrator computes it from `.factory/state`, [03-waves.md](03-waves.md) and the coordination log, and says so. A lot stays in the table until it has landed and its records are complete. Each session that runs a lot reports what it did, where it stands and what remains, in the coordination log, at least when it starts, at each stage end and when it stops.
 
 ## Template
 

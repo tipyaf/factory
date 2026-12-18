@@ -4,7 +4,7 @@ Decided since the first draft: backend language (ADR-0038), acceptance agent (AD
 
 | # | Decision | When |
 |---|---|---|
-| 1 | Multi-provider library confirmation (ADR-0046, Proposed) | Wave-1 spike |
+| 1 | Multi-provider library confirmation (ADR-0046: rejected for the MVP on 2026-12-09, checked again when a second provider returns) | W6 |
 | 2 | OpenAI retention terms; Copilot product terms for automated use | Before integrating each provider |
-| 4 | Stuck detection thresholds for the dev loop | Calibrated from wave-1 data |
+| 4 | Stuck detection thresholds for the dev loop | Calibrated from run records by REQ-025 (lot 2.5, `measure/thresholds.ts`) |
 | 9 | Acceptance of mobile apps built for projects (the factory UI itself: ADR-0050) | First mobile project |
