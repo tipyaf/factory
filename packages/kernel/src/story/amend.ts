@@ -49,18 +49,23 @@ export function staleSpecsTargets(input: StaleSpecsInput): string[] {
 }
 
 export interface AmendStepsInput extends StaleSpecsInput {
+  /** `absent`: no `breakdown.md`; `valid`: a valid passing `breakdown` record; `stale`: the file without one. Defaults to `absent`. */
+  readonly breakdown?: "absent" | "valid" | "stale";
   /** `absent`: no `architecture.md`; `valid`: a valid passing `architecture` record; `stale`: the file without one. */
   readonly plan: "absent" | "valid" | "stale";
 }
 
 export interface AmendStep {
-  readonly stage: "architecture" | "specs";
+  readonly stage: "breakdown" | "architecture" | "specs";
   readonly target: string;
 }
 
-/** The gates of a request amendment, in order: a stale plan, the stale stories, then the request when it has stories (REQ-030/S-6). Pure. */
+/** The gates of a request amendment, in order: a stale breakdown, a stale plan, the stale stories, then the request when it has stories (REQ-030/S-6). Pure. */
 export function amendSteps(input: AmendStepsInput): AmendStep[] {
-  const plan: AmendStep[] = input.plan === "stale" ? [{ stage: "architecture", target: input.request }] : [];
+  const plan: AmendStep[] = [
+    ...(input.breakdown === "stale" ? [{ stage: "breakdown" as const, target: input.request }] : []),
+    ...(input.plan === "stale" ? [{ stage: "architecture" as const, target: input.request }] : []),
+  ];
   if (input.stories.length === 0) return plan;
   return [...plan, ...staleSpecsTargets(input).map((target): AmendStep => ({ stage: "specs", target }))];
 }

@@ -3,7 +3,7 @@ import { TARGET } from "../../gate/checklist.ts";
 import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { amendSpec } from "../../loop/amend.ts";
 import { runArchitect, runArchitectGated } from "../../loop/architect.ts";
-import { runPlanner } from "../../loop/planner.ts";
+import { runPlanner, runPlannerGated } from "../../loop/planner.ts";
 import { specWrite, specWriteGated } from "../../loop/spec-write.ts";
 import { isRequestId } from "../../story/amend.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
@@ -11,7 +11,7 @@ import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn>\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
+const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn> [--no-gate]\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
 
 async function amend(base: CommandContext, all: readonly string[]): Promise<number> {
   const trailing = all.at(-1) === "--json";
@@ -35,14 +35,14 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     ...outcome.gates.flatMap((record) => record.problems),
   ];
   if (context.json) {
-    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, architecture: outcome.architecture, superseded: outcome.superseded, gates: outcome.gates, problems }) + "\n");
+    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, breakdown: outcome.breakdown, architecture: outcome.architecture, superseded: outcome.superseded, gates: outcome.gates, problems }) + "\n");
   } else {
     const lines = outcome.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}\n`);
     const gates = outcome.gates.map((record) => `gate ${record.stage} ${record.target}: ${record.result}\n`);
     const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
     const superseded = outcome.superseded.length === 0 ? "" : `, review superseded ${outcome.superseded.join(", ")}`;
     const skipped = outcome.verifierSkipped.length === 0 ? "" : `verifier skipped: ${outcome.verifierSkipped.join(", ")}\n`;
-    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${[...(outcome.architecture ? ["architecture"] : []), ...outcome.regated].join(", ")}${superseded}\n${skipped}` : "";
+    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${[...(outcome.breakdown ? ["breakdown"] : []), ...(outcome.architecture ? ["architecture"] : []), ...outcome.regated].join(", ")}${superseded}\n${skipped}` : "";
     context.stdout([...lines, ...gateLines, ...gates, last].join(""));
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;
@@ -128,7 +128,8 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
   const args = trailing ? all.slice(0, -1) : all;
   const context: CommandContext = trailing ? { ...base, json: true } : base;
   const [request, ...extra] = args;
-  if (request === undefined || !REQUEST_TARGET.test(request) || extra.length > 0) {
+  const noGate = extra.length === 1 && extra[0] === "--no-gate";
+  if (request === undefined || !REQUEST_TARGET.test(request) || (extra.length > 0 && !noGate)) {
     context.stderr(USAGE);
     return EXIT.usage;
   }
@@ -137,14 +138,24 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
-  const outcome = await runPlanner({ root, request });
-  const problems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
+  const outcome = noGate ? { ...(await runPlanner({ root, request })), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await runPlannerGated({ root, request });
+  const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
+  const problems = [...copyProblems, ...outcome.gateProblems];
   if (context.json) {
-    context.stdout(JSON.stringify({ request, written: outcome.written, problems }) + "\n");
-  } else if (outcome.ok) {
+    const gates = outcome.gates.map((record) => ({ target: record.target, result: record.result, problems: record.problems }));
+    context.stdout(JSON.stringify({ request, written: outcome.written, gates, problems }) + "\n");
+  } else if (!outcome.gated && outcome.ok) {
     context.stdout(`spec breakdown ${request}: breakdown written, ${String(outcome.stories)} stories\nnext: fx spec amend ${request} --reason "<text>"\n`);
-  } else {
+  } else if (!outcome.gated) {
     context.stdout(problems.map((item) => (item.path === "" ? `${item.code} ${item.message}\n` : `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`)).join(""));
+  } else {
+    const head = `spec breakdown ${request}: breakdown written, ${String(outcome.stories)} stories\n`;
+    const lines = outcome.gateProblems.map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
+    const gates = outcome.gates.map((record) => `gate ${record.stage} ${record.target}: ${record.result}\n`);
+    const last = outcome.ok
+      ? `amended ${request}: ${String(outcome.amendedFiles.length)} files, re-gated ${outcome.gates.map((record) => (record.target === request ? record.stage : record.target)).join(", ")}\n`
+      : `fix the files, then run fx spec amend ${request} --reason "<text>"\n`;
+    context.stdout([head, ...lines, ...gates, last].join(""));
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }
