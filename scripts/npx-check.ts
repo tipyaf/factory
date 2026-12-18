@@ -22,18 +22,32 @@ export interface NpxProblem {
 /** The one file left out of the scan: its own text names the tools. */
 const SELF = "scripts/npx-check.ts";
 
-/** The words that start a call: the run-only tools, and the package managers whose subcommand is read next. */
+/** The words that start a call: the run-only tools (`pnpx` and `pnx` are `pnpm dlx`), and the package managers whose subcommand words are read next. */
 const TOOLS = ["npx", "pnpx", "pnx", "bunx"];
+const ALWAYS_DOWNLOAD = new Set(["pnpx", "pnx"]);
 const MANAGERS = ["npm", "pnpm", "pn", "yarn", "bun"];
 /** A path before the tool word (`/usr/local/bin/npx`), a letter case (`NPX`), a quote after it, and an argument that is not an end of command. */
 const CALL = new RegExp(
-  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]*/)?)(${[...TOOLS, ...MANAGERS].join("|")})["']?(?=[ \\t]+["']?[A-Za-z0-9@$\`<>-])`,
+  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]*/)?)(${[...TOOLS, ...MANAGERS].join("|")})["']?(?=[ \\t]+(?:["']?[A-Za-z0-9@$\`{<>-]|&>))`,
   "gi",
 );
-/** Options that take the next word as their value, between a package manager and its subcommand. */
-const VALUE_OPTIONS = new Set(["--package", "-p", "--prefix", "-C", "--dir", "--workspace", "-w", "--filter", "-F", "--registry", "--userconfig", "--cwd", "--loglevel", "--scope", "--cache", "--config"]);
-const NPX_SUBCOMMANDS = new Set(["exec", "x"]);
-const DOWNLOADS = new Set(["pnpm dlx", "pn dlx", "yarn dlx", "npm create", "pnpm create", "pn create", "yarn create", "bun create"]);
+/** A run-only tool that ends its command, after `xargs` or `parallel`: its package comes from the input. */
+const BARE_XARGS = new RegExp(
+  `(^|[^A-Za-z0-9_.-])(?:[^\\s"'\`;&|()<>=]*/)?(?:xargs|parallel)(?![A-Za-z0-9_.-])[^;&|\\n)]*?[ \\t](?:[^\\s"'\`;&|()<>=]*/)?(${TOOLS.join("|")})["']?[ \\t]*(?:$|[;&|)<>])`,
+  "gim",
+);
+/** `xargs` or `parallel` in the same command as a tool word. */
+const XARGS_BEFORE = /(^|[^A-Za-z0-9_.-])(?:[^\s]*\/)?(?:xargs|parallel)(?![A-Za-z0-9_.-])/i;
+/**
+ * The words that download whatever follows them, wherever they stand after the manager word (so a value option, an
+ * unknown option or a redirection cannot hide them): npm's `exec` and `x` run a package (a dependency is allowed), its `init` and
+ * `create` run `create-<word>`; the other managers' `dlx` and `create`. npm resolves every unique prefix of a command name
+ * (`exe`, `inn`, `crea`: derived from the command list of npm 11.21.3), so the prefixes are listed.
+ */
+const NPM_EXEC = new Set(["exe", "exec", "x"]);
+const NPM_INIT = new Set(["ini", "init", "inn", "inni", "innit"]);
+const NPM_CREATE = new Set(["cr", "cre", "crea", "creat", "create"]);
+const OTHER_DOWNLOADS = new Set(["dlx", "create"]);
 const SKIPPED_OPTIONS = new Set(["-y", "--yes", "--no", "--no-install", "-q", "--quiet"]);
 const PINNED = /^(@[^/@]+\/[^@]+|[^@]+)@/;
 
@@ -62,66 +76,70 @@ function unquote(word: string): string {
   return word.replace(/^["']+/, "").replace(/["'].*$/, "");
 }
 
-/** The words of the call's arguments, up to the end of the line or the first `;`, `&`, `|` or `)`. */
+/** A shell redirection with its file word: `2>&1`, `>&2`, `&>f`, `> f`, `2>>f`, `<f`, `<<<"x"`. It is not an argument. */
+const REDIRECTION = /\d*[<>]&\d+-?|&>>?\s*[^\s;&|()<>]*|\d*(?:<<<|<<|>>|>\||>|<)\s*[^\s;&|()<>]*/g;
+
+/** The words of the call's arguments, up to the end of the line or the first `;`, `&`, `|`, `)` or a backtick that closes a code span. */
 function argumentsOf(joined: string, from: number): string[] {
   const newline = joined.indexOf("\n", from);
-  const rest = joined.slice(from, newline < 0 ? joined.length : newline);
-  const cut = rest.search(/[;&|)]/);
+  const rest = joined.slice(from, newline < 0 ? joined.length : newline).replace(REDIRECTION, " ");
+  const cut = rest.search(/[;&|)]|(?<=\S)`/);
   return (cut < 0 ? rest : rest.slice(0, cut)).split(/\s+/).filter((word) => word !== "");
 }
 
-/** True for a shell redirection word (`<file`, `>`, `2>`): not an argument of the call. */
-function redirection(word: string): boolean {
-  return /^\d*[<>]/.test(word);
-}
-
-/** The packages an npx-like call runs: the `-p` values only when there are some, else the command word. */
-function packagesOf(words: readonly string[], before: readonly string[] = []): string[] {
-  const explicit: string[] = [...before];
-  let command = "";
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (redirection(word)) {
-      if (/^\d*[<>]+$/.test(word)) index += 1;
-      continue;
-    }
-    if (SKIPPED_OPTIONS.has(word)) continue;
-    if (word === "-p" || word === "--package") {
-      index += 1;
-      explicit.push(unquote(words[index] ?? ""));
-    } else if (word.startsWith("--package=")) {
-      explicit.push(unquote(word.slice("--package=".length)));
-    } else if (!word.startsWith("-")) {
-      command = unquote(word);
-      break;
-    }
-  }
-  return (explicit.length > 0 ? explicit : [command]).filter((name) => name !== "");
-}
-
-/** The subcommand after a package manager's options, the `--package` values given before it, and the words after it. */
-function subcommandOf(words: readonly string[]): { readonly sub: string; readonly packages: string[]; readonly rest: string[] } {
+/** The `--package` values among `words`: they are packages of the call. */
+function packagesBefore(words: readonly string[]): string[] {
   const packages: string[] = [];
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? "";
-    if (!word.startsWith("-")) return { sub: unquote(word).toLowerCase(), packages, rest: words.slice(index + 1) };
-    if (word.startsWith("--package=")) packages.push(unquote(word.slice("--package=".length)));
-    else if (VALUE_OPTIONS.has(word)) {
+    if (word === "-p" || word === "--package") {
       index += 1;
-      if (word === "--package" || word === "-p") packages.push(unquote(words[index] ?? ""));
-    }
+      packages.push(unquote(words[index] ?? ""));
+    } else if (word.startsWith("--package=")) packages.push(unquote(word.slice("--package=".length)));
   }
-  return { sub: "", packages, rest: [] };
+  return packages;
 }
 
-/** True when `npm init` has a package word after its options: it runs `create-<word>` through npx. */
-function initDownloads(words: readonly string[]): boolean {
-  return words.some((word) => !word.startsWith("-") && !redirection(word));
+/**
+ * The packages an npx-like call runs: the `-p` values only when there are some, else every word that can be the command.
+ * An option that is not a known flag and has no `=` may take the next word as its value, so a word that follows one is a
+ * candidate and the words after it are read again: `npx --cache vitest cowsay` runs `cowsay`, and `vitest` may be it too.
+ */
+function packagesOf(words: readonly string[], before: readonly string[] = []): string[] {
+  const explicit: string[] = [...before, ...packagesBefore(words)];
+  const candidates: string[] = [];
+  let mayBeValue = false;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? "";
+    if (SKIPPED_OPTIONS.has(word) || word === "--") {
+      mayBeValue = false;
+    } else if (word === "-p" || word === "--package") {
+      index += 1;
+      mayBeValue = false;
+    } else if (word.startsWith("-")) {
+      mayBeValue = !word.includes("=");
+    } else {
+      candidates.push(unquote(word));
+      if (!mayBeValue) break;
+      mayBeValue = false;
+    }
+  }
+  return (explicit.length > 0 ? explicit : candidates).filter((name) => name !== "");
+}
+
+/** The first of `words` that a manager reads as a subcommand that runs or fetches a package, with its position. */
+function downloadWord(tool: string, words: readonly string[]): { readonly word: string; readonly index: number } | undefined {
+  for (let index = 0; index < words.length; index += 1) {
+    const word = unquote(words[index] ?? "").toLowerCase();
+    const hit = tool === "npm" ? NPM_EXEC.has(word) || NPM_INIT.has(word) || NPM_CREATE.has(word) : tool === "bun" ? word === "x" || word === "create" : OTHER_DOWNLOADS.has(word);
+    if (hit) return { word, index };
+  }
+  return undefined;
 }
 
 function packageProblem(path: string, line: number, name: string, dependencies: ReadonlySet<string>): NpxProblem | undefined {
   const at = `${path}:${String(line)}: npx of ${name}`;
-  if (/[$`]/.test(name)) return { code: "NPX_UNCHECKABLE", path, line, message: `${at} cannot be checked` };
+  if (/[$`{}]/.test(name)) return { code: "NPX_UNCHECKABLE", path, line, message: `${at} cannot be checked` };
   if (PINNED.test(name)) return { code: "NPX_PINNED", path, line, message: `${at} pins a version that may not be the installed one` };
   if (!dependencies.has(name)) return { code: "NPX_NOT_DEPENDENCY", path, line, message: `${at}, which is not a dependency of the repository` };
   return undefined;
@@ -130,8 +148,12 @@ function packageProblem(path: string, line: number, name: string, dependencies: 
 function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxProblem[] {
   const { joined, lineAt } = joinLines(file.text);
   const problems: NpxProblem[] = [];
+  const handled = new Set<number>();
   const download = (line: number, tool: string): void => {
     problems.push({ code: "NPX_DLX", path: file.path, line, message: `${file.path}:${String(line)}: ${tool} downloads a package; add it to devDependencies and use pnpm exec` });
+  };
+  const fromInput = (line: number): void => {
+    problems.push({ code: "NPX_UNCHECKABLE", path: file.path, line, message: `${file.path}:${String(line)}: npx of its input cannot be checked` });
   };
   const check = (line: number, names: readonly string[]): void => {
     for (const name of names) {
@@ -139,20 +161,39 @@ function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxP
       if (problem !== undefined) problems.push(problem);
     }
   };
+  /** `xargs` or `parallel` earlier in the same command: the package may come from the input. */
+  const afterXargs = (start: number): boolean => {
+    const before = joined.slice(0, start);
+    const separator = Math.max(...["\n", ";", "|", "&", "("].map((char) => before.lastIndexOf(char)));
+    return XARGS_BEFORE.test(before.slice(separator + 1));
+  };
   for (const match of joined.matchAll(CALL)) {
     const tool = (match[3] ?? "").toLowerCase();
     const start = match.index + (match[1] ?? "").length;
     const line = lineAt[start] ?? 1;
-    const end = start + (match[2] ?? "").length + tool.length;
+    const wordStart = start + (match[2] ?? "").length;
+    const end = wordStart + tool.length;
+    handled.add(wordStart);
     const words = argumentsOf(joined, /["']/.test(joined[end] ?? "") ? end + 1 : end);
-    if (tool === "pnx") download(line, tool);
-    else if (TOOLS.includes(tool)) check(line, packagesOf(words));
-    else {
-      const { sub, packages, rest } = subcommandOf(words);
-      if (tool === "bun" ? sub === "x" : tool === "npm" && NPX_SUBCOMMANDS.has(sub)) check(line, packagesOf(rest, packages));
-      else if (DOWNLOADS.has(`${tool} ${sub}`)) download(line, `${tool} ${sub}`);
-      else if (tool === "npm" && (sub === "init" || sub === "innit") && initDownloads(rest)) download(line, `${tool} ${sub}`);
+    if (ALWAYS_DOWNLOAD.has(tool)) download(line, tool);
+    else if (TOOLS.includes(tool)) {
+      const names = packagesOf(words);
+      if (afterXargs(start) && names.length === 0) fromInput(line);
+      else check(line, names);
+    } else {
+      const found = downloadWord(tool, words);
+      if (found === undefined) continue;
+      const rest = words.slice(found.index + 1);
+      if (tool === "bun" ? found.word === "x" : tool === "npm" && NPM_EXEC.has(found.word)) check(line, packagesOf(rest, packagesBefore(words.slice(0, found.index))));
+      else if (tool === "npm" && NPM_INIT.has(found.word)) {
+        if (rest.some((word) => !word.startsWith("-"))) download(line, `${tool} ${found.word}`);
+      } else download(line, `${tool} ${found.word}`);
     }
+  }
+  for (const match of joined.matchAll(BARE_XARGS)) {
+    const name = match[2] ?? "";
+    const wordStart = match.index + match[0].toLowerCase().lastIndexOf(name.toLowerCase());
+    if (!handled.has(wordStart)) fromInput(lineAt[wordStart] ?? 1);
   }
   return problems;
 }

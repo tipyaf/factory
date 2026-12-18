@@ -63,7 +63,7 @@ describe("npxProblems", () => {
       ["e04.sh", "npx vitest@1.0.0 run", "NPX_PINNED", "e04.sh:1: npx of vitest@1.0.0 pins a version that may not be the installed one"],
       ["e05.sh", "npm exec cowsay", "NPX_NOT_DEPENDENCY", notDependency("e05.sh", "cowsay")],
       ["e06.sh", "npm x cowsay", "NPX_NOT_DEPENDENCY", notDependency("e06.sh", "cowsay")],
-      ["e07.sh", "pnpx cowsay", "NPX_NOT_DEPENDENCY", notDependency("e07.sh", "cowsay")],
+      ["e07.sh", "pnpx cowsay", "NPX_DLX", downloads("e07.sh", "pnpx")],
       ["e08.sh", "bunx cowsay", "NPX_NOT_DEPENDENCY", notDependency("e08.sh", "cowsay")],
       ["e09.sh", "pnpm dlx vitest", "NPX_DLX", downloads("e09.sh", "pnpm dlx")],
       ["e10.sh", "yarn dlx vitest", "NPX_DLX", downloads("e10.sh", "yarn dlx")],
@@ -139,47 +139,127 @@ describe("npxProblems", () => {
     expect(npxProblems(files, new Set(["vitest"]))).toEqual([]);
   });
 
-  it("REQ-043/S-2/AC-8 refuses a call whose manager has options before its subcommand, a tab, or the innit alias", () => {
-    const calls: [string, string][] = [
+  it("REQ-043/S-2/AC-8 refuses a call whose manager has options and values of options before its subcommand, an abbreviation, a tab or another case", () => {
+    const downloadsOf: [string, string][] = [
       ["pnpm --package=cowsay dlx cowsay", "pnpm dlx"],
       ["pnpm --package cowsay dlx cowsay", "pnpm dlx"],
       ["pnpm -s dlx cowsay", "pnpm dlx"],
-      ["pnpm --silent dlx cowsay", "pnpm dlx"],
+      ["pnpm --reporter append-only dlx cowsay", "pnpm dlx"],
+      ["pnpm --allow-build esbuild dlx cowsay", "pnpm dlx"],
       ["pnpm\tdlx cowsay", "pnpm dlx"],
+      ["yarn --cwd . dlx cowsay", "yarn dlx"],
+      ["bun --cwd . create vite", "bun create"],
       ["npm init --force vite", "npm init"],
       ["npm init -w packages/a vite", "npm init"],
       ["npm init --scope=@me vite", "npm init"],
       ["npm innit vite", "npm innit"],
+      ["npm ini vite", "npm ini"],
+      ["npm inn vite", "npm inn"],
+      ["npm inni vite", "npm inni"],
+      ["npm crea vite", "npm crea"],
+      ["npm creat vite", "npm creat"],
+      ["npm cre vite", "npm cre"],
+      ["npm cr vite", "npm cr"],
+      ["npm --tag beta create vite", "npm create"],
     ];
-    const exec = ["npm --yes exec cowsay", "npm -y exec -- cowsay", "npm --prefix . exec cowsay", "npm --package=cowsay exec say", "npm\texec cowsay"];
-    const files = [...calls.map(([text], index) => sh(`d${String(index)}.sh`, text)), ...exec.map((text, index) => sh(`e${String(index)}.sh`, text))];
+    const execs = [
+      "npm --yes exec cowsay",
+      "npm -y exec -- cowsay",
+      "npm --prefix . exec cowsay",
+      "npm --package=cowsay exec say",
+      "npm --tag beta exec cowsay",
+      "npm --script-shell sh exec cowsay",
+      "npm --omit dev exec cowsay",
+      "npm --include dev exec cowsay",
+      "npm --color always exec cowsay",
+      "npm --before 2020-01-01 exec cowsay",
+      "npm --proxy http://p exec cowsay",
+      "npm exe cowsay",
+      "npm EXEC cowsay",
+      "npm\texec cowsay",
+      "bun --cwd . x cowsay",
+    ];
+    const files = [...downloadsOf.map(([text], index) => sh(`d${String(index)}.sh`, text)), ...execs.map((text, index) => sh(`e${String(index)}.sh`, text))];
     const problems = npxProblems(files, new Set());
-    for (const [index, [, tool]] of calls.entries()) {
-      expect(problemsOf(problems, `d${String(index)}.sh`).map((problem) => [problem.code, problem.message])).toEqual([["NPX_DLX", downloads(`d${String(index)}.sh`, tool)]]);
+    for (const [index, [text, tool]] of downloadsOf.entries()) {
+      expect(problemsOf(problems, `d${String(index)}.sh`).map((problem) => [problem.code, problem.message]), text).toEqual([["NPX_DLX", downloads(`d${String(index)}.sh`, tool)]]);
     }
-    for (const index of exec.keys()) {
-      expect(problemsOf(problems, `e${String(index)}.sh`).map((problem) => [problem.code, problem.line])).toEqual([["NPX_NOT_DEPENDENCY", 1]]);
+    for (const [index, text] of execs.entries()) {
+      expect(problemsOf(problems, `e${String(index)}.sh`).map((problem) => [problem.code, problem.line]), text).toEqual([["NPX_NOT_DEPENDENCY", 1]]);
     }
-    const quiet = npxProblems([sh("a.sh", "npm run create x"), sh("b.sh", "npm install exec"), sh("c.sh", "npm init --scope=@me")], new Set());
+    const quiet = npxProblems([sh("a.sh", "npm init --scope=@me"), sh("b.sh", "npm install"), sh("c.sh", "npm run build"), sh("d.sh", "pnpm exec vitest run")], new Set());
     expect(quiet).toEqual([]);
   });
 
-  it("REQ-043/S-2/AC-9 refuses pnx, pn dlx and pn create", () => {
-    const problems = npxProblems([sh("a.sh", "pnx cowsay"), sh("b.sh", "pn dlx cowsay"), sh("c.sh", "pn create vite")], new Set());
-    expect(problems.map((problem) => [problem.code, problem.message])).toEqual([
-      ["NPX_DLX", downloads("a.sh", "pnx")],
-      ["NPX_DLX", downloads("b.sh", "pn dlx")],
-      ["NPX_DLX", downloads("c.sh", "pn create")],
-    ]);
+  it("REQ-043/S-2/AC-9 refuses pnx, pnpx, pn dlx and pn create, even for a dependency", () => {
+    const calls: [string, string][] = [
+      ["pnx cowsay", "pnx"],
+      ["pn dlx cowsay", "pn dlx"],
+      ["pn create vite", "pn create"],
+      ["pnpx cowsay", "pnpx"],
+      ["pnpx vitest run", "pnpx"],
+      ["pnx vitest run", "pnx"],
+    ];
+    const problems = npxProblems(
+      calls.map(([text], index) => sh(`a${String(index)}.sh`, text)),
+      new Set(["vitest"]),
+    );
+    expect(problems.map((problem) => [problem.code, problem.message])).toEqual(calls.map(([, tool], index) => ["NPX_DLX", downloads(`a${String(index)}.sh`, tool)]));
   });
 
   it("REQ-043/S-2/AC-10 refuses a call written with a path, another letter case, quotes or a redirection", () => {
-    const texts = ["./node_modules/.bin/npx cowsay", "/usr/local/bin/npx cowsay", '"npx" cowsay', "'npx' cowsay", "NPX cowsay", "NPM EXEC cowsay", "npx </dev/null cowsay"];
-    const problems = npxProblems([...texts.map((text, index) => sh(`f${String(index)}.sh`, text)), sh("g.sh", "/usr/local/bin/npx vitest run")], new Set(["vitest"]));
-    for (const index of texts.keys()) {
-      expect(problemsOf(problems, `f${String(index)}.sh`).map((problem) => [problem.code, problem.message])).toEqual([["NPX_NOT_DEPENDENCY", notDependency(`f${String(index)}.sh`, "cowsay")]]);
+    const texts = [
+      "./node_modules/.bin/npx cowsay",
+      "/usr/local/bin/npx cowsay",
+      '"npx" cowsay',
+      "'npx' cowsay",
+      "NPX cowsay",
+      "NPM EXEC cowsay",
+      "npx </dev/null cowsay",
+      "npx 2>&1 cowsay",
+      "npm exec 2>&1 cowsay",
+      "npx >/dev/null 2>&1 cowsay",
+      "npx &>/dev/null cowsay",
+      "npx > out.txt cowsay",
+      "npm 2>/dev/null exec cowsay",
+      "npm >/dev/null exec cowsay",
+      "FOO=1 command npx cowsay",
+    ];
+    const problems = npxProblems(
+      [...texts.map((text, index) => sh(`f${String(index)}.sh`, text)), sh("g.sh", "/usr/local/bin/npx vitest run"), sh("h.sh", "npx 2>&1 vitest run"), sh("i.sh", "pnpm </dev/null dlx cowsay"), sh("j.sh", "pnpm 2>&1 dlx cowsay")],
+      new Set(["vitest"]),
+    );
+    for (const [index, text] of texts.entries()) {
+      expect(problemsOf(problems, `f${String(index)}.sh`).map((problem) => [problem.code, problem.message]), text).toEqual([["NPX_NOT_DEPENDENCY", notDependency(`f${String(index)}.sh`, "cowsay")]]);
     }
     expect(problemsOf(problems, "g.sh")).toEqual([]);
+    expect(problemsOf(problems, "h.sh")).toEqual([]);
+    expect(problemsOf(problems, "i.sh").map((problem) => problem.code)).toEqual(["NPX_DLX"]);
+    expect(problemsOf(problems, "j.sh").map((problem) => problem.code)).toEqual(["NPX_DLX"]);
+  });
+
+  it("REQ-043/S-2/AC-12 refuses a package that comes from the input of xargs or parallel, and keeps a literal package checked", () => {
+    const cases: [string, string, string][] = [
+      ["x1.sh", "echo cowsay | xargs npx", "x1.sh:1: npx of its input cannot be checked"],
+      ["x2.sh", "xargs npx < pkgs.txt", "x2.sh:1: npx of its input cannot be checked"],
+      ["x3.sh", "xargs -I{} npx {}", "x3.sh:1: npx of {} cannot be checked"],
+      ["x4.sh", "find . -exec npx {} \\;", "x4.sh:1: npx of {} cannot be checked"],
+      ["x5.sh", "ls | parallel npx", "x5.sh:1: npx of its input cannot be checked"],
+    ];
+    const problems = npxProblems(
+      [...cases.map(([path, text]) => sh(path, text)), sh("q1.sh", "echo vitest | xargs npx vitest run"), sh("q2.sh", "for b in node npm npx; do :; done")],
+      new Set(["vitest"]),
+    );
+    for (const [path, , message] of cases) expect(problemsOf(problems, path).map((problem) => [problem.code, problem.message]), path).toEqual([["NPX_UNCHECKABLE", message]]);
+    expect(problems).toHaveLength(cases.length);
+  });
+
+  it("REQ-043/S-2/AC-13 reads the word after an unknown option as a possible value, so a dependency before the real package does not pass it", () => {
+    const files = [sh("v1.sh", "npx --cache vitest cowsay"), sh("v2.sh", "npm exec --cache vitest cowsay"), sh("v3.sh", "npx --cache=x vitest run"), sh("v4.sh", "npx -y vitest run")];
+    const problems = npxProblems(files, new Set(["vitest"]));
+    for (const path of ["v1.sh", "v2.sh"]) expect(problemsOf(problems, path).map((problem) => [problem.code, problem.message]), path).toEqual([["NPX_NOT_DEPENDENCY", notDependency(path, "cowsay")]]);
+    expect(problemsOf(problems, "v3.sh")).toEqual([]);
+    expect(problemsOf(problems, "v4.sh")).toEqual([]);
   });
 
   it("REQ-043/S-2/AC-11 scans the file kinds that run commands and nothing else", () => {
