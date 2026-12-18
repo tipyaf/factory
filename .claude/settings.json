@@ -22,6 +22,14 @@
           { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/context-guard.mjs\" 2>/dev/null || true", "timeout": 10 }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/context-guard.mjs\" 2>/dev/null || true", "timeout": 10 }
+        ]
+      }
     ]
   }
 }

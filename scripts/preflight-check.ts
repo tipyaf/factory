@@ -1,0 +1,189 @@
+import { readFileSync } from "node:fs";
+
+/**
+ * Checks the block printed by scripts/preflight.sh, as pasted in a pull request body.
+ *
+ * Usage: node scripts/preflight-check.ts --head <sha> [--base <sha>] < text
+ * Exits 0 when the last preflight block of the text is well formed, names the given head (and base), has no failed step
+ * and no unexplained skip; 1 with one line per problem otherwise; 2 on wrong usage.
+ */
+
+export const STEP_NAMES = [
+  "clean",
+  "merge",
+  "records",
+  "gates",
+  "typecheck",
+  "lint",
+  "test-linux",
+  "test-macos",
+  "flaky",
+  "shellcheck",
+  "npx",
+] as const;
+
+export type StepStatus = "pass" | "fail" | "skip";
+
+export interface BlockStep {
+  readonly name: string;
+  readonly status: string;
+  readonly detail: string;
+}
+
+export interface PreflightBlock {
+  readonly versioned: boolean;
+  readonly head: string | undefined;
+  readonly base: string | undefined;
+  readonly platform: string | undefined;
+  readonly steps: readonly BlockStep[];
+  readonly result: string | undefined;
+}
+
+export interface PreflightProblem {
+  readonly code: string;
+  readonly message: string;
+}
+
+const START = "<!-- preflight v1 -->";
+const END = "<!-- /preflight -->";
+
+/** The only detail a step may be skipped with; a step absent from this table is never skipped. */
+const SKIP_DETAILS: Readonly<Record<string, string>> = {
+  gates: "no request changed",
+  "test-macos": "not macOS",
+  flaky: "no test file changed",
+  shellcheck: "no shell file changed",
+};
+
+/** True when `name` may be skipped with `detail` on `platform`. */
+export function skipAllowed(name: string, detail: string, platform: string | undefined): boolean {
+  if (name === "test-macos" && platform === "darwin") return false;
+  return SKIP_DETAILS[name] === detail;
+}
+
+/** The last preflight block of a text, or undefined when there is none. */
+export function parseBlock(text: string): PreflightBlock | undefined {
+  const lines = text.split(/\r?\n/);
+  const end = lines.lastIndexOf(END);
+  if (end < 0) return undefined;
+  let start = -1;
+  for (let index = end - 1; index >= 0; index -= 1) {
+    if (lines[index] === START) {
+      start = index;
+      break;
+    }
+  }
+  if (start < 0) return undefined;
+  const fields = new Map<string, string>();
+  const steps: BlockStep[] = [];
+  let versioned = false;
+  for (const line of lines.slice(start + 1, end)) {
+    if (line === "preflight v1") versioned = true;
+    const stepMatch = /^step (\S+) (\S+)(?: (.*))?$/.exec(line);
+    if (stepMatch !== null) {
+      steps.push({ name: stepMatch[1] ?? "", status: stepMatch[2] ?? "", detail: stepMatch[3] ?? "" });
+      continue;
+    }
+    const fieldMatch = /^(head|base|platform|result) (.*)$/.exec(line);
+    if (fieldMatch !== null && !fields.has(fieldMatch[1] ?? "")) fields.set(fieldMatch[1] ?? "", fieldMatch[2] ?? "");
+  }
+  return { versioned, head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), steps, result: fields.get("result") };
+}
+
+function problem(code: string, message: string): PreflightProblem {
+  return { code, message };
+}
+
+/** Every problem of the last preflight block of `text` for the expected head (and base); none when it is accepted. */
+export function checkPreflight(
+  text: string,
+  expected: { readonly head: string; readonly base?: string },
+): readonly PreflightProblem[] {
+  const block = parseBlock(text);
+  if (block === undefined) return [problem("BLOCK_MISSING", "no preflight block")];
+  const problems: PreflightProblem[] = [];
+  let follows = true;
+  if (!block.versioned) {
+    problems.push(problem("VERSION_MISSING", "preflight v1 line missing"));
+    follows = false;
+  }
+  if (block.platform === undefined) {
+    problems.push(problem("PLATFORM_MISSING", "platform missing"));
+    follows = false;
+  }
+  if (block.base === undefined) {
+    problems.push(problem("BASE_MISSING", "base missing"));
+    follows = false;
+  }
+  for (const step of block.steps) {
+    if (!(STEP_NAMES as readonly string[]).includes(step.name)) {
+      problems.push(problem("STEP_UNKNOWN", `step ${step.name} unknown`));
+      follows = false;
+    }
+  }
+  if (block.head !== expected.head) problems.push(problem("HEAD_MISMATCH", `head is ${block.head ?? "missing"}, expected ${expected.head}`));
+  if (expected.base !== undefined && block.base !== expected.base) {
+    problems.push(problem("BASE_MISMATCH", `base is ${block.base ?? "missing"}, expected ${expected.base}`));
+  }
+  for (const name of STEP_NAMES) {
+    const found = block.steps.filter((step) => step.name === name);
+    const step = found[0];
+    if (step === undefined) {
+      problems.push(problem("STEP_MISSING", `step ${name} missing`));
+      follows = false;
+      continue;
+    }
+    if (found.length > 1) {
+      problems.push(problem("STEP_REPEATED", `step ${name} repeated`));
+      follows = false;
+    }
+    if (step.status === "fail") {
+      problems.push(problem("STEP_FAILED", `step ${name} failed`));
+      follows = false;
+    } else if (step.status === "skip") {
+      if (!skipAllowed(name, step.detail, block.platform)) {
+        problems.push(problem("STEP_SKIPPED", `step ${name} skipped without its reason`));
+        follows = false;
+      }
+    } else if (step.status !== "pass") {
+      problems.push(problem("STEP_STATUS", `step ${name} has an unknown status ${step.status}`));
+      follows = false;
+    }
+  }
+  const present = block.steps.map((step) => STEP_NAMES.indexOf(step.name as (typeof STEP_NAMES)[number])).filter((index) => index >= 0);
+  if (present.some((index, position) => position > 0 && index < (present[position - 1] ?? -1))) {
+    problems.push(problem("STEP_ORDER", "steps are out of order"));
+    follows = false;
+  }
+  if (block.result === "pass") {
+    if (!follows) problems.push(problem("RESULT_INCONSISTENT", "result pass does not follow from the steps"));
+  } else {
+    problems.push(problem("RESULT_NOT_PASS", `result is ${block.result ?? "missing"}, expected pass`));
+  }
+  return problems;
+}
+
+function parseArgs(args: readonly string[]): { readonly head: string; readonly base?: string } | undefined {
+  let head: string | undefined;
+  let base: string | undefined;
+  for (let index = 0; index < args.length; index += 2) {
+    const value = args[index + 1];
+    if (value === undefined) return undefined;
+    if (args[index] === "--head") head = value;
+    else if (args[index] === "--base") base = value;
+    else return undefined;
+  }
+  if (head === undefined) return undefined;
+  return base === undefined ? { head } : { head, base };
+}
+
+if (import.meta.main) {
+  const expected = parseArgs(process.argv.slice(2));
+  if (expected === undefined) {
+    process.stderr.write("usage: node scripts/preflight-check.ts --head <sha> [--base <sha>] < text\n");
+    process.exit(2);
+  }
+  const problems = checkPreflight(readFileSync(0, "utf8"), expected);
+  for (const item of problems) process.stdout.write(`${item.message}\n`);
+  process.exit(problems.length === 0 ? 0 : 1);
+}
