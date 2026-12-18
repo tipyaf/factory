@@ -160,4 +160,19 @@ describe("scripts/npx-check.ts on real files", () => {
     const found = problems.filter((problem) => problem.code === "NPX_PACKAGE_JSON");
     expect(found.map((problem) => problem.message)).toEqual(["packages/a/package.json: not a valid package.json"]);
   });
+
+  it("REQ-043/S-2/AC-4 returns one NPX_LIST_FAILED problem when git cannot be started", async () => {
+    const root = tempDir();
+    write(root, { "package.json": "{}\n", "run.sh": "npx cowsay\n" });
+    const path = process.env["PATH"];
+    process.env["PATH"] = join(root, "no-such-bin");
+    try {
+      const problems = await scanRepository(root);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]?.code).toBe("NPX_LIST_FAILED");
+      expect(problems[0]?.message.startsWith("git ls-files failed")).toBe(true);
+    } finally {
+      process.env["PATH"] = path;
+    }
+  });
 });

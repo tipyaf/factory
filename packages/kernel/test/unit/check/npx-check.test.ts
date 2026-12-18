@@ -104,6 +104,7 @@ describe("npxProblems", () => {
       sh("s1.sh", "npx @stryker-mutator/core run"),
       sh("s2.sh", "npx @stryker-mutator/core@8.0.0 run"),
       sh("s3.sh", "echo start\necho more\nnpx \\\n  -y \\\n  cowsay"),
+      { path: "s4.sh", text: "echo start\r\nnpx \\\r\n  cowsay\r\n" },
     ];
     const problems = npxProblems(files, scoped);
     expect(problemsOf(problems, "s1.sh")).toEqual([]);
@@ -112,6 +113,9 @@ describe("npxProblems", () => {
     ]);
     expect(problemsOf(problems, "s3.sh")).toEqual([
       { code: "NPX_NOT_DEPENDENCY", path: "s3.sh", line: 3, message: "s3.sh:3: npx of cowsay, which is not a dependency of the repository" },
+    ]);
+    expect(problemsOf(problems, "s4.sh")).toEqual([
+      { code: "NPX_NOT_DEPENDENCY", path: "s4.sh", line: 2, message: "s4.sh:2: npx of cowsay, which is not a dependency of the repository" },
     ]);
   });
 
@@ -125,5 +129,13 @@ describe("npxProblems", () => {
       expect(found[0]?.line, path).toBe(1);
     }
     expect(problemsOf(problems, "i.sh")).toEqual([]);
+  });
+
+  it("REQ-043/S-2/AC-1 passes a dependency's npx call followed by a closing quote and a comma", () => {
+    const files = [
+      { path: "package.json", text: '{\n  "scripts": {\n    "test": "npx vitest",\n    "x": "true"\n  }\n}\n' },
+      { path: "scripts/a.ts", text: 'execSync("npx vitest", { stdio: "inherit" });\n' },
+    ];
+    expect(npxProblems(files, new Set(["vitest"]))).toEqual([]);
   });
 });
