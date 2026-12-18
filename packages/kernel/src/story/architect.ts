@@ -10,6 +10,8 @@ export interface ArchitectPlanInput {
   readonly requestText: string | undefined;
   /** The plan and story files already in the request folder, each as `<folder>/<name>`. */
   readonly existing: readonly string[];
+  /** The request's `breakdown.md`, when it has one, and whether its gate passes and is still valid. */
+  readonly breakdown?: { readonly text: string; readonly gated: boolean };
 }
 
 export interface ArchitectPlan {
@@ -54,6 +56,9 @@ export function architectPlan(input: ArchitectPlanInput): ArchitectPlan {
       if (!hasText(read.file, title)) problems.push({ ...problem("ARCH_WRITE_REQUEST_INVALID", `section \`${title}\` has no text`, findSection(read.file, title)?.heading ?? 1), path });
     }
   }
+  if (input.breakdown !== undefined && !input.breakdown.gated) {
+    problems.push(problem("ARCH_WRITE_BREAKDOWN_NOT_GATED", `breakdown.md of ${request} has no passing breakdown gate; run fx gate breakdown ${request}`, 1));
+  }
   return { problems };
 }
 
@@ -72,6 +77,8 @@ export interface ArchitectPromptInput {
   /** The file names of the decisions folder: the ADRs a decision may cite. */
   readonly adrs: readonly string[];
   readonly writablePaths: readonly string[];
+  /** The text of the request's gated `breakdown.md`, when it has one. */
+  readonly breakdownText?: string;
   readonly templates: PromptTemplates;
 }
 
@@ -88,6 +95,7 @@ export function architectPrompt(input: ArchitectPromptInput): string {
     rules: ruleSections(input.rules),
     adrs: input.adrs.map((name) => `- ${name}`).join("\n"),
     writable: input.writablePaths.map((path) => `- ${path}`).join("\n"),
+    breakdown: (input.breakdownText ?? "").trim(),
   });
 }
 

@@ -2,13 +2,15 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
+import { gateStatus } from "../gate/run.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
-import { checkArchitecture } from "../spec/architecture.ts";
+import { checkArchitecture, checkPlanAgainstBreakdown } from "../spec/architecture.ts";
 import { readComponentPathMap, readDecisionsPath } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { architectChecklistProblems, architectPlan, architectPrompt, architectWritablePaths, requestChanged } from "../story/architect.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
@@ -59,7 +61,7 @@ async function removeWorktree(root: string, worktree: string, branch: string): P
 }
 
 /** Step 6: the staged files are present, the checklist is for this request, and the plan and proposals pass the checker. */
-async function invalidFiles(root: string, request: string, files: readonly StagedFile[]): Promise<Problem[]> {
+async function invalidFiles(root: string, request: string, files: readonly StagedFile[], breakdownText: string | undefined): Promise<Problem[]> {
   const folder = `.factory/requests/${request}`;
   const texts = new Map(files.map((file) => [file.path, file.bytes.toString("utf8")]));
   const found: Problem[] = [];
@@ -84,6 +86,7 @@ async function invalidFiles(root: string, request: string, files: readonly Stage
     const proposals = [...texts].filter(([path]) => path.startsWith(`${folder}/adr/`)).map(([path, text]) => ({ fileName: path.slice(`${folder}/adr/`.length), text }));
     const checked = checkArchitecture({ folder: request, planText: plan, proposals, ruleIds, componentPaths: readComponentPathMap(projectText), adrIds });
     found.push(...checked.map((item) => ({ ...item, path: `${folder}/${item.path ?? ""}` })));
+    if (breakdownText !== undefined) found.push(...checkPlanAgainstBreakdown(plan, breakdownText).map((item) => ({ ...item, path: `${folder}/${item.path ?? ""}` })));
   }
   const header = found.length === 0 ? [] : [failure("ARCH_WRITE_INVALID", `${String(found.length)} problems in the architect's files`)];
   return [...notWritten, ...header, ...found];
@@ -95,7 +98,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: ArchitectInput, before: string, worktree: string): Promise<Run> {
+async function runInWorktree(input: ArchitectInput, before: string, breakdownText: string | undefined, worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], problems });
   const folder = `.factory/requests/${request}`;
@@ -119,6 +122,7 @@ async function runInWorktree(input: ArchitectInput, before: string, worktree: st
     rules,
     adrs,
     writablePaths,
+    ...(breakdownText === undefined ? {} : { breakdownText }),
     templates: await promptTemplates(),
   });
   const run = await runAgent({ root, agent: "architect", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "architect_write", attempt: 1, reapProcesses: true, ...loaded.settings });
@@ -136,7 +140,7 @@ async function runInWorktree(input: ArchitectInput, before: string, worktree: st
   const requestFile = staged.files.find((file) => file.path === requestPath);
   if (requestChanged(before, requestFile?.bytes.toString("utf8"))) return none([failure("ARCH_WRITE_PROTECTED", "the architect changed request.md; it may change none of it")]);
 
-  const invalid = await invalidFiles(root, request, staged.files);
+  const invalid = await invalidFiles(root, request, staged.files, breakdownText);
   if (invalid.length > 0) return none(invalid);
 
   const files = staged.files.filter((file) => file.path !== requestPath);
@@ -146,7 +150,7 @@ async function runInWorktree(input: ArchitectInput, before: string, worktree: st
 }
 
 /** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
-async function runInSandbox(input: ArchitectInput, before: string): Promise<Run> {
+async function runInSandbox(input: ArchitectInput, before: string, breakdownText: string | undefined): Promise<Run> {
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/architect`;
@@ -157,7 +161,7 @@ async function runInSandbox(input: ArchitectInput, before: string): Promise<Run>
     await linkDependencies(root, worktree);
     await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
     await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
-    return await runInWorktree(input, before, worktree);
+    return await runInWorktree(input, before, breakdownText, worktree);
   } catch (error) {
     return { written: [], problems: [failure("ARCH_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
@@ -175,8 +179,14 @@ export async function runArchitect(input: ArchitectInput): Promise<ArchitectOutc
   if (!supported) run = { written: [], problems: [failure("ARCH_WRITE_COPY_UNSAFE", platformRefusal(ARCHITECT_POLICY.label))] };
   else {
     const requestText = await nodeFs.readText(join(folder, "request.md"));
-    const plan = architectPlan({ request, requestText, existing: await existingPlanFiles(folder) });
-    run = plan.problems.length > 0 || requestText === undefined ? { written: [], problems: plan.problems } : await runInSandbox(input, requestText);
+    const breakdownText = await nodeFs.readText(join(folder, "breakdown.md"));
+    let breakdown: { text: string; gated: boolean } | undefined;
+    if (breakdownText !== undefined) {
+      const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+      breakdown = { text: breakdownText, gated: ((await gateStatus(records, request, root, nodeFs)).breakdown ?? null) !== null };
+    }
+    const plan = architectPlan({ request, requestText, existing: await existingPlanFiles(folder), ...(breakdown === undefined ? {} : { breakdown }) });
+    run = plan.problems.length > 0 || requestText === undefined ? { written: [], problems: plan.problems } : await runInSandbox(input, requestText, breakdownText);
   }
   const ok = run.problems.length === 0;
   const files = run.written.map((file) => file.path).sort();
