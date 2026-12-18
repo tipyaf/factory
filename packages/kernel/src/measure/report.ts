@@ -40,7 +40,10 @@ const CATEGORIES = ["input", "cache_write_5m", "cache_write_1h", "cache_read", "
 
 /** Whether the text is an ISO date (`2026-12-16`) or an ISO date-time that names a real instant. Pure. */
 export function isIsoDate(text: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(text) && !Number.isNaN(Date.parse(text));
+  if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(text) || Number.isNaN(Date.parse(text))) return false;
+  const day = text.slice(0, 10);
+  // V8 rolls 2026-02-30 over to March: the day must name itself.
+  return new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
 }
 
 export function median(values: readonly number[]): number | null {
