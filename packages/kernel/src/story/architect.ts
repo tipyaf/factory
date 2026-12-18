@@ -2,7 +2,7 @@ import { checkChecklistText } from "../gate/checklist.ts";
 import { findSection, problem } from "../spec/common.ts";
 import { checkRequestSource } from "../spec/request.ts";
 import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
-import { ruleSections, render, type PromptTemplates } from "./prompts.ts";
+import { neutralise, ruleSections, render, type PromptTemplates } from "./prompts.ts";
 
 export interface ArchitectPlanInput {
   readonly request: string;
@@ -95,7 +95,7 @@ export function architectPrompt(input: ArchitectPromptInput): string {
     rules: ruleSections(input.rules),
     adrs: input.adrs.map((name) => `- ${name}`).join("\n"),
     writable: input.writablePaths.map((path) => `- ${path}`).join("\n"),
-    breakdown: (input.breakdownText ?? "").trim(),
+    breakdown: neutralise((input.breakdownText ?? "").trim()),
   });
 }
 
