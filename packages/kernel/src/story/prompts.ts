@@ -346,3 +346,37 @@ export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput)
     checklist: input.checklistText.trim(),
   });
 }
+
+export interface BreakdownVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly breakdownPath: string;
+  readonly breakdownText: string;
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+const BREAKDOWN_RULES: Readonly<Record<string, string>> = {
+  "stories-sized": "passes when each story is deliverable in one build on the one component it names (a story whose `Needs` span several unrelated deliverables, or that no test could assert alone, is too big or too small).",
+  "mapping-faithful": "passes when each need a story lists is delivered by that story and not only named, and each story's `Depends on` lists every story whose result it needs and no other.",
+};
+
+/** The prompt of a verifier run that judges the semantic items of a request's breakdown gate (REQ-031/S-3). Pure. */
+export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): string {
+  return render(input.templates, "breakdown-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        const rule = BREAKDOWN_RULES[item];
+        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    "breakdown-path": input.breakdownPath,
+    "breakdown-text": neutralise(input.breakdownText.trim()),
+    checklist: input.checklistText.trim(),
+  });
+}

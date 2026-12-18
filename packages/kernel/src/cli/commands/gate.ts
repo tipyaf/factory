@@ -12,7 +12,7 @@ import { problem } from "../../spec/common.ts";
 import { readPlan } from "../../spec/architecture.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
-import { architectureVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
+import { architectureVerdictPrompt, breakdownVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
 import { appendStep } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
@@ -30,7 +30,7 @@ const USAGE = [
 
 /** The line that refuses a stage on a target of the other kind; undefined when they fit. */
 function kindMismatch(stage: Stage, target: string): string | undefined {
-  const forRequests = stage === "acceptance" || stage === "architecture";
+  const forRequests = stage === "acceptance" || stage === "architecture" || stage === "breakdown";
   if (stage === "specs" || forRequests === (targetKind(target) === "request")) return undefined;
   return forRequests ? `stage ${stage} gates a request, not a story` : `stage ${stage} gates a story, not a request`;
 }
@@ -156,7 +156,8 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const [request = "", story = ""] = target.split("/");
   const folder = `.factory/requests/${request}`;
   const isPlan = isRequest && stage === "architecture";
-  const mainPath = isPlan ? `${folder}/architecture.md` : isRequest ? `${folder}/request.md` : `${folder}/stories/${story}.md`;
+  const isBreakdown = isRequest && stage === "breakdown";
+  const mainPath = isPlan ? `${folder}/architecture.md` : isBreakdown ? `${folder}/breakdown.md` : isRequest ? `${folder}/request.md` : `${folder}/stories/${story}.md`;
   const mainText = (await nodeFs.readText(join(root, mainPath))) ?? "";
   const checklistText = (await nodeFs.readText(join(root, folder, "checklists", isRequest ? `${stage}.yaml` : `${stage}-${story}.yaml`))) ?? "";
   const parsed = parseSpecText(mainText);
@@ -169,7 +170,9 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });
   const templates = await promptTemplates();
-  const prompt = isPlan
+  const prompt = isBreakdown
+    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", breakdownPath: mainPath, breakdownText: mainText, items, checklistText })
+    : isPlan
     ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest
     ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText })
