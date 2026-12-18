@@ -49,7 +49,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-17 | W2, lots 2.15 to 2.17 (ADR-0071 requests R-A, R-B, R-C; order decided by the user 2026-12-16) | Linux sandbox backend, CI in the box, `fx box` commands | to specify |
 | P-34 | W2, lot 2.17 (user, 2026-12-16) | Signed one-line installer, part of R-C | to specify |
 | P-35 | After lot 2.16 | Private repository, decided by the user 2026-12-16; before the switch, measure the Actions minutes a private repository would cost and tell the user | to specify |
-| UN-26 + P-40 | W2, lot 2.19, before lots 2.15 to 2.17; then every new piece of work | Computed status: plan as data, `fx status`, exit-check invariants | to specify |
+| UN-26 + P-40 | W2, lot 2.19, before lots 2.15 to 2.17; then every new piece of work | Computed status: plan as data, `fx status`, exit-check invariants | specified (REQ-044) |
 | P-41 | Not before W4 (user, 2026-12-16: "not planned until W4") | Sprints and suggested reordering | to specify |
 | P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
