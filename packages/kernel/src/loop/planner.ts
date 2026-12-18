@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -56,6 +56,19 @@ async function removeWorktree(root: string, worktree: string, branch: string): P
   await git(["branch", "-D", branch], root);
 }
 
+/** Undoes what hides a change from `git status`: a commit, the shared exclude file and untracked ignore files; returns the ignore files removed. */
+async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
+  if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== head) await gitOk(["reset", "--soft", head], worktree);
+  if ((await readFile(excludeFile, "utf8").catch(() => null)) !== exclude) {
+    if (exclude === null) await rm(excludeFile, { force: true });
+    else await writeFile(excludeFile, exclude);
+  }
+  const ignored = (await gitOk(["ls-files", "--others", "--ignored", "--exclude-standard"], worktree)).split("\n");
+  const files = ignored.filter((path) => path === ".gitignore" || path.endsWith("/.gitignore"));
+  for (const path of files) await rm(join(worktree, path), { force: true });
+  return files;
+}
+
 /** Step 6: the staged files are present, the checklist is for this request, and the breakdown passes the checker. */
 async function invalidFiles(root: string, request: string, before: string, files: readonly StagedFile[]): Promise<Problem[]> {
   const folder = `.factory/requests/${request}`;
@@ -110,6 +123,9 @@ async function runInWorktree(input: PlannerInput, before: string, worktree: stri
     writablePaths,
     templates: await promptTemplates(),
   });
+  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree), "info", "exclude");
+  const excludeBefore = await readFile(excludeFile, "utf8").catch(() => null);
+  const headBefore = await gitOk(["rev-parse", "HEAD"], worktree);
   const run = await runAgent({ root, agent: "planner", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "breakdown_write", attempt: 1, reapProcesses: true, ...loaded.settings });
   if (!run.ok) return none(run.problems.map((item) => failure("BREAKDOWN_WRITE_FAILED", `${item.code} ${item.message}`)));
   if (run.exitCode !== 0 || run.status !== "success") {
@@ -117,7 +133,8 @@ async function runInWorktree(input: PlannerInput, before: string, worktree: stri
   }
 
   const requestPath = `${folder}/request.md`;
-  const outside = pathsOutsideWritable((await changedFiles(worktree)).filter((path) => path !== requestPath), writablePaths);
+  const hidden = await undoHiding(worktree, headBefore, excludeFile, excludeBefore);
+  const outside = pathsOutsideWritable([...(await changedFiles(worktree)), ...hidden].filter((path) => path !== requestPath), writablePaths);
   if (outside.length > 0) return none([failure("BREAKDOWN_WRITE_SCOPE", `the planner changed ${outside.join(", ")} outside its writable paths`)]);
 
   const staged = await stageRequestFolder({ worktree, request, policy: PLANNER_POLICY, ...(input.followAny === undefined ? {} : { followAny: input.followAny }) });
@@ -140,6 +157,8 @@ async function runInSandbox(input: PlannerInput, before: string): Promise<Run> {
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/planner`;
+  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], root), "info", "exclude");
+  const excludeOriginal = await readFile(excludeFile, "utf8").catch(() => null);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-planner`);
   try {
     await removeWorktree(root, worktree, branch);
@@ -152,6 +171,8 @@ async function runInSandbox(input: PlannerInput, before: string): Promise<Run> {
     return { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
     await removeWorktree(root, worktree, branch).catch(() => undefined);
+    if (excludeOriginal === null) await rm(excludeFile, { force: true });
+    else await writeFile(excludeFile, excludeOriginal);
   }
 }
 
