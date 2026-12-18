@@ -22,7 +22,7 @@ describe("REQ-031/S-4 fx spec breakdown runs the planner", () => {
     await withPlannerRepo(async (repo) => {
       const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }]);
       const head = await git(["rev-parse", "HEAD"], repo.root);
-      const result = await fx(["spec", "breakdown", "REQ-010"], repo.root, fake.env);
+      const result = await fx(["spec", "breakdown", "REQ-010", "--no-gate"], repo.root, fake.env);
       if (!DARWIN) {
         await expectPlatformRefusal(repo, result, fake, 1);
         return;
@@ -56,10 +56,10 @@ describe("REQ-031/S-4 fx spec breakdown runs the planner", () => {
   it("REQ-031/S-4/AC-3 --json prints the request, the copied paths and no problem", async () => {
     await withPlannerRepo(async (repo) => {
       const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }]);
-      const result = await fx(["spec", "breakdown", "REQ-010", "--json"], repo.root, fake.env);
+      const result = await fx(["spec", "breakdown", "REQ-010", "--no-gate", "--json"], repo.root, fake.env);
       expect(result.code, output(result)).toBe(DARWIN ? 0 : 1);
       const document = JSON.parse(result.stdout) as Record<string, unknown>;
-      expect(Object.keys(document).sort()).toEqual(["problems", "request", "written"]);
+      expect(Object.keys(document).sort()).toEqual(["gates", "problems", "request", "written"]);
       expect(document["request"]).toBe("REQ-010");
       if (!DARWIN) {
         expect(document["written"]).toEqual([]);
