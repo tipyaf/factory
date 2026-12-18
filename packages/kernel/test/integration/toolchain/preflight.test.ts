@@ -9,7 +9,7 @@ import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 const PREFLIGHT = join(repoRoot, "scripts", "preflight.sh");
 const CHECKER = join(repoRoot, "scripts", "preflight-check.ts");
 const STEPS_FILE = ".factory/state/steps.jsonl";
-const STEP_NAMES = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck"];
+const STEP_NAMES = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
 const LINE_1 = JSON.stringify({ n: 1 });
 const LINE_2 = JSON.stringify({ n: 2 });
 const LINE_3 = JSON.stringify({ n: 3 });
@@ -194,5 +194,22 @@ describe("scripts/preflight.sh", () => {
     commit(accented.clone, { "déploy.sh": "#!/bin/sh\necho $x\n" }, "add a shell file with a non-ASCII name");
     const withAccent = await preflight(accented.clone, { PATH: bin });
     expect(expectFailedRun(withAccent, "shellcheck")).toBe("step shellcheck fail shellcheck is not installed (installing it needs the user's OK)");
+  });
+
+  it("REQ-043/S-2/AC-3 fails the npx step on a committed npx of a non-dependency and passes it for a dependency", async () => {
+    const manifest = JSON.parse(packageJson()) as Record<string, unknown>;
+    const withDependency = JSON.stringify({ ...manifest, devDependencies: { "left-pad": "1.3.0" } }, null, 2) + "\n";
+    const { clone } = fixture({ "package.json": withDependency });
+    commit(clone, { "run.sh": "npx cowsay\n" }, "call npx");
+    const refused = await preflight(clone);
+    expect(expectFailedRun(refused, "npx")).toBe("step npx fail 1 problem: run.sh:1: npx of cowsay, which is not a dependency of the repository");
+    const lines = refused.stdout.split("\n");
+    const shellcheck = lines.findIndex((line) => line.startsWith("step shellcheck "));
+    expect(shellcheck).toBeGreaterThanOrEqual(0);
+    expect(lines[shellcheck + 1]?.startsWith("step npx ")).toBe(true);
+
+    commit(clone, { "run.sh": "npx left-pad\n" }, "call npx of a dependency");
+    const passed = await preflight(clone);
+    expect(stepLine(passed.stdout, "npx")).toBe("step npx pass");
   });
 });
