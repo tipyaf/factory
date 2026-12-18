@@ -537,16 +537,18 @@ export function writeAllowedAtStop(target, projectDir, handoffDir, env) {
   if (parent === null || isLink(target)) return false;
   const main = mainCheckout(projectDir);
   const handoff = realOf(handoffDir);
-  if (handoff === null) return false;
-  const home = realOf(env["HOME"] ?? homedir());
-  const protectedFolders = [realOf(projectDir), realOf(main)];
-  if (handoff === dirname(handoff) || handoff === home) return false;
-  for (const folder of protectedFolders) {
-    if (folder !== null && (isInside(handoff, folder) || isInside(folder, handoff))) return false;
+  if (handoff !== null) {
+    const home = realOf(env["HOME"] ?? homedir());
+    if (handoff === dirname(handoff) || handoff === home) return false;
+    for (const folder of [realOf(projectDir), realOf(main)]) {
+      if (folder !== null && (isInside(handoff, folder) || isInside(folder, handoff))) return false;
+    }
   }
-  const realLog = realOf(join(dirname(main), "factory-coord.md"));
+  // The coordination log is allowed when the handoff folder does not exist yet, unless the log itself is a link.
+  const logPath = join(dirname(main), "factory-coord.md");
+  const realLog = isLink(logPath) ? null : realOf(logPath);
   if (realLog !== null && realOf(target) === realLog) return true;
-  return isInside(parent, handoff);
+  return handoff !== null && isInside(parent, handoff);
 }
 
 /**
@@ -579,7 +581,10 @@ function preToolUse(input, env) {
   const config = loadConfig(projectDir, env);
   const usage = latestUsage(readTail(transcript));
   if (usage === null) return;
-  const pct = percent(usage.tokens, windowSize(usage.tokens, env["FACTORY_CONTEXT_WINDOW"], config.window));
+  // The stop never lifts: the window is the launch environment's (FACTORY_CONTEXT_WINDOW) or at most the built-in one, so an
+  // edited repository file cannot widen it, and a measure above the window stays above the stop (no switch to a larger window).
+  const window = windowSize(0, env["FACTORY_CONTEXT_WINDOW"], Math.min(config.window, DEFAULT_WINDOW));
+  const pct = percent(usage.tokens, window);
   if (bandFor(pct, config) !== "stop") return;
   const handoffDir = handoffDirFor(projectDir, env["FACTORY_HANDOFF_DIR"]);
   if (STOP_ALLOWED_TOOLS.has(tool)) return;

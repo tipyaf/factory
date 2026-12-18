@@ -26,6 +26,9 @@ interface HookOptions {
   readonly project?: string;
   readonly local?: string;
   readonly home?: string;
+  readonly cwd?: string;
+  /** The FACTORY_CONTEXT_WINDOW value; `null` leaves it unset. */
+  readonly window?: string | null;
 }
 
 interface HookResult {
@@ -37,13 +40,14 @@ function hook(stdin: string, options: HookOptions): HookResult {
   const result = spawnSync(process.execPath, [SCRIPT], {
     input: stdin,
     encoding: "utf8",
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env: {
       ...process.env,
       CLAUDE_PROJECT_DIR: options.project ?? repoRoot,
       FACTORY_CONTEXT_GUARD_DIR: options.state,
       FACTORY_CONTEXT_GUARD_CONFIG: options.local ?? join(options.state, "none.json"),
       FACTORY_HANDOFF_DIR: options.handoff,
-      FACTORY_CONTEXT_WINDOW: "400000",
+      FACTORY_CONTEXT_WINDOW: options.window === null ? undefined : (options.window ?? "400000"),
       ...(options.home === undefined ? {} : { HOME: options.home }),
     },
   });
@@ -280,5 +284,63 @@ describe("REQ-043/S-4 the context guard refuses new tool calls at the stop", () 
     expectSilent(hook(JSON.stringify(withoutName), options));
     expectSilent(hook(JSON.stringify({ ...bash, tool_name: 42 }), options));
     expectDeny(hook(JSON.stringify(bash), options));
+  });
+
+  it("REQ-043/S-4/AC-8 denies a Write when the handoff folder is the project's parent or a folder of the main checkout, and a relative path", () => {
+    const dir = workspace();
+    const state = join(dir, "state");
+    const at62 = transcript(dir, 248_000);
+    const proj = project(dir, "proj");
+    writeFileSync(join(dir, "above.md"), "x\n");
+    expectDeny(hook(preToolUse(at62, "Write", { file_path: join(dir, "above.md"), content: "x" }), { state, handoff: dir, project: proj }));
+    const worktree = project(dir, join("main", ".claude", "worktrees", "w"));
+    mkdirSync(join(dir, "main", "packages"));
+    writeFileSync(join(dir, "main", "packages", "a.ts"), "export {};\n");
+    expectDeny(hook(preToolUse(at62, "Write", { file_path: join(dir, "main", "packages", "a.ts"), content: "x" }), { state, handoff: join(dir, "main", "packages"), project: worktree }));
+    const handoffs = join(dir, "handoffs");
+    mkdirSync(handoffs);
+    expectDeny(hook(preToolUse(at62, "Write", { file_path: "task.md", content: "x" }), { state, handoff: handoffs, project: proj, cwd: handoffs }));
+  });
+
+  it("REQ-043/S-4/AC-9 keeps the stop above the window: no FACTORY_CONTEXT_WINDOW never lifts it at 300 000 or 450 000 tokens", () => {
+    const dir = workspace();
+    const state = join(dir, "state");
+    const handoffs = join(dir, "handoffs");
+    mkdirSync(handoffs);
+    const options = { state, handoff: handoffs, window: null };
+    const bash = (tokens: number): string => preToolUse(transcript(dir, tokens), "Bash", { command: "ls" });
+    expectSilent(hook(bash(230_000), options));
+    expectDeny(hook(bash(300_000), options));
+    expectDeny(hook(bash(450_000), options));
+    expectDeny(hook(bash(900_000), options));
+    expectSilent(hook(bash(300_000), { ...options, window: "1000000" }));
+  });
+
+  it("REQ-043/S-4/AC-10 keeps the stop when the project's configuration file sets a window of 1 000 000", () => {
+    const dir = workspace();
+    const handoffs = join(dir, "handoffs");
+    mkdirSync(handoffs);
+    const widened = project(dir, "proj", (config) => {
+      config.config["window"] = 1_000_000;
+    });
+    const out = hook(preToolUse(transcript(dir, 248_000), "Bash", { command: "ls" }), { state: join(dir, "state"), handoff: handoffs, project: widened, window: null });
+    expect(expectDeny(out).permissionDecisionReason).toContain("stop 60 %");
+  });
+
+  it("REQ-043/S-4/AC-11 refuses the destination of a linked coordination log, and allows the log when the handoff folder does not exist", () => {
+    const dir = workspace();
+    const state = join(dir, "state");
+    const proj = project(dir, "proj");
+    const at62 = transcript(dir, 248_000);
+    const handoffs = join(dir, "handoffs");
+    mkdirSync(handoffs);
+    mkdirSync(join(dir, "secret"));
+    writeFileSync(join(dir, "secret", "key"), "k\n");
+    symlinkSync(join(dir, "secret", "key"), join(dir, "factory-coord.md"));
+    expectDeny(hook(preToolUse(at62, "Write", { file_path: join(dir, "secret", "key"), content: "x" }), { state, handoff: handoffs, project: proj }));
+    expectDeny(hook(preToolUse(at62, "Write", { file_path: join(dir, "factory-coord.md"), content: "x" }), { state, handoff: handoffs, project: proj }));
+    rmSync(join(dir, "factory-coord.md"));
+    writeFileSync(join(dir, "factory-coord.md"), "");
+    expectSilent(hook(preToolUse(at62, "Edit", { file_path: join(dir, "factory-coord.md"), old_string: "", new_string: "x" }), { state, handoff: join(dir, "missing"), project: proj }));
   });
 });
