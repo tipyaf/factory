@@ -74,3 +74,4 @@
 {"at":"2026-12-18T13:52:35.195Z","level":"L1","stage":"build","target":"REQ-043/S-4","by":"tipyaf","reason":"person-written host test and fake-model option now on integration (bc88822); fresh red needed, the engine/ AC-5 test cannot run in the sandbox","previous_result":"fail","cause":"spec"}
 {"at":"2026-12-18T13:58:24.268Z","level":"L1","stage":"build","target":"REQ-043/S-4","by":"tipyaf","reason":"person-written host test + settings entry","previous_result":"fail","cause":"spec"}
 {"at":"2026-12-18T14:06:25.487Z","level":"L1","stage":"build","target":"REQ-043/S-2","by":"tipyaf","reason":"fix-round test author missed AC-2 test (npm init -y vite)","previous_result":"fail","cause":"test"}
+{"at":"2026-12-18T14:15:39.402Z","level":"L1","stage":"build","target":"REQ-043/S-4","by":"tipyaf","reason":"AC-6 and AC-7 added as explicit canaries; fresh red must cover them","previous_result":"fail","cause":"spec"}
