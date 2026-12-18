@@ -1386,3 +1386,4 @@
 {"at":"2026-12-18T15:13:28.780Z","level":"L1","target":"REQ-042","step":"pr_opened","head":"5ac4354ab40f84219641b9c95222464dbfb7c222","url":"https://github.com/tipyaf/factory/pull/154"}
 {"at":"2026-12-18T15:24:48.812Z","level":"L1","target":"REQ-042/S-2","step":"verify","run_id":"run-20261218T152448752Z-0000","stage":"specs","result":"fail"}
 {"at":"2026-12-18T15:28:38.455Z","level":"L1","target":"REQ-042/S-2","step":"verify","run_id":"run-20261218T152838397Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T15:39:33.031Z","level":"L1","target":"REQ-042","step":"request_checked","head":"a888ed15b535f5cf0f655d3c76afeb99fa9e0382","result":"fail","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":false}]}
