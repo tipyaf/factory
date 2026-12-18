@@ -23,6 +23,7 @@ packages/kernel/test/integration/gate/gate-request.test.ts
 packages/kernel/test/integration/gate/override-actor.test.ts
 packages/kernel/test/integration/gate/override.test.ts
 packages/kernel/test/integration/gate/verifier-architecture.test.ts
+packages/kernel/test/integration/gate/verifier-breakdown.test.ts
 packages/kernel/test/integration/gate/verifier-request.test.ts
 packages/kernel/test/integration/gate/verifier.test.ts
 packages/kernel/test/integration/gate/verify-step.test.ts
