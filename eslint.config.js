@@ -9,6 +9,7 @@ export default tseslint.config(
       "**/.fx/**",
       "reports/**",
       ".stryker-tmp/**",
+      ".pnpmfile.cjs",
       "**/fixtures/**",
       ".claude/worktrees/**",
     ],
