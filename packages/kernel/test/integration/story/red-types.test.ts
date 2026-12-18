@@ -82,7 +82,7 @@ describe("REQ-015/S-2 red type check of the test files", () => {
       expect(result.code, result.output).toBe(1);
       expect(result.output).toContain("RED_TYPECHECK");
       expect(result.output).toContain(`${RED_TEST_FILE}:5 TS7006`);
-      expect(result.prompts).toHaveLength(2);
+      expect(result.prompts).toHaveLength(4);
       expect(result.prompts[0]).not.toContain("RED_TYPECHECK");
       expect(result.prompts[1]).toContain("RED_TYPECHECK");
       expect(result.prompts[1]).toContain(`${RED_TEST_FILE}:5 TS7006`);
@@ -128,7 +128,7 @@ describe("REQ-015/S-2 red type check of the test files", () => {
       const result = await red(repo.root, [RED_TEST]);
       expect(result.code, result.output).toBe(1);
       expect(result.output).toContain("RED_TYPECHECK");
-      expect(result.prompts).toHaveLength(2);
+      expect(result.prompts).toHaveLength(4);
       expect(result.prompts[1]).toContain("RED_TYPECHECK");
       const steps = await jsonLines(repo.root, STEPS);
       expect(steps.at(-1)).toMatchObject({ step: "defect", kind: "red_failed", target: TARGET });
