@@ -45,6 +45,7 @@ packages/kernel/test/integration/host/request-check-install.test.ts
 packages/kernel/test/integration/host/request-check-sandbox.test.ts
 packages/kernel/test/integration/host/review-replay-escape.test.ts
 packages/kernel/test/integration/host/review-replay-sandbox.test.ts
+packages/kernel/test/integration/host/typescript-7-mutation-dry-run.test.ts
 packages/kernel/test/integration/story/agent-cache-ttl.test.ts
 packages/kernel/test/integration/story/agent-env.test.ts
 packages/kernel/test/integration/story/agent-sandbox-hidden.test.ts
