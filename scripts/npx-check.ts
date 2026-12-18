@@ -37,10 +37,11 @@ function joinLines(text: string): { readonly joined: string; readonly lineAt: re
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index] ?? "";
     lineAt.push(line);
-    if (char === "\\" && text[index + 1] === "\n") {
+    const breakLength = text[index + 1] === "\r" && text[index + 2] === "\n" ? 2 : text[index + 1] === "\n" ? 1 : 0;
+    if (char === "\\" && breakLength > 0) {
       chars.push(" ");
       line += 1;
-      index += 1;
+      index += breakLength;
     } else {
       chars.push(char);
       if (char === "\n") line += 1;
@@ -50,7 +51,7 @@ function joinLines(text: string): { readonly joined: string; readonly lineAt: re
 }
 
 function unquote(word: string): string {
-  return word.replace(/^["']+/, "").replace(/["']+$/, "");
+  return word.replace(/^["']+/, "").replace(/["'].*$/, "");
 }
 
 /** The words of the call's arguments, up to the end of the line or the first `;`, `&`, `|` or `)`. */
@@ -190,7 +191,8 @@ function readDependencies(root: string, manifests: readonly string[]): { names: 
 export function scanRepository(root: string): readonly NpxProblem[] {
   const listing = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (listing.status !== 0) {
-    const reason = listing.stderr.split("\n")[0] ?? "";
+    const stderr: string | undefined = (listing as { stderr?: string }).stderr;
+    const reason = (stderr ?? "").split("\n")[0] ?? "";
     const detail = reason === "" && listing.error !== undefined ? listing.error.message : reason;
     return [{ code: "NPX_LIST_FAILED", path: "", line: 0, message: `git ls-files failed: ${detail}` }];
   }
