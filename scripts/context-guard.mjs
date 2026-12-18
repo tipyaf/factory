@@ -303,6 +303,32 @@ export function windowSize(tokens, override, configured = DEFAULT_WINDOW) {
 }
 
 /**
+ * The window every event of the hook measures against (one assumption, so the events never contradict each other):
+ * FACTORY_CONTEXT_WINDOW of the launch environment when set, else the smaller of the repository file's window and the
+ * built-in one (an edited file cannot widen it), forced into WINDOW_LIMITS; a measure above it never switches to a larger
+ * window, so a session whose real window is larger and that does not set the variable is measured, and stopped, as it is.
+ * @param {string | undefined} override
+ * @param {number} configured
+ * @returns {number}
+ */
+export function hookWindow(override, configured) {
+  return windowSize(0, override, Math.min(configured, DEFAULT_WINDOW));
+}
+
+/**
+ * Where the window of `hookWindow` comes from, for the message of the refusal.
+ * @param {number} window
+ * @param {string | undefined} override
+ */
+export function windowNote(window, override) {
+  const size = String(window).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const fromEnv = override !== undefined && /^\d+$/.test(override) && Number(override) > 0;
+  return fromEnv
+    ? `(window ${size} from FACTORY_CONTEXT_WINDOW)`
+    : `(window ${size} assumed; a session with a larger window sets FACTORY_CONTEXT_WINDOW at launch)`;
+}
+
+/**
  * @param {number} tokens
  * @param {number} window
  */
@@ -555,9 +581,10 @@ export function writeAllowedAtStop(target, projectDir, handoffDir, env) {
  * @param {number} pct
  * @param {GuardConfig} config
  * @param {string} handoffDir
+ * @param {string} windowText the window note of `windowNote`
  */
-export function denyMessage(pct, config, handoffDir) {
-  return `[context-guard] Context at ${String(pct)} % (stop ${String(config.stop)} %): new work is refused. Write the handoff in ${handoffDir}/<task-name>.md (checklist: docs/bootstrap/context-handoff.md) and ask for a clear and a restart from it.`;
+export function denyMessage(pct, config, handoffDir, windowText) {
+  return `[context-guard] Context at ${String(pct)} % (stop ${String(config.stop)} %): new work is refused. Write the handoff in ${handoffDir}/<task-name>.md (checklist: docs/bootstrap/context-handoff.md) and ask for a clear and a restart from it. ${windowText}`;
 }
 
 /**
@@ -581,9 +608,8 @@ function preToolUse(input, env) {
   const config = loadConfig(projectDir, env);
   const usage = latestUsage(readTail(transcript));
   if (usage === null) return;
-  // The stop never lifts: the window is the launch environment's (FACTORY_CONTEXT_WINDOW) or at most the built-in one, so an
-  // edited repository file cannot widen it, and a measure above the window stays above the stop (no switch to a larger window).
-  const window = windowSize(0, env["FACTORY_CONTEXT_WINDOW"], Math.min(config.window, DEFAULT_WINDOW));
+  // The stop never lifts: one window rule for every event (hookWindow), never widened by the repository file or by the measure.
+  const window = hookWindow(env["FACTORY_CONTEXT_WINDOW"], config.window);
   const pct = percent(usage.tokens, window);
   if (bandFor(pct, config) !== "stop") return;
   const handoffDir = handoffDirFor(projectDir, env["FACTORY_HANDOFF_DIR"]);
@@ -595,7 +621,7 @@ function preToolUse(input, env) {
   }
   process.stdout.write(
     JSON.stringify({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denyMessage(pct, config, handoffDir) },
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denyMessage(pct, config, handoffDir, windowNote(window, env["FACTORY_CONTEXT_WINDOW"])) },
     }),
   );
 }
@@ -638,7 +664,7 @@ export function run(stdin, env) {
     if (typeof transcript !== "string" || transcript === "") return;
     const usage = latestUsage(readTail(transcript));
     if (usage === null) return;
-    const pct = percent(usage.tokens, windowSize(usage.tokens, env["FACTORY_CONTEXT_WINDOW"], config.window));
+    const pct = percent(usage.tokens, hookWindow(env["FACTORY_CONTEXT_WINDOW"], config.window));
     result = decide(state, pct, handoffDirFor(projectDir, env["FACTORY_HANDOFF_DIR"]), config);
   } else {
     return;

@@ -309,11 +309,33 @@ describe("REQ-043/S-4 the context guard refuses new tool calls at the stop", () 
     mkdirSync(handoffs);
     const options = { state, handoff: handoffs, window: null };
     const bash = (tokens: number): string => preToolUse(transcript(dir, tokens), "Bash", { command: "ls" });
+    const note = "(window 400 000 assumed; a session with a larger window sets FACTORY_CONTEXT_WINDOW at launch)";
     expectSilent(hook(bash(230_000), options));
-    expectDeny(hook(bash(300_000), options));
-    expectDeny(hook(bash(450_000), options));
-    expectDeny(hook(bash(900_000), options));
+    for (const tokens of [300_000, 450_000, 900_000]) expect(expectDeny(hook(bash(tokens), options)).permissionDecisionReason.endsWith(note), String(tokens)).toBe(true);
     expectSilent(hook(bash(300_000), { ...options, window: "1000000" }));
+    expect(expectDeny(hook(bash(450_000), { ...options, window: "400000" })).permissionDecisionReason.endsWith("(window 400 000 from FACTORY_CONTEXT_WINDOW)")).toBe(true);
+  });
+
+  it("REQ-043/S-4/AC-12 measures every event against one window: 450 000 tokens read 112 % on PostToolUse, UserPromptSubmit and PreToolUse", () => {
+    const dir = workspace();
+    const handoffs = join(dir, "handoffs");
+    mkdirSync(handoffs);
+    const at450 = transcript(dir, 450_000);
+    const event = (name: string, session: string): string => JSON.stringify({ session_id: session, hook_event_name: name, transcript_path: at450, cwd: repoRoot });
+    const messageOf = (out: HookResult): string => {
+      expect(out.status).toBe(0);
+      return (JSON.parse(out.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+    };
+    const unset = { handoff: handoffs, window: null };
+    for (const name of ["PostToolUse", "UserPromptSubmit"]) {
+      const message = messageOf(hook(event(name, `s-${name}`), { ...unset, state: join(dir, `state-${name}`) }));
+      expect(message, name).toContain("112 %");
+      expect(message, name).not.toContain("45 %");
+    }
+    expect(expectDeny(hook(preToolUse(at450, "Bash", { command: "ls" }), { ...unset, state: join(dir, "state-pre") })).permissionDecisionReason).toContain("Context at 112 %");
+    const wide = { handoff: handoffs, window: "1000000" };
+    expect(messageOf(hook(event("PostToolUse", "s-wide"), { ...wide, state: join(dir, "state-wide") }))).toContain("45 %");
+    expectSilent(hook(preToolUse(at450, "Bash", { command: "ls" }), { ...wide, state: join(dir, "state-wide-pre") }));
   });
 
   it("REQ-043/S-4/AC-10 keeps the stop when the project's configuration file sets a window of 1 000 000", () => {
