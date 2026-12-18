@@ -118,4 +118,14 @@ describe("REQ-044/S-2 renderPlanTables", () => {
     expect(nestedResult.problems.map((problem: Problem) => problem.code)).toContain("PLAN_TABLE_MARKER");
     expect(nestedResult.text).toBe(nested);
   });
+
+  it("REQ-044/S-2/AC-1 renders the table between markers whose plan table name holds a space", () => {
+    const lots = ['  - id: "2.1"', "    wave: W2", '    table: "lot 2.0"', "    requests: [REQ-020]", '    summary: "Fixes"'];
+    const doc = `${BEFORE}${open("lot 2.0")}\n${OLD_TABLE}${CLOSE}\n${AFTER}`;
+    const result = renderPlanTables(doc, plan(lots), { "REQ-020": 6 });
+    expect(result.problems).toEqual([]);
+    expect(result.text.startsWith(`${BEFORE}${open("lot 2.0")}\n`)).toBe(true);
+    expect(result.text.endsWith(`${CLOSE}\n${AFTER}`)).toBe(true);
+    expect(tableRows(result.text, "lot 2.0").slice(2)).toEqual([["2.1", "REQ-020 Fixes", "6"]]);
+  });
 });

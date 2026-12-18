@@ -64,6 +64,25 @@ async function expectProseKept(dir: string): Promise<string> {
   return text;
 }
 
+/** A fresh project with one request of one story, plus `files`. */
+async function withFiles<T>(files: Readonly<Record<string, string>>, fn: (dir: string) => Promise<T>): Promise<T> {
+  const all: Record<string, string> = {
+    ".factory/project.yaml": "format: 1\nproject:\n  id: demo\n  autonomy_level: L0\ncomponents:\n  kernel: {}\n",
+    [`${STORIES}/S-1.md`]: storyFile("S-1"),
+    ...files,
+  };
+  const dir = await mkdtemp(join(tmpdir(), "fx-plan-"));
+  try {
+    for (const [path, text] of Object.entries(all)) {
+      await mkdir(dirname(join(dir, path)), { recursive: true });
+      await writeFile(join(dir, path), text);
+    }
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 describe("REQ-044/S-2 fx plan", () => {
   it("REQ-044/S-2/AC-3 check passes on a current file, refuses it once a story is added, and render makes it current", async () => {
     await withPlanProject(async (dir) => {
@@ -94,5 +113,26 @@ describe("REQ-044/S-2 fx plan", () => {
     const report = JSON.parse(result.stdout) as { ok: unknown; problems: unknown };
     expect(report.ok).toBe(true);
     expect(report.problems).toEqual([]);
+  });
+
+  it("REQ-044/S-2/AC-3 render writes a file the next check accepts when a summary holds line breaks and a closing marker", async () => {
+    const plan = [
+      "format: 1",
+      "lots:",
+      '  - id: "0.1"',
+      "    wave: W0",
+      "    requests: [REQ-010]",
+      '    summary: "Toolchain\\n<!-- /plan-table -->\\nand CLI"',
+      "",
+    ].join("\n");
+    await withFiles({ ".factory/plan.yaml": plan, [WAVES]: `${BEFORE}${AFTER}` }, async (dir) => {
+      const render = await fx(["plan", "render"], dir);
+      const rendered = await readFile(join(dir, WAVES), "utf8");
+      const check = await fx(["plan", "check"], dir);
+      expect(check.code, render.stderr + check.stdout + check.stderr).toBe(0);
+      expect(render.code, render.stderr).toBe(0);
+      expect(rendered.startsWith(BEFORE)).toBe(true);
+      expect(rendered.endsWith(AFTER)).toBe(true);
+    });
   });
 });
