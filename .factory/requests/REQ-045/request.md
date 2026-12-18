@@ -22,14 +22,15 @@ Facts (checked on `main` at `d76aa2f`, 2026-12-18):
 ## Scope
 - The Linux sandbox probe: `sandboxProblems` accepts Linux when `/usr/bin/bwrap` and `/usr/bin/socat` are root-owned and the probe with the real flags passes; fail closed otherwise (S-1).
 - Paths and the Claude Code pin per platform: temporary parent, session roots, hidden paths, the agent's `denyRead`, one pin map for darwin-arm64, linux-arm64 and linux-x64 (S-2).
-- The bwrap command sandbox beside Seatbelt: `commandSandbox` and `runSandboxed` on Linux, the mount rule that keeps CVE-2026-87766 out of reach, timeout and cancel cleanup (S-3).
-- Egress denied by default on both platforms, proved by a loopback canary; the registry layer of P-44; the install window as the person's own install (S-4).
-- The integration tests off macOS and CI's main job on Linux: platform-neutral fixtures, visible platform skips, the macOS list shrunk and checked (S-5).
+- The bwrap command sandbox beside Seatbelt: `commandSandbox` and `runSandboxed` on Linux, the mount rule that keeps CVE-2026-87766 out of reach, timeout and cancel cleanup, and egress denied by default on both platforms, proved by a loopback canary and policy canaries (S-3).
+- The registry layer of P-44 and the install window as the person's own install (S-4).
+- The integration tests off macOS and CI's main job on Linux: platform-neutral fixtures, visible platform skips, the 19 sandbox files of the host folder run in both jobs (S-5).
 
 ## Out of scope
 - A kernel-run install window (option B of the Notes: `fx install approve` bound to the lockfile hash, `pnpm fetch --ignore-scripts` through an allowlist proxy): only if the user picks it (question of this request); then a new story by `fx spec amend`, or W3.
 - Upstream bwrap >= 0.12 in the box or CI: a user decision (question of this request); the box recipe is lot 2.17's.
 - The runner user, a root-owned secrets folder, managed settings and a canary on the secrets path, A1 and A2 measured again: lot 2.16. The forced-command SSH key, a simulated fail-closed boot failure, ARTEX ideas 1 (monitor mode), 3's prompt-injection fixtures and 4 (proxy test), the `fx box` hard gate on the bwrap probe: lot 2.17. Remote Control and Desktop SSH tests (UN-22), local inference speed (UN-20), the OpenRouter ADR (UN-21): not W2.
+- Moving the other files of the macOS list (the `withStoryRepo` and `fx gate specs` users, and five listed files that hold no macOS marker) to Linux, and a check that refuses a list entry with no macOS need: lot 2.16 (CI in the box), decided at its specs.
 - Landlock, seccomp filters, nsjail, cgroup limits: later layers (W3 or later), see Notes.
 - Platforms other than macOS and Linux (Windows, BSD): refused.
 
@@ -37,7 +38,7 @@ Facts (checked on `main` at `d76aa2f`, 2026-12-18):
 - S-1 — The Linux sandbox probe, fail closed
 - S-2 — Temporary paths, hidden paths and the Claude Code pin per platform
 - S-3 — The bwrap command sandbox
-- S-4 — Network egress denied by default and the registry layer
+- S-4 — The registry layer and the approved install path
 - S-5 — Integration tests off macOS and CI's main job on Linux
 
 ## Notes
@@ -48,12 +49,12 @@ Facts (checked on `main` at `d76aa2f`, 2026-12-18):
 |---|---|---|
 | Read hidden paths (home, other sessions' temp, keys, `/run/user/<uid>`) | `--tmpfs` over home, `/tmp` and `/run`, then only listed paths bound back (S-3); agent `denyRead` per platform (S-2) | S-3 AC-2, S-2 AC-1 |
 | Write outside the worktree and its temp | read-only root `--ro-bind / /`, `--bind` only for writable paths; protected paths bound read-only (S-3) | S-3 AC-2, AC-3 |
-| Reach the network (exfiltration, download) | new network namespace; Seatbelt deny default; agent allowlist empty; registry vars (S-4) | S-4 AC-1, AC-2, AC-3 |
+| Reach the network (exfiltration, download) | new network namespace; Seatbelt deny default; agent allowlist empty; registry vars (S-4) | S-3 AC-6, AC-7; S-4 AC-1 |
 | Escape through a host Unix socket (systemd `--user`, D-Bus, ssh-agent, gpg-agent): connect works on a read-only mount | `/run` and `/tmp` are fresh tmpfs inside the sandbox; abstract sockets are per network namespace | S-3 AC-2 |
 | Escape through a child that outlives the command (daemon, `setsid`, timeout) | `--unshare-all` (new pid namespace), `--die-with-parent`, `--new-session` (TIOCSTI, CVE-2017-5226) | S-3 AC-4 |
 | A forged probe result (a `bwrap` first on `PATH`, a user-writable binary) | absolute `/usr/bin/bwrap` and `/usr/bin/socat`, root-owned, not group- or other-writable; probe with the real flags | S-1 AC-1, AC-2 |
 | A missing or broken sandbox silently skipped | every failure is `ENGINE_SANDBOX_UNAVAILABLE` and the run or command refuses (fail closed); no fallback | S-1 AC-1, AC-3 |
-| CVE-2026-87766: bwrap 0.9 follows a planted link while creating a mount point | no mount destination inside an agent-writable path unless it exists, is not a link and has no link above it up to the writable root, checked right before the spawn (S-3) | S-3 AC-3 |
+| CVE-2026-87766: bwrap 0.9 follows a planted link while creating a mount point | no mount destination inside an agent-writable path unless it exists, is not a link and has no link above it up to the writable root, checked right before the spawn; a missing protected path is not mounted; on Linux each protected path and the folders above it are compared before and after the command, and a change is refused and repaired without following links (S-3) | S-3 AC-3, AC-8 |
 | Secrets in the sandbox's argv (`/proc/<pid>/cmdline` is readable) | the environment goes through `spawn`, never `--setenv` | S-3 AC-1 |
 Not covered here, and which layer covers it: Claude Code's own Linux sandbox uses the same system bwrap, so CVE-2026-87766 inside the agent run is closed only by bwrap >= 0.12 (question to the user) or by the box's walls (nftables, lot 2.17); kernel bugs and user-namespace escapes (Landlock and seccomp later); an agent-controlled process still running outside any sandbox while the kernel prepares a command (none should exist: the kernel spawns commands after the agent run ends, and both sandboxes kill their children; HYPOTHESIS for Claude Code's sandbox, its pid namespace not checked).
 
@@ -61,8 +62,8 @@ Not covered here, and which layer covers it: Claude Code's own Linux sandbox use
 
 **Open items of `box/MEASUREMENTS.md` (shared among 2.15, 2.16 and 2.17, 03-waves "Order from 2026-12-18").** Lot 2.15 takes ARTEX idea 3's timeout and cancel cleanup (S-3 AC-4) and the "no silent fallback when isolation fails" item for the kernel (S-1). Lot 2.16 takes the runner user, the root-owned secrets folder, managed settings and a canary on the secrets path, and A1 (integration x3) and A2 (box against Mac) measured again after this request lands. Lot 2.17 takes the forced-command SSH key, a simulated fail-closed boot failure, ARTEX ideas 1 (monitor mode), 3's prompt-injection fixtures and 4 (proxy test), and the `fx box` hard gate on the bwrap probe. Not W2: Remote Control and Desktop SSH tests (UN-22), local inference speed (UN-20), the OpenRouter ADR (W6, UN-21).
 
-**Duration limit.** Lot 2.15 is built by 2026-12-24 (inclusive) for at most 20 USD of build runs (`runs.jsonl`, runs whose `step` is not `verify`). W2's recent build cost is 3.34 USD per story (REQ-034 to REQ-043: about 127 USD for 38 stories), so 5 stories are about 16.7 USD. Cut order when 14 USD are spent or 2026-12-23 is reached with stories left: first S-5's move of the 20 host files off the list (AC-2; the list check of AC-1 and the CI step of AC-3 stay, since the Linux tests of S-1, S-3 and S-4 need the sandbox in CI), then S-2's pin map (AC-2; the platform paths stay); what is cut goes to W3 by `fx spec amend`, decided by the orchestrator with the user.
+**Duration limit.** Lot 2.15 is built by 2026-12-24 (inclusive) for at most 20 USD of build runs (`runs.jsonl`, runs whose `step` is not `verify`). W2's recent build cost is 3.34 USD per story (REQ-034 to REQ-043: about 127 USD for 38 stories), so 5 stories are about 16.7 USD. Cut order when 14 USD are spent or 2026-12-23 is reached with stories left: first S-5's move of the 19 host files off the list (AC-1; the CI step of AC-2 stays, since the Linux tests of S-1 and S-3 need the sandbox in CI), then S-2's pin map (AC-2; the platform paths stay); what is cut goes to W3 by `fx spec amend`, decided by the orchestrator with the user.
 
 **Tests and platform.** Linux-only tests use `describe.runIf(process.platform === "linux")` and macOS-only ones `runIf(process.platform === "darwin")`, so the other platform reports them skipped, never passed. On the platform they target they assert the probe passes, so a missing sandbox fails them instead of skipping them. No test reaches the network: the egress canary uses a loopback server started by the test. Every story's Notes say how each AC fails on `main` at `d76aa2f`.
 
-**Order.** S-1: none; S-2: S-1; S-3: S-1 and S-2; S-4: S-3; S-5: S-3 and S-4. Build and gate order S-1 to S-5. Shared files are edited in that chain only: `story/sandbox.ts` (S-1, S-2, S-3, S-4), `engine/sandbox-paths.ts` (S-1, S-2), `loop/sandboxed.ts` (S-3), `engine/env.ts` (S-4), `scripts/test-platform.ts` and `scripts/macos-integration-tests.txt` (S-5). REQ-044 (lot 2.19, building) changes none of these files; REQ-031 (building) changes none of them either.
+**Order.** S-1: none; S-2: S-1; S-3: S-1 and S-2; S-4: S-3; S-5: S-3 and S-4. Build and gate order S-1 to S-5. Shared files are edited in that chain only: `story/sandbox.ts` (S-1, S-2, S-3, S-4), `engine/sandbox-paths.ts` (S-1, S-2), `loop/sandboxed.ts` (S-3), `engine/env.ts` (S-4), `scripts/macos-integration-tests.txt` and `vitest.integration.macos.config.ts` (S-5). REQ-044 (lot 2.19, building) changes none of these files; REQ-031 (building) changes none of them either.
