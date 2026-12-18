@@ -33,3 +33,14 @@ describe("REQ-021/S-1 the repository's templates keep the wording", () => {
     expect(fixRedPrompt({ ...FIX_RED_INPUT, runners: [], templates })).toBe(await fixture("fix-red-no-runners"));
   });
 });
+
+describe("REQ-043/S-6 the fix round prompt forbids table tests", () => {
+  it("REQ-043/S-6/AC-1 the fix round prompt renders the it.each line after the existing-tests paragraph", async () => {
+    const templates = await promptTemplates();
+    const prompt = fixRedPrompt({ ...FIX_RED_INPUT, templates });
+    expect(prompt).toContain(
+      "its title names the criterion of a fix finding.\nDo not write a new test with `it.each` or `test.each`: write one `it(` call per case.\n",
+    );
+    expect(prompt).toBe(await fixture("fix-red"));
+  });
+});

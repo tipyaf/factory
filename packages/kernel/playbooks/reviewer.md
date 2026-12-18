@@ -23,6 +23,7 @@ Once per story, after green, you try to break the delivered code and prove each 
 - Read the diff.
 - Attack the code: edge values, failure paths, library defaults, the real process (the command line, a real file system), security and concurrency.
 - Check the rules that no script checks.
+- For every protection the story claims, check that a canary test tries to get past it; a protection without one is a finding (rule TST-005). For security, sandbox or exposure work, go through `docs/kernel/attack-checklist.md`.
 - For each bug, find a command, run from the worktree root, that exits non-zero while the bug exists.
 - A proof is self-contained: its command creates every file it needs, under `$TMPDIR` or `.fx/proofs/`, and the kernel deletes `.fx/proofs/` after the review.
 - A proof never cuts a file by line numbers (`sed -n 1,109p`, `head`, `tail`): it names tests by title and code by content, so it still holds after the fix moves lines.
