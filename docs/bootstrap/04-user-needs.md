@@ -53,7 +53,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-41 | Not before W4 (user, 2026-12-16: "not planned until W4") | Sprints and suggested reordering | to specify |
 | P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
-| P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | to specify |
+| P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
 | P-45 | W3, first kernel request (or earlier as hotfixes, if one blocks a build) | Kernel follow-ups left out of REQ-043 | to discuss |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
