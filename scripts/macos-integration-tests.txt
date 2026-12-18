@@ -38,6 +38,7 @@ packages/kernel/test/integration/host/command-sandbox-nested.test.ts
 packages/kernel/test/integration/host/command-sandbox-own-tests.test.ts
 packages/kernel/test/integration/host/command-sandbox-reach.test.ts
 packages/kernel/test/integration/host/loop-host-tests.test.ts
+packages/kernel/test/integration/host/pretooluse-deny.test.ts
 packages/kernel/test/integration/host/request-check-host-tests.test.ts
 packages/kernel/test/integration/host/request-check-install-store-link.test.ts
 packages/kernel/test/integration/host/request-check-install.test.ts

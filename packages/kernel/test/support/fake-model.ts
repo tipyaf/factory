@@ -57,12 +57,19 @@ function event(response: ServerResponse, data: Readonly<Record<string, unknown>>
   response.write(`event: ${String(data["type"])}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-const USAGE = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+export interface FakeModelOptions {
+  /** The input tokens every answer reports in its usage (default 1). */
+  readonly inputTokens?: number;
+}
 
-function answer(response: ServerResponse, stream: boolean, call: ScriptedToolCall | undefined): void {
+function usageOf(options: FakeModelOptions): Readonly<Record<string, number>> {
+  return { input_tokens: options.inputTokens ?? 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+}
+
+function answer(response: ServerResponse, stream: boolean, call: ScriptedToolCall | undefined, options: FakeModelOptions): void {
   const content = call === undefined ? [{ type: "text", text: "Done." }] : [{ type: "tool_use", id: call.id, name: call.name, input: call.input }];
   const stopReason = call === undefined ? "end_turn" : "tool_use";
-  const message = { id: `msg_${String(Date.now())}`, type: "message", role: "assistant", model: "claude-fake-model", stop_sequence: null, usage: USAGE };
+  const message = { id: `msg_${String(Date.now())}`, type: "message", role: "assistant", model: "claude-fake-model", stop_sequence: null, usage: usageOf(options) };
   if (!stream) {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ ...message, content, stop_reason: stopReason }));
@@ -92,9 +99,10 @@ async function body(request: IncomingMessage): Promise<string> {
 /**
  * A local server that speaks the Messages API: each request that carries tools gets the next scripted tool call (the
  * number of tool calls already in its messages), other requests and the requests after the script a short text with
- * `end_turn`. Every `tool_result` of a request is recorded. No model is called.
+ * `end_turn`. Every `tool_result` of a request is recorded. No model is called. Every answer reports the usage of
+ * `options`.
  */
-export async function startFakeModel(script: readonly ScriptedToolCall[]): Promise<FakeModel> {
+export async function startFakeModel(script: readonly ScriptedToolCall[], options: FakeModelOptions = {}): Promise<FakeModel> {
   const results = new Map<string, ToolResult>();
   const server: Server = createServer((request, response) => {
     void body(request).then((text) => {
@@ -115,7 +123,7 @@ export async function startFakeModel(script: readonly ScriptedToolCall[]): Promi
         }
       }
       const withTools = (parsed.tools ?? []).length > 0;
-      answer(response, parsed.stream === true, withTools ? script[made] : undefined);
+      answer(response, parsed.stream === true, withTools ? script[made] : undefined, options);
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
