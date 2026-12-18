@@ -200,7 +200,7 @@ describe("scripts/preflight.sh", () => {
     const manifest = JSON.parse(packageJson()) as Record<string, unknown>;
     const withDependency = JSON.stringify({ ...manifest, devDependencies: { "left-pad": "1.3.0" } }, null, 2) + "\n";
     const { clone } = fixture({ "package.json": withDependency });
-    commit(clone, { "run.sh": "#!/bin/sh\nnpx cowsay\n" }, "call npx");
+    commit(clone, { "run.sh": "npx cowsay\n" }, "call npx");
     const refused = await preflight(clone);
     expect(expectFailedRun(refused, "npx")).toBe("step npx fail 1 problem: run.sh:1: npx of cowsay, which is not a dependency of the repository");
     const lines = refused.stdout.split("\n");
@@ -208,7 +208,7 @@ describe("scripts/preflight.sh", () => {
     expect(shellcheck).toBeGreaterThanOrEqual(0);
     expect(lines[shellcheck + 1]?.startsWith("step npx ")).toBe(true);
 
-    commit(clone, { "run.sh": "#!/bin/sh\nnpx left-pad\n" }, "call npx of a dependency");
+    commit(clone, { "run.sh": "npx left-pad\n" }, "call npx of a dependency");
     const passed = await preflight(clone);
     expect(stepLine(passed.stdout, "npx")).toBe("step npx pass");
   });
