@@ -8,6 +8,8 @@ import { checkBreakdown, readBreakdown } from "../spec/breakdown.ts";
 import { problem } from "../spec/common.ts";
 import { readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
+import { amendSpec } from "./amend.ts";
+import type { GateRecord } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { requestChanged } from "../story/architect.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
@@ -200,4 +202,39 @@ export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
     ...(ok ? { files } : { problems: run.problems.map((item) => recorded(item)) }),
   });
   return { ok, written: files, stories: run.stories, problems: run.problems };
+}
+
+const PLANNER_REASON = "breakdown written by the planner";
+
+export interface PlannerGatedOutcome extends PlannerOutcome {
+  /** The gate records the amendment appended. */
+  readonly gates: readonly GateRecord[];
+  /** The problems of the amendment and of its gates, as printed. */
+  readonly gateProblems: readonly { readonly path: string; readonly line: number; readonly code: string; readonly message: string }[];
+  /** True when the gate ran. */
+  readonly gated: boolean;
+  /** The files the amendment committed. */
+  readonly amendedFiles: readonly string[];
+}
+
+/** `fx spec breakdown <REQ-nnn>`: S-4's run, then the gate and the commit of `fx spec amend` (REQ-031/S-5). */
+export async function runPlannerGated(input: PlannerInput): Promise<PlannerGatedOutcome> {
+  const written = await runPlanner(input);
+  if (!written.ok) return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [] };
+  const { root, request } = input;
+  const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
+  const outcome = await amendSpec({ root, target: request, reason: PLANNER_REASON });
+  const gateProblems = [...outcome.problems.map((item) => recorded(item)), ...outcome.gates.flatMap((record) => record.problems)];
+  const refused = outcome.problems.some((item) => item.code === "AMEND_BRANCH_MERGED" || item.code === "AMEND_NOTHING" || item.code === "AMEND_REASON");
+  if (!refused) {
+    await appendStep(root, {
+      at: new Date().toISOString(),
+      level,
+      target: request,
+      step: "breakdown_gated",
+      result: outcome.ok ? "pass" : "fail",
+      ...(outcome.ok ? {} : { problems: gateProblems }),
+    });
+  }
+  return { ...written, ok: outcome.ok, gates: outcome.gates, gateProblems, gated: true, amendedFiles: outcome.files, problems: [] };
 }
