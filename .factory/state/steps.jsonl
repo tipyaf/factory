@@ -1388,3 +1388,10 @@
 {"at":"2026-12-18T15:28:38.455Z","level":"L1","target":"REQ-042/S-2","step":"verify","run_id":"run-20261218T152838397Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-18T15:39:33.031Z","level":"L1","target":"REQ-042","step":"request_checked","head":"a888ed15b535f5cf0f655d3c76afeb99fa9e0382","result":"fail","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":false}]}
 {"at":"2026-12-18T15:47:04.683Z","level":"L1","target":"REQ-042","step":"request_checked","head":"271b92159ec051a2001aaaef4b9183fd4590fb02","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
+{"at":"2026-12-18T18:46:14.488Z","level":"L1","target":"REQ-044/S-1","step":"verify","run_id":"run-20261218T184614443Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T18:47:01.350Z","level":"L1","target":"REQ-044/S-2","step":"verify","run_id":"run-20261218T184701307Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T18:47:25.591Z","level":"L1","target":"REQ-044/S-3","step":"verify","run_id":"run-20261218T184725527Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T18:48:40.264Z","level":"L1","target":"REQ-044/S-4","step":"verify","run_id":"run-20261218T184840190Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-18T18:50:25.461Z","level":"L1","target":"REQ-044/S-5","step":"verify","run_id":"run-20261218T185025389Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T18:52:01.534Z","level":"L1","target":"REQ-044/S-6","step":"verify","run_id":"run-20261218T185201493Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-18T18:53:46.908Z","level":"L1","target":"REQ-044/S-4","step":"verify","run_id":"run-20261218T185346863Z-0000","stage":"specs","result":"fail"}
