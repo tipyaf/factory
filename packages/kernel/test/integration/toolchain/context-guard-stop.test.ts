@@ -168,6 +168,7 @@ describe("REQ-043/S-4 the context guard refuses new tool calls at the stop", () 
       symlinkSync(dir, join(handoffs, "sub"));
       expectDeny(hook(preToolUse(at62, "Write", { file_path: join(handoffs, "link.md"), content: "x" }), options));
       expectDeny(hook(preToolUse(at62, "Write", { file_path: join(handoffs, "sub", "outside.md"), content: "x" }), options));
+      expectDeny(hook(preToolUse(at62, "Write", { file_path: `${join(handoffs, "link.md")}/`, content: "x" }), options));
     });
   });
 
@@ -205,6 +206,15 @@ describe("REQ-043/S-4 the context guard refuses new tool calls at the stop", () 
     for (const [handoff, target] of cases) {
       expectDeny(hook(preToolUse(at62, "Write", { file_path: target, content: "x" }), { state, handoff, project: proj }));
     }
+  });
+
+  it("REQ-043/S-4/AC-3 denies an Edit of the coordination log when the handoff folder is the root", () => {
+    const dir = workspace();
+    const proj = project(dir, "proj");
+    writeFileSync(join(dir, "factory-coord.md"), "");
+    const at62 = transcript(dir, 248_000);
+    const edit = preToolUse(at62, "Edit", { file_path: join(dir, "factory-coord.md"), old_string: "", new_string: "x" });
+    expectDeny(hook(edit, { state: join(dir, "state"), handoff: "/", project: proj }));
   });
 
   it("REQ-043/S-4/AC-4 exits 0 silently on bad input, a missing transcript and a subagent, logging the error", () => {
