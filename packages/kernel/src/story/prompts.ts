@@ -359,10 +359,7 @@ export interface BreakdownVerdictPromptInput {
   readonly templates: PromptTemplates;
 }
 
-const BREAKDOWN_RULES: Readonly<Record<string, string>> = {
-  "stories-sized": "passes when each story is deliverable in one build on the one component it names (a story whose `Needs` span several unrelated deliverables, or that no test could assert alone, is too big or too small).",
-  "mapping-faithful": "passes when each need a story lists is delivered by that story and not only named, and each story's `Depends on` lists every story whose result it needs and no other.",
-};
+const BREAKDOWN_RULE_ITEMS: readonly string[] = ["stories-sized", "mapping-faithful"];
 
 /** The prompt of a verifier run that judges the semantic items of a request's breakdown gate (REQ-031/S-3). Pure. */
 export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): string {
@@ -370,8 +367,7 @@ export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): stri
     target: input.target,
     items: input.items
       .map((item) => {
-        const rule = BREAKDOWN_RULES[item];
-        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+        return BREAKDOWN_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `breakdown-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
       })
       .join(""),
     "request-path": input.requestPath,
