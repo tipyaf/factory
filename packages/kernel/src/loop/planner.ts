@@ -1,0 +1,203 @@
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { nodeFs } from "../cli/node-fs.ts";
+import { runAgent } from "../engine/claude-code.ts";
+import { fingerprintText } from "../gate/fingerprint.ts";
+import { git, gitOk } from "../git/git.ts";
+import { checkBreakdown, readBreakdown } from "../spec/breakdown.ts";
+import { problem } from "../spec/common.ts";
+import { readProjectComponents } from "../spec/project.ts";
+import type { Problem } from "../spec/read.ts";
+import { appendStep } from "../state/steps.ts";
+import { requestChanged } from "../story/architect.ts";
+import { readAgentSettings, readLoopConfig } from "../story/config.ts";
+import { breakdownChecklistProblems, breakdownPlan, breakdownPrompt, breakdownWritablePaths, PLANNER_POLICY } from "../story/planner.ts";
+import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { promptTemplates } from "./prompt-templates.ts";
+import { loadPlaybook } from "./red.ts";
+import { linkDependencies } from "./start.ts";
+import { copyStaged } from "./spec-copy.ts";
+import { noFollowAnySupported, platformRefusal, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
+import { recorded } from "./util.ts";
+import { changedFiles } from "./worktree.ts";
+
+export interface PlannerOutcome {
+  readonly ok: boolean;
+  /** The paths copied to the main checkout. */
+  readonly written: readonly string[];
+  /** The stories the staged breakdown holds. */
+  readonly stories: number;
+  readonly problems: readonly Problem[];
+}
+
+export interface PlannerInput {
+  readonly root: string;
+  readonly request: string;
+  /** False forces the platform answer `false`, for tests. */
+  readonly followAny?: boolean;
+}
+
+function failure(code: string, message: string, path?: string): Problem {
+  return path === undefined ? problem(code, message, 1) : { ...problem(code, message, 1), path };
+}
+
+async function existingFiles(folder: string): Promise<string[]> {
+  const names = async (sub: string): Promise<string[]> => (await readdir(join(folder, sub)).catch(() => [])).map((name) => (sub === "" ? name : `${sub}/${name}`));
+  const top = (await names("")).filter((name) => name === "breakdown.md" || name === "architecture.md");
+  const checklists = (await names("checklists")).filter((name) => name === "checklists/breakdown.yaml" || name === "checklists/architecture.yaml");
+  return [...top, ...(await names("adr")), ...checklists, ...(await names("stories"))];
+}
+
+async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
+  await git(["worktree", "unlock", worktree], root);
+  await git(["worktree", "remove", "--force", "--force", worktree], root);
+  await rm(worktree, { recursive: true, force: true });
+  await git(["worktree", "prune"], root);
+  await git(["branch", "-D", branch], root);
+}
+
+/** Undoes what hides a change from `git status`: a commit, the shared exclude file and untracked ignore files; returns the ignore files removed. */
+async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
+  if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== head) await gitOk(["reset", "--soft", head], worktree);
+  if ((await readFile(excludeFile, "utf8").catch(() => null)) !== exclude) {
+    if (exclude === null) await rm(excludeFile, { force: true });
+    else await writeFile(excludeFile, exclude);
+  }
+  const ignored = (await gitOk(["ls-files", "--others", "--ignored", "--exclude-standard"], worktree)).split("\n");
+  const files = ignored.filter((path) => path === ".gitignore" || path.endsWith("/.gitignore"));
+  for (const path of files) await rm(join(worktree, path), { force: true });
+  return files;
+}
+
+/** Step 6: the staged files are present, the checklist is for this request, and the breakdown passes the checker. */
+async function invalidFiles(root: string, request: string, before: string, files: readonly StagedFile[]): Promise<Problem[]> {
+  const folder = `.factory/requests/${request}`;
+  const texts = new Map(files.map((file) => [file.path, file.bytes.toString("utf8")]));
+  const found: Problem[] = [];
+  const notWritten: Problem[] = [];
+  const checklistPath = `${folder}/checklists/breakdown.yaml`;
+  const breakdownPath = `${folder}/breakdown.md`;
+  for (const path of [breakdownPath, checklistPath]) {
+    if (!texts.has(path)) notWritten.push(failure("BREAKDOWN_WRITE_INVALID", `${path} was not written`, path));
+  }
+  const checklist = texts.get(checklistPath);
+  if (checklist !== undefined) found.push(...breakdownChecklistProblems(request, checklist).map((item) => ({ ...item, path: checklistPath })));
+  const breakdown = texts.get(breakdownPath);
+  if (breakdown !== undefined) {
+    const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
+    const componentIds = new Set(readProjectComponents(projectText).ids);
+    found.push(...checkBreakdown({ folder: request, text: breakdown, requestText: before, componentIds }).map((item) => ({ ...item, path: breakdownPath })));
+  }
+  const header = found.length === 0 ? [] : [failure("BREAKDOWN_WRITE_INVALID", `${String(found.length)} problems in the planner's files`)];
+  return [...notWritten, ...header, ...found];
+}
+
+interface Run {
+  readonly written: readonly StagedFile[];
+  readonly stories: number;
+  readonly problems: readonly Problem[];
+}
+
+/** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
+async function runInWorktree(input: PlannerInput, before: string, worktree: string): Promise<Run> {
+  const { root, request } = input;
+  const none = (problems: readonly Problem[]): Run => ({ written: [], stories: 0, problems });
+  const folder = `.factory/requests/${request}`;
+  const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
+  const config = readLoopConfig(projectText);
+  const loaded = await loadPlaybook("planner", readAgentSettings(projectText).settings["planner"]);
+  if (!loaded.ok) return none(loaded.problems.map((item) => failure("BREAKDOWN_WRITE_FAILED", `${item.code} ${item.message}`)));
+  const rules = await Promise.all(
+    (await nodeFs.list(join(root, ".factory", "rules")))
+      .filter((name) => name.endsWith(".md"))
+      .sort()
+      .map(async (name) => ({ id: name.slice(0, -".md".length), text: (await nodeFs.readText(join(root, ".factory", "rules", name))) ?? "" })),
+  );
+  const writablePaths = breakdownWritablePaths(request);
+  const prompt = breakdownPrompt({
+    request,
+    requestPath: `${folder}/request.md`,
+    requestText: before,
+    components: config.components,
+    rules,
+    writablePaths,
+    templates: await promptTemplates(),
+  });
+  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree), "info", "exclude");
+  const excludeBefore = await readFile(excludeFile, "utf8").catch(() => null);
+  const headBefore = await gitOk(["rev-parse", "HEAD"], worktree);
+  const run = await runAgent({ root, agent: "planner", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "breakdown_write", attempt: 1, reapProcesses: true, ...loaded.settings });
+  if (!run.ok) return none(run.problems.map((item) => failure("BREAKDOWN_WRITE_FAILED", `${item.code} ${item.message}`)));
+  if (run.exitCode !== 0 || run.status !== "success") {
+    return none([failure("BREAKDOWN_WRITE_FAILED", `the planner ended in error: exit code ${String(run.exitCode)}, status ${run.status}`)]);
+  }
+
+  const requestPath = `${folder}/request.md`;
+  const hidden = await undoHiding(worktree, headBefore, excludeFile, excludeBefore);
+  const outside = pathsOutsideWritable([...(await changedFiles(worktree)), ...hidden].filter((path) => path !== requestPath), writablePaths);
+  if (outside.length > 0) return none([failure("BREAKDOWN_WRITE_SCOPE", `the planner changed ${outside.join(", ")} outside its writable paths`)]);
+
+  const staged = await stageRequestFolder({ worktree, request, policy: PLANNER_POLICY, ...(input.followAny === undefined ? {} : { followAny: input.followAny }) });
+  if (staged.problems.length > 0) return none(staged.problems);
+  const requestFile = staged.files.find((file) => file.path === requestPath);
+  if (requestChanged(before, requestFile?.bytes.toString("utf8"))) return none([failure("BREAKDOWN_WRITE_PROTECTED", "the planner changed request.md; it may change none of it")]);
+
+  const invalid = await invalidFiles(root, request, before, staged.files);
+  if (invalid.length > 0) return none(invalid);
+
+  const files = staged.files.filter((file) => file.path !== requestPath);
+  const copied = await copyStaged({ root, request, files, started: fingerprintText(before), policy: PLANNER_POLICY });
+  if (copied.problems.length > 0) return none(copied.problems);
+  const breakdown = files.find((file) => file.path === `${folder}/breakdown.md`)?.bytes.toString("utf8") ?? "";
+  return { written: files, stories: readBreakdown(breakdown).stories.length, problems: [] };
+}
+
+/** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
+async function runInSandbox(input: PlannerInput, before: string): Promise<Run> {
+  const { root, request } = input;
+  const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
+  const branch = `fx/${request}/planner`;
+  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], root), "info", "exclude");
+  const excludeOriginal = await readFile(excludeFile, "utf8").catch(() => null);
+  const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-planner`);
+  try {
+    await removeWorktree(root, worktree, branch);
+    await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
+    await linkDependencies(root, worktree);
+    await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
+    await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
+    return await runInWorktree(input, before, worktree);
+  } catch (error) {
+    return { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
+  } finally {
+    await removeWorktree(root, worktree, branch).catch(() => undefined);
+    if (excludeOriginal === null) await rm(excludeFile, { force: true });
+    else await writeFile(excludeFile, excludeOriginal);
+  }
+}
+
+/** `fx spec breakdown <REQ-nnn>`: runs the planner and copies its files to the main checkout, uncommitted (REQ-031/S-4). */
+export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
+  const { root, request } = input;
+  const folder = join(root, ".factory", "requests", request);
+  const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
+  let run: Run;
+  const supported = input.followAny === false ? false : await noFollowAnySupported();
+  if (!supported) run = { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_COPY_UNSAFE", platformRefusal(PLANNER_POLICY.label))] };
+  else {
+    const requestText = await nodeFs.readText(join(folder, "request.md"));
+    const plan = breakdownPlan({ request, requestText, existing: await existingFiles(folder) });
+    run = plan.problems.length > 0 || requestText === undefined ? { written: [], stories: 0, problems: plan.problems } : await runInSandbox(input, requestText);
+  }
+  const ok = run.problems.length === 0;
+  const files = run.written.map((file) => file.path).sort();
+  await appendStep(root, {
+    at: new Date().toISOString(),
+    level,
+    target: request,
+    step: "breakdown_written",
+    result: ok ? "pass" : "fail",
+    ...(ok ? { files } : { problems: run.problems.map((item) => recorded(item)) }),
+  });
+  return { ok, written: files, stories: run.stories, problems: run.problems };
+}
