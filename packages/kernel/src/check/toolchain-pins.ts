@@ -1,5 +1,5 @@
 export interface PinProblem {
-  readonly code: "PIN_MISSING" | "PIN_DISAGREE" | "PIN_NOT_EXACT" | "PIN_NOT_V7" | "LOCK_STALE";
+  readonly code: "PIN_MISSING" | "PIN_DISAGREE" | "PIN_NOT_EXACT" | "PIN_NOT_V7" | "LOCK_STALE" | "MANIFEST_INVALID";
   readonly message: string;
   readonly file?: string;
 }
@@ -7,7 +7,8 @@ export interface PinProblem {
 export interface PinManifest {
   readonly file: string;
   readonly importer: string;
-  readonly json: unknown;
+  /** The text of the manifest file; the check parses it, so a text that is not JSON is a problem, not a throw. */
+  readonly text: string;
 }
 
 export interface PinReport {
@@ -16,6 +17,8 @@ export interface PinReport {
 }
 
 const LOCKFILE = "pnpm-lock.yaml";
+const ROOT_FILE = "package.json";
+const ROOT_IMPORTER = ".";
 const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const TARGET_MAJOR = "7";
 
@@ -31,11 +34,11 @@ interface LockEntry {
   readonly version?: string;
 }
 
-function typescriptEntries(manifest: PinManifest): readonly PinEntry[] {
-  if (typeof manifest.json !== "object" || manifest.json === null) return [];
+function typescriptEntries(manifest: PinManifest, json: unknown): readonly PinEntry[] {
+  if (typeof json !== "object" || json === null) return [];
   const entries: PinEntry[] = [];
   for (const field of ["dependencies", "devDependencies"]) {
-    const group: unknown = (manifest.json as Record<string, unknown>)[field];
+    const group: unknown = (json as Record<string, unknown>)[field];
     if (typeof group !== "object" || group === null) continue;
     const value: unknown = (group as Record<string, unknown>)["typescript"];
     if (typeof value === "string") entries.push({ file: manifest.file, importer: manifest.importer, value });
@@ -112,14 +115,26 @@ function lockProblems(pin: string, manifestEntries: readonly PinEntry[], lock: s
   return problems;
 }
 
-/** Computes the problems of the `typescript` pins of the manifests and the lockfile text. Fails closed: no pin is a problem. Pure. */
+/** Computes the problems of the `typescript` pins of the manifests and the lockfile text. Fails closed: no pin, no root manifest and a manifest that is not JSON are problems. Pure. */
 export function checkToolchainPins(manifests: readonly PinManifest[], lock: string): PinReport {
-  const entries = manifests.flatMap(typescriptEntries);
+  const problems: PinProblem[] = [];
+  if (!manifests.some((manifest) => manifest.importer === ROOT_IMPORTER)) {
+    problems.push({ code: "PIN_MISSING", file: ROOT_FILE, message: `the root ${ROOT_FILE} is missing` });
+  }
+  const entries: PinEntry[] = [];
+  for (const manifest of manifests) {
+    try {
+      const json: unknown = JSON.parse(manifest.text);
+      entries.push(...typescriptEntries(manifest, json));
+    } catch (error) {
+      problems.push({ code: "MANIFEST_INVALID", file: manifest.file, message: `${manifest.file} is not valid JSON: ${(error as Error).message}` });
+    }
+  }
   const first = entries[0];
   if (first === undefined) {
-    return { pin: undefined, problems: [{ code: "PIN_MISSING", message: "no manifest has a typescript entry in dependencies or devDependencies" }] };
+    problems.push({ code: "PIN_MISSING", message: "no manifest has a typescript entry in dependencies or devDependencies" });
+    return { pin: undefined, problems };
   }
-  const problems: PinProblem[] = [];
   const values = [...new Set(entries.map((entry) => entry.value))];
   if (values.length > 1) {
     const detail = entries.map((entry) => `${entry.file} ${entry.value}`).join(", ");

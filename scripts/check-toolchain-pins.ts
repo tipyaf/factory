@@ -16,7 +16,7 @@ const root = resolve(args[0] ?? process.cwd());
 const manifests: PinManifest[] = [];
 function addManifest(file: string, importer: string): void {
   const path = join(root, file);
-  if (existsSync(path)) manifests.push({ file, importer, json: JSON.parse(readFileSync(path, "utf8")) as unknown });
+  if (existsSync(path)) manifests.push({ file, importer, text: readFileSync(path, "utf8") });
 }
 addManifest("package.json", ".");
 const packagesDir = join(root, "packages");
