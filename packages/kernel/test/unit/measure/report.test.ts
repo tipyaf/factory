@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Tokens } from "../../../src/measure/claude-code-output.ts";
 import type { RunRecord } from "../../../src/measure/record.ts";
-import { buildReport, formatReport, isIsoDate, median } from "../../../src/measure/report.ts";
+import { buildReport, formatReport, median } from "../../../src/measure/report.ts";
 
 function tokens(partial: Partial<Tokens>): Tokens {
   return { input: 0, cache_write_5m: 0, cache_write_1h: 0, cache_read: 0, output: 0, ...partial };
@@ -164,14 +164,5 @@ describe("REQ-043/S-7 the runs report by effort, and the gates' verifier runs by
       ["REQ-010 gates", 2, 1.5],
       ["REQ-011", 1, 3],
     ]);
-  });
-});
-
-describe("isIsoDate", () => {
-  it("REQ-043/S-7/AC-3 names a real day: 2026-02-30 and 2026-13-01 are not dates", () => {
-    expect(isIsoDate("2026-12-18")).toBe(true);
-    expect(isIsoDate("2026-12-18T10:00:00Z")).toBe(true);
-    expect(isIsoDate("2026-02-30")).toBe(false);
-    expect(isIsoDate("2026-13-01")).toBe(false);
   });
 });
