@@ -3,6 +3,7 @@ import { contextCommand } from "./commands/context.ts";
 import { gateCommand } from "./commands/gate.ts";
 import { inboxCommand, questionCommand } from "./commands/inbox.ts";
 import { levelCommand } from "./commands/level.ts";
+import { planCommand } from "./commands/plan.ts";
 import { requestCommand } from "./commands/request.ts";
 import { runsCommand } from "./commands/runs.ts";
 import { specCommand } from "./commands/spec-check.ts";
@@ -21,6 +22,7 @@ export function defaultRegistry(): Registry {
   registry.register(requestCommand);
   registry.register(stateCommand);
   registry.register(levelCommand);
+  registry.register(planCommand);
   registry.register(inboxCommand);
   registry.register(questionCommand);
   registry.register(contextCommand);

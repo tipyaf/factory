@@ -89,6 +89,21 @@ usage: fx level check [--json]
 - Subcommands: `check` — the only accepted form (`level.ts:24-27`).
 - Options: `--json`, accepted in the command arguments (`level.ts:22`).
 
+## `fx plan`
+
+- Summary: "Check or render the lot tables of 03-waves from the plan: plan check, plan render" (`packages/kernel/src/cli/commands/plan.ts`).
+- Usage:
+
+```
+usage: fx plan check [--json]
+       fx plan render [--json]
+```
+
+- Purpose: the lot tables of `docs/bootstrap/03-waves.md`, between the lines `<!-- plan-table: <name> -->` and `<!-- /plan-table -->`, are generated from `.factory/plan.yaml` and the story files of `.factory/requests/` (REQ-044/S-2). The text outside the markers is never changed.
+- Subcommands: `check` exits 0 when the plan has no problem and the file equals the rendered text; otherwise it prints each problem (`PLAN_TABLE_MISSING`, `PLAN_TABLE_UNKNOWN`, `PLAN_TABLE_MARKER`, `PLAN_TABLES_STALE` when only the text differs) and exits 1. `render` writes the rendered text into the file and exits 0, or prints the problems, writes nothing and exits 1.
+- Options: `--json` prints one document `{ ok, problems }`.
+- Exit codes: 0 all is well, 1 problems, 2 wrong usage.
+
 ## `fx question`
 
 - Summary (captured): "Answer a question of an agent: question answer <Q-id> --text \"<answer>\"" (`packages/kernel/src/cli/commands/inbox.ts:81`).
