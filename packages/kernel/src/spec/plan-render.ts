@@ -6,7 +6,7 @@ export interface PlanRender {
   readonly problems: readonly Problem[];
 }
 
-const OPEN = /^<!-- plan-table: (\S+) -->$/;
+const OPEN = /^<!-- plan-table: (\S(?:.*\S)?) -->$/;
 const CLOSE = "<!-- /plan-table -->";
 const AT_SPECS = "at specs";
 const NONE = "—";
@@ -19,7 +19,7 @@ interface Block {
   readonly close: number;
 }
 
-const escapeCell = (text: string): string => text.replaceAll("|", "\\|");
+const escapeCell = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, " ").replaceAll("|", "\\|");
 
 function storiesCell(lot: PlanLot, stories: Readonly<Record<string, number>>): string {
   if (lot.requests.length === 0) return AT_SPECS;
