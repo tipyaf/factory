@@ -19,6 +19,7 @@ export const STEP_NAMES = [
   "test-macos",
   "flaky",
   "shellcheck",
+  "npx",
 ] as const;
 
 export type StepStatus = "pass" | "fail" | "skip";

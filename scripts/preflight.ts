@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scanRepository } from "./npx-check.ts";
 import { skipAllowed, STEP_NAMES, type StepStatus } from "./preflight-check.ts";
 
 /**
@@ -70,7 +71,7 @@ export function renderBlock(head: string, base: string, platform: string, steps:
     `head ${head}`,
     `base ${base}`,
     `platform ${platform}`,
-    ...steps.map((step) => `step ${step.name} ${step.status} ${step.detail}`),
+    ...steps.map((step) => `step ${step.name} ${step.status} ${step.detail}`.trimEnd()),
     `result ${resultOf(steps, platform)}`,
     "<!-- /preflight -->",
     "",
@@ -204,6 +205,15 @@ class Checks {
     const status = this.command("shellcheck", files);
     return status === 0 ? outcome("shellcheck", "pass", `${String(files.length)} files`) : outcome("shellcheck", "fail", `shellcheck exit ${String(status)}`);
   }
+
+  npx(): StepResult {
+    const problems = scanRepository(this.root);
+    const first = problems[0];
+    if (first === undefined) return outcome("npx", "pass", "");
+    for (const item of problems) process.stderr.write(`${item.message}\n`);
+    const count = problems.length;
+    return outcome("npx", "fail", `${String(count)} ${count === 1 ? "problem" : "problems"}: ${first.message}`);
+  }
 }
 
 function main(args: readonly string[]): number {
@@ -232,6 +242,7 @@ function main(args: readonly string[]): number {
     checks.testMacos(platform),
     checks.flaky(platform),
     checks.shellcheck(),
+    checks.npx(),
   ];
   process.stdout.write(renderBlock(head, base, platform, steps));
   return resultOf(steps, platform) === "pass" ? 0 : 1;
