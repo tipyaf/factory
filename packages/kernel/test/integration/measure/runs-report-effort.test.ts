@@ -88,6 +88,7 @@ describe("REQ-043/S-7 the fx runs report command by effort", () => {
       expect(usage).toContain("--since <date>");
       expect(usage).toContain("effort");
       expect((await fx(["runs", "report", "--agent", "reviewer", "--since", "not-a-date"], dir)).code).toBe(2);
+      expect((await fx(["runs", "report", "--agent", "reviewer", "--by", "effort", "--since", "Dec 18"], dir)).code).toBe(2);
     });
   });
 
