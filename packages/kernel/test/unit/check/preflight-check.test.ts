@@ -10,7 +10,8 @@ const A = "a".repeat(40);
 const B = "b".repeat(40);
 const C = "c".repeat(40);
 
-const STEPS = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck"];
+const S1_STEPS = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck"];
+const STEPS = [...S1_STEPS, "npx"];
 
 function stepLine(name: string): string {
   return name === "test-macos" ? "step test-macos skip not macOS" : `step ${name} pass ok`;
@@ -62,5 +63,10 @@ describe("preflight block checker", () => {
     }
     const unknown = [...STEPS.map(stepLine), "step deploy pass ok"];
     expect(messages(checkPreflight(block({ lines: unknown }), { head: A })), "a block with an unknown step").not.toEqual([]);
+  });
+
+  it("REQ-043/S-2/AC-7 requires the npx step after shellcheck", () => {
+    expect(messages(checkPreflight(block({ lines: S1_STEPS.map(stepLine) }), { head: A }))).toContain("step npx missing");
+    expect(messages(checkPreflight(block({ lines: [...S1_STEPS.map(stepLine), "step npx pass"] }), { head: A }))).toEqual([]);
   });
 });
