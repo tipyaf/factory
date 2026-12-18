@@ -153,4 +153,37 @@ describe("requestStatus", () => {
     expect(status.costUsd).toBe(0);
     expect(status.buildUsd).toBe(0);
   });
+
+  it("REQ-044/S-3/AC-1 (j) a story landed, restarted and landed again on main is merged at its latest landing, whatever earlier landing a branch holds", () => {
+    const between = "2026-12-10T11:30:00.000Z";
+    const f = facts({
+      requests: { [R]: { stories: ["S-1"] } },
+      sources: [
+        source(MAIN, true, { steps: [step(T1, S1, "landed"), step(T2, S1, "restarted"), step(T3, S1, "landed")] }),
+        source(BRANCH, false, { steps: [step(between, S1, "landed")] }),
+      ],
+    });
+
+    const status = requestStatus(f, R);
+
+    expect([status.state, status.reason].join(" ")).toBe("merged landed-on-main");
+    expect(status.since).toBe(T3);
+  });
+
+  it("REQ-044/S-3/AC-3 records of a target under the request that is not one of its stories count for nothing", () => {
+    const S9 = `${R}/S-9`;
+    const f = facts({
+      requests: { [R]: { wave: "W0", stories: ["S-1"] } },
+      sources: [source(MAIN, true, { steps: [step(T1, S9, "started")], runs: [run({ runId: "run-9", target: S9, step: "green", tokens: 2, cost: 5 })] })],
+      reviews: ["W0"],
+    });
+
+    const status = requestStatus(f, R);
+
+    expect(status.tokens).toBe(0);
+    expect(status.costUsd).toBe(0);
+    expect(status.buildUsd).toBe(0);
+    expect(status.lastActivity).toBeNull();
+    expect([status.state, status.reason].join(" ")).toBe("merged wave-reviewed-before-records");
+  });
 });
