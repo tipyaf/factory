@@ -20,7 +20,7 @@ A step-by-step wizard with sensible defaults; each step validates before continu
 Errors say what failed and what to do; the wizard can be resumed.
 
 ## Model providers
-- **Runner** (ADR-0004), in TypeScript (ADR-0038): in-house minimal agent loop on a multi-provider library (Vercel AI SDK, pending its wave-1 spike, ADR-0046); tools executed in the run container; **model calls made by the core**, so the container never holds provider keys.
+- **Runner** (ADR-0004), in TypeScript (ADR-0038): in-house minimal agent loop on a multi-provider library (Vercel AI SDK was the candidate; ADR-0046 rejected it for the MVP on 2026-12-09, and the MVP runs on the subscription-backed engine, ADR-0065); tools executed in the run container; **model calls made by the core**, so the container never holds provider keys.
 - **Capabilities** declared per agent (tool calls, min context, structured output, quality tier); the factory refuses or flags an unsuitable model at configuration time.
 - **Fallback** chains (ADR-0026), **confidentiality** checks before each call (ADR-0027).
 - **Cost measurement** across providers: versioned price table per model and token category; providers that do not report cache tokens are marked "estimated"; local models measured in time.
