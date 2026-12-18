@@ -34,7 +34,7 @@ describe("lotStatus and inFlight", () => {
   it("REQ-044/S-3/AC-4 a lot takes its least advanced request, partly built when another is past specified", () => {
     const got = ["2.0", "2.1", "2.2", "2.3"].map((id) => {
       const status = lotStatus(plan, id);
-      return `${id} ${String(status.state)} ${String(status.reason)}`;
+      return [id, status.state, status.reason].join(" ");
     });
 
     expect(got).toEqual(["2.0 building partly-built", "2.1 pr_open pr-opened", "2.2 specified request-folder", "2.3 planned no-request"]);

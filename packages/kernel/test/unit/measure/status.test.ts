@@ -35,7 +35,7 @@ describe("requestStatus", () => {
   it("REQ-044/S-3/AC-1 each of the nine requests takes the state and reason of its deciding fact", () => {
     const got = Object.values(nine).map((f) => {
       const status = requestStatus(f, R);
-      return `${String(status.state)} ${String(status.reason)}`;
+      return [status.state, status.reason].join(" ");
     });
 
     expect(got).toEqual([
