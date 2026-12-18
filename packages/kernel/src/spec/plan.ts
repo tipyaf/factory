@@ -191,14 +191,17 @@ export function parsePlan(text: string): PlanResult {
     problems.push({ code, message, line });
   };
   let lotsNode: unknown;
+  let hasFormat = false;
   for (const pair of root.items) {
     const key = String((pair.key as { value?: unknown } | null)?.value);
     const line = nodeLine(pair.key, lineCounter);
     if (key === "format") {
+      hasFormat = true;
       if ((pair.value as { value?: unknown } | null)?.value !== 1) flag("PLAN_FORMAT", "`format` must be 1", line);
     } else if (key === "lots") lotsNode = pair.value;
     else flag("PLAN_FORMAT", `unknown top-level key \`${key}\``, line);
   }
+  if (!hasFormat) flag("PLAN_FORMAT", "`format` is missing", 1);
   if (!isSeq(lotsNode)) {
     flag("PLAN_FORMAT", "`lots` must be a list", 1);
     return { problems };
@@ -207,16 +210,22 @@ export function parsePlan(text: string): PlanResult {
 
   const lots: PlanLot[] = [];
   const lines = new Map<string, number>();
-  for (const item of lotsNode.items) {
+  const invalidIds = new Set<string>();
+  const js: unknown = document.toJS();
+  const rawLots: unknown[] = isRecord(js) && Array.isArray((js as { lots?: unknown }).lots) ? (js as { lots: unknown[] }).lots : [];
+  for (const [index, item] of lotsNode.items.entries()) {
     const line = nodeLine(item, lineCounter);
-    const raw: unknown = (item as Node | null)?.toJSON();
+    const raw: unknown = rawLots[index];
     if (!isRecord(raw)) {
       flag("PLAN_FIELD_INVALID", "a lot must be a mapping", line);
       continue;
     }
     const faults = lotFaults(raw);
     for (const fault of faults) flag("PLAN_FIELD_INVALID", fault, line);
-    if (faults.length > 0) continue;
+    if (faults.length > 0) {
+      if (typeof raw.id === "string") invalidIds.add(raw.id);
+      continue;
+    }
     const lot = toLot(raw);
     if (lines.has(lot.id)) {
       flag("PLAN_DUPLICATE_LOT", `lot ${lot.id} is also at line ${String(lines.get(lot.id))}`, line);
@@ -235,7 +244,7 @@ export function parsePlan(text: string): PlanResult {
       } else holders.set(request, lot.id);
     }
     for (const dependency of lot.dependsOn) {
-      if (!lines.has(dependency)) {
+      if (!lines.has(dependency) && !invalidIds.has(dependency)) {
         flag("PLAN_UNKNOWN_DEPENDENCY", `lot ${lot.id} depends on ${dependency}, which no lot has`, lines.get(lot.id) ?? 1);
       }
     }
