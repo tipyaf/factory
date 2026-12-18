@@ -8,7 +8,6 @@
 <p align="center">
   <a href="https://github.com/tipyaf/factory/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tipyaf/factory/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F5BD3"></a>
-  <a href="docs/bootstrap/reviews/W1.md"><img alt="Wave: W1 done" src="https://img.shields.io/badge/wave-W1%20done-2F5BD3"></a>
   <a href="docs/decisions/ADR-0052-autonomy-ladder.md"><img alt="Autonomy: L1" src="https://img.shields.io/badge/autonomy-L1-2F5BD3"></a>
   <a href=".nvmrc"><img alt="Node 26" src="https://img.shields.io/badge/node-26-5C6B80"></a>
   <img alt="pnpm 10" src="https://img.shields.io/badge/pnpm-10-5C6B80">
@@ -28,7 +27,7 @@ A factory that turns a human request into delivered software, under its own spec
 A person describes what they want: a new application, a feature, a bug fix or an improvement. The factory helps define the request, and once the design is validated it builds the software on its own, request after request. It obeys its own rules from the first line of code, starting with its own construction.
 
 > [!NOTE]
-> **Status: wave 1 (one complete, measured story loop) is done, autonomy level L1** ([W1 review](docs/bootstrap/reviews/W1.md)); promotion to L2 is checked during wave 2 ([the waves](docs/bootstrap/03-waves.md)). Lot 2.0, the kernel fixes from W1, is done ahead of the other wave 2 lots: REQ-015 to REQ-017 (the story loop, review/specs/records, the W1 hotfix behaviours owned) and the mutation-debt requests REQ-018 and REQ-019 ([changelog](CHANGELOG.md)); `pnpm mutation` reached 90.82 % over the whole kernel, every business logic file but `story/prompts.ts` (42.37 %, its text moves to playbook files in wave 2) at or above 84 %. The factory is being built by waves, each wave building the tool that builds the next one. [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md). No UI, no API, no database yet. See [the waves](docs/bootstrap/03-waves.md).
+> **Where the build stands is computed, not written here.** The factory is built by waves, each wave building the tool that builds the next one ([the waves](docs/bootstrap/03-waves.md)); the state of each wave and lot is read from the state records in [`.factory/state`](.factory/state) and the merged pull requests, and `fx status` computes it once lot 2.19 lands (build process rules, [docs/bootstrap/README.md](docs/bootstrap/README.md)). Wave reviews: [docs/bootstrap/reviews](docs/bootstrap/reviews). [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md).
 
 ## Principles
 
@@ -83,7 +82,7 @@ The factory is moving its agents, tests and CI checks into a Linux sandbox machi
 box/host/box-up.sh
 ```
 
-**Planned** one-line install (does not exist yet; tracked as P-34 in `docs/bootstrap/04-user-needs.md`; it will be a pinned, checksummed, signed bootstrap that ends by calling `box/host/box-up.sh`, not an unpinned `curl | bash`):
+**Planned** one-line install (does not exist yet; P-34 in `docs/bootstrap/04-user-needs.md`, lot 2.17 in `docs/bootstrap/03-waves.md`; it will be a pinned, checksummed, signed bootstrap that ends by calling `box/host/box-up.sh`, not an unpinned `curl | bash`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install.sh | bash
@@ -91,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install
 
 ### Continuous integration
 
-A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, unit tests, the integration tests that work off macOS, the Stryker dry run) and the secret scan. The integration tests that need macOS (the OS sandbox, the pinned darwin Claude Code binary, `/private/tmp` fixtures; the one list is [`scripts/macos-integration-tests.txt`](scripts/macos-integration-tests.txt)) run in their own workflow, [`macos.yml`](.github/workflows/macos.yml) (`macOS sandbox`), after a merge on `main`, every night and on demand (`workflow_dispatch`), not on a pull request, because hosted macOS runners are scarce and slow. This is safe because builds already run the full suite locally (`fx request check`, checked on the exact head) and a verifier reviews each PR; a failure on `main` is fixed or reverted at once, while a run cancelled with "The job was not acquired by Runner of type hosted" is macOS runner capacity, not a test failure (the separate workflow keeps `CI` green then). `scripts/check-platform-tests.ts` (run by `pnpm test:linux` and by the macOS job) keeps the list right so that every test file runs in exactly one job. The factory box ([ADR-0071](docs/decisions)) will move these files to Linux.
+A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, unit tests, the integration tests that work off macOS, the Stryker dry run) and the secret scan. The integration tests that need macOS (the OS sandbox, the pinned darwin Claude Code binary, `/private/tmp` fixtures; the one list is [`scripts/macos-integration-tests.txt`](scripts/macos-integration-tests.txt)) run in their own workflow, [`macos.yml`](.github/workflows/macos.yml) (`macOS sandbox`), after a merge on `main`, every night and on demand (`workflow_dispatch`), not on a pull request, because hosted macOS runners are scarce and slow. This is safe because builds already run the full suite locally (`fx request check`, checked on the exact head) and a verifier reviews each PR; a failure on `main` is fixed or reverted at once, while a run cancelled with "The job was not acquired by Runner of type hosted" is macOS runner capacity, not a test failure (the separate workflow keeps `CI` green then). `scripts/check-platform-tests.ts` (run by `pnpm test:linux` and by the macOS job) keeps the list right so that every test file runs in exactly one job. The factory box ([ADR-0071](docs/decisions)) is planned to move these files to Linux (lot 2.15).
 
 ## Repository layout
 
@@ -110,17 +109,17 @@ A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, 
 
 ## How it is built
 
-The factory is built in waves, each ending with a review (ADR-0056):
+The factory is built in waves (ADR-0056), each ending with a close-out lot and a review signed by the user before the next wave starts ([the waves](docs/bootstrap/03-waves.md)):
 
-| Wave | Goal | State |
-|---|---|---|
-| W0 | Bootstrap kernel | Done, [reviewed](docs/bootstrap/reviews/W0.md) |
-| W1 | One complete, measured story loop | Done, [reviewed](docs/bootstrap/reviews/W1.md) |
-| W2 | Chained stages | Lot 2.0 (kernel fixes from W1, REQ-015 to REQ-019) done, the rest outlined |
-| W3 | Core: API, database, runner, events | Outline |
-| W4 | UI, auth, PWA and push | Outline |
-| W5 | Switch: the factory builds itself | Outline |
-| W6 | Onboarding, multiple providers, improvement | Outline |
+| Wave | Goal |
+|---|---|
+| W0 | Bootstrap kernel |
+| W1 | One complete, measured story loop |
+| W2 | Chained stages |
+| W3 | Core: API, database, runner, events |
+| W4 | UI, auth, PWA and push |
+| W5 | Switch: the factory builds itself |
+| W6 | Onboarding, multiple providers, improvement |
 
 Autonomy is earned step by step (L0 to L4, [ADR-0052](docs/decisions/ADR-0052-autonomy-ladder.md)). Each lot (one request) goes through one pull request ([ADR-0016](docs/decisions/ADR-0016-pr-and-full-suite-per-request.md)).
 
