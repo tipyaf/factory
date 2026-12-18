@@ -167,6 +167,14 @@ describe("REQ-031/S-2 the breakdown gate on a request target", () => {
     const uncovered = await record({ ...FILES, [`${ROOT}/${REQUEST}`]: requestText("REQ-010", [...SCOPE, "- Cube."], []) });
     expect(uncovered.result).toBe("fail");
     expect(located(uncovered)).toContain(`BREAKDOWN_NEED_UNCOVERED ${BREAKDOWN}`);
+    const unmapped = await record({
+      ...FILES,
+      [`${ROOT}/${REQUEST}`]: requestText("REQ-010", SCOPE, undefined),
+      [`${ROOT}/${BREAKDOWN}`]: "---\nformat: 1\nrequest: REQ-010\n---\nNo story is mapped yet.\n",
+    });
+    expect(unmapped.result).toBe("fail");
+    expect(located(unmapped)).toContain(`SECTION_MISSING ${BREAKDOWN}`);
+    expect(located(unmapped)).not.toContain(`SECTION_MISSING ${REQUEST}`);
   });
 
   it("REQ-031/S-2/AC-4 a request with no Stories section passes until it has a story file", async () => {
