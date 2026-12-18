@@ -28,12 +28,12 @@ const ALWAYS_DOWNLOAD = new Set(["pnpx", "pnx"]);
 const MANAGERS = ["npm", "pnpm", "pn", "yarn", "bun"];
 /** A path before the tool word (`/usr/local/bin/npx`), a letter case (`NPX`), a quote after it, and an argument that is not an end of command. */
 const CALL = new RegExp(
-  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]*/)?)(${[...TOOLS, ...MANAGERS].join("|")})["']?(?=[ \\t]+(?:["']?[A-Za-z0-9@$\`{<>-]|&>))`,
+  `(^|[^A-Za-z0-9_.-])((?:[^\\s"'\`;&|()<>=]{0,200}/)?)(${[...TOOLS, ...MANAGERS].join("|")})["']?(?=[ \\t]+(?:["']?[A-Za-z0-9@$\`{<>:\\\\-]|&>))`,
   "gi",
 );
 /** A run-only tool that ends its command, after `xargs` or `parallel`: its package comes from the input. */
 const BARE_XARGS = new RegExp(
-  `(^|[^A-Za-z0-9_.-])(?:[^\\s"'\`;&|()<>=]*/)?(?:xargs|parallel)(?![A-Za-z0-9_.-])[^;&|\\n)]*?[ \\t](?:[^\\s"'\`;&|()<>=]*/)?(${TOOLS.join("|")})["']?[ \\t]*(?:$|[;&|)<>])`,
+  `(^|[^A-Za-z0-9_.-])(?:[^\\s"'\`;&|()<>=]{0,200}/)?(?:xargs|parallel)(?![A-Za-z0-9_.-])[^;&|\\n)]{0,500}?(?<![A-Za-z0-9_.-])(${TOOLS.join("|")})["']?[ \\t]*(?:$|[;&|)<>])`,
   "gim",
 );
 /** `xargs` or `parallel` in the same command as a tool word. */
@@ -73,11 +73,11 @@ function joinLines(text: string): { readonly joined: string; readonly lineAt: re
 }
 
 function unquote(word: string): string {
-  return word.replace(/^["']+/, "").replace(/["'].*$/, "");
+  return word.replace(/^[\\"']+/, "").replace(/["'].*$/, "");
 }
 
 /** A shell redirection with its file word: `2>&1`, `>&2`, `&>f`, `> f`, `2>>f`, `<f`, `<<<"x"`. It is not an argument. */
-const REDIRECTION = /\d*[<>]&\d+-?|&>>?\s*[^\s;&|()<>]*|\d*(?:<<<|<<|>>|>\||>|<)\s*[^\s;&|()<>]*/g;
+const REDIRECTION = /\d*[<>]&(?:\d+-?|-)|&>>?\s*[^\s;&|()<>]*|\d*(?:<<<|<<|>>|>\||>|<)\s*[^\s;&|()<>]*/g;
 
 /** The words of the call's arguments, up to the end of the line or the first `;`, `&`, `|`, `)` or a backtick that closes a code span. */
 function argumentsOf(joined: string, from: number): string[] {
@@ -87,15 +87,22 @@ function argumentsOf(joined: string, from: number): string[] {
   return (cut < 0 ? rest : rest.slice(0, cut)).split(/\s+/).filter((word) => word !== "");
 }
 
+/** `-p`, `--package` and their other spellings (`-p=x`, `--p=x`: npx strips the dashes and reads the key): a package option; the value is after `=` or in the next word. */
+const PACKAGE_OPTION = /^-+(?:p|package)(=.*)?$/;
+/** Flags that take no value and name no package. */
+const KNOWN_FLAGS = new Set([...SKIPPED_OPTIONS, "--", "-h", "--help", "-v", "--version"]);
+
 /** The `--package` values among `words`: they are packages of the call. */
 function packagesBefore(words: readonly string[]): string[] {
   const packages: string[] = [];
   for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (word === "-p" || word === "--package") {
+    const match = PACKAGE_OPTION.exec(words[index] ?? "");
+    if (match === null) continue;
+    if (match[1] !== undefined) packages.push(unquote(match[1].slice(1)));
+    else {
       index += 1;
       packages.push(unquote(words[index] ?? ""));
-    } else if (word.startsWith("--package=")) packages.push(unquote(word.slice("--package=".length)));
+    }
   }
   return packages;
 }
@@ -111,10 +118,11 @@ function packagesOf(words: readonly string[], before: readonly string[] = []): s
   let mayBeValue = false;
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? "";
-    if (SKIPPED_OPTIONS.has(word) || word === "--") {
+    const option = PACKAGE_OPTION.exec(word);
+    if (KNOWN_FLAGS.has(word)) {
       mayBeValue = false;
-    } else if (word === "-p" || word === "--package") {
-      index += 1;
+    } else if (option !== null) {
+      if (option[1] === undefined) index += 1;
       mayBeValue = false;
     } else if (word.startsWith("-")) {
       mayBeValue = !word.includes("=");
@@ -152,8 +160,8 @@ function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxP
   const download = (line: number, tool: string): void => {
     problems.push({ code: "NPX_DLX", path: file.path, line, message: `${file.path}:${String(line)}: ${tool} downloads a package; add it to devDependencies and use pnpm exec` });
   };
-  const fromInput = (line: number): void => {
-    problems.push({ code: "NPX_UNCHECKABLE", path: file.path, line, message: `${file.path}:${String(line)}: npx of its input cannot be checked` });
+  const fromInput = (line: number, what = "its input"): void => {
+    problems.push({ code: "NPX_UNCHECKABLE", path: file.path, line, message: `${file.path}:${String(line)}: npx of ${what} cannot be checked` });
   };
   const check = (line: number, names: readonly string[]): void => {
     for (const name of names) {
@@ -161,9 +169,15 @@ function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxP
       if (problem !== undefined) problems.push(problem);
     }
   };
+  /** The packages of a run-only call, or the one problem that they cannot be known: the input of `xargs` or `parallel` (`:::`), or arguments that name none. */
+  const run = (line: number, names: readonly string[], words: readonly string[], piped: boolean): void => {
+    if (names.some((name) => name.startsWith(":::"))) fromInput(line);
+    else if (names.length === 0 && (piped || words.some((word) => !KNOWN_FLAGS.has(word)))) fromInput(line, piped ? "its input" : "its arguments");
+    else check(line, names);
+  };
   /** `xargs` or `parallel` earlier in the same command: the package may come from the input. */
   const afterXargs = (start: number): boolean => {
-    const before = joined.slice(0, start);
+    const before = joined.slice(Math.max(joined.lastIndexOf("\n", start - 1) + 1, start - 4096), start);
     const separator = Math.max(...["\n", ";", "|", "&", "("].map((char) => before.lastIndexOf(char)));
     return XARGS_BEFORE.test(before.slice(separator + 1));
   };
@@ -176,17 +190,15 @@ function fileProblems(file: SourceFile, dependencies: ReadonlySet<string>): NpxP
     handled.add(wordStart);
     const words = argumentsOf(joined, /["']/.test(joined[end] ?? "") ? end + 1 : end);
     if (ALWAYS_DOWNLOAD.has(tool)) download(line, tool);
-    else if (TOOLS.includes(tool)) {
-      const names = packagesOf(words);
-      if (afterXargs(start) && names.length === 0) fromInput(line);
-      else check(line, names);
-    } else {
+    else if (TOOLS.includes(tool)) run(line, packagesOf(words), words, afterXargs(start));
+    else {
       const found = downloadWord(tool, words);
       if (found === undefined) continue;
       const rest = words.slice(found.index + 1);
-      if (tool === "bun" ? found.word === "x" : tool === "npm" && NPM_EXEC.has(found.word)) check(line, packagesOf(rest, packagesBefore(words.slice(0, found.index))));
+      if (tool === "bun" ? found.word === "x" : tool === "npm" && NPM_EXEC.has(found.word)) run(line, packagesOf(rest, packagesBefore(words.slice(0, found.index))), rest, afterXargs(start));
       else if (tool === "npm" && NPM_INIT.has(found.word)) {
         if (rest.some((word) => !word.startsWith("-"))) download(line, `${tool} ${found.word}`);
+        else if (afterXargs(start)) fromInput(line);
       } else download(line, `${tool} ${found.word}`);
     }
   }

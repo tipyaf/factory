@@ -262,6 +262,19 @@ describe("npxProblems", () => {
     expect(problemsOf(problems, "v4.sh")).toEqual([]);
   });
 
+  it("REQ-043/S-2/AC-14 refuses the package-option spellings, xargs with a manager, closed descriptors, parallel input and options that name no package", () => {
+    const notDep = ["npx -p=cowsay vitest", "npx --p=cowsay vitest", "npx -p=cowsay -c=cowsay", "npx 2>&- cowsay", "npx >&- cowsay", "npm exec 2>&- cowsay", "npx \\cowsay"];
+    const fromInput = ["echo cowsay | xargs npm exec", "echo cowsay | xargs npm x", "echo vite | xargs npm init", "echo cowsay | xargs bun x", "parallel npx ::: cowsay", "parallel npm exec ::: cowsay"];
+    const quiet = ["npx -p=vitest vitest", "npx --version", "npm exec -- vitest run"];
+    const files = [...notDep, ...fromInput, "npx --cache", ...quiet].map((text, index) => sh(`k${String(index)}.sh`, text));
+    const problems = npxProblems(files, new Set(["vitest"]));
+    const at = (text: string): string => `k${String(files.findIndex((file) => file.text === `${text}\n`))}.sh`;
+    for (const text of notDep) expect(problemsOf(problems, at(text)).map((problem) => [problem.code, problem.message]), text).toEqual([["NPX_NOT_DEPENDENCY", notDependency(at(text), "cowsay")]]);
+    for (const text of fromInput) expect(problemsOf(problems, at(text)).map((problem) => [problem.code, problem.message]), text).toEqual([["NPX_UNCHECKABLE", `${at(text)}:1: npx of its input cannot be checked`]]);
+    expect(problemsOf(problems, at("npx --cache")).map((problem) => [problem.code, problem.message])).toEqual([["NPX_UNCHECKABLE", `${at("npx --cache")}:1: npx of its arguments cannot be checked`]]);
+    for (const text of quiet) expect(problemsOf(problems, at(text)), text).toEqual([]);
+  });
+
   it("REQ-043/S-2/AC-11 scans the file kinds that run commands and nothing else", () => {
     const scanned = [".github/workflows/ci.yml", ".githooks/pre-push", "packages/kernel/playbooks/test-author.md", ".factory/profiles/node-ts.yaml", ".claude/settings.json", "box/install.sh", "scripts/a.ts", "scripts/preflight.ts", "packages/kernel/src/a.ts", "package.json", "packages/kernel/package.json", "a.sh"];
     const left = ["scripts/test/a.ts", "scripts/npx-check.ts", "node_modules/x/a.sh", "docs/a.md"];
