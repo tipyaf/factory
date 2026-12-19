@@ -50,7 +50,7 @@ async function existingFiles(folder: string): Promise<string[]> {
   return [...top, ...(await names("adr")), ...checklists, ...(await names("stories"))];
 }
 
-async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
+export async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
   await git(["worktree", "unlock", worktree], root);
   await git(["worktree", "remove", "--force", "--force", worktree], root);
   await rm(worktree, { recursive: true, force: true });
@@ -59,7 +59,7 @@ async function removeWorktree(root: string, worktree: string, branch: string): P
 }
 
 /** Undoes what hides a change from `git status`: a commit, the shared exclude file and untracked ignore files; returns the ignore files removed. */
-async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
+export async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
   if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== head) await gitOk(["reset", "--soft", head], worktree);
   if ((await readFile(excludeFile, "utf8").catch(() => null)) !== exclude) {
     if (exclude === null) await rm(excludeFile, { force: true });
