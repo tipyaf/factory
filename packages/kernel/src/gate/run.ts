@@ -178,7 +178,8 @@ export async function gateStatus(
   for (const stage of stagesOf(target)) {
     const latest = latestRecord(records, stage, target);
     const valid = latest?.result === "pass" && (await checkGateRecord(latest, root, fs)).length === 0;
-    const complete = valid && (stage !== "design" || (await dossierRecorded(latest, target, root, fs)));
+    const dossierStage = stage === "design" || (stage === "breakdown" && (await fs.isDirectory(join(root, `.factory/requests/${target}/dossier`))));
+    const complete = valid && (!dossierStage || (await dossierRecorded(latest, target, root, fs)));
     status[stage] = complete ? latest : null;
   }
   return status;

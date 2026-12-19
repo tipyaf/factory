@@ -320,7 +320,7 @@ const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interface
 export function neutralise(text: string): string {
   return text
     .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
-    .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
