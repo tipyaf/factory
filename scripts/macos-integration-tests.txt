@@ -86,6 +86,7 @@ packages/kernel/test/integration/story/green-writable.test.ts
 packages/kernel/test/integration/story/green.test.ts
 packages/kernel/test/integration/story/infra-retry.test.ts
 packages/kernel/test/integration/story/integrity.test.ts
+packages/kernel/test/integration/story/integrity-host.test.ts
 packages/kernel/test/integration/story/land-state.test.ts
 packages/kernel/test/integration/story/land-superseded.test.ts
 packages/kernel/test/integration/story/land.test.ts
