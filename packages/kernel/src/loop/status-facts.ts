@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
@@ -17,6 +18,9 @@ const GATES = ".factory/state/gates.jsonl";
 const REQUESTS = ".factory/requests";
 const REVIEWS = "docs/bootstrap/reviews";
 const INTEGRATION = /^refs\/(?:heads|remotes\/origin)\/fx\/(REQ-\d+)\/integration$/;
+const LOCAL_INTEGRATION = /^refs\/heads\/fx\/(REQ-\d+)\/integration$/;
+/** Git never fetches a missing object: a partial clone is read as it is. */
+const NO_FETCH = { GIT_NO_LAZY_FETCH: "1" };
 
 export interface StatusReadOptions {
   /** Other clones of the repository, read with `git -C`. */
@@ -29,13 +33,13 @@ export type StatusRead =
 
 /** The text of `path` at `ref` in the repository `cwd`; undefined when the path does not exist there. */
 async function show(cwd: string, ref: string, path: string): Promise<string | undefined> {
-  const result = await git(["show", `${ref}:${path}`], cwd);
+  const result = await git(["show", `${ref}:${path}`], cwd, NO_FETCH);
   return result.code === 0 ? result.stdout : undefined;
 }
 
 /** The entry names of the folder `path` at `ref`; empty when it does not exist there. */
 async function names(cwd: string, ref: string, path: string): Promise<string[]> {
-  const result = await git(["ls-tree", "--name-only", `${ref}:${path}`], cwd);
+  const result = await git(["ls-tree", "--name-only", `${ref}:${path}`], cwd, NO_FETCH);
   return result.code === 0 ? result.stdout.split("\n").filter((name) => name !== "") : [];
 }
 
@@ -49,6 +53,11 @@ interface Files {
 async function recordsAt(cwd: string, ref: string, name: string): Promise<{ files: Files } | { problem: Problem }> {
   const read: Record<string, readonly unknown[]> = {};
   for (const file of [STEPS, RUNS, GATES]) {
+    const entry = await git(["ls-tree", ref, "--", file], cwd, NO_FETCH);
+    const object = entry.code === 0 ? /^\S+ blob (\S+)\t/.exec(entry.stdout)?.[1] : undefined;
+    if (object !== undefined && (await git(["cat-file", "-e", object], cwd, NO_FETCH)).code !== 0) {
+      return { problem: problem("STATUS_RECORDS_INVALID", `${name}: ${file} cannot be read, its object is absent`, 1) };
+    }
     const parsed = parseRecords((await show(cwd, ref, file)) ?? "");
     if (!parsed.ok) {
       return { problem: problem("STATUS_RECORDS_INVALID", `${name}: ${file} line ${String(parsed.line)} is not a JSON record`, parsed.line) };
@@ -81,7 +90,7 @@ async function requestFacts(root: string, sha: string): Promise<Record<string, R
 
 /** The commit time of `ref`, as an ISO UTC time like the records'. */
 async function tipTime(cwd: string, ref: string): Promise<string> {
-  const seconds = Number((await git(["show", "-s", "--format=%ct", ref], cwd)).stdout.trim());
+  const seconds = Number((await git(["show", "-s", "--format=%ct", ref], cwd, NO_FETCH)).stdout.trim());
   return new Date(seconds * 1000).toISOString();
 }
 
@@ -91,8 +100,10 @@ async function tipTime(cwd: string, ref: string): Promise<string> {
  */
 export async function readStatusFacts(root: string, options: StatusReadOptions): Promise<StatusRead> {
   for (const clone of options.clones) {
-    if ((await git(["rev-parse", "--git-dir"], clone)).code !== 0) {
-      return { ok: false, usage: true, problems: [problem("STATUS_CLONE_INVALID", `--clone ${clone} is not a git repository`, 1)] };
+    const top = await git(["rev-parse", "--show-toplevel"], clone, NO_FETCH);
+    const real = await realpath(clone).catch(() => undefined);
+    if (top.code !== 0 || real === undefined || top.stdout.trim() !== real) {
+      return { ok: false, usage: true, problems: [problem("STATUS_CLONE_INVALID", `--clone ${clone} is not the top level of a git repository`, 1)] };
     }
   }
   const planRead = await readPlan(root);
@@ -114,9 +125,9 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
 
   const places = [{ cwd: root, prefix: "" }, ...options.clones.map((clone) => ({ cwd: clone, prefix: `${clone}:` }))];
   for (const { cwd, prefix } of places) {
-    const listed = await git(["for-each-ref", "--format=%(refname)", "refs/heads/fx", "refs/remotes/origin/fx"], cwd);
+    const listed = await git(["for-each-ref", "--format=%(refname)", "refs/heads/fx", "refs/remotes/origin/fx"], cwd, NO_FETCH);
     for (const ref of listed.stdout.split("\n")) {
-      const request = INTEGRATION.exec(ref)?.[1];
+      const request = (prefix === "" ? INTEGRATION : LOCAL_INTEGRATION).exec(ref)?.[1];
       if (request === undefined) continue;
       const name = `${prefix}${ref}`;
       const records = await recordsAt(cwd, ref, name);
