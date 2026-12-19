@@ -3,6 +3,7 @@ import { problem } from "./common.ts";
 import type { SpecFs } from "./fs.ts";
 import { checkArchitecture, checkPlanAgainstBreakdown } from "./architecture.ts";
 import { checkBreakdown } from "./breakdown.ts";
+import { checkDossier } from "./dossier.ts";
 import { readComponentPathMap, readComponentPaths, readDecisionsPath, readProjectComponents } from "./project.ts";
 import { checkPlaybook } from "./playbook.ts";
 import type { Problem } from "./read.ts";
@@ -119,6 +120,20 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
         const compared = checkPlanAgainstBreakdown(planText, breakdownText);
         problems.push(...compared.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
       }
+    }
+
+    const dossierDir = join(folder, "dossier");
+    if (await fs.isDirectory(dossierDir)) {
+      const names = [...(await fs.list(dossierDir))].sort();
+      const texts: Partial<Record<"domain.md" | "decisions.md" | "questions.md" | "answers.md", string>> = {};
+      for (const name of ["domain.md", "decisions.md", "questions.md", "answers.md"] as const) {
+        const text = names.includes(name) ? await fs.readText(join(dossierDir, name)) : undefined;
+        if (text === undefined) continue;
+        texts[name] = text;
+        files++;
+      }
+      const designed = checkDossier({ request: basename(folder), names, texts, ruleIds });
+      problems.push(...designed.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
     }
 
     const adrDir = join(folder, "adr");
