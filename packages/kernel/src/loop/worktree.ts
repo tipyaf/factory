@@ -27,8 +27,8 @@ export async function discardChanges(worktree: string): Promise<string[]> {
 
 /** Files of a folder known to git (tracked or untracked, not ignored), relative to the worktree. */
 export async function filesUnder(worktree: string, folder: string): Promise<string[]> {
-  const output = await gitOk(["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", folder], worktree);
-  return output === "" ? [] : output.split("\n").sort();
+  const output = await gitOk(["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "-z", "--", folder], worktree);
+  return output.split("\0").filter((path) => path !== "").sort();
 }
 
 export async function fingerprintFiles(worktree: string, paths: readonly string[]): Promise<Record<string, string>> {

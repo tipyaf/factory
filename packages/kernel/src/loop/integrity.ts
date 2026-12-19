@@ -45,9 +45,9 @@ function withoutHost(map: Readonly<Record<string, string>>, component: string): 
 /** Fingerprints of the host test files at the story branch's `HEAD`. */
 async function headHostFingerprints(context: StoryContext): Promise<Record<string, string>> {
   const worktree = context.names.worktree;
-  const listed = await git(["ls-tree", "-r", "--name-only", "HEAD", "--", hostFolder(context.componentPath)], worktree);
+  const listed = await git(["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", hostFolder(context.componentPath)], worktree);
   const fingerprints: Record<string, string> = {};
-  for (const path of listed.stdout.split("\n").filter((line) => line !== "")) {
+  for (const path of listed.stdout.split("\0").filter((line) => line !== "")) {
     const shown = await git(["show", `HEAD:${path}`], worktree);
     if (shown.code === 0) fingerprints[path] = fingerprintText(shown.stdout);
   }
