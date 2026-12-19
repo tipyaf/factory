@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { lstat, mkdtemp, readFile, readlink, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, readFile, readlink, realpath, rm, unlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import { hooksDirOf } from "../git/git.ts";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { git, hooksDirOf } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
@@ -10,7 +10,7 @@ import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { commandSandbox, commandTempRoot } from "../story/sandbox.ts";
+import { commandSandbox, commandTempRoot, destinationKinds, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
 
 export interface CommandResult {
   readonly code: number;
@@ -72,12 +72,22 @@ const NOT_APPLIED_TEXT = "sandbox_apply: Operation not permitted";
 /** A profile that restricts something, as the commands' own does: inside another sandbox only a restricting profile fails to apply, a bare `allow default` does not. */
 const PROBE_PROFILE = '(version 1)(allow default)(deny file-write* (literal "/private/var/empty/fx-sandbox-probe"))';
 
-/** How commands run in this process: with the profile, as they are inside an outer sandbox, or not at all. */
-type Mode = { readonly kind: "profile" } | { readonly kind: "inherit" } | { readonly kind: "refused"; readonly problems: readonly Problem[] };
+type Mode = SandboxMode;
 
 const unavailable = (message: string): Mode => ({ kind: "refused", problems: [problem("ENGINE_SANDBOX_UNAVAILABLE", message, 1)] });
 
+/** The facts `linuxMode` decides on, read once: the S-1 problems, the uid map, the home listing and the interfaces of this process's network namespace. */
+async function detectLinuxMode(): Promise<Mode> {
+  const facts = await sandboxFacts();
+  const home = await realpath(homedir()).catch(() => homedir());
+  const homeEntries = await readdir(home).then((names) => names.length, () => null);
+  const uidMap = await readFile("/proc/self/uid_map", "utf8").catch(() => null);
+  const net = await readFile("/proc/self/net/dev", "utf8").then(netInterfaces, () => null);
+  return linuxMode({ problems: sandboxProblems({ platform: "linux", sandboxExec: facts.sandboxExec, linux: facts.linux }, "command"), uidMap, homeEntries, netInterfaces: net });
+}
+
 async function detectMode(): Promise<Mode> {
+  if (process.platform === "linux") return detectLinuxMode();
   const probe = await spawnCommand(SANDBOX_EXEC, ["-p", PROBE_PROFILE, "/usr/bin/true"], process.cwd(), proofEnv(process.env));
   if (probe.code === 0) return { kind: "profile" };
   if (probe.code !== NOT_APPLIED || !probe.output.includes(NOT_APPLIED_TEXT)) {
@@ -147,6 +157,52 @@ async function linkedToolCaches(worktree: string, allowed: readonly string[]): P
   return linked && within ? [".vite-temp", ".vitest"].map((folder) => join(target, folder)) : [];
 }
 
+/** What `lstat` finds at `path`, never following a link. */
+async function entryOf(path: string): Promise<PathEntry> {
+  const info = await lstat(path, { bigint: false }).catch(() => null);
+  if (info === null) return { path, type: "missing", dev: 0, ino: 0 };
+  const type = info.isSymbolicLink() ? "link" : info.isDirectory() ? "dir" : info.isFile() ? "file" : "other";
+  return { path, type, dev: info.dev, ino: info.ino };
+}
+
+/** For each path strictly inside a writable path, the entries from that writable path (excluded) down to the path, read with `lstat`. */
+export async function protectedState(paths: readonly string[], writable: readonly string[]): Promise<PathFacts> {
+  const facts: Record<string, PathEntry[]> = {};
+  for (const path of paths) {
+    const holder = writable.filter((folder) => path !== folder && inside(path, folder)).sort((a, b) => a.length - b.length)[0];
+    if (holder === undefined) continue;
+    const entries: PathEntry[] = [];
+    let missing = false;
+    for (const part of relative(holder, path).split("/")) {
+      const last = entries[entries.length - 1];
+      const next = join(last?.path ?? holder, part);
+      const found: PathEntry = missing ? { path: next, type: "missing", dev: 0, ino: 0 } : await entryOf(next);
+      missing = found.type === "missing";
+      entries.push(found);
+    }
+    facts[path] = entries;
+  }
+  return facts;
+}
+
+/** Carries out the repairs of `protectedChange`, then restores from `HEAD` each changed path the worktree tracks. */
+async function repairProtected(worktree: string, changed: readonly string[], repairs: ReturnType<typeof protectedChange>["repairs"]): Promise<void> {
+  for (const repair of repairs) {
+    if ("unlink" in repair) await unlink(repair.unlink).catch(() => undefined);
+    else await rm(repair.rm, { recursive: true, force: true }).catch(() => undefined);
+  }
+  for (const path of changed) {
+    const name = relative(worktree, path);
+    if (name === "" || name.startsWith("..")) continue;
+    try {
+      const tracked = await git(["ls-tree", "HEAD", "--", name], worktree);
+      if (tracked.code === 0 && tracked.stdout.trim() !== "") await git(["checkout", "HEAD", "--", name], worktree);
+    } catch {
+      // A worktree whose git cannot run is left as it is; the step already fails on the refusal.
+    }
+  }
+}
+
 /** A folder for a command's reports or temporary files, under the temporary root commands may write to. */
 export async function makeCommandTempDir(prefix: string): Promise<string> {
   return real(await mkdtemp(join(commandTempRoot(await real(tmpdir()), process.platform, await real(homedir())), prefix)));
@@ -189,7 +245,12 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
     const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
     const facts = await sandboxFacts();
+    const onLinux = process.platform === "linux";
+    const destinations = onLinux ? destinationKinds(await protectedState([...readable, ...writable, ...protectedPaths], writable)) : undefined;
+    const before = onLinux ? await protectedState(protectedPaths, writable) : {};
     const sandbox = commandSandbox({
+      workdir: realWorktree,
+      destinations,
       platform: process.platform,
       sandboxExec: facts.sandboxExec,
       linux: facts.linux,
@@ -204,7 +265,13 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    return await spawnCommand(program, rest, worktree, { ...sandbox.env, ...options.env }, options.timeoutMs);
+    const result = await spawnCommand(program, rest, worktree, { ...sandbox.env, ...options.env }, options.timeoutMs);
+    if (!onLinux) return result;
+    const change = protectedChange(before, await protectedState(protectedPaths, writable));
+    if (change.problems.length === 0) return result;
+    const changed = Object.keys(before).filter((path) => change.problems.some((item) => item.message.includes(path)));
+    await repairProtected(realWorktree, changed, change.repairs);
+    return refuse(change.problems);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
