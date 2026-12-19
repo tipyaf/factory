@@ -163,10 +163,13 @@ export function claudePin(pins: Readonly<Record<string, unknown>>, platform: str
   return { code: "ENGINE_PIN_MISSING", file: KERNEL_FILE, message: `fx.claudeCodeSha256 has no 64-hex SHA-256 for ${key}` };
 }
 
+/** `export`, `readonly` or `declare` (with flags) before `NAME=value`, which the shell applies as an assignment. */
+const DECLARATION_PREFIX = /^(?:export|readonly|declare(?:\s+-[A-Za-z]+)*)\s+/;
+
 function envValue(text: string, name: string): string | undefined {
   let found: string | undefined;
   for (const line of text.split("\n")) {
-    const trimmed = line.trim();
+    const trimmed = line.trim().replace(DECLARATION_PREFIX, "");
     if (trimmed.startsWith("#")) continue;
     const eq = trimmed.indexOf("=");
     if (eq > 0 && trimmed.slice(0, eq) === name) found = trimmed.slice(eq + 1);
