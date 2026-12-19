@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readGateVerify } from "../../../src/story/config.ts";
@@ -190,6 +190,20 @@ describe("REQ-032/S-3 fx gate design on a request", () => {
       const overrides = await jsonLines(repo.root, OVERRIDES);
       expect(overrides).toHaveLength(before + 1);
       expect(overrides.at(-1)).toMatchObject({ stage: "design", target: "REQ-010" });
+    });
+  });
+
+  it("REQ-032/S-3/AC-3 a cited rule whose file is not .factory/rules/<ID>.md never reaches the verifier as an empty text", async () => {
+    await withStoryRepo(async (repo) => {
+      await prepare(repo);
+      // The rule CODE-002 the decision cites lives in a file of another name.
+      await rm(join(repo.root, ".factory", "rules", "CODE-002.md"));
+      await writeFile(join(repo.root, ".factory", "rules", "CODE-002-copy.md"), RULE);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [PASS]);
+      const result = await fx(["gate", "design", "REQ-010"], repo.root, fake.env);
+      const prompt = (await fake.prompts())[0] ?? "";
+      // Either the gate refuses the missing rule text, or the verifier is given the rule's text.
+      expect(result.code !== 0 || prompt.includes(RULE_TEXT), result.stdout + result.stderr + prompt).toBe(true);
     });
   });
 });
