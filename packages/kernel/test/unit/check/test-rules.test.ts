@@ -67,3 +67,32 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
     expect(disabledTestLines(text)).toEqual([2, 4]);
   });
 });
+
+const disabledTestLinesAt = disabledTestLines as unknown as (text: string, path?: string) => number[];
+const HOST_PATH = "packages/kernel/test/integration/host/x.test.ts";
+const DARWIN_BLOCK = 'describe.runIf(process.platform === "darwin")("x", () => {});';
+
+describe("REQ-045/S-1 a platform block in a host test passes the disabled-test check", () => {
+  it("REQ-045/S-1/AC-4 a host test may run or skip a block on the darwin or linux platform", () => {
+    expect(disabledTestLinesAt(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
+    expect(disabledTestLinesAt('it.skipIf(process.platform !== "linux")("x", () => {});', HOST_PATH)).toEqual([]);
+  });
+
+  it("REQ-045/S-1/AC-4 any other condition, platform or disabled test on the line stays refused in a host test", () => {
+    expect(disabledTestLinesAt(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
+    const refused = [
+      'describe.runIf(process.env.CI)("x", () => {});',
+      'describe.runIf(process.platform === "darwin" || flaky)("x", () => {});',
+      'it.skip("x", () => {});',
+      'it.runIf(process.platform === "aix")("x", () => {});',
+      'describe.runIf(process.platform === "linux")("x", () => { it.skip("y", () => {}); });',
+    ];
+    for (const text of refused) expect(disabledTestLinesAt(text, HOST_PATH), text).toEqual([1]);
+  });
+
+  it("REQ-045/S-1/AC-4 a platform block outside the host test folder, or with no path, stays refused", () => {
+    expect(disabledTestLinesAt(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
+    expect(disabledTestLinesAt(DARWIN_BLOCK, "packages/kernel/test/unit/x.test.ts")).toEqual([1]);
+    expect(disabledTestLinesAt(DARWIN_BLOCK)).toEqual([1]);
+  });
+});
