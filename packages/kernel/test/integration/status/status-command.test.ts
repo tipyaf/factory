@@ -17,13 +17,37 @@ import {
   statusDocument,
   T_LANDED,
   T_STARTED,
+  type StatusRepo,
   withStatusRepo,
   W2_LOTS,
 } from "../../support/status-repo.ts";
-import { fx, git } from "../../support/story-repo.ts";
+import { fx, git, STEPS } from "../../support/story-repo.ts";
+import { run, type RunResult } from "../../support/temp-workspace.ts";
 
 const HEADER = "| Lot | Request | Session | Expected | Done | Remaining | Last activity (UTC) |";
 const SEPARATOR = "|---|---|---|---|---|---|---|";
+
+/** Whether the object `blob` is present in `dir`, asked without fetching it. */
+async function hasObject(dir: string, blob: string): Promise<boolean> {
+  return (await run("git", ["cat-file", "-e", blob], dir, { GIT_NO_LAZY_FETCH: "1" })).code === 0;
+}
+
+/**
+ * A partial clone (`--filter=blob:none`) of a bare origin made from `repo.clone`, which allows filters and any
+ * object to be fetched: it holds `fx/REQ-912/integration` as a local branch only, whose `steps.jsonl` blob is absent.
+ */
+async function partialClone(repo: StatusRepo): Promise<{ readonly partial: string; readonly blob: string }> {
+  const origin = join(repo.parent, "partial-origin.git");
+  const partial = join(repo.parent, "partial");
+  await git(["clone", "-q", "--bare", repo.clone, origin], repo.parent);
+  await git(["config", "uploadpack.allowFilter", "true"], origin);
+  await git(["config", "uploadpack.allowAnySHA1InWant", "true"], origin);
+  await git(["clone", "-q", "--filter=blob:none", `file://${origin}`, partial], repo.parent);
+  await git(["branch", "-q", CLONED_BRANCH, `origin/${CLONED_BRANCH}`], partial);
+  await git(["update-ref", "-d", `refs/remotes/origin/${CLONED_BRANCH}`], partial);
+  const blob = await git(["rev-parse", `refs/heads/${CLONED_BRANCH}:${STEPS}`], partial);
+  return { partial, blob };
+}
 
 function lines(text: string): string[] {
   return text.trimEnd().split("\n");
@@ -133,5 +157,72 @@ describe("fx status", () => {
       },
       { clonedFiles: { [RUNS]: "{not json\n" } },
     );
+  });
+
+  it("REQ-044/S-4/AC-1 a clone's remote-tracking integration ref is no source, and a folder inside a repository is wrong usage", async () => {
+    await withStatusRepo(async (repo) => {
+      interface Row {
+        readonly defect: string;
+        readonly prove: () => Promise<void>;
+      }
+      const rows: readonly Row[] = [
+        {
+          defect: "p2 refs/remotes/* of a clone are never a source",
+          prove: async () => {
+            const tracking = join(repo.parent, "tracking");
+            await git(["clone", "-q", repo.clone, tracking], repo.parent);
+            const refs = await git(["for-each-ref", "--format=%(refname)", "refs/heads/fx", "refs/remotes/origin/fx"], tracking);
+            expect(refs).toBe(`refs/remotes/origin/${CLONED_BRANCH}`);
+
+            const result = await fx(["status", "--json", "--clone", tracking], repo.root);
+
+            expect(result.code).toBe(0);
+            const cloned = requestOf(statusDocument(result.stdout), CLONED);
+            expect(cloned["state"]).toBe("specified");
+            expect(cloned["sources"]).toEqual([]);
+          },
+        },
+        {
+          defect: "p4 a plain folder inside a git repository is not the top level of a repository",
+          prove: async () => {
+            const sub = join(repo.root, "sub");
+            await mkdir(sub);
+            expect(await git(["rev-parse", "--show-toplevel"], sub)).toBe(repo.root);
+
+            const result: RunResult = await fx(["status", "--clone", sub], repo.root);
+
+            expect(result.code).toBe(2);
+            const output = result.stdout + result.stderr;
+            expect(output).toContain("--clone");
+            expect(output).toContain(sub);
+          },
+        },
+      ];
+      const failures: string[] = [];
+      for (const row of rows) {
+        await row.prove().catch((error: unknown) => {
+          failures.push(`${row.defect}: ${String(error)}`);
+        });
+      }
+      expect(failures).toEqual([]);
+    });
+  });
+
+  it("REQ-044/S-4/AC-2 a partial clone whose record blob is absent stops the command and nothing is fetched", async () => {
+    await withStatusRepo(async (repo) => {
+      const { partial, blob } = await partialClone(repo);
+      expect(await hasObject(partial, blob)).toBe(false);
+
+      for (const lazy of ["1", "0"]) {
+        const result = await fx(["status", "--clone", partial], repo.root, { GIT_NO_LAZY_FETCH: lazy });
+
+        expect(await hasObject(partial, blob), `GIT_NO_LAZY_FETCH=${lazy}: the blob was fetched`).toBe(false);
+        expect(result.code, `GIT_NO_LAZY_FETCH=${lazy}`).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain("STATUS_RECORDS_INVALID");
+        expect(output).toContain(partial);
+        expect(output).toContain(STEPS);
+      }
+    });
   });
 });
