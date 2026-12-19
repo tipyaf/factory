@@ -1,5 +1,5 @@
 import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
@@ -58,6 +58,8 @@ async function existingFiles(folder: string): Promise<string[]> {
 interface Started {
   /** The main checkout's files of the request folder, by name relative to it. */
   readonly texts: ReadonlyMap<string, string>;
+  /** The same files as bytes, to put in the worktree unchanged. */
+  readonly bytes: ReadonlyMap<string, Buffer>;
   readonly problems: readonly Problem[];
 }
 
@@ -65,7 +67,17 @@ interface Started {
 async function readMainFiles(root: string, request: string): Promise<Started> {
   const base = join(root, ".factory", "requests", request);
   const texts = new Map<string, string>();
+  const bytes = new Map<string, Buffer>();
   const problems: Problem[] = [];
+  let reach = root;
+  for (const part of [".factory", "requests", request]) {
+    reach = join(reach, part);
+    const info = await lstat(reach).catch(() => undefined);
+    if (info !== undefined && !info.isDirectory()) {
+      const shown = relative(root, reach);
+      return { texts, bytes, problems: [failure("DESIGN_WRITE_COPY_UNSAFE", `${shown} is not a real directory`, shown)] };
+    }
+  }
   for (const name of DOSSIER_FILES) {
     const path = join(base, name);
     const shown = `.factory/requests/${request}/${name}`;
@@ -76,9 +88,11 @@ async function readMainFiles(root: string, request: string): Promise<Started> {
       problems.push(failure("DESIGN_WRITE_COPY_UNSAFE", `${shown} is not a regular file with one link`, shown));
       continue;
     }
-    texts.set(name, await readFile(path, "utf8"));
+    const content = await readFile(path);
+    bytes.set(name, content);
+    texts.set(name, content.toString("utf8"));
   }
-  return { texts, problems };
+  return { texts, bytes, problems };
 }
 
 /** Step 6: the agent's files are staged, the checklist is for this request, the dossier passes its checker and an answered question is kept. */
@@ -205,7 +219,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
 }
 
 /** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
-async function runInSandbox(input: DesignerInput, before: string, main: ReadonlyMap<string, string>): Promise<Run> {
+async function runInSandbox(input: DesignerInput, before: string, main: ReadonlyMap<string, string>, bytes: ReadonlyMap<string, Buffer>): Promise<Run> {
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/designer`;
@@ -219,9 +233,10 @@ async function runInSandbox(input: DesignerInput, before: string, main: Readonly
     const target = join(worktree, ".factory", "requests", request);
     await mkdir(target, { recursive: true });
     await writeFile(join(target, "request.md"), before);
-    for (const [name, text] of main) {
+    for (const name of DOSSIER_FILES) await rm(join(target, name), { force: true });
+    for (const [name, content] of bytes) {
       await mkdir(dirname(join(target, name)), { recursive: true });
-      await writeFile(join(target, name), text);
+      await writeFile(join(target, name), content);
     }
     return await runInWorktree(input, before, main, worktree);
   } catch (error) {
@@ -258,7 +273,7 @@ export async function runDesigner(input: DesignerInput): Promise<DesignerOutcome
     if (plan.problems.length > 0 || requestText === undefined) run = { written: [], problems: plan.problems };
     else {
       const main = await readMainFiles(root, request);
-      run = main.problems.length > 0 ? { written: [], problems: main.problems } : await runInSandbox(input, requestText, main.texts);
+      run = main.problems.length > 0 ? { written: [], problems: main.problems } : await runInSandbox(input, requestText, main.texts, main.bytes);
     }
   }
   const ok = run.problems.length === 0;

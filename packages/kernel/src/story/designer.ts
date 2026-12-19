@@ -129,16 +129,39 @@ export function designerChecklistProblems(request: string, text: string): Proble
   return problems;
 }
 
+interface RawQuestion {
+  readonly id: string;
+  readonly title: string;
+  readonly question: string;
+  readonly line: number;
+}
+
+/** The questions of a text by their heading and first `Question:` line, whatever else their blocks hold. Pure. */
+function rawQuestions(text: string): RawQuestion[] {
+  const found: { id: string; title: string; question: string; line: number }[] = [];
+  text.split(/\r?\n/).forEach((row, index) => {
+    const heading = /^###\s+Q-(\d+) — (\S.*)$/.exec(row);
+    if (heading !== null) {
+      found.push({ id: `Q-${String(Number(heading[1]))}`, title: (heading[2] ?? "").trim(), question: "", line: index + 1 });
+      return;
+    }
+    const field = /^Question:\s*(.*)$/.exec(row);
+    const last = found.at(-1);
+    if (field !== null && last !== undefined && last.question === "") last.question = (field[1] ?? "").trim();
+  });
+  return found;
+}
+
 /** The questions the main checkout's answers answer whose heading or `Question` line the staged questions change. Pure. */
 export function answeredChanged(input: { readonly answers: string | undefined; readonly before: string | undefined; readonly after: string }): Problem[] {
   if (input.answers === undefined || input.before === undefined) return [];
   const answered = new Set(readDossier({ domain: undefined, decisions: undefined, questions: undefined, answers: input.answers }).answers.map((answer) => answer.question));
-  const was = readDossier({ domain: undefined, decisions: undefined, questions: input.before, answers: undefined }).questions;
-  const now = readDossier({ domain: undefined, decisions: undefined, questions: input.after, answers: undefined }).questions;
+  const was = rawQuestions(input.before);
+  const now = rawQuestions(input.after);
   const problems: Problem[] = [];
   for (const old of was.filter((question) => answered.has(question.id))) {
     const current = now.find((question) => question.id === old.id);
-    if (current !== undefined && (current.title.trim() !== old.title.trim() || current.question.trim() !== old.question.trim())) {
+    if (current !== undefined && (current.title !== old.title || current.question !== old.question)) {
       problems.push(problem("DESIGN_WRITE_ANSWERED_CHANGED", `${old.id} has an answer; its heading and its Question line cannot change`, current.line));
     }
   }
