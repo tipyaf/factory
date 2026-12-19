@@ -1,0 +1,2 @@
+At most {{budget}} tests per AC. Titles already committed for the criteria of the findings:{{lines}}
+When a criterion is full, do not add a test that names it: add the finding's assertion to one of its existing tests so that test fails now, or repair its failing test that the finding's proof names; when neither proves the finding, leave it without a new test and the factory stops the round for a spec amend.

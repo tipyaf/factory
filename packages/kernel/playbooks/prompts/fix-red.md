@@ -2,10 +2,14 @@ Write failing tests that prove the review findings of story {{target}}. You may 
 Each test title must start with the full ID of the finding's criterion and must fail now.
 Only for a test gap, where the code is right but the tests miss it (a surviving mutant, a missing test), the tests pass now and the finding's proof command must succeed once they exist.
 
-Existing tests stay as they are: do not rename, merge, move, reformat or delete any `it(` or `test(` call already committed under {{folder}}/, even when the story lists it under 'Existing tests to update' (that list was for the red step). Write each new test in a new `it(` call, after the existing ones or in a new file. You may add imports and helpers outside the existing test calls. An existing test may change only if it fails now and its title names the criterion of a fix finding.
+Existing tests stay as they are: do not rename, merge, move, reformat or delete any `it(` or `test(` call already committed under {{folder}}/, even when the story lists it under 'Existing tests to update' (that list was for the red step). Write each new test in a new `it(` call, after the existing ones or in a new file. You may add imports and helpers outside the existing test calls. An existing test may change only if its title names the criterion of a fix finding and it fails now, or it failed before this round and that finding's proof names its file: a broken test is repaired, not doubled by a new one.
 Do not write a new test with `it.each` or `test.each`: write one `it(` call per case.
 
-## Findings to prove{{findings}}
+## Findings to prove{{findings}}{{#budget}}
+
+## Test budget
+
+{{budget}}{{/budget}}
 
 ## Story ({{story-path}})
 

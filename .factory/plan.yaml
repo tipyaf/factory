@@ -268,3 +268,9 @@ lots:
     depends_on: []
     estimate: { build_usd: 16.8, gates_usd: 2 }
     summary: "Error hotfix (error root-cause study §4, user decision 2026-12-16/17, hotfix lane ADR-0067: `scripts/preflight.sh` runs the cheap checks on the committed head, `scripts/preflight-check.ts` checks its summary block against the pull request head; the preflight refuses `npx`/`dlx` of a package that is not a dependency; `check-platform-tests` requires `withStoryRepo` and specs-gate test files in the macOS list; the context guard refuses new tool calls at the 60 % stop except the handoff; the red step lets the test author fix lint and type errors on its own tests; playbook rules and `docs/kernel/attack-checklist.md`; the reviewer at effort high for one lot, compared by `fx runs report --agent reviewer --by effort`)"
+  - id: "hotfix-REQ-046"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-046]
+    depends_on: []
+    summary: "Kernel hotfix of the fix-round test budget: the fix prompt carries each finding AC's budget and title count, a round blocked by a full budget stops with `FIX_BUDGET_FULL` asking for a spec amend, a test failing before the round and named by a finding's proof may be repaired, a person's commit of a host test passes the integrity check, and diagnosis checks every assertion of a failing agent test"

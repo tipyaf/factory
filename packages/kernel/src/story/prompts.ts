@@ -199,11 +199,25 @@ export interface FixRedPromptInput {
   readonly rules: readonly { readonly id: string; readonly text: string }[];
   readonly findings: readonly ClassifiedFinding[];
   readonly testDir?: string;
+  /** The story's `max_tests_per_ac`; without it the prompt has no test budget section. */
+  readonly budget?: number;
+  /** The number of test titles that name each AC ID. */
+  readonly titleCounts?: Readonly<Record<string, number>>;
   /** Problems of the previous attempt's red gate. */
   readonly problems: readonly Problem[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
   readonly templates: PromptTemplates;
+}
+
+/** The body of the `## Test budget` section: the budget, one line per criterion of the findings, the rule. Pure. */
+export function budgetLines(budget: number, findings: readonly ClassifiedFinding[], titleCounts: Readonly<Record<string, number>> | undefined, templates: PromptTemplates): string {
+  const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))].sort();
+  const lines = criteria.map((criterion) => {
+    const count = titleCounts?.[criterion] ?? 0;
+    return `\n${render(templates, "fix-budget-line", { criterion, count: String(count), budget: String(budget), full: count >= budget ? "yes" : "" })}`;
+  });
+  return render(templates, "fix-budget", { budget: String(budget), lines: lines.join("") });
 }
 
 /** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
@@ -212,6 +226,7 @@ export function fixRedPrompt(input: FixRedPromptInput): string {
     target: input.target,
     folder: input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`),
     findings: findingLines(input.findings, input.templates),
+    budget: input.budget === undefined ? "" : budgetLines(input.budget, input.findings, input.titleCounts, input.templates),
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
