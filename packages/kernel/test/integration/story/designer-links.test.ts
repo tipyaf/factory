@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runDesigner } from "../../../src/loop/designer.ts";
@@ -18,6 +18,7 @@ import {
   QUESTIONS,
   REQUEST,
   REQUEST_TEXT,
+  TYPED_ANSWERS,
   withDesignerRepo,
   type DesignerRepo,
   type Returned,
@@ -122,6 +123,39 @@ describe("REQ-032/S-5 a link, a changed request or a link at the destination cop
         expect(JSON.stringify(record["problems"]), item.name).toContain(DARWIN ? item.code : "DESIGN_WRITE_COPY_UNSAFE");
         await writeFile(join(repo.root, REQUEST), REQUEST_TEXT);
       }
+    });
+  }, 300_000);
+  it("REQ-032/S-5/AC-5 a main checkout whose request folder is a symbolic link puts no outside byte in the agent's reach", async () => {
+    await withDesignerRepo(async (repo) => {
+      const outside = join(repo.parent, "outside-REQ-010");
+      const folder = join(repo.root, REQ);
+      await rename(folder, outside);
+      await mkdir(join(outside, "dossier"));
+      const answers = TYPED_ANSWERS.replace("Answer: integers and nothing else", `Answer: ${CANARY}`);
+      await writeFile(join(outside, "dossier", "answers.md"), answers);
+      await symlink(outside, folder, "dir");
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }]);
+
+      const result = await inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 1 }));
+      expect(result.printed).toBe("");
+      if (DARWIN) {
+        expect(result.ok, problemLines(result)).toBe(false);
+        expect(result.problems.map((item) => item.code), problemLines(result)).toContain("DESIGN_WRITE_COPY_UNSAFE");
+        expect((await fake.prompts()).join("\n")).not.toContain(CANARY);
+        expect(await fake.calls()).toEqual([]);
+        await expectCleanedUp(repo);
+      } else {
+        expectPlatformProblem(result);
+        await expectNothingStarted(repo, fake);
+      }
+      expect(JSON.stringify(result.problems)).not.toContain(CANARY);
+      expect((await lstat(folder)).isSymbolicLink()).toBe(true);
+      expect(await readFile(join(outside, "dossier", "answers.md"), "utf8")).toBe(answers);
+      expect(await readdir(join(outside, "dossier"))).toEqual(["answers.md"]);
+      expect(await readFile(join(outside, "request.md"), "utf8")).toBe(REQUEST_TEXT);
+      expect(await exists(join(repo.root, DOMAIN))).toBe(false);
+      const record = await expectFailRecord(repo.root, 1, result);
+      expect(JSON.stringify(record)).not.toContain(CANARY);
     });
   }, 300_000);
 });

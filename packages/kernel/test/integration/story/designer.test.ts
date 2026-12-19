@@ -1,4 +1,4 @@
-import { lstat, writeFile } from "node:fs/promises";
+import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runDesigner } from "../../../src/loop/designer.ts";
@@ -10,12 +10,16 @@ import {
   DARWIN,
   designWrittenRecords,
   DESIGNER_BRANCH,
+  DOMAIN,
+  exists,
   expectCleanedUp,
   expectFailRecord,
   expectFiles,
   expectNothingStarted,
   expectPlatformProblem,
   inProcess,
+  problemLines,
+  QUESTIONS,
   REQUEST,
   REQUEST_TEXT,
   TYPED_ANSWERS,
@@ -78,6 +82,59 @@ describe("REQ-032/S-5 the designer's turn runs in a worktree and its files reach
       expect(lines.slice(begin + 1, end)).toContain("Source: typed");
       await expectCleanedUp(repo);
       expect(await branches(repo.root)).not.toContain(DESIGNER_BRANCH);
+    });
+  }, 300_000);
+  it("REQ-032/S-5/AC-3 a dossier file the person deleted from the main checkout does not come back from the main branch's tip", async () => {
+    await withDesignerRepo(async (repo) => {
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }, {}]);
+      const first = await inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 1 }));
+      if (!DARWIN) {
+        expectPlatformProblem(first);
+        await expectNothingStarted(repo, fake);
+        return;
+      }
+      expect(first.ok, problemLines(first)).toBe(true);
+      await writeFile(join(repo.root, ANSWERS), TYPED_ANSWERS);
+      await git(["add", "-A"], repo.root);
+      await git(["commit", "-q", "-m", "dossier of turn 1"], repo.root);
+      await rm(join(repo.root, QUESTIONS));
+      await rm(join(repo.root, ANSWERS));
+
+      const second = await inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 2 }));
+      expect(second.printed).toBe("");
+      expect(second.problems.map((item) => item.code), problemLines(second)).not.toContain("DESIGN_WRITE_PROTECTED");
+      expect(second.files).not.toContain(QUESTIONS);
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).not.toContain(`--- BEGIN ${QUESTIONS} ---`);
+      expect(await exists(join(repo.root, QUESTIONS))).toBe(false);
+      expect(await exists(join(repo.root, ANSWERS))).toBe(false);
+      const kept = Object.fromEntries(Object.entries(AGENT_FILES).filter(([path]) => path !== QUESTIONS));
+      await expectFiles(repo.root, { ...kept, [REQUEST]: REQUEST_TEXT });
+      await expectCleanedUp(repo);
+    });
+  }, 300_000);
+
+  it("REQ-032/S-5/AC-3 a turn that writes nothing leaves a dossier file that is not UTF-8 byte for byte", async () => {
+    await withDesignerRepo(async (repo) => {
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }, {}]);
+      const first = await inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 1 }));
+      if (!DARWIN) {
+        expectPlatformProblem(first);
+        await expectNothingStarted(repo, fake);
+        return;
+      }
+      expect(first.ok, problemLines(first)).toBe(true);
+      const path = join(repo.root, DOMAIN);
+      const bytes = Buffer.concat([(await readFile(path)).subarray(0, -1), Buffer.from([0xe9, 0x0a])]);
+      await writeFile(path, bytes);
+
+      const second = await inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 2 }));
+      expect(second.printed).toBe("");
+      const after = await readFile(path);
+      expect(after.subarray(-2).toString("hex")).toBe("e90a");
+      expect(after.equals(bytes)).toBe(true);
+      await expectCleanedUp(repo);
     });
   }, 300_000);
 });

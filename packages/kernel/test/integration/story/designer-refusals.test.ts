@@ -18,6 +18,7 @@ import {
   expectPlatformProblem,
   inProcess,
   problemLines,
+  Q1_QUESTION,
   QUESTIONS,
   questionsText,
   REQUEST,
@@ -143,5 +144,29 @@ describe("REQ-032/S-5 an invalid output, a stray write or a touched request copi
 
   it("REQ-032/S-5/AC-4 a stray write, touched answers, a touched request or a reworded answered question copies nothing", async () => {
     await eachRefusal(TOUCHED);
+  }, 300_000);
+  it("REQ-032/S-5/AC-4 a reworded answered question is refused when the main checkout's Q-1 holds a line that is not a field", async () => {
+    const main = { ...FIRST_TURN, [QUESTIONS]: questionsText().replace(Q1_QUESTION, `${Q1_QUESTION}\nNote: see the ticket`) };
+    await withDesignerRepo(
+      async (repo) => {
+        const fake = await fakeClaude(join(repo.parent, "fake"), [
+          { write: { ...AGENT_FILES, [QUESTIONS]: questionsText(true, "Question: Which numbers and fractions are accepted?") } },
+        ]);
+        const result = await inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 2 }));
+        expect(result.printed).toBe("");
+        if (DARWIN) {
+          expectRefused(result, { name: "a reworded answered question", run: {}, code: "DESIGN_WRITE_ANSWERED_CHANGED", named: "Q-1" });
+          await expectCleanedUp(repo);
+        } else {
+          expectPlatformProblem(result);
+          await expectNothingStarted(repo, fake);
+        }
+        await expectFiles(repo.root, { ...main, [REQUEST]: REQUEST_TEXT });
+        const record = await expectFailRecord(repo.root, 1, result);
+        expect(record["attempt"]).toBe(2);
+      },
+      REQUEST_TEXT,
+      main,
+    );
   }, 300_000);
 });
