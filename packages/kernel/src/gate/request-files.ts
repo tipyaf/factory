@@ -8,6 +8,9 @@ import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { designReadiness, designReadinessProblem } from "../story/design.ts";
+import type { DesignReadiness } from "../story/design.ts";
+import type { StepRecord } from "../story/steps.ts";
 import { checkGateRecord, fingerprintAll } from "./fingerprint.ts";
 import { storiesGated } from "./request-specs.ts";
 
@@ -85,6 +88,25 @@ async function breakdownUpstream(input: {
   return { paths: [path], problems: await checkGateRecord(latest, root, fs) };
 }
 
+/** The dossier files that exist and whether the dossier is gated and validated; undefined when the request has no `dossier` folder (REQ-032/S-7). */
+export async function dossierReadiness(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly request: string;
+  readonly records: readonly GateRecord[];
+  readonly steps: readonly StepRecord[];
+  readonly fs: SpecFs;
+}): Promise<{ readonly present: string[]; readonly readiness: DesignReadiness } | undefined> {
+  const { root, folder, request, records, steps, fs } = input;
+  const dir = `${folder}/dossier`;
+  if (!(await fs.isDirectory(join(root, dir)))) return undefined;
+  const listed = await fs.list(join(root, dir));
+  const present = DOSSIER_FILES.filter((name) => listed.includes(name)).map((name) => `${dir}/${name}`);
+  const latest = records.findLast((record) => record.stage === "design" && record.target === request);
+  const gate = latest?.result === "pass" && (await checkGateRecord(latest, root, fs)).length === 0 ? latest : null;
+  return { present, readiness: designReadiness({ gate, steps, request, present }) };
+}
+
 export interface RequestUpstream {
   readonly stories: readonly string[];
   readonly rules: string[];
@@ -102,6 +124,7 @@ export async function requestUpstream(input: {
   readonly stage: string;
   readonly planText: string | undefined;
   readonly records: readonly GateRecord[];
+  readonly steps?: readonly StepRecord[];
   readonly fs: SpecFs;
 }): Promise<RequestUpstream> {
   const { root, folder, request, stage, planText, records, fs } = input;
@@ -114,7 +137,9 @@ export async function requestUpstream(input: {
     return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...cited], extra, problems: [] };
   }
   if (stage === "breakdown") {
-    return { stories: [], rules: await requestRules(fs, join(root, folder)), extra: [`${folder}/breakdown.md`], problems: [] };
+    const dossier = await dossierReadiness({ root, folder, request, records, steps: input.steps ?? [], fs });
+    const refusal = dossier === undefined ? null : designReadinessProblem(request, dossier.readiness);
+    return { stories: [], rules: await requestRules(fs, join(root, folder)), extra: [`${folder}/breakdown.md`, ...(dossier?.present ?? [])], problems: refusal === null ? [] : [refusal] };
   }
   if (stage === "architecture") {
     const upstream = await planUpstream({ root, folder, planText, fs });

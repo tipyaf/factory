@@ -28,6 +28,18 @@ export function designReadiness(input: {
   return matches && covered ? { ready: true } : { ready: false, reason: "stale" };
 }
 
+const READINESS_MESSAGES = {
+  "not-gated": (request: string): string => `the dossier of ${request} has no valid passing design gate; run fx gate design ${request}`,
+  "not-validated": (request: string): string => `the dossier of ${request} is not validated; run fx design validate ${request}`,
+  stale: (request: string): string => `the validation of the dossier of ${request} is out of date; run fx design validate ${request}`,
+} as const;
+
+/** The problem a stage reports when the dossier of the request is not ready; null when it is (REQ-032/S-7). Pure. */
+export function designReadinessProblem(request: string, readiness: DesignReadiness): Problem | null {
+  if (readiness.ready) return null;
+  return { ...problem("BREAKDOWN_DESIGN_NOT_VALIDATED", READINESS_MESSAGES[readiness.reason](request), 1), path: `.factory/requests/${request}/dossier` };
+}
+
 function refusal(code: string, message: string): Problem {
   return { ...problem(code, message, 1), path: "" };
 }

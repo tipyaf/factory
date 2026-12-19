@@ -15,7 +15,7 @@ import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
-import { appendStep } from "../../state/steps.ts";
+import { appendStep, readSteps } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
 import { promptTemplates } from "../../loop/prompt-templates.ts";
@@ -224,6 +224,7 @@ export async function recordGate(root: string, stage: Stage, target: string, opt
     target,
     fs: nodeFs,
     records: parseJsonLines<GateRecord>(text),
+    steps: await readSteps(root),
     level: await projectLevel(root),
     at: new Date().toISOString(),
   });

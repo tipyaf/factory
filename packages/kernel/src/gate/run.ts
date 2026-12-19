@@ -6,6 +6,7 @@ import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import type { StepRecord } from "../story/steps.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
@@ -24,6 +25,8 @@ export interface GateInput {
   readonly fs: SpecFs;
   /** Every gate record so far, oldest first. */
   readonly records: readonly GateRecord[];
+  /** Every step record so far, oldest first; absent means none. */
+  readonly steps?: readonly StepRecord[];
   readonly level: string;
   readonly at: string;
 }
@@ -133,7 +136,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     extra = [`${folder}/architecture.md`];
   }
   if (isRequest) {
-    const found = await requestUpstream({ root, folder, request, stage, planText, records: input.records, fs });
+    const found = await requestUpstream({ root, folder, request, stage, planText, records: input.records, ...(input.steps === undefined ? {} : { steps: input.steps }), fs });
     stories = found.stories;
     rules = found.rules;
     extra = found.extra ?? extra;
