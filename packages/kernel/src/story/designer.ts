@@ -1,6 +1,6 @@
 import { checkChecklistText } from "../gate/checklist.ts";
 import { findSection, problem } from "../spec/common.ts";
-import { readDossier } from "../spec/dossier.ts";
+import { dossierField, readDossier } from "../spec/dossier.ts";
 import { checkRequestSource } from "../spec/request.ts";
 import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
 import { neutralise, render, ruleSections, type PromptTemplates } from "./prompts.ts";
@@ -136,7 +136,7 @@ interface RawQuestion {
   readonly line: number;
 }
 
-/** The questions of a text by their heading and first `Question:` line, whatever else their blocks hold. Pure. */
+/** The questions of a text by their heading and first `Question` field, read as the dossier checker reads it, whatever else their blocks hold. Pure. */
 function rawQuestions(text: string): RawQuestion[] {
   const found: { id: string; title: string; question: string; line: number }[] = [];
   text.split(/\r?\n/).forEach((row, index) => {
@@ -145,9 +145,9 @@ function rawQuestions(text: string): RawQuestion[] {
       found.push({ id: `Q-${String(Number(heading[1]))}`, title: (heading[2] ?? "").trim(), question: "", line: index + 1 });
       return;
     }
-    const field = /^Question:\s*(.*)$/.exec(row);
+    const field = dossierField(row);
     const last = found.at(-1);
-    if (field !== null && last !== undefined && last.question === "") last.question = (field[1] ?? "").trim();
+    if (field?.name === "Question" && last !== undefined && last.question === "") last.question = field.value;
   });
   return found;
 }

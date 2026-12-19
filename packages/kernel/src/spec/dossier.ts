@@ -19,6 +19,12 @@ function canonicalQuestion(value: string): string {
 }
 const FIELD = /^([^:]+):(.*)$/;
 
+/** The name and the value of a `<Name>: <value>` line, both trimmed, as the dossier checker reads a field; undefined when the line has no colon. Pure. */
+export function dossierField(line: string): { readonly name: string; readonly value: string } | undefined {
+  const match = FIELD.exec(line);
+  return match === null ? undefined : { name: (match[1] ?? "").trim(), value: (match[2] ?? "").trim() };
+}
+
 export interface BusinessRule {
   readonly id: string;
   readonly text: string;
@@ -151,10 +157,10 @@ function readFields(code: string, id: string, block: Block, specs: Readonly<Reco
   const values = new Map<string, Row>();
   const seen = new Set<string>();
   for (const row of block.rows) {
-    const match = FIELD.exec(row.text);
-    const name = match?.[1]?.trim() ?? "";
+    const field = dossierField(row.text);
+    const name = field?.name ?? "";
     const spec = Object.hasOwn(specs, name) ? specs[name] : undefined;
-    if (match === null || spec === undefined) {
+    if (field === undefined || spec === undefined) {
       problems.push(problem(code, `${id}: this line is not a field`, row.line));
       continue;
     }
@@ -163,7 +169,7 @@ function readFields(code: string, id: string, block: Block, specs: Readonly<Reco
       continue;
     }
     seen.add(name);
-    const value = (match[2] ?? "").trim();
+    const value = field.value;
     if (value === "" || !spec.valid(value)) {
       problems.push(problem(code, `${id}: \`${name}\` must be ${spec.expected}`, row.line));
       continue;
