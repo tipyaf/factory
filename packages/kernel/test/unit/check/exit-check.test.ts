@@ -132,7 +132,7 @@ describe("exitCheck", () => {
 
     const located = schema.map((problem) => [problem.code, problem.path, problem.line]);
     expect(located).toHaveLength(2);
-    expect(located).toContainEqual(["EXIT_RECORD_SCHEMA", STEPS, 4]);
+    expect(located).toContainEqual(["EXIT_RECORD_SCHEMA", STEPS, 5]);
     expect(located).toContainEqual(["EXIT_RECORD_SCHEMA", GATES, 2]);
     expect(codes(level)).toEqual(["EXIT_LEVEL_MISMATCH"]);
   });
