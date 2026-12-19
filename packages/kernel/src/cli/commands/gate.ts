@@ -10,9 +10,10 @@ import { runAgent } from "../../engine/claude-code.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
 import { readPlan } from "../../spec/architecture.ts";
+import { readDossier } from "../../spec/dossier.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
-import { architectureVerdictPrompt, breakdownVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
+import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
 import { appendStep } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
@@ -30,7 +31,7 @@ const USAGE = [
 
 /** The line that refuses a stage on a target of the other kind; undefined when they fit. */
 function kindMismatch(stage: Stage, target: string): string | undefined {
-  const forRequests = stage === "acceptance" || stage === "architecture" || stage === "breakdown";
+  const forRequests = stage === "design" || stage === "acceptance" || stage === "architecture" || stage === "breakdown";
   if (stage === "specs" || forRequests === (targetKind(target) === "request")) return undefined;
   return forRequests ? `stage ${stage} gates a request, not a story` : `stage ${stage} gates a story, not a request`;
 }
@@ -146,6 +147,23 @@ async function proposalFiles(root: string, folder: string): Promise<{ readonly p
   return Promise.all(names.map(async (name) => ({ path: `${folder}/adr/${name}`, text: (await nodeFs.readText(join(root, folder, "adr", name))) ?? "" })));
 }
 
+const DOSSIER_NAMES = ["domain.md", "decisions.md", "questions.md", "answers.md"] as const;
+
+/** The input of the design verdict prompt: the dossier files that exist and the rules they cite. */
+async function designPrompt(root: string, target: string, folder: string, templates: Awaited<ReturnType<typeof promptTemplates>>, items: readonly string[], checklistText: string): Promise<string> {
+  const read = async (name: string): Promise<{ readonly path: string; readonly text: string } | undefined> => {
+    const text = await nodeFs.readText(join(root, folder, "dossier", name));
+    return text === undefined ? undefined : { path: `${folder}/dossier/${name}`, text };
+  };
+  const found = await Promise.all(DOSSIER_NAMES.map(read));
+  const dossier = found.flatMap((file) => (file === undefined ? [] : [file]));
+  const text = (name: string): string | undefined => dossier.find((file) => file.path.endsWith(`/${name}`))?.text;
+  const parsed = readDossier({ domain: text("domain.md"), decisions: text("decisions.md"), questions: text("questions.md"), answers: text("answers.md") });
+  const ids = [...new Set([...parsed.decisions.flatMap((item) => item.cites), ...parsed.questions.flatMap((item) => item.rules)])].sort();
+  const rules = await Promise.all(ids.map(async (id) => ({ id, path: `.factory/rules/${id}.md`, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
+  return designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "" }, dossier, rules, items, checklistText });
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
 async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
   if (!enabled) return { record };
@@ -170,7 +188,9 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });
   const templates = await promptTemplates();
-  const prompt = isBreakdown
+  const prompt = stage === "design" && isRequest
+    ? await designPrompt(root, target, folder, templates, items, checklistText)
+    : isBreakdown
     ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
     : isPlan
     ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })

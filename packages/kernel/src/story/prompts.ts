@@ -378,3 +378,39 @@ export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): stri
     checklist: neutralise(input.checklistText.trim()),
   });
 }
+
+export interface DesignVerdictPromptInput {
+  readonly target: string;
+  readonly request: { readonly path: string; readonly text: string };
+  readonly dossier: readonly { readonly path: string; readonly text: string }[];
+  readonly rules: readonly { readonly id: string; readonly path: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+const DESIGN_RULES: Readonly<Record<string, string>> = {
+  "request-faithful":
+    "passes when every item of the request's Need and Scope is addressed by a business rule, a decision or an answered question of the dossier, no rule, decision or answer contradicts the request, and the actors, data, edge cases, permissions and volumes describe this request and not a generic one.",
+  "rules-respected":
+    "passes when no decision contradicts a rule given below, unless a question of the dossier asks whether the rule may be set aside and the person's answer says that it may (an exception the person approved).",
+  english: "passes when every file of the dossier is written in English, apart from identifiers and quotations.",
+};
+
+/** The prompt of a verifier run that judges the semantic items of a request's design gate (REQ-032/S-3). Pure. */
+export function designVerdictPrompt(input: DesignVerdictPromptInput): string {
+  return render(input.templates, "design-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        const rule = DESIGN_RULES[item];
+        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+      })
+      .join(""),
+    "request-path": input.request.path,
+    "request-text": input.request.text.trim(),
+    dossier: input.dossier.map((file) => `\n${quote(file.path, file.text)}\n`).join(""),
+    rules: ruleSections(input.rules),
+    checklist: input.checklistText.trim(),
+  });
+}
