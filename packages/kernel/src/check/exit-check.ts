@@ -9,8 +9,10 @@ export interface ExitFacts extends StatusFacts {
   readonly autonomyLevel: string | undefined;
   /** The text of each `.factory/state/*.jsonl` file of the main branch, by its path. */
   readonly stateFiles: Readonly<Record<string, string>>;
-  /** The text of `docs/bootstrap/03-waves.md` on the main branch. */
+  /** The text of `docs/bootstrap/03-waves.md` the generated tables are compared with. */
   readonly wavesDoc: string;
+  /** The story counts the tables are rendered with; the request folders' stories when absent. */
+  readonly storyCounts?: Readonly<Record<string, number>>;
 }
 
 export interface ExitProblem {
@@ -92,12 +94,12 @@ function latestLevel(text: string): string | undefined {
 }
 
 function levelProblems(facts: ExitFacts): ExitProblem[] {
-  if (facts.autonomyLevel === undefined) return [];
   const problems: ExitProblem[] = [];
   for (const path of [STEPS, RUNS, GATES]) {
     const level = latestLevel(facts.stateFiles[path] ?? "");
     if (level !== undefined && level !== facts.autonomyLevel) {
-      problems.push({ code: "EXIT_LEVEL_MISMATCH", path, message: `the latest record of ${path} has level ${level}, project.autonomy_level is ${facts.autonomyLevel}` });
+      const project = facts.autonomyLevel === undefined ? "project.autonomy_level is absent or invalid" : `project.autonomy_level is ${facts.autonomyLevel}`;
+      problems.push({ code: "EXIT_LEVEL_MISMATCH", path, message: `the latest record of ${path} has level ${level}, ${project}` });
     }
   }
   return problems;
@@ -117,8 +119,8 @@ function planProblems(facts: ExitFacts): ExitProblem[] {
     }
   }
 
-  const counts: Record<string, number> = {};
-  for (const [id, request] of Object.entries(facts.requests)) if (request.folder) counts[id] = request.stories.length;
+  const counts: Record<string, number> = { ...facts.storyCounts };
+  if (facts.storyCounts === undefined) for (const [id, request] of Object.entries(facts.requests)) if (request.folder) counts[id] = request.stories.length;
   const rendered = renderPlanTables(facts.wavesDoc, facts.plan, counts);
   for (const item of rendered.problems) problems.push({ code: item.code, path: WAVES_DOC, line: item.line, message: item.message });
   if (rendered.problems.length === 0 && rendered.text !== facts.wavesDoc) {

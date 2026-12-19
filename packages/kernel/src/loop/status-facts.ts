@@ -12,7 +12,7 @@ import type { Problem } from "../spec/read.ts";
 import type { GateRecord } from "../state/records.ts";
 import { readLoopConfig } from "../story/config.ts";
 import type { StepRecord } from "../story/steps.ts";
-import { readPlan } from "./plan-file.ts";
+import { readPlan, storyCounts } from "./plan-file.ts";
 
 const STEPS = ".factory/state/steps.jsonl";
 const RUNS = ".factory/state/runs.jsonl";
@@ -29,10 +29,12 @@ const NO_FETCH = { GIT_NO_LAZY_FETCH: "1" };
 export interface StatusReadOptions {
   /** Other clones of the repository, read with `git -C`. */
   readonly clones: readonly string[];
+  /** Leave out the lines of `main` that are not JSON objects, and report a broken other source instead of stopping (`fx status check`). */
+  readonly lenient?: boolean;
 }
 
 export type StatusRead =
-  | { readonly ok: true; readonly facts: StatusFacts; readonly main: { readonly ref: string; readonly sha: string } }
+  | { readonly ok: true; readonly facts: StatusFacts; readonly main: { readonly ref: string; readonly sha: string }; readonly sourceProblems: readonly Problem[] }
   | { readonly ok: false; readonly usage: boolean; readonly problems: readonly Problem[] };
 
 /** The text of `path` at `ref` in the repository `cwd`; undefined when the path does not exist there. */
@@ -53,8 +55,18 @@ interface Files {
   readonly gates: readonly GateRecord[];
 }
 
+/** The lines of `text` that are JSON objects; the others are left out. */
+function parseLenient(text: string): { ok: true; records: unknown[] } {
+  const records: unknown[] = [];
+  for (const line of text.split("\n")) {
+    const one = parseRecords(line);
+    if (one.ok) records.push(...one.records);
+  }
+  return { ok: true, records };
+}
+
 /** The three record files at `ref`, or the problem of the first line that is not JSON. */
-async function recordsAt(cwd: string, ref: string, name: string): Promise<{ files: Files } | { problem: Problem }> {
+async function recordsAt(cwd: string, ref: string, name: string, lenient = false): Promise<{ files: Files } | { problem: Problem }> {
   const read: Record<string, readonly unknown[]> = {};
   for (const file of [STEPS, RUNS, GATES]) {
     const entry = await git(["ls-tree", ref, "--", file], cwd, NO_FETCH);
@@ -62,7 +74,8 @@ async function recordsAt(cwd: string, ref: string, name: string): Promise<{ file
     if (object !== undefined && (await git(["cat-file", "-e", object], cwd, NO_FETCH)).code !== 0) {
       return { problem: problem("STATUS_RECORDS_INVALID", `${name}: ${file} cannot be read, its object is absent`, 1) };
     }
-    const parsed = parseRecords((await show(cwd, ref, file)) ?? "");
+    const text = (await show(cwd, ref, file)) ?? "";
+    const parsed = lenient ? parseLenient(text) : parseRecords(text);
     if (!parsed.ok) {
       return { problem: problem("STATUS_RECORDS_INVALID", `${name}: ${file} line ${String(parsed.line)} is not a JSON record`, parsed.line) };
     }
@@ -119,13 +132,14 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
   }
 
   const sources: RecordSource[] = [];
-  const mainRecords = await recordsAt(root, main.sha, "main");
+  const mainRecords = await recordsAt(root, main.sha, "main", options.lenient === true);
   if ("problem" in mainRecords) return { ok: false, usage: false, problems: [mainRecords.problem] };
   sources.push({ name: "main", main: true, ...mainRecords.files });
 
   const requests = await requestFacts(root, main.sha);
   const reviews = (await names(root, main.sha, REVIEWS)).flatMap((name) => (/^W\d+\.md$/.test(name) ? [name.slice(0, -3)] : []));
   const branches: Record<string, BranchTip[]> = {};
+  const sourceProblems: Problem[] = [];
 
   const places = [{ cwd: root, prefix: "" }, ...options.clones.map((clone) => ({ cwd: clone, prefix: `${clone}:` }))];
   for (const { cwd, prefix } of places) {
@@ -135,20 +149,24 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
       if (request === undefined) continue;
       const name = `${prefix}${ref}`;
       const records = await recordsAt(cwd, ref, name);
-      if ("problem" in records) return { ok: false, usage: false, problems: [records.problem] };
+      if ("problem" in records) {
+        if (options.lenient !== true) return { ok: false, usage: false, problems: [records.problem] };
+        sourceProblems.push(records.problem);
+        continue;
+      }
       sources.push({ name, main: false, ...records.files });
       (branches[request] ??= []).push({ name, tip: await tipTime(cwd, ref) });
     }
   }
 
-  return { ok: true, main, facts: { plan: planRead.plan, requests, sources, branches, reviews } };
+  return { ok: true, main, facts: { plan: planRead.plan, requests, sources, branches, reviews }, sourceProblems };
 }
 
-export type ExitRead = Exclude<StatusRead, { ok: true }> | { readonly ok: true; readonly facts: ExitFacts; readonly main: { readonly ref: string; readonly sha: string } };
+export type ExitRead = Exclude<StatusRead, { ok: true }> | { readonly ok: true; readonly facts: ExitFacts; readonly main: { readonly ref: string; readonly sha: string }; readonly sourceProblems: readonly Problem[] };
 
 /** The facts of `fx status check`: those of `fx status`, the main branch's `.factory/state/*.jsonl` files, its project level and its 03-waves. */
 export async function readExitFacts(root: string, options: StatusReadOptions): Promise<ExitRead> {
-  const read = await readStatusFacts(root, options);
+  const read = await readStatusFacts(root, { ...options, lenient: true });
   if (!read.ok) return read;
   const { sha } = read.main;
   const stateFiles: Record<string, string> = {};
@@ -156,6 +174,7 @@ export async function readExitFacts(root: string, options: StatusReadOptions): P
     stateFiles[`${STATE}/${name}`] = (await show(root, sha, `${STATE}/${name}`)) ?? "";
   }
   const autonomyLevel = readProjectLevel((await show(root, sha, ".factory/project.yaml")) ?? "");
-  const wavesDoc = (await show(root, sha, WAVES)) ?? "";
-  return { ok: true, main: read.main, facts: { ...read.facts, autonomyLevel, stateFiles, wavesDoc } };
+  const wavesDoc = (await nodeFs.readText(join(root, WAVES))) ?? "";
+  const counts = await storyCounts(root, [...new Set(read.facts.plan.lots.flatMap((lot) => lot.requests))]);
+  return { ok: true, main: read.main, facts: { ...read.facts, autonomyLevel, stateFiles, wavesDoc, storyCounts: counts }, sourceProblems: read.sourceProblems };
 }

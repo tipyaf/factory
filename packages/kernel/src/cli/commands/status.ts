@@ -91,7 +91,8 @@ async function runCheck(context: Parameters<Command["run"]>[0], args: readonly s
     return read.usage ? EXIT.usage : EXIT.problems;
   }
   const statuses = read.facts.plan.lots.map((lot) => lotStatus(read.facts, lot.id));
-  const problems = exitCheck(read.facts, statuses, new Date().toISOString().slice(0, 10));
+  const found = read.sourceProblems.map((item) => ({ code: item.code, path: item.message.split(": ")[0] ?? "", line: item.line, message: item.message }));
+  const problems = [...found, ...exitCheck(read.facts, statuses, new Date().toISOString().slice(0, 10))];
   const lines = problems.map((item) => `${item.code} ${item.path} ${item.message}\n`);
   if (options.json) {
     context.stdout(JSON.stringify({ ok: problems.length === 0, problems }) + "\n");
