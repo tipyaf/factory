@@ -1,0 +1,127 @@
+---
+format: 1
+id: REQ-048
+type: feature
+title: CI in the box - declared checks file, fx box ci posting commit statuses, root-owned status token, ci runner user
+wave: W2
+components: [kernel]
+rules: [CODE-002, CODE-003, CODE-004, TST-001, TST-002, TST-003, TST-004, TST-005]
+---
+## Need
+Lot 2.16 of W2, R-B of the factory box (ADR-0071 decision 8, `docs/analyses/factory-box-spike.md:59-66`). The box can build stories, but nothing in it can check a commit and tell GitHub. The plan wants the local gate as a merge condition: the box runs the declared checks on a commit, posts one commit status per check and one aggregate status, and records head sha, `main` sha and result (`.factory/plan.yaml:194-198`, `docs/bootstrap/03-waves.md:104`). The status token is the first secret stored in the box: agents must never read it (ADR-0071 decision 5).
+
+Facts (checked on `main` at `5823561`, 2026-12-19):
+- **No checks file is read.** `box/checks.draft.yaml:1` says "Nothing reads this file"; it pins `ci.yml` at commit `08d22af` (`:2`) and is stale in seven points (it says the `suite` job is macOS for 45 min, `:36,87`, while `.github/workflows/ci.yml:73-74` runs it on `ubuntu-latest` for 20 min; it misses `node scripts/check-toolchain-pins.ts` and `node scripts/gate-canaries.ts`, `ci.yml:88-89`). The `suite` job runs, after `pnpm install --frozen-lockfile` (`ci.yml:87`): `node scripts/check-toolchain-pins.ts`, `node scripts/gate-canaries.ts`, `pnpm lint`, `pnpm typecheck`, `pnpm test:linux`, `pnpm mutation --dry-run` (`ci.yml:88-94`).
+- **No `box` command.** `defaultRegistry()` registers one command per file (`packages/kernel/src/cli/commands.ts:17-34`); none is `box`. `toolsOf` has no `box` case (`packages/kernel/src/story/toolchain.ts:96-114`). Exit codes are `EXIT = { ok: 0, problems: 1, usage: 2 }` (`cli/registry.ts:15`).
+- **No status poster.** The kernel never calls the REST API; it shells out to `gh` (`cli/commands/status.ts:57`, `loop/request-pr.ts:64-65`). The only REST client of the repository is `scripts/ci-infra-rerun.ts:82-107`. No code posts a commit status or a check run.
+- **No runner user, no secrets folder.** `box/install.sh` creates only `dev` (`:9,65`), removes it from `sudo admin lxd docker` (`:66-68`), and creates `/etc/factory-box` with only `reach.list` in it (`:10-12,97-98`). `box/host/box-secret.sh:9-13` refuses every secret (`exit 3`) until "a runner user, root-owned `/etc/factory-box/secrets/`, managed Claude Code settings denying it, a canary" exist (`:5-6`). The recipe runs as root only as Lima's system provision (`box/host/box-up.sh:44-50,58`, `box/lima/factory.yaml:29-31`); `dev` has no sudo (ADR-0071 amendment 3).
+- **The command sandbox hides no chosen path.** `runSandboxed(line, extraArgs, worktree, options: { root; timeoutMs?; scratch?; readable?; writable?; env? })` (`loop/sandboxed.ts:162`) takes no hidden-path list. REQ-045's Linux sandbox (spec on `main`, `.factory/requests/REQ-045/stories/S-3.md:21`, HYPOTHESIS until its build merges) binds `/` read-only and covers only the home folder, `/tmp`, `/var/tmp` and `/run` with a fresh tmpfs, so a file under `/etc/factory-box/` stays readable to a command run by a user who may read it.
+- **The computed status already counts commit statuses.** `fx status --ci` reads `gh pr view --json state,statusCheckRollup` (`cli/commands/status.ts:55-63`); `checkOutcome` passes a status item on `SUCCESS`, keeps it pending on `PENDING` or `EXPECTED`, and fails it otherwise (`measure/status-format.ts:76-102`). A `factory-box/gate` status therefore counts with no change.
+- **The repository** `tipyaf/factory` is public (`gh repo view --json visibility`, 2026-12-19), so rulesets are available on GitHub Free.
+
+## Scope
+- The declared checks file: `box/checks.yaml` replaces `box/checks.draft.yaml`, with a pure validator that fails closed and a drift canary against `ci.yml`'s `suite` job (S-1).
+- The status token reader and the status poster: the token file's path, owner, group, mode and link checks, a no-follow read checked against the same inode, the token kept in memory, and an in-process `POST /repos/{owner}/{repo}/statuses/{sha}` to a constant host with fixed contexts and descriptions (S-2).
+- `fx box ci <sha>`: only a commit on one of the repository's own branches, the checks from `main`, the behind-`main` refusal, the install outside the sandbox only when the commit changes no npm or pnpm config against `main`, each check in the command sandbox with the token folder hidden (a new `hidden` option of `runSandboxed`), a fresh work folder with no git command run in it after a check starts, `pending` first and `success` only after every check passed, the record line (S-3).
+- Person-written files (no story, logged in the build pull request, as REQ-045's host files): the `ci` user and `factory-ci` group, the root-owned secrets folder, the token route from the host, the spool trigger and its systemd units, the host script `box/host/box-ci.sh`, `box/tests/runner-check.sh`, `RECIPE_VERSION` 3, and the runbook section of `docs/install/factory-box.md` (Notes).
+
+## Out of scope
+- Our own GitHub App as the status source, pinned in the ruleset (`integration_id`), and its 1-hour installation tokens: W3, with the machine account of ADR-0031 and SEC-091 (the Question of the Notes).
+- Private repositories (the runner clone fetches over anonymous HTTPS) and a GitHub account on a paid plan: W3.
+- A trigger on push (webhook, polling): W3. In 2.16 the user or the orchestrator runs `box/host/box-ci.sh <sha>` after a push.
+- A CI path for a commit that changes npm or pnpm config (an install sandbox with the network, or option B's registry proxy of REQ-045): W3. In 2.16 such a commit gets a `failure` and the user decides (runbook step 5).
+- The secret scan (`gitleaks`, `ci.yml:29-69`) and the macOS job (`macos.yml`): they stay hosted.
+- Recording the box result in the factory's state (`.factory/state/*.jsonl`): the box does not push until the ADR-0031 machine account exists (ADR-0071 decision 6); the result lives in the status description and the runner's record file.
+- `box-secret.sh` (other secrets): stays blocked; managed settings are lot 2.17's.
+- Moving the remaining macOS-list files to Linux and a check that refuses a list entry with no macOS need: W3 (Open items).
+
+## Stories
+- S-1 — The declared checks file
+- S-2 — The status token reader and the status poster
+- S-3 — `fx box ci <sha>`
+
+## Notes
+**Prior art (research of 2026-12-19, sources below).**
+| Fact | Source |
+|---|---|
+| "Users with push access in a repository can create commit statuses"; states `error`, `failure`, `pending`, `success`; context case-insensitive; latest status per context wins; 1000 statuses per sha and context | https://docs.github.com/en/rest/commits/statuses |
+| Fine-grained token permission "Commit statuses" write for `POST .../statuses/{sha}` | https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens |
+| Any writer can set any status; only a GitHub App can be pinned as the source of a required check | https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches ; https://blog.github.com/changelog/2021-12-01-ensure-required-status-checks-provided-by-the-intended-app/ |
+| Rulesets: required checks by exact context name (no pattern documented), `integration_id` for an App source, "up to date" by default; available for public repositories on GitHub Free | https://docs.github.com/en/rest/repos/rules ; https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets ; https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets |
+| Fine-grained tokens limited to chosen repositories, default expiry 30 days; Apps: 1-hour installation tokens, a private key that never expires | https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens ; https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app ; https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps |
+| Never run untrusted change code with a privileged token; CI config from a trusted source, not from the change (pwn request) | https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/ ; https://docs.github.com/en/actions/reference/security/secure-use |
+| The job runner never holds the reporting credential (Zuul, Prow) | https://zuul-ci.org/docs/zuul/latest/drivers/github.html ; https://docs.prow.k8s.io/docs/scaling/ |
+| systemd credentials are per uid, not per process | https://systemd.io/CREDENTIALS/ ; https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html |
+| `/proc/<pid>/cmdline` readable by other users; `environ` by the same uid | https://man7.org/linux/man-pages/man5/proc.5.html ; https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html |
+| `O_NOFOLLOW` checks only the last component; `access()` then `open()` is a race | https://man7.org/linux/man-pages/man2/open.2.html ; https://man7.org/linux/man-pages/man2/access.2.html |
+| pre-commit.ci incident (2026-05-16): attacker code ran through the CI's own `git` (`core.fsmonitor`) and read a `statuses:write` token from another process's argv | https://groups.google.com/g/pre-commit-ci/c/YC9MCG4XKJw |
+| Git config is code execution (`core.fsmonitor`, CVE-2022-24765) | https://blog.github.com/open-source/git/git-security-vulnerability-announced/ |
+
+**Threat model (brief-template §5).** Who may try what, what blocks it, which AC proves it. Agents run as `dev`, never as `ci`; `ci` runs only `fx box ci` and the commands it sandboxes.
+| Attack | Blocked by | Proved by |
+|---|---|---|
+| An agent (`dev`) reads the token | the file is `root:factory-ci` 0440 in a `root:factory-ci` 0750 folder; `dev` is not in `factory-ci`; the kernel refuses a weaker file | S-2 AC-1, AC-2; `runner-check.sh` (person-run) |
+| An agent forges a `factory-box/*` status | agents hold no GitHub token and the box does not push (ADR-0071 decisions 5 and 6); residual below | not an AC (residual) |
+| `fx box ci` posts `success` for a sha it did not check | `success` on `factory-box/gate` only after every check of that sha returned 0 in this run; a crash leaves `pending` | S-3 AC-4, AC-7 |
+| A check script reads the token file | the sandbox covers `/etc/factory-box/secrets` with an empty tmpfs (`hidden`); refused on a platform or mode that cannot hide | S-3 AC-8, AC-9 |
+| A check script reads the token from env, argv, `/proc` or an open fd | the token is never put in a child's env or argv (in-process request); checks run in their own pid namespace (REQ-045 `--unshare-all`); Node opens files with close-on-exec | S-3 AC-7 (c), AC-9 (no `env` in the check options) |
+| The install runs code of the commit outside the sandbox | install only when the commit changes no `.npmrc`, `pnpm-workspace.yaml`, `.pnpmfile.cjs`, `patches/` file and no `package.json` outside its dependency maps and `scripts`, against `main`; `--ignore-scripts`, `--config.manage-package-manager-versions=false`, minimal env | S-3 AC-5 |
+| The commit edits `box/checks.yaml` to skip its checks | the checks are read from `main`, never from the commit | S-3 AC-3 |
+| A stale sha, or `main` moved | the commit must contain the fetched `origin/main`; the description names that `main`; the ruleset's "up to date" rule refuses a merge once `main` moves | S-3 AC-3 |
+| A sha from a fork pull request | only a sha on a branch of `origin` (`refs/pull/*` is not fetched) | S-3 AC-2 |
+| A link or a swap on the token path | `lstat` of every component, no link anywhere, owner root; open with `O_NOFOLLOW`, `fstat` must match the checked inode | S-2 AC-2 |
+| An environment variable or option points to another token or another API host | the path and `https://api.github.com` are constants; no variable is read; redirects refused | S-2 AC-3, AC-4 |
+| `core.fsmonitor` or a hook planted in the work folder by a check (pre-commit.ci incident) | each kernel git call carries the repository's git safety arguments; the work folder is a fresh clone that shares no file with the runner clone; no git command runs in it after a check starts; it is removed with `rm`, not git | S-3 AC-6 |
+| A status description that leaks data | descriptions are fixed templates; no check output is ever sent | S-2 AC-4 |
+| Fail open: no token, no or bad checks file, a crash, an API error | each stops with no `success`: no token or no branch sha posts nothing (exit 2); a bad checks file posts `error`; a crash or an API error leaves `pending` | S-2 AC-1, AC-2; S-3 AC-1, AC-2, AC-3 (c), AC-7 |
+
+Not covered, and which layer covers it:
+- **Same uid.** File modes and systemd credentials protect per uid, not per process: the kernel and the checks both run as `ci`. The protection is the mount (`hidden`), the pid namespace and no token in env or argv. A kernel or user-namespace escape from bwrap reaches the token: the VM wall (lot 2.17) holds what is left, and the token can only set commit statuses on one public repository.
+- **Any writer can set `factory-box/gate`.** A status from a personal token cannot be pinned to its source, so any person or integration with write access (another token, an Actions workflow with `statuses: write`) can set it. Agents have none today. The factory's own GitHub App, pinned by `integration_id`, closes it: W3 (ADR-0031, SEC-091).
+- **A commit that changes its own tests or scripts.** The checks run the commit's code by design (in the sandbox). Code review, the hosted CI and the request checks cover what the tests prove.
+- **pnpm bugs.** The install outside the sandbox trusts pnpm 10.32.1 with `main`'s config.
+- **The token window at `box-up`.** The token sits for seconds in a `dev` folder while the recipe moves it (Person-written files): runbook step 2 (no agent session meanwhile, rotate when in doubt).
+
+**Tool selection (README rule).** *Fine-grained personal access token*, adopted for 2.16: need fit (one repository, "Commit statuses" only, expiry), security (a 30-to-90-day bearer secret; cannot be pinned as a status source), maintenance (the user rotates it; GitHub documents it), exit plan (the token sits behind `readStatusToken`; an App changes S-2's format check and the runbook only). *Our own GitHub App*: the target (pinnable, 1-hour tokens, a bot as creator), but its private key never expires and needs a minting helper outside the sandbox; it belongs to ADR-0031's machine account, W3. *Classic token* (`repo:status`): rejected, it reaches every repository of the user. *systemd `LoadCredential=`*: considered; it gives the same per-uid protection as the file mode, so 2.16 keeps a plain root-owned file read by the kernel. *bubblewrap*: reused from REQ-045 (its tool selection holds); the only addition is an empty tmpfs over a hidden folder.
+
+**Person-written files (precedent REQ-045 "Person-written files").** Written by a person, run in the box, logged in the build pull request with the commands and their output; no story, no loop cost.
+- `box/install.sh`: group `factory-ci`; system user `ci` (home `/var/lib/factory-ci` mode 0700, shell `/usr/sbin/nologin`, groups `ci` and `factory-ci` only, removed from `sudo admin lxd docker`); `dev` not in `factory-ci`; `/etc/factory-box/secrets` `root:factory-ci` 0750; the inbox `/var/lib/factory-box/inbox` `root:dev` 0730; the token move: when `/var/lib/factory-box/inbox/status-token` exists, the recipe reads it with `timeout 5 dd iflag=nofollow bs=512 count=1`, requires one line matching `^github_pat_[A-Za-z0-9_]{22,255}$` (format: HYPOTHESIS, GitHub does not document the length), writes it with `install -m 0440 -o root -g factory-ci` to `/etc/factory-box/secrets/status-token`, and removes the inbox copy; a link, a FIFO or a bad line changes nothing and prints why; the spool `/var/spool/factory-ci` owner `ci`, group `dev`, mode 0730; the runner clone `/var/lib/factory-ci/repo` (`git clone https://github.com/tipyaf/factory.git` as `ci`); `factory-ci.path` (`PathExistsGlob=/var/spool/factory-ci/*`) and `factory-ci.service` (`User=ci`, `Type=oneshot`, `NoNewPrivileges=yes`, `ProtectHome=yes`, `PrivateTmp=yes`) running `/usr/local/libexec/factory-ci-run`: for each spool file, a name not matching `^[0-9a-f]{40}$` is deleted with a journal line; otherwise the file is deleted, the runner clone fetches and checks out `origin/main` detached, installs `main`'s dependencies with S-3's install command, and runs `main`'s kernel: `node packages/kernel/src/cli/main.ts box ci <sha>`. HYPOTHESIS to check in the box: bwrap can mount a tmpfs over `/etc/factory-box/secrets` as `ci` (search permission only) inside these unit settings.
+- `box/versions.env`: `RECIPE_VERSION=3`.
+- `box/host/box-up.sh --status-token <host file>`: copies the file with `limactl copy` to the inbox right before the provision. `box-secret.sh` and `box/tests/secret-blocked-check.sh` are unchanged.
+- `box/host/box-ci.sh <sha>`: refuses a sha not matching `^[0-9a-f]{40}$`, then `limactl shell <name> touch /var/spool/factory-ci/<sha>`.
+- `box/tests/runner-check.sh` (run as `dev`), the recipe's canaries: `cat /etc/factory-box/secrets/status-token` fails with "Permission denied"; `id -nG ci` is exactly `ci factory-ci`; `id -nG dev` holds no `factory-ci`; `stat` of the folder and the file prints `root factory-ci 750` and `root factory-ci 440`; a planted link `/var/lib/factory-box/inbox/status-token -> /etc/shadow` followed by `box-up.sh` leaves the token file unchanged (person-run once, logged); both units exist and are enabled.
+- `docs/install/factory-box.md`: a "CI in the box" section with the runbook below.
+- `box/checks.draft.yaml` is deleted by S-1's build (its predicted file), not by this specs pull request.
+
+**User runbook (the user's steps; the spec writer and the builder do none of them).**
+1. Create a fine-grained personal access token: Resource owner `tipyaf`, Repository access "Only select repositories" = `tipyaf/factory`, Repository permissions "Commit statuses: Read and write" and nothing else, expiry 90 days at most.
+2. Save it on the Mac in a file with mode 0600, make sure no agent session runs in the box, run `box/host/box-up.sh --status-token <file>`, then delete the file.
+3. Push a branch commit, run `box/host/box-ci.sh <sha>`, and check that `factory-box/gate` shows on the commit. Then add a ruleset on `main` (Settings, Rules, Rulesets): target the default branch, "Require status checks to pass" with `factory-box/gate` (source: any, since a personal token cannot be pinned), keep the hosted checks already required, "Require branches to be up to date before merging" on, bypass list empty.
+4. Rotation: before expiry, create a new token, repeat step 2, then revoke the old one on GitHub. If a leak is suspected: revoke first, then repeat 1 and 2.
+5. A commit that changes npm or pnpm config gets `failure` "install config changed vs main <sha7>; needs the user": the user reviews the diff and decides how it merges, each time.
+
+**Open items (nothing lost; REQ-045 Notes "Open items" give lot 2.16 these).**
+| Item | Where |
+|---|---|
+| The runner user | REQ-048 (Person-written files) |
+| The root-owned secrets folder | REQ-048 (Person-written files) |
+| A canary on the secrets path | S-2 AC-1, AC-2; S-3 AC-8; `runner-check.sh` |
+| The Unix-socket residual (a runner user in no `lxd` or `docker` group) | REQ-048 (`install.sh`, `runner-check.sh`) |
+| A1 (integration x3) and A2 (box against Mac) measured again | 2.16's build: person-run `fx box ci` timings, logged in `box/MEASUREMENTS.md` |
+| Managed settings, including the agent's bwrap path pin (REQ-045 S-1) | lot 2.17 (installer) |
+| REQ-045's ASSUMPTIONS (i) no sandboxed-Bash process outlives the agent run, (ii) Claude Code's Linux temp is `/tmp/claude-<uid>`, (iii) no tree committed after a 126 | lot 2.17: they need agents on Linux, which need bwrap 0.12 or later from 2.17's recipe |
+| REQ-045 S-2 AC-1's live canary (a sandboxed agent on the Linux box fails to read `/run/user/<uid of dev>`; REQ-045 keeps a unit test of the generated deny rule) | lot 2.17, a person-run box test logged in 2.17's pull request (orchestrator ruling, coord 2026-12-19T21:28:23Z RULING-AMEND); not an AC here: agents run as `dev`, never as `ci`, and `ci` runs only commands, under REQ-045 S-3's `/run` tmpfs |
+| Moving the `withStoryRepo` and `fx gate specs` users and the five no-marker files off the macOS list, and a check refusing a list entry with no macOS need | W3 (W2 takes no new scope; the box CI runs `pnpm test:linux` like the hosted `suite` job) |
+
+**Duration limit.** Build cost per story on `main` (`runs.jsonl`, runs whose `step` is not `verify`): REQ-031 22.54 USD for 6, REQ-032 68.24 for 7, REQ-044 24.59 for 6, REQ-046 10.94 for 5, REQ-047 1.39 for 1; mean 5.1 with REQ-032, 3.3 without. At 4 USD per story the 3 stories are about 12 USD; the limit is **15 USD of build runs by 2026-12-28** (inclusive), counted from REQ-045's merge, which the build waits for. Person-written files are not in `runs.jsonl`; their time is logged in the pull request. Cut order when 11 USD are spent or 2026-12-26 is reached with stories left: first the per-check statuses (S-3 posts only `factory-box/gate`; AC-4's per-check lines go), then S-1's drift canary (AC-3); what is cut goes to W3 by `fx spec amend`, decided by the orchestrator with the user.
+
+**Questions.** Q (posted in coord as `[specs-216] QUESTION`, 2026-12-19): the status token now as a fine-grained personal access token, or our own GitHub App in W3 first? Recommendation: the personal token now (it is enough while agents hold no GitHub token), the App in W3 with the machine account. This spec is written for the personal token. If the user picks the App, only S-2's token format check and the runbook change; the App's key and its minting helper then come with ADR-0031.
+
+**Merge condition.** Beyond the checks of every request, the pull request merges only when the `suite` job's report on its head shows S-3's Linux test titles (the `describe.runIf(process.platform === "linux")` block of `packages/kernel/test/integration/host/box-hidden-path.test.ts`) as passed, not skipped, and the person-written files' box runs (`runner-check.sh`, one real `fx box ci` on a branch commit with its statuses, the inbox-link canary) are logged in the pull request.
+
+**Tests and platform.** Pure parts are unit tests on both platforms. The flow of `fx box ci` is tested with injected ports (no token file, no network, no sandbox) plus real `git` in temporary repositories, on both platforms. The token reader uses real files under `os.tmpdir()` with the test user as the expected owner, on both platforms. The only Linux-only test is the hidden-path canary, in the host folder (REQ-045 S-1 lets `runIf` through only there, with the literal `"linux"`), written by a person since agents cannot write that folder. No test reaches the network: the poster takes `fetch` as a parameter and tests pass a stub. Every story's Notes say how each AC fails on `main` at `5823561`.
+
+**Order.** S-1: none; S-2: none; S-3: S-1 and S-2. Build and gate order S-1, S-2, S-3. The build starts only after REQ-045 (lot 2.15) merges (`plan.yaml` `depends_on: ["2.15"]`): S-3 extends its Linux `commandSandbox` and `runSandboxed`. Shared files: `loop/sandboxed.ts` and `story/sandbox.ts` (S-3 only; REQ-045 changes them first), `cli/commands.ts` and `story/toolchain.ts` (S-3).
+
+**ADR.** ADR-0071 gains amendment 15, text as written in the ADR file:
+> 15. **CI in the box (lot 2.16, REQ-048).** The box checks a commit pushed to one of the repository's own branches and reports to GitHub with commit statuses. A system user `ci` (no sudo, no `lxd`, `docker` or `admin` group, no login shell) runs `fx box ci <sha>`, started by a systemd path unit when `dev` drops a file named after the sha in `/var/spool/factory-ci`; agents run as `dev`, never as `ci`. The checks come from `box/checks.yaml` as it is on `main`, never from the commit under test. Each check runs in the kernel's Linux command sandbox, with no network and with `/etc/factory-box/secrets` covered by an empty tmpfs, after an install outside the sandbox that runs only when the commit changes no npm or pnpm config against `main`. The status token is a fine-grained personal access token limited to this repository and to "Commit statuses: Read and write". The recipe stores it in `/etc/factory-box/secrets/status-token` (`root:factory-ci`, mode 0440; only `ci` is in `factory-ci`); the kernel reads it with no link and no other owner accepted, keeps it in memory and sends it only to `https://api.github.com`. The kernel posts `factory-box/<check>` for each check and the aggregate `factory-box/gate`, whose description names the `main` sha it checked against; the ruleset on `main` requires `factory-box/gate` and up-to-date branches. A status from a personal token cannot be pinned to its source, so any writer of the repository could set `factory-box/gate`; the factory's own GitHub App (ADR-0031, SEC-091, W3) closes that. `box-secret.sh` stays blocked: this token is the only secret stored in the box.
