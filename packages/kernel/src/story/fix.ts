@@ -208,9 +208,24 @@ function outsideCalls(source: string): string {
   return (rest + source.slice(cursor)).replace(/\s+/g, "");
 }
 
-function mayChange(path: string, title: string, results: readonly TestFileResult[], criteria: readonly string[]): boolean {
+/** A test of a story file, by file and title. */
+export interface TestRef {
+  readonly file: string;
+  readonly title: string;
+}
+
+/** The criterion and proof command of a fix finding. */
+export interface FindingProof {
+  readonly criterion: string;
+  readonly command: string;
+}
+
+function mayChange(path: string, title: string, results: readonly TestFileResult[], criteria: readonly string[], baselineFailing: readonly TestRef[], proofs: readonly FindingProof[]): boolean {
+  if (!criteria.some((criterion) => titleNamesCriterion(title, criterion))) return false;
   const own = results.find((result) => result.file === path)?.tests.filter((test) => test.title === title) ?? [];
-  return own.length > 0 && own.every((test) => test.status === "failed") && criteria.some((criterion) => titleNamesCriterion(title, criterion));
+  if (own.length > 0 && own.every((test) => test.status === "failed")) return true;
+  const failedBefore = baselineFailing.some((test) => test.file === path && test.title === title);
+  return failedBefore && proofs.some((proof) => titleNamesCriterion(title, proof.criterion) && proof.command.includes(path));
 }
 
 /**
@@ -224,8 +239,14 @@ export function roundTestEdits(input: {
   readonly sources: Readonly<Record<string, string>>;
   readonly results: readonly TestFileResult[];
   readonly criteria: readonly string[];
+  /** The tests that failed at the branch tip before the round. */
+  readonly baselineFailing?: readonly TestRef[];
+  /** The criterion and proof command of each fix finding. */
+  readonly proofs?: readonly FindingProof[];
 }): RoundTestEdits {
   const { head, sources, results, criteria } = input;
+  const baselineFailing = input.baselineFailing ?? [];
+  const proofs = input.proofs ?? [];
   const problems: Problem[] = [];
   const changed: { file: string; title: string }[] = [];
   const support = new Set<string>();
@@ -258,7 +279,7 @@ export function roundTestEdits(input: {
       const used = taken.get(segment.title) ?? 0;
       if (used >= (edited.get(segment.title) ?? 0)) continue;
       taken.set(segment.title, used + 1);
-      if (mayChange(path, segment.title, results, criteria)) changed.push({ file: path, title: segment.title });
+      if (mayChange(path, segment.title, results, criteria, baselineFailing, proofs)) changed.push({ file: path, title: segment.title });
       else problems.push({ ...problem("ROUND_TEST_CHANGED", `${path}: the existing test "${segment.title}" was changed; restore it as it was and add a new test instead`, 1), path });
     }
     if (outsideCalls(before) !== outsideCalls(current)) support.add(path);
