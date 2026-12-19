@@ -78,6 +78,41 @@ export function openProofs(findings: readonly ClassifiedFinding[], replays: read
   });
 }
 
+const FULL_BUDGET_CODES = new Set(["RED_OVER_BUDGET", "RED_AC_UNCOVERED", "PROOF_STILL_FAILS", "ROUND_TEST_CHANGED"]);
+
+/** True when `message` holds `id` as a whole token: not followed by a digit. */
+function namesCriterion(message: string, id: string): boolean {
+  for (let at = message.indexOf(id); at !== -1; at = message.indexOf(id, at + 1)) {
+    if (!/\d/.test(message.charAt(at + id.length))) return true;
+  }
+  return false;
+}
+
+/**
+ * One `FIX_BUDGET_FULL` per criterion (sorted) at or over the budget in `titleCounts` that a refusal of the round names:
+ * the round cannot add a title there, so the defect says how to go on. Pure.
+ */
+export function fullBudgetProblems(input: {
+  readonly problems: readonly Problem[];
+  readonly criteria: readonly string[];
+  readonly titleCounts: Readonly<Record<string, number>>;
+  readonly budget: number;
+  readonly target: string;
+}): Problem[] {
+  const { problems, titleCounts, budget, target } = input;
+  const named = problems.filter((item) => FULL_BUDGET_CODES.has(item.code));
+  return [...input.criteria]
+    .sort()
+    .filter((id) => (titleCounts[id] ?? 0) >= budget && named.some((item) => namesCriterion(item.message, id)))
+    .map((id) =>
+      problem(
+        "FIX_BUDGET_FULL",
+        `${id} holds ${String(titleCounts[id] ?? 0)} of ${String(budget)} test titles at the story branch tip and the finding needs a test of it: add the finding's assertion to one of its existing tests so it fails now, repair its failing test that the finding's proof names, or run fx spec amend ${target} to raise test_budget.max_tests_per_ac`,
+        1,
+      ),
+    );
+}
+
 export interface FixRoundPlan {
   /** Findings whose proof succeeds with the round's tests: closed by tests alone. */
   readonly closed: readonly ClassifiedFinding[];
@@ -173,9 +208,25 @@ function outsideCalls(source: string): string {
   return (rest + source.slice(cursor)).replace(/\s+/g, "");
 }
 
-function mayChange(path: string, title: string, results: readonly TestFileResult[], criteria: readonly string[]): boolean {
+/** A test of a story file, by file and title. */
+export interface TestRef {
+  readonly file: string;
+  readonly title: string;
+}
+
+/** The criterion and proof command of a fix finding. */
+export interface FindingProof {
+  readonly criterion: string;
+  readonly command: string;
+}
+
+function mayChange(path: string, title: string, results: readonly TestFileResult[], criteria: readonly string[], baselineFailing: readonly TestRef[], proofs: readonly FindingProof[]): boolean {
+  if (!criteria.some((criterion) => titleNamesCriterion(title, criterion))) return false;
   const own = results.find((result) => result.file === path)?.tests.filter((test) => test.title === title) ?? [];
-  return own.length > 0 && own.every((test) => test.status === "failed") && criteria.some((criterion) => titleNamesCriterion(title, criterion));
+  if (own.length > 0 && own.every((test) => test.status === "failed")) return true;
+  // The baseline keys on file and title: with several same-titled tests the one that failed cannot be told from the others.
+  const failedBefore = own.length <= 1 && baselineFailing.some((test) => test.file === path && test.title === title);
+  return failedBefore && proofs.some((proof) => titleNamesCriterion(title, proof.criterion) && proof.command.includes(path));
 }
 
 /**
@@ -189,8 +240,14 @@ export function roundTestEdits(input: {
   readonly sources: Readonly<Record<string, string>>;
   readonly results: readonly TestFileResult[];
   readonly criteria: readonly string[];
+  /** The tests that failed at the branch tip before the round. */
+  readonly baselineFailing?: readonly TestRef[];
+  /** The criterion and proof command of each fix finding. */
+  readonly proofs?: readonly FindingProof[];
 }): RoundTestEdits {
   const { head, sources, results, criteria } = input;
+  const baselineFailing = input.baselineFailing ?? [];
+  const proofs = input.proofs ?? [];
   const problems: Problem[] = [];
   const changed: { file: string; title: string }[] = [];
   const support = new Set<string>();
@@ -223,7 +280,7 @@ export function roundTestEdits(input: {
       const used = taken.get(segment.title) ?? 0;
       if (used >= (edited.get(segment.title) ?? 0)) continue;
       taken.set(segment.title, used + 1);
-      if (mayChange(path, segment.title, results, criteria)) changed.push({ file: path, title: segment.title });
+      if (mayChange(path, segment.title, results, criteria, baselineFailing, proofs)) changed.push({ file: path, title: segment.title });
       else problems.push({ ...problem("ROUND_TEST_CHANGED", `${path}: the existing test "${segment.title}" was changed; restore it as it was and add a new test instead`, 1), path });
     }
     if (outsideCalls(before) !== outsideCalls(current)) support.add(path);

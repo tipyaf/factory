@@ -7,6 +7,8 @@ The file is a YAML mapping with exactly these keys:
 - `summary`: what went wrong, in a non-empty text
 - `recommendation`: what the human should do first, in a non-empty text
 
+Before you name a cause, read every failing test of the check output that an agent wrote (any test outside a `test/integration/host/` folder) and check each of its assertions against the acceptance criterion its title names, not only the first one that explains the failure. A test that no code meeting the criterion can pass is cause `test`: the recommendation names its file, line and assertion.
+
 ## Story (.factory/requests/REQ-010/stories/S-1.md)
 
 ---
