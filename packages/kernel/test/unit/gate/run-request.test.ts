@@ -113,9 +113,9 @@ describe("REQ-027/S-1 the gate run on a request target", () => {
 
   it("REQ-027/S-1/AC-6 a changed spec invalidates the record", async () => {
     const acceptance = await record(FILES);
-    expect(await gateStatus([acceptance], "REQ-010", ROOT, memoryFs(FILES))).toEqual({ architecture: null, specs: null, acceptance });
+    expect(await gateStatus([acceptance], "REQ-010", ROOT, memoryFs(FILES))).toEqual({ design: null, breakdown: null, architecture: null, specs: null, acceptance });
     const edited = memoryFs({ ...FILES, [`${ROOT}/${REQ}/stories/S-2.md`]: story("S-2") + "\nMore.\n" });
-    expect(await gateStatus([acceptance], "REQ-010", ROOT, edited)).toEqual({ architecture: null, specs: null, acceptance: null });
+    expect(await gateStatus([acceptance], "REQ-010", ROOT, edited)).toEqual({ design: null, breakdown: null, architecture: null, specs: null, acceptance: null });
     expect((await checkGateRecord(acceptance, ROOT, edited)).map((problem) => [problem.code, problem.path])).toEqual([
       ["UPSTREAM_CHANGED", `${REQ}/stories/S-2.md`],
     ]);
@@ -124,9 +124,9 @@ describe("REQ-027/S-1 the gate run on a request target", () => {
   it("REQ-027/S-1/AC-6 the status lists the stages of the target", async () => {
     const acceptance = await record(FILES);
     const fs = memoryFs(FILES);
-    expect(Object.keys(await gateStatus([acceptance], "REQ-010", ROOT, fs))).toEqual(["architecture", "specs", "acceptance"]);
+    expect(Object.keys(await gateStatus([acceptance], "REQ-010", ROOT, fs))).toEqual(["design", "breakdown", "architecture", "specs", "acceptance"]);
     expect(await gateStatus([acceptance], "REQ-010/S-1", ROOT, fs)).toEqual({ specs: null, build: null });
-    expect(stagesOf("REQ-010")).toEqual(["architecture", "specs", "acceptance"]);
+    expect(stagesOf("REQ-010")).toEqual(["design", "breakdown", "architecture", "specs", "acceptance"]);
     expect(stagesOf("REQ-010/S-1")).toEqual(["specs", "build"]);
     expect([targetKind("REQ-010"), targetKind("REQ-010/S-1"), targetKind("REQ-10")]).toEqual(["request", "story", undefined]);
   });

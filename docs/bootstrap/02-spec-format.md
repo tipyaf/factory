@@ -13,17 +13,49 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
   requests/
     REQ-001/
       request.md             the request and its design summary
-      dossier/               design questions, decisions, mockups (from W2)
+      dossier/               domain.md, decisions.md, questions.md, answers.md (from W2, REQ-032)
       architecture.md        the technical plan (from W2)
       adr/P-<n>.md           ADR proposals, one file each (from W2)
+      breakdown.md           the planner's breakdown of the request into stories (from W2)
       stories/S-1.md         one file per story
       checklists/<stage>-S-<n>.yaml  story gate checklists, written by the producing agent
       checklists/<stage>.yaml      request gate checklists (from W2)
       checklists/architecture.yaml the architecture gate checklist (from W2)
+      checklists/breakdown.yaml    the breakdown gate checklist (from W2)
+  plan.yaml                  the plan of the waves: lots, requests, dependencies, estimates (REQ-044)
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```
 
 From W3 the records in `state/` move to the database; the folder is then removed.
+
+## Plan file
+
+`.factory/plan.yaml` is the plan of the waves. The lot tables of `docs/bootstrap/03-waves.md` are generated from it. It holds no status: whether a lot is specified, in progress or done is computed, not written.
+
+```yaml
+format: 1
+lots:
+  - id: "2.19"                 # lane lot: ^\d+\.\d+[a-z]?$ ; lane hotfix: hotfix-REQ-nnn
+    wave: W2                   # W0 to W6
+    lane: lot                  # lot (default) | hotfix
+    table: W2                  # the generated table that shows it (default: the wave)
+    requests: [REQ-044]        # zero or more REQ-nnn
+    depends_on: []             # lot ids of this plan
+    estimate: { build_usd: 14.4, gates_usd: 1.7 }   # optional, numbers >= 0
+    limit: { by: 2026-12-22, build_usd: 30 }        # optional: last day and build spend cap
+    summary: "Computed status ..."                   # the plan text of the lot
+```
+
+A hotfix lot's id is `hotfix-` followed by its one request, and it holds exactly that request. The only top-level keys are `format` and `lots`; unknown keys are refused. Problems, each with a code, a message and a line:
+
+- `PLAN_FORMAT`: not YAML, not a mapping, `format` other than 1, `lots` not a list.
+- `PLAN_FIELD_INVALID`: an unknown key, a missing `id`, `wave` or `summary`, a value of the wrong type or pattern, a number below 0, a `by` that is not a calendar date, a hotfix lot whose requests are not exactly its own.
+- `PLAN_DUPLICATE_LOT`: two lots with one id.
+- `PLAN_REQUEST_TWICE`: one request in two lots.
+- `PLAN_UNKNOWN_DEPENDENCY`: a `depends_on` id that no lot has.
+- `PLAN_CYCLE`: the dependencies loop; the message names the lots of the loop.
+
+A specs pull request adds its request to `.factory/plan.yaml` and runs `fx plan render`. Adding or removing a story file needs `fx plan render`.
 
 ## Request file
 
@@ -92,6 +124,36 @@ Level: unit
 - `depends_on` lists stories of the same request; cross-request dependencies go through the request's `Notes` until W2.
 - No status, step or date in spec files: those are state records. The same holds for the plan and bootstrap documents ([03-waves.md](03-waves.md), [04-user-needs.md](04-user-needs.md), the READMEs): a status is computed from records, never written by hand ([README.md](README.md), build process rules).
 
+## Breakdown (from W2)
+
+`breakdown.md` sits in the request folder and holds the planner's split of the request into stories. `fx spec check` reads it when it exists.
+
+**The needs.** The needs of a request are the top-level list items of its `Scope` section: the lines that start with `- ` or `* ` at the first column. An indented line, a blank line or any other line continues the item before it. They are numbered `N-1`, `N-2`, ... in file order.
+
+**The file.** Front matter: `format: 1` and `request: REQ-nnn` (the folder's name), nothing else. One section, `Stories`, required and non-blank. In it, one level-3 heading `### S-<n> — <title>` per story, numbered from 1 without a gap, at least one and at most eight (ADR-0056). Under each heading, three fields, one per line, each once:
+- `Component: <id>`, a component of `project.yaml`.
+- `Depends on: none` or `Depends on: S-a, S-b`, stories of the breakdown, with no cycle.
+- `Needs: N-a, N-b`, at least one need of the request, none listed twice.
+
+Every need of the request is listed by at least one story; a need that two stories list is no problem. A request with no list item in `Scope` has nothing to map and the breakdown is a problem.
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Stories
+### S-1 — Double the input
+Component: kernel
+Depends on: none
+Needs: N-1
+
+### S-2 — Halve the input
+Component: kernel
+Depends on: S-1
+Needs: N-1, N-2
+```
+
 ## Architecture plan (from W2)
 
 `architecture.md` in the request folder. Front matter: `format: 1` and `request: REQ-nnn` (the folder's name), nothing else. Level-2 sections, required, in this order, each with a non-blank line: `Modules`, `Interfaces`, `Data changes`, `Stories`, `Decisions`, `Risks`. `Data changes` and `Risks` may be the line `None.`.
@@ -145,6 +207,81 @@ One pure function reads it.
 
 ## Consequences
 The two share one parse.
+```
+
+## Dossier files
+
+`dossier/` in the request folder holds the design dossier: `domain.md`, `decisions.md` and `questions.md` are required, `answers.md` is optional (no one has answered yet). Entries whose name starts with a dot are ignored; any other file is `DOSSIER_FILE_UNKNOWN`. Each file has front matter `format: 1` and `request: REQ-nnn` (the folder's name), nothing else, and its level-2 sections required and none other, none blank. A field line reads `<Name>: <value>`, once each.
+
+- **`domain.md`**: sections, in this order, `Actors`, `Data`, `Business rules`, `Edge cases`, `Permissions`, `Volumes`. `Business rules` holds items `- R-<n> — <text>`, numbered from 1 without a gap; other lines are free text.
+- **`decisions.md`**: one section, `Decisions`, with one `### D-<n> — <title>` heading per decision, numbered from 1 without a gap. Fields: `Decided by: user` or `factory`; `Cites: <ID>, <ID>` or `none` (rule IDs); `Why: <text>`; optionally `Question: Q-<n>`. `Decided by: user` needs a `Question` that `answers.md` answers.
+- **`questions.md`**: one section, `Questions`, reading `None.` or holding one `### Q-<n> — <title>` heading per question, numbered from 1 without a gap. Fields, all required: `Question`, `Blocking: yes` or `no`, `Blocks`, `Recommended`, `Why`, `Rules: <ID>, <ID>` or `none`.
+- **`answers.md`**: written by the kernel, never by the designer. One section, `Answers`, with one `### Q-<n>` heading per answered question, each once, naming a question of `questions.md`. Fields, both required: `Answer: <text>` and `Source: typed` or `recommended`.
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Actors
+A maintainer.
+
+## Data
+The request folder.
+
+## Business rules
+- R-1 — A request has one dossier.
+
+## Edge cases
+A request with no scope.
+
+## Permissions
+Any maintainer.
+
+## Volumes
+One dossier per request.
+```
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Decisions
+
+### D-1 — Keep one dossier per request
+Decided by: factory
+Cites: CODE-002
+Why: the request is the unit of design.
+Question: Q-1
+```
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Questions
+
+### Q-1 — Who validates
+Question: Who validates the dossier?
+Blocking: no
+Blocks: nothing
+Recommended: the maintainer
+Why: only a person validates
+Rules: none
+```
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Answers
+
+### Q-1
+Answer: the maintainer
+Source: recommended
 ```
 
 ## Gate checklist

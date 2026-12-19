@@ -1,11 +1,14 @@
 import { checkCommand } from "./commands/check.ts";
 import { contextCommand } from "./commands/context.ts";
+import { designCommand } from "./commands/design.ts";
 import { gateCommand } from "./commands/gate.ts";
 import { inboxCommand, questionCommand } from "./commands/inbox.ts";
 import { levelCommand } from "./commands/level.ts";
+import { planCommand } from "./commands/plan.ts";
 import { requestCommand } from "./commands/request.ts";
 import { runsCommand } from "./commands/runs.ts";
 import { specCommand } from "./commands/spec-check.ts";
+import { statusCommand } from "./commands/status.ts";
 import { stateCommand } from "./commands/state.ts";
 import { storyCommand } from "./commands/story.ts";
 import { createRegistry, type Registry } from "./registry.ts";
@@ -20,9 +23,12 @@ export function defaultRegistry(): Registry {
   registry.register(storyCommand);
   registry.register(requestCommand);
   registry.register(stateCommand);
+  registry.register(statusCommand);
   registry.register(levelCommand);
+  registry.register(planCommand);
   registry.register(inboxCommand);
   registry.register(questionCommand);
   registry.register(contextCommand);
+  registry.register(designCommand);
   return registry;
 }

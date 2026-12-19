@@ -22,7 +22,7 @@ function brief(problems: readonly Problem[]): string[] {
 
 describe("REQ-027/S-1 a checklist on a request target", () => {
   it("REQ-027/S-1/AC-1 a request checklist is accepted", () => {
-    expect(STAGES).toEqual(["architecture", "specs", "build", "acceptance"]);
+    expect(STAGES).toEqual(["design", "breakdown", "architecture", "specs", "build", "acceptance"]);
     expect(REQUIRED_ITEMS.acceptance).toEqual(ACCEPTANCE_ITEMS);
     expect(SEMANTIC_ITEMS.acceptance).toEqual([]);
     const result = checkChecklistText(checklist(ACCEPTANCE_ITEMS.map((id) => item(id))));

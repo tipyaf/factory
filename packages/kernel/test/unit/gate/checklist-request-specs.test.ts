@@ -58,6 +58,6 @@ describe("REQ-028/S-1 the specs checklist of a request", () => {
     expect(requiredItems("build", "request")).toEqual(REQUIRED_ITEMS.build);
     expect(semanticItems("specs", "request")).toEqual(["need-described", "scope-covered"]);
     expect(semanticItems("specs", "story")).toEqual(SEMANTIC_ITEMS.specs);
-    expect(stagesOf("REQ-010")).toEqual(["architecture", "specs", "acceptance"]);
+    expect(stagesOf("REQ-010")).toEqual(["design", "breakdown", "architecture", "specs", "acceptance"]);
   });
 });

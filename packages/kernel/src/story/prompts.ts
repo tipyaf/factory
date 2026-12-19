@@ -199,11 +199,25 @@ export interface FixRedPromptInput {
   readonly rules: readonly { readonly id: string; readonly text: string }[];
   readonly findings: readonly ClassifiedFinding[];
   readonly testDir?: string;
+  /** The story's `max_tests_per_ac`; without it the prompt has no test budget section. */
+  readonly budget?: number;
+  /** The number of test titles that name each AC ID. */
+  readonly titleCounts?: Readonly<Record<string, number>>;
   /** Problems of the previous attempt's red gate. */
   readonly problems: readonly Problem[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
   readonly templates: PromptTemplates;
+}
+
+/** The body of the `## Test budget` section: the budget, one line per criterion of the findings, the rule. Pure. */
+export function budgetLines(budget: number, findings: readonly ClassifiedFinding[], titleCounts: Readonly<Record<string, number>> | undefined, templates: PromptTemplates): string {
+  const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))].sort();
+  const lines = criteria.map((criterion) => {
+    const count = titleCounts?.[criterion] ?? 0;
+    return `\n${render(templates, "fix-budget-line", { criterion, count: String(count), budget: String(budget), full: count >= budget ? "yes" : "" })}`;
+  });
+  return render(templates, "fix-budget", { budget: String(budget), lines: lines.join("") });
 }
 
 /** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
@@ -212,6 +226,7 @@ export function fixRedPrompt(input: FixRedPromptInput): string {
     target: input.target,
     folder: input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`),
     findings: findingLines(input.findings, input.templates),
+    budget: input.budget === undefined ? "" : budgetLines(input.budget, input.findings, input.titleCounts, input.templates),
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
@@ -319,8 +334,8 @@ const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interface
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
-    .split("\n")
-    .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
@@ -342,6 +357,67 @@ export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput)
     "plan-path": input.planPath,
     "plan-text": neutralise(input.planText.trim()),
     proposals: input.proposals.length === 0 ? "\nno proposal\n" : input.proposals.map((proposal) => `\n${quote(proposal.path, proposal.text)}\n`).join(""),
+    rules: ruleSections(input.rules),
+    checklist: input.checklistText.trim(),
+  });
+}
+
+export interface BreakdownVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly breakdownPath: string;
+  readonly breakdownText: string;
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly checklistPath?: string;
+  readonly templates: PromptTemplates;
+}
+
+const BREAKDOWN_RULE_ITEMS: readonly string[] = ["stories-sized", "mapping-faithful"];
+
+/** The prompt of a verifier run that judges the semantic items of a request's breakdown gate (REQ-031/S-3). Pure. */
+export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): string {
+  return render(input.templates, "breakdown-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        return BREAKDOWN_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `breakdown-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    "breakdown-path": input.breakdownPath,
+    "breakdown-text": neutralise(input.breakdownText.trim()),
+    "checklist-path": input.checklistPath ?? `${input.requestPath.replace(/[^/]*$/, "")}checklists/breakdown.yaml`,
+    checklist: neutralise(input.checklistText.trim()),
+  });
+}
+
+export interface DesignVerdictPromptInput {
+  readonly target: string;
+  readonly request: { readonly path: string; readonly text: string };
+  readonly dossier: readonly { readonly path: string; readonly text: string }[];
+  readonly rules: readonly { readonly id: string; readonly path: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+const DESIGN_RULE_ITEMS: readonly string[] = ["request-faithful", "rules-respected", "english"];
+
+/** The prompt of a verifier run that judges the semantic items of a request's design gate (REQ-032/S-3). Pure. */
+export function designVerdictPrompt(input: DesignVerdictPromptInput): string {
+  return render(input.templates, "design-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        return DESIGN_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `design-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
+      })
+      .join(""),
+    "request-path": input.request.path,
+    "request-text": input.request.text.trim(),
+    dossier: input.dossier.map((file) => `\n${quote(file.path, file.text)}\n`).join(""),
     rules: ruleSections(input.rules),
     checklist: input.checklistText.trim(),
   });

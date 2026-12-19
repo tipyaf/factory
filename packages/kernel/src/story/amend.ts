@@ -49,18 +49,26 @@ export function staleSpecsTargets(input: StaleSpecsInput): string[] {
 }
 
 export interface AmendStepsInput extends StaleSpecsInput {
+  /** `absent`: no `dossier/` folder; `valid`: a valid passing `design` record; `stale`: the folder without one. Defaults to `absent`. */
+  readonly design?: "absent" | "valid" | "stale";
+  /** `absent`: no `breakdown.md`; `valid`: a valid passing `breakdown` record; `stale`: the file without one. Defaults to `absent`. */
+  readonly breakdown?: "absent" | "valid" | "stale";
   /** `absent`: no `architecture.md`; `valid`: a valid passing `architecture` record; `stale`: the file without one. */
   readonly plan: "absent" | "valid" | "stale";
 }
 
 export interface AmendStep {
-  readonly stage: "architecture" | "specs";
+  readonly stage: "design" | "breakdown" | "architecture" | "specs";
   readonly target: string;
 }
 
-/** The gates of a request amendment, in order: a stale plan, the stale stories, then the request when it has stories (REQ-030/S-6). Pure. */
+/** The gates of a request amendment, in order: a stale dossier, a stale breakdown, a stale plan, the stale stories, then the request when it has stories (REQ-030/S-6). Pure. */
 export function amendSteps(input: AmendStepsInput): AmendStep[] {
-  const plan: AmendStep[] = input.plan === "stale" ? [{ stage: "architecture", target: input.request }] : [];
+  const plan: AmendStep[] = [
+    ...(input.design === "stale" ? [{ stage: "design" as const, target: input.request }] : []),
+    ...(input.breakdown === "stale" ? [{ stage: "breakdown" as const, target: input.request }] : []),
+    ...(input.plan === "stale" ? [{ stage: "architecture" as const, target: input.request }] : []),
+  ];
   if (input.stories.length === 0) return plan;
   return [...plan, ...staleSpecsTargets(input).map((target): AmendStep => ({ stage: "specs", target }))];
 }
@@ -171,4 +179,29 @@ export interface VerifierInput {
 /** The targets that get the verifier: those not landed, and the landed ones with a change beyond Notes. Pure. */
 export function verifierTargets(input: VerifierInput): string[] {
   return input.targets.filter((target) => !input.landed.includes(target) || input.notesOnlyChange[target] !== true);
+}
+
+export interface AmendLinesInput {
+  readonly ok: boolean;
+  readonly gates: readonly { readonly stage: string; readonly target: string; readonly result: string }[];
+  readonly files: readonly string[];
+  /** The stages and targets re-gated, in the order to show. */
+  readonly regated: readonly string[];
+  readonly superseded?: readonly string[];
+  readonly verifierSkipped?: readonly string[];
+}
+
+/** The lines an amendment prints after its problems: a gate line per record and, when accepted, the amended line (REQ-032/S-6). Pure. */
+export function amendLines(target: string, input: AmendLinesInput): string[] {
+  const lines = input.gates.map((record) => `gate ${record.stage} ${record.target}: ${record.result}`);
+  if (!input.ok) return lines;
+  const superseded = input.superseded === undefined || input.superseded.length === 0 ? "" : `, review superseded ${input.superseded.join(", ")}`;
+  lines.push(`amended ${target}: ${String(input.files.length)} files, re-gated ${input.regated.join(", ")}${superseded}`);
+  if (input.verifierSkipped !== undefined && input.verifierSkipped.length > 0) lines.push(`verifier skipped: ${input.verifierSkipped.join(", ")}`);
+  return lines;
+}
+
+/** The re-gated list an amendment shows: the dossier, the breakdown and the plan when re-gated, then the specs targets. Pure. */
+export function regatedList(input: { readonly design: boolean; readonly breakdown: boolean; readonly architecture: boolean; readonly regated: readonly string[] }): string[] {
+  return [...(input.design ? ["design"] : []), ...(input.breakdown ? ["breakdown"] : []), ...(input.architecture ? ["architecture"] : []), ...input.regated];
 }

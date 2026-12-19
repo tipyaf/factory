@@ -108,7 +108,7 @@ export function checkChecklistText(text: string): ChecklistCheck {
   const kind = typeof target === "string" ? targetKind(target) : undefined;
   if (has("target") && kind === undefined) {
     problems.push(problem("TARGET_INVALID", "`target` must be a request ID such as `REQ-002` or a full story ID such as `REQ-002/S-1`", lineFor("target")));
-  } else if (isStage(stage) && kind !== undefined && (kind === "request" ? stage === "build" : stage === "acceptance" || stage === "architecture")) {
+  } else if (isStage(stage) && kind !== undefined && (kind === "request" ? stage === "build" : stage === "acceptance" || stage === "design" || stage === "architecture" || stage === "breakdown")) {
     const message = kind === "story" ? `stage ${stage} gates a request, not a story` : `stage ${stage} gates a story, not a request`;
     problems.push(problem("TARGET_STAGE_MISMATCH", message, lineFor("target")));
   }

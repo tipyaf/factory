@@ -67,3 +67,40 @@ describe("REQ-016/S-1 the fix round keeps to the test budget", () => {
     await withStoryRepo(expectRefusedOverBudget, PROJECT_BUDGET_ONE);
   });
 });
+
+describe("REQ-046/S-1 the fix round prompt carries the counts of the story branch", () => {
+  it("REQ-046/S-1/AC-2 the first prompt says AC-1 is full at 1 of 1 titles used", async () => {
+    await withStoryRepo(async (repo) => {
+      await reviewed(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{}]);
+      await fx(["story", "fix", TARGET], repo.root, fake.env);
+      const prompts = await fake.prompts();
+      expect(prompts.length).toBeGreaterThan(0);
+      expect(prompts[0]?.split("\n")).toContain(
+        `- ${AC1}: 1 of 1 titles used (full: add no title; add the finding's assertion to one of its existing tests so it fails now, or repair its failing test that the finding's proof names)`,
+      );
+    }, STORY_BUDGET_ONE);
+  });
+});
+
+describe("REQ-046/S-2 a round stopped by a full budget says to amend the spec", () => {
+  it("REQ-046/S-2/AC-2 the review_red_failed defect and the second prompt hold FIX_BUDGET_FULL", async () => {
+    await withStoryRepo(async (repo) => {
+      await reviewed(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [ROUND_TEST_FILE]: ROUND_TEST } }]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code).toBe(1);
+      const steps = await jsonLines(repo.root, STEPS);
+      const last = steps.at(-1);
+      expect(last).toMatchObject({ step: "defect", kind: "review_red_failed", target: TARGET });
+      const problems = (last?.["problems"] ?? []) as readonly { code: string; message: string }[];
+      expect(problems.map((problem) => problem.code)).toContain("RED_OVER_BUDGET");
+      const full = problems.find((problem) => problem.code === "FIX_BUDGET_FULL");
+      expect(full?.message.startsWith(`${AC1} holds 1 of 1 test titles`)).toBe(true);
+      expect(full?.message).toContain(`fx spec amend ${TARGET}`);
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("FIX_BUDGET_FULL");
+    }, STORY_BUDGET_ONE);
+  });
+});

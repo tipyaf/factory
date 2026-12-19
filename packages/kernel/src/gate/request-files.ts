@@ -1,13 +1,20 @@
 import { join } from "node:path";
 import { readPlan } from "../spec/architecture.ts";
 import { problem } from "../spec/common.ts";
+import { openQuestions, readDossier } from "../spec/dossier.ts";
+import type { Dossier } from "../spec/dossier.ts";
 import { readDecisionsPath } from "../spec/project.ts";
 import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { designReadiness, designReadinessProblem } from "../story/design.ts";
+import type { DesignReadiness } from "../story/design.ts";
+import type { StepRecord } from "../story/steps.ts";
 import { checkGateRecord, fingerprintAll } from "./fingerprint.ts";
 import { storiesGated } from "./request-specs.ts";
+
+export const DOSSIER_FILES = ["domain.md", "decisions.md", "questions.md", "answers.md"] as const;
 
 export const STORY_FILE = /^S-[1-9]\d*\.md$/;
 
@@ -63,6 +70,43 @@ export async function planRecordProblems(input: {
   return checkGateRecord(latest, root, fs);
 }
 
+/** A request with a `breakdown.md` needs its passing `breakdown` gate for the plan's, and fingerprints the file (REQ-031/S-6). */
+async function breakdownUpstream(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly request: string;
+  readonly records: readonly GateRecord[];
+  readonly fs: SpecFs;
+}): Promise<{ paths: string[]; problems: Problem[] }> {
+  const { root, folder, request, records, fs } = input;
+  const path = `${folder}/breakdown.md`;
+  if ((await fs.readText(join(root, path))) === undefined) return { paths: [], problems: [] };
+  const latest = records.findLast((record) => record.stage === "breakdown" && record.target === request);
+  if (latest?.result !== "pass") {
+    return { paths: [path], problems: [{ ...problem("BREAKDOWN_NOT_GATED", `breakdown.md of ${request} has no passing breakdown gate`, 1), path }] };
+  }
+  return { paths: [path], problems: await checkGateRecord(latest, root, fs) };
+}
+
+/** The dossier files that exist and whether the dossier is gated and validated; undefined when the request has no `dossier` folder (REQ-032/S-7). */
+export async function dossierReadiness(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly request: string;
+  readonly records: readonly GateRecord[];
+  readonly steps: readonly StepRecord[];
+  readonly fs: SpecFs;
+}): Promise<{ readonly present: string[]; readonly readiness: DesignReadiness } | undefined> {
+  const { root, folder, request, records, steps, fs } = input;
+  const dir = `${folder}/dossier`;
+  if (!(await fs.isDirectory(join(root, dir)))) return undefined;
+  const listed = await fs.list(join(root, dir));
+  const present = DOSSIER_FILES.filter((name) => listed.includes(name)).map((name) => `${dir}/${name}`);
+  const latest = records.findLast((record) => record.stage === "design" && record.target === request);
+  const gate = latest?.result === "pass" && (await checkGateRecord(latest, root, fs)).length === 0 ? latest : null;
+  return { present, readiness: designReadiness({ gate, steps, request, present }) };
+}
+
 export interface RequestUpstream {
   readonly stories: readonly string[];
   readonly rules: string[];
@@ -72,7 +116,7 @@ export interface RequestUpstream {
   readonly problems: Problem[];
 }
 
-/** What a request's own gate (`architecture` or `specs`) reads upstream: its stories, rules and extra files. */
+/** What a request's own gate (`breakdown`, `architecture` or `specs`) reads upstream: its stories, rules and extra files. */
 export async function requestUpstream(input: {
   readonly root: string;
   readonly folder: string;
@@ -80,14 +124,27 @@ export async function requestUpstream(input: {
   readonly stage: string;
   readonly planText: string | undefined;
   readonly records: readonly GateRecord[];
+  readonly steps?: readonly StepRecord[];
   readonly fs: SpecFs;
 }): Promise<RequestUpstream> {
   const { root, folder, request, stage, planText, records, fs } = input;
   const names = (await fs.list(join(root, folder, "stories"))).filter((name) => STORY_FILE.test(name));
   const stories = names.map((name) => name.slice(0, -3)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  if (stage === "design") {
+    const dossier = await readDossierFiles(root, folder, fs);
+    const cited = [...dossier.decisions.flatMap((item) => item.cites), ...dossier.questions.flatMap((item) => item.rules)];
+    const extra = DOSSIER_FILES.map((name) => `${folder}/dossier/${name}`);
+    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...cited], extra, problems: [] };
+  }
+  if (stage === "breakdown") {
+    const dossier = await dossierReadiness({ root, folder, request, records, steps: input.steps ?? [], fs });
+    const refusal = dossier === undefined ? null : designReadinessProblem(request, dossier.readiness);
+    return { stories: [], rules: await requestRules(fs, join(root, folder)), extra: [`${folder}/breakdown.md`, ...(dossier?.present ?? [])], problems: refusal === null ? [] : [refusal] };
+  }
   if (stage === "architecture") {
     const upstream = await planUpstream({ root, folder, planText, fs });
-    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...upstream.rules], extra: upstream.paths, problems: [] };
+    const breakdown = await breakdownUpstream({ root, folder, request, records, fs });
+    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...upstream.rules], extra: [...upstream.paths, ...breakdown.paths], problems: breakdown.problems };
   }
   if (stage !== "specs") return { stories, rules: [], extra: undefined, problems: [] };
   const paths = stories.flatMap((id) => Object.keys(records.findLast((record) => record.stage === "specs" && record.target === `${request}/${id}`)?.fingerprints ?? {}));
@@ -97,4 +154,54 @@ export async function requestUpstream(input: {
 
 export function recorded(item: Problem, path: string): RecordedProblem {
   return { path: item.path ?? path, line: item.line, code: item.code, message: item.message };
+}
+
+/** The layer-1 problems a request's gate keeps: `design` and `breakdown` are the first stages, so only the problems of their own files count; the dossier's belong to `design` alone. */
+export function ownProblems(stage: string | undefined, folder: string, problems: readonly Problem[]): Problem[] {
+  const inDossier = (item: Problem): boolean => (item.path ?? "").startsWith(`${folder}/dossier/`);
+  if (stage === "design") return problems.filter((item) => item.path === `${folder}/request.md` || inDossier(item));
+  const own = new Set([`${folder}/request.md`, `${folder}/breakdown.md`]);
+  return problems.filter((item) => !inDossier(item) && (stage !== "breakdown" || own.has(item.path ?? "")));
+}
+
+/** The well-formed entries of the dossier files of the request folder. */
+async function readDossierFiles(root: string, folder: string, fs: SpecFs): Promise<Dossier> {
+  const read = (name: string): Promise<string | undefined> => fs.readText(join(root, folder, "dossier", name));
+  return readDossier({ domain: await read("domain.md"), decisions: await read("decisions.md"), questions: await read("questions.md"), answers: await read("answers.md") });
+}
+
+/** The missing dossier folder and the open questions of a request's design (gate layer 2). */
+async function designProblems(root: string, folder: string, fs: SpecFs): Promise<RecordedProblem[]> {
+  const path = `${folder}/dossier`;
+  if (!(await fs.isDirectory(join(root, path)))) return [recorded(problem("DESIGN_MISSING", "dossier/ not found", 1), path)];
+  const open = openQuestions(await readDossierFiles(root, folder, fs));
+  const file = `${path}/questions.md`;
+  return [
+    ...open.blocking.map((item) => recorded(problem("DESIGN_QUESTION_OPEN", `${item.id} is blocking and has no answer`, item.line), file)),
+    ...open.untraced.map((item) => recorded(problem("DESIGN_QUESTION_UNTRACED", `${item.id} is not blocking, has no answer and no decision names it in a Question field`, item.line), file)),
+  ];
+}
+
+/** False when a dossier file exists that the design record did not fingerprint. */
+export async function dossierRecorded(record: { readonly fingerprints: Readonly<Record<string, string>> }, request: string, root: string, fs: SpecFs): Promise<boolean> {
+  const folder = `.factory/requests/${request}/dossier`;
+  const listed = await fs.list(join(root, folder));
+  return DOSSIER_FILES.every((name) => !listed.includes(name) || Object.hasOwn(record.fingerprints, `${folder}/${name}`));
+}
+
+/** `ARCHITECTURE_MISSING` or `BREAKDOWN_MISSING` when the file the stage gates is not there, and the design's own problems. */
+export async function missingStageFile(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly stage: string;
+  readonly planText: string | undefined;
+  readonly fs: SpecFs;
+}): Promise<RecordedProblem[]> {
+  const { root, folder, stage, planText, fs } = input;
+  if (stage === "design") return designProblems(root, folder, fs);
+  if (stage === "architecture" && planText === undefined) return [recorded(problem("ARCHITECTURE_MISSING", "architecture.md not found", 1), `${folder}/architecture.md`)];
+  if (stage === "breakdown" && (await fs.readText(join(root, folder, "breakdown.md"))) === undefined) {
+    return [recorded(problem("BREAKDOWN_MISSING", "breakdown.md not found", 1), `${folder}/breakdown.md`)];
+  }
+  return [];
 }

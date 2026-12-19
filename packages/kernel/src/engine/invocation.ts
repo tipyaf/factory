@@ -83,6 +83,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
     stdin: input.prompt,
     env: {
       ...env,
+      FX_AGENT_RUN: "1",
       GIT_CONFIG_GLOBAL: "/dev/null",
       XDG_CONFIG_HOME: input.tempDir,
       CLAUDE_CODE_TMPDIR: input.tempDir,
