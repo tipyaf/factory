@@ -4,6 +4,7 @@ import { REQUIRED_ITEMS } from "../gate/required-items.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StoryKind } from "../spec/story.ts";
+import { isHostTestFile } from "./host-tests.ts";
 import { isUnder } from "./red.ts";
 import { attemptSteps, currentReview } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
@@ -58,7 +59,8 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
   if (first === undefined) return [order(`${target} has no commit since the integration branch`)];
   const problems: Problem[] = [];
   const testsOnly = input.kind === "tests";
-  const srcDir = `${dirname(testDir)}/src`;
+  const component = dirname(testDir);
+  const srcDir = `${component}/src`;
   const allowed = (path: string): boolean => isUnder(path, testDir) || (testsOnly && !isUnder(path, srcDir) && (input.predictedFiles ?? []).includes(path));
   if (first.subject !== red) problems.push(order(`${named(first)} comes first; the first commit must be "${red}"`));
   else for (const file of first.files.filter((path) => !allowed(path))) problems.push(order(`${named(first)} changes ${file}, outside ${testDir}/`));
@@ -88,6 +90,8 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
       else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
       continue;
     }
+    const hostOnly = commit.files.length > 0 && commit.files.every((path) => isHostTestFile(path, component));
+    if (hostOnly && commit.subject !== red && commit.subject !== green) continue;
     if (commit.subject === green) afterGreen = true;
     if (commit.subject === red) problems.push(order(`${named(commit)} is a second red commit`));
     for (const file of commit.files.filter((path) => isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file} after the red commit`));

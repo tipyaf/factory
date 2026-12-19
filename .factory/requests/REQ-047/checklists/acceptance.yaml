@@ -1,0 +1,16 @@
+format: 1
+stage: acceptance
+target: REQ-047
+items:
+  - id: stories-landed
+    state: covered
+    anchor: .factory/requests/REQ-047/request.md#stories
+  - id: tests-green
+    state: covered
+    anchor: .factory/requests/REQ-047/request.md#stories
+  - id: profile-checks-pass
+    state: covered
+    anchor: .factory/requests/REQ-047/request.md#stories
+  - id: coverage-complete
+    state: covered
+    anchor: .factory/requests/REQ-047/request.md#stories

@@ -274,3 +274,9 @@ lots:
     requests: [REQ-046]
     depends_on: []
     summary: "Kernel hotfix of the fix-round test budget: the fix prompt carries each finding AC's budget and title count, a round blocked by a full budget stops with `FIX_BUDGET_FULL` asking for a spec amend, a test failing before the round and named by a finding's proof may be repaired, a person's commit of a host test passes the integrity check, and diagnosis checks every assertion of a failing agent test"
+  - id: "hotfix-REQ-047"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-047]
+    depends_on: []
+    summary: "Kernel hotfix of the commit order: a person's commit after red that changes only host test files (`*.test.ts` under `test/integration/host/`) no longer breaks `COMMIT_ORDER`, so REQ-045/S-1 can land; mixed commits and kernel step commits are checked as today"
