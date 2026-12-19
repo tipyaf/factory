@@ -178,3 +178,39 @@ describe("REQ-041/S-5 roundTestEdits: the refusals say what to do", () => {
     expect(ending(edits.problems[0]?.message ?? "", RESTORE_FILE)).toBe(RESTORE_FILE);
   });
 });
+
+describe("REQ-046/S-3 roundTestEdits: a broken test that failed before the round may be repaired", () => {
+  const PATH = "packages/kernel/test/unit/math.test.ts";
+  const DOUBLES = "REQ-010/S-1/AC-1 doubles";
+  const HALVES = "REQ-010/S-1/AC-2 halves";
+  const HEAD = { [PATH]: file([call(DOUBLES, "expect(2 * 2).toBe(5);"), call(HALVES, "expect(4 / 2).toBe(3);")]) };
+  const SOURCES = { [PATH]: file([call(DOUBLES, "expect(2 * 2).toBe(4);"), call(HALVES, "expect(4 / 2).toBe(2);")]) };
+  const RESULTS = [result(PATH, [[DOUBLES, "passed"], [HALVES, "passed"]])];
+  const CRITERIA = ["REQ-010/S-1/AC-1"];
+  const BASELINE = [{ file: PATH, title: DOUBLES }];
+  const PROOFS = [{ criterion: "REQ-010/S-1/AC-1", command: `pnpm vitest run ${PATH} -t doubles` }];
+
+  function refused(edits: { problems: readonly Found[] }): string[][] {
+    return edits.problems.map((problem: Found) => [problem.code, problem.path ?? "", [DOUBLES, HALVES].find((title) => problem.message.includes(title)) ?? ""]);
+  }
+
+  it("REQ-046/S-3/AC-1 accepts a repaired test that failed before the round only when a proof of its criterion names its file", () => {
+    const base = { head: HEAD, sources: SOURCES, results: RESULTS, criteria: CRITERIA };
+    const a = roundTestEdits({ ...base, baselineFailing: BASELINE, proofs: PROOFS });
+    expect(a.changed).toEqual([{ file: PATH, title: DOUBLES }]);
+    expect(refused(a)).toEqual([["ROUND_TEST_CHANGED", PATH, HALVES]]);
+    const both = [
+      ["ROUND_TEST_CHANGED", PATH, DOUBLES],
+      ["ROUND_TEST_CHANGED", PATH, HALVES],
+    ];
+    const b = roundTestEdits({ ...base, baselineFailing: [], proofs: PROOFS });
+    expect(refused(b)).toEqual(both);
+    expect(b.changed).toEqual([]);
+    const c = roundTestEdits({ ...base, baselineFailing: BASELINE, proofs: [{ criterion: "REQ-010/S-1/AC-1", command: "exit 0" }] });
+    expect(refused(c)).toEqual(both);
+    expect(c.changed).toEqual([]);
+    const d = roundTestEdits({ ...base, baselineFailing: BASELINE, proofs: [{ criterion: "REQ-010/S-1/AC-2", command: `pnpm vitest run ${PATH}` }] });
+    expect(refused(d)).toEqual(both);
+    expect(d.changed).toEqual([]);
+  });
+});
