@@ -136,4 +136,23 @@ describe("fx schedule status", () => {
       expect(await git(["worktree", "list"], root)).toBe(worktrees);
     });
   });
+
+  it("REQ-033/S-7/AC-6 a gates.jsonl line that is JSON but not a gate record is a problem, not a crash", async () => {
+    await withScheduleRepo(async ({ root }) => {
+      const gates = await text(root, GATES);
+      const noFingerprints = JSON.stringify({ at: "2026-12-19T10:00:00.000Z", level: "L0", stage: "acceptance", target: "REQ-010", result: "fail", problems: [] });
+      for (const line of ["null", noFingerprints]) {
+        const n = await appendRaw(root, GATES, line);
+        const result = await fx(["--json", "schedule", "status"], root);
+        await put(root, GATES, gates);
+        expect(result.code, `${line}\n${output(result)}`).toBe(1);
+        const doc = JSON.parse(result.stdout) as ScheduleDocument;
+        expect(doc.requests).toEqual([]);
+        expect(doc.problems).toHaveLength(1);
+        expect(doc.problems[0]?.["code"]).toBe("SCHEDULE_STATE_INVALID");
+        expect(doc.problems[0]?.["path"]).toBe(GATES);
+        expect(doc.problems[0]?.["line"]).toBe(n);
+      }
+    });
+  });
 });

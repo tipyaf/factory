@@ -1,3 +1,5 @@
+import { chmod } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { nodeFs } from "../../../src/cli/node-fs.ts";
 import { fingerprintAll } from "../../../src/gate/fingerprint.ts";
@@ -38,6 +40,12 @@ interface Read {
 async function read(root: string, request: string): Promise<Read> {
   const result: Read = await readStanding(root, request);
   return result;
+}
+
+/** Reads the standing while `path` cannot be read (mode 000), then gives `path` its `mode` back. */
+async function readLocked(root: string, request: string, path: string, mode: number): Promise<Read> {
+  await chmod(join(root, path), 0o000);
+  return read(root, request).finally(() => chmod(join(root, path), mode));
 }
 
 async function standingOf(root: string, request: string): Promise<Standing> {
@@ -241,6 +249,30 @@ describe("readStanding", () => {
       const second = await standingOf(root, "REQ-010");
       expect(second.states.build).toBe("done");
       expect(second.current).toBe("acceptance");
+    });
+  });
+
+  it("REQ-033/S-7/AC-4 a gates.jsonl that cannot be read gives no standing and a problem, not an empty list", async () => {
+    await withStoryRepo(async ({ root }) => {
+      expect((await read(root, "REQ-010")).standing).toBeDefined();
+      const result = await readLocked(root, "REQ-010", GATES, 0o644);
+      expect(result.standing).toBeUndefined();
+      expect(result.problems).toHaveLength(1);
+      const problem = result.problems[0] as Record<string, unknown>;
+      expect(problem["code"]).toBe("SCHEDULE_STATE_INVALID");
+      expect(problem["path"]).toBe(GATES);
+      expect(problem["line"]).toBe(1);
+    });
+  });
+
+  it("REQ-033/S-7/AC-4 a stories folder that cannot be read gives no standing and a problem, not an empty list", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const result = await readLocked(root, "REQ-010", ".factory/requests/REQ-010/stories", 0o755);
+      expect(result.standing).toBeUndefined();
+      expect(result.problems).toHaveLength(1);
+      const problem = result.problems[0] as Record<string, unknown>;
+      expect(problem["code"]).toBe("SCHEDULE_STATE_INVALID");
+      expect(String(problem["path"])).toMatch(/^\.factory\/requests\/REQ-010\/stories/);
     });
   });
 });
