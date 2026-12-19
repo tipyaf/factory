@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <img alt="Factoria, software factory: turns a written request into a reviewed pull request, under its own specs, tests and gates. Request and design by you, then stories, specs and tests, build and gates by the factory, then the pull request you merge." src="docs/assets/banner-light.svg" width="100%">
+    <img alt="Factoria, software factory: from a written request to software running in production, under its own specs, tests and gates. You write the request and validate the design; the factory breaks it into stories, writes specs and tests, builds, runs acceptance, opens the pull request with CI and deploys to staging then production." src="docs/assets/banner-light.svg" width="100%">
   </picture>
 </p>
 
@@ -22,11 +22,11 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-**Factoria turns a written request into a reviewed pull request.** You describe what you want: a new application, a feature, a bug fix or an improvement. Factoria helps you shape it into a design; once you validate it, it splits the work into stories, writes the specs and tests first, builds the code, and opens the pull request only when every gate passes. You stay in charge at two points: the design and the merge.
+**Factoria takes a written request all the way to software running in production.** You describe what you want: a new application, a feature, a bug fix or an improvement. Factoria helps you shape it into a design; once you validate it, it splits the work into stories, writes the specs and tests first, builds the code, runs the acceptance checks, opens one pull request with CI, and deploys to staging then production, rolling back on a failed smoke test.
 
-**What it is for:** handing whole requests to AI agents without losing control. Every stage is checked by a script, not by the agent's word, and every decision made without you is traced and can be contested.
+**Where you act:** you validate the design. Then you review and merge the pull request, until the factory reaches the autonomy level where it merges on green CI by itself ([ADR-0052](docs/decisions/ADR-0052-autonomy-ladder.md)). A production approver can be required before each production deployment ([ADR-0025](docs/decisions/ADR-0025-roles-per-project.md)). Every stage in between is checked by a script, not by the agent's word, and every decision made without you is traced and can be contested.
 
-**Today:** Factoria is a software factory that builds itself, wave by wave, under its own rules. Its kernel, the `fx` command, runs the story loop (tests first, then code, review and gates) with headless Claude Code, one story at a time, with a human validating gate results (autonomy level L1). Chaining the stages for a whole request is the goal of wave W2; the note below says how to read where the build stands.
+**Today:** Factoria is a software factory that builds itself, wave by wave, under its own rules. Its kernel, the `fx` command, runs the story loop (tests first, then code, review and gates) with headless Claude Code, one story at a time, up to the pull request; a human validates gate results and merges (autonomy level L1). Chaining the stages for a whole request is the goal of wave W2, and deployment comes in wave W5 ([the waves](docs/bootstrap/03-waves.md)); the note below says how to read where the build stands.
 
 > [!NOTE]
 > **Where the build stands is computed, not written here.** Factoria is built by waves, each wave building the tool that builds the next one ([the waves](docs/bootstrap/03-waves.md)); the state of each wave and lot is read from the state records in [`.factory/state`](.factory/state) and the merged pull requests, and `fx status` computes it once lot 2.19 lands (build process rules, [docs/bootstrap/README.md](docs/bootstrap/README.md)). Wave reviews: [docs/bootstrap/reviews](docs/bootstrap/reviews). [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md).
