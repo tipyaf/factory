@@ -78,3 +78,36 @@ describe("REQ-041/S-5 the fix round prompt keeps the existing tests", () => {
     expect(before).toContain(NEW_CALL);
   });
 });
+
+describe("REQ-046/S-1 the fix round prompt gives the test budget and the titles already used", () => {
+  const FULL =
+    " (full: add no title; add the finding's assertion to one of its existing tests so it fails now, or repair its failing test that the finding's proof names)";
+  const SENTENCE =
+    "When a criterion is full, do not add a test that names it: add the finding's assertion to one of its existing tests so that test fails now, or repair its failing test that the finding's proof names; when neither proves the finding, leave it without a new test and the factory stops the round for a spec amend.";
+  const BUDGET_INPUT = { ...INPUT, budget: 3, titleCounts: { "REQ-010/S-1/AC-2": 3 } };
+
+  it("REQ-046/S-1/AC-1 puts the budget section between the findings and the story, and none without a budget", async () => {
+    const fixRedPrompt = await loadFixRedPrompt();
+    const lines = fixRedPrompt(BUDGET_INPUT).split("\n");
+    const findings = lines.indexOf("## Findings to prove");
+    const budget = lines.indexOf("## Test budget");
+    const story = lines.indexOf("## Story (s.md)");
+    expect(findings).toBeGreaterThanOrEqual(0);
+    expect(budget).toBeGreaterThan(findings);
+    expect(story).toBeGreaterThan(budget);
+    const without = fixRedPrompt({ ...INPUT, titleCounts: { "REQ-010/S-1/AC-2": 3 } }).split("\n");
+    expect(without).not.toContain("## Test budget");
+  });
+
+  it("REQ-046/S-1/AC-1 lists each criterion sorted, with its count, the full mark and the sentence", async () => {
+    const fixRedPrompt = await loadFixRedPrompt();
+    const lines = fixRedPrompt(BUDGET_INPUT).split("\n");
+    const header = lines.indexOf("At most 3 tests per AC. Titles already committed for the criteria of the findings:");
+    expect(header).toBeGreaterThan(lines.indexOf("## Test budget"));
+    expect(lines.slice(header + 1, header + 4)).toEqual([
+      "- REQ-010/S-1/AC-1: 0 of 3 titles used",
+      `- REQ-010/S-1/AC-2: 3 of 3 titles used${FULL}`,
+      SENTENCE,
+    ]);
+  });
+});
