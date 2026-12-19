@@ -19,6 +19,6 @@ describe("REQ-021/S-3 the engine gets the cache TTL variable", () => {
 
   it("REQ-021/S-3/AC-2 drops the caller's other TTL variable", () => {
     const env = buildInvocation({ ...BASE, env: { PATH: "/usr/bin", ENABLE_PROMPT_CACHING_1H: "1" }, cacheTtl: "5m" }).env;
-    expect(env).toEqual({ PATH: "/usr/bin", FORCE_PROMPT_CACHING_5M: "1", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", CLAUDE_CODE_TMPDIR: "/t" });
+    expect(env).toEqual({ PATH: "/usr/bin", FORCE_PROMPT_CACHING_5M: "1", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", CLAUDE_CODE_TMPDIR: "/t", FX_AGENT_RUN: "1" });
   });
 });

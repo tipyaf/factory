@@ -7,11 +7,11 @@ describe("REQ-014/S-4 the engine runs on the subscription login", () => {
   it("REQ-014/S-4/AC-1 leaves the credentials out of the engine environment", () => {
     const env = { PATH: "/usr/bin", HOME: "/home/ada", ANTHROPIC_API_KEY: "sk-ant-key", ANTHROPIC_AUTH_TOKEN: "token" };
     const invocation = buildInvocation({ ...BASE, env });
-    expect(invocation.env).toEqual({ PATH: "/usr/bin", HOME: "/home/ada", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", CLAUDE_CODE_TMPDIR: "/t" });
+    expect(invocation.env).toEqual({ PATH: "/usr/bin", HOME: "/home/ada", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", CLAUDE_CODE_TMPDIR: "/t", FX_AGENT_RUN: "1" });
     expect(env).toEqual({ PATH: "/usr/bin", HOME: "/home/ada", ANTHROPIC_API_KEY: "sk-ant-key", ANTHROPIC_AUTH_TOKEN: "token" });
   });
 
   it("REQ-014/S-4/AC-1 gives only the sandbox's variables when none is given", () => {
-    expect(buildInvocation(BASE).env).toEqual({ GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", CLAUDE_CODE_TMPDIR: "/t" });
+    expect(buildInvocation(BASE).env).toEqual({ GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", CLAUDE_CODE_TMPDIR: "/t", FX_AGENT_RUN: "1" });
   });
 });
