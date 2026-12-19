@@ -196,4 +196,15 @@ describe("REQ-033/S-1 the footprint of a request, the overlap of two and the par
     expect(result.problems.map((p) => p.code)).toEqual(["DEPENDENCY_UNKNOWN"]);
     expect(result.problems.map((p) => p.message)).toEqual(["S-9 depends on S-99, which is not a story of the request"]);
   });
+
+  it("REQ-033/S-1/AC-6 inside a group the stories are in story-number order, not in placement order", () => {
+    const result = groups([
+      { id: "S-1", dependsOn: [] },
+      { id: "S-2", dependsOn: ["S-5"] },
+      { id: "S-3", dependsOn: ["S-1"] },
+      { id: "S-5", dependsOn: [] },
+    ]);
+    expect(result.groups).toEqual([["S-1", "S-5"], ["S-2", "S-3"]]);
+    expect(result.problems).toEqual([]);
+  });
 });
