@@ -1998,3 +1998,16 @@
 {"at":"2026-12-19T20:18:47.704Z","level":"L1","target":"REQ-032","step":"pr_opened","head":"25f193b19701b55d9799594568e077243f7e2f21","url":"https://github.com/tipyaf/factory/pull/166"}
 {"at":"2026-12-19T20:40:13.971Z","level":"L1","target":"REQ-032","step":"request_checked","head":"c02fa2508f12d352564556f22497a6b1862bb3d8","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
 {"at":"2026-12-19T20:47:48.736Z","level":"L1","target":"REQ-032","step":"request_checked","head":"caab861847a6268cd65078d21a0a1f72db40e335","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
+{"at":"2026-12-19T21:03:26.381Z","level":"L1","target":"REQ-033/S-3","step":"verify","run_id":"run-20261219T210326291Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:04:14.661Z","level":"L1","target":"REQ-033/S-2","step":"verify","run_id":"run-20261219T210414562Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:06:09.128Z","level":"L1","target":"REQ-033/S-5","step":"verify","run_id":"run-20261219T210609073Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-19T21:07:10.713Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T210710646Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:08:18.806Z","level":"L1","target":"REQ-033/S-7","step":"verify","run_id":"run-20261219T210818728Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-19T21:10:04.680Z","level":"L1","target":"REQ-033/S-8","step":"verify","run_id":"run-20261219T211004618Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:11:02.371Z","level":"L1","target":"REQ-033/S-9","step":"verify","run_id":"run-20261219T211102297Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:13:37.856Z","level":"L1","target":"REQ-033/S-2","step":"verify","run_id":"run-20261219T211337790Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:14:27.092Z","level":"L1","target":"REQ-033/S-5","step":"verify","run_id":"run-20261219T211427022Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:15:55.975Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T211555909Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:17:06.757Z","level":"L1","target":"REQ-033/S-7","step":"verify","run_id":"run-20261219T211706689Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:19:15.592Z","level":"L1","target":"REQ-033/S-8","step":"verify","run_id":"run-20261219T211915528Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T21:19:54.137Z","level":"L1","target":"REQ-033/S-9","step":"verify","run_id":"run-20261219T211954088Z-0000","stage":"specs","result":"pass"}
