@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { validateDesign } from "../../loop/design-validate.ts";
 import { git } from "../../git/git.ts";
@@ -22,6 +23,16 @@ function readLine(prompt: string, output: NodeJS.WritableStream): Promise<string
   });
 }
 
+/** The main checkout of the repository `root` belongs to: `root` itself unless it is a linked worktree. */
+async function mainCheckout(root: string): Promise<string> {
+  try {
+    const common = (await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)).stdout.trim();
+    return common === "" ? root : dirname(common);
+  } catch {
+    return root;
+  }
+}
+
 /** `fx design validate <REQ-nnn>`: the human's validation of a gated design dossier (REQ-032/S-4). */
 export const designCommand: Command = {
   name: "design",
@@ -34,7 +45,8 @@ export const designCommand: Command = {
       context.stderr(USAGE);
       return EXIT.usage;
     }
-    const root = await findFactoryRoot(process.cwd(), nodeFs);
+    const found = await findFactoryRoot(process.cwd(), nodeFs);
+    const root = found === undefined ? undefined : await mainCheckout(found);
     if (root === undefined) {
       context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
       return EXIT.usage;

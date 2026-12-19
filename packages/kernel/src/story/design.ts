@@ -46,6 +46,14 @@ export function planValidation(input: {
   return problems;
 }
 
+/** Shows control characters of dossier text as `\u{..}` escapes so that they cannot drive the terminal. */
+function printable(text: string): string {
+  return Array.from(text, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f) ? `\\u{${code.toString(16)}}` : char;
+  }).join("");
+}
+
 /** The lines that show the person what they validate. Pure. */
 export function validationSummary(input: {
   readonly request: string;
@@ -59,13 +67,13 @@ export function validationSummary(input: {
     .map(([path, fingerprint]) => `${path} ${fingerprint}`)
     .join("\n");
   const hash = fingerprintText(text).slice("sha256:".length, "sha256:".length + 12);
-  const verdict = gate.verifier !== undefined ? "passed by the verifier" : gate.overridden ? "overridden" : "no verifier ran";
+  const verdict = gate.overridden ? "overridden" : gate.verifier !== undefined ? "passed by the verifier" : "no verifier ran";
   return [
     `design dossier of ${input.request}`,
-    `request: ${input.title}`,
+    `request: ${printable(input.title)}`,
     `business rules: ${String(dossier.businessRules.length)}`,
     `decisions: ${String(dossier.decisions.length)}`,
-    ...dossier.decisions.map((decision) => `  ${decision.id} — ${decision.title} (${decision.decidedBy})`),
+    ...dossier.decisions.map((decision) => `  ${printable(decision.id)} — ${printable(decision.title)} (${printable(decision.decidedBy)})`),
     `answers: ${String(dossier.answers.length)}`,
     `fingerprint: ${hash}`,
     `gate: ${verdict}`,
