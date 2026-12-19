@@ -119,4 +119,12 @@ describe("REQ-032/S-4 the validation of a design dossier", () => {
     expect(hasStep(records, "REQ-010", "design_gated")).toBe(true);
     expect(hasStep(records, "REQ-011", "design_validated")).toBe(false);
   });
+
+  it("REQ-032/S-4/AC-3 a gate the verifier refused and the person overrode is shown as overridden", () => {
+    // fx gate override copies the refused record, its verifier key included, and sets overridden.
+    const dossier = readDossier({ domain: DOMAIN_TEXT, decisions: DECISIONS_TEXT, questions: QUESTIONS_TEXT, answers: ANSWERS_TEXT });
+    const overridden = gate(SAME, { result: "fail", overridden: true, verifier: { run_id: "run-1", items: [] } });
+    const lines = linesOf(validationSummary({ request: "REQ-010", title: "The design dossier", dossier, gate: overridden }));
+    expect(lines.at(-1)).toBe("gate: overridden");
+  });
 });
