@@ -131,17 +131,17 @@ const STRYKER_LIST = '["Stryker was here"]';
 
 /** The equivalent mutants recorded for gate/run.ts before this story: line, mutator, replacement, expression the line holds. */
 const RUN_EQUIVALENTS: readonly (readonly [number, string, string, string])[] = [
-  [66, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
-  [66, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
-  [66, "ConditionalExpression", "false", RUN_GUARD],
-  [74, "OptionalChaining", "summary.criteria", "summary?.criteria"],
-  [74, "ArrayDeclaration", STRYKER_LIST, "?? []"],
-  [109, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
-  [118, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
-  [143, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
-  [144, "StringLiteral", "``", "fileName: `${story}.md`"],
-  [150, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
-  [151, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
+  [69, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
+  [69, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
+  [69, "ConditionalExpression", "false", RUN_GUARD],
+  [77, "OptionalChaining", "summary.criteria", "summary?.criteria"],
+  [77, "ArrayDeclaration", STRYKER_LIST, "?? []"],
+  [112, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
+  [121, "ArrayDeclaration", STRYKER_LIST, "const anchors: string[] = []"],
+  [146, "StringLiteral", STRYKER_TEXT, 'storyPath))) ?? ""'],
+  [147, "StringLiteral", "``", "fileName: `${story}.md`"],
+  [153, "ArrayDeclaration", STRYKER_LIST, "summary?.dependsOn.map((cited) => cited.id) ?? []"],
+  [154, "ArrayDeclaration", STRYKER_LIST, "summary?.rules.map((cited) => cited.id) ?? []"],
 ];
 
 function located(result: GateRecord): string[] {
