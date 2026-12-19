@@ -150,7 +150,7 @@ async function proposalFiles(root: string, folder: string): Promise<{ readonly p
 const DOSSIER_NAMES = ["domain.md", "decisions.md", "questions.md", "answers.md"] as const;
 
 /** The input of the design verdict prompt: the dossier files that exist and the rules they cite. */
-async function designPrompt(root: string, target: string, folder: string, templates: Awaited<ReturnType<typeof promptTemplates>>, items: readonly string[], checklistText: string): Promise<string> {
+async function designPrompt(root: string, target: string, folder: string, templates: Awaited<ReturnType<typeof promptTemplates>>, items: readonly string[], checklistText: string): Promise<{ readonly prompt: string } | { readonly missing: string }> {
   const read = async (name: string): Promise<{ readonly path: string; readonly text: string } | undefined> => {
     const text = await nodeFs.readText(join(root, folder, "dossier", name));
     return text === undefined ? undefined : { path: `${folder}/dossier/${name}`, text };
@@ -160,8 +160,11 @@ async function designPrompt(root: string, target: string, folder: string, templa
   const text = (name: string): string | undefined => dossier.find((file) => file.path.endsWith(`/${name}`))?.text;
   const parsed = readDossier({ domain: text("domain.md"), decisions: text("decisions.md"), questions: text("questions.md"), answers: text("answers.md") });
   const ids = [...new Set([...parsed.decisions.flatMap((item) => item.cites), ...parsed.questions.flatMap((item) => item.rules)])].sort();
-  const rules = await Promise.all(ids.map(async (id) => ({ id, path: `.factory/rules/${id}.md`, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
-  return designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "" }, dossier, rules, items, checklistText });
+  const read2 = await Promise.all(ids.map(async (id) => ({ id, path: `.factory/rules/${id}.md`, text: await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`)) })));
+  const absent = read2.find((rule) => rule.text === undefined);
+  if (absent !== undefined) return { missing: absent.path };
+  const rules = read2.map((rule) => ({ ...rule, text: rule.text ?? "" }));
+  return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "" }, dossier, rules, items, checklistText }) };
 }
 
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
@@ -188,8 +191,10 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });
   const templates = await promptTemplates();
-  const prompt = stage === "design" && isRequest
-    ? await designPrompt(root, target, folder, templates, items, checklistText)
+  const design = stage === "design" && isRequest ? await designPrompt(root, target, folder, templates, items, checklistText) : undefined;
+  if (design !== undefined && "missing" in design) return { record: invalidVerdict(record, `a cited rule has no file: ${design.missing}`) };
+  const prompt = design !== undefined
+    ? design.prompt
     : isBreakdown
     ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
     : isPlan
