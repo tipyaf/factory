@@ -1,5 +1,6 @@
 import { checkCommand } from "./commands/check.ts";
 import { contextCommand } from "./commands/context.ts";
+import { designCommand } from "./commands/design.ts";
 import { gateCommand } from "./commands/gate.ts";
 import { inboxCommand, questionCommand } from "./commands/inbox.ts";
 import { levelCommand } from "./commands/level.ts";
@@ -24,5 +25,6 @@ export function defaultRegistry(): Registry {
   registry.register(inboxCommand);
   registry.register(questionCommand);
   registry.register(contextCommand);
+  registry.register(designCommand);
   return registry;
 }
