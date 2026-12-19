@@ -14,6 +14,7 @@ import {
 } from "../../measure/status-format.ts";
 import { inFlight, lotStatus, requestStatus, type StatusFacts } from "../../measure/status.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
+import { defaultRegistry } from "../commands.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command } from "../registry.ts";
 
@@ -84,7 +85,7 @@ async function runCheck(context: Parameters<Command["run"]>[0], args: readonly s
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
-  const read = await readExitFacts(root, { clones: options.clones });
+  const read = await readExitFacts(root, { clones: options.clones, commands: defaultRegistry().list().map((command) => command.name) });
   if (!read.ok) {
     if (options.json && !read.usage) context.stdout(JSON.stringify({ ok: false, problems: read.problems }) + "\n");
     context.stderr(read.problems.map((item) => `${item.code}: ${item.message}\n`).join(""));

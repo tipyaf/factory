@@ -1,5 +1,8 @@
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
+import type { DocFacts } from "../check/doc-invariants.ts";
+import { gateStatus } from "../gate/run.ts";
+import { requestStatus } from "../measure/status.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
 import { parseRecords, waveOf } from "../measure/status-format.ts";
@@ -165,7 +168,7 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
 export type ExitRead = Exclude<StatusRead, { ok: true }> | { readonly ok: true; readonly facts: ExitFacts; readonly main: { readonly ref: string; readonly sha: string }; readonly sourceProblems: readonly Problem[] };
 
 /** The facts of `fx status check`: those of `fx status`, the main branch's `.factory/state/*.jsonl` files, its project level and its 03-waves. */
-export async function readExitFacts(root: string, options: StatusReadOptions): Promise<ExitRead> {
+export async function readExitFacts(root: string, options: StatusReadOptions & { readonly commands?: readonly string[] }): Promise<ExitRead> {
   const read = await readStatusFacts(root, { ...options, lenient: true });
   if (!read.ok) return read;
   const { sha } = read.main;
@@ -176,5 +179,37 @@ export async function readExitFacts(root: string, options: StatusReadOptions): P
   const autonomyLevel = readProjectLevel((await show(root, sha, ".factory/project.yaml")) ?? "");
   const wavesDoc = (await nodeFs.readText(join(root, WAVES))) ?? "";
   const counts = await storyCounts(root, [...new Set(read.facts.plan.lots.flatMap((lot) => lot.requests))]);
-  return { ok: true, main: read.main, facts: { ...read.facts, autonomyLevel, stateFiles, wavesDoc, storyCounts: counts }, sourceProblems: read.sourceProblems };
+  const docs = await readDocFacts(root, read.facts, options.commands ?? []);
+  return { ok: true, main: read.main, facts: { ...read.facts, autonomyLevel, stateFiles, wavesDoc, storyCounts: counts, docs }, sourceProblems: read.sourceProblems };
+}
+
+const DOC_FILES = ["README.md", "docs/bootstrap/README.md", ".factory/plan.yaml", "docs/bootstrap/04-user-needs.md", "docs/decisions/README.md", "docs/analyses/README.md", "docs/kernel/fx-commands.md"];
+const DOC_FOLDERS = ["docs/decisions", "docs/analyses"];
+
+/** The documents of the working tree, the registry's names and the gate freshness of the stories of requests not yet built. */
+async function readDocFacts(root: string, facts: StatusFacts, commands: readonly string[]): Promise<DocFacts> {
+  const files: Record<string, string> = {};
+  const lists: Record<string, readonly string[]> = {};
+  const add = async (path: string): Promise<void> => {
+    const text = await nodeFs.readText(join(root, path));
+    if (text !== undefined) files[path] = text;
+  };
+  for (const path of [WAVES, ...DOC_FILES]) await add(path);
+  for (const folder of DOC_FOLDERS) {
+    const entries = await nodeFs.list(join(root, folder));
+    lists[folder] = entries;
+    for (const name of entries) if (/^ADR-.*\.md$/.test(name)) await add(`${folder}/${name}`);
+  }
+  for (const id of Object.keys(facts.requests)) await add(`${REQUESTS}/${id}/request.md`);
+  const records = facts.sources.filter((source) => source.main).flatMap((source) => source.gates);
+  const gates: DocFacts["gates"][number][] = [];
+  for (const [id, request] of Object.entries(facts.requests)) {
+    const state = requestStatus(facts, id).state;
+    if (state !== "specified" && state !== "building") continue;
+    for (const story of request.stories) {
+      const target = `${id}/${story}`;
+      gates.push({ story: target, state, status: await gateStatus(records, target, root, nodeFs) });
+    }
+  }
+  return { files, lists, commands, gates };
 }

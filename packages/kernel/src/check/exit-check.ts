@@ -1,3 +1,4 @@
+import { docInvariants, type DocFacts } from "./doc-invariants.ts";
 import { STAGES } from "../gate/required-items.ts";
 import type { LotStatus, StatusFacts } from "../measure/status.ts";
 import { renderPlanTables } from "../spec/plan-render.ts";
@@ -13,6 +14,8 @@ export interface ExitFacts extends StatusFacts {
   readonly wavesDoc: string;
   /** The story counts the tables are rendered with; the request folders' stories when absent. */
   readonly storyCounts?: Readonly<Record<string, number>>;
+  /** The documents of invariants 3, 6, 7, 8 and 9 (REQ-044/S-6); no document invariant is checked when absent. */
+  readonly docs?: DocFacts;
 }
 
 export interface ExitProblem {
@@ -164,5 +167,5 @@ function limitProblems(facts: ExitFacts, statuses: readonly LotStatus[], today: 
 
 /** The problems of the plan, the records and the request folders taken together (invariants 1, 2, 4, 5, 10 and the lot limits). Pure. */
 export function exitCheck(facts: ExitFacts, statuses: readonly LotStatus[], today: string): readonly ExitProblem[] {
-  return [...planProblems(facts), ...recordProblems(facts), ...schemaProblems(facts.stateFiles), ...levelProblems(facts), ...limitProblems(facts, statuses, today)];
+  return [...planProblems(facts), ...recordProblems(facts), ...schemaProblems(facts.stateFiles), ...levelProblems(facts), ...limitProblems(facts, statuses, today), ...(facts.docs === undefined ? [] : docInvariants(facts.docs))];
 }
