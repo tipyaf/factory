@@ -3,7 +3,8 @@ import { findSection, problem } from "../spec/common.ts";
 import { scopeNeeds } from "../spec/breakdown.ts";
 import { checkRequestSource } from "../spec/request.ts";
 import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
-import { ruleSections, render, type PromptTemplates } from "./prompts.ts";
+import { designReadinessProblem, type DesignReadiness } from "./design.ts";
+import { neutralise, ruleSections, render, type PromptTemplates } from "./prompts.ts";
 import type { StagePolicy } from "./spec-stage.ts";
 
 /** What the planner may leave in the request folder; `request.md` is staged to prove it unchanged, never copied. */
@@ -19,6 +20,8 @@ export interface BreakdownPlanInput {
   readonly requestText: string | undefined;
   /** The files already in the request folder, each as `<folder>/<name>`. */
   readonly existing: readonly string[];
+  /** The readiness of the request's dossier, given when the request has a `dossier` folder (REQ-032/S-7). */
+  readonly dossier?: { readonly readiness: DesignReadiness };
 }
 
 export interface BreakdownPlan {
@@ -67,6 +70,8 @@ export function breakdownPlan(input: BreakdownPlanInput): BreakdownPlan {
       problems.push({ ...problem("BREAKDOWN_WRITE_REQUEST_INVALID", "section `Scope` has no list item: the planner has no need to map", findSection(read.file, "Scope")?.heading ?? 1), path });
     }
   }
+  const refusal = input.dossier === undefined ? null : designReadinessProblem(request, input.dossier.readiness);
+  if (refusal !== null) problems.push({ ...refusal, code: "BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED" });
   return { problems };
 }
 
@@ -84,6 +89,12 @@ export interface BreakdownPromptInput {
   readonly rules: readonly { readonly id: string; readonly text: string }[];
   readonly writablePaths: readonly string[];
   readonly templates: PromptTemplates;
+  /** The repository-relative path and text of each dossier file that exists. */
+  readonly dossier?: readonly { readonly path: string; readonly text: string }[];
+}
+
+function quote(path: string, text: string): string {
+  return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
 }
 
 /** The prompt of a planner run. Pure. */
@@ -97,6 +108,7 @@ export function breakdownPrompt(input: BreakdownPromptInput): string {
     needs: needs.join("\n"),
     components: components.join("\n"),
     rules: ruleSections(input.rules),
+    dossier: (input.dossier ?? []).map((file) => quote(file.path, file.text)).join("\n\n"),
     writable: input.writablePaths.map((path) => `- ${path}`).join("\n"),
   });
 }
