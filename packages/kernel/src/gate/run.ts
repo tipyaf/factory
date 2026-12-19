@@ -6,12 +6,13 @@ import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import type { StepRecord } from "../story/steps.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
 import { decisionWithoutUnit } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
-import { missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, storyFiles } from "./request-files.ts";
+import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, storyFiles } from "./request-files.ts";
 import { stagesOf, targetKind } from "./required-items.ts";
 import type { Stage } from "./required-items.ts";
 
@@ -24,6 +25,8 @@ export interface GateInput {
   readonly fs: SpecFs;
   /** Every gate record so far, oldest first. */
   readonly records: readonly GateRecord[];
+  /** Every step record so far, oldest first; absent means none. */
+  readonly steps?: readonly StepRecord[];
   readonly level: string;
   readonly at: string;
 }
@@ -104,7 +107,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
 
   const problems: RecordedProblem[] = [];
   const specs = await checkProjectSpecs(root, join(root, folder), isRequest ? storiesOnly(fs) : fs);
-  const waiting = isRequest && (stage === "architecture" || stage === "breakdown") && (await storyFiles(fs, join(root, folder))).length === 0;
+  const waiting = isRequest && (stage === "architecture" || stage === "breakdown" || stage === "design") && (await storyFiles(fs, join(root, folder))).length === 0;
   const kept = ownProblems(isRequest ? stage : undefined, folder, specs.problems).filter((item) => !(waiting && item.code === "SECTION_MISSING" && item.message === "missing section `Stories`" && (stage !== "breakdown" || item.path === `${folder}/request.md`)));
   problems.push(...kept.map((item) => recorded(item, "")));
   const planText = isRequest && stage === "architecture" ? await fs.readText(join(root, folder, "architecture.md")) : undefined;
@@ -133,7 +136,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     extra = [`${folder}/architecture.md`];
   }
   if (isRequest) {
-    const found = await requestUpstream({ root, folder, request, stage, planText, records: input.records, fs });
+    const found = await requestUpstream({ root, folder, request, stage, planText, records: input.records, ...(input.steps === undefined ? {} : { steps: input.steps }), fs });
     stories = found.stories;
     rules = found.rules;
     extra = found.extra ?? extra;
@@ -175,7 +178,9 @@ export async function gateStatus(
   for (const stage of stagesOf(target)) {
     const latest = latestRecord(records, stage, target);
     const valid = latest?.result === "pass" && (await checkGateRecord(latest, root, fs)).length === 0;
-    status[stage] = valid ? latest : null;
+    const dossierStage = stage === "design" || (stage === "breakdown" && (await fs.isDirectory(join(root, `.factory/requests/${target}/dossier`))));
+    const complete = valid && (!dossierStage || (await dossierRecorded(latest, target, root, fs)));
+    status[stage] = complete ? latest : null;
   }
   return status;
 }

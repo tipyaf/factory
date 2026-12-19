@@ -334,8 +334,8 @@ const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interface
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
-    .split(/\r\n|\r|\n/)
-    .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
@@ -391,5 +391,34 @@ export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): stri
     "breakdown-text": neutralise(input.breakdownText.trim()),
     "checklist-path": input.checklistPath ?? `${input.requestPath.replace(/[^/]*$/, "")}checklists/breakdown.yaml`,
     checklist: neutralise(input.checklistText.trim()),
+  });
+}
+
+export interface DesignVerdictPromptInput {
+  readonly target: string;
+  readonly request: { readonly path: string; readonly text: string };
+  readonly dossier: readonly { readonly path: string; readonly text: string }[];
+  readonly rules: readonly { readonly id: string; readonly path: string; readonly text: string }[];
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly templates: PromptTemplates;
+}
+
+const DESIGN_RULE_ITEMS: readonly string[] = ["request-faithful", "rules-respected", "english"];
+
+/** The prompt of a verifier run that judges the semantic items of a request's design gate (REQ-032/S-3). Pure. */
+export function designVerdictPrompt(input: DesignVerdictPromptInput): string {
+  return render(input.templates, "design-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        return DESIGN_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `design-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
+      })
+      .join(""),
+    "request-path": input.request.path,
+    "request-text": input.request.text.trim(),
+    dossier: input.dossier.map((file) => `\n${quote(file.path, file.text)}\n`).join(""),
+    rules: ruleSections(input.rules),
+    checklist: input.checklistText.trim(),
   });
 }

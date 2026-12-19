@@ -13,7 +13,7 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
   requests/
     REQ-001/
       request.md             the request and its design summary
-      dossier/               design questions, decisions, mockups (from W2)
+      dossier/               domain.md, decisions.md, questions.md, answers.md (from W2, REQ-032)
       architecture.md        the technical plan (from W2)
       adr/P-<n>.md           ADR proposals, one file each (from W2)
       breakdown.md           the planner's breakdown of the request into stories (from W2)
@@ -207,6 +207,81 @@ One pure function reads it.
 
 ## Consequences
 The two share one parse.
+```
+
+## Dossier files
+
+`dossier/` in the request folder holds the design dossier: `domain.md`, `decisions.md` and `questions.md` are required, `answers.md` is optional (no one has answered yet). Entries whose name starts with a dot are ignored; any other file is `DOSSIER_FILE_UNKNOWN`. Each file has front matter `format: 1` and `request: REQ-nnn` (the folder's name), nothing else, and its level-2 sections required and none other, none blank. A field line reads `<Name>: <value>`, once each.
+
+- **`domain.md`**: sections, in this order, `Actors`, `Data`, `Business rules`, `Edge cases`, `Permissions`, `Volumes`. `Business rules` holds items `- R-<n> — <text>`, numbered from 1 without a gap; other lines are free text.
+- **`decisions.md`**: one section, `Decisions`, with one `### D-<n> — <title>` heading per decision, numbered from 1 without a gap. Fields: `Decided by: user` or `factory`; `Cites: <ID>, <ID>` or `none` (rule IDs); `Why: <text>`; optionally `Question: Q-<n>`. `Decided by: user` needs a `Question` that `answers.md` answers.
+- **`questions.md`**: one section, `Questions`, reading `None.` or holding one `### Q-<n> — <title>` heading per question, numbered from 1 without a gap. Fields, all required: `Question`, `Blocking: yes` or `no`, `Blocks`, `Recommended`, `Why`, `Rules: <ID>, <ID>` or `none`.
+- **`answers.md`**: written by the kernel, never by the designer. One section, `Answers`, with one `### Q-<n>` heading per answered question, each once, naming a question of `questions.md`. Fields, both required: `Answer: <text>` and `Source: typed` or `recommended`.
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Actors
+A maintainer.
+
+## Data
+The request folder.
+
+## Business rules
+- R-1 — A request has one dossier.
+
+## Edge cases
+A request with no scope.
+
+## Permissions
+Any maintainer.
+
+## Volumes
+One dossier per request.
+```
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Decisions
+
+### D-1 — Keep one dossier per request
+Decided by: factory
+Cites: CODE-002
+Why: the request is the unit of design.
+Question: Q-1
+```
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Questions
+
+### Q-1 — Who validates
+Question: Who validates the dossier?
+Blocking: no
+Blocks: nothing
+Recommended: the maintainer
+Why: only a person validates
+Rules: none
+```
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Answers
+
+### Q-1
+Answer: the maintainer
+Source: recommended
 ```
 
 ## Gate checklist
