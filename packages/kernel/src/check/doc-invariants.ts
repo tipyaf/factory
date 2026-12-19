@@ -36,7 +36,7 @@ function lines(text: string): string[] {
 }
 
 function cells(row: string): string[] {
-  return row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  return row.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
 }
 
 function statusWords(docs: DocFacts): DocProblem[] {
@@ -45,7 +45,7 @@ function statusWords(docs: DocFacts): DocProblem[] {
     const text = docs.files[path];
     if (text === undefined) continue;
     lines(text).forEach((raw, index) => {
-      const match = STATUS_WORD.exec(raw.replace(/`[^`]*`/g, ""));
+      const match = STATUS_WORD.exec(raw.replace(/(`+)(.+?)\1/g, ""));
       if (match !== null) {
         problems.push({ code: "EXIT_STATUS_WORD", path, line: index + 1, message: `${path} line ${String(index + 1)} has the status word \`${match[0]}\`; statuses are generated, not written` });
       }
@@ -104,7 +104,7 @@ function adrProblems(docs: DocFacts): DocProblem[] {
   const rowed = new Set<string>();
   lines(index).forEach((raw, position) => {
     const row = cells(raw);
-    const file = /\((ADR-[^)\s]*\.md)\)/.exec(row[0] ?? "")?.[1];
+    const file = /\(\s*(?:\.\/)?(ADR-[^)\s#]*\.md)(?:#[^)\s]*)?\s*\)/.exec(row[0] ?? "")?.[1];
     if (!raw.trim().startsWith("|") || file === undefined) return;
     rowed.add(file);
     const text = docs.files[`${ADRS}/${file}`];
@@ -124,15 +124,27 @@ function analysisProblems(docs: DocFacts): DocProblem[] {
   const path = `${ANALYSES}/README.md`;
   const index = docs.files[path];
   if (index === undefined) return [];
+  const linked = new Set([...index.matchAll(/\]\(\s*(?:\.\/)?([^)\s#]*)(?:#[^)\s]*)?\s*\)/g)].map((match) => match[1] ?? ""));
   return (docs.lists[ANALYSES] ?? [])
-    .filter((name) => name.endsWith(".md") && name !== "README.md" && !index.includes(`(${name})`) && !index.includes(`(${name}#`))
+    .filter((name) => name.endsWith(".md") && name !== "README.md" && !linked.has(name))
     .map((name) => ({ code: "EXIT_ANALYSIS_INDEX", path, message: `${name} is not linked by the analyses index` }));
 }
 
 function commandProblems(docs: DocFacts): DocProblem[] {
   const text = docs.files[COMMANDS];
   if (text === undefined) return [];
-  const headings = new Set(lines(text).map((raw) => raw.trim()));
+  const headings = new Set<string>();
+  let fence: string | undefined;
+  for (const raw of lines(text)) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(raw)?.[1];
+    if (fence !== undefined) {
+      if (mark !== undefined && mark[0] === fence[0] && mark.length >= fence.length) fence = undefined;
+    } else if (mark !== undefined) {
+      fence = mark;
+    } else {
+      headings.add(raw.trim());
+    }
+  }
   return docs.commands
     .filter((name) => !headings.has(`## \`fx ${name}\``))
     .map((name) => ({ code: "EXIT_COMMAND_UNDOCUMENTED", path: COMMANDS, message: `the command \`fx ${name}\` has no heading in ${COMMANDS}` }));
