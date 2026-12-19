@@ -10,8 +10,13 @@ const DOMAIN_SECTIONS = ["Actors", "Data", "Business rules", "Edge cases", "Perm
 const BUSINESS_RULE = /^- R-(\d+) — (\S.*)$/;
 const DECISION_HEADING = /^D-(\d+) — (\S.*)$/;
 const QUESTION_HEADING = /^Q-(\d+) — (\S.*)$/;
-const ANSWER_HEADING = /^Q-\d+$/;
-const QUESTION_ID = /^Q-\d+$/;
+const ANSWER_HEADING = /^Q-(\d+)$/;
+const QUESTION_ID = /^Q-(\d+)$/;
+
+function canonicalQuestion(value: string): string {
+  const match = QUESTION_ID.exec(value);
+  return match === null ? value : `Q-${String(Number(match[1]))}`;
+}
 const FIELD = /^([^:]+):(.*)$/;
 
 export interface BusinessRule {
@@ -148,7 +153,7 @@ function readFields(code: string, id: string, block: Block, specs: Readonly<Reco
   for (const row of block.rows) {
     const match = FIELD.exec(row.text);
     const name = match?.[1]?.trim() ?? "";
-    const spec = specs[name];
+    const spec = Object.hasOwn(specs, name) ? specs[name] : undefined;
     if (match === null || spec === undefined) {
       problems.push(problem(code, `${id}: this line is not a field`, row.line));
       continue;
@@ -192,6 +197,10 @@ function readShell(source: string, request: string, sections: readonly string[])
   }
   problems.push(...checkSections(file, { required: sections, optional: [] }));
   for (const name of sections) {
+    const headings = file.headings.filter((heading) => heading.level === 2 && heading.text === name);
+    for (const again of headings.slice(1)) {
+      problems.push(problem("SECTION_UNKNOWN", `section \`${name}\` is given twice`, again.line));
+    }
     const section = findSection(file, name);
     if (section !== undefined && sectionIsBlank(section)) {
       problems.push(problem("SECTION_EMPTY", `section \`${name}\` is empty`, section.heading));
@@ -252,7 +261,8 @@ function analyzeDecisions(source: string, context: Context): Analysis<Decision> 
       Question: { required: false, valid: (value) => QUESTION_ID.test(value), expected: "`Q-<n>`" },
     });
     problems.push(...fields.problems, ...unknownRules(fields, "Cites", context.ruleIds));
-    const question = fields.values.get("Question");
+    const raw = fields.values.get("Question");
+    const question = raw === undefined ? undefined : { line: raw.line, text: canonicalQuestion(raw.text) };
     if (question !== undefined && context.questionIds !== undefined && !context.questionIds.has(question.text)) {
       problems.push(problem("DOSSIER_QUESTION_UNKNOWN", `${question.text} is not a question of questions.md`, question.line));
     }
@@ -276,6 +286,7 @@ function analyzeDecisions(source: string, context: Context): Analysis<Decision> 
 
 interface QuestionAnalysis extends Analysis<DossierQuestion> {
   readonly headingIds: Set<string>;
+  readonly readable: boolean;
 }
 
 function analyzeQuestions(source: string, context: Context): QuestionAnalysis {
@@ -283,7 +294,8 @@ function analyzeQuestions(source: string, context: Context): QuestionAnalysis {
   const entries: DossierQuestion[] = [];
   const headingIds = new Set<string>();
   const section = file === undefined ? undefined : findSection(file, "Questions");
-  if (file === undefined || section === undefined || sectionIsBlank(section)) return { problems, entries, headingIds };
+  const readable = file !== undefined;
+  if (file === undefined || section === undefined || sectionIsBlank(section)) return { problems, entries, headingIds, readable };
   const { pre, blocks } = splitBlocks(file, section);
   const forms = blocks.map((block) => QUESTION_HEADING.exec(block.heading.text));
   if (!forms.some((form) => form !== null)) {
@@ -292,7 +304,7 @@ function analyzeQuestions(source: string, context: Context): QuestionAnalysis {
     if (!none && first !== undefined) {
       problems.push(problem("DOSSIER_QUESTION_HEADING", "a question starts with a `### Q-<n> — <title>` heading, or the section reads `None.`", first.line));
     }
-    return { problems, entries, headingIds };
+    return { problems, entries, headingIds, readable };
   }
   for (const row of pre) problems.push(problem("DOSSIER_QUESTION_HEADING", "a question starts with a `### Q-<n> — <title>` heading", row.line));
   let formed = 0;
@@ -330,7 +342,7 @@ function analyzeQuestions(source: string, context: Context): QuestionAnalysis {
       line: block.heading.line,
     });
   });
-  return { problems, entries, headingIds };
+  return { problems, entries, headingIds, readable };
 }
 
 function analyzeAnswers(source: string, context: Context): Analysis<Answer> {
@@ -342,8 +354,9 @@ function analyzeAnswers(source: string, context: Context): Analysis<Answer> {
   for (const row of pre) problems.push(problem("DOSSIER_ANSWER_HEADING", "an answer starts with a `### Q-<n>` heading", row.line));
   const answered = new Set<string>();
   for (const block of blocks) {
-    const id = block.heading.text;
-    if (!ANSWER_HEADING.test(id)) {
+    const heading = ANSWER_HEADING.exec(block.heading.text);
+    const id = `Q-${String(Number(heading?.[1]))}`;
+    if (heading === null) {
       problems.push(problem("DOSSIER_ANSWER_HEADING", "an answer heading must read `### Q-<n>`", block.heading.line));
       continue;
     }
@@ -371,7 +384,7 @@ function analyzeAnswers(source: string, context: Context): Analysis<Answer> {
 function analyze(texts: Partial<Record<DossierFile, string>>, request: string, ruleIds: ReadonlySet<string>) {
   const empty: Context = { request, ruleIds, questionIds: undefined, answered: new Set() };
   const questions = texts["questions.md"] === undefined ? undefined : analyzeQuestions(texts["questions.md"], empty);
-  const withQuestions: Context = { ...empty, questionIds: questions?.headingIds };
+  const withQuestions: Context = { ...empty, questionIds: questions?.readable === true ? questions.headingIds : undefined };
   const answers = texts["answers.md"] === undefined ? undefined : analyzeAnswers(texts["answers.md"], withQuestions);
   const context: Context = { ...withQuestions, answered: new Set(answers?.entries.map((entry) => entry.question)) };
   return {

@@ -10,6 +10,8 @@ import type { Problem } from "./read.ts";
 import { checkRequestSpecs } from "./references.ts";
 import { checkRuleSource } from "./rules.ts";
 
+const DOSSIER_FILES: ReadonlySet<string> = new Set(["domain.md", "decisions.md", "questions.md", "answers.md"]);
+
 export interface SpecReport {
   /** Every problem, with `path` relative to the root and `/` separators, sorted by path then line. */
   readonly problems: readonly Problem[];
@@ -124,14 +126,15 @@ export async function checkProjectSpecs(root: string, requestFolder: string | un
 
     const dossierDir = join(folder, "dossier");
     if (await fs.isDirectory(dossierDir)) {
-      const names = [...(await fs.list(dossierDir))].sort();
+      const listed = [...(await fs.list(dossierDir))].sort();
       const texts: Partial<Record<"domain.md" | "decisions.md" | "questions.md" | "answers.md", string>> = {};
       for (const name of ["domain.md", "decisions.md", "questions.md", "answers.md"] as const) {
-        const text = names.includes(name) ? await fs.readText(join(dossierDir, name)) : undefined;
+        const text = listed.includes(name) ? await fs.readText(join(dossierDir, name)) : undefined;
         if (text === undefined) continue;
         texts[name] = text;
         files++;
       }
+      const names = listed.filter((name) => !DOSSIER_FILES.has(name) || Object.hasOwn(texts, name));
       const designed = checkDossier({ request: basename(folder), names, texts, ruleIds });
       problems.push(...designed.map((item) => ({ ...item, path: shown(join(folder, item.path ?? "")) })));
     }
