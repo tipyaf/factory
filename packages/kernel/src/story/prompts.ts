@@ -199,11 +199,29 @@ export interface FixRedPromptInput {
   readonly rules: readonly { readonly id: string; readonly text: string }[];
   readonly findings: readonly ClassifiedFinding[];
   readonly testDir?: string;
+  /** The story's `max_tests_per_ac`; without it the prompt has no test budget section. */
+  readonly budget?: number;
+  /** The number of test titles that name each AC ID. */
+  readonly titleCounts?: Readonly<Record<string, number>>;
   /** Problems of the previous attempt's red gate. */
   readonly problems: readonly Problem[];
   readonly component?: string;
   readonly runners?: readonly PromptRunner[];
   readonly templates: PromptTemplates;
+}
+
+const FULL_MARK = " (full: add no title; add the finding's assertion to one of its existing tests so it fails now, or repair its failing test that the finding's proof names)";
+const FULL_RULE =
+  "When a criterion is full, do not add a test that names it: add the finding's assertion to one of its existing tests so that test fails now, or repair its failing test that the finding's proof names; when neither proves the finding, leave it without a new test and the factory stops the round for a spec amend.";
+
+/** The body of the `## Test budget` section: the budget, one line per criterion of the findings, the rule. Pure. */
+export function budgetLines(budget: number, findings: readonly ClassifiedFinding[], titleCounts: Readonly<Record<string, number>> | undefined): string {
+  const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))].sort();
+  const lines = criteria.map((criterion) => {
+    const count = titleCounts?.[criterion] ?? 0;
+    return `- ${criterion}: ${String(count)} of ${String(budget)} titles used${count >= budget ? FULL_MARK : ""}`;
+  });
+  return [`At most ${String(budget)} tests per AC. Titles already committed for the criteria of the findings:`, ...lines, FULL_RULE].join("\n");
 }
 
 /** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
@@ -212,6 +230,7 @@ export function fixRedPrompt(input: FixRedPromptInput): string {
     target: input.target,
     folder: input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`),
     findings: findingLines(input.findings, input.templates),
+    budget: input.budget === undefined ? "" : budgetLines(input.budget, input.findings, input.titleCounts),
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),

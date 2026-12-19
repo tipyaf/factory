@@ -10,7 +10,8 @@ import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRoun
 import { fixRedPrompt } from "../story/prompts.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
-import { checkRed, isUnder, storyTestFiles } from "../story/red.ts";
+import { testTitles } from "../check/coverage.ts";
+import { checkRed, isUnder, storyTestFiles, titleNamesCriterion } from "../story/red.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
@@ -45,9 +46,23 @@ interface RoundGate {
  * the tests the round added (hotfix after REQ-012/S-4: an unchanged test of an edited file is not judged).
  */
 async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFinding[]): Promise<RoundGate> {
+  return roundTestGate(context, findingCriteria(findings), await fixBudget(context), true);
+}
+
+function findingCriteria(findings: readonly ClassifiedFinding[]): string[] {
+  return [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))];
+}
+
+/** The story's test budget, else the project's. */
+async function fixBudget(context: StoryContext): Promise<number> {
   const parsed = parseSpecText(context.storyText);
-  const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(context.root, ".factory", "project.yaml"))) ?? ""));
-  return roundTestGate(context, [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))], budget, true);
+  return testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(context.root, ".factory", "project.yaml"))) ?? ""));
+}
+
+/** The titles of the story's test files at the branch tip that name each criterion. */
+async function titleCounts(context: StoryContext, criteria: readonly string[]): Promise<Record<string, number>> {
+  const titles = Object.values(await storyTestSources(context, context.names.worktree)).flatMap((source) => testTitles(source));
+  return Object.fromEntries(criteria.map((criterion) => [criterion, titles.filter((title) => titleNamesCriterion(title, criterion)).length]));
 }
 
 /**
@@ -170,11 +185,13 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
   const subject = `test(${target}): review`;
+  const budget = await fixBudget(context);
+  const counts = await titleCounts(context, findingCriteria(findings));
   let problems: readonly Problem[] = [];
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
-    const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, testDir, problems, component: context.componentPath, runners });
+    const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, budget, titleCounts: counts, testDir, problems, component: context.componentPath, runners });
     const tip = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
     const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
     const moved = run.ok ? await checkStoryBranch(context, tip) : [];
