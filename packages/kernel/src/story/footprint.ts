@@ -102,5 +102,6 @@ export function parallelGroups(stories: readonly OrderedStory[]): ParallelGroups
     level.set(id, layer);
     (groups[layer] ??= []).push(id);
   }
-  return { groups, problems };
+  const byNumber = (a: string, b: string): number => Number(a.replace(/^S-/, "")) - Number(b.replace(/^S-/, ""));
+  return { groups: groups.map((group) => group.sort(byNumber)), problems };
 }
