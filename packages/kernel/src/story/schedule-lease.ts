@@ -48,6 +48,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The lease file's text as a lease; `undefined` for anything that is not one. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
 export function parseLease(text: string): Lease | undefined {
   let value: unknown;
   try {
@@ -60,7 +62,7 @@ export function parseLease(text: string): Lease | undefined {
   if (typeof token !== "string" || !TOKEN.test(token)) return undefined;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
   if (typeof host !== "string" || host === "") return undefined;
-  if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return undefined;
+  if (typeof startedAt !== "string" || !ISO_TIME.test(startedAt) || Number.isNaN(Date.parse(startedAt))) return undefined;
   return { format: 1, token, pid, host, startedAt };
 }
 

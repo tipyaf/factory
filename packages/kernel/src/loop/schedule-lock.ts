@@ -132,7 +132,7 @@ type Seen =
   | { readonly kind: "read"; readonly fd: number; readonly text: string; readonly modifiedAt: number; readonly identity: FileIdentity };
 
 /** The descriptors of the leases this process holds: a closed number may be reused by another file. */
-const held = new Set<number>();
+const held = new Map<number, string>();
 
 function resolve(hooks: LeaseHooks): Resolved {
   return {
@@ -370,7 +370,7 @@ async function createLease(ctx: Context): Promise<AcquireResult | undefined> {
     await fsyncFd(fd);
     await touch(fd, hooks.now());
     await unlinkQuietly(join(real, STOP_FILE));
-    held.add(fd);
+    held.set(fd, fields.token);
     return { ok: true, lease: { ...fields, path, fd, ...identity } };
   } catch (error) {
     await closeQuietly(fd);
@@ -478,12 +478,14 @@ export async function acquireLease(root: string, hooks: LeaseHooks = {}): Promis
 export async function renewLease(root: string, lease: HeldLease, hooks: LeaseHooks = {}): Promise<LockProblem[]> {
   const resolved = resolve(hooks);
   const lost = [problemAt(SCHEDULE_LOCK_LOST, LEASE_FILE, "the scheduler's lease was replaced or removed; it stops")];
-  if (!held.has(lease.fd)) return lost;
+  if (held.get(lease.fd) !== lease.token) return lost;
   try {
     await touch(lease.fd, resolved.now());
     const own = await fstatFd(lease.fd);
     if (own.nlink !== 1) return lost;
     const real = await realpathOf(root);
+    const folders = await checkFolders(real, resolved.uid(), false);
+    if (folders.missing || folders.problems.length > 0) return lost;
     const info = await lstatIfAny(join(real, LEASE_FILE));
     if (info === undefined) return lost;
     return fileVerdict(entryOf(info), resolved.uid(), lease) === "ok" ? [] : lost;
@@ -494,7 +496,8 @@ export async function renewLease(root: string, lease: HeldLease, hooks: LeaseHoo
 
 /** Closes the lease and removes its file when the path still holds it; releasing a lease that is gone is not an error. */
 export async function releaseLease(root: string, lease: HeldLease, hooks: LeaseHooks = {}): Promise<LockProblem[]> {
-  if (!held.delete(lease.fd)) return [];
+  if (held.get(lease.fd) !== lease.token) return [];
+  held.delete(lease.fd);
   const resolved = resolve(hooks);
   try {
     const real = await realpathOf(root);
@@ -561,7 +564,8 @@ export async function requestStop(root: string, hooks: LeaseHooks = {}): Promise
 export async function stopRequested(root: string): Promise<boolean> {
   try {
     const real = await realpathOf(root);
-    return (await lstatIfAny(join(real, STOP_FILE))) !== undefined;
+    await lstatPath(join(real, STOP_FILE));
+    return true;
   } catch (error) {
     return codeOf(error) !== "ENOENT";
   }
