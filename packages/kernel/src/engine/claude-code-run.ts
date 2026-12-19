@@ -21,7 +21,7 @@ import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { pathProblems, sandboxProblems } from "../story/sandbox.ts";
 import { buildInvocation } from "./invocation.ts";
-import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
+import { agentPathOf, agentSandboxInput, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -210,9 +210,9 @@ class LiveRun {
 
 /** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
-  const unavailable = sandboxProblems({ platform: process.platform, sandboxExec: hasSandboxExec() });
-  if (unavailable.length > 0) return { ok: false, problems: unavailable };
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
+  const unavailable = sandboxProblems(await agentSandboxInput(agentPathOf(process.env, readable)), "agent");
+  if (unavailable.length > 0) return { ok: false, problems: unavailable };
   const home = await realpath(homedir()).catch(() => homedir());
   const unsafe = pathProblems({ home, paths: await withRealPaths([input.workdir, ...readable]) });
   if (unsafe.length > 0) return { ok: false, problems: unsafe };

@@ -1,7 +1,11 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { accessSync, constants, existsSync } from "node:fs";
+import { lstat, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { bwrapBaseArgs, type LinuxFacts, type SandboxFactsInput, type ToolFacts } from "../story/sandbox.ts";
+import { agentEnv, proofEnv, sandboxPath } from "./env.ts";
 
 /** Where the run's temporary folder is made: outside the home folder and outside `/private/var/folders`. */
 const TEMP_PARENT = "/private/tmp/";
@@ -9,6 +13,103 @@ const TEMP_PARENT = "/private/tmp/";
 /** The `/usr/bin/sandbox-exec` check of `sandboxProblems`. */
 export function hasSandboxExec(): boolean {
   return existsSync("/usr/bin/sandbox-exec");
+}
+
+const BWRAP = "/usr/bin/bwrap";
+const SOCAT = "/usr/bin/socat";
+const PROBE_TIMEOUT_MS = 10_000;
+
+/** What the Linux sandbox check needs, gathered once: the facts of `sandboxProblems` and the probe's arguments. */
+export interface SandboxFacts {
+  readonly sandboxExec: boolean;
+  readonly linux: Omit<LinuxFacts, "agentTools"> | undefined;
+  readonly probeArgs: string[];
+}
+
+async function toolFacts(fixed: string): Promise<ToolFacts | null> {
+  try {
+    const path = await realpath(fixed);
+    const info = await lstat(path);
+    return { path, uid: info.uid, mode: info.mode, file: info.isFile() };
+  } catch {
+    return null;
+  }
+}
+
+function run(program: string, args: readonly string[]): Promise<{ code: number; output: string } | null> {
+  return new Promise((done) => {
+    execFile(program, args, { env: proofEnv(process.env), timeout: PROBE_TIMEOUT_MS, encoding: "utf8" }, (error, stdout, stderr) => {
+      const output = `${stdout}${stderr}`;
+      const code = error === null ? 0 : (error as { code?: unknown }).code;
+      if (error === null) done({ code: 0, output: stdout });
+      else if (typeof code === "number") done({ code, output });
+      else done(error.killed ? { code: 124, output } : null);
+    });
+  });
+}
+
+const nonce = randomBytes(8).toString("hex");
+
+async function gather(): Promise<SandboxFacts> {
+  const sandboxExec = hasSandboxExec();
+  if (process.platform !== "linux") return { sandboxExec, linux: undefined, probeArgs: [] };
+  const [bwrap, socat] = [await toolFacts(BWRAP), await toolFacts(SOCAT)];
+  if (bwrap === null || socat === null) return { sandboxExec, linux: { bwrap, socat, version: null, probe: null }, probeArgs: [] };
+  const version = (await run(BWRAP, ["--version"]))?.output.split("\n")[0] ?? null;
+  const probeArgs = [...bwrapBaseArgs(), "--", "/bin/echo", nonce];
+  const result = await run(BWRAP, probeArgs);
+  return { sandboxExec, linux: { bwrap, socat, version, probe: result === null ? null : { ...result, nonce } }, probeArgs: result === null ? [] : probeArgs };
+}
+
+let cached: Promise<SandboxFacts> | undefined;
+
+/** The facts `sandboxProblems` needs, gathered once per process: fixed absolute paths only, never a `PATH` lookup. */
+export function sandboxFacts(): Promise<SandboxFacts> {
+  cached ??= gather();
+  return cached;
+}
+
+/** The input of `sandboxProblems` for an agent run that gets `pathVariable`: the facts, and on Linux the agent's lookup. */
+export async function agentSandboxInput(pathVariable: string): Promise<SandboxFactsInput> {
+  const facts = await sandboxFacts();
+  const base = { platform: process.platform, sandboxExec: facts.sandboxExec };
+  if (facts.linux === undefined) return base;
+  return { ...base, linux: { ...facts.linux, agentTools: await agentToolPaths(pathVariable) } };
+}
+
+/** The `PATH` an agent run gets from `env`: `agentEnv` then `sandboxPath`, as `buildInvocation` computes it. */
+export function agentPathOf(env: Readonly<Record<string, string | undefined>>, readable: readonly string[]): string {
+  const kept = agentEnv(env);
+  return sandboxPath(kept["PATH"] ?? "", kept["HOME"], readable);
+}
+
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where Claude Code's `PATH` lookup lands for `bwrap` and `socat`, as real paths. An empty or relative entry met before
+ * both are found stops the lookup (`unsafeEntry`), and each tool not found yet is `null`.
+ */
+export async function agentToolPaths(pathVariable: string): Promise<{ bwrap: string | null; socat: string | null; unsafeEntry?: string }> {
+  const found: { bwrap: string | null; socat: string | null; unsafeEntry?: string } = { bwrap: null, socat: null };
+  for (const folder of pathVariable.split(delimiter)) {
+    if (found.bwrap !== null && found.socat !== null) break;
+    if (folder === "" || !isAbsolute(folder)) {
+      found.unsafeEntry = folder;
+      break;
+    }
+    for (const name of ["bwrap", "socat"] as const) {
+      const path = join(folder, name);
+      if (found[name] === null && (await isFile(path)) && isExecutableFile(path)) found[name] = await realpath(path).catch(() => null);
+    }
+  }
+  return found;
 }
 
 async function isFile(path: string): Promise<boolean> {

@@ -33,15 +33,15 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
   };
 }
 
-/** `ENGINE_SANDBOX_UNAVAILABLE` unless the platform is macOS and `/usr/bin/sandbox-exec` exists. Pure. */
-export function sandboxProblems(input: { readonly platform: string; readonly sandboxExec: boolean }): Problem[] {
+/** `ENGINE_SANDBOX_UNAVAILABLE` unless macOS has `/usr/bin/sandbox-exec` or Linux passes `linuxProblems`. Pure. */
+export function sandboxProblems(input: SandboxFactsInput, use: SandboxUse): Problem[] {
+  if (input.platform === "linux") return linuxProblems(input.linux, use);
   if (input.platform !== "darwin") {
-    return [problem("ENGINE_SANDBOX_UNAVAILABLE", `the platform is ${input.platform}; agents run only in the macOS sandbox`, 1)];
+    return [unavailable(`the platform is ${input.platform}; agents run only in the macOS or Linux sandbox`)];
   }
-  if (!input.sandboxExec) {
-    return [problem("ENGINE_SANDBOX_UNAVAILABLE", "/usr/bin/sandbox-exec is missing; agents run only in the macOS sandbox", 1)];
-  }
-  return [];
+  if (input.sandboxExec) return [];
+  // macOS without the Seatbelt tool
+  return [unavailable("/usr/bin/sandbox-exec is missing; agents run only in the macOS sandbox")];
 }
 
 function isInside(path: string, folder: string): boolean {
@@ -96,7 +96,7 @@ export interface CommandProfileInput {
   readonly protectedPaths?: readonly string[] | undefined;
 }
 
-export interface CommandSandboxInput extends CommandProfileInput {
+export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts {
   readonly platform: string;
   readonly sandboxExec: boolean;
   readonly argv: readonly string[];
@@ -218,8 +218,9 @@ function unsafeCharacter(path: string): boolean {
  * temporary folder of its own; or the problems that forbid it. Pure.
  */
 export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
-  const unavailable = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec });
-  if (unavailable.length > 0) return { problems: unavailable };
+  const refused = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec, linux: input.linux }, "command");
+  if (refused.length > 0) return { problems: refused };
+  if (input.platform === "linux") return { problems: [unavailable("the Linux command sandbox is not built yet (REQ-045/S-3)")] };
   const problems: Problem[] = [];
   for (const path of [...input.readablePaths, ...input.writablePaths, ...(input.protectedPaths ?? [])]) {
     if (unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
@@ -236,3 +237,105 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
 export function commandTempRoot(tmp: string): string {
   return tmp === "/private/var/folders" || tmp.startsWith("/private/var/folders/") ? "/private/tmp" : tmp;
 }
+
+export interface ToolFacts {
+  readonly path: string;
+  readonly uid: number;
+  readonly mode: number;
+  readonly file: boolean;
+}
+
+export interface LinuxFacts {
+  readonly bwrap: ToolFacts | null;
+  readonly socat: ToolFacts | null;
+  readonly version: string | null;
+  readonly probe: { readonly code: number; readonly output: string; readonly nonce: string } | null;
+  readonly agentTools?: { readonly bwrap: string | null; readonly socat: string | null; readonly unsafeEntry?: string } | undefined;
+}
+
+export interface SandboxFactsInput {
+  readonly platform: string;
+  readonly sandboxExec: boolean;
+  readonly linux?: LinuxFacts | undefined;
+}
+
+export interface WithLinuxFacts {
+  readonly linux?: LinuxFacts | undefined;
+}
+
+export type SandboxUse = "agent" | "command";
+
+/** The arguments every bwrap command of the kernel starts with, before its own binds and the `--`. */
+export function bwrapBaseArgs(): string[] {
+  return ["--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
+}
+
+const BWRAP = "/usr/bin/bwrap";
+const SOCAT = "/usr/bin/socat";
+const MINIMUM_BWRAP = [0, 12, 0] as const;
+const NAMESPACE_REFUSED = /setting up uid map: Permission denied|No permissions to create new namespace/;
+
+const unavailable = (message: string): Problem => problem("ENGINE_SANDBOX_UNAVAILABLE", message, 1);
+
+function toolProblem(fixed: string, facts: ToolFacts | null): string | null {
+  if (facts === null) return `${fixed} is missing`;
+  if (posix.dirname(facts.path) !== "/usr/bin") return `${fixed} resolves to ${facts.path}, outside /usr/bin`;
+  if (!facts.file || facts.uid !== 0 || (facts.mode & 0o022) !== 0) return `${facts.path} must be owned by root and not writable by others`;
+  return null;
+}
+
+function probeProblem(probe: LinuxFacts["probe"]): string | null {
+  if (probe === null) return `the ${BWRAP} probe did not run`;
+  const first = probe.output.split("\n")[0] ?? "";
+  if (probe.code !== 0) {
+    const refused = NAMESPACE_REFUSED.test(probe.output)
+      ? "; user namespaces are refused to bwrap: install the AppArmor profile of box/install.sh (/etc/apparmor.d/factory-bwrap)"
+      : "";
+    return `the ${BWRAP} probe failed with code ${String(probe.code)}: ${first}${refused}`;
+  }
+  return first === probe.nonce ? null : `the ${BWRAP} probe did not print its nonce`;
+}
+
+function versionAtLeastMinimum(version: string | null): boolean {
+  const match = version === null ? null : /^bubblewrap (\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (match === null) return false;
+  const found = [Number(match[1]), Number(match[2]), Number(match[3])];
+  for (let index = 0; index < 3; index += 1) {
+    const diff = (found[index] ?? 0) - (MINIMUM_BWRAP[index] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return true;
+}
+
+function agentToolProblems(linux: LinuxFacts): string[] {
+  const tools = linux.agentTools;
+  if (tools === undefined) return ["the agent's PATH lookup of bwrap and socat was not gathered"];
+  if (tools.unsafeEntry !== undefined) {
+    return [`the agent's PATH has the empty or relative entry "${tools.unsafeEntry}" before bwrap or socat; Claude Code would look there from the agent's folder`];
+  }
+  const messages: string[] = [];
+  for (const [name, fixed, facts] of [["bwrap", BWRAP, linux.bwrap], ["socat", SOCAT, linux.socat]] as const) {
+    const found = tools[name];
+    if (facts === null || found === facts.path) continue;
+    const resolved = facts.path === fixed ? "" : ` (${facts.path})`;
+    messages.push(`Claude Code would run ${found ?? `no ${name}`}, not ${fixed}${resolved}`);
+  }
+  return messages;
+}
+
+function linuxProblems(linux: LinuxFacts | undefined, use: SandboxUse): Problem[] {
+  if (linux === undefined) return [unavailable("the Linux sandbox facts were not gathered")];
+  const messages = [toolProblem(BWRAP, linux.bwrap), toolProblem(SOCAT, linux.socat), probeProblem(linux.probe)].filter((message): message is string => message !== null);
+  if (use === "agent") {
+    if (!versionAtLeastMinimum(linux.version)) {
+      messages.push(`agents need bubblewrap >= 0.12.0 on Linux (CVE-2026-87766); found ${linux.version ?? "no version"}; commands still run`);
+    }
+    messages.push(...agentToolProblems(linux));
+  }
+  return messages.map(unavailable);
+}
+
+/**
+ * `ENGINE_SANDBOX_UNAVAILABLE` unless the platform has a usable sandbox: macOS with `/usr/bin/sandbox-exec`, or Linux with
+ * root-owned `/usr/bin/bwrap` and `/usr/bin/socat` and a probe that ran inside bwrap. Pure.
+ */

@@ -150,10 +150,10 @@ describe("REQ-026/S-3 the sandboxed command", () => {
   });
 
   it("REQ-026/S-3/AC-2 refuses another platform, with no command", () => {
-    const result = commandSandbox(sandboxInput({ platform: "linux" }));
+    const result = commandSandbox(sandboxInput({ platform: "freebsd" }));
     const problems = problemsOf(result);
     expect(problems.map((item) => item.code)).toEqual(["ENGINE_SANDBOX_UNAVAILABLE"]);
-    expect(problems[0]?.message).toContain("linux");
+    expect(problems[0]?.message).toContain("freebsd");
     expect(argvOf(result)).toBeUndefined();
   });
 

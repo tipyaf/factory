@@ -94,33 +94,27 @@ describe("REQ-045/S-1 the probe uses the absolute path and the real flags", () =
   });
 });
 
-// Interim form until S-1 lands its host-folder exemption from TST-003 (orchestrator ruling 2026-12-19); restored to the spec form (a runIf block) after.
-if (process.platform === "darwin") {
-  describe("REQ-045/S-1 the probe on macOS", () => {
-    it("REQ-045/S-1/AC-3 on macOS no Linux facts are gathered and the linux platform is refused", () => {
-      expect(report.linux).toBeNull();
-      expect(report.probeArgs).toEqual([]);
-      expect(report.linuxProblems.map((item) => item.code)).toContain("ENGINE_SANDBOX_UNAVAILABLE");
-    });
+describe.runIf(process.platform === "darwin")("REQ-045/S-1 the probe on macOS", () => {
+  it("REQ-045/S-1/AC-3 on macOS no Linux facts are gathered and the linux platform is refused", () => {
+    expect(report.linux).toBeNull();
+    expect(report.probeArgs).toEqual([]);
+    expect(report.linuxProblems.map((item) => item.code)).toContain("ENGINE_SANDBOX_UNAVAILABLE");
   });
-}
+});
 
-// Interim form until S-1 lands its host-folder exemption from TST-003 (orchestrator ruling 2026-12-19); restored to the spec form (a runIf block) after.
-if (process.platform === "linux") {
-  describe("REQ-045/S-1 the probe on Linux", () => {
-    it("REQ-045/S-1/AC-3 on Linux the root-owned /usr/bin tools pass the probe with the real flags and its nonce", () => {
-      process.stdout.write(execFileSync("sh", ["-c", "ls -l /usr/bin/bwrap /usr/bin/socat*"], { encoding: "utf8" }));
-      const linux = report.linux;
-      expect(linux).not.toBeNull();
-      expect(linux?.bwrap?.uid).toBe(0);
-      expect(linux?.bwrap?.path.startsWith("/usr/bin/")).toBe(true);
-      expect(linux?.socat?.path.startsWith("/usr/bin/")).toBe(true);
-      expect(linux?.socat?.file).toBe(true);
-      const nonce = linux?.probe?.nonce ?? "";
-      expect(report.probeArgs).toEqual([...report.baseArgs, "--", "/bin/echo", nonce]);
-      expect(linux?.probe?.output.split("\n")[0]).toBe(nonce);
-      expect(linux?.version?.startsWith("bubblewrap ")).toBe(true);
-      expect(report.linuxProblems).toEqual([]);
-    });
+describe.runIf(process.platform === "linux")("REQ-045/S-1 the probe on Linux", () => {
+  it("REQ-045/S-1/AC-3 on Linux the root-owned /usr/bin tools pass the probe with the real flags and its nonce", () => {
+    process.stdout.write(execFileSync("sh", ["-c", "ls -l /usr/bin/bwrap /usr/bin/socat*"], { encoding: "utf8" }));
+    const linux = report.linux;
+    expect(linux).not.toBeNull();
+    expect(linux?.bwrap?.uid).toBe(0);
+    expect(linux?.bwrap?.path.startsWith("/usr/bin/")).toBe(true);
+    expect(linux?.socat?.path.startsWith("/usr/bin/")).toBe(true);
+    expect(linux?.socat?.file).toBe(true);
+    const nonce = linux?.probe?.nonce ?? "";
+    expect(report.probeArgs).toEqual([...report.baseArgs, "--", "/bin/echo", nonce]);
+    expect(linux?.probe?.output.split("\n")[0]).toBe(nonce);
+    expect(linux?.version?.startsWith("bubblewrap ")).toBe(true);
+    expect(report.linuxProblems).toEqual([]);
   });
-}
+});

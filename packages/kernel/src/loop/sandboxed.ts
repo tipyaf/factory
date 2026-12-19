@@ -7,7 +7,7 @@ import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
-import { hasSandboxExec, readablePaths } from "../engine/sandbox-paths.ts";
+import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { commandSandbox, commandTempRoot } from "../story/sandbox.ts";
@@ -188,9 +188,11 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: await hooksDirOf(await real(root)) })];
     const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
     const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
+    const facts = await sandboxFacts();
     const sandbox = commandSandbox({
       platform: process.platform,
-      sandboxExec: hasSandboxExec(),
+      sandboxExec: facts.sandboxExec,
+      linux: facts.linux,
       home,
       uid: process.getuid?.() ?? 0,
       readablePaths: readable,
