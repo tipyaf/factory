@@ -1765,6 +1765,17 @@
 {"at":"2026-12-19T10:41:23.592Z","level":"L1","target":"REQ-046/S-5","step":"verify","run_id":"run-20261219T104123540Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-19T10:42:37.396Z","level":"L1","target":"REQ-046/S-3","step":"verify","run_id":"run-20261219T104237335Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-19T10:43:07.418Z","level":"L1","target":"REQ-046/S-4","step":"verify","run_id":"run-20261219T104307359Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:45:32.968Z","level":"L1","target":"REQ-033/S-1","step":"verify","run_id":"run-20261219T104532910Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:50:35.697Z","level":"L1","target":"REQ-033/S-2","step":"verify","run_id":"run-20261219T105035636Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:51:37.676Z","level":"L1","target":"REQ-033/S-3","step":"verify","run_id":"run-20261219T105137617Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:52:47.895Z","level":"L1","target":"REQ-033/S-7","step":"verify","run_id":"run-20261219T105247829Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:54:01.769Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T105401718Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-19T10:55:56.360Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T105556312Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:57:09.022Z","level":"L1","target":"REQ-033/S-5","step":"verify","run_id":"run-20261219T105708956Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:58:39.339Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T105839279Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T10:59:33.354Z","level":"L1","target":"REQ-033/S-7","step":"verify","run_id":"run-20261219T105933306Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T11:01:09.041Z","level":"L1","target":"REQ-033/S-8","step":"verify","run_id":"run-20261219T110108967Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-19T11:02:16.726Z","level":"L1","target":"REQ-033/S-9","step":"verify","run_id":"run-20261219T110216598Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-19T10:52:30.511Z","level":"L1","target":"REQ-046/S-1","step":"verify","run_id":"run-20261219T105230454Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-19T10:53:19.576Z","level":"L1","target":"REQ-046/S-2","step":"verify","run_id":"run-20261219T105319516Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-19T10:54:12.553Z","level":"L1","target":"REQ-046/S-3","step":"verify","run_id":"run-20261219T105412489Z-0000","stage":"specs","result":"pass"}
@@ -1810,16 +1821,5 @@
 {"at":"2026-12-19T15:20:18.135Z","level":"L1","target":"REQ-046/S-3","step":"landed"}
 {"at":"2026-12-19T15:25:09.964Z","level":"L1","target":"REQ-046","step":"request_checked","head":"7bf80490f0abeb994ec16e52377a9d861aa31785","result":"fail","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":false},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}],"attributed":{},"unattributed":["REQ-021/S-2/AC-3 no string literal or template text of prompts.ts has more than three words"]}
 {"at":"2026-12-19T15:35:52.618Z","level":"L1","target":"REQ-046","step":"request_checked","head":"1e164c93a725011a426b20c582ff64544c1d10b3","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
-{"at":"2026-12-19T10:45:32.968Z","level":"L1","target":"REQ-033/S-1","step":"verify","run_id":"run-20261219T104532910Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:50:35.697Z","level":"L1","target":"REQ-033/S-2","step":"verify","run_id":"run-20261219T105035636Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:51:37.676Z","level":"L1","target":"REQ-033/S-3","step":"verify","run_id":"run-20261219T105137617Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:52:47.895Z","level":"L1","target":"REQ-033/S-7","step":"verify","run_id":"run-20261219T105247829Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:54:01.769Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T105401718Z-0000","stage":"specs","result":"fail"}
-{"at":"2026-12-19T10:55:56.360Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T105556312Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:57:09.022Z","level":"L1","target":"REQ-033/S-5","step":"verify","run_id":"run-20261219T105708956Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:58:39.339Z","level":"L1","target":"REQ-033/S-6","step":"verify","run_id":"run-20261219T105839279Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T10:59:33.354Z","level":"L1","target":"REQ-033/S-7","step":"verify","run_id":"run-20261219T105933306Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T11:01:09.041Z","level":"L1","target":"REQ-033/S-8","step":"verify","run_id":"run-20261219T110108967Z-0000","stage":"specs","result":"pass"}
-{"at":"2026-12-19T11:02:16.726Z","level":"L1","target":"REQ-033/S-9","step":"verify","run_id":"run-20261219T110216598Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-19T15:57:24.426Z","level":"L1","target":"REQ-046","step":"request_checked","head":"6ed828b9beffd954f4f84b6e7f76d0f74882ea48","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
 {"at":"2026-12-19T15:58:01.169Z","level":"L1","target":"REQ-046","step":"pr_opened","head":"6aedd41ae189b07749ed50b2957c5f86138ddc8f","url":"https://github.com/tipyaf/factory/pull/164"}
