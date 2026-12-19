@@ -67,3 +67,18 @@ describe("REQ-016/S-1 the fix round keeps to the test budget", () => {
     await withStoryRepo(expectRefusedOverBudget, PROJECT_BUDGET_ONE);
   });
 });
+
+describe("REQ-046/S-1 the fix round prompt carries the counts of the story branch", () => {
+  it("REQ-046/S-1/AC-2 the first prompt says AC-1 is full at 1 of 1 titles used", async () => {
+    await withStoryRepo(async (repo) => {
+      await reviewed(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{}]);
+      await fx(["story", "fix", TARGET], repo.root, fake.env);
+      const prompts = await fake.prompts();
+      expect(prompts.length).toBeGreaterThan(0);
+      expect(prompts[0]?.split("\n")).toContain(
+        `- ${AC1}: 1 of 1 titles used (full: add no title; add the finding's assertion to one of its existing tests so it fails now, or repair its failing test that the finding's proof names)`,
+      );
+    }, STORY_BUDGET_ONE);
+  });
+});
