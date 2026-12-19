@@ -172,6 +172,9 @@ export function readSchedulerConfig(text: string): SchedulerConfig {
   } catch {
     data = {};
   }
+  if ("scheduler" in data && (typeof data["scheduler"] !== "object" || data["scheduler"] === null || Array.isArray(data["scheduler"]))) {
+    return { maxParallel: 1, problems: [problem("SCHEDULER_CONFIG_INVALID", "scheduler.max_parallel must be an integer from 1 to 8: `scheduler` must be a map", 1)] };
+  }
   const scheduler = record(data["scheduler"]);
   if (!("max_parallel" in scheduler)) return { maxParallel: 1, problems: [] };
   const value = scheduler["max_parallel"];

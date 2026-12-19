@@ -211,19 +211,21 @@ export function baseMovedFiles(changed: readonly string[], footprint: Footprint)
   const moved = footprint.known
     ? changed.filter((file) => {
         const key = footprintKey(file);
-        return key !== undefined && footprint.files.some((known) => key === known || key.startsWith(`${known}/`));
+        return key === undefined || footprint.files.some((known) => key === known || key.startsWith(`${known}/`));
       })
     : changed.filter((file) => !file.startsWith(".factory/"));
   return [...new Set(moved)].sort(byCodeUnit);
 }
 
 /** The latest `until` that is later than `now`. Pure. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
 export function latestPause(untils: readonly string[], now: string): string | undefined {
   const limit = Date.parse(now);
   let latest: string | undefined;
   let latestTime = limit;
   for (const until of untils) {
-    const time = Date.parse(until);
+    const time = ISO_TIME.test(until) ? Date.parse(until) : Number.NaN;
     if (Number.isNaN(time) || time <= latestTime) continue;
     latest = until;
     latestTime = time;
