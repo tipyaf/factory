@@ -70,4 +70,22 @@ describe("REQ-045/S-2 the Claude check fails closed on incomplete inputs", () =>
       .join("\n");
     expect(check(K, noArm)).toEqual(mismatch("box/versions.env has no CLAUDE_CODE_SHA256_ARM64"));
   });
+
+  it("REQ-045/S-2/AC-3 an export, readonly or declare line of versions.env is read as the shell applies it", () => {
+    const other = "0".repeat(64);
+    const differs: ClaudePinProblem[] = [
+      {
+        code: "TOOLCHAIN_PIN_MISMATCH",
+        file: V_FILE,
+        message: 'box/versions.env CLAUDE_CODE_SHA256_X64 differs from fx.claudeCodeSha256["linux-x64"]',
+      },
+    ];
+    for (const prefix of ["export ", "readonly ", "declare ", "declare -x ", "declare -rx "]) {
+      expect(check(K, `${V}${prefix}CLAUDE_CODE_SHA256_X64=${other}\n`), prefix).toEqual(differs);
+    }
+    const exportedOnly = V.split("\n")
+      .map((line) => (line.startsWith("CLAUDE_CODE_SHA256_") ? `export ${line}` : line))
+      .join("\n");
+    expect(check(K, exportedOnly)).toEqual([]);
+  });
 });
