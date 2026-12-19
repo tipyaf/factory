@@ -96,12 +96,17 @@ export function gateFact(input: {
   return { state: "stale", changed: [...new Set(input.changed)].sort() };
 }
 
-function storyNumber(id: string): number {
-  return Number(id.slice(2));
+function storyNumber(id: string): bigint {
+  return BigInt(id.slice(2));
 }
 
 function sortedStories(stories: readonly StoryFact[]): StoryFact[] {
-  return [...stories].sort((a, b) => storyNumber(a.id) - storyNumber(b.id));
+  const compare = (a: StoryFact, b: StoryFact): number => {
+    const x = storyNumber(a.id);
+    const y = storyNumber(b.id);
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+  return stories.filter((s) => STORY_ID.test(s.id)).sort(compare);
 }
 
 function fromGate(gate: GateFact): StageState {
@@ -209,13 +214,17 @@ function makeOrGate(request: string, stage: "breakdown" | "architecture" | "spec
   return makeUnit(request, stage, STAGE_COMMANDS[`${stage}:${make ? "make" : "gate"}` as const](request));
 }
 
-function specsUnit(request: string, state: StageState, facts: Facts): Unit {
-  if (facts.stories.length === 0) return makeOrGate(request, "specs", state, false);
-  const open = sortedStories(facts.stories).find(
-    (s) => STORY_ID.test(s.id) && (s.gate.state === "stale" || s.gate.state === "none"),
-  );
-  const target = open === undefined ? request : `${request}/${open.id}`;
-  return makeUnit(request, "specs", STAGE_COMMANDS["specs:gate"](target));
+function specsAction(request: string, state: StageState, facts: Facts): { unit: Unit | null; wait: Wait | null } {
+  if (facts.stories.length === 0) return { unit: makeOrGate(request, "specs", state, false), wait: null };
+  const open = sortedStories(facts.stories).find((s) => s.gate.state === "stale" || s.gate.state === "none");
+  if (open !== undefined) {
+    return { unit: makeUnit(request, "specs", STAGE_COMMANDS["specs:gate"](`${request}/${open.id}`)), wait: null };
+  }
+  const invalid = facts.stories.find((s) => !STORY_ID.test(s.id) && s.gate.state !== "passing");
+  if (invalid !== undefined) {
+    return { unit: null, wait: { kind: "failed", stage: "specs", target: `${request}/${invalid.id}` } };
+  }
+  return { unit: makeUnit(request, "specs", STAGE_COMMANDS["specs:gate"](request)), wait: null };
 }
 
 export function standing(request: string, facts: Facts): Standing {
@@ -235,7 +244,7 @@ export function standing(request: string, facts: Facts): Standing {
     case "architecture":
       return { ...base, unit: makeOrGate(request, current, state, facts.outputs.architecture), wait: null };
     case "specs":
-      return { ...base, unit: specsUnit(request, state, facts), wait: null };
+      return { ...base, ...specsAction(request, state, facts) };
     default:
       return { ...base, unit: makeUnit(request, current, STAGE_COMMANDS[current](request)), wait: null };
   }
