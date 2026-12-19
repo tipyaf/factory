@@ -187,8 +187,9 @@ lots:
     summary: "Gate canaries (P-15: `scripts/gate-canaries.ts` runs each real deterministic gate, `fx spec check`, `fx gate specs`, `fx gate build`, `fx check coverage` and the profile's test checks, as a child process on good and bad fixture projects and asserts the real exit code and problem code; it fails when a gate has no good and bad canary or when a stub `fx` that passes everything would pass; CI runs it in the `suite` job) — off the 2.5→2.11 chain, built when a parallel build slot frees"
   - id: "2.15"
     wave: W2
-    requests: []
+    requests: [REQ-045]
     depends_on: ["2.19"]
+    estimate: { build_usd: 16.7, gates_usd: 2.0 }
     summary: "R-A, the Linux sandbox backend (ADR-0071 decision 8, [factory-box-spike.md](../analyses/factory-box-spike.md); deferred by REQ-026's Out of scope): `sandboxProblems` accepts Linux with a `bwrap` probe, a Linux command sandbox beside `/usr/bin/sandbox-exec`, hidden paths and the Claude Code pin per platform, the integration tests run off macOS, CI's main job on Linux; **network egress denied by default, the package registry reachable only during an install the user approved** (user, 2026-12-18); input of its specs: the study of `npm_config_registry` pointed to a blocked host in the agent environment (P-44) and the box's open items in [box/MEASUREMENTS.md](../../box/MEASUREMENTS.md)"
   - id: "2.16"
     wave: W2
