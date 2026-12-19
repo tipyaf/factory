@@ -15,7 +15,7 @@ describe("REQ-045/S-1 the host probe test runs in CI's Linux job", () => {
     expect(list).not.toContain(PROBE_TEST);
     expect(text).toContain('describe.runIf(process.platform === "darwin")(');
     expect(text).toContain('describe.runIf(process.platform === "linux")(');
-    expect(platformProblems([PROBE_TEST], list, () => text)).toEqual([]);
+    expect(platformProblems([PROBE_TEST], [], () => text)).toEqual([]);
     expect(disabledTestLinesAt(text, PROBE_TEST)).toEqual([]);
   });
 });

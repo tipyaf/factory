@@ -103,5 +103,7 @@ describe("REQ-045/S-1 a platform block in a host test passes the disabled-test c
       'it.runIf(process.platform === "linux").todo("t");',
     ];
     for (const text of refused) expect(disabledTestLinesAt(text, HOST_PATH), text).toEqual([1]);
+    const nextLine = ['describe.runIf(process.platform === "linux")', '  .skip("w", () => { it("v", () => {}); });'].join("\n");
+    expect(disabledTestLinesAt(nextLine, HOST_PATH)).toEqual([2]);
   });
 });
