@@ -19,7 +19,7 @@ const ANALYSES = "docs/analyses";
 const COMMANDS = "docs/kernel/fx-commands.md";
 const REQUEST = ".factory/requests/REQ-010/request.md";
 
-const WAVES_TEXT = "# Waves\n\n## W3 — Core\nInvariant 3 quotes `(outline)` and `— specified` in backticks.\n";
+const WAVES_TEXT = "# Waves\n\n## W3 — Core\nInvariant 3 quotes `(outline)` and `— specified` in backticks.\nIt also quotes ``(outline)`` and ``(planned`` in double backticks.\n";
 
 const NEEDS_TEXT = [
   "# User needs",
@@ -33,6 +33,7 @@ const NEEDS_TEXT = [
   "| P-4 | W3 | x | to discuss |",
   "| P-5 | W2 | x | applied (PR #1) |",
   "| P-6 | W2 | x | rejected (user, 2026-12-15) |",
+  "| P-7 | W3 | Pipe `a \\| b` in a cell | to specify |",
   "",
   "## User needs",
   "",
@@ -53,12 +54,12 @@ const ADR_INDEX = [
   "",
   "| ADR | Subject | Status |",
   "|---|---|---|",
-  "| [0097](ADR-0097-a.md) | A | Accepted |",
+  "| [0097](./ADR-0097-a.md#context) | A | Accepted |",
   "| [0098](ADR-0098-x.md) | X | Superseded by ADR-0099 |",
   "",
 ].join("\n");
 
-const ANALYSES_INDEX = "# Analyses\n\n- [old-study.md](old-study.md) — An old study.\n";
+const ANALYSES_INDEX = "# Analyses\n\n- [old-study.md](./old-study.md) — An old study.\n\nThe study (new-study.md) was dropped from this index.\n";
 
 const COMMANDS_TEXT = "# fx commands\n\n## `fx help`\nPrints help.\n\n## `fx status`\nPrints the lots.\n";
 
@@ -124,12 +125,13 @@ describe("docInvariants", () => {
     expect.soft(codes(adrs), "(c) codes").toEqual(["EXIT_ADR_INDEX", "EXIT_ADR_INDEX"]);
     expect.soft(JSON.stringify(adrs), "(c) names ADR-0097").toContain("ADR-0097");
     expect.soft(JSON.stringify(adrs), "(c) names ADR-0098").toContain("ADR-0098");
+    expect.soft(JSON.stringify(adrs), "(c) the status drift of ADR-0097").toContain("Superseded by ADR-0099");
 
     const analyses = docInvariants(withFiles({ [`${ANALYSES}/new-study.md`]: "# New study\n" }, { [ANALYSES]: ["README.md", "new-study.md", "old-study.md"] }));
     expect.soft(codes(analyses), "(d) codes").toEqual(["EXIT_ANALYSIS_INDEX"]);
     expect.soft(JSON.stringify(analyses), "(d) names the file").toContain("new-study.md");
 
-    const commands = docInvariants(withFiles({ [COMMANDS]: "# fx commands\n\n## `fx help`\nPrints help.\n" }));
+    const commands = docInvariants(withFiles({ [COMMANDS]: "# fx commands\n\n## `fx help`\nPrints help.\n\nAn example of a section to add:\n\n```md\n## `fx status`\n```\n" }));
     expect.soft(codes(commands), "(e) codes").toEqual(["EXIT_COMMAND_UNDOCUMENTED"]);
     expect.soft(JSON.stringify(commands), "(e) names the command").toContain("status");
   });
