@@ -203,8 +203,8 @@ describe("REQ-031/S-2 the breakdown gate on a request target", () => {
   it("REQ-031/S-2/AC-5 a changed breakdown or request stales the gate, and breakdown is no earlier stage of a story's gate", async () => {
     const breakdown = await record(FILES);
     const status = await gateStatus([breakdown], "REQ-010", ROOT, memoryFs(FILES));
-    expect(status).toEqual({ breakdown, architecture: null, specs: null, acceptance: null });
-    expect(Object.keys(status)).toEqual(["breakdown", "architecture", "specs", "acceptance"]);
+    expect(status).toEqual({ design: null, breakdown, architecture: null, specs: null, acceptance: null });
+    expect(Object.keys(status)).toEqual(["design", "breakdown", "architecture", "specs", "acceptance"]);
     for (const path of [BREAKDOWN, REQUEST]) {
       const edited = memoryFs({ ...FILES, [`${ROOT}/${path}`]: `${FILES[`${ROOT}/${path}`] ?? ""}\nMore.\n` });
       expect((await gateStatus([breakdown], "REQ-010", ROOT, edited)).breakdown, path).toBeNull();

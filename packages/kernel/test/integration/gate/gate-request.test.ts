@@ -197,7 +197,7 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
   it("REQ-027/S-2/AC-4 the JSON status holds the target and its stages", async () => {
     await withWorkspace(FILES, async (dir) => {
       const result = await fx(["--json", "gate", "status", "REQ-010"], dir);
-      expect(JSON.parse(result.stdout)).toEqual({ target: "REQ-010", stages: { breakdown: null, architecture: null, specs: null, acceptance: null } });
+      expect(JSON.parse(result.stdout)).toEqual({ target: "REQ-010", stages: { design: null, breakdown: null, architecture: null, specs: null, acceptance: null } });
     });
   });
 
