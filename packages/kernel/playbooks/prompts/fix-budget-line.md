@@ -1,0 +1,1 @@
+- {{criterion}}: {{count}} of {{budget}} titles used{{#full}} (full: add no title; add the finding's assertion to one of its existing tests so it fails now, or repair its failing test that the finding's proof names){{/full}}

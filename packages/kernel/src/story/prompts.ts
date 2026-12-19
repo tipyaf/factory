@@ -210,18 +210,14 @@ export interface FixRedPromptInput {
   readonly templates: PromptTemplates;
 }
 
-const FULL_MARK = " (full: add no title; add the finding's assertion to one of its existing tests so it fails now, or repair its failing test that the finding's proof names)";
-const FULL_RULE =
-  "When a criterion is full, do not add a test that names it: add the finding's assertion to one of its existing tests so that test fails now, or repair its failing test that the finding's proof names; when neither proves the finding, leave it without a new test and the factory stops the round for a spec amend.";
-
 /** The body of the `## Test budget` section: the budget, one line per criterion of the findings, the rule. Pure. */
-export function budgetLines(budget: number, findings: readonly ClassifiedFinding[], titleCounts: Readonly<Record<string, number>> | undefined): string {
+export function budgetLines(budget: number, findings: readonly ClassifiedFinding[], titleCounts: Readonly<Record<string, number>> | undefined, templates: PromptTemplates): string {
   const criteria = [...new Set(findings.flatMap((item) => (item.criterion === undefined ? [] : [item.criterion])))].sort();
   const lines = criteria.map((criterion) => {
     const count = titleCounts?.[criterion] ?? 0;
-    return `- ${criterion}: ${String(count)} of ${String(budget)} titles used${count >= budget ? FULL_MARK : ""}`;
+    return `\n${render(templates, "fix-budget-line", { criterion, count: String(count), budget: String(budget), full: count >= budget ? "yes" : "" })}`;
   });
-  return [`At most ${String(budget)} tests per AC. Titles already committed for the criteria of the findings:`, ...lines, FULL_RULE].join("\n");
+  return render(templates, "fix-budget", { budget: String(budget), lines: lines.join("") });
 }
 
 /** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
@@ -230,7 +226,7 @@ export function fixRedPrompt(input: FixRedPromptInput): string {
     target: input.target,
     folder: input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`),
     findings: findingLines(input.findings, input.templates),
-    budget: input.budget === undefined ? "" : budgetLines(input.budget, input.findings, input.titleCounts),
+    budget: input.budget === undefined ? "" : budgetLines(input.budget, input.findings, input.titleCounts, input.templates),
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
