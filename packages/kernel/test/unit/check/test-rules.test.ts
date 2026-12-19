@@ -95,4 +95,13 @@ describe("REQ-045/S-1 a platform block in a host test passes the disabled-test c
     expect(disabledTestLinesAt(DARWIN_BLOCK, "packages/kernel/test/unit/x.test.ts")).toEqual([1]);
     expect(disabledTestLinesAt(DARWIN_BLOCK)).toEqual([1]);
   });
+
+  it("REQ-045/S-1/AC-4 a platform block followed by a chained .only, .skip or .todo stays refused in a host test", () => {
+    const refused = [
+      'describe.runIf(process.platform === "darwin").only("x", () => { it("y", () => {}); });',
+      'it.skipIf(process.platform !== "linux").skip("z", () => {});',
+      'it.runIf(process.platform === "linux").todo("t");',
+    ];
+    for (const text of refused) expect(disabledTestLinesAt(text, HOST_PATH), text).toEqual([1]);
+  });
 });
