@@ -136,4 +136,20 @@ describe("REQ-032/S-7 the breakdown gate reads the dossier", () => {
       expect((await checkGateRecord(gated, ROOT, changed)).map((item) => [item.code, item.path]), path).toEqual([["UPSTREAM_CHANGED", path]]);
     }
   });
+
+  it("REQ-032/S-7/AC-3 a dossier file created after the breakdown gate (a first answers.md) stales the breakdown's gate", async () => {
+    // Q-1 is not blocking and D-1 names it: the dossier is gated and validated with no answers.md yet.
+    const files = Object.fromEntries(Object.entries(WITH_DOSSIER).filter(([path]) => path !== `${ROOT}/${ANSWERS}`));
+    const fingerprints = Object.fromEntries([REQUEST_FILE, DOMAIN, DECISIONS, QUESTIONS].map((path) => [path, fingerprintText(files[`${ROOT}/${path}`] ?? "")]));
+    const design: GateRecord = { ...designRecord(), fingerprints };
+    const steps = [validated(fingerprints)];
+    const gated = await breakdown(files, [design], steps);
+    expect(gated.result).toBe("pass");
+    const records = [design, gated];
+    expect((await gateStatus(records, "REQ-010", ROOT, memoryFs(files))).breakdown).toEqual(gated);
+
+    const created = { ...files, [`${ROOT}/${ANSWERS}`]: ANSWERS_TEXT };
+    expect((await breakdown(created, [design], steps)).result).toBe("fail");
+    expect((await gateStatus(records, "REQ-010", ROOT, memoryFs(created))).breakdown).toBeNull();
+  });
 });
