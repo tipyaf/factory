@@ -263,6 +263,40 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
     expect(result.unit).toBeNull();
     expect(result.wait).toStrictEqual({ kind: "failed", stage: "specs", target: "REQ-010/S-1" });
   });
+
+  it("REQ-033/S-2/AC-3 a story ID outside S-[1-9]\\d* neither runs the request gate nor changes the lowest story", () => {
+    for (const specs of [none, passing]) {
+      const result = standing(
+        REQ,
+        beforeSpecsDone({
+          gates: { specs },
+          outputs: { specsChecklist: true },
+          stories: [story("S-1", passing), story("S-01", none)],
+        }),
+      );
+      expect(result.unit?.argv).not.toStrictEqual(["gate", "specs", REQ]);
+      expect(result.unit?.argv ?? []).not.toContain("REQ-010/S-01");
+    }
+    const sorted = standing(
+      REQ,
+      beforeSpecsDone({
+        stories: [story("S-3", none), story("notes", none), story("S-2", storyStale("S-2"))],
+      }),
+    );
+    expect(sorted.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-2"], true));
+  });
+
+  it("REQ-033/S-2/AC-3 compares story numbers above 2^53 exactly", () => {
+    const result = standing(
+      REQ,
+      beforeSpecsDone({
+        stories: [story("S-9007199254740993", none), story("S-9007199254740992", none)],
+      }),
+    );
+    expect(result.unit).toStrictEqual(
+      unit("specs", ["gate", "specs", "REQ-010/S-9007199254740992"], true),
+    );
+  });
 });
 
 describe("REQ-033/S-2 the request's own specs gate", () => {
