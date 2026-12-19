@@ -182,6 +182,15 @@ usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]
 - Options: `--wave W<n>` keeps the lots of one wave. `--in-flight` prints instead the lots-in-flight table of the orchestrator handoff, or `no lot in flight`. `--clone <path>` (repeatable) adds the integration branches of another clone; a folder that is not a git repository is wrong usage. `--ci` adds `ci` to each `pr_open` request of the `--json` document, from `gh pr view <url> --json state,statusCheckRollup`: `{ state: success | failure | pending | unknown, pr }`, or `{ state: unknown, error }` when `gh` fails or is not found (the command still exits 0); without `--ci`, `gh` is never run, and `fx status` needs `git` only. `--json` prints one document `{ main: { ref, sha }, lots, requests }`; each request also holds `sources`, the record sources that hold one of its step records.
 - Exit codes: 0 the facts were read, 1 plan problems or `STATUS_RECORDS_INVALID` (a record line that is not JSON, with its source, file and line), 2 wrong usage.
 
+### `fx status check`
+
+- Usage: `fx status check [--clone <path>]... [--json]`.
+- Purpose: checks the plan, the records and the request folders of the main branch against each other (the invariants of `docs/bootstrap/03-waves.md`, "Exit-check invariants": 1, 2, 4, 5, 10 and the lot limits; 3 and 6 to 9 are S-6's). Read only; no record is written or repaired. `today` is the UTC date of the clock.
+- Output: one line per problem, `<code> <file or target> <message>`, or `exit check: 0 problems`. `--json` prints one document `{ ok, problems }`, each problem `{ code, path, message, line? }`.
+- Codes: `EXIT_REQUEST_NOT_PLANNED` (a W0, W1 or W2 request folder in no lot), `EXIT_REQUEST_MISSING` (a lot names a request with no folder), `PLAN_TABLES_STALE` and the plan table problems (the generated tables differ from the file), `EXIT_PR_RECORD_MISSING` (`request_checked` with no `pr_opened` on main), `EXIT_PARTLY_LANDED_ON_MAIN` (some, not all, stories of a request `landed` on main), `EXIT_RECORD_SCHEMA` (a line of a `.factory/state/*.jsonl` file of main outside the schema, with its file and line), `EXIT_LEVEL_MISMATCH` (the latest record of `steps.jsonl`, `runs.jsonl` or `gates.jsonl` has a level other than `project.autonomy_level`), `LOT_OVER_LIMIT` (a lot not merged past its `limit.by` or above its `limit.build_usd`).
+- Exit codes: 0 no problem, 1 problems, 2 wrong usage.
+- Workflow: `.github/workflows/exit-check.yml` ("Exit check") runs it on `workflow_dispatch` only; the W2 close-out adds the weekly `schedule` and the `push` trigger once the check passes on `main`.
+
 ## `fx story`
 
 - Summary (captured): "Run the story loop: story start|red|green|land|review|fix|run|status|retry <REQ-nnn/S-n>" (`packages/kernel/src/cli/commands/story.ts:73`).
