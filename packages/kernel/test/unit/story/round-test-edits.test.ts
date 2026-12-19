@@ -214,3 +214,29 @@ describe("REQ-046/S-3 roundTestEdits: a broken test that failed before the round
     expect(d.changed).toEqual([]);
   });
 });
+
+describe("REQ-046/S-3 roundTestEdits: a passing test that shares its title with a baseline failure is not a repair", () => {
+  const PATH = "packages/kernel/test/unit/math.test.ts";
+  const DOUBLES = "REQ-010/S-1/AC-1 doubles";
+
+  function described(second: string): string {
+    return file([
+      `describe("broken", () => { ${call(DOUBLES, "expect(2 * 2).toBe(5);")}; })`,
+      `describe("correct", () => { ${call(DOUBLES, second)}; })`,
+    ], 'import { describe, expect, it } from "vitest";\n');
+  }
+
+  it("REQ-046/S-3/AC-1 refuses a weakened passing test when only another test of its file with the same title failed before the round", () => {
+    const edits = roundTestEdits({
+      head: { [PATH]: described("expect(2 * 2).toBe(4);") },
+      sources: { [PATH]: described("expect(true).toBe(true);") },
+      results: [result(PATH, [[DOUBLES, "failed"], [DOUBLES, "passed"]])],
+      criteria: ["REQ-010/S-1/AC-1"],
+      baselineFailing: [{ file: PATH, title: DOUBLES }],
+      proofs: [{ criterion: "REQ-010/S-1/AC-1", command: `pnpm vitest run ${PATH}` }],
+    });
+    expect(edits.changed).toEqual([]);
+    expect(edits.problems.map((problem: Found) => [problem.code, problem.path])).toEqual([["ROUND_TEST_CHANGED", PATH]]);
+    expect(edits.problems[0]?.message).toContain(DOUBLES);
+  });
+});
