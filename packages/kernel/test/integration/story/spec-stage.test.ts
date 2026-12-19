@@ -61,7 +61,25 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
   }
 }
 
+/** Runs `fn` with a fresh temporary directory of its own, so that no other test file sees the probe folders of this one (a shared tmpdir made the cleanup assertions race). */
+async function withPrivateTmp(fn: () => Promise<void>): Promise<void> {
+  const saved = process.env["TMPDIR"];
+  const own = await realpath(await mkdtemp(join(tmpdir(), "fx-tmp-")));
+  process.env["TMPDIR"] = own;
+  try {
+    await fn();
+  } finally {
+    if (saved === undefined) delete process.env["TMPDIR"];
+    else process.env["TMPDIR"] = saved;
+    await rm(own, { recursive: true, force: true });
+  }
+}
+
 async function withRepo(fn: (fixture: Fixture) => Promise<void>): Promise<void> {
+  await withPrivateTmp(() => inRepo(fn));
+}
+
+async function inRepo(fn: (fixture: Fixture) => Promise<void>): Promise<void> {
   const parent = await mkdtemp(join(tmpdir(), "fx-stage-"));
   try {
     const root = join(parent, "repo");

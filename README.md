@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <img alt="Software Factory: from a human request to delivered software, under its own specs, tests and gates." src="docs/assets/banner-light.svg" width="100%">
+    <img alt="Factoria, software factory: turns a written request into software in production, built and checked by its own specs, tests and gates. You write the request and validate the design; the factory breaks it into stories, writes specs and tests, builds, runs acceptance, opens the pull request with CI and deploys to staging then production." src="docs/assets/banner-light.svg" width="100%">
   </picture>
 </p>
 
@@ -22,12 +22,14 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-A factory that turns a human request into delivered software, under its own spec, test and gate rules.
+**Factoria turns a written request into software in production, built and checked by its own specs, tests and gates.** You describe what you want: a new application, a feature, a bug fix or an improvement. Factoria helps you shape it into a design; once you validate it, it splits the work into stories, writes the specs and tests first, builds the code, runs the acceptance checks, opens one pull request with CI, and deploys to staging then production, rolling back on a failed smoke test.
 
-A person describes what they want: a new application, a feature, a bug fix or an improvement. The factory helps define the request, and once the design is validated it builds the software on its own, request after request. It obeys its own rules from the first line of code, starting with its own construction.
+**Where you act:** you validate the design. Then you review and merge the pull request, until the factory reaches the autonomy level where it merges on green CI by itself ([ADR-0052](docs/decisions/ADR-0052-autonomy-ladder.md)). A production approver can be required before each production deployment ([ADR-0025](docs/decisions/ADR-0025-roles-per-project.md)). Every stage in between is checked by a script, not by the agent's word, and every decision made without you is traced and can be contested.
+
+**Today:** Factoria is a software factory that builds itself, wave by wave, under its own rules. Its kernel, the `fx` command, runs the story loop (tests first, then code, review and gates) with headless Claude Code, one story at a time, up to the pull request; a human validates gate results and merges (autonomy level L1). Chaining the stages for a whole request is the goal of wave W2, and deployment comes in wave W5 ([the waves](docs/bootstrap/03-waves.md)); the note below says how to read where the build stands.
 
 > [!NOTE]
-> **Where the build stands is computed, not written here.** The factory is built by waves, each wave building the tool that builds the next one ([the waves](docs/bootstrap/03-waves.md)); the state of each wave and lot is read from the state records in [`.factory/state`](.factory/state) and the merged pull requests, and `fx status` computes it once lot 2.19 lands (build process rules, [docs/bootstrap/README.md](docs/bootstrap/README.md)). Wave reviews: [docs/bootstrap/reviews](docs/bootstrap/reviews). [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md).
+> **Where the build stands is computed, not written here.** Factoria is built by waves, each wave building the tool that builds the next one ([the waves](docs/bootstrap/03-waves.md)); the state of each wave and lot is read from the state records in [`.factory/state`](.factory/state) and the merged pull requests, and `fx status` computes it once lot 2.19 lands (build process rules, [docs/bootstrap/README.md](docs/bootstrap/README.md)). Wave reviews: [docs/bootstrap/reviews](docs/bootstrap/reviews). [`packages/`](packages) holds the kernel with its `fx` command line, and `packages/spike`, the AI SDK spike of REQ-013, kept as a harness per [ADR-0046](docs/decisions/ADR-0046-multi-provider-library-spike.md).
 
 ## Principles
 
@@ -74,7 +76,7 @@ pnpm mutation      # mutation testing (Stryker)
 
 ### Factory box
 
-The factory is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one idempotent recipe ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)); measurements in [box/MEASUREMENTS.md](box/MEASUREMENTS.md). Installing it and connecting Claude desktop: [docs/install/factory-box.md](docs/install/factory-box.md).
+Factoria is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one idempotent recipe ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)); measurements in [box/MEASUREMENTS.md](box/MEASUREMENTS.md). Installing it and connecting Claude desktop: [docs/install/factory-box.md](docs/install/factory-box.md).
 
 **Works today** (Mac or Linux with [Lima](https://lima-vm.io), from a clone of this repository):
 
@@ -98,10 +100,10 @@ A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, 
 |---|---|
 | `packages/kernel/` | The kernel: spec validator, gate, story loop, measurement, `fx` CLI. |
 | `packages/spike/` | Spike of the AI SDK over the `claude` CLI (REQ-013, ADR-0046): a harness, run with `pnpm probe`. |
-| `.factory/` | The factory's own project configuration, specs, rules and price tables. |
+| `.factory/` | Factoria's own project configuration, specs, rules and price tables. |
 | `docs/design/` | Design: vision, pipeline, agents, gates, execution, data model. |
 | `docs/decisions/` | Architecture decision records. See the [index](docs/decisions/README.md). |
-| `docs/bootstrap/` | How the factory is built: autonomy ladder, spec format, waves, wave reviews. |
+| `docs/bootstrap/` | How Factoria is built: autonomy ladder, spec format, waves, wave reviews. |
 | `docs/analyses/` | Analyses that feed decisions. See the [index](docs/analyses/README.md). |
 | `docs/kernel/` | Reference of the kernel: the [`fx` commands](docs/kernel/fx-commands.md) and the [configuration files](docs/kernel/configuration.md), the [secret guard](docs/kernel/secret-guard.md). |
 | `docs/design-system/` | Design system for the future UI. |
@@ -109,7 +111,7 @@ A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, 
 
 ## How it is built
 
-The factory is built in waves (ADR-0056), each ending with a close-out lot and a review signed by the user before the next wave starts ([the waves](docs/bootstrap/03-waves.md)):
+Factoria is built in waves (ADR-0056), each ending with a close-out lot and a review signed by the user before the next wave starts ([the waves](docs/bootstrap/03-waves.md)):
 
 | Wave | Goal |
 |---|---|
@@ -118,7 +120,7 @@ The factory is built in waves (ADR-0056), each ending with a close-out lot and a
 | W2 | Chained stages |
 | W3 | Core: API, database, runner, events |
 | W4 | UI, auth, PWA and push |
-| W5 | Switch: the factory builds itself |
+| W5 | Switch: Factoria builds itself |
 | W6 | Onboarding, multiple providers, improvement |
 
 Autonomy is earned step by step (L0 to L4, [ADR-0052](docs/decisions/ADR-0052-autonomy-ladder.md)). Each lot (one request) goes through one pull request ([ADR-0016](docs/decisions/ADR-0016-pr-and-full-suite-per-request.md)).

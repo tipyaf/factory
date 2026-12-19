@@ -16,10 +16,12 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
       dossier/               design questions, decisions, mockups (from W2)
       architecture.md        the technical plan (from W2)
       adr/P-<n>.md           ADR proposals, one file each (from W2)
+      breakdown.md           the planner's breakdown of the request into stories (from W2)
       stories/S-1.md         one file per story
       checklists/<stage>-S-<n>.yaml  story gate checklists, written by the producing agent
       checklists/<stage>.yaml      request gate checklists (from W2)
       checklists/architecture.yaml the architecture gate checklist (from W2)
+      checklists/breakdown.yaml    the breakdown gate checklist (from W2)
   plan.yaml                  the plan of the waves: lots, requests, dependencies, estimates (REQ-044)
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```
@@ -121,6 +123,36 @@ Level: unit
 - **Tests** name the full AC ID at the start of their title: `it("REQ-002/S-2/AC-1 rejects an unknown format version", …)`.
 - `depends_on` lists stories of the same request; cross-request dependencies go through the request's `Notes` until W2.
 - No status, step or date in spec files: those are state records. The same holds for the plan and bootstrap documents ([03-waves.md](03-waves.md), [04-user-needs.md](04-user-needs.md), the READMEs): a status is computed from records, never written by hand ([README.md](README.md), build process rules).
+
+## Breakdown (from W2)
+
+`breakdown.md` sits in the request folder and holds the planner's split of the request into stories. `fx spec check` reads it when it exists.
+
+**The needs.** The needs of a request are the top-level list items of its `Scope` section: the lines that start with `- ` or `* ` at the first column. An indented line, a blank line or any other line continues the item before it. They are numbered `N-1`, `N-2`, ... in file order.
+
+**The file.** Front matter: `format: 1` and `request: REQ-nnn` (the folder's name), nothing else. One section, `Stories`, required and non-blank. In it, one level-3 heading `### S-<n> — <title>` per story, numbered from 1 without a gap, at least one and at most eight (ADR-0056). Under each heading, three fields, one per line, each once:
+- `Component: <id>`, a component of `project.yaml`.
+- `Depends on: none` or `Depends on: S-a, S-b`, stories of the breakdown, with no cycle.
+- `Needs: N-a, N-b`, at least one need of the request, none listed twice.
+
+Every need of the request is listed by at least one story; a need that two stories list is no problem. A request with no list item in `Scope` has nothing to map and the breakdown is a problem.
+
+```markdown
+---
+format: 1
+request: REQ-010
+---
+## Stories
+### S-1 — Double the input
+Component: kernel
+Depends on: none
+Needs: N-1
+
+### S-2 — Halve the input
+Component: kernel
+Depends on: S-1
+Needs: N-1, N-2
+```
 
 ## Architecture plan (from W2)
 

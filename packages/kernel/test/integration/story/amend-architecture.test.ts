@@ -195,3 +195,148 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
     });
   }, 300_000);
 });
+
+const BREAKDOWN = `${REQ}/breakdown.md`;
+const VERIFY_ALL = `${PROJECT}gates:\n  verify: [specs, architecture, breakdown]\n`;
+const SQUARE_SCOPE = "- Square a number.";
+
+/** The repository's request with a second Scope item, so that the breakdown's two stories each deliver one. */
+const TWO_NEEDS_REQUEST = [
+  "---",
+  "format: 1",
+  "id: REQ-010",
+  "type: feature",
+  "title: Arithmetic",
+  "wave: W0",
+  "components: [kernel]",
+  "---",
+  "## Need",
+  "Numbers.",
+  "## Scope",
+  SCOPE,
+  SQUARE_SCOPE,
+  "## Stories",
+  "- S-1 — Double and half",
+  "- S-2 — Square",
+  "",
+].join("\n");
+
+/** A breakdown whose stories are the plan's and the repository's: S-1 delivers N-1, S-2 delivers N-2. */
+const BREAKDOWN_TEXT = [
+  "---",
+  "format: 1",
+  "request: REQ-010",
+  "---",
+  "## Stories",
+  "### S-1 — Double and half",
+  "Component: kernel",
+  "Depends on: none",
+  "Needs: N-1",
+  "",
+  "### S-2 — Square",
+  "Component: kernel",
+  "Depends on: S-1",
+  "Needs: N-2",
+  "",
+].join("\n");
+
+const BREAKDOWN_CHECKLIST = [
+  "format: 1",
+  "stage: breakdown",
+  "target: REQ-010",
+  "items:",
+  ...["needs-mapped", "graph-acyclic", "stories-sized", "mapping-faithful"].flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${BREAKDOWN}#stories`]),
+  "",
+].join("\n");
+
+const BREAKDOWN_PASS = verdict([["stories-sized", ""], ["mapping-faithful", ""]]);
+const BREAKDOWN_REFUSE = verdict([["stories-sized", "S-1 holds two operations"], ["mapping-faithful", ""]]);
+const STORY_REFUSE = verdict([["behaviour-described", "the halving is not described"], ["ac-verifiable", ""]]);
+
+/**
+ * The repository of REQ-031/S-5's AC-4: a breakdown, a plan and two stories gated with the verifier, in that order,
+ * everything committed, then a line of the Scope reworded. Returns the count of the gate records before the amendment.
+ */
+async function prepareBreakdown(repo: StoryRepo): Promise<number> {
+  await writeFile(join(repo.root, ".factory", "project.yaml"), VERIFY_ALL);
+  await mkdir(join(repo.root, REQ, "adr"), { recursive: true });
+  await writeFile(join(repo.root, BREAKDOWN), BREAKDOWN_TEXT);
+  await writeFile(join(repo.root, REQ, "checklists", "breakdown.yaml"), BREAKDOWN_CHECKLIST);
+  await writeFile(join(repo.root, PLAN), PLAN_TEXT);
+  await writeFile(join(repo.root, REQ, "adr", "P-1.md"), PROPOSAL);
+  await writeFile(join(repo.root, REQ, "checklists", "architecture.yaml"), PLAN_CHECKLIST);
+  await writeFile(join(repo.root, REQ, "checklists", "specs.yaml"), REQUEST_CHECKLIST);
+  const fake = await fakeClaude(join(repo.root, "..", "fake-setup"), [BREAKDOWN_PASS, PLAN_PASS, STORY_PASS, STORY_PASS]);
+  await gate(repo.root, "breakdown", "REQ-010", fake.env);
+  await gate(repo.root, "architecture", "REQ-010", fake.env);
+  for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) await gate(repo.root, "specs", target, fake.env);
+  await git(["add", "-A"], repo.root);
+  await git(["commit", "-q", "-m", "gated"], repo.root);
+  const text = await readFile(join(repo.root, REQUEST_FILE), "utf8");
+  expect(text).toContain(SCOPE);
+  await writeFile(join(repo.root, REQUEST_FILE), text.replace(SCOPE, "- Double and half of a number."));
+  return (await jsonLines(repo.root, GATES)).length;
+}
+
+describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
+  it("REQ-031/S-5/AC-4 re-gates the breakdown, then the plan, the stories and the request, and commits", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepareBreakdown(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_PASS, PLAN_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"]])).toEqual([
+        ["breakdown", "REQ-010"],
+        ["architecture", "REQ-010"],
+        ["specs", "REQ-010/S-1"],
+        ["specs", "REQ-010/S-2"],
+        ["specs", "REQ-010"],
+      ]);
+      expect(result.stdout).toContain("gate breakdown REQ-010: pass");
+      expect(result.stdout).toContain("amended REQ-010: 1 files, re-gated breakdown, architecture, REQ-010/S-1, REQ-010/S-2, REQ-010");
+
+      expect(await git(["log", "-1", "--format=%s", BRANCH], repo.root)).toBe("spec(REQ-010): amend");
+      const amendment = (await jsonLines(repo.root, AMENDMENTS)).at(-1) ?? {};
+      expect(amendment["target"]).toBe("REQ-010");
+      expect(amendment["breakdown"]).toBe(true);
+      expect(amendment["architecture"]).toBe(true);
+    }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
+  }, 300_000);
+
+  it("REQ-031/S-5/AC-4 a refused breakdown stops the amendment before the plan: one record, no commit", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepareBreakdown(repo);
+      const amendments = (await jsonLines(repo.root, AMENDMENTS)).length;
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_REFUSE, PLAN_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"], record["result"]])).toEqual([["breakdown", "REQ-010", "fail"]]);
+      expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
+      expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
+    }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
+  }, 300_000);
+
+  it("REQ-031/S-5/AC-4 a refused story still lets the other story be gated after the breakdown and the plan, and skips the request", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await prepareBreakdown(repo);
+      const amendments = (await jsonLines(repo.root, AMENDMENTS)).length;
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_PASS, PLAN_PASS, STORY_REFUSE, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const added = (await jsonLines(repo.root, GATES)).slice(before);
+      expect(added.map((record) => [record["stage"], record["target"], record["result"]])).toEqual([
+        ["breakdown", "REQ-010", "pass"],
+        ["architecture", "REQ-010", "pass"],
+        ["specs", "REQ-010/S-1", "fail"],
+        ["specs", "REQ-010/S-2", "pass"],
+      ]);
+      expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
+      expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
+    }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
+  }, 300_000);
+});
