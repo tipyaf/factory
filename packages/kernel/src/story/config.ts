@@ -158,6 +158,30 @@ export function readCostCaps(text: string): CostCaps {
   return { story, request, problems };
 }
 
+export interface SchedulerConfig {
+  /** `scheduler.max_parallel`: the ceiling of requests run at once; 1 when absent. */
+  readonly maxParallel: number;
+  readonly problems: readonly Problem[];
+}
+
+/** Reads `scheduler:` of `project.yaml`: the parallelism ceiling, an integer from 1 to 8. Pure. */
+export function readSchedulerConfig(text: string): SchedulerConfig {
+  let data: Record<string, unknown>;
+  try {
+    data = record(parse(text));
+  } catch {
+    data = {};
+  }
+  const scheduler = record(data["scheduler"]);
+  if (!("max_parallel" in scheduler)) return { maxParallel: 1, problems: [] };
+  const value = scheduler["max_parallel"];
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 8) return { maxParallel: value, problems: [] };
+  return {
+    maxParallel: 1,
+    problems: [problem("SCHEDULER_CONFIG_INVALID", `scheduler.max_parallel must be an integer from 1 to 8, got \`${JSON.stringify(value)}\``, 1)],
+  };
+}
+
 /** Reads `agents:` of `project.yaml`: the model and effort of each agent, and the invalid values. Pure. */
 export function readAgentSettings(text: string): AgentSettings {
   let data: Record<string, unknown>;

@@ -33,6 +33,8 @@ tests:
 cost_caps:                      # ADR-0066, REQ-014: USD per story and per request (lot); notional with a subscription (ADR-0065)
   story: 5
   request: 40
+scheduler:
+  max_parallel: 1                                 # raising it is a configuration change made after measured runs: W2 never ran two stage commands at once, and state records have no lock (appendRecord)
 story_loop:
   max_green_runs: 2                               # W1 review decision 3: a third developer run never succeeded in W1
   review: true                                    # reviewer once per story, one fix round (ADR-0017; REQ-011)
