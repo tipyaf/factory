@@ -63,6 +63,7 @@ export function readVerdict(text: string, items: readonly string[]): VerdictRead
 
 function refusedPath(stage: string, target: string): string {
   const [request = "", story] = target.split("/");
+  if (story === undefined && stage === "design") return `.factory/requests/${request}/dossier/domain.md`;
   if (story === undefined && stage === "breakdown") return `.factory/requests/${request}/breakdown.md`;
   if (story === undefined && stage === "architecture") return `.factory/requests/${request}/architecture.md`;
   return story === undefined ? `.factory/requests/${request}/request.md` : `.factory/requests/${request}/stories/${story}.md`;

@@ -37,4 +37,4 @@ story_loop:
   review: true                                    # reviewer once per story, one fix round (ADR-0017; REQ-011)
   diagnose: true                                  # verifier diagnosis before a defect (ADR-0042; REQ-012)
 gates:
-  verify: [specs, architecture, breakdown]                 # gate layer 3 by the verifier (ADR-0001; REQ-012)
+  verify: [specs, architecture, breakdown, design]               # gate layer 3 by the verifier (ADR-0001; REQ-012)
