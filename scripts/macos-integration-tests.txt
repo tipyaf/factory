@@ -8,6 +8,8 @@
 # A new integration test that fails on Linux for such a reason goes here; the guard rejects a stale or unsorted entry.
 # ADR-0071 will move these files to the Linux box; the list then shrinks.
 packages/kernel/test/integration/cli/check-impacted.test.ts
+packages/kernel/test/integration/cli/design-validate.test.ts
+packages/kernel/test/integration/cli/spec-check-dossier.test.ts
 packages/kernel/test/integration/cli/spec-check-plan.test.ts
 packages/kernel/test/integration/engine/make-temp-dir.test.ts
 packages/kernel/test/integration/engine/run-agent-alert.test.ts
@@ -18,12 +20,14 @@ packages/kernel/test/integration/engine/run-agent-requested.test.ts
 packages/kernel/test/integration/engine/run-agent-restart.test.ts
 packages/kernel/test/integration/engine/run-agent.test.ts
 packages/kernel/test/integration/gate/decision-unit.test.ts
+packages/kernel/test/integration/gate/design-marker.test.ts
 packages/kernel/test/integration/gate/gate-command.test.ts
 packages/kernel/test/integration/gate/gate-request.test.ts
 packages/kernel/test/integration/gate/override-actor.test.ts
 packages/kernel/test/integration/gate/override.test.ts
 packages/kernel/test/integration/gate/verifier-architecture.test.ts
 packages/kernel/test/integration/gate/verifier-breakdown.test.ts
+packages/kernel/test/integration/gate/verifier-design.test.ts
 packages/kernel/test/integration/gate/verifier-request.test.ts
 packages/kernel/test/integration/gate/verifier.test.ts
 packages/kernel/test/integration/gate/verify-step.test.ts
@@ -65,6 +69,7 @@ packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
+packages/kernel/test/integration/story/design-validate.test.ts
 packages/kernel/test/integration/story/diagnosis.test.ts
 packages/kernel/test/integration/story/discard-reason.test.ts
 packages/kernel/test/integration/story/fix-budget.test.ts

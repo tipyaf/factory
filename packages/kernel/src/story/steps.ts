@@ -2,7 +2,7 @@ import type { OverrideCause, RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated";
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
 export type RulingVerdict = "accepted" | "rejected";
@@ -13,6 +13,8 @@ export interface StepRecord {
   readonly level: string;
   readonly target: string;
   readonly step: StepName;
+  /** `design_validated`: the person who validated, `git config user.name`. */
+  readonly by?: string;
   /** `red`: fingerprint of every file under the component's `test/` folder, by path. */
   readonly fingerprints?: Readonly<Record<string, string>>;
   /** `discard`: the paths thrown away. */
