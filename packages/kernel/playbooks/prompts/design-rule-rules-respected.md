@@ -1,0 +1,1 @@
+passes when no decision contradicts a rule given below, unless a question of the dossier asks whether the rule may be set aside and the person's answer says that it may (an exception the person approved).

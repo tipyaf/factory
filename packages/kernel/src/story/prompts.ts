@@ -389,13 +389,7 @@ export interface DesignVerdictPromptInput {
   readonly templates: PromptTemplates;
 }
 
-const DESIGN_RULES: Readonly<Record<string, string>> = {
-  "request-faithful":
-    "passes when every item of the request's Need and Scope is addressed by a business rule, a decision or an answered question of the dossier, no rule, decision or answer contradicts the request, and the actors, data, edge cases, permissions and volumes describe this request and not a generic one.",
-  "rules-respected":
-    "passes when no decision contradicts a rule given below, unless a question of the dossier asks whether the rule may be set aside and the person's answer says that it may (an exception the person approved).",
-  english: "passes when every file of the dossier is written in English, apart from identifiers and quotations.",
-};
+const DESIGN_RULE_ITEMS: readonly string[] = ["request-faithful", "rules-respected", "english"];
 
 /** The prompt of a verifier run that judges the semantic items of a request's design gate (REQ-032/S-3). Pure. */
 export function designVerdictPrompt(input: DesignVerdictPromptInput): string {
@@ -403,8 +397,7 @@ export function designVerdictPrompt(input: DesignVerdictPromptInput): string {
     target: input.target,
     items: input.items
       .map((item) => {
-        const rule = DESIGN_RULES[item];
-        return rule === undefined ? `- ${item}\n` : `- ${item}: ${rule}\n`;
+        return DESIGN_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `design-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
       })
       .join(""),
     "request-path": input.request.path,
