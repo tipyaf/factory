@@ -39,7 +39,7 @@ describe("REQ-043/S-6 the fix round prompt forbids table tests", () => {
     const templates = await promptTemplates();
     const prompt = fixRedPrompt({ ...FIX_RED_INPUT, templates });
     expect(prompt).toContain(
-      "its title names the criterion of a fix finding.\nDo not write a new test with `it.each` or `test.each`: write one `it(` call per case.\n",
+      "a broken test is repaired, not doubled by a new one.\nDo not write a new test with `it.each` or `test.each`: write one `it(` call per case.\n",
     );
     expect(prompt).toBe(await fixture("fix-red"));
   });

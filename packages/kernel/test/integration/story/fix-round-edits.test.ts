@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   appendLine,
@@ -163,6 +164,35 @@ describe("REQ-029/S-2 fix round: an accepted round records what it changed", () 
       expect(record).toBeDefined();
       expect(record).not.toHaveProperty("changedTests");
       expect(record).not.toHaveProperty("supportChanged");
+    });
+  });
+});
+
+describe("REQ-046/S-3 fix round: a broken committed test is repaired", () => {
+  const BROKEN_FILE = "packages/kernel/test/unit/math-broken.test.ts";
+  const BROKEN_TITLE = "REQ-010/S-1/AC-1 doubles three";
+  const broken = (expected: string): string =>
+    ['import { expect, it } from "vitest";', 'import { double } from "../../src/math.ts";', `it("${BROKEN_TITLE}", () => { expect(double(3)).toBe(${expected}); });`, ""].join("\n");
+
+  it("REQ-046/S-3/AC-2 a round that fixes the expected value of a broken test its finding's proof names closes the review", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      await writeFile(join(worktree, BROKEN_FILE), broken("7"));
+      await git(["add", BROKEN_FILE], worktree);
+      await git(["commit", "-m", "test: one more doubling"], worktree);
+      const proof = { command: `grep -q "toBe(6)" ${BROKEN_FILE}`, output: "" };
+      const finding = { title: "Doubling three expects 7", severity: "medium", criterion: `${TARGET}/AC-1`, proof, class: "fix" };
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review", findings: [finding] });
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [BROKEN_FILE]: broken("6") } }]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const steps = await targetSteps(repo);
+      const after = steps.slice(steps.map((record) => record["step"]).lastIndexOf("review"));
+      const red = after.findIndex((record) => record["step"] === "review_red");
+      expect(red).toBeGreaterThan(0);
+      expect(after[red]?.["changedTests"]).toEqual([{ file: BROKEN_FILE, title: BROKEN_TITLE }]);
+      expect(after.slice(red + 1).some((record) => record["step"] === "review_fixed")).toBe(true);
+      expect(after.some((record) => record["step"] === "defect")).toBe(false);
     });
   });
 });
