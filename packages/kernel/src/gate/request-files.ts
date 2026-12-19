@@ -63,6 +63,24 @@ export async function planRecordProblems(input: {
   return checkGateRecord(latest, root, fs);
 }
 
+/** A request with a `breakdown.md` needs its passing `breakdown` gate for the plan's, and fingerprints the file (REQ-031/S-6). */
+async function breakdownUpstream(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly request: string;
+  readonly records: readonly GateRecord[];
+  readonly fs: SpecFs;
+}): Promise<{ paths: string[]; problems: Problem[] }> {
+  const { root, folder, request, records, fs } = input;
+  const path = `${folder}/breakdown.md`;
+  if ((await fs.readText(join(root, path))) === undefined) return { paths: [], problems: [] };
+  const latest = records.findLast((record) => record.stage === "breakdown" && record.target === request);
+  if (latest?.result !== "pass") {
+    return { paths: [path], problems: [{ ...problem("BREAKDOWN_NOT_GATED", `breakdown.md of ${request} has no passing breakdown gate`, 1), path }] };
+  }
+  return { paths: [path], problems: await checkGateRecord(latest, root, fs) };
+}
+
 export interface RequestUpstream {
   readonly stories: readonly string[];
   readonly rules: string[];
@@ -72,7 +90,7 @@ export interface RequestUpstream {
   readonly problems: Problem[];
 }
 
-/** What a request's own gate (`architecture` or `specs`) reads upstream: its stories, rules and extra files. */
+/** What a request's own gate (`breakdown`, `architecture` or `specs`) reads upstream: its stories, rules and extra files. */
 export async function requestUpstream(input: {
   readonly root: string;
   readonly folder: string;
@@ -85,9 +103,13 @@ export async function requestUpstream(input: {
   const { root, folder, request, stage, planText, records, fs } = input;
   const names = (await fs.list(join(root, folder, "stories"))).filter((name) => STORY_FILE.test(name));
   const stories = names.map((name) => name.slice(0, -3)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  if (stage === "breakdown") {
+    return { stories: [], rules: await requestRules(fs, join(root, folder)), extra: [`${folder}/breakdown.md`], problems: [] };
+  }
   if (stage === "architecture") {
     const upstream = await planUpstream({ root, folder, planText, fs });
-    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...upstream.rules], extra: upstream.paths, problems: [] };
+    const breakdown = await breakdownUpstream({ root, folder, request, records, fs });
+    return { stories: [], rules: [...(await requestRules(fs, join(root, folder))), ...upstream.rules], extra: [...upstream.paths, ...breakdown.paths], problems: breakdown.problems };
   }
   if (stage !== "specs") return { stories, rules: [], extra: undefined, problems: [] };
   const paths = stories.flatMap((id) => Object.keys(records.findLast((record) => record.stage === "specs" && record.target === `${request}/${id}`)?.fingerprints ?? {}));
@@ -97,4 +119,26 @@ export async function requestUpstream(input: {
 
 export function recorded(item: Problem, path: string): RecordedProblem {
   return { path: item.path ?? path, line: item.line, code: item.code, message: item.message };
+}
+
+/** The layer-1 problems a request's gate keeps: `breakdown` is the first stage, so only the problems of `request.md` and `breakdown.md` count. */
+export function ownProblems(stage: string | undefined, folder: string, problems: readonly Problem[]): Problem[] {
+  const own = new Set([`${folder}/request.md`, `${folder}/breakdown.md`]);
+  return problems.filter((item) => stage !== "breakdown" || own.has(item.path ?? ""));
+}
+
+/** `ARCHITECTURE_MISSING` or `BREAKDOWN_MISSING` when the file the stage gates is not there. */
+export async function missingStageFile(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly stage: string;
+  readonly planText: string | undefined;
+  readonly fs: SpecFs;
+}): Promise<RecordedProblem[]> {
+  const { root, folder, stage, planText, fs } = input;
+  if (stage === "architecture" && planText === undefined) return [recorded(problem("ARCHITECTURE_MISSING", "architecture.md not found", 1), `${folder}/architecture.md`)];
+  if (stage === "breakdown" && (await fs.readText(join(root, folder, "breakdown.md"))) === undefined) {
+    return [recorded(problem("BREAKDOWN_MISSING", "breakdown.md not found", 1), `${folder}/breakdown.md`)];
+  }
+  return [];
 }

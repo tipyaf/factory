@@ -319,7 +319,7 @@ const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interface
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
-    .split("\n")
+    .split(/\r\n|\r|\n/)
     .map((line) => (/^\s*--- (BEGIN|END) .* ---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
@@ -344,5 +344,37 @@ export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput)
     proposals: input.proposals.length === 0 ? "\nno proposal\n" : input.proposals.map((proposal) => `\n${quote(proposal.path, proposal.text)}\n`).join(""),
     rules: ruleSections(input.rules),
     checklist: input.checklistText.trim(),
+  });
+}
+
+export interface BreakdownVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly breakdownPath: string;
+  readonly breakdownText: string;
+  readonly items: readonly string[];
+  readonly checklistText: string;
+  readonly checklistPath?: string;
+  readonly templates: PromptTemplates;
+}
+
+const BREAKDOWN_RULE_ITEMS: readonly string[] = ["stories-sized", "mapping-faithful"];
+
+/** The prompt of a verifier run that judges the semantic items of a request's breakdown gate (REQ-031/S-3). Pure. */
+export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): string {
+  return render(input.templates, "breakdown-verdict", {
+    target: input.target,
+    items: input.items
+      .map((item) => {
+        return BREAKDOWN_RULE_ITEMS.includes(item) ? `- ${item}: ${render(input.templates, `breakdown-rule-${item}`, {}).trimEnd()}\n` : `- ${item}\n`;
+      })
+      .join(""),
+    "request-path": input.requestPath,
+    "request-text": input.requestText.trim(),
+    "breakdown-path": input.breakdownPath,
+    "breakdown-text": neutralise(input.breakdownText.trim()),
+    "checklist-path": input.checklistPath ?? `${input.requestPath.replace(/[^/]*$/, "")}checklists/breakdown.yaml`,
+    checklist: neutralise(input.checklistText.trim()),
   });
 }
