@@ -78,6 +78,41 @@ export function openProofs(findings: readonly ClassifiedFinding[], replays: read
   });
 }
 
+const FULL_BUDGET_CODES = new Set(["RED_OVER_BUDGET", "RED_AC_UNCOVERED", "PROOF_STILL_FAILS", "ROUND_TEST_CHANGED"]);
+
+/** True when `message` holds `id` as a whole token: not followed by a digit. */
+function namesCriterion(message: string, id: string): boolean {
+  for (let at = message.indexOf(id); at !== -1; at = message.indexOf(id, at + 1)) {
+    if (!/\d/.test(message.charAt(at + id.length))) return true;
+  }
+  return false;
+}
+
+/**
+ * One `FIX_BUDGET_FULL` per criterion (sorted) at or over the budget in `titleCounts` that a refusal of the round names:
+ * the round cannot add a title there, so the defect says how to go on. Pure.
+ */
+export function fullBudgetProblems(input: {
+  readonly problems: readonly Problem[];
+  readonly criteria: readonly string[];
+  readonly titleCounts: Readonly<Record<string, number>>;
+  readonly budget: number;
+  readonly target: string;
+}): Problem[] {
+  const { problems, titleCounts, budget, target } = input;
+  const named = problems.filter((item) => FULL_BUDGET_CODES.has(item.code));
+  return [...input.criteria]
+    .sort()
+    .filter((id) => (titleCounts[id] ?? 0) >= budget && named.some((item) => namesCriterion(item.message, id)))
+    .map((id) =>
+      problem(
+        "FIX_BUDGET_FULL",
+        `${id} holds ${String(titleCounts[id] ?? 0)} of ${String(budget)} test titles at the story branch tip and the finding needs a test of it: add the finding's assertion to one of its existing tests so it fails now, repair its failing test that the finding's proof names, or run fx spec amend ${target} to raise test_budget.max_tests_per_ac`,
+        1,
+      ),
+    );
+}
+
 export interface FixRoundPlan {
   /** Findings whose proof succeeds with the round's tests: closed by tests alone. */
   readonly closed: readonly ClassifiedFinding[];

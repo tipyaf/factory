@@ -6,7 +6,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems, testCheckProblems } from "../story/green.ts";
-import { blockingRedProblems, fixFindings, fixRoundPlan, openProofs, planFixRound, roundResults, roundTestEdits, type RoundTestEdits } from "../story/fix.ts";
+import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, roundResults, roundTestEdits, type RoundTestEdits } from "../story/fix.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
@@ -187,6 +187,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const subject = `test(${target}): review`;
   const budget = await fixBudget(context);
   const counts = await titleCounts(context, findingCriteria(findings));
+  const withFull = (list: readonly Problem[]): readonly Problem[] => [...list, ...fullBudgetProblems({ problems: list, criteria: findingCriteria(findings), titleCounts: counts, budget, target })];
   let problems: readonly Problem[] = [];
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
@@ -203,7 +204,10 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const gate = await fixRedGate(context, findings);
     output = gate.output;
     problems = blockingRedProblems(gate.problems);
-    if (problems.length > 0) continue;
+    if (problems.length > 0) {
+      problems = withFull(problems);
+      continue;
+    }
     const paths = await commitRoundTests(worktree, testDir, subject);
     const plan = fixRoundPlan({ findings, replays: await replayAll(findings, worktree, root), tests: gate.tests });
     await discardChanges(worktree);
@@ -211,6 +215,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     else problems = plan.problems;
     if (problems.length > 0) {
       await resetRound(context, clock, paths);
+      problems = withFull(problems);
       continue;
     }
     const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
