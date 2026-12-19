@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { projectLevel } from "../cli/commands/gate.ts";
 import { nodeFs } from "../cli/node-fs.ts";
@@ -38,6 +38,23 @@ function failure(code: string, message: string): Problem {
   return { ...problem(code, message, 1), path: "" };
 }
 
+/** The dossier folder and `answers.md` must be real: a link would send an answer outside the dossier. */
+async function unsafeAnswersPath(root: string, request: string): Promise<Problem | undefined> {
+  const folder = join(root, ".factory", "requests", request, "dossier");
+  const checks: readonly [string, "directory" | "file"][] = [
+    [join(root, ".factory", "requests", request), "directory"],
+    [folder, "directory"],
+    [join(folder, "answers.md"), "file"],
+  ];
+  for (const [path, kind] of checks) {
+    const info = await lstat(path).catch(() => undefined);
+    if (info === undefined) continue;
+    const real = kind === "directory" ? info.isDirectory() : info.isFile() && info.nlink === 1;
+    if (!real) return failure("DESIGN_WRITE_COPY_UNSAFE", `${path.slice(root.length + 1)} is not a real ${kind === "file" ? "regular file with one link" : "directory"}`);
+  }
+  return undefined;
+}
+
 async function readCurrent(root: string, request: string): Promise<{ readonly dossier: Dossier; readonly answers: string | undefined }> {
   const read = (name: string): Promise<string | undefined> => nodeFs.readText(join(root, ".factory", "requests", request, "dossier", name));
   const answers = await read("answers.md");
@@ -74,6 +91,8 @@ export async function runDesignSession(input: DesignSessionInput): Promise<Desig
   if (!input.interactive) return { problems: [failure("DESIGN_NOT_INTERACTIVE", "fx design needs a terminal on stdin and stdout")] };
   const maxTurns = input.maxTurns ?? DESIGN_MAX_TURNS;
   const answersPath = join(root, ".factory", "requests", request, "dossier", "answers.md");
+  const unsafe = await unsafeAnswersPath(root, request);
+  if (unsafe !== undefined) return { problems: [unsafe] };
   let current = await readCurrent(root, request);
   const said = new Set(current.dossier.decisions.map((decision) => decision.id));
 

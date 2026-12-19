@@ -4,6 +4,33 @@ export const DESIGN_MAX_TURNS = 6;
 export const ASK_PROMPT = "answer (Enter takes the recommended answer): ";
 export const GATE_REASON = "dossier written by the designer";
 
+/** The text of the designer made inert for a terminal: control characters and escape sequences are dropped. */
+export function inert(text: string): string {
+  const ESC = 0x1b;
+  const BEL = 0x07;
+  let out = "";
+  let index = 0;
+  while (index < text.length) {
+    const code = text.charCodeAt(index);
+    if (code === ESC) {
+      const kind = text[index + 1];
+      index += 2;
+      if (kind === "]") {
+        while (index < text.length && text.charCodeAt(index) !== BEL && text.charCodeAt(index) !== ESC) index += 1;
+        index += text.charCodeAt(index) === ESC ? 2 : 1;
+      } else if (kind === "[") {
+        while (index < text.length && !(text.charCodeAt(index) >= 0x40 && text.charCodeAt(index) <= 0x7e)) index += 1;
+        index += 1;
+      }
+      continue;
+    }
+    if (code >= 0x20 && code < 0x7f) out += text.charAt(index);
+    else if (code > 0x9f) out += text.charAt(index);
+    index += 1;
+  }
+  return out;
+}
+
 /** The lines of a question for the person: its title line and every field the design requires. Pure. */
 export function renderQuestion(question: DossierQuestion): string[] {
   return [
@@ -13,7 +40,7 @@ export function renderQuestion(question: DossierQuestion): string[] {
     `recommended: ${question.recommended}`,
     `why: ${question.why}`,
     `rules: ${question.rules.length === 0 ? "none" : question.rules.join(", ")}`,
-  ];
+  ].map(inert);
 }
 
 /** One line: the blanks and line breaks of a text become single blanks. */
@@ -58,7 +85,7 @@ export function inNumberOrder(questions: readonly DossierQuestion[]): DossierQue
 /** The lines for the decisions of the factory that are not in `said`, in file order. Pure. */
 export function decidedWithoutYou(decisions: readonly Decision[], said: ReadonlySet<string>): { readonly lines: string[]; readonly ids: string[] } {
   const fresh = decisions.filter((decision) => decision.decidedBy === "factory" && !said.has(decision.id));
-  return { lines: fresh.map((decision) => `decided without you: ${decision.id} — ${decision.title}`), ids: fresh.map((decision) => decision.id) };
+  return { lines: fresh.map((decision) => `decided without you: ${decision.id} — ${inert(decision.title)}`), ids: fresh.map((decision) => decision.id) };
 }
 
 /** The line said after a turn. Pure. */
