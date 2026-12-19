@@ -87,3 +87,6 @@
 {"at":"2026-12-18T14:15:39.402Z","level":"L1","stage":"build","target":"REQ-043/S-4","by":"tipyaf","reason":"AC-6 and AC-7 added as explicit canaries; fresh red must cover them","previous_result":"fail","cause":"spec"}
 {"at":"2026-12-18T14:32:12.942Z","level":"L1","stage":"build","target":"REQ-043/S-2","by":"tipyaf","reason":"AC-4..AC-7 added as explicit canaries; fresh red must cover them","previous_result":"fail","cause":"spec"}
 {"at":"2026-12-18T21:10:09.446Z","level":"L1","stage":"build","target":"REQ-031/S-3","by":"tipyaf","reason":"orchestrator ruling 2026-12-18 20:48Z: S-3 amended (test_budget 4, checklist quoted, CR/CRLF forged END)","previous_result":"fail","cause":"spec"}
+{"at":"2026-12-18T23:25:11.683Z","level":"L1","stage":"build","target":"REQ-044/S-3","by":"tipyaf","reason":"orchestrator ruling 21:30Z, test budget 4 for review finding","previous_result":"fail","cause":"spec"}
+{"at":"2026-12-19T00:05:42.807Z","level":"L1","stage":"build","target":"REQ-044/S-4","by":"tipyaf","reason":"orchestrator ruling, budget for review findings p1 p2 p4","previous_result":"fail","cause":"spec"}
+{"at":"2026-12-19T00:33:49.055Z","level":"L1","stage":"build","target":"REQ-044/S-5","by":"tipyaf","reason":"spec amended: review findings mapped to AC-3, table-driven rows r1-r4 (R-S-4 recipe)","previous_result":"fail","cause":"spec"}

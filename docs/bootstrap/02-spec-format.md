@@ -22,10 +22,40 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
       checklists/<stage>.yaml      request gate checklists (from W2)
       checklists/architecture.yaml the architecture gate checklist (from W2)
       checklists/breakdown.yaml    the breakdown gate checklist (from W2)
+  plan.yaml                  the plan of the waves: lots, requests, dependencies, estimates (REQ-044)
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```
 
 From W3 the records in `state/` move to the database; the folder is then removed.
+
+## Plan file
+
+`.factory/plan.yaml` is the plan of the waves. The lot tables of `docs/bootstrap/03-waves.md` are generated from it. It holds no status: whether a lot is specified, in progress or done is computed, not written.
+
+```yaml
+format: 1
+lots:
+  - id: "2.19"                 # lane lot: ^\d+\.\d+[a-z]?$ ; lane hotfix: hotfix-REQ-nnn
+    wave: W2                   # W0 to W6
+    lane: lot                  # lot (default) | hotfix
+    table: W2                  # the generated table that shows it (default: the wave)
+    requests: [REQ-044]        # zero or more REQ-nnn
+    depends_on: []             # lot ids of this plan
+    estimate: { build_usd: 14.4, gates_usd: 1.7 }   # optional, numbers >= 0
+    limit: { by: 2026-12-22, build_usd: 30 }        # optional: last day and build spend cap
+    summary: "Computed status ..."                   # the plan text of the lot
+```
+
+A hotfix lot's id is `hotfix-` followed by its one request, and it holds exactly that request. The only top-level keys are `format` and `lots`; unknown keys are refused. Problems, each with a code, a message and a line:
+
+- `PLAN_FORMAT`: not YAML, not a mapping, `format` other than 1, `lots` not a list.
+- `PLAN_FIELD_INVALID`: an unknown key, a missing `id`, `wave` or `summary`, a value of the wrong type or pattern, a number below 0, a `by` that is not a calendar date, a hotfix lot whose requests are not exactly its own.
+- `PLAN_DUPLICATE_LOT`: two lots with one id.
+- `PLAN_REQUEST_TWICE`: one request in two lots.
+- `PLAN_UNKNOWN_DEPENDENCY`: a `depends_on` id that no lot has.
+- `PLAN_CYCLE`: the dependencies loop; the message names the lots of the loop.
+
+A specs pull request adds its request to `.factory/plan.yaml` and runs `fx plan render`. Adding or removing a story file needs `fx plan render`.
 
 ## Request file
 

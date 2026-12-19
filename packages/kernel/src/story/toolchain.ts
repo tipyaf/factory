@@ -106,6 +106,8 @@ function toolsOf(args: readonly string[]): readonly string[] {
       return sub === "status" || sub === "override" ? ["git"] : [];
     case "state":
       return sub === "sync" ? ["git"] : [];
+    case "status":
+      return ["git"];
     default:
       return [];
   }

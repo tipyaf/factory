@@ -1,0 +1,270 @@
+format: 1
+lots:
+  - id: "0.1"
+    wave: W0
+    requests: [REQ-001]
+    depends_on: []
+    summary: "Toolchain and CLI"
+  - id: "0.2"
+    wave: W0
+    requests: [REQ-002]
+    depends_on: []
+    summary: "Spec format and validator"
+  - id: "0.3"
+    wave: W0
+    requests: [REQ-003]
+    depends_on: []
+    summary: "Gate script (layers 1 and 2)"
+  - id: "0.4"
+    wave: W0
+    requests: [REQ-004]
+    depends_on: []
+    summary: "Story loop on headless Claude Code"
+  - id: "0.5"
+    wave: W0
+    requests: [REQ-005]
+    depends_on: []
+    summary: "Run measurement"
+  - id: "1.0"
+    wave: W1
+    requests: [REQ-006]
+    depends_on: []
+    summary: "Kernel fixes from W0 (record times, retry gate record, model and effort per agent, predicted files writable, state records committed, `fx state sync`, changed tests run)"
+  - id: "1.0b"
+    wave: W1
+    requests: [REQ-014]
+    depends_on: []
+    summary: "Cost caps per story and per request, engine on the subscription login (ADR-0066, ADR-0065)"
+  - id: "1.1"
+    wave: W1
+    requests: [REQ-007]
+    depends_on: []
+    summary: "Playbooks v1 (header and check, project facts in prompts, test author, developer, spec writer, reviewer)"
+  - id: "1.2"
+    wave: W1
+    requests: [REQ-008]
+    depends_on: []
+    summary: "Build checks (AC ↔ test coverage, test budget at red, forbidden patterns and profile rules, decision and I/O folders, unit AC for decisions, equivalent mutants)"
+  - id: "1.3a"
+    wave: W1
+    requests: [REQ-009]
+    depends_on: []
+    summary: "Disputes (ADR-0011 point 6)"
+  - id: "1.3b"
+    wave: W1
+    requests: [REQ-011]
+    depends_on: []
+    summary: "Review step (ADR-0017)"
+  - id: "1.4"
+    wave: W1
+    requests: [REQ-012]
+    depends_on: []
+    summary: "Verifier, escalation, questions and `fx level check`"
+  - id: "1.5"
+    wave: W1
+    requests: [REQ-013]
+    depends_on: []
+    summary: "Spike ADR-0046 on the subscription-backed engine (component `spike`, set up by hand first; ADR-0065)"
+  - id: "2.0a"
+    wave: W2
+    table: W2-lot-2.0
+    requests: [REQ-015]
+    depends_on: []
+    summary: "Kernel fixes from W1, the story loop (usage-limit pause and refused red attempts, red type check of test files, impacted tests with the story's checks and `fx check impacted`, changes outside the writable paths restored, failures out of the developer's reach stop the step, agent environment allowlist after a login probe)"
+  - id: "2.0b"
+    wave: W2
+    table: W2-lot-2.0
+    requests: [REQ-016]
+    depends_on: []
+    summary: "Kernel fixes from W1, review, specs and records (fix round test budget, reviewer without mutation-run proofs and `fx check debt`, fail-before-code rule, `fx spec amend`, override cause, runs by step and request, template titles in coverage, `fx state sync` over records `main` extends, test-only stories `kind: tests`)"
+  - id: "2.0c"
+    wave: W2
+    table: W2-lot-2.0
+    requests: [REQ-017]
+    depends_on: []
+    summary: "Owning the W1 hotfix behaviours (red gate lint #7, proof replay isolation #11, fix round resume #14: their tests renamed to name ACs; the equivalent mutant of #16 recorded; #13's is not equivalent), all `kind: tests`"
+  - id: "2.0d"
+    wave: W2
+    table: W2-lot-2.0
+    requests: [REQ-018]
+    depends_on: []
+    summary: "Mutation debt, the W1 review's order (`story/green.ts`, `gate/run.ts`, `check/report.ts` with `measure/level-format.ts` and `gate/required-items.ts`, `story/fix.ts` with `story/run.ts` and `story/review.ts`, `gate/verdict.ts` with `gate/override.ts`, `story/config.ts`), all `kind: tests`"
+  - id: "2.0e"
+    wave: W2
+    table: W2-lot-2.0
+    requests: [REQ-019]
+    depends_on: []
+    summary: "Mutation debt, the rest and the equivalent mutants (`measure/mutation.ts`, `check/coverage.ts`, `check/forbidden.ts` with `story/scope.ts`, `spec/project.ts` with `spec/playbook.ts`, `story/reach.ts`; 53 equivalent mutants recorded), all `kind: tests`"
+  - id: "2.1"
+    wave: W2
+    requests: [REQ-020]
+    depends_on: []
+    estimate: { build_usd: 14.4, gates_usd: 1.7 }
+    summary: "Kernel follow-ups from lot 2.0, checks, records and the level count (check-tests ignores string literals; the red gates run the profile's test checks; Stryker's initial test run on every pull request; `fx state sync` merges records both sides extended; `fx spec amend` on the lot's branch; hand corrections and test-only stories in `fx level check`)"
+  - id: "2.2"
+    wave: W2
+    requests: [REQ-021]
+    depends_on: ["2.1"]
+    estimate: { build_usd: 7.2, gates_usd: 0.8 }
+    summary: "Agent inputs, prompt text in playbook files and the prompt cache (prompt templates and the test author's prompts; the developer's, reviewer's and verifier's prompts; prompt cache TTL per agent)"
+  - id: "2.3"
+    wave: W2
+    requests: [REQ-022]
+    depends_on: ["2.1"]
+    estimate: { build_usd: 9.6, gates_usd: 1.1 }
+    summary: "Request run, stories in order, request checks and the pull request (`fx request run` in dependency order; request checks on the integration branch; failing tests attributed to stories; `fx request pr`)"
+  - id: "2.3b"
+    wave: W2
+    requests: [REQ-023]
+    depends_on: ["2.3"]
+    estimate: { build_usd: 4.8, gates_usd: 0.6 }
+    summary: "Request checks with installed dependencies, and agents with the tools they use (`fx request check` installs with the profile's `install` command instead of linking `node_modules`, which Stryker's sandbox does not follow; every agent run gets `--tools=Bash,Read,Write,Edit`, 26 to 36 % of the loop's cost in token-consumption.md (removed in lean mode, see git history))"
+  - id: "2.4"
+    wave: W2
+    requests: [REQ-024]
+    depends_on: ["2.2", "2.3b"]
+    estimate: { build_usd: 2.1, gates_usd: 2 }
+    summary: "Lot 2.4's tests debt (mutation debt of lot 2.3's request files — `story/request.ts` 43.48 % and `story/pr-body.ts` 42.24 % on lot 2.3's mutation run, under ADR-0014's 80 %; the stale `EQUIVALENT_STALE` entry `gate/run.ts:102 ArrayDeclaration` dropped; the hotfix tests of tests-without-ac.md (removed in lean mode, see git history) owned by AC-named tests — #12, #13 and #21 fix round, #16 lint dispute, #11 agent environment; the `STORY_KIND_TESTS` refusals and the `land` next step proved) — first lot run by `fx request run`; the rows it left, the `CHECKLIST_MISSING` path fix, the kind decisions out of io and the `story/prompts.ts` survivors, go to the W2 close-out lot (2.20)"
+  - id: "2.5"
+    wave: W2
+    requests: [REQ-025]
+    depends_on: ["2.3"]
+    estimate: { build_usd: 14.4, gates_usd: 1.7 }
+    summary: "Stuck detection and record gaps (a run past its per-step threshold, computed from the run records by the ADR-0028 method, raises one alert, [stuck-detection-data.md](../analyses/stuck-detection-data.md); the error reason of a failed run in `runs.jsonl`; `verify` step records and the reason of a discard; the actor of an override and of a correction; `fx check debt` names the stories with no review; `.claude/worktrees` out of `eslint .` and of the toolchain tests' temp workspace)"
+  - id: "2.6"
+    wave: W2
+    requests: [REQ-027]
+    depends_on: ["2.3", "2.5"]
+    estimate: { build_usd: 14.4, gates_usd: 1.7 }
+    summary: "Request gates and the acceptance stage (gates on a request target; `checklists/<stage>.yaml` per request; an attributed failure sends its story to one fix round; the hotfix REQ-026, the agent sandbox, took REQ-026) — [lot-2-6-scope.md](../analyses/lot-2-6-scope.md)"
+  - id: "2.7"
+    wave: W2
+    requests: [REQ-028]
+    depends_on: ["2.6"]
+    estimate: { build_usd: 16.8, gates_usd: 2.5 }
+    summary: "The specs stage (the `specs` stage gates a request: items, checklist, stories gated first; the verifier judges a request; a landed story's Notes amended without the verifier; `fx spec amend REQ-nnn` re-gates every stale story, then the request; `fx spec write` runs the spec writer in a worktree, stages what it left, checks, copies, gates and commits; SEC-089, REQ-026, is a dependency) — [lot-2-7-scope.md](../analyses/lot-2-7-scope.md)"
+  - id: "2.8"
+    wave: W2
+    requests: [REQ-030]
+    depends_on: ["2.7"]
+    estimate: { build_usd: 19.2, gates_usd: 2.2 }
+    summary: "The architecture stage (the technical plan `architecture.md` and the ADR proposals `adr/P-<n>.md` with a checker; the `architecture` stage on a request, its gate and verifier; `fx spec architect` runs the architect in a worktree through REQ-028's staging and copy, then gates and commits; the specs stage reads the plan; a run whose target is a request is capped by `cost_caps.request`; SEC-089, REQ-026, is a dependency) — [lot-2-8-scope.md](../analyses/lot-2-8-scope.md)"
+  - id: "2.9"
+    wave: W2
+    requests: [REQ-031]
+    depends_on: ["2.8"]
+    estimate: { build_usd: 14.4, gates_usd: 1.7 }
+    summary: "The breakdown stage (the planner agent splits a request into stories in `breakdown.md`, each with its component, dependencies and the needs it serves, the needs being the items of the request's Scope, mapped both ways by script; the breakdown gate; `fx spec breakdown`; the architecture stage reads the breakdown and re-gates with it; **predicted files stay with the architecture stage** (REQ-030), as the design puts them after the breakdown and a planner that reads no code cannot name them) — [lot-2-9-scope.md](../analyses/lot-2-9-scope.md)"
+  - id: "2.10"
+    wave: W2
+    requests: [REQ-032]
+    depends_on: ["2.9"]
+    estimate: { build_usd: 16.8, gates_usd: 2 }
+    summary: "Design dossier files and the command-line design session (one `designer` agent, the Domain and Product roles, in a worktree through REQ-030's staging and copy; the dossier `dossier/{domain,decisions,questions}.md` with a checker, the answers in `answers.md` written by the kernel only; the `design` stage on a request with its gate and verifier; `fx design REQ-nnn` asks the open blocking questions in a terminal; **the dossier's validation is the human's**: `fx design validate REQ-nnn`, a terminal-only command, refused inside an agent run, whose `design_validated` record, bound to the gate's fingerprints, no sandboxed agent can write once REQ-026 is built; the breakdown stage reads a validated dossier; the designer runs at Opus 5.5 / medium, ADR-0063) — [lot-2-10-scope.md](../analyses/lot-2-10-scope.md)"
+  - id: "2.11"
+    wave: W2
+    requests: [REQ-033]
+    depends_on: ["2.10"]
+    estimate: { build_usd: 21.6, gates_usd: 2.5 }
+    summary: "The file-based scheduler (`fx schedule` with `status`, `plan`, `run`, `hold`, `resume` and `stop`: a deterministic script, no agent, that reads each request's stage from its gate and step records and starts the next stage as a child `fx` command; the human's rank and request dependencies in `.factory/backlog.yaml`; requests whose predicted files overlap an in-flight request, or whose files changed on `main`, wait, and every deviation from the rank is recorded with its reason; the ceiling `scheduler.max_parallel` defaults to 1 and the stages that write the main checkout are exclusive; a failed stage blocks its request and what depends on it, a usage-limit pause waits; one lease per repository created without following a link, and the stage commands refuse beside a live scheduler; the design, the validation, `fx spec amend` and the merge stay the person's; the merge queue stays W3's) — [lot-2-11-scope.md](../analyses/lot-2-11-scope.md)"
+  - id: "2.12"
+    wave: W2
+    requests: [REQ-035]
+    depends_on: []
+    estimate: { build_usd: 26, gates_usd: 4 }
+    summary: "Context and token management of the agents the kernel runs (ADR-0070: the agents' working window, measure first, a hard stop in `enforce` mode, bounded tuning; the request named itself lot 2.12, after 2.11, and needs nothing from it, so it was built earlier)"
+  - id: "2.13"
+    wave: W2
+    requests: [REQ-037]
+    depends_on: []
+    estimate: { build_usd: 7.2, gates_usd: 0.8 }
+    summary: "Toolchain self-check (P-10 with P-20: a plain-JavaScript launcher `bin/fx.js` refuses a Node outside the kernel's `engines` before loading TypeScript; `fx` checks the tools each command needs, `git`, `gh`, `pnpm` and the sandbox, and stops with one message naming each problem and its fix, exit 2; the red step checks the agent's `node` against the project's `engines` or `.nvmrc`, the runner programs, the worktree's dependency links and the sandbox, and stops before the test author runs with an `environment_refused` record) — off the 2.5→2.11 chain, built when a parallel build slot frees"
+  - id: "2.14"
+    wave: W2
+    requests: [REQ-038]
+    depends_on: []
+    estimate: { build_usd: 4.8, gates_usd: 0.6 }
+    summary: "Gate canaries (P-15: `scripts/gate-canaries.ts` runs each real deterministic gate, `fx spec check`, `fx gate specs`, `fx gate build`, `fx check coverage` and the profile's test checks, as a child process on good and bad fixture projects and asserts the real exit code and problem code; it fails when a gate has no good and bad canary or when a stub `fx` that passes everything would pass; CI runs it in the `suite` job) — off the 2.5→2.11 chain, built when a parallel build slot frees"
+  - id: "2.15"
+    wave: W2
+    requests: [REQ-045]
+    depends_on: ["2.19"]
+    estimate: { build_usd: 16.7, gates_usd: 2.0 }
+    summary: "R-A, the Linux sandbox backend (ADR-0071 decision 8, [factory-box-spike.md](../analyses/factory-box-spike.md); deferred by REQ-026's Out of scope): `sandboxProblems` accepts Linux with a `bwrap` probe, a Linux command sandbox beside `/usr/bin/sandbox-exec`, hidden paths and the Claude Code pin per platform, the integration tests run off macOS, CI's main job on Linux; **network egress denied by default, the package registry reachable only during an install the user approved** (user, 2026-12-18); input of its specs: the study of `npm_config_registry` pointed to a blocked host in the agent environment (P-44) and the box's open items in [box/MEASUREMENTS.md](../../box/MEASUREMENTS.md)"
+  - id: "2.16"
+    wave: W2
+    requests: []
+    depends_on: ["2.15"]
+    summary: "R-B, CI in the box (ADR-0071 decision 8): the declared checks file (`box/checks.draft.yaml` wired), `fx box ci <sha>` posts one commit status per check (`factory-box/<check>`), a status token owned by root outside the home folder, a `ci` runner user, branch protection on `factory-box/*`; the local gate as a merge condition, recorded as head sha, `main` sha and result"
+  - id: "2.17"
+    wave: W2
+    requests: []
+    depends_on: ["2.16"]
+    summary: "R-C, the `fx box` commands and the installer (ADR-0071 decisions 4 and 7): `fx box up`, `status`, `shell`, `upgrade` and `reach` in place of the shell scripts, recipe version compare, a guard refusing project scripts outside a box, the WSL2 and VPS recipes, and P-34's signed one-line installer (user, 2026-12-16)"
+  - id: "2.18"
+    wave: W2
+    requests: [REQ-042]
+    depends_on: []
+    estimate: { build_usd: 7.2, gates_usd: 0.8 }
+    summary: "TypeScript 7 migration (the Dependabot pull requests #142 and #143 must pass: the manifests and the lockfile pin typescript 7.0.2 together and `pnpm typecheck` passes; lint passes with type-aware rules running, a typescript-eslint bump or lint-only alias only if TS7 requires it; `scripts/check-toolchain-pins.ts` computes the pins, runs in test and CI; tests and the Stryker dry run pass on 7.x; supersedes #142/#143) — off the 2.5→2.11 chain"
+  - id: "2.19"
+    wave: W2
+    requests: [REQ-044]
+    depends_on: []
+    estimate: { build_usd: 14.4, gates_usd: 2 }
+    limit: { by: 2026-12-22, build_usd: 30 }
+    summary: "Computed status (user, 2026-12-16 and 2026-12-17; the determinism principle of [README.md](README.md)): the plan as the data file `.factory/plan.yaml`, from which the lot tables of this file are generated (`fx plan check`, `fx plan render`); `fx status` computes each request's and lot's state, the fact that decided it, and the expected, done and remaining work, from the plan, `.factory/state` and git (and the pull request checks with `--ci`), prints the lots-in-flight table (expected, done, remaining, last activity) and the tokens and cost of the kernel's runs; `fx status check`, the exit check over the [invariants](#exit-check-invariants), on demand and at each close-out (weekly, P-37, and on every push from the W2 close-out on). REQ-044 owns the status reader and rules; REQ-033/S-7 reuses its rules after an amendment. Kubernetes spec and status adopted, beads not (tool-selection rule); per-lot state files decided for W3; session tokens (`pilot-cost.mjs`) are W3. Tight: only what the W2 close-out and lot tracking need; limit 2026-12-22 and 30 USD of build"
+  - id: "2.20"
+    wave: W2
+    requests: []
+    depends_on: ["2.0a", "2.0b", "2.0c", "2.0d", "2.0e", "2.1", "2.2", "2.3", "2.3b", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.12", "2.13", "2.14", "2.15", "2.16", "2.17", "2.18", "2.19"]
+    summary: "W2 close-out, the reusable wave exit gate (user, 2026-12-16; scope below); once `fx status check` passes on `main`, it adds the weekly `schedule` (P-37) and the `push` trigger of the `Exit check` workflow (REQ-044, on demand only until then)"
+  - id: "hotfix-REQ-026"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-026]
+    depends_on: []
+    summary: "Agents and the code they write run in the OS sandbox (SEC-089 of ADR-0068, before lot 2.5's build; hotfix lane ADR-0067)"
+  - id: "hotfix-REQ-029"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-029]
+    depends_on: []
+    summary: "A fix round counts an assertion added to an existing test, and keeps existing tests (FIX-58)"
+  - id: "hotfix-REQ-034"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-034]
+    depends_on: []
+    summary: "The loop's hand records reach the integration branch, a story restarts from its tip, the sandbox code is proved"
+  - id: "hotfix-REQ-036"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-036]
+    depends_on: []
+    summary: "A spec retry or a spec amendment supersedes the story's review, and the loop reviews it again (FIX-103)"
+  - id: "hotfix-REQ-039"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-039]
+    depends_on: []
+    summary: "A restarted story is reviewed again, the fix round replays the review proofs on the reviewed tests, and the green checks read only the story's change"
+  - id: "hotfix-REQ-040"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-040]
+    depends_on: []
+    summary: "The fix round replays a proof that names the story worktree on the replay worktree and keeps its output, test segments end after a regex literal, and landing allows the review commits of superseded rounds"
+  - id: "hotfix-REQ-041"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-041]
+    depends_on: []
+    summary: "Kernel hotfix of the recurring blocker classes: dispute files, stuck reviews, story cost cap, `it.each` titles and fix-round tests (P-28)"
+  - id: "hotfix-REQ-043"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-043]
+    depends_on: []
+    estimate: { build_usd: 16.8, gates_usd: 2 }
+    summary: "Error hotfix (error root-cause study §4, user decision 2026-12-16/17, hotfix lane ADR-0067: `scripts/preflight.sh` runs the cheap checks on the committed head, `scripts/preflight-check.ts` checks its summary block against the pull request head; the preflight refuses `npx`/`dlx` of a package that is not a dependency; `check-platform-tests` requires `withStoryRepo` and specs-gate test files in the macOS list; the context guard refuses new tool calls at the 60 % stop except the handoff; the red step lets the test author fix lint and type errors on its own tests; playbook rules and `docs/kernel/attack-checklist.md`; the reviewer at effort high for one lot, compared by `fx runs report --agent reviewer --by effort`)"
