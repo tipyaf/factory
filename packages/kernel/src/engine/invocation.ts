@@ -19,6 +19,9 @@ export interface InvocationInput {
   readonly effort?: string | undefined;
   readonly cacheTtl?: CacheTtl | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  /** Absent: today's (macOS) settings. */
+  readonly platform?: string;
+  readonly uid?: number;
 }
 
 export interface Invocation {
@@ -50,7 +53,7 @@ function fileRules(workdir: string, paths: readonly string[]): string[] {
  */
 export function buildInvocation(input: InvocationInput): Invocation {
   const settings = {
-    sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths, protectedPaths: input.protectedPaths }),
+    sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths, protectedPaths: input.protectedPaths, platform: input.platform ?? "darwin", uid: input.uid }),
     permissions: {
       defaultMode: "dontAsk",
       allow: ["Bash", `Read(/${posix.join(input.workdir, "**")})`, ...fileRules(input.workdir, input.writablePaths)],

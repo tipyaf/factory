@@ -149,7 +149,7 @@ async function linkedToolCaches(worktree: string, allowed: readonly string[]): P
 
 /** A folder for a command's reports or temporary files, under the temporary root commands may write to. */
 export async function makeCommandTempDir(prefix: string): Promise<string> {
-  return real(await mkdtemp(join(commandTempRoot(await real(tmpdir())), prefix)));
+  return real(await mkdtemp(join(commandTempRoot(await real(tmpdir()), process.platform, await real(homedir())), prefix)));
 }
 
 /**

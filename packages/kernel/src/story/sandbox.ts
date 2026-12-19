@@ -9,6 +9,19 @@ export interface SandboxInput {
   readonly hiddenPaths: readonly string[];
   readonly readablePaths: readonly string[];
   readonly protectedPaths?: readonly string[] | undefined;
+  readonly platform: string;
+  readonly uid: number | undefined;
+}
+
+/** Where the run's temporary folders are made: `/tmp/` on Linux, `/private/tmp/` elsewhere. Pure. */
+export function tempParent(platform: string): string {
+  return platform === "linux" ? "/tmp/" : "/private/tmp/";
+}
+
+/** The folders read-denied besides the home folder and the hidden paths: the user's runtime folder on Linux, `/private/var/folders` elsewhere. Pure. */
+function deniedTempFolders(platform: string, uid: number | undefined): string[] {
+  if (platform !== "linux") return ["/private/var/folders"];
+  return [uid === undefined ? "/run/user" : `/run/user/${String(uid)}`];
 }
 
 /**
@@ -24,7 +37,7 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
     enableWeakerNestedSandbox: false,
     enableWeakerNetworkIsolation: false,
     filesystem: {
-      denyRead: ["~/", "/private/var/folders", ...input.hiddenPaths],
+      denyRead: ["~/", ...deniedTempFolders(input.platform, input.uid), ...input.hiddenPaths],
       allowRead: [input.workdir, ...input.readablePaths],
       allowWrite: input.workdir === input.root ? [] : [input.workdir],
       denyWrite: [input.root, ...input.hiddenPaths, ...(input.protectedPaths ?? [])],
@@ -233,8 +246,12 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
   };
 }
 
-/** The folder commands make their temporary folder in: `/private/tmp` for the user's `/private/var/folders`, else `tmp`. Pure. */
-export function commandTempRoot(tmp: string): string {
+/**
+ * The folder commands make their temporary folder in. On Linux `/tmp` when `tmp` lies inside `home` (the sandbox hides it), else `tmp`;
+ * elsewhere `/private/tmp` for the user's `/private/var/folders`, else `tmp`. Pure.
+ */
+export function commandTempRoot(tmp: string, platform: string, home: string): string {
+  if (platform === "linux") return isInside(tmp, home) ? "/tmp" : tmp;
   return tmp === "/private/var/folders" || tmp.startsWith("/private/var/folders/") ? "/private/tmp" : tmp;
 }
 
