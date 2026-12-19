@@ -1,3 +1,4 @@
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { checkGateRecord } from "../gate/fingerprint.ts";
@@ -24,15 +25,51 @@ function invalid(path: string, line: number, message: string): ScheduleProblem {
   return { path, line, code: CODE, message };
 }
 
-async function readRecords<T>(root: string, path: string, problems: ScheduleProblem[]): Promise<T[]> {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isGateRecord(value: unknown): boolean {
+  return isObject(value) && typeof value["stage"] === "string" && typeof value["target"] === "string" && isObject(value["fingerprints"]);
+}
+
+function isStepRecord(value: unknown): boolean {
+  return isObject(value) && typeof value["step"] === "string" && typeof value["target"] === "string";
+}
+
+/** The text of a file; a missing file is empty, any other failure is a problem. */
+async function readFileText(root: string, path: string): Promise<{ text: string } | { error: string }> {
   try {
-    return parseJsonLines<T>((await nodeFs.readText(join(root, path))) ?? "");
+    return { text: await readFile(join(root, path), "utf8") };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const line = /^invalid JSON on line (\d+)$/.exec(message)?.[1];
-    problems.push(invalid(path, line === undefined ? 1 : Number(line), message));
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { text: "" };
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function readRecords<T>(root: string, path: string, valid: (value: unknown) => boolean, problems: ScheduleProblem[]): Promise<T[]> {
+  const read = await readFileText(root, path);
+  if ("error" in read) {
+    problems.push(invalid(path, 1, read.error));
     return [];
   }
+  const records: T[] = [];
+  const lines = read.text.split("\n");
+  for (const [index, text] of lines.entries()) {
+    if (text.trim() === "") continue;
+    try {
+      const [record] = parseJsonLines<T>(text);
+      if (!valid(record)) {
+        problems.push(invalid(path, index + 1, `line ${String(index + 1)} is not a record`));
+        return [];
+      }
+      records.push(record as T);
+    } catch {
+      problems.push(invalid(path, index + 1, `invalid JSON on line ${String(index + 1)}`));
+      return [];
+    }
+  }
+  return records;
 }
 
 /** The dossier files that exist and that the record does not fingerprint. */
@@ -85,11 +122,14 @@ function landedFacts(request: string, stories: readonly string[], steps: readonl
 export async function readStanding(root: string, request: string): Promise<StandingRead> {
   const problems: ScheduleProblem[] = [];
   const folder = `.factory/requests/${request}`;
-  const records = await readRecords<GateRecord>(root, GATES_FILE, problems);
-  const steps = await readRecords<StepRecord>(root, STEPS_FILE, problems);
+  const records = await readRecords<GateRecord>(root, GATES_FILE, isGateRecord, problems);
+  const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
   if (!(await exists(root, `${folder}/request.md`))) problems.push(invalid(`${folder}/request.md`, 1, "request.md not found"));
   let ids: string[] = [];
   try {
+    await readdir(join(root, folder, "stories")).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    });
     ids = (await requestStories(root, request)).map((story) => story.id);
   } catch (error) {
     problems.push(invalid(`${folder}/stories`, 1, error instanceof Error ? error.message : String(error)));
