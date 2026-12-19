@@ -4,7 +4,9 @@ import { git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readSteps } from "../state/steps.ts";
-import { compareTests, redFingerprints } from "../story/integrity.ts";
+import { fingerprintText } from "../gate/fingerprint.ts";
+import { compareHostTests, compareTests, redFingerprints } from "../story/integrity.ts";
+import { hostFolder, isHostTest } from "../story/host-tests.ts";
 import { branchProblems } from "../story/land.ts";
 import type { StoryContext } from "./story-context.ts";
 import { filesUnder, fingerprintFiles } from "./worktree.ts";
@@ -27,8 +29,29 @@ export async function checkIntegrity(context: StoryContext): Promise<Problem[]> 
   const recorded = redFingerprints(await readSteps(context.root), context.target);
   if (recorded === undefined) return [problem("RED_MISSING", `${context.target} has no red step record`, 1)];
   const worktree = context.names.worktree;
+  const component = context.componentPath;
   const current = await fingerprintFiles(worktree, await filesUnder(worktree, testDir(context)));
-  return compareTests(recorded, current);
+  const hostCurrent = await fingerprintFiles(worktree, await filesUnder(worktree, hostFolder(component)));
+  return [
+    ...compareTests(withoutHost(recorded, component), withoutHost(current, component)),
+    ...compareHostTests(await headHostFingerprints(context), hostCurrent),
+  ];
+}
+
+function withoutHost(map: Readonly<Record<string, string>>, component: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(map).filter(([path]) => !isHostTest(path, component)));
+}
+
+/** Fingerprints of the host test files at the story branch's `HEAD`. */
+async function headHostFingerprints(context: StoryContext): Promise<Record<string, string>> {
+  const worktree = context.names.worktree;
+  const listed = await git(["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", hostFolder(context.componentPath)], worktree);
+  const fingerprints: Record<string, string> = {};
+  for (const path of listed.stdout.split("\0").filter((line) => line !== "")) {
+    const shown = await git(["show", `HEAD:${path}`], worktree);
+    if (shown.code === 0) fingerprints[path] = fingerprintText(shown.stdout);
+  }
+  return fingerprints;
 }
 
 async function setWritable(context: StoryContext, writable: boolean): Promise<void> {
