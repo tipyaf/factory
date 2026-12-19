@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <img alt="Factoria, software factory: from a written request to software running in production, under its own specs, tests and gates. You write the request and validate the design; the factory breaks it into stories, writes specs and tests, builds, runs acceptance, opens the pull request with CI and deploys to staging then production." src="docs/assets/banner-light.svg" width="100%">
+    <img alt="Factoria, software factory: turns a written request into software in production, built and checked by its own specs, tests and gates. You write the request and validate the design; the factory breaks it into stories, writes specs and tests, builds, runs acceptance, opens the pull request with CI and deploys to staging then production." src="docs/assets/banner-light.svg" width="100%">
   </picture>
 </p>
 
@@ -22,7 +22,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-**Factoria takes a written request all the way to software running in production.** You describe what you want: a new application, a feature, a bug fix or an improvement. Factoria helps you shape it into a design; once you validate it, it splits the work into stories, writes the specs and tests first, builds the code, runs the acceptance checks, opens one pull request with CI, and deploys to staging then production, rolling back on a failed smoke test.
+**Factoria turns a written request into software in production, built and checked by its own specs, tests and gates.** You describe what you want: a new application, a feature, a bug fix or an improvement. Factoria helps you shape it into a design; once you validate it, it splits the work into stories, writes the specs and tests first, builds the code, runs the acceptance checks, opens one pull request with CI, and deploys to staging then production, rolling back on a failed smoke test.
 
 **Where you act:** you validate the design. Then you review and merge the pull request, until the factory reaches the autonomy level where it merges on green CI by itself ([ADR-0052](docs/decisions/ADR-0052-autonomy-ladder.md)). A production approver can be required before each production deployment ([ADR-0025](docs/decisions/ADR-0025-roles-per-project.md)). Every stage in between is checked by a script, not by the agent's word, and every decision made without you is traced and can be contested.
 
