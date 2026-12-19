@@ -346,4 +346,32 @@ describe("REQ-032/S-1 the dossier is a folder of files with a format and a check
     expect(none.blocking).toEqual([]);
     expect(none.untraced).toEqual([]);
   });
+
+  it("REQ-032/S-1/AC-4 review: a field named like an object property, a second Decisions section and a broken questions.md are reported, not thrown or cascaded", () => {
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      const files = { ...BASE, "decisions.md": [...DECISIONS, `${name}: x`] };
+      expect(() => check(files), name).not.toThrow();
+      expect(() => read(files), name).not.toThrow();
+      expect(on(check(files), "decisions.md"), name).toContain("12 DOSSIER_DECISION_FIELD");
+    }
+
+    const second = [...DECISIONS, "", "## Decisions", "", "### Decision two", "Decided by: robot", "Cites: CODE-999", "garbage line"];
+    expect(on(check({ ...BASE, "decisions.md": second }), "decisions.md")).not.toEqual([]);
+
+    const broken = check({ ...BASE, "questions.md": setLine(QUESTIONS, 3, "request: [REQ-010") });
+    expect(on(broken, "questions.md")).not.toEqual([]);
+    expect(on(broken, "decisions.md")).toEqual([]);
+    expect(on(broken, "answers.md")).toEqual([]);
+  });
+
+  it("REQ-032/S-1/AC-6 review: an answer heading names a question exactly as questions.md accepts it", () => {
+    const problems = check({
+      ...BASE,
+      "questions.md": setLine(QUESTIONS, 7, "### Q-01 — Who validates"),
+      "answers.md": setLine(ANSWERS, 7, "### Q-01"),
+    });
+    const questionAccepted = on(problems, "questions.md").length === 0;
+    const answerRejected = on(problems, "answers.md").includes("7 DOSSIER_ANSWER_UNKNOWN");
+    expect({ questionAccepted, answerRejected }).not.toEqual({ questionAccepted: true, answerRejected: true });
+  });
 });
