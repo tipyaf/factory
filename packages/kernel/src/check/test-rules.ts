@@ -84,6 +84,7 @@ function maskStrings(source: string): string {
 
 /** The folder agents cannot write: a platform block there runs on a platform we run. */
 const HOST_TEST_FOLDER = "packages/kernel/test/integration/host/";
+const CHAINED_ON_NEXT_LINE = /^\s*\.(?:only|skip|todo|skipIf|runIf)\b/;
 const PLATFORM_BLOCK = /\b(?:it|test|describe)\.(?:runIf|skipIf)\(process\.platform (?:===|!==) (?:"(?:darwin|linux)"|'(?:darwin|linux)')\)/g;
 
 /** The masked line with the platform blocks of the raw line blanked, so that only other disabled tests remain. */
@@ -91,6 +92,8 @@ function withoutPlatformBlocks(raw: string, masked: string): string {
   if (raw.length !== masked.length) return masked;
   let out = masked;
   for (const match of raw.matchAll(PLATFORM_BLOCK)) {
+    const after = raw.slice(match.index + match[0].length);
+    if (!after.startsWith("(") && after.trim() !== "") continue;
     out = out.slice(0, match.index) + " ".repeat(match[0].length) + out.slice(match.index + match[0].length);
   }
   return out;
@@ -108,7 +111,7 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
     .split("\n")
     .forEach((line, index) => {
       const checked = host ? withoutPlatformBlocks(raw[index] ?? "", line) : line;
-      if (DISABLED_TEST.test(checked)) lines.push(index + 1);
+      if (DISABLED_TEST.test(checked) || (host && CHAINED_ON_NEXT_LINE.test(checked))) lines.push(index + 1);
     });
   return lines;
 }
