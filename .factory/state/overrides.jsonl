@@ -90,3 +90,4 @@
 {"at":"2026-12-19T09:28:09.237Z","level":"L1","stage":"build","target":"REQ-032/S-1","by":"tipyaf","reason":"test budget raised to 4 per AC (amend 6634f93): fix round can add AC-3/AC-4 titles","previous_result":"fail","cause":"spec"}
 {"at":"2026-12-19T10:06:55.317Z","level":"L1","stage":"build","target":"REQ-032/S-3","by":"tipyaf","reason":"test budget raised to 4 per AC (amend 667c0e7): fix round can add an AC-1 title","previous_result":"fail","cause":"spec"}
 {"at":"2026-12-19T10:30:09.554Z","level":"L1","stage":"build","target":"REQ-032/S-4","by":"tipyaf","reason":"Q-6 ruling: amend e289cb9 makes scripts/macos-integration-tests.txt a predicted (writable) file; Q-6 answered","previous_result":"fail","cause":"spec"}
+{"at":"2026-12-19T10:53:32.684Z","level":"L1","stage":"build","target":"REQ-032/S-4","by":"tipyaf","reason":"test-budget deadlock: amend 9bd05b2 sets max_tests_per_ac 4 (standing ruling)","previous_result":"fail","cause":"spec"}
