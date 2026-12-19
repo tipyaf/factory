@@ -105,7 +105,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   const problems: RecordedProblem[] = [];
   const specs = await checkProjectSpecs(root, join(root, folder), isRequest ? storiesOnly(fs) : fs);
   const waiting = isRequest && (stage === "architecture" || stage === "breakdown") && (await storyFiles(fs, join(root, folder))).length === 0;
-  const kept = ownProblems(isRequest ? stage : undefined, folder, specs.problems).filter((item) => !(waiting && item.code === "SECTION_MISSING" && item.message === "missing section `Stories`" && (stage !== "breakdown" || item.path === `${folder}/request.md`)));
+  const kept = ownProblems(isRequest ? stage : undefined, folder, specs.problems.filter((item) => !(item.path ?? "").startsWith(`${folder}/dossier/`))).filter((item) => !(waiting && item.code === "SECTION_MISSING" && item.message === "missing section `Stories`" && (stage !== "breakdown" || item.path === `${folder}/request.md`)));
   problems.push(...kept.map((item) => recorded(item, "")));
   const planText = isRequest && stage === "architecture" ? await fs.readText(join(root, folder, "architecture.md")) : undefined;
   if (isRequest) problems.push(...(await missingStageFile({ root, folder, stage, planText, fs })));
