@@ -5,7 +5,9 @@ import { git } from "../git/git.ts";
 import { parseRecords, waveOf } from "../measure/status-format.ts";
 import type { BranchTip, RecordSource, RequestFacts, StatusFacts } from "../measure/status.ts";
 import type { RunRecord } from "../measure/record.ts";
+import type { ExitFacts } from "../check/exit-check.ts";
 import { problem } from "../spec/common.ts";
+import { readProjectLevel } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord } from "../state/records.ts";
 import { readLoopConfig } from "../story/config.ts";
@@ -15,6 +17,8 @@ import { readPlan } from "./plan-file.ts";
 const STEPS = ".factory/state/steps.jsonl";
 const RUNS = ".factory/state/runs.jsonl";
 const GATES = ".factory/state/gates.jsonl";
+const STATE = ".factory/state";
+const WAVES = "docs/bootstrap/03-waves.md";
 const REQUESTS = ".factory/requests";
 const REVIEWS = "docs/bootstrap/reviews";
 const INTEGRATION = /^refs\/(?:heads|remotes\/origin)\/fx\/(REQ-\d+)\/integration$/;
@@ -138,4 +142,20 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
   }
 
   return { ok: true, main, facts: { plan: planRead.plan, requests, sources, branches, reviews } };
+}
+
+export type ExitRead = Exclude<StatusRead, { ok: true }> | { readonly ok: true; readonly facts: ExitFacts; readonly main: { readonly ref: string; readonly sha: string } };
+
+/** The facts of `fx status check`: those of `fx status`, the main branch's `.factory/state/*.jsonl` files, its project level and its 03-waves. */
+export async function readExitFacts(root: string, options: StatusReadOptions): Promise<ExitRead> {
+  const read = await readStatusFacts(root, options);
+  if (!read.ok) return read;
+  const { sha } = read.main;
+  const stateFiles: Record<string, string> = {};
+  for (const name of (await names(root, sha, STATE)).filter((entry) => entry.endsWith(".jsonl"))) {
+    stateFiles[`${STATE}/${name}`] = (await show(root, sha, `${STATE}/${name}`)) ?? "";
+  }
+  const autonomyLevel = readProjectLevel((await show(root, sha, ".factory/project.yaml")) ?? "");
+  const wavesDoc = (await show(root, sha, WAVES)) ?? "";
+  return { ok: true, main: read.main, facts: { ...read.facts, autonomyLevel, stateFiles, wavesDoc } };
 }

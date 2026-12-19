@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readStatusFacts } from "../../loop/status-facts.ts";
+import { exitCheck } from "../../check/exit-check.ts";
+import { readExitFacts, readStatusFacts } from "../../loop/status-facts.ts";
 import {
   ciOf,
   ciUnknown,
@@ -16,7 +17,7 @@ import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command } from "../registry.ts";
 
-const USAGE = "usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]\n";
+const USAGE = "usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]\n       fx status check [--clone <path>]... [--json]\n";
 
 interface Options {
   readonly wave: string | undefined;
@@ -71,11 +72,40 @@ async function requestViews(facts: StatusFacts, ids: readonly string[], ci: bool
   );
 }
 
+/** `fx status check` (REQ-044/S-5): the invariants over the plan and the records of the main branch. */
+async function runCheck(context: Parameters<Command["run"]>[0], args: readonly string[]): Promise<number> {
+  const options = parseOptions(args, context.json);
+  if (options === undefined || options.wave !== undefined || options.inFlight || options.ci) {
+    context.stderr(USAGE);
+    return EXIT.usage;
+  }
+  const root = await findFactoryRoot(process.cwd(), nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
+    return EXIT.usage;
+  }
+  const read = await readExitFacts(root, { clones: options.clones });
+  if (!read.ok) {
+    if (options.json && !read.usage) context.stdout(JSON.stringify({ ok: false, problems: read.problems }) + "\n");
+    context.stderr(read.problems.map((item) => `${item.code}: ${item.message}\n`).join(""));
+    return read.usage ? EXIT.usage : EXIT.problems;
+  }
+  const statuses = read.facts.plan.lots.map((lot) => lotStatus(read.facts, lot.id));
+  const problems = exitCheck(read.facts, statuses, new Date().toISOString().slice(0, 10));
+  const lines = problems.map((item) => `${item.code} ${item.path} ${item.message}\n`);
+  if (options.json) {
+    context.stdout(JSON.stringify({ ok: problems.length === 0, problems }) + "\n");
+    context.stderr(lines.join(""));
+  } else context.stdout(problems.length === 0 ? "exit check: 0 problems\n" : lines.join(""));
+  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx status` (REQ-044/S-4): where each lot stands, read from the main branch and the integration branches. */
 export const statusCommand: Command = {
   name: "status",
   summary: "Show where each lot stands, from the records of main and of the integration branches: status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]",
   async run(context) {
+    if (context.args[0] === "check") return runCheck(context, context.args.slice(1));
     const options = parseOptions(context.args, context.json);
     if (options === undefined) {
       context.stderr(USAGE);
