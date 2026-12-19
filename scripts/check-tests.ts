@@ -29,7 +29,7 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
     continue;
   }
   if (parts.includes("test") && !parts.includes("fixtures")) {
-    for (const line of disabledTestLines(readFileSync(file, "utf8"))) {
+    for (const line of disabledTestLines(readFileSync(file, "utf8"), rel)) {
       problems.push(`focused or skipped test: ${rel}:${String(line)}`);
     }
   }
