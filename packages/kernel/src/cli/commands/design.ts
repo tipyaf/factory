@@ -1,13 +1,14 @@
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
+import { runDesignSession } from "../../loop/design-session.ts";
 import { validateDesign } from "../../loop/design-validate.ts";
 import { git } from "../../git/git.ts";
 import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
-import { EXIT, type Command } from "../registry.ts";
+import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage:\n  fx design validate <REQ-nnn>\n";
+const USAGE = "usage:\n  fx design <REQ-nnn> [--no-gate]\n  fx design validate <REQ-nnn>\n";
 
 /** Reads one line from stdin after showing the prompt; `undefined` at the end of input. */
 function readLine(prompt: string, output: NodeJS.WritableStream): Promise<string | undefined> {
@@ -33,14 +34,49 @@ async function mainCheckout(root: string): Promise<string> {
   }
 }
 
+/** `fx design <REQ-nnn> [--no-gate]`: the design session on a terminal (REQ-032/S-6). */
+async function session(context: CommandContext, json: boolean, request: string, gate: boolean): Promise<number> {
+  const found = await findFactoryRoot(process.cwd(), nodeFs);
+  const root = found === undefined ? undefined : await mainCheckout(found);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
+    return EXIT.usage;
+  }
+  const human = json ? context.stderr : context.stdout;
+  const result = await runDesignSession({
+    root,
+    request,
+    interactive: process.stdin.isTTY && process.stdout.isTTY,
+    gate,
+    say: (line) => {
+      human(`${line}\n`);
+    },
+    ask: (prompt) => readLine(prompt, json ? process.stderr : process.stdout),
+  });
+  if (json) {
+    context.stdout(JSON.stringify({ problems: result.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message })) }) + "\n");
+  } else {
+    context.stdout(result.problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+  }
+  return result.problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx design validate <REQ-nnn>`: the human's validation of a gated design dossier (REQ-032/S-4). */
 export const designCommand: Command = {
   name: "design",
-  summary: "Validate a design dossier: design validate <REQ-nnn>",
+  summary: "Design a request: design <REQ-nnn> [--no-gate] | design validate <REQ-nnn>",
   async run(context) {
     const json = context.json || context.args.includes("--json");
     const args = context.args.filter((arg) => arg !== "--json");
     const [action, request, ...rest] = args;
+    if (action !== undefined && action !== "validate") {
+      const noGate = request === "--no-gate" && rest.length === 0;
+      if (!REQUEST_TARGET.test(action) || (request !== undefined && !noGate)) {
+        context.stderr(USAGE);
+        return EXIT.usage;
+      }
+      return session(context, json, action, !noGate);
+    }
     if (action !== "validate" || request === undefined || rest.length > 0 || !REQUEST_TARGET.test(request)) {
       context.stderr(USAGE);
       return EXIT.usage;
