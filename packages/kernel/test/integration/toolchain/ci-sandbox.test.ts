@@ -31,8 +31,8 @@ async function jobRunning(file: string, command: string): Promise<Job> {
 describe("REQ-026/S-2 CI proves the sandbox", () => {
   // The split by platform (P-27): the sandbox tests run in the macOS workflow (macos.yml, `pnpm test:macos`), the mutation dry run ends the Linux job of ci.yml.
   it("REQ-026/S-2/AC-3 the macOS test job runs on macos-15 and puts a checksum-checked Claude Code on the PATH before pnpm test:macos, with no installer script, and the Linux job ends with the mutation dry run", async () => {
-    const manifest = JSON.parse(await readFile(join(repoRoot, "packages", "kernel", "package.json"), "utf8")) as { fx: { claudeCodeSha256?: unknown } };
-    expect(manifest.fx.claudeCodeSha256).toMatch(/^[0-9a-f]{64}$/);
+    const manifest = JSON.parse(await readFile(join(repoRoot, "packages", "kernel", "package.json"), "utf8")) as { fx: { claudeCodeSha256?: Readonly<Record<string, unknown>> } };
+    expect(manifest.fx.claudeCodeSha256?.["darwin-arm64"]).toMatch(/^[0-9a-f]{64}$/);
 
     const job = await jobRunning("macos.yml", "pnpm test:macos");
     expect(job["runs-on"]).toBe("macos-15");
@@ -47,7 +47,7 @@ describe("REQ-026/S-2 CI proves the sandbox", () => {
     expect(download).toBeGreaterThanOrEqual(0);
     expect(before).toContain("claudeCodeVersion");
     expect(before).toContain("darwin-arm64/claude");
-    expect(before).toContain("claudeCodeSha256");
+    expect(before).toContain("claudeCodeSha256['darwin-arm64']");
     expect(check).toBeGreaterThan(download);
     expect(path).toBeGreaterThan(check);
     expect(before.indexOf("chmod")).toBeGreaterThan(check);
@@ -57,5 +57,21 @@ describe("REQ-026/S-2 CI proves the sandbox", () => {
     const linux = await jobRunning("ci.yml", "pnpm test:linux");
     expect(linux["runs-on"]).toBe("ubuntu-latest");
     expect(linux.steps.at(-1)?.run?.trim()).toBe("pnpm mutation --dry-run");
+  });
+});
+
+describe("REQ-045/S-2 each workflow reads the Claude Code pin of its own platform", () => {
+  it("REQ-045/S-2/AC-2 the macOS job reads the darwin-arm64 key for the darwin-arm64 binary and no step of ci.yml reads the pin", async () => {
+    const job = await jobRunning("macos.yml", "pnpm test:macos");
+    const testIndex = job.steps.findIndex((step) => step.run?.trim() === "pnpm test:macos");
+    const before = job.steps
+      .slice(0, testIndex)
+      .map((step) => step.run ?? "")
+      .join("\n");
+    expect(before).toContain("claudeCodeSha256['darwin-arm64']");
+    expect(before).toContain("darwin-arm64/claude");
+
+    const ci = Object.values((await workflow("ci.yml")).jobs).flatMap((candidate) => candidate.steps);
+    expect(ci.filter((step) => JSON.stringify(step).includes("claudeCodeSha256"))).toEqual([]);
   });
 });
