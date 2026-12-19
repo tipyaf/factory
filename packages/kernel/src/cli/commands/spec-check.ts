@@ -5,7 +5,7 @@ import { amendSpec } from "../../loop/amend.ts";
 import { runArchitect, runArchitectGated } from "../../loop/architect.ts";
 import { runPlanner, runPlannerGated } from "../../loop/planner.ts";
 import { specWrite, specWriteGated } from "../../loop/spec-write.ts";
-import { isRequestId } from "../../story/amend.ts";
+import { amendLines, isRequestId, regatedList } from "../../story/amend.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -35,15 +35,14 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     ...outcome.gates.flatMap((record) => record.problems),
   ];
   if (context.json) {
-    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, breakdown: outcome.breakdown, architecture: outcome.architecture, superseded: outcome.superseded, gates: outcome.gates, problems }) + "\n");
+    context.stdout(JSON.stringify({ amended: outcome.ok, target, files: outcome.files, regated: outcome.regated, design: outcome.design, breakdown: outcome.breakdown, architecture: outcome.architecture, superseded: outcome.superseded, gates: outcome.gates, problems }) + "\n");
   } else {
-    const lines = outcome.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}\n`);
-    const gates = outcome.gates.map((record) => `gate ${record.stage} ${record.target}: ${record.result}\n`);
-    const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
-    const superseded = outcome.superseded.length === 0 ? "" : `, review superseded ${outcome.superseded.join(", ")}`;
-    const skipped = outcome.verifierSkipped.length === 0 ? "" : `verifier skipped: ${outcome.verifierSkipped.join(", ")}\n`;
-    const last = outcome.ok ? `amended ${target}: ${String(outcome.files.length)} files, re-gated ${[...(outcome.breakdown ? ["breakdown"] : []), ...(outcome.architecture ? ["architecture"] : []), ...outcome.regated].join(", ")}${superseded}\n${skipped}` : "";
-    context.stdout([...lines, ...gateLines, ...gates, last].join(""));
+    const lines = outcome.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}`);
+    const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}`);
+    const regated = regatedList(outcome);
+    const shown = amendLines(target, { ok: outcome.ok, gates: outcome.gates, files: outcome.files, regated, superseded: outcome.superseded, verifierSkipped: outcome.verifierSkipped });
+    const next = outcome.ok && outcome.design ? [`next: fx design validate ${target}`] : [];
+    context.stdout([...lines, ...gateLines, ...shown, ...next].map((line) => `${line}\n`).join(""));
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }

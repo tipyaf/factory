@@ -62,6 +62,7 @@ packages/kernel/test/integration/story/agent-settings.test.ts
 packages/kernel/test/integration/story/agent-tools.test.ts
 packages/kernel/test/integration/story/amend-architecture.test.ts
 packages/kernel/test/integration/story/amend-branch.test.ts
+packages/kernel/test/integration/story/amend-design.test.ts
 packages/kernel/test/integration/story/amend-landed.test.ts
 packages/kernel/test/integration/story/amend-request.test.ts
 packages/kernel/test/integration/story/amend-review.test.ts
