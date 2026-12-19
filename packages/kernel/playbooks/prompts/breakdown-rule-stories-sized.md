@@ -1,0 +1,1 @@
+passes when each story is deliverable in one build on the one component it names (a story whose `Needs` span several unrelated deliverables, or that no test could assert alone, is too big or too small).

@@ -35,6 +35,7 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
 
   it("REQ-003/S-1/AC-1 the required items are defined for specs and build", () => {
     expect(REQUIRED_ITEMS).toEqual({
+      breakdown: ["needs-mapped", "graph-acyclic", "stories-sized", "mapping-faithful"],
       architecture: ["stories-mapped", "interfaces-defined", "files-predicted", "choices-cited"],
       specs: ["behaviour-described", "ac-verifiable", "rules-listed", "files-predicted"],
       build: ["red-gate-passed", "tests-intact", "commit-order", "story-tests-green", "profile-rules-pass", "no-forbidden-pattern", "sources-classified", "review-closed"],
@@ -114,7 +115,7 @@ describe("REQ-003/S-1 read a checklist against the required items", () => {
 
   it("REQ-003/S-1/AC-5 unknown stage", () => {
     const result = checkChecklistText(checklist([item("anything")], "deploy"));
-    expect(brief(result.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use architecture or specs or build or acceptance']);
+    expect(brief(result.problems)).toEqual(['2 STAGE_UNKNOWN stage "deploy" has no gate; use breakdown or architecture or specs or build or acceptance']);
     expect(result.checklist).toBeUndefined();
   });
 

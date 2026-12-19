@@ -35,6 +35,8 @@ export interface AmendOutcome {
   readonly regated: readonly string[];
   /** True when the plan was re-gated (REQ-030/S-6). */
   readonly architecture: boolean;
+  /** True when the breakdown was re-gated (REQ-031/S-5). */
+  readonly breakdown: boolean;
   /** The targets whose current review got a `review_superseded` record. */
   readonly superseded: readonly string[];
   /** The targets re-gated without the verifier: landed, with a change confined to Notes. */
@@ -105,7 +107,7 @@ async function commitAmendment(root: string, request: string, target: string, ma
   }
 }
 
-/** The gates of a request amendment: the plan when stale, the stale stories, then the request (REQ-030/S-6). */
+/** The gates of a request amendment: the breakdown and the plan when stale, the stale stories, then the request (REQ-030/S-6). */
 async function requestSteps(root: string, request: string, stories: readonly AmendStory[]): Promise<AmendStep[]> {
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const status: Record<string, boolean> = {};
@@ -113,7 +115,10 @@ async function requestSteps(root: string, request: string, stories: readonly Ame
   const exists = (await nodeFs.readText(join(root, ".factory", "requests", request, "architecture.md"))) !== undefined;
   const valid = ((await gateStatus(records, request, root, nodeFs)).architecture ?? null) !== null;
   const plan = !exists ? "absent" : valid ? "valid" : "stale";
-  return amendSteps({ request, stories: stories.map(({ id }) => id), status, plan });
+  const breakdownExists = (await nodeFs.readText(join(root, ".factory", "requests", request, "breakdown.md"))) !== undefined;
+  const breakdownValid = ((await gateStatus(records, request, root, nodeFs)).breakdown ?? null) !== null;
+  const breakdown = !breakdownExists ? "absent" : breakdownValid ? "valid" : "stale";
+  return amendSteps({ request, stories: stories.map(({ id }) => id), status, plan, breakdown });
 }
 
 /** `fx spec amend`: re-gates the target and its dependents, commits the amendment on the integration branch and records it (REQ-016/S-3). */
@@ -125,13 +130,13 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   if (amendBranchMerged(await branchState(root, destination, mainBranch))) {
     const branch = `fx/${destination}/integration`;
     const refused = problem("AMEND_BRANCH_MERGED", `${branch} is merged and its request landed; name the lot's request with --on <REQ-nnn>`, 1);
-    return { ok: false, problems: [refused], gates: [], files: [], regated: [], architecture: false, superseded: [], verifierSkipped: [] };
+    return { ok: false, problems: [refused], gates: [], files: [], regated: [], architecture: false, breakdown: false, superseded: [], verifierSkipped: [] };
   }
   const changed = await changedFiles(root);
   const tip = await branchTip(root, destination, mainBranch);
   const files = amendedFiles(changed, request, await committedPaths(root, tip, changed));
   const early = checkAmendInput(reason, files);
-  if (early.length > 0) return { ok: false, problems: early, gates: [], files, regated: [], architecture: false, superseded: [], verifierSkipped: [] };
+  if (early.length > 0) return { ok: false, problems: early, gates: [], files, regated: [], architecture: false, breakdown: false, superseded: [], verifierSkipped: [] };
 
   const specs = await checkProjectSpecs(root, join(root, ".factory", "requests", request), nodeFs);
   const problems: Problem[] = [...specs.problems];
@@ -152,23 +157,28 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const verified = verifierTargets({ targets, landed, notesOnlyChange });
   const verifierSkipped = targets.filter((item) => !verified.includes(item));
   const gates: GateRecord[] = [];
+  let breakdownStopped = false;
   let planStopped = false;
   for (const { stage, target: item } of steps) {
     const failed = gates.some((gate) => gate.result !== "pass");
-    if (stage === "specs" && planStopped) break;
+    if (stage === "architecture" && breakdownStopped) break;
+    if (stage === "specs" && (planStopped || breakdownStopped)) break;
     if (item === request && stage === "specs" && (problems.length > specs.problems.length || failed)) break;
-    const outcome = await recordGate(root, stage, item, { verify: stage === "architecture" || verified.includes(item) });
+    const outcome = await recordGate(root, stage, item, { verify: stage !== "specs" || verified.includes(item) });
     if ("missing" in outcome) {
       problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
       if (stage === "architecture") planStopped = true;
+      if (stage === "breakdown") breakdownStopped = true;
     } else {
       gates.push(outcome.record);
       if (stage === "architecture" && outcome.record.result !== "pass") planStopped = true;
+      if (stage === "breakdown" && outcome.record.result !== "pass") breakdownStopped = true;
     }
   }
   const architecture = steps.some((step) => step.stage === "architecture");
+  const breakdown = steps.some((step) => step.stage === "breakdown");
   if (!amendAccepted({ problems, targets: steps, gates })) {
-    return { ok: false, problems, gates, files, regated: targets, architecture, superseded: [], verifierSkipped: [] };
+    return { ok: false, problems, gates, files, regated: targets, architecture, breakdown, superseded: [], verifierSkipped: [] };
   }
 
   const by = (await git(["config", "user.name"], root)).stdout.trim();
@@ -178,7 +188,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const stepsPath = join(root, STEPS_FILE);
   const stepsBefore = await nodeFs.readText(stepsPath);
   const level = await projectLevel(root);
-  await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets, ...(architecture ? { architecture: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) });
+  await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets, ...(architecture ? { architecture: true } : {}), ...(breakdown ? { breakdown: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) });
   const records = supersededReviews({ steps: await readSteps(root), targets, reason, at, level });
   try {
     for (const record of records) await appendStep(root, record);
@@ -190,5 +200,5 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     else await writeFile(stepsPath, stepsBefore);
     throw error;
   }
-  return { ok: true, problems, gates, files, regated: targets, architecture, superseded: records.map((record) => record.target), verifierSkipped };
+  return { ok: true, problems, gates, files, regated: targets, architecture, breakdown, superseded: records.map((record) => record.target), verifierSkipped };
 }

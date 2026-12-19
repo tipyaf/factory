@@ -1,5 +1,6 @@
 import { checkFormat, checkKeys, checkSections, checkValue, findSection, isNonEmptyString, problem, type Cited } from "./common.ts";
 import { parseSpecText, type Problem, type SpecFile } from "./read.ts";
+import { readBreakdown } from "./breakdown.ts";
 import { findCycles } from "./references.ts";
 
 export interface PlannedStory {
@@ -391,6 +392,45 @@ export function checkArchitecture(input: ArchitectureInput): Problem[] {
     const path = `adr/${proposal.fileName}`;
     if (!numbers.has(proposal.fileName)) at(path, [problem("PROPOSAL_NAME", "a proposal file is named `P-<n>.md`", 1)]);
     at(path, checkProposal(proposal, numbers.get(proposal.fileName)));
+  }
+  return problems;
+}
+
+function squeezed(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((item) => right.has(item));
+}
+
+/** The plan's stories against the breakdown's: same IDs, titles, components and dependencies; each problem is on `architecture.md`. Pure. */
+export function checkPlanAgainstBreakdown(planText: string | undefined, breakdownText: string | undefined): Problem[] {
+  if (planText === undefined || breakdownText === undefined) return [];
+  const plan = readPlan(planText);
+  const breakdown = readBreakdown(breakdownText);
+  const read = parseSpecText(planText);
+  const storiesLine = (read.ok ? findSection(read.file, "Stories")?.heading : undefined) ?? 1;
+  const at = (code: string, message: string, line: number): Problem => ({ ...problem(code, message, line), path: "architecture.md" });
+  const planned = new Map(plan.stories.map((story) => [story.id, story]));
+  const broken = new Map(breakdown.stories.map((story) => [story.id, story]));
+  const problems: Problem[] = [];
+  for (const story of breakdown.stories) {
+    if (!planned.has(story.id)) problems.push(at("PLAN_BREAKDOWN_MISSING", `${story.id} is in breakdown.md but is not planned`, storiesLine));
+  }
+  for (const story of plan.stories) {
+    const wanted = broken.get(story.id);
+    if (wanted === undefined) {
+      problems.push(at("PLAN_BREAKDOWN_UNLISTED", `${story.id} is planned but is not in breakdown.md`, story.line));
+      continue;
+    }
+    if (squeezed(story.title) !== squeezed(wanted.title)) problems.push(at("PLAN_BREAKDOWN_TITLE", `${story.id} is titled "${story.title}"; breakdown.md titles it "${wanted.title}"`, story.line));
+    if (story.component !== wanted.component) problems.push(at("PLAN_BREAKDOWN_COMPONENT", `${story.id} is of component ${story.component ?? "none"}; breakdown.md has ${wanted.component ?? "none"}`, story.line));
+    if (!sameSet(story.dependsOn, wanted.dependsOn)) {
+      problems.push(at("PLAN_BREAKDOWN_DEPENDS", `${story.id} depends on ${story.dependsOn.join(", ") || "none"}; breakdown.md has ${wanted.dependsOn.join(", ") || "none"}`, story.line));
+    }
   }
   return problems;
 }
