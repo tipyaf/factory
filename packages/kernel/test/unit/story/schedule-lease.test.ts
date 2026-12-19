@@ -53,6 +53,8 @@ describe("schedule lease rules", () => {
       "",
     ];
     expect(texts.map((text) => parseLease(text))).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    const notIso = ["Tue, 14 Nov 2023 22:13:20 GMT", "Nov 14 2023", "1"];
+    expect(notIso.map((startedAt) => parseLease(leaseText({ ...VALID, startedAt })))).toEqual([undefined, undefined, undefined]);
   });
 
   it("REQ-033/S-4/AC-1 leaseVerdict of a parsed lease: live until the TTL with a live owner, stale after it or with a dead owner", () => {

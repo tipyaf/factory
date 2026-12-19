@@ -1,4 +1,4 @@
-import { chmod, link, mkdir, readFile, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readFile, rename, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -408,6 +408,55 @@ describe("readLease and the stop marker", () => {
       expect(await exists(join(repo.root, STOP))).toBe(false);
       expect(await readFile(target, "utf8")).toBe("outside\n");
       expect(await snapshot(repo.outside)).toEqual(outsideBefore);
+    });
+  });
+});
+
+describe("review findings", () => {
+  it("REQ-033/S-4/AC-7 a released lease, released again or renewed, never touches another lease whose descriptor reused its number", async () => {
+    await withLeaseRepo(async (a) => {
+      await withLeaseRepo(async (b) => {
+        const clock: Clock = { now: T };
+        const hooks = hooksOf(clock, 4242);
+        if (!DARWIN) {
+          expect(codesOf(problemsOf(await acquireLease(a.root, hooks)))).toEqual([PLATFORM]);
+          return;
+        }
+        const first = await mustAcquire(a, hooks);
+        expect(await releaseLease(a.root, first, hooks)).toEqual([]);
+        const second = await mustAcquire(b, hooksOf(clock, 5555));
+        const leaseOfB = join(b.real, LEASE);
+        clock.now = T + 30_000;
+        expect(codesOf(await renewLease(a.root, first, hooks))).toEqual([LOST]);
+        await expectModifiedAt(leaseOfB, T);
+        expect(await releaseLease(a.root, first, hooks)).toEqual([]);
+        expect(await renewLease(b.root, second, hooksOf(clock, 5555))).toEqual([]);
+        expect(await tokenAt(b.real)).toBe(second.token);
+      });
+    });
+  });
+
+  it("REQ-033/S-4/AC-7 a renewal through a .fx/scheduler swapped for a link to an outside folder is SCHEDULE_LOCK_LOST", async () => {
+    await withLeaseRepo(async (repo) => {
+      const clock: Clock = { now: T };
+      const hooks = hooksOf(clock, 4242);
+      if (!DARWIN) {
+        expect(codesOf(problemsOf(await acquireLease(repo.root, hooks)))).toEqual([PLATFORM]);
+        return;
+      }
+      const lease = await mustAcquire(repo, hooks);
+      await rename(join(repo.real, ".fx/scheduler"), join(repo.outside, "scheduler"));
+      await symlink(join(repo.outside, "scheduler"), join(repo.real, ".fx/scheduler"), "dir");
+      clock.now = T + 30_000;
+      expect(codesOf(await renewLease(repo.root, lease, hooks))).toEqual([LOST]);
+    });
+  });
+
+  it("REQ-033/S-4/AC-8 stopRequested is true when .fx/scheduler is a regular file (an lstat error other than missing)", async () => {
+    await withLeaseRepo(async (repo) => {
+      await mkdir(join(repo.root, ".fx"), { mode: 0o700 });
+      await writeFile(join(repo.root, ".fx/scheduler"), "not a folder", { mode: 0o600 });
+      expect(await stopRequested(repo.root)).toBe(true);
     });
   });
 });
