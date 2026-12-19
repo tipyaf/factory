@@ -87,3 +87,33 @@ describe("REQ-012/S-4 the verifier's diagnosis", () => {
     }
   });
 });
+
+describe("REQ-046/S-5 the diagnosis checks every assertion of a failing agent test", () => {
+  const READ_EVERY =
+    "read every failing test of the check output that an agent wrote (any test outside a `test/integration/host/` folder) and check each of its assertions against the acceptance criterion its title names";
+  const CANNOT_PASS = "A test that no code meeting the criterion can pass is cause `test`: the recommendation names its file, line and assertion.";
+  const INPUT = {
+    target: "REQ-010/S-1",
+    templates: repoTemplates(),
+    storyPath: "s.md",
+    storyText: "Story text: double and half.\n",
+    kind: "stuck",
+    problems: [{ code: "GREEN_CHECK_FAILED", message: "the story's tests still fail" }],
+    checkOutput: "FAIL math.test.ts\nexpected 4 to be 2\n",
+  };
+
+  it("REQ-046/S-5/AC-1 asks to check every assertion of the failing agent tests and names a test no code can pass cause test", () => {
+    const text: string = diagnosisPrompt(INPUT);
+    expect(text).toContain(READ_EVERY);
+    expect(text).toContain(CANNOT_PASS);
+  });
+
+  it("REQ-046/S-5/AC-1 puts that paragraph before the story line", () => {
+    const rows = diagnosisPrompt(INPUT).split("\n");
+    const heading = rows.indexOf("## Story (s.md)");
+    const before = rows.slice(0, heading).join("\n");
+    expect(heading).toBeGreaterThan(0);
+    expect(before).toContain(READ_EVERY);
+    expect(before).toContain(CANNOT_PASS);
+  });
+});
