@@ -70,6 +70,13 @@ describe("REQ-033/S-3 the ceiling and the holds", () => {
     expect(requestHold([held(), resumed(), held()], "REQ-010")).toEqual({ held: true });
     expect(requestHold([resumed(), ended("failed")], "REQ-010")).toEqual({ held: false, blocked: "build failed" });
   });
+
+  it("REQ-033/S-3/AC-4 a scheduler that is not a map is refused, not read as the ceiling 1", () => {
+    for (const text of ["format: 1\nscheduler: 3\n", "format: 1\nscheduler: [max_parallel, 3]\n"]) {
+      const result = readSchedulerConfig(text);
+      expect(result.problems.map((item: { code: string }) => item.code), text).toEqual(["SCHEDULER_CONFIG_INVALID"]);
+    }
+  });
 });
 
 describe("REQ-033/S-3 the decisions about the world", () => {
@@ -122,5 +129,24 @@ describe("REQ-033/S-3 the decisions about the world", () => {
   it("REQ-033/S-3/AC-5 an object, a list or a boolean in the list is never dropped", () => {
     expect(predictedOf([{ path: "src/a.ts" }, ["src/b.ts"], true])).toEqual(["\u0000object", "\u0000array", "\u0000boolean"]);
     expect(predictedOf({ files: ["src/a.ts"] })).toBeUndefined();
+  });
+
+  it("REQ-033/S-3/AC-5 a path with no footprint key and a text that is not an ISO time fail closed", () => {
+    const moved = baseMovedFiles(["app/[id]/page.tsx", "app/{a}.ts", "app/b.ts"], { known: true, files: ["app"] });
+    expect([...moved].sort()).toEqual(["app/[id]/page.tsx", "app/b.ts", "app/{a}.ts"]);
+    const now = "2026-12-19T10:00:00.000Z";
+    expect(latestPause(["99999"], now)).toBeUndefined();
+    expect(latestPause(["3000"], now)).toBeUndefined();
+    const zone = process.env["TZ"];
+    try {
+      process.env["TZ"] = "Asia/Tokyo";
+      const tokyo = latestPause(["2026-12-19T10:30:00"], now);
+      process.env["TZ"] = "America/New_York";
+      const york = latestPause(["2026-12-19T10:30:00"], now);
+      expect(tokyo).toBe(york);
+    } finally {
+      if (zone === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = zone;
+    }
   });
 });
