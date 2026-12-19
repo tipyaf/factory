@@ -224,7 +224,8 @@ function mayChange(path: string, title: string, results: readonly TestFileResult
   if (!criteria.some((criterion) => titleNamesCriterion(title, criterion))) return false;
   const own = results.find((result) => result.file === path)?.tests.filter((test) => test.title === title) ?? [];
   if (own.length > 0 && own.every((test) => test.status === "failed")) return true;
-  const failedBefore = baselineFailing.some((test) => test.file === path && test.title === title);
+  // The baseline keys on file and title: with several same-titled tests the one that failed cannot be told from the others.
+  const failedBefore = own.length <= 1 && baselineFailing.some((test) => test.file === path && test.title === title);
   return failedBefore && proofs.some((proof) => titleNamesCriterion(title, proof.criterion) && proof.command.includes(path));
 }
 
