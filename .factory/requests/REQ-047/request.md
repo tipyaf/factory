@@ -15,7 +15,7 @@ Kernel hotfix request of ADR-0067 for the defect that blocks REQ-045 (lot 2.15).
 Evidence, replayed on 2026-12-19: `checkCommitOrder` of `origin/main` `3853a2e` on the six commits of `fx/REQ-045/S-1` (clone `factory-b045`, tip `25a359c`: red `6ddce43`, green `0e51c07`, review `c6915ba`, `2741218`, review `1eae4e1`, review fix `25a359c`; one superseded round) gives exactly one problem: `COMMIT_ORDER 2741218 "test(REQ-045/S-1): person restore of the describe.runIf form in the host probe test" changes packages/kernel/test/integration/host/linux-sandbox-probe.test.ts after the red commit`.
 
 ## Scope
-- S-1: a commit after the red commit, other than a red, green, review, review fix or dispute commit, whose changed paths are all host test files of the story's component (`*.test.*` files under `test/integration/host/`) no longer breaks the commit order; any other commit, non-test files under the host folder included, is checked as today.
+- S-1: a commit after the red commit, other than a red, green, review, review fix or dispute commit, whose changed paths are all host test files of the story's component (files under `test/integration/host/` whose name matches `/\.test\.[cm]?[jt]sx?$/`) no longer breaks the commit order; any other commit, non-test files under the host folder included, is checked as today.
 
 ## Out of scope
 - A person's commit of host tests on the story branch before the red commit (the first commit must still be the red commit): REQ-045 commits those on the integration branch before the story starts (`5478506`, `8839510`), which works today.
@@ -46,6 +46,7 @@ Evidence, replayed on 2026-12-19: `checkCommitOrder` of `origin/main` `3853a2e` 
 **Known, out of scope (FIX-CANDIDATE).**
 - `storyCommits` (`src/loop/land.ts:29`) reads `git diff-tree --name-only -r` without `-z`: git quotes a path with a non-ASCII byte, `"`, `\` or a control character, so such a test path escapes `COMMIT_ORDER` today (the integrity check still catches it, `filesUnder` uses `-z`). For S-1 it stays fail-closed: a quoted path is never a host path, so a mixed commit stays mixed. Pre-existing; W3.
 - `landStep` reads the story commits and runs the checks, then `merge` re-reads the story branch tip (`src/loop/land.ts:82,129-132`): a commit added to the story branch during the gate is merged unchecked. Pre-existing, not introduced by S-1; W3 (merge the sha read at the start).
+- No mechanical check stops an accidental `declare global`, module augmentation or export in a host test file (threat model, residual risk). Cheap tripwire: an ESLint `no-restricted-syntax` block for `packages/*/test/integration/host/**` on `TSModuleDeclaration` and `Export*Declaration` (zero hits today; CODE-001 runs `pnpm lint` at green and landing). Outside S-1's predicted files (`eslint.config.js`); W3.
 
 **Fail before the code.** Each AC fails on `origin/main` (`215eaf5`, kernel identical to `3853a2e`); S-1's Notes say how. S-1 has integration tests through `fx story land` on the story repository of `test/support/story-repo.ts`.
 
