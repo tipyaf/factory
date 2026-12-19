@@ -4,11 +4,8 @@ import { accessSync, constants, existsSync } from "node:fs";
 import { lstat, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
-import { bwrapBaseArgs, type LinuxFacts, type SandboxFactsInput, type ToolFacts } from "../story/sandbox.ts";
+import { bwrapBaseArgs, tempParent, type LinuxFacts, type SandboxFactsInput, type ToolFacts } from "../story/sandbox.ts";
 import { agentEnv, proofEnv, sandboxPath } from "./env.ts";
-
-/** Where the run's temporary folder is made: outside the home folder and outside `/private/var/folders`. */
-const TEMP_PARENT = "/private/tmp/";
 
 /** The `/usr/bin/sandbox-exec` check of `sandboxProblems`. */
 export function hasSandboxExec(): boolean {
@@ -166,7 +163,7 @@ async function usableFallback(fallback: string): Promise<boolean> {
 let lastFolder: string | undefined;
 
 /** Makes the run's folder under `parent`, or under `fallback` when `parent` cannot be written (`EPERM`, `EACCES`). */
-export async function makeTempDir(parent: string = TEMP_PARENT, fallback: string = tmpdir()): Promise<string> {
+export async function makeTempDir(parent: string = tempParent(process.platform), fallback: string = tmpdir()): Promise<string> {
   try {
     return await remember(await mkdtemp(join(parent, "fx-agent-")));
   } catch (error) {
@@ -194,8 +191,8 @@ export const EXTRA_SESSIONS_VARIABLE = "FX_EXTRA_SESSIONS_ROOT";
  * The folders whose entries are other sessions' folders: always `/private/tmp/claude-<uid>`, then the folder
  * `FX_EXTRA_SESSIONS_ROOT` names when it is absolute. The variable only adds a folder; it never replaces the default one.
  */
-export function sessionRoots(env: Readonly<Record<string, string | undefined>> = process.env, uid: number = process.getuid?.() ?? 0): string[] {
-  const roots = [`${TEMP_PARENT}claude-${String(uid)}`];
+export function sessionRoots(env: Readonly<Record<string, string | undefined>> = process.env, uid: number = process.getuid?.() ?? 0, platform: string = process.platform): string[] {
+  const roots = [`${tempParent(platform)}claude-${String(uid)}`];
   const extra = env[EXTRA_SESSIONS_VARIABLE];
   if (extra !== undefined && isAbsolute(extra) && !roots.includes(extra)) roots.push(extra);
   return roots;
@@ -207,10 +204,11 @@ export function sessionRoots(env: Readonly<Record<string, string | undefined>> =
  * last (a run lists its hidden paths right after it made its folder, with no pause between), is left out; every other
  * run folder, those of runs of this process included, stays hidden.
  */
-export async function hiddenPaths(own: string | undefined = lastFolder, roots: readonly string[] = sessionRoots()): Promise<string[]> {
+export async function hiddenPaths(own: string | undefined = lastFolder, roots: readonly string[] = sessionRoots(), platform: string = process.platform): Promise<string[]> {
+  const parent = tempParent(platform);
   const ownReal = own === undefined ? undefined : await realpath(own).catch(() => own);
   const sessions: string[] = [];
   for (const folder of roots) sessions.push(...(await readdir(folder).catch(() => [])).map((name) => join(folder, name)));
-  const runs = (await readdir(TEMP_PARENT).catch(() => [])).filter((name) => name.startsWith("fx-agent-")).map((name) => join(TEMP_PARENT, name));
+  const runs = (await readdir(parent).catch(() => [])).filter((name) => name.startsWith("fx-agent-")).map((name) => join(parent, name));
   return [...sessions, ...runs].filter((path) => path !== ownReal);
 }

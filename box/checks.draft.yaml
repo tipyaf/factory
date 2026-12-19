@@ -55,7 +55,7 @@ checks:
     runs_on: macos            # darwin-arm64 binary; only the sandbox tests use it
     command: >-
       version=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeVersion");
-      sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256");
+      sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256['darwin-arm64']");
       curl -fsSL -o "$TMP/claude-code/claude" "https://downloads.claude.ai/claude-code-releases/${version}/darwin-arm64/claude";
       echo "$sha256  $TMP/claude-code/claude" | shasum -a 256 -c -; chmod +x "$TMP/claude-code/claude"
     network: [downloads.claude.ai:443]
