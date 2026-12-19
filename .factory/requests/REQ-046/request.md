@@ -20,8 +20,8 @@ Evidence: the `defect` records of `.factory/state/steps.jsonl` in the build clon
 ## Scope
 - S-1: the fix round's prompt gives the test budget and, for each finding's criterion, the count of titles already committed, and says what to do when it is full.
 - S-2: a round refused because a criterion is full at the story branch tip records `FIX_BUDGET_FULL`, which names the criterion, the counts and `fx spec amend`.
-- S-3: the round may repair an existing test that failed before the round and names a finding's criterion, even when it passes after the repair.
-- S-4: the integrity check compares host test files with the story branch's last commit, not with the red fingerprints: a person's commit passes, an uncommitted change still does not.
+- S-3: the round may repair an existing test that failed before the round, names a finding's criterion and whose file that finding's proof runs, even when it passes after the repair; any other changed test stays refused.
+- S-4: the integrity check compares host test files with the story branch's last commit, not with the red fingerprints: a person's commit passes, an uncommitted change or deletion still does not.
 - S-5: the diagnosis prompt asks to check every assertion of each failing test an agent wrote.
 
 ## Out of scope
@@ -40,7 +40,7 @@ Evidence: the `defect` records of `.factory/state/steps.jsonl` in the build clon
 ## Notes
 **Count of stories.** ADR-0067 rule 3 asks for one story per hotfix request. This request holds one story per cause of the same class, as the orchestrator's brief of 2026-12-19 10:35Z asks (3 to 5), precedents REQ-040 and REQ-041. The specs go to `main` through their own PR (rule 4).
 
-**Dependencies.** S-2 and S-3 depend on S-1: all three change `src/loop/fix.ts`, and S-3 changes `playbooks/prompts/fix-red.md` after S-1. S-4 and S-5 depend on none.
+**Dependencies.** S-2 and S-3 depend on S-1, and S-3 on S-2: all three change `src/loop/fix.ts`, S-2 and S-3 change `src/story/fix.ts`, and S-3 changes `playbooks/prompts/fix-red.md` after S-1. S-4 and S-5 depend on none. Every story sets `test_budget: { max_tests_per_ac: 4 }` (standing ruling value): this build runs on the kernel it fixes, so a full budget would hit the very deadlock it removes.
 
 **Overlap** (ADR-0067 rule 7), checked on 2026-12-19 with `git diff <merge base> <branch> --name-only` on `packages/kernel/src` and `packages/kernel/playbooks`: `fx/REQ-032/integration` (`a8fa2d4`, clone `factory-b032`, build running) changes `src/story/prompts.ts` in other functions (design verdict) than `fixRedPrompt`, which S-1 changes: a merge keeps both sides. `fx/REQ-045/S-1` (clone `factory-b045`, parked) changes none of the files of this request; once this request is on `main`, REQ-045 merges it into its integration branch before its retry. Inside this request: S-1 `playbooks/prompts/fix-red.md`, `src/story/prompts.ts`, `src/loop/fix.ts`; S-2 `src/story/fix.ts`, `src/loop/fix.ts`; S-3 `src/story/fix.ts`, `src/loop/fix.ts`, `playbooks/prompts/fix-red.md`; S-4 `src/loop/integrity.ts`, `src/story/integrity.ts`; S-5 `playbooks/prompts/diagnosis.md`.
 
