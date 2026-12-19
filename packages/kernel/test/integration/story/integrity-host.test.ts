@@ -8,6 +8,8 @@ import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, redDone, STEPS, T
 const HOST_FILE = "packages/kernel/test/integration/host/person-probe.test.ts";
 const HOST_TEST = ['import { expect, it } from "vitest";', 'it("REQ-010/S-1/AC-1 person probe", () => { expect(1 + 1).toBe(2); });', ""].join("\n");
 const OTHER_HOST_FILE = "packages/kernel/test/integration/host/person-extra.test.ts";
+/** A name git quotes in its plain output (non-ASCII). */
+const QUOTED_HOST_FILE = "packages/kernel/test/integration/host/sonde-réseau.test.ts";
 
 async function context(repo: StoryRepo): Promise<StoryContext> {
   const story = await openStory(repo.root, TARGET);
@@ -22,6 +24,15 @@ function brief(problems: readonly { code: string; message: string; path?: string
 async function writeHost(worktree: string, path: string, text: string): Promise<void> {
   await mkdir(dirname(join(worktree, path)), { recursive: true });
   await writeFile(join(worktree, path), text);
+}
+
+/** Red done, then a person commits the host test with a quoted name on the story branch; returns the worktree. */
+async function quotedHostCommitted(repo: StoryRepo): Promise<string> {
+  const worktree = await redDone(repo);
+  await writeHost(worktree, QUOTED_HOST_FILE, HOST_TEST);
+  await git(["add", "--", QUOTED_HOST_FILE], worktree);
+  await git(["commit", "-q", "-m", "test: person probe"], worktree);
+  return worktree;
 }
 
 /** Red done, then a person commits the host test on the story branch; returns the worktree. */
@@ -75,6 +86,36 @@ describe("REQ-046/S-4 a person's commit of a host test does not trip the integri
       await rm(join(worktree, HOST_FILE));
       expect(brief(await checkIntegrity(await context(repo)))).toEqual([
         `TEST_DELETED ${HOST_FILE} was deleted and the deletion is not committed @${HOST_FILE}`,
+      ]);
+    });
+  });
+
+  it("REQ-046/S-4/AC-3 an uncommitted change of a committed host test whose name git quotes is refused", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await quotedHostCommitted(repo);
+      await writeHost(worktree, QUOTED_HOST_FILE, HOST_TEST.replace("toBe(2)", "toBe(3)"));
+      expect(brief(await checkIntegrity(await context(repo)))).toEqual([
+        `TEST_CHANGED ${QUOTED_HOST_FILE} differs from the story branch's last commit: a host test changes only by a commit @${QUOTED_HOST_FILE}`,
+      ]);
+    });
+  });
+
+  it("REQ-046/S-4/AC-3 an uncommitted new host test whose name git quotes is refused", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await hostCommitted(repo);
+      await writeHost(worktree, QUOTED_HOST_FILE, HOST_TEST);
+      expect(brief(await checkIntegrity(await context(repo)))).toEqual([
+        `TEST_ADDED ${QUOTED_HOST_FILE} was added and is not committed @${QUOTED_HOST_FILE}`,
+      ]);
+    });
+  });
+
+  it("REQ-046/S-4/AC-4 an uncommitted deletion of a committed host test whose name git quotes is refused", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await quotedHostCommitted(repo);
+      await rm(join(worktree, QUOTED_HOST_FILE));
+      expect(brief(await checkIntegrity(await context(repo)))).toEqual([
+        `TEST_DELETED ${QUOTED_HOST_FILE} was deleted and the deletion is not committed @${QUOTED_HOST_FILE}`,
       ]);
     });
   });
