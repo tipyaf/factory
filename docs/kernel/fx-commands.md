@@ -89,6 +89,21 @@ usage: fx level check [--json]
 - Subcommands: `check` — the only accepted form (`level.ts:24-27`).
 - Options: `--json`, accepted in the command arguments (`level.ts:22`).
 
+## `fx plan`
+
+- Summary: "Check or render the lot tables of 03-waves from the plan: plan check, plan render" (`packages/kernel/src/cli/commands/plan.ts`).
+- Usage:
+
+```
+usage: fx plan check [--json]
+       fx plan render [--json]
+```
+
+- Purpose: the lot tables of `docs/bootstrap/03-waves.md`, between the lines `<!-- plan-table: <name> -->` and `<!-- /plan-table -->`, are generated from `.factory/plan.yaml` and the story files of `.factory/requests/` (REQ-044/S-2). The text outside the markers is never changed.
+- Subcommands: `check` exits 0 when the plan has no problem and the file equals the rendered text; otherwise it prints each problem (`PLAN_TABLE_MISSING`, `PLAN_TABLE_UNKNOWN`, `PLAN_TABLE_MARKER`, `PLAN_TABLES_STALE` when only the text differs) and exits 1. `render` writes the rendered text into the file and exits 0, or prints the problems, writes nothing and exits 1.
+- Options: `--json` prints one document `{ ok, problems }`.
+- Exit codes: 0 all is well, 1 problems, 2 wrong usage.
+
 ## `fx question`
 
 - Summary (captured): "Answer a question of an agent: question answer <Q-id> --text \"<answer>\"" (`packages/kernel/src/cli/commands/inbox.ts:81`).
@@ -152,6 +167,29 @@ usage: fx state sync
 - Purpose: "Update the main checkout, keeping the local records" (REQ-006/S-7, `state.ts:10`).
 - Subcommands: `sync` — the only accepted form (`state.ts:15-18`).
 - Options: `--json` is global only (`state.ts:26` reads `context.json`).
+
+## `fx status`
+
+- Summary: "Show where each lot stands, from the records of main and of the integration branches" (`packages/kernel/src/cli/commands/status.ts`).
+- Usage:
+
+```
+usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]
+```
+
+- Purpose: computes the state of each lot of `.factory/plan.yaml` (REQ-044/S-3's rules) from git, read only: no fetch, no network, nothing written. The main source is `origin/<main>` when that ref exists, else `<main>`; branch sources are every `fx/REQ-<n>/integration` ref (local and `origin`) of the repository and of each `--clone` folder.
+- Output: the line `main <ref> <sha>`, then one line per lot in plan order: `<lot> <state> <done>/<expected> <reason> last <lastActivity or ->`.
+- Options: `--wave W<n>` keeps the lots of one wave. `--in-flight` prints instead the lots-in-flight table of the orchestrator handoff, or `no lot in flight`. `--clone <path>` (repeatable) adds the integration branches of another clone; a folder that is not a git repository is wrong usage. `--ci` adds `ci` to each `pr_open` request of the `--json` document, from `gh pr view <url> --json state,statusCheckRollup`: `{ state: success | failure | pending | unknown, pr }`, or `{ state: unknown, error }` when `gh` fails or is not found (the command still exits 0); without `--ci`, `gh` is never run, and `fx status` needs `git` only. `--json` prints one document `{ main: { ref, sha }, lots, requests }`; each request also holds `sources`, the record sources that hold one of its step records.
+- Exit codes: 0 the facts were read, 1 plan problems or `STATUS_RECORDS_INVALID` (a record line that is not JSON, with its source, file and line), 2 wrong usage.
+
+### `fx status check`
+
+- Usage: `fx status check [--clone <path>]... [--json]`.
+- Purpose: checks the plan, the records and the request folders of the main branch against each other (the invariants of `docs/bootstrap/03-waves.md`, "Exit-check invariants": 1, 2, 4, 5, 10 and the lot limits; 3 and 6 to 9 are S-6's). Read only; no record is written or repaired. `today` is the UTC date of the clock.
+- Output: one line per problem, `<code> <file or target> <message>`, or `exit check: 0 problems`. `--json` prints one document `{ ok, problems }`, each problem `{ code, path, message, line? }`.
+- Codes: `EXIT_REQUEST_NOT_PLANNED` (a W0, W1 or W2 request folder in no lot), `EXIT_REQUEST_MISSING` (a lot names a request with no folder), `PLAN_TABLES_STALE` and the plan table problems (the generated tables differ from the file), `EXIT_PR_RECORD_MISSING` (`request_checked` with no `pr_opened` on main), `EXIT_PARTLY_LANDED_ON_MAIN` (some, not all, stories of a request `landed` on main), `EXIT_RECORD_SCHEMA` (a line of a `.factory/state/*.jsonl` file of main outside the schema, with its file and line), `EXIT_LEVEL_MISMATCH` (the latest record of `steps.jsonl`, `runs.jsonl` or `gates.jsonl` has a level other than `project.autonomy_level`), `LOT_OVER_LIMIT` (a lot not merged past its `limit.by` or above its `limit.build_usd`).
+- Exit codes: 0 no problem, 1 problems, 2 wrong usage.
+- Workflow: `.github/workflows/exit-check.yml` ("Exit check") runs it on `workflow_dispatch` only; the W2 close-out adds the weekly `schedule` and the `push` trigger once the check passes on `main`.
 
 ## `fx story`
 

@@ -24,3 +24,21 @@ export function compareTests(recorded: Readonly<Record<string, string>>, current
   }
   return [...changed, ...deleted, ...added];
 }
+
+/** Changed, deleted and added host test files since the story branch's last commit. Pure. */
+export function compareHostTests(head: Readonly<Record<string, string>>, current: Readonly<Record<string, string>>): Problem[] {
+  const changed: Problem[] = [];
+  const deleted: Problem[] = [];
+  const added: Problem[] = [];
+  for (const path of Object.keys(head).sort()) {
+    const now = current[path];
+    if (now === undefined) deleted.push({ ...problem("TEST_DELETED", `${path} was deleted and the deletion is not committed`, 1), path });
+    else if (now !== head[path]) {
+      changed.push({ ...problem("TEST_CHANGED", `${path} differs from the story branch's last commit: a host test changes only by a commit`, 1), path });
+    }
+  }
+  for (const path of Object.keys(current).sort()) {
+    if (!(path in head)) added.push({ ...problem("TEST_ADDED", `${path} was added and is not committed`, 1), path });
+  }
+  return [...changed, ...deleted, ...added];
+}

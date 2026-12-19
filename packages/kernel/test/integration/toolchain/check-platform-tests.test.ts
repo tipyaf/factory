@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { integrationTestFiles } from "../../../../../scripts/test-platform.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
+const HOST_INTEGRITY = "packages/kernel/test/integration/story/integrity-host.test.ts";
 const DROPPED = "packages/kernel/test/integration/story/retry-new-review.test.ts";
 const dirs: string[] = [];
 
@@ -43,5 +44,11 @@ describe("check-platform-tests", () => {
     expect(result.output).toContain(DROPPED);
     expect(result.output).toContain("withStoryRepo");
     expect(result.output).toContain("needs macOS (");
+  });
+
+  it("REQ-046/S-4/AC-2 lists the host integrity test in sort order, so the guard passes on the repository", async () => {
+    const list = (await readFile(join(repoRoot, "scripts", "macos-integration-tests.txt"), "utf8")).split("\n");
+    expect(list).toContain(HOST_INTEGRITY);
+    expect(guard(repoRoot)).toEqual({ status: 0, output: "" });
   });
 });
