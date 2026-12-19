@@ -82,3 +82,25 @@ describe("REQ-046/S-1 the fix round prompt carries the counts of the story branc
     }, STORY_BUDGET_ONE);
   });
 });
+
+describe("REQ-046/S-2 a round stopped by a full budget says to amend the spec", () => {
+  it("REQ-046/S-2/AC-2 the review_red_failed defect and the second prompt hold FIX_BUDGET_FULL", async () => {
+    await withStoryRepo(async (repo) => {
+      await reviewed(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [ROUND_TEST_FILE]: ROUND_TEST } }]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code).toBe(1);
+      const steps = await jsonLines(repo.root, STEPS);
+      const last = steps.at(-1);
+      expect(last).toMatchObject({ step: "defect", kind: "review_red_failed", target: TARGET });
+      const problems = (last?.["problems"] ?? []) as readonly { code: string; message: string }[];
+      expect(problems.map((problem) => problem.code)).toContain("RED_OVER_BUDGET");
+      const full = problems.find((problem) => problem.code === "FIX_BUDGET_FULL");
+      expect(full?.message.startsWith(`${AC1} holds 1 of 1 test titles`)).toBe(true);
+      expect(full?.message).toContain(`fx spec amend ${TARGET}`);
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("FIX_BUDGET_FULL");
+    }, STORY_BUDGET_ONE);
+  });
+});
