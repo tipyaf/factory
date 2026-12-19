@@ -195,8 +195,8 @@ lots:
     wave: W2
     requests: [REQ-048]
     depends_on: ["2.15"]
-    estimate: { build_usd: 12, gates_usd: 1.5 }
-    limit: { by: 2026-12-28, build_usd: 15 }
+    estimate: { build_usd: 20, gates_usd: 2.5 }
+    limit: { by: 2026-12-28, build_usd: 25 }
     summary: "R-B, CI in the box (ADR-0071 decision 8): the declared checks file (`box/checks.draft.yaml` wired), `fx box ci <sha>` posts one commit status per check (`factory-box/<check>`), a status token owned by root outside the home folder, a `ci` runner user, branch protection on `factory-box/*`; the local gate as a merge condition, recorded as head sha, `main` sha and result"
   - id: "2.17"
     wave: W2
