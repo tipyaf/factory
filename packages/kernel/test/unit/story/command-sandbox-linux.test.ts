@@ -223,6 +223,15 @@ describe("REQ-045/S-3 the Linux mode", () => {
       expect(codes(mode.kind === "refused" ? mode.problems : []), name).toContain("ENGINE_SANDBOX_UNAVAILABLE");
     }
   });
+
+  it("REQ-045/S-3/AC-5 keeps a non-empty interface line with no colon, so the listing is not only lo and the mode is refused", () => {
+    const names = netInterfaces("Inter-|   Receive\n face |bytes\n    lo: 0 0 0\n  eth0 0 0 0\n");
+    expect(names).toHaveLength(2);
+    expect(names[0]).toBe("lo");
+    const mode = linuxMode({ ...NESTED, netInterfaces: names });
+    expect(mode.kind).toBe("refused");
+    expect(codes(mode.kind === "refused" ? mode.problems : [])).toContain("ENGINE_SANDBOX_UNAVAILABLE");
+  });
 });
 
 describe("REQ-045/S-3 the pure decisions on destinations and protected changes", () => {
