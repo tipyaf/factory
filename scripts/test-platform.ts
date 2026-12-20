@@ -19,6 +19,7 @@ export const MACOS_MARKERS: readonly RegExp[] = [
   /DARWIN_USER_TEMP_DIR/,
   /ENGINE_SANDBOX_UNAVAILABLE/,
   /withStoryRepo\(/,
+  /withWorldRepo\(/, // calls withStoryRepo (test/support)
   /"gate", "specs"/,
 ];
 

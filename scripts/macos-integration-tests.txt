@@ -12,6 +12,7 @@ packages/kernel/test/integration/cli/design-validate.test.ts
 packages/kernel/test/integration/cli/schedule-guard-run.test.ts
 packages/kernel/test/integration/cli/schedule-guard.test.ts
 packages/kernel/test/integration/cli/schedule-hold.test.ts
+packages/kernel/test/integration/cli/schedule-plan.test.ts
 packages/kernel/test/integration/cli/schedule-run.test.ts
 packages/kernel/test/integration/cli/schedule-status.test.ts
 packages/kernel/test/integration/cli/schedule-stop.test.ts
@@ -118,6 +119,7 @@ packages/kernel/test/integration/story/run-kind-tests.test.ts
 packages/kernel/test/integration/story/run-review.test.ts
 packages/kernel/test/integration/story/run.test.ts
 packages/kernel/test/integration/story/schedule-state.test.ts
+packages/kernel/test/integration/story/schedule-world.test.ts
 packages/kernel/test/integration/story/scope.test.ts
 packages/kernel/test/integration/story/start.test.ts
 packages/kernel/test/integration/story/story-branch.test.ts
