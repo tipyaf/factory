@@ -73,7 +73,7 @@ export async function withRunRepo(fn: (repo: StoryRepo) => Promise<void>, option
     if (options.caps !== undefined) project += `cost_caps:\n${options.caps.join("\n")}\n`;
     await put(repo.root, PROJECT, project);
     await git(["add", "-A"], repo.root);
-    await git(["commit", "-q", "-m", "requests"], repo.root);
+    await git(["commit", "-q", "--allow-empty", "-m", "requests"], repo.root);
     await fn(repo);
   });
 }
