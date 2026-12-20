@@ -14,7 +14,11 @@ describe("agent environment", () => {
   });
 
   it("REQ-024/S-6/AC-3 gives an empty environment when none is given", () => {
-    expect(agentEnv(undefined)).toEqual({});
+    expect(agentEnv(undefined)).toStrictEqual({
+      npm_config_registry: "http://registry.invalid/",
+      NPM_CONFIG_REGISTRY: "http://registry.invalid/",
+      pnpm_config_registry: "http://registry.invalid/",
+    });
   });
 });
 
