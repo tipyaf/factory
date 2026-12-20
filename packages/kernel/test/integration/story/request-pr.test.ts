@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run } from "../../support/temp-workspace.ts";
 import { changedPaths, commitOnto, setBranch, stateFiles, tipOf, type TreeEdit } from "../../support/state-branch.ts";
@@ -387,6 +387,89 @@ describe("REQ-034/S-1 fx request pr on a tip that holds the check", () => {
       const opened = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(opened.code, opened.stdout + opened.stderr).toBe(0);
       expect(await originBranch(bare)).toBe(t);
+    }, ACCEPTANCE);
+  });
+});
+
+/** Gives the integration branch one more commit writing `files`; returns its tip, read by full ref name. */
+async function branchCommit(repo: StoryRepo, files: Readonly<Record<string, string>>): Promise<string> {
+  const build = join(repo.root, "..", "extra");
+  await git(["worktree", "add", "-q", build, INTEGRATION], repo.root);
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(build, path)), { recursive: true });
+    await writeFile(join(build, path), text);
+  }
+  await git(["add", "-A"], build);
+  await git(["commit", "-q", "-m", "extra commit"], build);
+  await git(["worktree", "remove", "--force", build], repo.root);
+  return git(["rev-parse", `refs/heads/${INTEGRATION}`], repo.root);
+}
+
+/** A bare origin, both stories landed, one more commit writing `files`, checked and accepted on that commit. */
+async function readyBranch(repo: StoryRepo, files: Readonly<Record<string, string>>): Promise<{ bare: string; head: string }> {
+  const bare = await bareOrigin(repo);
+  await landBoth(repo);
+  const head = await branchCommit(repo, files);
+  await checked(repo, head, "pass");
+  await accepted(repo);
+  return { bare, head };
+}
+
+/** `fx request pr` exits 1 with `message`, pushes nothing, calls no `gh` and records no `pr_opened`. */
+async function expectNoPr(repo: StoryRepo, bare: string, message: string): Promise<void> {
+  const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+  const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+  expect(result.code, result.stdout + result.stderr).toBe(1);
+  expect(result.stdout + result.stderr).toContain("PR_WORKFLOWS");
+  expect(result.stdout + result.stderr).toContain(message);
+  expect(await originBranch(bare)).toBeNull();
+  expect(await gh.calls()).toEqual([]);
+  expect(prOpened(await jsonLines(repo.root, STEPS))).toEqual([]);
+}
+
+const workflowsMessage = (path: string): string => `${path} changes a file under .github/; needs the user`;
+
+describe("REQ-048/S-5 fx request pr pushes no branch that changes a file under .github/", () => {
+  it("REQ-048/S-5/AC-13 refuses a branch that adds a workflow or an action, pushing nothing", async () => {
+    for (const path of [".github/workflows/x.yml", ".github/actions/a/action.yml"]) {
+      await withStoryRepo(async (repo) => {
+        const { bare } = await readyBranch(repo, { [path]: "name: x\n" });
+        await expectNoPr(repo, bare, workflowsMessage(path));
+      }, ACCEPTANCE);
+    }
+  });
+
+  it("REQ-048/S-5/AC-13 pushes a branch that changes no file under .github/ by its sha, beside a tag of the same name", async () => {
+    await withStoryRepo(async (repo) => {
+      const { bare, head } = await readyBranch(repo, { "NOTES.md": "notes\n" });
+      await git(["tag", INTEGRATION, "main"], repo.root);
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await originBranch(bare)).toBe(head);
+      expect(head).not.toBe(await git(["rev-parse", "refs/heads/main"], repo.root));
+    }, ACCEPTANCE);
+  });
+
+  it("REQ-048/S-5/AC-13 refuses when origin cannot be fetched, pushing nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const { bare, head } = await readyBranch(repo, { "NOTES.md": "notes\n" });
+      await git(["remote", "set-url", "origin", join(repo.root, "..", "no-such-origin")], repo.root);
+      await expectNoPr(repo, bare, `cannot compare ${head} with refs/remotes/origin/main; needs the user`);
+    }, ACCEPTANCE);
+  });
+
+  it("REQ-048/S-5/AC-13 compares with origin's main as fetched now, so a workflow main gained since is refused", async () => {
+    await withStoryRepo(async (repo) => {
+      const { bare } = await readyBranch(repo, { "NOTES.md": "notes\n" });
+      const other = join(repo.root, "..", "other");
+      await git(["clone", "-q", bare, other], repo.root);
+      await mkdir(join(other, ".github", "workflows"), { recursive: true });
+      await writeFile(join(other, ".github", "workflows", "y.yml"), "name: y\n");
+      await git(["add", "-A"], other);
+      await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "workflow on main"], other);
+      await git(["push", "-q", "origin", "HEAD:refs/heads/main"], other);
+      await expectNoPr(repo, bare, workflowsMessage(".github/workflows/y.yml"));
     }, ACCEPTANCE);
   });
 });
