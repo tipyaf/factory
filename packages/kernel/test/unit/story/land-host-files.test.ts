@@ -84,4 +84,11 @@ describe("REQ-049/S-1 a person's commit of host files, helpers included, and the
     expect(problems).toContain(after(declaration.sha, subject, `${HOST}/globals.d.cts`));
     expect(problems.filter((line) => line.includes("ppppppp"))).toEqual([]);
   });
+
+  it("REQ-049/S-1/AC-3 a declaration file named <name>.d.<ext>.ts in the host folder stays refused", () => {
+    const subject = `test(${T}): person`;
+    const declaration: StoryCommit = { sha: "0000000abcd", subject, files: [`${HOST}/globals.d.json.ts`] };
+    const problems = check([RED, GREEN, HELPER, declaration]);
+    expect(problems).toEqual([after(declaration.sha, subject, `${HOST}/globals.d.json.ts`)]);
+  });
 });
