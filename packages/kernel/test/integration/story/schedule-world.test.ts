@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readWorld } from "../../../src/loop/schedule-state.ts";
 import { put, stepLine, STEPS } from "../../support/schedule-state.ts";
-import { A_FILE, commitOnBranch, INTEGRATION_010, MATH, secondState, withWorldRepo } from "../../support/schedule-world.ts";
+import { A_FILE, commitFile, commitOnBranch, INTEGRATION_010, MATH, secondState, withWorldRepo } from "../../support/schedule-world.ts";
 import { appendLine, git } from "../../support/story-repo.ts";
 
 const NOW = "2026-12-19T12:00:00.000Z";
@@ -112,5 +112,28 @@ describe("readWorld", () => {
       expect(invalid.some((problem) => String(problem["path"]).startsWith(".factory/requests/REQ-011/stories")), JSON.stringify(problems)).toBe(true);
     });
   });
-});
 
+  it("REQ-033/S-8/AC-4 a file with a non-ASCII name changed on main is not a quoted collision in baseMoved", async () => {
+    await withWorldRepo(async ({ root }) => {
+      await appendLine(root, STEPS, stepLine("REQ-010/S-1", "started"));
+      await git(["branch", INTEGRATION_010, "main"], root);
+      await commitFile(root, "docs/café.md", "unrelated\n");
+      const result = await world(root);
+      expect(place(result, "REQ-010")).toEqual({ delivered: false, inFlight: true, ignored: false });
+      expect(requestOf(result, "REQ-010").baseMoved).toEqual([]);
+    });
+  });
+
+  it("REQ-033/S-8/AC-4 a footprint file that main renamed away is in baseMoved", async () => {
+    await withWorldRepo(async ({ root }) => {
+      await commitFile(root, A_FILE, "export const a = 1;\nexport const b = 2;\nexport const c = 3;\n");
+      await appendLine(root, STEPS, stepLine("REQ-010/S-1", "started"));
+      await git(["branch", INTEGRATION_010, "main"], root);
+      await git(["mv", A_FILE, "packages/kernel/src/z.ts"], root);
+      await git(["commit", "-q", "-m", "main renames a.ts"], root);
+      const result = await world(root);
+      expect(place(result, "REQ-010")).toEqual({ delivered: false, inFlight: true, ignored: false });
+      expect(requestOf(result, "REQ-010").baseMoved).toContain(A_FILE);
+    });
+  });
+});

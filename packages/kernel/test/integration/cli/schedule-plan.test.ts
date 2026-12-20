@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { chmod, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GATES, put, RUNS, STEPS, text } from "../../support/schedule-state.ts";
@@ -119,5 +119,25 @@ describe("fx schedule plan", () => {
 
       expect(await records(root)).toEqual(before);
     });
+  });
+
+  it("REQ-033/S-8/AC-5 a backlog that cannot be read is a problem, not an absent backlog", async () => {
+    await withWorldRepo(async ({ root }) => {
+      const path = join(root, BACKLOG);
+      await put(root, BACKLOG, "format: 1\nafter: { REQ-010: [REQ-011] }\n");
+      const readable = await fx(["schedule", "plan"], root);
+      expect(readable.code, output(readable)).toBe(0);
+      expect(lines(readable.stdout)).toContain("1. REQ-010 build wait: after REQ-011 (ignored)");
+
+      await chmod(path, 0o000);
+      try {
+        const unreadable = await fx(["schedule", "plan"], root);
+        expect(unreadable.code, output(unreadable)).toBe(1);
+        expect(lines(output(unreadable)).filter((line) => PLAN_LINE.test(line))).toEqual([]);
+        expect(output(unreadable)).toContain(BACKLOG);
+      } finally {
+        await chmod(path, 0o644);
+      }
+    }, false);
   });
 });
