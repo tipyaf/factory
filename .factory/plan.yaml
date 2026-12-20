@@ -193,8 +193,10 @@ lots:
     summary: "R-A, the Linux sandbox backend (ADR-0071 decision 8, [factory-box-spike.md](../analyses/factory-box-spike.md); deferred by REQ-026's Out of scope): `sandboxProblems` accepts Linux with a `bwrap` probe, a Linux command sandbox beside `/usr/bin/sandbox-exec`, hidden paths and the Claude Code pin per platform, the integration tests run off macOS, CI's main job on Linux; **network egress denied by default, the package registry reachable only during an install the user approved** (user, 2026-12-18); input of its specs: the study of `npm_config_registry` pointed to a blocked host in the agent environment (P-44) and the box's open items in [box/MEASUREMENTS.md](../../box/MEASUREMENTS.md)"
   - id: "2.16"
     wave: W2
-    requests: []
+    requests: [REQ-048]
     depends_on: ["2.15"]
+    estimate: { build_usd: 20, gates_usd: 2.5 }
+    limit: { by: 2026-12-28, build_usd: 25 }
     summary: "R-B, CI in the box (ADR-0071 decision 8): the declared checks file (`box/checks.draft.yaml` wired), `fx box ci <sha>` posts one commit status per check (`factory-box/<check>`), a status token owned by root outside the home folder, a `ci` runner user, branch protection on `factory-box/*`; the local gate as a merge condition, recorded as head sha, `main` sha and result"
   - id: "2.17"
     wave: W2
