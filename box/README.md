@@ -10,7 +10,7 @@ The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where t
 | `host/box-up.sh` | On the Mac or Linux host: create or update the VM and apply the recipe (`versions.env` + `reach.list` + `install.sh`); options `--with-ollama`, `--forward-agent` (off by default), `--with-openrouter` (blocked) |
 | `host/box-status.sh` | Recipe version, firewall, node, Claude Code, bubblewrap probe, sudo check, Ollama and OpenRouter reachability |
 | `host/box-secret.sh` | **Blocked for every name** (exit 3): the box stores no secret until its ADR, a runner user and a root-owned secrets folder exist |
-| `checks.draft.yaml` | Draft, not wired: the CI checks as a declared list (what runs where) |
+| `checks.yaml` | The checks `fx box ci` runs, in order, and the branch prefixes it checks; read from `main` only (REQ-048) |
 | `MEASUREMENTS.md` | Capacity, timing, Desktop access and Ollama/OpenRouter measurements, ARTEX decisions |
 | `tests/template-check.sh` | Fails if the Lima template enables SSH agent forwarding (run by `box-up.sh`) |
 | `tests/secret-blocked-check.sh` | Fails unless `box-secret.sh` (any name) and `box-up.sh --with-openrouter` refuse |
