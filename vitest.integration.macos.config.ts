@@ -2,7 +2,10 @@ import { defineConfig } from "vitest/config";
 import { readMacosList } from "./scripts/test-platform.ts";
 import base from "./vitest.integration.config.ts";
 
-/** The integration tests that need macOS: only the files of scripts/macos-integration-tests.txt. */
+/**
+ * The integration tests of the macOS job: the files of scripts/macos-integration-tests.txt, and the top-level files of the
+ * host folder, which run on both platforms and keep their Seatbelt assertions in darwin blocks.
+ */
 export default defineConfig({
-  test: { ...base.test, include: readMacosList(import.meta.dirname) },
+  test: { ...base.test, include: [...readMacosList(import.meta.dirname), "packages/kernel/test/integration/host/*.test.ts"] },
 });
