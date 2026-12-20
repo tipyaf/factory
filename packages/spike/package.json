@@ -16,8 +16,8 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "ai": "7.1.5",
-    "ai-sdk-provider-claude-code": "4.6.1",
+    "ai": "7.1.10",
+    "ai-sdk-provider-claude-code": "4.7.0",
     "zod": "4.6.7"
   }
 }
