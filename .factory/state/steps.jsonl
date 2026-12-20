@@ -1944,3 +1944,8 @@
 {"at":"2026-12-20T02:02:11.944Z","level":"L1","target":"REQ-045/S-5","step":"discard","paths":[".github/workflows/ci.yml","scripts/macos-integration-tests.txt","vitest.integration.macos.config.ts"],"reason":"leftovers of an interrupted run"}
 {"at":"2026-12-20T02:02:41.494Z","level":"L1","target":"REQ-045/S-5","step":"defect","kind":"test_tampering","problems":[{"path":"packages/kernel/test/support/temp-root.ts","line":1,"code":"TEST_ADDED","message":"packages/kernel/test/support/temp-root.ts was added after the red commit"}]}
 {"at":"2026-12-20T02:05:02.895Z","level":"L1","target":"REQ-045/S-5","step":"verify","run_id":"run-20261220T020502835Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-20T02:05:08.030Z","level":"L1","target":"REQ-045/S-5","step":"discard","paths":[".github/workflows/ci.yml","scripts/macos-integration-tests.txt","vitest.integration.macos.config.ts"],"reason":"leftovers of an interrupted run"}
+{"at":"2026-12-20T02:05:53.220Z","level":"L1","target":"REQ-045/S-5","step":"green"}
+{"at":"2026-12-20T02:09:27.402Z","level":"L1","target":"REQ-045/S-5","step":"review","findings":[]}
+{"at":"2026-12-20T02:13:58.870Z","level":"L1","target":"REQ-045/S-5","step":"verify","run_id":"run-20261220T021358804Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-20T02:13:58.880Z","level":"L1","target":"REQ-045/S-5","step":"review_superseded","source":"amend","reason":"ruling 2026-12-20 (D): no helper file; each of the 19 person host files defines a local testTempRoot() (commit order accepts only host test files in a person commit after red); line 38 + Notes","reviewAt":"2026-12-20T02:09:27.402Z"}
