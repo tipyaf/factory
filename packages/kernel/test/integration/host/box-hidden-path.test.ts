@@ -1,9 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { chmod, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { createSocket } from "node:dgram";
+import { createServer, connect, type Server, type Socket } from "node:net";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BRIDGE_SCRIPT, installArgv } from "../../../src/check/box-install.ts";
+import { startRegistryProxy } from "../../../src/loop/box-install.ts";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 
 const HOST = "c/test/integration/host";
@@ -148,4 +152,106 @@ describe("REQ-048/S-3 the project file is never opened with noGit", () => {
       await unblock(fifo);
     }
   }, 60_000);
+});
+
+interface Probe {
+  readonly code: number;
+  readonly stdout: string;
+  readonly output: string;
+}
+
+/** Listens on a loopback port and answers every client from `onData`; `count` is the number of connections it saw. */
+async function listen(onData: (data: string, socket: Socket) => void): Promise<{ server: Server; port: number; count: () => number }> {
+  let seen = 0;
+  const server = createServer((socket) => {
+    seen += 1;
+    socket.on("error", () => undefined);
+    socket.on("data", (chunk) => { onData(chunk.toString("utf8"), socket); });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  return { server, port: address.port, count: () => seen };
+}
+
+/** Runs the exact install argv up to its bridge, then `/bin/sh -c <probe>`, with the argv's own env and nothing else. */
+function probe(input: Parameters<typeof installArgv>[0], hidden: readonly string[], script: string, cwd: string): Promise<Probe> {
+  const built = installArgv(input, hidden);
+  if ("problems" in built) throw new Error(JSON.stringify(built.problems));
+  const bridge = built.argv.indexOf(BRIDGE_SCRIPT);
+  if (bridge < 0) throw new Error("no BRIDGE_SCRIPT item in argv");
+  const argv = [...built.argv.slice(0, bridge + 1), "/bin/sh", "-c", script];
+  return new Promise((resolve, reject) => {
+    const child = spawn(argv[0] as string, argv.slice(1), { cwd, env: built.env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); output += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
+    child.on("error", reject);
+    child.on("close", (code) => { resolve({ code: code ?? 1, stdout, output }); });
+  });
+}
+
+describe.runIf(process.platform === "linux")("REQ-048/S-4 inside the real install sandbox", () => {
+  it("REQ-048/S-4/AC-4 only the proxy leads out, and the hidden folder and home are empty", async () => {
+    const t = await fresh("s4");
+    for (const name of ["w", "s", "p"]) await mkdir(join(t, name));
+    const v = await mkdtemp(join(await realpath(homedir()), ".fx-box-install-"));
+    const upstream = await listen((data, socket) => { if (data.includes("ping")) socket.write("pong"); });
+    const other = await listen(() => undefined);
+    const datagrams = createSocket("udp4");
+    let received = 0;
+    datagrams.on("message", () => { received += 1; });
+    await new Promise<void>((resolve) => { datagrams.bind(0, "127.0.0.1", resolve); });
+    const udpPort = datagrams.address().port;
+    const socket = join(t, "p", "registry.sock");
+    const proxy = await startRegistryProxy(socket, () => connect({ host: "127.0.0.1", port: upstream.port }));
+    try {
+      await mkdir(join(v, "home"));
+      await mkdir(join(v, "hidden"));
+      await writeFile(join(v, "home", "h"), "h");
+      await writeFile(join(v, "hidden", "f"), "hidden-canary");
+      const input = { pnpm: "/bin/sh", work: join(t, "w"), store: join(t, "s"), home: join(v, "home"), socket };
+      const hidden = [join(v, "hidden")];
+      const built = installArgv(input, hidden);
+      if ("problems" in built) throw new Error(JSON.stringify(built.problems));
+      expect(built.argv).toContain("--unshare-all");
+      expect(built.argv.join(" ")).toContain("--cap-drop ALL");
+      expect(built.argv).not.toContain("--share-net");
+
+      const via = await probe(input, hidden, "{ printf 'CONNECT registry.npmjs.org:443 HTTP/1.1\\r\\n\\r\\n'; /usr/bin/sleep 0.3; printf ping; /usr/bin/sleep 1; } | /usr/bin/socat -t 2 - TCP:127.0.0.1:3128", t);
+      expect(via.output).toContain("200 Connection Established");
+      expect(via.output).toContain("pong");
+
+      const direct = await probe(input, hidden, `echo x | /usr/bin/socat -u - TCP:127.0.0.1:${String(other.port)}`, t);
+      expect(direct.code, direct.output).not.toBe(0);
+      expect(other.count()).toBe(0);
+
+      const secret = await probe(input, hidden, `cat ${join(v, "hidden", "f")}`, t);
+      expect(secret.code, secret.output).not.toBe(0);
+      expect(secret.output).not.toContain("hidden-canary");
+
+      const listing = await probe(input, hidden, `ls -A ${join(v, "home")}; echo ==; ls -A /run`, t);
+      expect(listing.code, listing.output).toBe(0);
+      const [home = "", run = ""] = listing.stdout.split("==\n");
+      expect(home.trim()).toBe("");
+      expect(run.trim()).toBe("factory-box");
+
+      const open = await probe(input, [], `cat ${join(v, "hidden", "f")}`, t);
+      expect(open.code, open.output).toBe(0);
+      expect(open.output).toContain("hidden-canary");
+
+      const env = await probe(input, hidden, "printenv HTTPS_PROXY HTTP_PROXY", t);
+      expect(env.stdout).toBe("http://127.0.0.1:3128\nhttp://127.0.0.1:3128\n");
+
+      await probe(input, hidden, `echo x | /usr/bin/socat -u - UDP:127.0.0.1:${String(udpPort)}`, t);
+      await new Promise<void>((resolve) => { setTimeout(resolve, 500); });
+      expect(received).toBe(0);
+    } finally {
+      await proxy.close();
+      datagrams.close();
+      for (const listener of [upstream, other]) await new Promise<void>((resolve) => { listener.server.close(() => { resolve(); }); });
+      await rm(v, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
