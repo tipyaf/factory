@@ -20,7 +20,7 @@ describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the r
       const worktree = await greenDone(repo);
       await mkdir(join(worktree, "scripts"), { recursive: true });
       await writeFile(join(worktree, ROUND_TEST), 'import { it } from "vitest";\nit("REQ-010/S-1/AC-1 review round", () => {});\n');
-      await writeFile(join(worktree, LIST), `# macOS only\n${ROUND_TEST}\n${RED_TEST_FILE}\n`);
+      await writeFile(join(worktree, LIST), `${ROUND_TEST}\n${RED_TEST_FILE}\n`);
       await git(["add", ROUND_TEST, LIST], worktree);
       await git(["commit", "-q", "-m", "fix(REQ-010/S-1): review round"], worktree);
 
