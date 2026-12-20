@@ -1,7 +1,40 @@
 import { posix } from "node:path";
-import { proofEnv } from "../engine/env.ts";
+import { proofEnv, withBlockedRegistry } from "../engine/env.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+
+export { REGISTRY_BLOCKED, withBlockedRegistry } from "../engine/env.ts";
+
+/** The merged environment of a command: `base` then `extra`, with the registry blocked whatever either holds. Pure. */
+export function commandEnv(base: Readonly<Record<string, string | undefined>>, extra: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return withBlockedRegistry({ ...base, ...extra }) as Record<string, string>;
+}
+
+const PNPM_OFFLINE_ERRORS = ["ERR_PNPM_NO_OFFLINE_TARBALL", "ERR_PNPM_NO_OFFLINE_META"];
+
+/** The package an offline install lacks, read from pnpm's texts. Pure. */
+function missingPackage(output: string): string {
+  const meta = /Failed to resolve (\S+) in package mirror/.exec(output);
+  if (meta?.[1] !== undefined) return meta[1];
+  const url = /may be downloaded from (\S+?)\.?(?:\s|$)/.exec(output)?.[1];
+  const tarball = url === undefined ? null : /^https?:\/\/[^/]+\/(?:[^@/][^/]*\/)*((?:@[^/]+\/)?[^/]+)\/-\/([^/]+)\.tgz$/.exec(url);
+  if (tarball?.[1] === undefined || tarball[2] === undefined) return "an unknown package";
+  const name = tarball[1];
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  if (!tarball[2].startsWith(`${base}-`)) return "an unknown package";
+  return `${name}@${tarball[2].slice(base.length + 1)}`;
+}
+
+/** The `INSTALL_NEEDS_NETWORK` line when an offline install lacks a package, else `null`. Pure. */
+export function installFailure(output: string, worktree: string, store: string): string | null {
+  if (!PNPM_OFFLINE_ERRORS.some((code) => output.includes(code))) return null;
+  return (
+    `INSTALL_NEEDS_NETWORK: the install needs ${missingPackage(output)} from the registry, which agents and checks never reach; ` +
+    `the orchestrator installs it outside the sandbox: review the diff in "${worktree}" (a change there to an npm or pnpm config file is a question to the user, and no install runs), ` +
+    `then run 'env -i HOME="$HOME" PATH="$(dirname "$(command -v pnpm)"):/usr/bin:/bin" pnpm install --frozen-lockfile --ignore-scripts --store-dir="${store}" --registry=https://registry.npmjs.org/ --config.manage-package-manager-versions=false' there, ` +
+    "then run the check again"
+  );
+}
 
 export interface SandboxInput {
   readonly workdir: string;
@@ -243,7 +276,7 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
     else problems.push(...pathProblems({ home: input.home, paths: [path] }));
   }
   if (problems.length > 0) return { problems };
-  const env = { ...proofEnv(input.env), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir };
+  const env = { ...withBlockedRegistry(proofEnv(input.env)), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir };
   if (input.platform === "linux") {
     const unsafe = linuxDestinationProblems(input);
     return unsafe.length > 0 ? { problems: unsafe } : { argv: linuxArgv(input), env };

@@ -33,14 +33,26 @@ export function proofEnv(env: Readonly<Record<string, string | undefined>>): Rec
 const AGENT_VARIABLES = ["CLAUDE_CONFIG_DIR"];
 const FACTORY_PREFIX = "FX_";
 
-/** The environment the Claude Code process of an agent runs with: only the allowlisted variables of `env`. Pure. */
+/** A registry name that never resolves (`.invalid`, RFC 6761): a download fails by name instead of waiting for a timeout. */
+export const REGISTRY_BLOCKED = "http://registry.invalid/";
+
+/** pnpm reads `npm_config_*` and `pnpm_config_*` case-insensitively, scoped registries (`npm_config_@scope:registry`) included. */
+const REGISTRY_VARIABLE = /^p?npm_config_(@[^:]+:)?registry$/i;
+
+/** `env` with every registry variable of the package managers set to the blocked registry, over any value in `env`. Pure. */
+export function withBlockedRegistry(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !REGISTRY_VARIABLE.test(name)));
+  return { ...kept, npm_config_registry: REGISTRY_BLOCKED, NPM_CONFIG_REGISTRY: REGISTRY_BLOCKED, pnpm_config_registry: REGISTRY_BLOCKED };
+}
+
+/** The environment the Claude Code process of an agent runs with: only the allowlisted variables of `env`, and the blocked registry. Pure. */
 export function agentEnv(env: Readonly<Record<string, string | undefined>> | undefined): Record<string, string> {
   const kept: Record<string, string> = {};
   for (const [name, value] of Object.entries(env ?? {})) {
     if (value === undefined) continue;
     if (PROOF_VARIABLES.includes(name) || AGENT_VARIABLES.includes(name) || name.startsWith(LOCALE_PREFIX) || name.startsWith(FACTORY_PREFIX)) kept[name] = value;
   }
-  return kept;
+  return withBlockedRegistry(kept) as Record<string, string>;
 }
 
 function isInside(path: string, folder: string): boolean {

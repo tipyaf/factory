@@ -10,7 +10,7 @@ import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { commandSandbox, commandTempRoot, destinationKinds, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
+import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
 
 export interface CommandResult {
   readonly code: number;
@@ -228,7 +228,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
   if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
-  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, { ...proofEnv(process.env), ...options.env }, options.timeoutMs);
+  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs);
   // A worktree that does not exist starts no process: the spawn fails with code 127.
   if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
   const extraWritable = await Promise.all((options.writable ?? []).map(real));
@@ -271,7 +271,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    const result = await spawnCommand(program, rest, worktree, { ...sandbox.env, ...options.env }, options.timeoutMs);
+    const result = await spawnCommand(program, rest, worktree, commandEnv(sandbox.env, options.env ?? {}), options.timeoutMs);
     if (!onLinux) return result;
     const change = protectedChange(before, await protectedState(protectedPaths, writable));
     if (change.problems.length === 0) return result;
