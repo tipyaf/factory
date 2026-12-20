@@ -1,4 +1,4 @@
-import { parse } from "yaml";
+import { parseDocument } from "yaml";
 
 export interface BoxCheck {
   readonly id: string;
@@ -84,32 +84,39 @@ function checkProblems(
 
 /** Reads the text of box/checks.yaml; it fails closed: the checks and branches, or the problems, never both. */
 export function parseBoxChecks(text: string): BoxChecksResult {
-  let document: unknown;
-  try {
-    document = parse(text);
-  } catch {
+  const parsed = parseDocument(text, { logLevel: "silent" });
+  if (parsed.errors.length > 0 || parsed.warnings.length > 0) {
     return { problems: [problem("box/checks.yaml is not valid YAML")] };
   }
+  const document: unknown = parsed.toJS();
   if (document === null || document === undefined) return { problems: [problem("box/checks.yaml is not valid YAML")] };
   if (!isRecord(document) || !hasExactKeys(document, ["version", "branches", "checks"])) {
     return { problems: [problem("the file must hold exactly the keys version, branches and checks")] };
   }
   const problems: BoxChecksProblem[] = [];
-  if (document["version"] !== 1) problems.push(problem("version must be 1"));
-  const branches = branchProblems(document["branches"]);
-  problems.push(...branches.problems);
+  let branchList: readonly string[] = [];
   const checks: BoxCheck[] = [];
-  const list = document["checks"];
-  if (!Array.isArray(list) || list.length < 1 || list.length > MAX_LIST) {
-    problems.push(problem("checks must be a list of 1 to 20 checks"));
-  } else {
-    const seen = new Set<string>();
-    (list as unknown[]).forEach((entry, index) => {
-      const result = checkProblems(entry, index + 1, seen);
-      problems.push(...result.problems);
-      if (result.check !== undefined) checks.push(result.check);
-    });
+  for (const key of Object.keys(document)) {
+    if (key === "version") {
+      if (document["version"] !== 1) problems.push(problem("version must be 1"));
+    } else if (key === "branches") {
+      const branches = branchProblems(document["branches"]);
+      branchList = branches.branches;
+      problems.push(...branches.problems);
+    } else {
+      const list = document["checks"];
+      if (!Array.isArray(list) || list.length < 1 || list.length > MAX_LIST) {
+        problems.push(problem("checks must be a list of 1 to 20 checks"));
+      } else {
+        const seen = new Set<string>();
+        (list as unknown[]).forEach((entry, index) => {
+          const result = checkProblems(entry, index + 1, seen);
+          problems.push(...result.problems);
+          if (result.check !== undefined) checks.push(result.check);
+        });
+      }
+    }
   }
   if (problems.length > 0) return { problems };
-  return { branches: branches.branches, checks };
+  return { branches: branchList, checks };
 }
