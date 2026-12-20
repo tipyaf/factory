@@ -55,7 +55,7 @@ describe("REQ-026/S-2 CI proves the sandbox", () => {
     const steps = (await Promise.all(["ci.yml", "macos.yml"].map(workflow))).flatMap((file) => Object.values(file.jobs).flatMap((candidate) => candidate.steps));
     expect(steps.filter((step) => (step.run ?? "").includes("install.sh")).map((step) => step.run)).toEqual([]);
     const linux = await jobRunning("ci.yml", "pnpm test:linux");
-    expect(linux["runs-on"]).toBe("ubuntu-latest");
+    expect(linux["runs-on"]).toBe("ubuntu-24.04");
     expect(linux.steps.at(-1)?.run?.trim()).toBe("pnpm mutation --dry-run");
   });
 });
