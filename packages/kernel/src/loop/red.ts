@@ -9,6 +9,7 @@ import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { testCheckProblems } from "../story/green.ts";
+import { storyBodyFingerprint } from "../story/retry.ts";
 import { redCheckPrompt, redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
 import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
@@ -197,7 +198,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
       const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
-      await appendStep(root, { at: clock(), level: config.level, target, step: "red", fingerprints });
+      await appendStep(root, { at: clock(), level: config.level, target, step: "red", fingerprints, story: storyBodyFingerprint(context.storyText) });
       return { ok: true, detail: `red committed after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}` };
     }
   }

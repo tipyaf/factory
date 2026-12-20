@@ -109,6 +109,7 @@ packages/kernel/test/integration/story/restart-review.test.ts
 packages/kernel/test/integration/story/restart-run.test.ts
 packages/kernel/test/integration/story/restart.test.ts
 packages/kernel/test/integration/story/retry-new-review.test.ts
+packages/kernel/test/integration/story/retry-red-kept.test.ts
 packages/kernel/test/integration/story/retry-review.test.ts
 packages/kernel/test/integration/story/retry.test.ts
 packages/kernel/test/integration/story/review-mutation.test.ts

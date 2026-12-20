@@ -8,6 +8,8 @@ import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type Override
 import { readRunRecords } from "../state/runs.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { backupTag, changedPaths, parseWorktrees, planRestart } from "../story/restart.ts";
+import { storyBodyChanged } from "../story/retry.ts";
+import { liveSteps } from "../story/steps.ts";
 import { readCostCaps } from "../story/config.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -29,7 +31,12 @@ export async function restartStory(context: StoryContext, reason: string, cause:
   };
   const storyTip = (await branchExists(root, names.storyBranch)) ? await tipOf(storyRef) : undefined;
   const integrationTip = (await tipOf(`refs/heads/${names.integrationBranch}`)) ?? "";
-  const integrationInStory = storyTip !== undefined && integrationTip !== "" && (await git(["merge-base", "--is-ancestor", integrationTip, storyTip], root)).code === 0;
+  const steps = await readSteps(root);
+  const red = liveSteps(steps).findLast((record) => record.target === target && record.step === "red");
+  // a story text changed since its red is something a restart does, even when the integration tip is already in the branch
+  const bodyChanged = red !== undefined && storyBodyChanged(red.story, context.storyText);
+  const integrationInStory =
+    !bodyChanged && storyTip !== undefined && integrationTip !== "" && (await git(["merge-base", "--is-ancestor", integrationTip, storyTip], root)).code === 0;
   const ownWorktree = await real(names.worktree);
   const worktrees = parseWorktrees((await git(["worktree", "list", "--porcelain"], root)).stdout);
   const registered = await Promise.all(worktrees.map(async (entry) => ({ ...entry, path: await real(entry.path) })));
@@ -43,7 +50,7 @@ export async function restartStory(context: StoryContext, reason: string, cause:
   const overrides = parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? "");
   const tagFor = storyTip === undefined ? undefined : backupTag(target, storyTip);
   const plan = planRestart({
-    steps: await readSteps(root),
+    steps,
     overrides,
     target,
     reason,
