@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultRegistry } from "../../../src/cli/commands.ts";
 import type { LeaseView } from "../../../src/loop/schedule-lock.ts";
-import { guardVerdict, isGuarded } from "../../../src/story/schedule-guard.ts";
+import { commandText, guardVerdict, isGuarded } from "../../../src/story/schedule-guard.ts";
 
 const GUARDED_LINES = [
   "spec breakdown",
@@ -99,5 +99,13 @@ describe("guardVerdict", () => {
       expect(codes(problems), String(token)).toEqual(["SCHEDULE_LOCK_UNSAFE"]);
       expect(problems[0]?.message).toBe("the lease is a link");
     }
+  });
+});
+
+describe("commandText", () => {
+  it("REQ-033/S-6/AC-8 removes the C1 control characters, the 8-bit CSI included", () => {
+    const text = commandText("story", ["start", "\u009b2J\u0085REQ-010/S-1"]);
+    expect(text).toBe("story start 2JREQ-010/S-1");
+    expect(/\p{Cc}/u.test(text)).toBe(false);
   });
 });

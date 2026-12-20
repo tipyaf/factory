@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, rm, symlink, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Command } from "../../../src/cli/registry.ts";
 import { runCli } from "../../../src/cli/run.ts";
 import { releaseLease, type LeaseView } from "../../../src/loop/schedule-lock.ts";
+import { listCommands, type CommandsRead } from "../../../src/loop/schedule-children.ts";
 import { guardCommand, release } from "../../../src/loop/schedule-guard.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { DARWIN, exists, makeSchedulerFolder, mustAcquire, snapshot, withLeaseRepo } from "../../support/schedule-lease.ts";
@@ -51,6 +52,40 @@ async function runGuarded(root: string, cmd: Command, args: readonly string[] = 
     release,
   });
   return { code, err: io.err.join("") };
+}
+
+type HandleWrite = (this: FileHandle, ...args: unknown[]) => Promise<unknown>;
+
+/**
+ * Makes every `write` and `writeFile` of a file handle call `observe` first (once at a time), as a scheduler that lists
+ * `.fx/scheduler/commands` at that moment; returns the function that restores them.
+ */
+async function listWhileWriting(observe: () => Promise<void>): Promise<() => void> {
+  const dir = await mkdtemp(join(tmpdir(), "fx-handle-"));
+  const handle = await open(join(dir, "probe"), "w");
+  const proto = Object.getPrototypeOf(handle) as Record<"write" | "writeFile", HandleWrite>;
+  await handle.close();
+  await rm(dir, { recursive: true, force: true });
+  const originals = { write: proto.write, writeFile: proto.writeFile };
+  let busy = false;
+  for (const key of ["write", "writeFile"] as const) {
+    const original = originals[key];
+    proto[key] = async function (this: FileHandle, ...args: unknown[]): Promise<unknown> {
+      if (!busy) {
+        busy = true;
+        try {
+          await observe();
+        } finally {
+          busy = false;
+        }
+      }
+      return original.apply(this, args);
+    };
+  }
+  return () => {
+    proto.write = originals.write;
+    proto.writeFile = originals.writeFile;
+  };
 }
 
 function isIso(value: unknown): boolean {
@@ -263,6 +298,73 @@ describe("the guard registers before it reads the lease", () => {
         release();
       }
       expect(await registered(root)).toEqual([]);
+    });
+  });
+
+  it("REQ-033/S-6/AC-9 a scheduler listing the folder while the file is being written sees a person's command, never a problem", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const env: NodeJS.ProcessEnv = {};
+      const uid = process.getuid?.() ?? 0;
+      const listings: CommandsRead[] = [];
+      let atRead: CommandsRead | undefined;
+      const reader = async (): Promise<LeaseView> => {
+        atRead = await listCommands(root, uid, () => true);
+        return { kind: "none" };
+      };
+      const restore = await listWhileWriting(async () => {
+        listings.push(await listCommands(root, uid, () => true));
+      });
+      let problems: Problem[];
+      try {
+        problems = await guardCommand(root, "story", START_ARGS, env, reader);
+      } finally {
+        restore();
+        release();
+      }
+      expect(problems).toEqual([]);
+
+      if (!DARWIN) {
+        expect(await exists(join(root, COMMANDS))).toBe(false);
+        return;
+      }
+      for (const listing of listings) expect(listing.problems).toEqual([]);
+      expect(atRead?.problems).toEqual([]);
+      expect(atRead?.persons.map((person) => person.pid)).toEqual([process.pid]);
+    });
+  });
+});
+
+describe("the registration file's own protection", () => {
+  it("REQ-033/S-6/AC-8 a group-writable .fx lets a guarded command run, and a <pid>.json planted as a link is removed, not followed", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const outside = await mkdtemp(join(tmpdir(), "fx-outside-"));
+      try {
+        await writeFile(join(outside, "target"), "outside\n", { mode: 0o600 });
+        await mkdir(join(root, ".fx"), { recursive: true });
+        await chmod(join(root, ".fx"), 0o775);
+        const probe = command("probe", () => registered(root));
+
+        const first = await runGuarded(root, probe.command);
+        expect(first.code, first.err).toBe(0);
+        if (!DARWIN) {
+          expect(probe.seen).toEqual([undefined]);
+          expect(await exists(join(root, COMMANDS))).toBe(false);
+          return;
+        }
+        expect((probe.seen[0] ?? []).map((file) => file.name)).toEqual([OWN_FILE]);
+        expect(await registered(root)).toEqual([]);
+
+        const before = await snapshot(outside);
+        await symlink(join(outside, "target"), join(root, COMMANDS, `${String(process.pid)}.json`));
+        const linked = command("probe", async () => (await lstat(join(root, COMMANDS, OWN_FILE))).isSymbolicLink());
+        const second = await runGuarded(root, linked.command);
+        expect(second.code, second.err).toBe(0);
+        expect(linked.seen).toEqual([false]);
+        expect(await snapshot(outside)).toEqual(before);
+        expect(await exists(join(root, COMMANDS, OWN_FILE))).toBe(false);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
     });
   });
 });
