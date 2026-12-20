@@ -99,6 +99,7 @@ packages/kernel/test/integration/story/red-prompt-facts.test.ts
 packages/kernel/test/integration/story/red-test-checks.test.ts
 packages/kernel/test/integration/story/red-types.test.ts
 packages/kernel/test/integration/story/red.test.ts
+packages/kernel/test/integration/story/replay-list.test.ts
 packages/kernel/test/integration/story/request-accept.test.ts
 packages/kernel/test/integration/story/request-check.test.ts
 packages/kernel/test/integration/story/request-fix.test.ts

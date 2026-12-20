@@ -1,4 +1,4 @@
-import { realpath, rm } from "node:fs/promises";
+import { readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -8,7 +8,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { reviewPrompt } from "../story/prompts.ts";
-import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, type Replay } from "../story/review.ts";
+import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, replayMacosList, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardLeftovers } from "./discard.ts";
 import { storyCommits } from "./land.ts";
@@ -25,6 +25,7 @@ import { exists, recorded } from "./util.ts";
 const REVIEW_FILE = ".fx/review.yaml";
 const PROOFS_DIR = ".fx/proofs";
 const ATTEMPTS = 2;
+const MACOS_LIST = "scripts/macos-integration-tests.txt";
 
 const REPLAY_TIMEOUT_MS = 120_000;
 const OUTPUT_TAIL = 2000;
@@ -78,6 +79,17 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
     await gitOk(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder], replayTree);
     await rm(join(replayTree, folder), { recursive: true, force: true });
     await gitOk(["checkout", green.sha, "--", folder], replayTree);
+    const list = join(replayTree, MACOS_LIST);
+    if (await exists(list)) {
+      const text = await readFile(list, "utf8");
+      const present = new Set<string>();
+      for (const line of text.split("\n")) {
+        const entry = line.trim();
+        if (entry !== "" && !entry.startsWith("#") && (await exists(join(replayTree, entry)))) present.add(entry);
+      }
+      await rm(list, { force: true });
+      await writeFile(list, replayMacosList(text, (entry) => present.has(entry)));
+    }
     await linkDependencies(root, replayTree);
     const real = await realpath(worktree);
     const paths = { story: [worktree, real].sort((a, b) => b.length - a.length), replay: [] as string[] };
