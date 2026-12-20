@@ -1,0 +1,24 @@
+# The checks `fx box ci` runs, in this order, after the install, and the branches it checks. It reads this file from `main` only.
+# This file fixes which commands run; the scripts, tests and configs they run are the commit's, as in hosted CI (REQ-048).
+# Same commands as the `suite` job of .github/workflows/ci.yml after its install step, except `pnpm test:box` for `pnpm test:linux`: host tests stay on the hosted job (REQ-048 S-1 AC-3).
+version: 1
+branches: [fx/, claude/, fix/, docs/, ci/, chore/, box/]
+checks:
+  - id: toolchain-pins
+    command: node scripts/check-toolchain-pins.ts
+    timeout_min: 2
+  - id: gate-canaries
+    command: node scripts/gate-canaries.ts
+    timeout_min: 10
+  - id: lint
+    command: pnpm lint
+    timeout_min: 5
+  - id: typecheck
+    command: pnpm typecheck
+    timeout_min: 5
+  - id: test-box
+    command: pnpm test:box
+    timeout_min: 20
+  - id: mutation-dry-run
+    command: pnpm mutation --dry-run
+    timeout_min: 5
