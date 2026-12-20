@@ -1,25 +1,42 @@
-import { readdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { readStanding } from "../../loop/schedule-state.ts";
+import { listRequests, readStanding, readWorld } from "../../loop/schedule-state.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
+import type { Problem } from "../../spec/read.ts";
+import { readSchedulerConfig } from "../../story/config.ts";
 import type { Standing } from "../../story/schedule.ts";
-import { distinctProblems, problemLine, requestIds, standingLines, type ScheduleProblem } from "../../story/schedule-format.ts";
+import { distinctProblems, planLines, problemLine, standingLines, type ScheduleProblem } from "../../story/schedule-format.ts";
+import { planTick } from "../../story/schedule-plan.ts";
+import { parseBacklog, type Backlog } from "../../story/schedule-world.ts";
 import { nodeFs } from "../node-fs.ts";
-import { EXIT, type Command } from "../registry.ts";
+import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx schedule status [REQ-nnn]\n";
+const USAGE = "usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr]\n";
+const BACKLOG = ".factory/backlog.yaml";
+const PROJECT = ".factory/project.yaml";
 
-async function isFile(path: string): Promise<boolean> {
-  return stat(path).then((info) => info.isFile(), () => false);
+function located(path: string, found: readonly Problem[]): ScheduleProblem[] {
+  return found.map((item) => ({ path: item.path ?? path, line: item.line, code: item.code, message: item.message }));
 }
 
-async function listedRequests(root: string): Promise<string[]> {
-  const names = await readdir(join(root, ".factory", "requests")).catch(() => []);
-  const found: string[] = [];
-  for (const name of requestIds(names)) {
-    if (await isFile(join(root, ".factory", "requests", name, "request.md"))) found.push(name);
+/** `fx schedule plan [--open-pr]`: prints what one tick would start and why the others wait; it writes and starts nothing (REQ-033/S-8). */
+async function plan(root: string, openPr: boolean, json: boolean, io: Pick<CommandContext, "stdout">): Promise<number> {
+  const config = readSchedulerConfig((await nodeFs.readText(join(root, PROJECT))) ?? "");
+  const parsed = parseBacklog(await nodeFs.readText(join(root, BACKLOG)), await listRequests(root));
+  const backlog: Backlog = parsed.backlog;
+  const problems = [...located(BACKLOG, parsed.problems), ...located(PROJECT, config.problems)];
+  const now = (): string => new Date().toISOString();
+  const world = problems.length > 0 ? { requests: [], problems: [] } : await readWorld(root, now, backlog);
+  const distinct = distinctProblems([...problems, ...world.problems]);
+  if (distinct.length > 0) {
+    if (json) io.stdout(JSON.stringify({ entries: [], start: [], deviations: [], delivered: [], ignored: [], problems: distinct }) + "\n");
+    else io.stdout(distinct.map((item) => `${problemLine(item)}\n`).join(""));
+    return EXIT.problems;
   }
-  return found;
+  const result = planTick({ requests: world.requests, backlog, ceiling: config.maxParallel, running: [], now: now(), openPr });
+  if (json) io.stdout(JSON.stringify({ ...result, problems: [] }) + "\n");
+  else io.stdout(planLines(result).map((line) => `${line}\n`).join(""));
+  return EXIT.ok;
 }
 
 /** `fx schedule status [REQ-nnn]`: prints where each request stands, from the records and the files; it writes and starts nothing (REQ-033/S-7). */
@@ -29,7 +46,12 @@ export const scheduleCommand: Command = {
   async run(given) {
     const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
     const [name, named, ...rest] = context.args;
-    if (name !== "status" || rest.length > 0 || (named !== undefined && !/^REQ-\d{3,}$/.test(named))) {
+    const planned = name === "plan" && (named === undefined || named === "--open-pr") && rest.length === 0;
+    if (!planned && name !== "status") {
+      context.stderr(USAGE);
+      return EXIT.usage;
+    }
+    if (!planned && (rest.length > 0 || (named !== undefined && !/^REQ-\d{3,}$/.test(named)))) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
@@ -38,13 +60,14 @@ export const scheduleCommand: Command = {
       context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
       return EXIT.usage;
     }
+    if (planned) return plan(root, named === "--open-pr", context.json, context);
     if (named !== undefined && !(await stat(join(root, ".factory", "requests", named)).then((info) => info.isDirectory(), () => false))) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
     const standings: Standing[] = [];
     const problems: ScheduleProblem[] = [];
-    for (const request of named === undefined ? await listedRequests(root) : [named]) {
+    for (const request of named === undefined ? await listRequests(root) : [named]) {
       const read = await readStanding(root, request);
       if (read.standing !== undefined) standings.push(read.standing);
       problems.push(...read.problems);

@@ -12,6 +12,25 @@ import { designReadiness } from "../story/design.ts";
 import { gateFact, standing, type Facts, type GateFact, type Standing, type StoryFact } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
 import type { StepRecord } from "../story/steps.ts";
+import { git } from "../git/git.ts";
+import { parseSpecText } from "../spec/read.ts";
+import { readLoopConfig } from "../story/config.ts";
+import { footprintOf, parallelGroups } from "../story/footprint.ts";
+import { pausedUntil } from "../story/run.ts";
+import type { WorldRequest } from "../story/schedule-plan.ts";
+import { distinctProblems, requestIds } from "../story/schedule-format.ts";
+import {
+  type Backlog,
+  type DeliveredInput,
+  baseMovedFiles,
+  isDelivered,
+  isInFlight,
+  latestPause,
+  predictedOf,
+  requestHold,
+  scheduleClass,
+} from "../story/schedule-world.ts";
+import type { AmendStory } from "../story/amend.ts";
 import { requestStories } from "./amend.ts";
 
 export interface StandingRead {
@@ -160,4 +179,105 @@ export async function readStanding(root: string, request: string): Promise<Stand
     prOpened,
   };
   return { standing: standing(request, facts), problems };
+}
+
+/** The folders of `.factory/requests` that hold a `request.md`, in numeric order. */
+export async function listRequests(root: string): Promise<string[]> {
+  const names = await readdir(join(root, ".factory", "requests")).catch(() => []);
+  const found: string[] = [];
+  for (const name of requestIds(names)) {
+    if (await exists(root, `.factory/requests/${name}/request.md`)) found.push(name);
+  }
+  return found;
+}
+
+export interface World {
+  readonly requests: readonly WorldRequest[];
+  readonly problems: readonly ScheduleProblem[];
+}
+
+interface StoryFile {
+  readonly id: string;
+  readonly predictedFiles: readonly string[] | undefined;
+}
+
+/** The stories' predicted files, read from the front matter; a file that is not YAML is a problem. */
+async function readStoryFiles(root: string, request: string, ids: readonly string[], problems: ScheduleProblem[]): Promise<StoryFile[]> {
+  const stories: StoryFile[] = [];
+  for (const id of ids) {
+    const path = `.factory/requests/${request}/stories/${id}.md`;
+    const read = await readFileText(root, path);
+    if ("error" in read) {
+      problems.push(invalid(path, 1, read.error));
+      continue;
+    }
+    const parsed = parseSpecText(read.text);
+    if (!parsed.ok) {
+      problems.push(invalid(path, parsed.problems[0]?.line ?? 1, `${parsed.problems[0]?.code ?? "FRONT_MATTER"}: ${parsed.problems[0]?.message ?? "not readable"}`));
+      continue;
+    }
+    stories.push({ id, predictedFiles: predictedOf(parsed.file.frontMatter["predicted_files"]) });
+  }
+  return stories;
+}
+
+async function branchStateOf(root: string, request: string, main: string): Promise<DeliveredInput["branch"]> {
+  const ref = `refs/heads/fx/${request}/integration`;
+  if ((await git(["rev-parse", "--verify", "--quiet", ref], root)).code !== 0) return "absent";
+  return (await git(["merge-base", "--is-ancestor", ref, main], root)).code === 0 ? "ancestor" : "ahead";
+}
+
+/** The files `main` changed since the branch left it. */
+async function changedOnMain(root: string, request: string, main: string): Promise<string[]> {
+  const base = await git(["merge-base", `refs/heads/fx/${request}/integration`, main], root);
+  if (base.code !== 0) return [];
+  const diff = await git(["diff", "--name-only", base.stdout.trim(), main], root);
+  return diff.code === 0 ? diff.stdout.split("\n").filter((line) => line !== "") : [];
+}
+
+/** Every request folder with its standing, footprint, and what git and the records say of it; no request of a failing read is returned beyond the problems. */
+export async function readWorld(root: string, clock: () => string, backlog: Backlog = { order: [], after: {} }): Promise<World> {
+  const problems: ScheduleProblem[] = [];
+  const gates = await readRecords<GateRecord>(root, GATES_FILE, isGateRecord, problems);
+  const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
+  const main = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
+  const now = clock();
+  const requests: WorldRequest[] = [];
+  for (const request of await listRequests(root)) {
+    const read = await readStanding(root, request);
+    problems.push(...read.problems);
+    let stories: AmendStory[];
+    try {
+      stories = await requestStories(root, request);
+    } catch {
+      continue;
+    }
+    const files = await readStoryFiles(root, request, stories.map((story) => story.id), problems);
+    if (read.standing === undefined || files.length !== stories.length) continue;
+    const ids = stories.map((story) => story.id);
+    const targets = new Set([request, ...ids.map((id) => `${request}/${id}`)]);
+    const { landed } = landedFacts(request, ids, steps, gates);
+    const branch = await branchStateOf(root, request, main);
+    const delivered = isDelivered({ stories: ids.length, landed: ids.filter(landed).length, branch });
+    const started = steps.filter((record) => record.step === "started" && targets.has(record.target)).length;
+    const footprint = footprintOf(files);
+    const paused = latestPause([...targets].flatMap((target) => pausedUntil(steps, target, now) ?? []), now);
+    const hold = requestHold(steps, request);
+    const records = [...gates, ...steps].some((record) => targets.has(record.target));
+    const baseMoved = delivered || branch === "absent" ? [] : baseMovedFiles(await changedOnMain(root, request, main), footprint);
+    requests.push({
+      request,
+      standing: read.standing,
+      footprint,
+      groups: parallelGroups(stories).groups,
+      delivered,
+      inFlight: isInFlight({ delivered, started }),
+      ignored: scheduleClass({ listed: backlog.order.includes(request), records, delivered }) === "ignored",
+      baseMoved,
+      ...(paused === undefined ? {} : { pausedUntil: paused }),
+      held: hold.held,
+      ...(hold.blocked === undefined ? {} : { blocked: hold.blocked }),
+    });
+  }
+  return { requests, problems: distinctProblems(problems) };
 }
