@@ -42,6 +42,18 @@ describe("wrapperNames", () => {
     };
     expect(wrapperNames(own)).toEqual([]);
   });
+
+  it("REQ-049/S-6/AC-1 finds a generic arrow const wrapper, with a type parameter list before its parameters", () => {
+    const own: Readonly<Record<string, string>> = {
+      "f.ts":
+        "export const withGenericRepo = async <T>(fn: () => Promise<T>): Promise<T> => {\n  return withStoryRepo(fn);\n};\n",
+      "g.ts": "export const withCommaRepo = <T,>(fn: () => Promise<T>) => {\n  return withGenericRepo(fn);\n};\n",
+    };
+    expect(wrapperNames(own)).toEqual([
+      { name: "withCommaRepo", module: "g.ts" },
+      { name: "withGenericRepo", module: "f.ts" },
+    ]);
+  });
 });
 
 describe("platformProblems wrappers", () => {
