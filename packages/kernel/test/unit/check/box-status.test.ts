@@ -108,6 +108,18 @@ describe("tokenProblems, openedProblems and the factory-ci group", () => {
     for (const [name, members] of [["p", p], ["q", q], ["r", r], ["empty", []]] as const) {
       expect(plain(groupProblems(members)), name).toEqual([GROUP_PROBLEM]);
     }
+    // Every /etc/group line giving gid 990 adds its members (initgroups), whatever its name or rank.
+    const second = groupMembers("factory-ci:x:990:ci\nfactory-ci:x:990:dev\n", PW, "factory-ci");
+    const alias = groupMembers("factory-ci:x:990:ci\nother:x:990:dev\n", PW, "factory-ci");
+    expect(plain(groupProblems(second)), "second factory-ci line").toEqual([GROUP_PROBLEM]);
+    expect(plain(groupProblems(alias)), "another group of gid 990").toEqual([GROUP_PROBLEM]);
+    // An empty gid is no gid (not root), and a gid groupId reads must be the one groupMembers checks.
+    expect(groupId("factory-ci:x::ci\n", "factory-ci"), "empty gid").toBeNull();
+    const padded = "factory-ci:x:0990:ci\n";
+    const paddedSafe =
+      groupId(padded, "factory-ci") === null ||
+      groupProblems(groupMembers(padded, PW_DEV_IN_GROUP, "factory-ci")).length > 0;
+    expect(paddedSafe, "gid 0990 with dev's primary gid 990").toBe(true);
   });
 });
 
