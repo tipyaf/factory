@@ -200,8 +200,9 @@ lots:
     summary: "R-B, CI in the box (ADR-0071 decision 8): the declared checks file (`box/checks.draft.yaml` wired), `fx box ci <sha>` posts one commit status per check (`factory-box/<check>`), a status token owned by root outside the home folder, a `ci` runner user, branch protection on `factory-box/*`; the local gate as a merge condition, recorded as head sha, `main` sha and result"
   - id: "2.16b"
     wave: W2
-    requests: []
+    requests: [REQ-050]
     depends_on: ["2.16"]
+    estimate: { build_usd: 12, gates_usd: 2 }
     summary: "Kernel efficiency (UN-31 checkpoint A0, P1-1 and P1-3; user decision 2026-12-20: right after lot 2.16, before 2.17): the red test author runs typecheck and lint on its own tests inside its session and gets one in-session fix turn before the run is recorded (refused reds cost 8 % of W2 kernel spend; find first why hotfix-REQ-043's red fix step did not stop them); the specs gate fingerprints only a story's own inputs (its story, the rules it references, the request sections it cites) and returns the previous verdict when they are unchanged; a script counts verification rounds per specs pull request and refuses a third without a user ruling; measured before and after by refused reds and specs verify runs per 10 stories"
   - id: "2.17"
     wave: W2
