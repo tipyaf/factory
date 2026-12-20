@@ -1,0 +1,144 @@
+import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { lstat, readdir, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
+import { parseCommandEntry, type CommandEntry } from "../story/schedule-lines.ts";
+import { childrenText, parseChildren, type ChildEntry, type ResultProblem } from "../story/schedule-stop.ts";
+import { O_NOFOLLOW_ANY, SCHEDULE_LOCK_UNSAFE } from "./schedule-lock.ts";
+
+const FX = ".fx";
+const SCHEDULER = ".fx/scheduler";
+const CHILDREN_FILE = ".fx/scheduler/children.json";
+const COMMANDS_FOLDER = ".fx/scheduler/commands";
+const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW_ANY | constants.O_NONBLOCK;
+const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
+
+interface Info {
+  readonly isFile: () => boolean;
+  readonly isDirectory: () => boolean;
+  readonly isSymbolicLink: () => boolean;
+  readonly uid: number;
+  readonly mode: number;
+  readonly nlink: number;
+  readonly dev: number;
+  readonly ino: number;
+}
+
+function entryOf(info: Info): FolderEntry & FileEntry {
+  const kind = info.isFile() ? "file" : info.isDirectory() ? "directory" : info.isSymbolicLink() ? "link" : "other";
+  return { kind, uid: info.uid, mode: info.mode & 0o7777, nlink: info.nlink, dev: info.dev, ino: info.ino };
+}
+
+function codeOf(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+function unsafe(path: string, message: string): ResultProblem {
+  return { code: SCHEDULE_LOCK_UNSAFE, message, path };
+}
+
+/** Judges a folder under the repository: `undefined` when it is absent, a problem when it is not a private folder of ours. */
+async function judgeFolder(root: string, rel: string, uid: number): Promise<{ readonly missing: boolean; readonly problem?: ResultProblem }> {
+  try {
+    const verdict = folderVerdict(entryOf(await lstat(join(root, rel))), uid);
+    return verdict === "ok" ? { missing: false } : { missing: false, problem: unsafe(rel, `${rel} is not a safe folder (${verdict})`) };
+  } catch (error) {
+    if (codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR") return { missing: true };
+    return { missing: false, problem: unsafe(rel, `${rel} cannot be read: ${error instanceof Error ? error.message : String(error)}`) };
+  }
+}
+
+/** Reads a file of the scheduler's folder: opened without following a link, judged on its descriptor. `undefined` when absent. */
+function readSafe(root: string, rel: string, uid: number): { readonly text: string } | { readonly problem: ResultProblem } | undefined {
+  let fd: number;
+  try {
+    fd = openSync(join(root, rel), READ_FLAGS);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return undefined;
+    return { problem: unsafe(rel, `${rel} cannot be opened: ${error instanceof Error ? error.message : String(error)}`) };
+  }
+  try {
+    const verdict = fileVerdict(entryOf(fstatSync(fd)), uid);
+    if (verdict !== "ok") return { problem: unsafe(rel, `${rel} is not a safe file (${verdict})`) };
+    return { text: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export type ChildrenRead = { readonly children: ChildEntry[] } | { readonly problem: ResultProblem };
+
+/** The children an earlier scheduler recorded; none when there is no file. */
+export async function readChildren(root: string, uid: number): Promise<ChildrenRead> {
+  for (const rel of [FX, SCHEDULER]) {
+    const folder = await judgeFolder(root, rel, uid);
+    if (folder.problem !== undefined) return { problem: folder.problem };
+    if (folder.missing) return { children: [] };
+  }
+  const read = readSafe(root, CHILDREN_FILE, uid);
+  if (read === undefined) return { children: [] };
+  if ("problem" in read) return read;
+  const parsed = parseChildren(read.text);
+  if (parsed === undefined) return { problem: unsafe(CHILDREN_FILE, `${CHILDREN_FILE} is not a list of children`) };
+  return { children: parsed.children };
+}
+
+/** Writes `children.json` synchronously (a new private file, then a rename), so that a child is listed before the loop awaits anything. */
+export function writeChildren(root: string, token: string, children: readonly ChildEntry[]): void {
+  const path = join(root, CHILDREN_FILE);
+  const temporary = `${path}.${String(process.pid)}.tmp`;
+  const fd = openSync(temporary, CREATE_FLAGS, 0o600);
+  try {
+    writeSync(fd, childrenText(token, children));
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(temporary, path);
+}
+
+export interface PersonCommand {
+  readonly pid: number;
+  readonly command: string;
+}
+
+export interface CommandsRead {
+  readonly persons: PersonCommand[];
+  readonly problems: ResultProblem[];
+}
+
+/** The live commands of a person in `.fx/scheduler/commands`; the scheduler's own children and the dead are ignored (the dead are removed). */
+export async function listCommands(root: string, uid: number, isAlive: (pid: number) => boolean): Promise<CommandsRead> {
+  for (const rel of [FX, SCHEDULER, COMMANDS_FOLDER]) {
+    const folder = await judgeFolder(root, rel, uid);
+    if (folder.problem !== undefined) return { persons: [], problems: [folder.problem] };
+    if (folder.missing) return { persons: [], problems: [] };
+  }
+  const persons: PersonCommand[] = [];
+  const problems: ResultProblem[] = [];
+  for (const name of (await readdir(join(root, COMMANDS_FOLDER))).filter((item) => item.endsWith(".json")).sort()) {
+    const rel = `${COMMANDS_FOLDER}/${name}`;
+    const info = await lstat(join(root, rel)).catch(() => undefined);
+    if (info === undefined) continue;
+    if (!info.isFile()) {
+      problems.push(unsafe(rel, `${rel} is not a regular file`));
+      continue;
+    }
+    const read = readSafe(root, rel, uid);
+    if (read === undefined) continue;
+    if ("problem" in read) {
+      problems.push(read.problem);
+      continue;
+    }
+    const entry: CommandEntry | undefined = parseCommandEntry(read.text);
+    if (entry === undefined) {
+      problems.push(unsafe(rel, `${rel} is not a command entry`));
+    } else if (entry.scheduled) {
+      continue;
+    } else if (isAlive(entry.pid)) {
+      persons.push({ pid: entry.pid, command: entry.command });
+    } else {
+      await unlink(join(root, rel)).catch(() => undefined);
+    }
+  }
+  return { persons, problems };
+}
