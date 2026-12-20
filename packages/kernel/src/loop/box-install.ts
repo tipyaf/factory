@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import http from "node:http";
 import { mkdir, rm } from "node:fs/promises";
 import type net from "node:net";
@@ -24,11 +24,14 @@ export async function startRegistryProxy(
   let refused = 0;
   let open = 0;
   const sockets = new Set<net.Socket>();
-  const server = http.createServer((_req, res) => {
+  const refuse = (_req: http.IncomingMessage, res: http.ServerResponse): void => {
     refused++;
     res.statusCode = 403;
     res.end();
-  });
+  };
+  // requireHostHeader false and a checkExpectation listener keep Node from answering 400 or 417 itself.
+  const server = http.createServer({ requireHostHeader: false }, refuse);
+  server.on("checkExpectation", refuse);
   server.on("connection", (socket: net.Socket) => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
@@ -176,7 +179,13 @@ export async function runInstall(work: string, store: string, deps: InstallDeps)
 /** Spawns `command` with exactly `env`, drops its output and kills its whole group at the timeout. */
 export function installSpawn(command: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, timeoutMs: number): Promise<CommandResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: { ...env }, stdio: "ignore", detached: true });
+    let child: ChildProcess;
+    try {
+      child = spawn(command, args, { cwd, env: { ...env }, stdio: "ignore", detached: true });
+    } catch {
+      resolve({ code: 127, output: "", timedOut: false });
+      return;
+    }
     let timedOut = false;
     let settled = false;
     const timer = setTimeout(() => {
