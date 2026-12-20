@@ -1,4 +1,5 @@
 import type { Problem } from "../spec/read.ts";
+import type { GuardProblem } from "../story/schedule-guard.ts";
 import { toolchainReport } from "../story/toolchain.ts";
 import { EXIT, type CommandIo, type Registry } from "./registry.ts";
 
@@ -7,6 +8,10 @@ export interface RunCliOptions {
   readonly io: CommandIo;
   readonly version: string;
   readonly checkToolchain: (args: readonly string[]) => Problem[];
+  /** The problems that refuse a command beside a live scheduler; none lets it run (REQ-033/S-6). */
+  readonly guard?: (name: string, args: readonly string[]) => Promise<readonly GuardProblem[]>;
+  /** Called after the command, also when it threw or was refused. */
+  readonly release?: () => void;
 }
 
 const HELP_SUMMARY = "List the commands";
@@ -51,9 +56,18 @@ export async function runCli(argv: readonly string[], options: RunCliOptions): P
     return EXIT.usage;
   }
   try {
+    const refused = (await options.guard?.(name, args)) ?? [];
+    if (refused.length > 0) {
+      const items = refused.map(({ path, line, code, message }) => ({ path, line, code, message }));
+      if (json) io.stdout(JSON.stringify({ problems: items }) + "\n");
+      else io.stderr(items.map((item) => `${item.code} ${item.message}\n`).join(""));
+      return EXIT.problems;
+    }
     return await command.run({ args, json, stdout: io.stdout, stderr: io.stderr });
   } catch (error) {
     io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
     return EXIT.usage;
+  } finally {
+    options.release?.();
   }
 }

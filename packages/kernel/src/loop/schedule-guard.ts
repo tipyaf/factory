@@ -1,0 +1,129 @@
+import { constants, rmdirSync, unlinkSync, type Stats } from "node:fs";
+import { lstat, mkdir, open, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
+import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
+import { commandText, guardVerdict, isGuarded, type GuardProblem, type GuardView } from "../story/schedule-guard.ts";
+import { O_NOFOLLOW_ANY, readLease } from "./schedule-lock.ts";
+import { noFollowAnySupported } from "./spec-stage.ts";
+
+const LEASE_FILE = ".fx/scheduler/lease.json";
+const FOLDERS = [".fx", ".fx/scheduler", ".fx/scheduler/commands"];
+const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
+
+type LeaseReader = (root: string) => Promise<GuardView>;
+
+/** The file this process registered, removed by `release`. */
+let registeredPath: string | undefined;
+/** The folders this process created, deepest last; `cleanup` removes them again when they are empty. */
+const createdFolders: string[] = [];
+
+function codeOf(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+function entryOf(info: Stats): FolderEntry & FileEntry {
+  const kind = info.isFile() ? "file" : info.isDirectory() ? "directory" : info.isSymbolicLink() ? "link" : "other";
+  return { kind, uid: info.uid, mode: info.mode & 0o7777, nlink: info.nlink, dev: info.dev, ino: info.ino };
+}
+
+async function lstatIfAny(path: string): Promise<Stats | undefined> {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR") return undefined;
+    throw error;
+  }
+}
+
+/** Creates the three folders private when missing and judges each one; throws when one is not safe. */
+async function prepareFolders(root: string, uid: number): Promise<void> {
+  for (const rel of FOLDERS) {
+    const path = join(root, rel);
+    let info = await lstatIfAny(path);
+    if (info === undefined) {
+      try {
+        await mkdir(path, { mode: 0o700 });
+        createdFolders.push(path);
+      } catch (error) {
+        if (codeOf(error) !== "EEXIST") throw error;
+      }
+      info = await lstat(path);
+    }
+    const verdict = folderVerdict(entryOf(info), uid);
+    if (verdict !== "ok") throw new Error(`${rel} is not safe for the scheduler's command files (${verdict})`);
+  }
+}
+
+async function register(root: string, name: string, args: readonly string[], scheduled: boolean): Promise<void> {
+  const uid = process.getuid?.() ?? 0;
+  await prepareFolders(root, uid);
+  const path = join(root, FOLDERS[2] ?? "", `${String(process.pid)}.json`);
+  if ((await lstatIfAny(path)) !== undefined) await unlink(path);
+  const handle = await open(path, CREATE_FLAGS, 0o600);
+  try {
+    const verdict = fileVerdict(entryOf(await handle.stat()), uid);
+    if (verdict !== "ok") throw new Error(`${path} is not safe (${verdict})`);
+    const entry = { pid: process.pid, startedAt: new Date().toISOString(), command: commandText(name, args), scheduled };
+    await handle.writeFile(JSON.stringify(entry));
+  } catch (error) {
+    await handle.close();
+    await unlink(path).catch(() => undefined);
+    throw error;
+  }
+  await handle.close();
+  registeredPath = path;
+}
+
+/** Removes the file this process registered; safe to call when there is none, and from an `exit` handler. */
+export function release(): void {
+  if (registeredPath === undefined) return;
+  const path = registeredPath;
+  registeredPath = undefined;
+  try {
+    unlinkSync(path);
+  } catch {
+    // already gone
+  }
+}
+
+/** `release`, and the folders this process created when they are empty: for the end of the process, so that a command leaves nothing in a repository that never ran a scheduler. */
+export function cleanup(): void {
+  release();
+  for (const path of createdFolders.splice(0).reverse()) {
+    try {
+      rmdirSync(path);
+    } catch {
+      // not empty, or already gone
+    }
+  }
+}
+
+/**
+ * Reads the scheduler's token from `env` and deletes it, registers a guarded command, and then reads the lease (the
+ * order of FIX-97); the problems that refuse the command, none to let it run. A refused command is unregistered.
+ */
+export async function guardCommand(
+  root: string,
+  name: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  readLeaseView: LeaseReader = (dir) => readLease(dir),
+): Promise<GuardProblem[]> {
+  const token = env[SCHEDULED_BY_ENV];
+  Reflect.deleteProperty(env, SCHEDULED_BY_ENV);
+  if (!isGuarded(name, args)) return [];
+  if (!(await noFollowAnySupported())) {
+    if ((await lstatIfAny(join(root, LEASE_FILE))) === undefined) return [];
+    return guardVerdict({ view: await readLeaseView(root), token });
+  }
+  await register(root, name, args, token !== undefined && token !== "");
+  try {
+    const problems = guardVerdict({ view: await readLeaseView(root), token });
+    if (problems.length > 0) release();
+    return problems;
+  } catch (error) {
+    release();
+    throw error;
+  }
+}

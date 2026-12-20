@@ -1,5 +1,10 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { projectLevel, gitUser } from "./gate.ts";
+import { readLease, requestStop } from "../../loop/schedule-lock.ts";
+import { appendStep, readSteps } from "../../state/steps.ts";
+import { controlChanges, stopOutcome, type GuardProblem } from "../../story/schedule-guard.ts";
+import { requestHold } from "../../story/schedule-world.ts";
 import { realPorts } from "../../loop/schedule-ports.ts";
 import { runSchedule } from "../../loop/schedule-run.ts";
 import { listRequests, readStanding } from "../../loop/schedule-state.ts";
@@ -15,7 +20,10 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 export { summaryLines };
 
-const USAGE = "usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>]\n";
+const USAGE =
+  "usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>]\n" +
+  "       fx schedule hold REQ-nnn [--reason <text>] | fx schedule resume REQ-nnn | fx schedule stop\n";
+const WRITING = ["run", "hold", "resume", "stop"];
 const DEFAULT_MAX_STARTS = 20;
 
 /** `fx schedule plan [--open-pr]`: prints what one tick would start and why the others wait; it writes and starts nothing (REQ-033/S-8). */
@@ -66,6 +74,49 @@ async function run(root: string, options: RunOptions, context: CommandContext): 
   return scheduleExit(result);
 }
 
+/** Prints the problems of a refused control: one document under `--json`, `<code> <message>` lines on stderr otherwise. */
+function refuse(context: CommandContext, problems: readonly GuardProblem[]): number {
+  if (context.json) context.stdout(JSON.stringify({ problems }) + "\n");
+  else context.stderr(problems.map((item) => `${item.code} ${item.message}\n`).join(""));
+  return EXIT.problems;
+}
+
+/** `fx schedule stop`: creates the stop marker when the lease is live (REQ-033/S-6). */
+async function stop(root: string, context: CommandContext): Promise<number> {
+  const outcome = stopOutcome(await readLease(root));
+  if ("problems" in outcome) return refuse(context, outcome.problems);
+  const problems = await requestStop(root);
+  if (problems.length > 0) return refuse(context, problems.map(({ path, code, message }) => ({ path, line: 1, code, message })));
+  if (context.json) context.stdout(JSON.stringify({ requested: true, pid: outcome.pid, problems: [] }) + "\n");
+  else context.stdout(`stop requested for the scheduler of pid ${String(outcome.pid)}\n`);
+  return EXIT.ok;
+}
+
+/** The reason of `fx schedule hold REQ-nnn [--reason <text>]`; `undefined` for any other arguments. */
+function holdReason(rest: readonly string[]): { readonly reason?: string } | undefined {
+  if (rest.length === 0) return {};
+  const [flag, text, ...more] = rest;
+  return flag === "--reason" && text !== undefined && more.length === 0 ? { reason: text } : undefined;
+}
+
+/** `fx schedule hold` and `fx schedule resume`: one step record, or none when the request is already there (REQ-033/S-6). */
+async function control(root: string, name: "hold" | "resume", request: string, reason: string | undefined, context: CommandContext): Promise<number> {
+  const state = requestHold(await readSteps(root), request);
+  if (!controlChanges(name, state)) {
+    if (context.json) context.stdout(JSON.stringify({ request, changed: false, problems: [] }) + "\n");
+    else context.stdout(name === "hold" ? `${request} is already held\n` : `${request} is neither held nor blocked\n`);
+    return EXIT.ok;
+  }
+  const by = await gitUser(root);
+  const step = name === "hold" ? "schedule_held" : "schedule_resumed";
+  const at = new Date().toISOString();
+  const level = await projectLevel(root);
+  await appendStep(root, { at, level, target: request, step, by, ...(reason === undefined ? {} : { reason }) });
+  if (context.json) context.stdout(JSON.stringify({ request, changed: true, by, ...(reason === undefined ? {} : { reason }), problems: [] }) + "\n");
+  else context.stdout(name === "hold" ? `held ${request}\n` : `resumed ${request}\n`);
+  return EXIT.ok;
+}
+
 /** `fx schedule status [REQ-nnn]`: prints where each request stands, from the records and the files; it writes and starts nothing (REQ-033/S-7). */
 export const scheduleCommand: Command = {
   name: "schedule",
@@ -73,6 +124,28 @@ export const scheduleCommand: Command = {
   async run(given) {
     const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
     const [name, named, ...rest] = context.args;
+    if (name !== undefined && WRITING.includes(name) && process.env["FX_AGENT_RUN"] !== undefined) {
+      return refuse(context, [{ path: ".fx/scheduler", line: 1, code: "SCHEDULE_AGENT_RUN", message: `fx schedule ${name} cannot run inside an agent run` }]);
+    }
+    if (name === "hold" || name === "resume" || name === "stop") {
+      const reason = name === "hold" ? holdReason(rest) : rest.length === 0 ? {} : undefined;
+      const idOk = name === "stop" ? named === undefined : named !== undefined && /^REQ-\d{3,}$/.test(named);
+      const base = idOk && reason !== undefined ? await findFactoryRoot(process.cwd(), nodeFs) : undefined;
+      if (!idOk || reason === undefined) {
+        context.stderr(USAGE);
+        return EXIT.usage;
+      }
+      if (base === undefined) {
+        context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
+        return EXIT.usage;
+      }
+      if (name === "stop") return stop(base, context);
+      if (named === undefined || !(await stat(join(base, ".factory", "requests", named)).then((info) => info.isDirectory(), () => false))) {
+        context.stderr(USAGE);
+        return EXIT.usage;
+      }
+      return control(base, name, named, reason.reason, context);
+    }
     const running = name === "run" ? runOptions(context.args.slice(1)) : undefined;
     if (name === "run" && running === undefined) {
       context.stderr(USAGE);
