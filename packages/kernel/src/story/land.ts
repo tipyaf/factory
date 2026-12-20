@@ -4,7 +4,7 @@ import { REQUIRED_ITEMS } from "../gate/required-items.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StoryKind } from "../spec/story.ts";
-import { isHostTestFile } from "./host-tests.ts";
+import { isHostTest } from "./host-tests.ts";
 import { isUnder } from "./red.ts";
 import { attemptSteps, currentReview } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
@@ -43,6 +43,9 @@ function order(message: string): Problem {
 function named(commit: StoryCommit): string {
   return `${commit.sha.slice(0, 7)} "${commit.subject}"`;
 }
+
+/** A declaration file is a global script when it has no import or export, so the commit order refuses it in the host folder. */
+const DECLARATION_FILE = /\.d\.[cm]?ts$/;
 
 const DISPUTE_SUBJECT = /^test\(.*\): dispute \d+$/;
 
@@ -90,7 +93,7 @@ export function checkCommitOrder(input: CommitOrderInput): Problem[] {
       else for (const file of commit.files.filter((path) => !isUnder(path, testDir))) problems.push(order(`${named(commit)} changes ${file}, outside ${testDir}/`));
       continue;
     }
-    const hostOnly = commit.files.length > 0 && commit.files.every((path) => isHostTestFile(path, component));
+    const hostOnly = commit.files.length > 0 && commit.files.every((path) => isHostTest(path, component) && !DECLARATION_FILE.test(path));
     if (hostOnly && commit.subject !== red && commit.subject !== green) continue;
     if (commit.subject === green) afterGreen = true;
     if (commit.subject === red) problems.push(order(`${named(commit)} is a second red commit`));
