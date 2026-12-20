@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { chmod, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createSocket } from "node:dgram";
 import { createServer, connect, type Server, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -193,7 +193,7 @@ function probe(input: Parameters<typeof installArgv>[0], hidden: readonly string
 }
 
 describe.runIf(process.platform === "linux")("REQ-048/S-4 inside the real install sandbox", () => {
-  it("REQ-048/S-4/AC-4 only the proxy leads out, and the hidden folder and home are empty", async () => {
+  it("REQ-048/S-4/AC-4 only the proxy leads out, the hidden folder and home are empty, and only work and store take a write", async () => {
     const t = await fresh("s4");
     for (const name of ["w", "s", "p"]) await mkdir(join(t, name));
     const v = await mkdtemp(join(await realpath(homedir()), ".fx-box-install-"));
@@ -243,6 +243,18 @@ describe.runIf(process.platform === "linux")("REQ-048/S-4 inside the real instal
 
       const env = await probe(input, hidden, "printenv HTTPS_PROXY HTTP_PROXY", t);
       expect(env.stdout).toBe("http://127.0.0.1:3128\nhttp://127.0.0.1:3128\n");
+
+      // (h) the root is read-only: only <work> and <store> take a write (a failed redirection of a plain `echo` does not end `sh`).
+      const writes = await probe(
+        input,
+        hidden,
+        `for f in ${join(v, "w-probe")} /usr/w-probe ${join(t, "w", "ok")} ${join(t, "s", "ok")}; do if ( echo x > "$f" ) 2>/dev/null; then echo allowed; else echo denied; fi; done`,
+        t,
+      );
+      expect(writes.stdout).toBe("denied\ndenied\nallowed\nallowed\n");
+      await expect(stat(join(v, "w-probe"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(join(t, "w", "ok"), "utf8")).toBe("x\n");
+      expect(await readFile(join(t, "s", "ok"), "utf8")).toBe("x\n");
 
       await probe(input, hidden, `echo x | /usr/bin/socat -u - UDP:127.0.0.1:${String(udpPort)}`, t);
       await new Promise<void>((resolve) => { setTimeout(resolve, 500); });
