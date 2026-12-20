@@ -177,7 +177,7 @@ function childOf(value: unknown): ChildEntry | undefined {
   if (typeof stage !== "string" || !(SCHEDULE_STAGES as readonly string[]).includes(stage)) return undefined;
   if (!Array.isArray(argv) || !argv.every((item): item is string => typeof item === "string")) return undefined;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
-  if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt)) || !/^\d{4}-\d\d-\d\dT/.test(startedAt)) return undefined;
+  if (typeof startedAt !== "string" || !isIsoTime(startedAt)) return undefined;
   return { request, stage: stage as ScheduleStage, argv, pid, startedAt };
 }
 
@@ -299,4 +299,15 @@ export function scheduleExit(result: ScheduleResult): 0 | 1 {
   if (result.problems.length > 0) return 1;
   const blocked = result.ended.some((entry) => entry.reason === "no-progress" || entry.reason === "cap" || entry.reason === "failed");
   return blocked ? 1 : 0;
+}
+
+const ISO_TIME = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
+
+/** An ISO time whose day exists (2026-02-30 does not). */
+function isIsoTime(text: string): boolean {
+  const match = ISO_TIME.exec(text);
+  if (match === null || Number.isNaN(Date.parse(text))) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
