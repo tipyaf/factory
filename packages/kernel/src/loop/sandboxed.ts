@@ -230,10 +230,8 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
   const hiddenPaths = options.hidden ?? [];
-  if (current.kind === "inherit") {
-    const unsupported = hiddenProblems({ platform: process.platform, mode: "inherit", hidden: hiddenPaths, used: [] });
-    if (unsupported.length > 0) return refuse(unsupported);
-  }
+  const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
+  if (unsupported.length > 0) return refuse(unsupported);
   if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs);
   // A worktree that does not exist starts no process: the spawn fails with code 127.
   if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
