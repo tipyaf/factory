@@ -107,6 +107,12 @@ export interface CommandsRead {
 }
 
 /** The live commands of a person in `.fx/scheduler/commands`; the scheduler's own children and the dead are ignored (the dead are removed). */
+/** A registration file the command has created and not yet filled: its pid is the name's, and it is a person's command. */
+function startingEntry(name: string): CommandEntry | undefined {
+  const pid = Number(name.slice(0, -".json".length));
+  return Number.isSafeInteger(pid) && pid > 0 ? { pid, startedAt: "", command: "", scheduled: false } : undefined;
+}
+
 export async function listCommands(root: string, uid: number, isAlive: (pid: number) => boolean): Promise<CommandsRead> {
   for (const rel of [FX, SCHEDULER, COMMANDS_FOLDER]) {
     const folder = await judgeFolder(root, rel, uid);
@@ -129,7 +135,7 @@ export async function listCommands(root: string, uid: number, isAlive: (pid: num
       problems.push(read.problem);
       continue;
     }
-    const entry: CommandEntry | undefined = parseCommandEntry(read.text);
+    const entry: CommandEntry | undefined = read.text === "" ? startingEntry(name) : parseCommandEntry(read.text);
     if (entry === undefined) {
       problems.push(unsafe(rel, `${rel} is not a command entry`));
     } else if (entry.scheduled) {
