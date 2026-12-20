@@ -1,6 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { access, chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import * as sandbox from "../../../src/story/sandbox.ts";
+
+/** Outside any sandbox the macOS probe succeeds and runSandboxed takes the profile path: simulate only that probe. */
+vi.mock("node:child_process", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  const spawn = ((command: string, args: readonly string[], options: object) =>
+    command === "/usr/bin/sandbox-exec" && args[0] === "-p" && args[2] === "/usr/bin/true"
+      ? original.spawn("/usr/bin/true", [], options)
+      : original.spawn(command, args, options)) as typeof original.spawn;
+  return { ...original, spawn, default: { ...original, spawn } };
+});
 
 interface ToolFacts {
   readonly path: string;
@@ -151,5 +165,34 @@ describe("REQ-048/S-3 hidden paths of the command sandbox", () => {
     const plain = plainResult.argv ?? [];
     expect(indexOfSequence(plain, tmpfs)).toBe(-1);
     expect(plain).toEqual([...hidden.slice(0, at), ...hidden.slice(at + 2)]);
+  });
+
+  it("REQ-048/S-3/AC-2 (m) runSandboxed refuses hidden paths on macOS before any spawn, with no git run in the root", async () => {
+    if (process.platform !== "darwin") return;
+    const dir = await realpath(await mkdtemp(join(await realpath(tmpdir()), "fx-hidden-")));
+    const path = process.env["PATH"];
+    try {
+      const worktree = join(dir, "w");
+      await mkdir(worktree);
+      const bin = join(dir, "bin");
+      await mkdir(bin);
+      const marker = join(dir, "M");
+      await writeFile(join(bin, "git"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`);
+      await chmod(join(bin, "git"), 0o755);
+      process.env["PATH"] = `${bin}:${path ?? ""}`;
+      const result = await runSandboxed("true", [], worktree, { root: worktree, hidden: [SECRETS] });
+      expect(result.code, result.output).toBe(126);
+      expect(result.output).toContain("ENGINE_SANDBOX_HIDDEN_UNSUPPORTED");
+      expect(result.output).toContain("hidden paths need the Linux command sandbox");
+      const gitRan = await access(marker).then(
+        () => true,
+        () => false,
+      );
+      expect(gitRan, "git was spawned in the root before the hidden refusal").toBe(false);
+    } finally {
+      if (path === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = path;
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
