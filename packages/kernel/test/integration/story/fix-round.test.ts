@@ -59,7 +59,7 @@ describe("REQ-011/S-4 fx story fix", () => {
       const names = steps.map((record) => record["step"]);
       expect(names.slice(-2)).toEqual(["review_red", "review_fixed"]);
       const reviewRed = steps.find((record) => record["step"] === "review_red");
-      expect(Object.keys((reviewRed?.["fingerprints"] ?? {}) as Record<string, string>)).toEqual(
+      expect(Object.keys((reviewRed?.["fingerprints"] ?? {}))).toEqual(
         expect.arrayContaining([FIX_TEST_FILE, "packages/kernel/test/unit/math.test.ts"]),
       );
     });

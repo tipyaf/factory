@@ -147,7 +147,7 @@ describe("REQ-027/S-6 fx request accept", () => {
       const added = acceptanceSteps(await newRecords(repo.root, STEPS, steps));
       expect(added).toHaveLength(3);
       expect(added[0]).toMatchObject({ step: "request_checked", target: "REQ-010", result: "fail" });
-      expect(Object.keys((added[0]?.["attributed"] ?? {}) as Record<string, unknown>)).toEqual(["REQ-010/S-1"]);
+      expect(Object.keys((added[0]?.["attributed"] ?? {}))).toEqual(["REQ-010/S-1"]);
       expect(added[1]).toMatchObject({ step: "acceptance_fix", target: "REQ-010/S-1", result: "pass" });
       expect(added[2]).toMatchObject({ step: "request_checked", target: "REQ-010", result: "pass" });
       const gates = (await jsonLines(repo.root, GATES)).slice(-2);
