@@ -42,6 +42,8 @@ async function answerTo(request: string): Promise<{ status: string; tunnels: num
     expect(connects).toEqual([]);
     return { status: text.split("\r\n")[0] ?? "", ...counts };
   } finally {
+    // A fresh spy per call: the next call's `contexts[0]` is then its own proxy's server, not this one.
+    listen.mockRestore();
     await rm(folder, { recursive: true, force: true });
   }
 }
