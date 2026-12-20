@@ -72,7 +72,7 @@ export function commandText(name: string, args: readonly string[]): string {
   let printable = "";
   for (let index = 0; index < joined.length && printable.length < 200; index += 1) {
     const code = joined.charCodeAt(index);
-    if (code > 0x1f && code !== 0x7f) printable += joined.charAt(index);
+    if (code > 0x1f && (code < 0x7f || code > 0x9f)) printable += joined.charAt(index);
   }
   return printable;
 }

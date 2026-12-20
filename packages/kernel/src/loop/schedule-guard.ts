@@ -51,7 +51,10 @@ async function prepareFolders(root: string, uid: number): Promise<void> {
       info = await lstat(path);
     }
     const verdict = folderVerdict(entryOf(info), uid);
-    if (verdict !== "ok") throw new Error(`${rel} is not safe for the scheduler's command files (${verdict})`);
+    // `.fx` is shared with the verifier's files, which a umask of 002 leaves group-writable; the two folders below it are ours.
+    if (verdict !== "ok" && !(rel === FOLDERS[0] && verdict === "writable")) {
+      throw new Error(`${rel} is not safe for the scheduler's command files (${verdict})`);
+    }
   }
 }
 
@@ -60,19 +63,20 @@ async function register(root: string, name: string, args: readonly string[], sch
   await prepareFolders(root, uid);
   const path = join(root, FOLDERS[2] ?? "", `${String(process.pid)}.json`);
   if ((await lstatIfAny(path)) !== undefined) await unlink(path);
+  // Created and then filled: the scheduler's listing reads an empty entry as a command that is starting.
   const handle = await open(path, CREATE_FLAGS, 0o600);
+  registeredPath = path;
   try {
     const verdict = fileVerdict(entryOf(await handle.stat()), uid);
     if (verdict !== "ok") throw new Error(`${path} is not safe (${verdict})`);
     const entry = { pid: process.pid, startedAt: new Date().toISOString(), command: commandText(name, args), scheduled };
     await handle.writeFile(JSON.stringify(entry));
   } catch (error) {
-    await handle.close();
-    await unlink(path).catch(() => undefined);
+    release();
     throw error;
+  } finally {
+    await handle.close().catch(() => undefined);
   }
-  await handle.close();
-  registeredPath = path;
 }
 
 /** Removes the file this process registered; safe to call when there is none, and from an `exit` handler. */
@@ -119,7 +123,10 @@ export async function guardCommand(
   }
   await register(root, name, args, token !== undefined && token !== "");
   try {
-    const problems = guardVerdict({ view: await readLeaseView(root), token });
+    let view = await readLeaseView(root);
+    // A `.fx` left group-writable refuses every read of the lease; with no lease file there is no scheduler to guard against.
+    if (view.kind === "unsafe" && (await lstatIfAny(join(root, LEASE_FILE))) === undefined) view = { kind: "none" };
+    const problems = guardVerdict({ view, token });
     if (problems.length > 0) release();
     return problems;
   } catch (error) {
