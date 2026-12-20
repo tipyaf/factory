@@ -45,7 +45,7 @@ function named(commit: StoryCommit): string {
 }
 
 /** A declaration file is a global script when it has no import or export, so the commit order refuses it in the host folder. */
-const DECLARATION_FILE = /\.d\.[cm]?ts$/;
+const DECLARATION_FILE = /\.d\.(?:[cm]?ts|[^/]*\.[cm]?ts)$/;
 
 const DISPUTE_SUBJECT = /^test\(.*\): dispute \d+$/;
 
