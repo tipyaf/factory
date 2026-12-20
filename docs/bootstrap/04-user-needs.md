@@ -32,6 +32,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-4 | W3 | Structured, event-filtered coordination | to specify |
 | P-5 | W3 | CI resilience owned by the factory | to specify |
 | P-6 | W3 | Merge queue; the dependents of a parked PR stay parked | to specify |
+| P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | to specify |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
@@ -59,6 +60,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
 | P-45 | W3, first kernel request (or earlier as hotfixes, if one blocks a build) | Kernel follow-ups left out of REQ-043 | to discuss |
+| P-46 | **Kernel state files per request.** Write the append-only state records (`gates`, `runs`, `steps` and the other `.factory/state/*.jsonl`) in one folder per request, for example `.factory/state/REQ-048/runs.jsonl`, so that two pull requests of different requests never change the same file. Readers (`fx status`, check-records, the board) read every folder; history is moved once, by a script, with a check that no record is lost or reordered. Needs an ADR (state layout) and one kernel request. Complements P-6 (merge queue). | Every specs or build pull request appends to the same three files: as soon as one merges, every other open pull request that carries state is in conflict (PR #170 after #173, 2026-12-20). Each conflict costs a manual union with `main` first, a CI round and check-records. A `merge=union` git attribute is not enough: it does not keep `main`'s lines first, so check-records still fails. | UN-6, UN-1 |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -193,5 +195,6 @@ P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../a
 | P-34 | Agreed (2026-12-16) | In R-C, lot 2.17. |
 | P-35 | Agreed (2026-12-16) | Make the repository private, but first measure what Actions minutes would cost in a private repository (macOS minutes count ten times) and tell the user; the switch likely comes once R-B moves CI into the box. |
 | P-41 | Not planned until W4 (2026-12-16) | |
+| P-46 | Agreed (2026-12-20) | Conflicts must be avoided whenever they are predictable; this one recurs on every merge. Until it is built, the orchestrator names the open pull requests a merge will put in conflict and has their state union-merged in the same step. |
 
 P-15 to P-26: the user validated the triage 2026-12-15; the orchestrator agrees; P-15 first after lot 2.11, P-16 within the W4 specs.
