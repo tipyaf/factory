@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
+import { dossierReadiness } from "../gate/request-files.ts";
 import { git, gitOk } from "../git/git.ts";
 import { checkBreakdown, readBreakdown } from "../spec/breakdown.ts";
 import { problem } from "../spec/common.ts";
@@ -10,7 +11,8 @@ import { readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import { amendSpec } from "./amend.ts";
 import type { GateRecord } from "../state/records.ts";
-import { appendStep } from "../state/steps.ts";
+import { appendStep, readSteps } from "../state/steps.ts";
+import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { requestChanged } from "../story/architect.ts";
 import { readAgentSettings, readLoopConfig } from "../story/config.ts";
 import { breakdownChecklistProblems, breakdownPlan, breakdownPrompt, breakdownWritablePaths, PLANNER_POLICY } from "../story/planner.ts";
@@ -50,7 +52,7 @@ async function existingFiles(folder: string): Promise<string[]> {
   return [...top, ...(await names("adr")), ...checklists, ...(await names("stories"))];
 }
 
-async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
+export async function removeWorktree(root: string, worktree: string, branch: string): Promise<void> {
   await git(["worktree", "unlock", worktree], root);
   await git(["worktree", "remove", "--force", "--force", worktree], root);
   await rm(worktree, { recursive: true, force: true });
@@ -59,7 +61,7 @@ async function removeWorktree(root: string, worktree: string, branch: string): P
 }
 
 /** Undoes what hides a change from `git status`: a commit, the shared exclude file and untracked ignore files; returns the ignore files removed. */
-async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
+export async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
   if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== head) await gitOk(["reset", "--soft", head], worktree);
   if ((await readFile(excludeFile, "utf8").catch(() => null)) !== exclude) {
     if (exclude === null) await rm(excludeFile, { force: true });
@@ -94,6 +96,11 @@ async function invalidFiles(root: string, request: string, before: string, files
   return [...notWritten, ...header, ...found];
 }
 
+interface DossierFile {
+  readonly path: string;
+  readonly text: string;
+}
+
 interface Run {
   readonly written: readonly StagedFile[];
   readonly stories: number;
@@ -101,7 +108,7 @@ interface Run {
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
-async function runInWorktree(input: PlannerInput, before: string, worktree: string): Promise<Run> {
+async function runInWorktree(input: PlannerInput, before: string, dossier: readonly DossierFile[], worktree: string): Promise<Run> {
   const { root, request } = input;
   const none = (problems: readonly Problem[]): Run => ({ written: [], stories: 0, problems });
   const folder = `.factory/requests/${request}`;
@@ -124,6 +131,7 @@ async function runInWorktree(input: PlannerInput, before: string, worktree: stri
     rules,
     writablePaths,
     templates: await promptTemplates(),
+    ...(dossier.length === 0 ? {} : { dossier }),
   });
   const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree), "info", "exclude");
   const excludeBefore = await readFile(excludeFile, "utf8").catch(() => null);
@@ -155,7 +163,7 @@ async function runInWorktree(input: PlannerInput, before: string, worktree: stri
 }
 
 /** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
-async function runInSandbox(input: PlannerInput, before: string): Promise<Run> {
+async function runInSandbox(input: PlannerInput, before: string, dossier: readonly DossierFile[]): Promise<Run> {
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/planner`;
@@ -168,7 +176,7 @@ async function runInSandbox(input: PlannerInput, before: string): Promise<Run> {
     await linkDependencies(root, worktree);
     await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
     await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
-    return await runInWorktree(input, before, worktree);
+    return await runInWorktree(input, before, dossier, worktree);
   } catch (error) {
     return { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
@@ -188,8 +196,11 @@ export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
   if (!supported) run = { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_COPY_UNSAFE", platformRefusal(PLANNER_POLICY.label))] };
   else {
     const requestText = await nodeFs.readText(join(folder, "request.md"));
-    const plan = breakdownPlan({ request, requestText, existing: await existingFiles(folder) });
-    run = plan.problems.length > 0 || requestText === undefined ? { written: [], stories: 0, problems: plan.problems } : await runInSandbox(input, requestText);
+    const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+    const found = await dossierReadiness({ root, folder: `.factory/requests/${request}`, request, records, steps: await readSteps(root), fs: nodeFs });
+    const plan = breakdownPlan({ request, requestText, existing: await existingFiles(folder), ...(found === undefined ? {} : { dossier: { readiness: found.readiness } }) });
+    const files = await Promise.all((found?.present ?? []).map(async (path) => ({ path, text: (await nodeFs.readText(join(root, path))) ?? "" })));
+    run = plan.problems.length > 0 || requestText === undefined ? { written: [], stories: 0, problems: plan.problems } : await runInSandbox(input, requestText, files);
   }
   const ok = run.problems.length === 0;
   const files = run.written.map((file) => file.path).sort();

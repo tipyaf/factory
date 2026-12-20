@@ -180,7 +180,7 @@ describe("REQ-030/S-2 the architecture gate on a request target", () => {
 
   it("REQ-030/S-2/AC-5 a changed plan stales the gate, and architecture is no earlier stage of a story's gate", async () => {
     const architecture = await record(FILES);
-    expect(await gateStatus([architecture], "REQ-010", ROOT, memoryFs(FILES))).toEqual({ breakdown: null, architecture, specs: null, acceptance: null });
+    expect(await gateStatus([architecture], "REQ-010", ROOT, memoryFs(FILES))).toEqual({ design: null, breakdown: null, architecture, specs: null, acceptance: null });
     for (const path of [PLAN, PROPOSAL, ADR, RULE]) {
       const edited = memoryFs({ ...FILES, [`${ROOT}/${path}`]: `${FILES[`${ROOT}/${path}`] ?? ""}\nMore.\n` });
       expect((await gateStatus([architecture], "REQ-010", ROOT, edited)).architecture, path).toBeNull();

@@ -26,6 +26,7 @@ agents:                         # ADR-0063: model and effort per agent; playbook
   spec-writer: { model: claude-sonnet-5-5, effort: medium }
   architect:   { model: claude-opus-5-5, effort: high }   # tier frontier (docs/design/02-agents.md); ADR-0063's table, REQ-030
   planner:     { model: claude-sonnet-5-5, effort: high }     # tier standard (docs/design/02-agents.md); ADR-0063's table, REQ-031
+  designer:    { model: claude-opus-5-5, effort: medium }     # tier frontier (docs/design/02-agents.md); ADR-0063's table, REQ-032
 tests:
   budget: { max_tests_per_ac: 3 }                 # ADR-0012
   mutation: { threshold: 0.8, blocking: false }   # ADR-0014; blocking for W0 exit only (ADR-0052)
@@ -37,4 +38,4 @@ story_loop:
   review: true                                    # reviewer once per story, one fix round (ADR-0017; REQ-011)
   diagnose: true                                  # verifier diagnosis before a defect (ADR-0042; REQ-012)
 gates:
-  verify: [specs, architecture, breakdown]                 # gate layer 3 by the verifier (ADR-0001; REQ-012)
+  verify: [specs, architecture, breakdown, design]               # gate layer 3 by the verifier (ADR-0001; REQ-012)

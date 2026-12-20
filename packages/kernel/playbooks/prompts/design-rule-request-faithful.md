@@ -1,0 +1,1 @@
+passes when every item of the request's Need and Scope is addressed by a business rule, a decision or an answered question of the dossier, no rule, decision or answer contradicts the request, and the actors, data, edge cases, permissions and volumes describe this request and not a generic one.
