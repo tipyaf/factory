@@ -17,7 +17,7 @@ function missingPackage(output: string): string {
   const meta = /Failed to resolve (\S+) in package mirror/.exec(output);
   if (meta?.[1] !== undefined) return meta[1];
   const url = /may be downloaded from (\S+?)\.?(?:\s|$)/.exec(output)?.[1];
-  const tarball = url === undefined ? null : /^https?:\/\/[^/]+\/((?:@[^/]+\/)?[^/]+)\/-\/([^/]+)\.tgz$/.exec(url);
+  const tarball = url === undefined ? null : /^https?:\/\/[^/]+\/(?:[^@/][^/]*\/)*((?:@[^/]+\/)?[^/]+)\/-\/([^/]+)\.tgz$/.exec(url);
   if (tarball?.[1] === undefined || tarball[2] === undefined) return "an unknown package";
   const name = tarball[1];
   const base = name.slice(name.lastIndexOf("/") + 1);

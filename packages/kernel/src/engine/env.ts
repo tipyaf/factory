@@ -36,9 +36,13 @@ const FACTORY_PREFIX = "FX_";
 /** A registry name that never resolves (`.invalid`, RFC 6761): a download fails by name instead of waiting for a timeout. */
 export const REGISTRY_BLOCKED = "http://registry.invalid/";
 
+/** pnpm reads `npm_config_*` and `pnpm_config_*` case-insensitively, scoped registries (`npm_config_@scope:registry`) included. */
+const REGISTRY_VARIABLE = /^p?npm_config_(@[^:]+:)?registry$/i;
+
 /** `env` with every registry variable of the package managers set to the blocked registry, over any value in `env`. Pure. */
 export function withBlockedRegistry(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
-  return { ...env, npm_config_registry: REGISTRY_BLOCKED, NPM_CONFIG_REGISTRY: REGISTRY_BLOCKED, pnpm_config_registry: REGISTRY_BLOCKED };
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !REGISTRY_VARIABLE.test(name)));
+  return { ...kept, npm_config_registry: REGISTRY_BLOCKED, NPM_CONFIG_REGISTRY: REGISTRY_BLOCKED, pnpm_config_registry: REGISTRY_BLOCKED };
 }
 
 /** The environment the Claude Code process of an agent runs with: only the allowlisted variables of `env`, and the blocked registry. Pure. */
