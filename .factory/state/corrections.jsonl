@@ -52,3 +52,4 @@
 {"at":"2026-12-20T12:22:04.012Z","level":"L1","target":"REQ-033/S-9","by":"tipyaf","reason":"request check: check-platform-tests, S-9 withStoryRepo test missing from scripts/macos-integration-tests.txt","cause":"test","commit":"5b5f5cd"}
 {"at":"2026-12-20T12:42:13.867Z","level":"L1","target":"REQ-033/S-4","by":"tipyaf","reason":"pre-push secret guard: fake scheduler lease tokens in REQ-033 tests flagged by generic-api-key; exact path+value allowlist with canaries (orchestrator ruling)","cause":"test","commit":"d654b894"}
 {"at":"2026-12-20T13:02:25.626Z","level":"L1","target":"REQ-033/S-8","by":"tipyaf","reason":"CI verify #172: withWorldRepo tests missing from macOS list; marker added","cause":"test","commit":"0f403912"}
+{"at":"2026-12-20T13:02:26.128Z","level":"L1","target":"REQ-033/S-9","by":"tipyaf","reason":"CI verify #172: withRunRepo tests missing from macOS list; marker added","cause":"test","commit":"0c6ac754"}
