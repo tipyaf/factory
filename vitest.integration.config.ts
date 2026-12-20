@@ -1,12 +1,13 @@
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { defineConfig } from "vitest/config";
 import { commandTempRoot } from "./packages/kernel/src/story/sandbox.ts";
 
 // A sandboxed command cannot work in a folder under /private/var/folders, where macOS puts os.tmpdir(): the fixtures of
 // the integration tests live under /private/tmp instead. Inside a sandbox the outer run's TMPDIR is kept.
 const tmp = realpathSync(tmpdir());
-if (commandTempRoot(tmp) !== tmp) process.env["TMPDIR"] = commandTempRoot(tmp);
+const root = commandTempRoot(tmp, process.platform, realpathSync(homedir()));
+if (root !== tmp) process.env["TMPDIR"] = root;
 
 /** Integration tests: file system, git, child processes, the CLI entry point (TST-004). */
 export default defineConfig({

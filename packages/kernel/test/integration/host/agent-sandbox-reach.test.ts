@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,8 +10,12 @@ import { startFakeModel, type FakeModel, type ScriptedToolCall, type ToolResult 
 import { pinnedClaude, runEngine, shellQuote } from "../../support/host-engine.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
+
 const TAG = randomUUID().replace(/-/g, "");
-const SESSIONS = `/private/tmp/claude-${String(process.getuid?.() ?? 0)}`;
 
 function bash(id: string, command: string): ScriptedToolCall {
   return { id, name: "Bash", input: { command, description: "Run a command" } };
@@ -34,36 +38,39 @@ interface Run {
   readonly tempDir?: string;
 }
 
-/** Runs the pinned engine on `run` against the fake model, then `check` on the model's recorded tool results. */
-async function runAgainstFakeModel(run: Run, check: (model: FakeModel, engine: RunResult) => Promise<void>): Promise<void> {
-  const claude = pinnedClaude();
-  const tempDir = run.tempDir ?? (await mkdtemp("/private/tmp/fx-agent-"));
-  const model = await startFakeModel(run.script);
-  try {
-    await writeFile(join(run.home, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [run.workdir]: { hasTrustDialogAccepted: true } } }));
-    const invocation = buildInvocation({
-      bin: claude,
-      playbook: "You run the commands you are given.",
-      prompt: "Run the commands.",
-      workdir: run.workdir,
-      root: run.root,
-      readablePaths: [dirname(dirname(await realpath(process.execPath)))],
-      hiddenPaths: run.hiddenPaths,
-      tempDir,
-      writablePaths: run.writablePaths,
-      readOnlyPaths: [],
-      model: "claude-fake-model",
-      env: { PATH: process.env["PATH"] ?? "", HOME: run.home, LANG: "en_US.UTF-8" },
-    });
-    const engine = await runEngine({ invocation, home: run.home, baseUrl: model.url });
-    await check(model, engine);
-  } finally {
-    await model.close();
-    if (run.tempDir === undefined) await rm(tempDir, { recursive: true, force: true });
-  }
-}
+describe.runIf(process.platform === "darwin")("REQ-026/S-5 the main checkout and other sessions are out of the pinned Claude Code's reach", () => {
+  // Claude Code's own folder of session files on macOS.
+  const SESSIONS = `/private/tmp/claude-${String(process.getuid?.() ?? 0)}`;
 
-describe("REQ-026/S-5 the main checkout and other sessions are out of the pinned Claude Code's reach", () => {
+  /** Runs the pinned engine on `run` against the fake model, then `check` on the model's recorded tool results. */
+  async function runAgainstFakeModel(run: Run, check: (model: FakeModel, engine: RunResult) => Promise<void>): Promise<void> {
+    const claude = pinnedClaude();
+    const tempDir = run.tempDir ?? (await mkdtemp(join(testTempRoot(), "fx-agent-")));
+    const model = await startFakeModel(run.script);
+    try {
+      await writeFile(join(run.home, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [run.workdir]: { hasTrustDialogAccepted: true } } }));
+      const invocation = buildInvocation({
+        bin: claude,
+        playbook: "You run the commands you are given.",
+        prompt: "Run the commands.",
+        workdir: run.workdir,
+        root: run.root,
+        readablePaths: [dirname(dirname(await realpath(process.execPath)))],
+        hiddenPaths: run.hiddenPaths,
+        tempDir,
+        writablePaths: run.writablePaths,
+        readOnlyPaths: [],
+        model: "claude-fake-model",
+        env: { PATH: process.env["PATH"] ?? "", HOME: run.home, LANG: "en_US.UTF-8" },
+      });
+      const engine = await runEngine({ invocation, home: run.home, baseUrl: model.url });
+      await check(model, engine);
+    } finally {
+      await model.close();
+      if (run.tempDir === undefined) await rm(tempDir, { recursive: true, force: true });
+    }
+  }
+
   it("REQ-026/S-5/AC-4 the verifier writes its verdict and nothing else of the main checkout", async () => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
     try {

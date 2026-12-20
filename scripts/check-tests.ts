@@ -29,7 +29,15 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
     continue;
   }
   if (parts.includes("test") && !parts.includes("fixtures")) {
-    for (const line of disabledTestLines(readFileSync(file, "utf8"))) {
+    const text = readFileSync(file, "utf8");
+    const rows = text.split("\n");
+    const reported = new Set<number>();
+    for (const line of disabledTestLines(text, rel)) {
+      // A call chained on the next line is reported with the line that opens it.
+      if (line > 1 && /^\s*\./.test(rows[line - 1] ?? "")) reported.add(line - 1);
+      reported.add(line);
+    }
+    for (const line of [...reported].sort((a, b) => a - b)) {
       problems.push(`focused or skipped test: ${rel}:${String(line)}`);
     }
   }

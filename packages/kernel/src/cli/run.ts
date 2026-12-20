@@ -7,7 +7,7 @@ export interface RunCliOptions {
   readonly registry: Registry;
   readonly io: CommandIo;
   readonly version: string;
-  readonly checkToolchain: (args: readonly string[]) => Problem[];
+  readonly checkToolchain: (args: readonly string[]) => Problem[] | Promise<Problem[]>;
   /** The problems that refuse a command beside a live scheduler; none lets it run (REQ-033/S-6). */
   readonly guard?: (name: string, args: readonly string[]) => Promise<readonly GuardProblem[]>;
   /** Called after the command, also when it threw or was refused. */
@@ -49,7 +49,7 @@ export async function runCli(argv: readonly string[], options: RunCliOptions): P
     io.stderr(`unknown command: ${name}\n${helpText(registry)}`);
     return EXIT.usage;
   }
-  const problems = options.checkToolchain([name, ...args]);
+  const problems = await options.checkToolchain([name, ...args]);
   if (problems.length > 0) {
     if (json) io.stdout(JSON.stringify({ problems: problems.map(({ code, message, line }) => ({ code, message, line })) }) + "\n");
     else io.stderr(toolchainReport(problems));
