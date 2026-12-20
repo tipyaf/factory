@@ -91,10 +91,13 @@ export interface DirtyInput {
   readonly remote: Readonly<Record<string, string | undefined>>;
 }
 
-/** `SYNC_DIRTY` for each changed file that is not a state file and whose text differs from the target's or is absent there (REQ-016/S-3). Pure. */
+/**
+ * `SYNC_DIRTY` for each changed file that is not a state file and whose text differs from the target's or is absent there (REQ-016/S-3).
+ * The kernel's own runtime folder `.fx/` is no change of the person's: every guarded command registers itself there (REQ-033/S-6). Pure.
+ */
 export function syncDirty(input: DirtyInput): Problem[] {
   return input.changed
-    .filter((path) => !isStateFile(path))
+    .filter((path) => !isStateFile(path) && !path.startsWith(".fx/"))
     .filter((path) => input.local[path] === undefined || input.local[path] !== input.remote[path])
     .map((path) => ({ ...problem("SYNC_DIRTY", `${path} has uncommitted changes`, 1), path }));
 }

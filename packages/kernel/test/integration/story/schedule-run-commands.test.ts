@@ -1,0 +1,119 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { runSchedule } from "../../../src/loop/schedule-run.ts";
+import { scheduleExit, type ScheduleResult } from "../../../src/story/schedule-stop.ts";
+import { exists, makeSchedulerFolder, snapshot } from "../../support/schedule-lease.ts";
+import { COMMANDS, fakePorts, type Harness, iso, requestOf, withRunRepo } from "../../support/schedule-run.ts";
+import type { StoryRepo } from "../../support/story-repo.ts";
+
+const PERSON_PID = 4242;
+const ENTRY = `${COMMANDS}/${String(PERSON_PID)}.json`;
+const WAITING = "waiting for pid 4242 (request run REQ-010)";
+
+function entryText(scheduled: boolean): string {
+  return JSON.stringify({ pid: PERSON_PID, startedAt: iso(Date.now()), command: "request run REQ-010", scheduled });
+}
+
+/** REQ-010 and REQ-011 ready for `build`, ceiling 8, and `.fx/scheduler/commands` (mode 0700) made by the test. */
+async function withCommandsRepo(fn: (repo: StoryRepo) => Promise<void>): Promise<void> {
+  await withRunRepo(
+    async (repo) => {
+      await makeSchedulerFolder(repo.root);
+      await mkdir(join(repo.root, COMMANDS), { mode: 0o700 });
+      await fn(repo);
+    },
+    { others: ["REQ-011"], ceiling: 8 },
+  );
+}
+
+/** Ports whose children exit 0 at once and change nothing; `isAlive` of the person's pid as `alive` says. */
+function ports(root: string, alive: (calls: number) => boolean): Harness {
+  let calls = 0;
+  return fakePorts(root, {
+    hooks: {
+      isAlive: (pid) => {
+        if (pid !== PERSON_PID) return true;
+        calls += 1;
+        return alive(calls);
+      },
+    },
+    onSpawn: (child) => {
+      child.end({ exit: 0 });
+    },
+  });
+}
+
+function sleptBeforeFirstStart(h: Harness): number {
+  const first = h.spawns[0]?.at ?? Infinity;
+  return h.sleeps.filter((item) => item.at < first).length;
+}
+
+describe("runSchedule: a command of a person", () => {
+  it("REQ-033/S-9/AC-8 a live command of a person holds every unit back until its pid is gone", async () => {
+    await withCommandsRepo(async ({ root }) => {
+      await writeFile(join(root, ENTRY), entryText(false), { mode: 0o600 });
+      let aliveAnswers = 0;
+      const h = ports(root, (calls) => {
+        aliveAnswers = calls;
+        return calls <= 3;
+      });
+      const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(aliveAnswers).toBeGreaterThan(3);
+      expect(h.lines.filter((line) => line === WAITING)).toHaveLength(1);
+      expect(sleptBeforeFirstStart(h)).toBeGreaterThan(0);
+      for (const item of h.sleeps) expect(item.ms).toBeLessThanOrEqual(1000);
+      expect(h.spawns.map((call) => requestOf(call.argv)).sort()).toEqual(["REQ-010", "REQ-011"]);
+      expect(result.ended.map((unit) => unit.reason)).toEqual(["no-progress", "no-progress"]);
+      expect(result.outcome).toBe("idle");
+      expect(scheduleExit(result)).toBe(1);
+    });
+  });
+
+  it("REQ-033/S-9/AC-8 an entry of the scheduler's own child is ignored", async () => {
+    await withCommandsRepo(async ({ root }) => {
+      await writeFile(join(root, ENTRY), entryText(true), { mode: 0o600 });
+      const h = ports(root, () => true);
+      await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(h.spawns.map((call) => requestOf(call.argv)).sort()).toEqual(["REQ-010", "REQ-011"]);
+      expect(sleptBeforeFirstStart(h)).toBe(0);
+      expect(h.lines).not.toContain(WAITING);
+    });
+  });
+
+  it("REQ-033/S-9/AC-8 an entry whose pid is dead is removed and ignored", async () => {
+    await withCommandsRepo(async ({ root }) => {
+      await writeFile(join(root, ENTRY), entryText(false), { mode: 0o600 });
+      const h = ports(root, () => false);
+      await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(h.spawns.map((call) => requestOf(call.argv)).sort()).toEqual(["REQ-010", "REQ-011"]);
+      expect(sleptBeforeFirstStart(h)).toBe(0);
+      expect(await exists(join(root, ENTRY))).toBe(false);
+    });
+  });
+
+  it("REQ-033/S-9/AC-8 an entry that is a link to an outside file refuses the run and touches nothing outside", async () => {
+    await withCommandsRepo(async ({ root }) => {
+      const outside = await mkdtemp(join(tmpdir(), "fx-outside-"));
+      try {
+        await writeFile(join(outside, "4242.json"), entryText(false), { mode: 0o600 });
+        await symlink(join(outside, "4242.json"), join(root, ENTRY));
+        const before = await snapshot(outside);
+        const h = ports(root, () => true);
+        const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+        expect(h.spawns).toEqual([]);
+        expect(result.problems.map((item) => item.code)).toContain("SCHEDULE_LOCK_UNSAFE");
+        expect(result.outcome).toBe("refused");
+        expect(scheduleExit(result)).toBe(1);
+        expect(await snapshot(outside)).toEqual(before);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+  });
+});
