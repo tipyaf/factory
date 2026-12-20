@@ -95,4 +95,24 @@ describe("REQ-049/S-5 fx story retry of a story amended after its red", () => {
       expect(asked.stdout + asked.stderr).toContain("RETRY_RED_KEPT");
     });
   });
+
+  it("REQ-049/S-5/AC-3 the restart the RETRY_RED_KEPT refusal names writes the red again for a story file edited in place", async () => {
+    await withStoryRepo(async (repo) => {
+      await greenDone(repo);
+
+      // (a) the story file of the main checkout edited after the red, not committed by fx spec amend.
+      await writeFile(join(repo.root, STORY), BODY_AMENDED);
+      await openDefect(repo);
+      const refused = await fx(["story", "retry", TARGET, "--reason", REASON, "--cause", "spec"], repo.root);
+      expect(refused.code, refused.stdout + refused.stderr).toBe(1);
+      expect(refused.stdout + refused.stderr).toContain("RETRY_RED_KEPT");
+      expect(refused.stdout + refused.stderr).toContain(`fx story restart ${TARGET}`);
+
+      // The remedy the refusal names must not send the person back to the retry.
+      const restart = await fx(["story", "restart", TARGET, "--reason", REASON, "--cause", "spec"], repo.root);
+      expect(restart.stdout + restart.stderr).not.toContain("RESTART_NOTHING");
+      expect(restart.code, restart.stdout + restart.stderr).toBe(0);
+      expect(restart.stdout).toContain(`restarted ${TARGET}`);
+    });
+  });
 });
