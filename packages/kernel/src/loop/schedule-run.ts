@@ -130,6 +130,7 @@ class Scheduler {
         if (done !== undefined) return done;
       }
     } catch (error) {
+      this.killAll();
       await releaseLease(this.root, this.lease, this.ports.hooks).catch(() => undefined);
       throw error;
     } finally {
@@ -494,6 +495,7 @@ class Scheduler {
 
   private signalAll(signal: string): void {
     for (const item of this.live) {
+      if (item.result !== undefined) continue;
       item.signalled = true;
       if (item.entry === undefined) continue;
       try {

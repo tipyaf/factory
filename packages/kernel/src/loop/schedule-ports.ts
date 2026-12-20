@@ -43,7 +43,7 @@ export function processAlive(pid: number): boolean {
 
 function printable(character: string): boolean {
   const code = character.charCodeAt(0);
-  return character === "\n" || (code >= 0x20 && code !== 0x7f);
+  return character === "\n" || (code >= 0x20 && (code < 0x7f || code > 0x9f));
 }
 
 /** The last 4 096 characters of what was kept and the chunk, without the control characters other than newline. */
