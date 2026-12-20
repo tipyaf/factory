@@ -1949,3 +1949,6 @@
 {"at":"2026-12-20T02:09:27.402Z","level":"L1","target":"REQ-045/S-5","step":"review","findings":[]}
 {"at":"2026-12-20T02:13:58.870Z","level":"L1","target":"REQ-045/S-5","step":"verify","run_id":"run-20261220T021358804Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-20T02:13:58.880Z","level":"L1","target":"REQ-045/S-5","step":"review_superseded","source":"amend","reason":"ruling 2026-12-20 (D): no helper file; each of the 19 person host files defines a local testTempRoot() (commit order accepts only host test files in a person commit after red); line 38 + Notes","reviewAt":"2026-12-20T02:09:27.402Z"}
+{"at":"2026-12-20T02:17:48.923Z","level":"L1","step":"context_alert","target":"REQ-045/S-5","agent":"reviewer","agent_step":"review","alert":"hard_band","detail":"run run-20261220T021748832Z-0000, turn 21, size 91027"}
+{"at":"2026-12-20T02:17:48.978Z","level":"L1","target":"REQ-045/S-5","step":"review","findings":[]}
+{"at":"2026-12-20T02:18:02.762Z","level":"L1","target":"REQ-045/S-5","step":"landed"}
