@@ -118,6 +118,10 @@ packages/kernel/test/integration/story/run-dispute.test.ts
 packages/kernel/test/integration/story/run-kind-tests.test.ts
 packages/kernel/test/integration/story/run-review.test.ts
 packages/kernel/test/integration/story/run.test.ts
+packages/kernel/test/integration/story/schedule-run-commands.test.ts
+packages/kernel/test/integration/story/schedule-run-recover.test.ts
+packages/kernel/test/integration/story/schedule-run-stop.test.ts
+packages/kernel/test/integration/story/schedule-run.test.ts
 packages/kernel/test/integration/story/schedule-state.test.ts
 packages/kernel/test/integration/story/schedule-world.test.ts
 packages/kernel/test/integration/story/scope.test.ts
