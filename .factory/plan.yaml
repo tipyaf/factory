@@ -203,7 +203,7 @@ lots:
     requests: [REQ-050]
     depends_on: ["2.16"]
     estimate: { build_usd: 12, gates_usd: 2 }
-    summary: "Kernel efficiency (UN-31 checkpoint A0, P1-1 and P1-3; user decision 2026-12-20: right after lot 2.16, before 2.17): the red test author runs typecheck and lint on its own tests inside its session and gets one in-session fix turn before the run is recorded (refused reds cost 8 % of W2 kernel spend; find first why hotfix-REQ-043's red fix step did not stop them); the specs gate fingerprints only a story's own inputs (its story, the rules it references, the request sections it cites) and returns the previous verdict when they are unchanged; a script counts verification rounds per specs pull request and refuses a third without a user ruling; measured before and after by refused reds and specs verify runs per 10 stories"
+    summary: "Kernel efficiency (UN-31 checkpoint A0, P1-1 and P1-3; user decision 2026-12-20: right after lot 2.16, before 2.17): the red test author gets its lint and type problems from the kernel before the run is recorded, by a Stop hook in the red run's settings that runs the pre-check once and continues the session once (the pre-check and its fix run stay as a safety net); the verifier's verdict of a gate is reused on an exact key (rendered prompt, playbook, model and effort, pinned Claude Code version, depends_on stories) with the validity fingerprints unchanged; a story cites the request sections it relies on and the verifier sees them; a script counts verification rounds per specs pull request and refuses a third without an orchestrator ruling line; a script measures refused reds and specs verify runs per 10 stories, before and after"
   - id: "2.17"
     wave: W2
     requests: []
