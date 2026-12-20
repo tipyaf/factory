@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseBoxChecks } from "../../../src/check/box-checks.ts";
 
 const CODE = "BOX_CHECKS_INVALID";
@@ -56,6 +56,15 @@ describe("parseBoxChecks", () => {
       [edited("branches: [fx/, claude/]\n", ""), KEYS],
       ["version: 1\nbranches: [fx/]\nchecks: []\n", "checks must be a list of 1 to 20 checks"],
     ]);
+    // All problems of one text, in file order: here checks, then branches, then version.
+    expect(refusal("checks: []\nbranches: []\nversion: 2\n")).toEqual({
+      keys: ["problems"],
+      problems: [
+        { code: CODE, message: "checks must be a list of 1 to 20 checks" },
+        { code: CODE, message: BRANCHES },
+        { code: CODE, message: "version must be 1" },
+      ],
+    });
   });
 
   it("REQ-048/S-1/AC-2 refuses an empty, malformed or repeated branch prefix", () => {
@@ -83,5 +92,13 @@ describe("parseBoxChecks", () => {
       [edited("command: pnpm lint", "command: pnpm test && curl x"), CHECK_1_COMMAND],
       [edited("command: pnpm lint", "command: pnpm  lint"), CHECK_1_COMMAND],
     ]);
+    // An unresolved YAML tag is refused, never dropped, and the pure parser emits no process warning.
+    const emitWarning = vi.spyOn(process, "emitWarning");
+    try {
+      expectRefused([[edited("command: pnpm lint", "command: !shell pnpm lint"), NOT_YAML]]);
+      expect(emitWarning).not.toHaveBeenCalled();
+    } finally {
+      emitWarning.mockRestore();
+    }
   });
 });
