@@ -2,7 +2,7 @@ import type { OverrideCause, RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated" | "scheduled" | "schedule_held" | "schedule_resumed" | "schedule_ended";
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
 export type RulingVerdict = "accepted" | "rejected";
@@ -17,6 +17,8 @@ export interface StepRecord {
   readonly by?: string;
   /** `red`: fingerprint of every file under the component's `test/` folder, by path. */
   readonly fingerprints?: Readonly<Record<string, string>>;
+  /** `red`: fingerprint of the story body the red tests were written for (REQ-049/S-5). */
+  readonly story?: string;
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
   /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */
@@ -88,6 +90,12 @@ export interface StepRecord {
   readonly backup?: string;
   /** `spec_written`, `architect_written` and `breakdown_written`: the paths copied to the main checkout. */
   readonly files?: readonly string[];
+  /** `scheduled` and `schedule_ended` (REQ-033): the command started (its argv), how it ended, and the problem codes; `stage` above is the stage it ran. */
+  readonly command?: readonly string[];
+  readonly exit?: number | null;
+  readonly codes?: readonly string[];
+  /** `scheduled`: the requests the human's rank was not followed for, and why. */
+  readonly deviations?: readonly { readonly request: string; readonly reason: string }[];
 }
 
 /** The reason of a `discard` record, by writer (REQ-025/S-3). */

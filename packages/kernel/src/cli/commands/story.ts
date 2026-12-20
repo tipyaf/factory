@@ -6,7 +6,7 @@ import { landStep } from "../../loop/land.ts";
 import { reviewStep } from "../../loop/review.ts";
 import { redStep } from "../../loop/red.ts";
 import { restartStory } from "../../loop/restart.ts";
-import { retryStory, runStory, storyStatus, type StoryRun } from "../../loop/run.ts";
+import { readAnswers, readOverrides, retryStory, runStory, storyStatus, type StoryRun } from "../../loop/run.ts";
 import { startStory, type Clock, type StepOutcome } from "../../loop/start.ts";
 import { parseReasonAndCause, readActor } from "../../gate/override.ts";
 import { commitStateRecords, type StateCommitOutcome } from "../../loop/state-commit.ts";
@@ -17,12 +17,13 @@ import { git } from "../../git/git.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, CORRECTIONS_FILE } from "../../state/records.ts";
 import { readSteps } from "../../state/steps.ts";
+import { openDefect } from "../../story/run.ts";
 import { parseCorrectOptions, planCorrection } from "../../story/correct.ts";
 import { join } from "node:path";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--new-review]', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--new-review] [--keep-red]', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -110,7 +111,9 @@ async function correct(context: CommandContext, json: boolean, root: string, tar
   const declared = readActor(process.env["FX_ACTOR"]);
   if ("problem" in declared) return invalidActor(context, json, declared.problem);
   const name = (await git(["config", "user.name"], root)).stdout.trim();
-  const plan = planCorrection({ ...options, ...declared, steps: await readSteps(root), target, by: name === "" ? "unknown" : name, level, at: systemClock() });
+  const steps = await readSteps(root);
+  const defectOpen = openDefect(steps, await readOverrides(root), target, await readAnswers(root)) !== undefined;
+  const plan = planCorrection({ ...options, ...declared, steps, defectOpen, target, by: name === "" ? "unknown" : name, level, at: systemClock() });
   if (!plan.ok) {
     const failed = { step: "correct", target, ok: false, problems: plan.problems };
     context.stdout(json ? JSON.stringify(failed) + "\n" : plan.problems.map((item) => `${item.code} ${item.message}\n`).join("") + `correct ${target}: failed\n`);
@@ -130,7 +133,8 @@ export const storyCommand: Command = {
   async run(context) {
     const [name = "", target, ...all] = context.args;
     const newReview = name === "retry" && all.includes("--new-review");
-    const rest = name === "correct" ? all.filter((arg) => arg !== "--json") : name === "retry" ? all.filter((arg) => arg !== "--new-review") : all;
+    const keepRed = name === "retry" && all.includes("--keep-red");
+    const rest = name === "correct" ? all.filter((arg) => arg !== "--json") : name === "retry" ? all.filter((arg) => arg !== "--new-review" && arg !== "--keep-red") : all;
     if (!valid(name, target, rest)) {
       context.stderr(USAGE);
       return EXIT.usage;
@@ -147,7 +151,7 @@ export const storyCommand: Command = {
     if (name === "retry") {
       const declared = readActor(process.env["FX_ACTOR"]);
       if ("problem" in declared) return invalidActor(context, context.json, declared.problem);
-      return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock, declared.actor, newReview));
+      return report(context, name, target, await retryStory(story, parseReasonAndCause(rest)?.reason ?? "", parseReasonAndCause(rest)?.cause ?? "", systemClock, declared.actor, newReview, keepRed));
     }
     if (name === "restart") {
       const options = parseReasonAndCause(rest);

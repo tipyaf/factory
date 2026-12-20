@@ -77,6 +77,16 @@ must_find "unquoted $pw: in a file without extension" Procfile.local "$pw: $huma
 must_find "credentials in URL" app.ts "const url = \"postgres://app:$(alnum 12)@db.local/app\";"
 must_find "env default literal (\${VAR:-literal})" .env "DB_$PW=\${DB_$PW:-$(alnum 12)}"
 
+# REQ-033 allowlist: its exact fake lease tokens pass in its exact files only; a
+# 4th value in the same file, or an allowed value in another file, is still found.
+lease_file=packages/kernel/test/unit/story/schedule-lease.test.ts
+lease_ok="01234567""89abcdef01234567""89abcdef"
+must_pass "REQ-033 allowed fake lease token in its file" "$lease_file" "const TOKEN = \"$lease_ok\";"
+# Two shuffles of the 16 hex digits: the entropy (4) stays above the rule's threshold.
+hex_shuffle() { printf '%s\n' 0 1 2 3 4 5 6 7 8 9 a b c d e f | LC_ALL=C sort -R | tr -d '\n'; }
+must_find "REQ-033 file, a 4th hex token" "$lease_file" "const TOKEN = \"$(hex_shuffle)$(hex_shuffle)\";"
+must_find "REQ-033 allowed token in another file" packages/kernel/test/unit/story/other.test.ts "const TOKEN = \"$lease_ok\";"
+
 must_pass "TypeScript schema (${pw}: z.string())" schema.ts "  $pw: z.string().min(12),"
 must_pass "TypeScript expression (${pw}: process.env.X)" app.ts "  $pw: process.env.DB_$PW,"
 must_pass "TypeScript type annotation (${pw}: string)" user.ts "  $pw: string;"

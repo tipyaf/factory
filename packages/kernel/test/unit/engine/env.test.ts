@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { agentEnv, proofEnv } from "../../../src/engine/env.ts";
 
+const REGISTRY = { npm_config_registry: "http://registry.invalid/", NPM_CONFIG_REGISTRY: "http://registry.invalid/", pnpm_config_registry: "http://registry.invalid/" };
+
 describe("agent environment", () => {
   it("REQ-024/S-6/AC-1 drops the credentials and the variables without a value", () => {
     const env = { PATH: "/usr/bin", HOME: "/home/ada", ANTHROPIC_API_KEY: "sk-ant-key", ANTHROPIC_AUTH_TOKEN: "token", EMPTY: undefined };
-    expect(agentEnv(env)).toStrictEqual({ PATH: "/usr/bin", HOME: "/home/ada" });
+    expect(agentEnv(env)).toStrictEqual({ PATH: "/usr/bin", HOME: "/home/ada", ...REGISTRY });
   });
 
   it("REQ-024/S-6/AC-2 leaves the given environment unchanged", () => {
@@ -14,7 +16,11 @@ describe("agent environment", () => {
   });
 
   it("REQ-024/S-6/AC-3 gives an empty environment when none is given", () => {
-    expect(agentEnv(undefined)).toEqual({});
+    expect(agentEnv(undefined)).toStrictEqual({
+      npm_config_registry: "http://registry.invalid/",
+      NPM_CONFIG_REGISTRY: "http://registry.invalid/",
+      pnpm_config_registry: "http://registry.invalid/",
+    });
   });
 });
 
@@ -39,6 +45,7 @@ describe("REQ-015/S-6 agents receive an allowlisted environment", () => {
       LC_ALL: "en_US.UTF-8",
       CLAUDE_CONFIG_DIR: "/home/ada/.claude-work",
       FX_FAKE_CLAUDE: "/tmp/scenario.json",
+      ...REGISTRY,
     });
   });
 
@@ -70,7 +77,7 @@ describe("REQ-015/S-6 agents receive an allowlisted environment", () => {
       ANTHROPIC_AUTH_TOKEN: "token",
       path: "/lower",
     };
-    expect(agentEnv(env)).toStrictEqual(kept);
+    expect(agentEnv(env)).toStrictEqual({ ...kept, ...REGISTRY });
   });
 });
 

@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { checkToolchainPins, type PinManifest } from "../packages/kernel/src/check/toolchain-pins.ts";
+import { checkClaudePins, checkToolchainPins, type PinManifest } from "../packages/kernel/src/check/toolchain-pins.ts";
 
 const args = process.argv.slice(2);
 if (args.length > 1) {
@@ -28,9 +28,12 @@ if (existsSync(packagesDir)) {
 const lockPath = join(root, "pnpm-lock.yaml");
 const lock = existsSync(lockPath) ? readFileSync(lockPath, "utf8") : "";
 
+const readOptional = (file: string): string | undefined => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : undefined);
+
 const report = checkToolchainPins(manifests, lock);
-for (const problem of report.problems) {
+const problems = [...report.problems, ...checkClaudePins(readOptional("packages/kernel/package.json"), readOptional("box/versions.env"))];
+for (const problem of problems) {
   process.stdout.write(`${problem.code}${problem.file === undefined ? "" : ` ${problem.file}`}: ${problem.message}\n`);
 }
-if (report.problems.length > 0) process.exit(1);
+if (problems.length > 0) process.exit(1);
 process.stdout.write(`Toolchain pins agree: typescript ${report.pin ?? ""}\n`);

@@ -122,7 +122,7 @@ describe("REQ-032/S-6 a design session asks, writes the answers, runs the next t
       expect(gated[0]).not.toHaveProperty("problems");
       const gates = await designGates(repo.root);
       expect(gates.map((record) => [record["target"], record["result"]])).toEqual([["REQ-010", "pass"]]);
-      expect(Object.keys((gates[0]?.["fingerprints"] ?? {}) as Record<string, string>)).toContain(ANSWERS);
+      expect(Object.keys((gates[0]?.["fingerprints"] ?? {}))).toContain(ANSWERS);
 
       expect(await branchCommits(repo.root)).toEqual(["spec(REQ-010): amend"]);
       const committed = (await git(["show", "--name-only", "--format=", INTEGRATION_BRANCH], repo.root)).split("\n");

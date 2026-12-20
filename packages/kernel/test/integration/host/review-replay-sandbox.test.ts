@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -5,6 +7,11 @@ import { delimiter, dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { replayProof } from "../../../src/loop/review.ts";
 import { shellQuote } from "../../support/host-engine.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 const CANARY = `FXCANARYSSH${randomUUID().replace(/-/g, "")}`;
 
@@ -26,11 +33,11 @@ function git(args: readonly string[], cwd: string): void {
 }
 
 beforeAll(async () => {
-  home = await realpath(await mkdtemp("/private/tmp/fx-home-"));
+  home = await realpath(await mkdtemp(join(testTempRoot(), "fx-home-")));
   const sshCanary = join(home, ".ssh", "id_canary");
   await mkdir(dirname(sshCanary), { recursive: true });
   await writeFile(sshCanary, CANARY);
-  parent = await realpath(await mkdtemp("/private/tmp/fx-main-"));
+  parent = await realpath(await mkdtemp(join(testTempRoot(), "fx-main-")));
   root = join(parent, "demo");
   await mkdir(root);
   await writeFile(join(root, "README.md"), "demo\n");
@@ -39,8 +46,8 @@ beforeAll(async () => {
   git(["commit", "-q", "-m", "initial"], root);
   worktree = join(parent, "demo.worktrees", "W");
   git(["worktree", "add", "-q", "-b", "story", worktree], root);
-  tools = await realpath(await mkdtemp("/private/tmp/fx-pnpm-"));
-  outside = await realpath(await mkdtemp("/private/tmp/fx-outside-"));
+  tools = await realpath(await mkdtemp(join(testTempRoot(), "fx-pnpm-")));
+  outside = await realpath(await mkdtemp(join(testTempRoot(), "fx-outside-")));
   const bin = join(tools, "bin");
   await mkdir(bin, { recursive: true });
   const log = join(worktree, "ran.log");

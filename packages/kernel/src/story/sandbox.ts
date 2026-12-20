@@ -1,7 +1,40 @@
 import { posix } from "node:path";
-import { proofEnv } from "../engine/env.ts";
+import { proofEnv, withBlockedRegistry } from "../engine/env.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+
+export { REGISTRY_BLOCKED, withBlockedRegistry } from "../engine/env.ts";
+
+/** The merged environment of a command: `base` then `extra`, with the registry blocked whatever either holds. Pure. */
+export function commandEnv(base: Readonly<Record<string, string | undefined>>, extra: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return withBlockedRegistry({ ...base, ...extra }) as Record<string, string>;
+}
+
+const PNPM_OFFLINE_ERRORS = ["ERR_PNPM_NO_OFFLINE_TARBALL", "ERR_PNPM_NO_OFFLINE_META"];
+
+/** The package an offline install lacks, read from pnpm's texts. Pure. */
+function missingPackage(output: string): string {
+  const meta = /Failed to resolve (\S+) in package mirror/.exec(output);
+  if (meta?.[1] !== undefined) return meta[1];
+  const url = /may be downloaded from (\S+?)\.?(?:\s|$)/.exec(output)?.[1];
+  const tarball = url === undefined ? null : /^https?:\/\/[^/]+\/(?:[^@/][^/]*\/)*((?:@[^/]+\/)?[^/]+)\/-\/([^/]+)\.tgz$/.exec(url);
+  if (tarball?.[1] === undefined || tarball[2] === undefined) return "an unknown package";
+  const name = tarball[1];
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  if (!tarball[2].startsWith(`${base}-`)) return "an unknown package";
+  return `${name}@${tarball[2].slice(base.length + 1)}`;
+}
+
+/** The `INSTALL_NEEDS_NETWORK` line when an offline install lacks a package, else `null`. Pure. */
+export function installFailure(output: string, worktree: string, store: string): string | null {
+  if (!PNPM_OFFLINE_ERRORS.some((code) => output.includes(code))) return null;
+  return (
+    `INSTALL_NEEDS_NETWORK: the install needs ${missingPackage(output)} from the registry, which agents and checks never reach; ` +
+    `the orchestrator installs it outside the sandbox: review the diff in "${worktree}" (a change there to an npm or pnpm config file is a question to the user, and no install runs), ` +
+    `then run 'env -i HOME="$HOME" PATH="$(dirname "$(command -v pnpm)"):/usr/bin:/bin" pnpm install --frozen-lockfile --ignore-scripts --store-dir="${store}" --registry=https://registry.npmjs.org/ --config.manage-package-manager-versions=false' there, ` +
+    "then run the check again"
+  );
+}
 
 export interface SandboxInput {
   readonly workdir: string;
@@ -9,6 +42,19 @@ export interface SandboxInput {
   readonly hiddenPaths: readonly string[];
   readonly readablePaths: readonly string[];
   readonly protectedPaths?: readonly string[] | undefined;
+  readonly platform: string;
+  readonly uid: number | undefined;
+}
+
+/** Where the run's temporary folders are made: `/tmp/` on Linux, `/private/tmp/` elsewhere. Pure. */
+export function tempParent(platform: string): string {
+  return platform === "linux" ? "/tmp/" : "/private/tmp/";
+}
+
+/** The folders read-denied besides the home folder and the hidden paths: the user's runtime folder on Linux, `/private/var/folders` elsewhere. Pure. */
+function deniedTempFolders(platform: string, uid: number | undefined): string[] {
+  if (platform !== "linux") return ["/private/var/folders"];
+  return [uid === undefined ? "/run/user" : `/run/user/${String(uid)}`];
 }
 
 /**
@@ -24,7 +70,7 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
     enableWeakerNestedSandbox: false,
     enableWeakerNetworkIsolation: false,
     filesystem: {
-      denyRead: ["~/", "/private/var/folders", ...input.hiddenPaths],
+      denyRead: ["~/", ...deniedTempFolders(input.platform, input.uid), ...input.hiddenPaths],
       allowRead: [input.workdir, ...input.readablePaths],
       allowWrite: input.workdir === input.root ? [] : [input.workdir],
       denyWrite: [input.root, ...input.hiddenPaths, ...(input.protectedPaths ?? [])],
@@ -33,15 +79,15 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
   };
 }
 
-/** `ENGINE_SANDBOX_UNAVAILABLE` unless the platform is macOS and `/usr/bin/sandbox-exec` exists. Pure. */
-export function sandboxProblems(input: { readonly platform: string; readonly sandboxExec: boolean }): Problem[] {
+/** `ENGINE_SANDBOX_UNAVAILABLE` unless macOS has `/usr/bin/sandbox-exec` or Linux passes `linuxProblems`. Pure. */
+export function sandboxProblems(input: SandboxFactsInput, use: SandboxUse): Problem[] {
+  if (input.platform === "linux") return linuxProblems(input.linux, use);
   if (input.platform !== "darwin") {
-    return [problem("ENGINE_SANDBOX_UNAVAILABLE", `the platform is ${input.platform}; agents run only in the macOS sandbox`, 1)];
+    return [unavailable(`the platform is ${input.platform}; agents run only in the macOS or Linux sandbox`)];
   }
-  if (!input.sandboxExec) {
-    return [problem("ENGINE_SANDBOX_UNAVAILABLE", "/usr/bin/sandbox-exec is missing; agents run only in the macOS sandbox", 1)];
-  }
-  return [];
+  if (input.sandboxExec) return [];
+  // macOS without the Seatbelt tool
+  return [unavailable("/usr/bin/sandbox-exec is missing; agents run only in the macOS sandbox")];
 }
 
 function isInside(path: string, folder: string): boolean {
@@ -96,13 +142,17 @@ export interface CommandProfileInput {
   readonly protectedPaths?: readonly string[] | undefined;
 }
 
-export interface CommandSandboxInput extends CommandProfileInput {
+export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts {
   readonly platform: string;
   readonly sandboxExec: boolean;
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly tempDir: string;
+  readonly workdir?: string | undefined;
+  readonly destinations?: Readonly<Record<string, DestinationKind>> | undefined;
 }
+
+export type DestinationKind = "plain" | "link" | "unreadable" | "missing";
 
 export type CommandSandbox = { readonly argv: string[]; readonly env: Record<string, string> } | { readonly problems: Problem[] };
 
@@ -218,21 +268,260 @@ function unsafeCharacter(path: string): boolean {
  * temporary folder of its own; or the problems that forbid it. Pure.
  */
 export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
-  const unavailable = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec });
-  if (unavailable.length > 0) return { problems: unavailable };
+  const refused = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec, linux: input.linux }, "command");
+  if (refused.length > 0) return { problems: refused };
   const problems: Problem[] = [];
   for (const path of [...input.readablePaths, ...input.writablePaths, ...(input.protectedPaths ?? [])]) {
-    if (unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
+    if (input.platform !== "linux" && unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
     else problems.push(...pathProblems({ home: input.home, paths: [path] }));
   }
   if (problems.length > 0) return { problems };
+  const env = { ...withBlockedRegistry(proofEnv(input.env)), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir };
+  if (input.platform === "linux") {
+    const unsafe = linuxDestinationProblems(input);
+    return unsafe.length > 0 ? { problems: unsafe } : { argv: linuxArgv(input), env };
+  }
   return {
     argv: ["/usr/bin/sandbox-exec", "-p", commandProfile(input), ...input.argv],
-    env: { ...proofEnv(input.env), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir },
+    env,
   };
 }
 
-/** The folder commands make their temporary folder in: `/private/tmp` for the user's `/private/var/folders`, else `tmp`. Pure. */
-export function commandTempRoot(tmp: string): string {
+const insideWritable = (path: string, writable: readonly string[]): boolean => writable.some((folder) => path !== folder && isInside(path, folder));
+
+const depth = (path: string): number => path.split("/").length;
+
+/** `paths` without repeats, parents first. */
+const parentsFirst = (paths: readonly string[]): string[] => [...new Set(paths)].sort((a, b) => depth(a) - depth(b));
+
+/** The paths of the lists that lie inside a writable path and that a mount would create or follow links to: each is refused when unchecked or a link. */
+function linuxDestinationProblems(input: CommandSandboxInput): Problem[] {
+  const destinations = input.destinations ?? {};
+  const problems: Problem[] = [];
+  for (const path of new Set([...input.readablePaths, ...input.writablePaths, ...(input.protectedPaths ?? [])])) {
+    if (!insideWritable(path, input.writablePaths)) continue;
+    const kind = destinations[path];
+    if (kind === undefined) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `${path} lies inside a writable path and its mount destination was not checked`, 1));
+    else if (kind === "link") problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not mount ${path}: a link lies on its way inside a writable path`, 1));
+    else if (kind === "unreadable") problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `${path} cannot be checked: a folder on its way cannot be read`, 1));
+  }
+  return problems;
+}
+
+/** The bwrap command line of `input`: the mounts of its lists, then the command. The environment goes through `spawn`, never through argv. */
+function linuxArgv(input: CommandSandboxInput): string[] {
+  const destinations = input.destinations ?? {};
+  const mountable = (path: string): boolean => destinations[path] !== "missing";
+  const readable = parentsFirst(input.readablePaths).filter(mountable).flatMap((path) => ["--ro-bind-try", path, path]);
+  const writable = parentsFirst(input.writablePaths).filter(mountable).flatMap((path) => ["--bind", path, path]);
+  const protectedBinds = parentsFirst(input.protectedPaths ?? []).filter(mountable).flatMap((path) => ["--ro-bind", path, path]);
+  return [
+    BWRAP,
+    ...bwrapBaseArgs(),
+    "--tmpfs", input.home, "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--tmpfs", "/run",
+    ...readable,
+    ...writable,
+    ...protectedBinds,
+    ...(input.workdir === undefined ? [] : ["--chdir", input.workdir]),
+    "--",
+    ...input.argv,
+  ];
+}
+
+export type PathKind = "dir" | "file" | "link" | "other" | "missing" | "unreadable";
+
+/** One step of the way to a path: what `lstat` found there. */
+export interface PathEntry {
+  readonly path: string;
+  readonly type: PathKind;
+  readonly dev: number;
+  readonly ino: number;
+}
+
+export type PathFacts = Readonly<Record<string, readonly PathEntry[]>>;
+
+/** `link` when an entry on the way is a link, else `unreadable` when one cannot be read, else `missing` when the path itself is, else `plain`, for each path. Pure. */
+export function destinationKinds(facts: PathFacts): Record<string, DestinationKind> {
+  const kinds: Record<string, DestinationKind> = {};
+  for (const [path, entries] of Object.entries(facts)) {
+    if (entries.some((item) => item.type === "link")) kinds[path] = "link";
+    else if (entries.some((item) => item.type === "unreadable")) kinds[path] = "unreadable";
+    else kinds[path] = entries[entries.length - 1]?.type === "missing" ? "missing" : "plain";
+  }
+  return kinds;
+}
+
+export type Repair = { readonly unlink: string } | { readonly rm: string };
+
+/** The protected paths a command changed, with the repair of each: a link is unlinked, never followed; anything else present is removed. Pure. */
+export function protectedChange(before: PathFacts, after: PathFacts): { readonly problems: Problem[]; readonly repairs: Repair[]; readonly changed: string[] } {
+  const problems: Problem[] = [];
+  const repairs: Repair[] = [];
+  const changedPaths: string[] = [];
+  for (const [path, was] of Object.entries(before)) {
+    const now = after[path] ?? [];
+    const wasEntry = (entryPath: string): PathEntry | undefined => was.find((item) => item.path === entryPath);
+    const changed = now.some((item) => {
+      const old = wasEntry(item.path);
+      if (item.type === "link" && old?.type !== "link") return true;
+      if (item.type === "unreadable" && old?.type !== "unreadable") return true;
+      return old !== undefined && old.type !== "missing" && (old.type !== item.type || old.dev !== item.dev || old.ino !== item.ino);
+    }) || (was[was.length - 1]?.type === "missing" && now[now.length - 1]?.type !== "missing" && now.length > 0);
+    if (!changed) continue;
+    problems.push(problem("ENGINE_SANDBOX_PROTECTED_CHANGED", `the command changed the protected path ${path}`, 1));
+    const link = now.find((item) => item.type === "link");
+    changedPaths.push(path);
+    const lastType = now[now.length - 1]?.type;
+    if (link !== undefined) repairs.push({ unlink: link.path });
+    else if (lastType !== "unreadable" && lastType !== "missing" && now.length > 0) repairs.push({ rm: path });
+  }
+  return { problems, repairs, changed: changedPaths };
+}
+
+export interface LinuxModeFacts {
+  readonly problems: readonly Problem[];
+  readonly uidMap: string | null;
+  readonly homeEntries: number | null;
+  readonly netInterfaces: readonly string[] | null;
+}
+
+/** How commands run in a process: with the profile, as they are inside an outer sandbox, or not at all. */
+export type SandboxMode = { readonly kind: "profile" } | { readonly kind: "inherit" } | { readonly kind: "refused"; readonly problems: readonly Problem[] };
+
+const INITIAL_UID_MAP = ["0", "0", "4294967295"];
+
+function nestedInHiddenNamespaces(facts: LinuxModeFacts): boolean {
+  if (facts.uidMap === null) return false;
+  const lines = facts.uidMap.split("\n").filter((line) => line.trim() !== "");
+  const initial = lines.length === 1 && (lines[0] ?? "").trim().split(/\s+/).join(" ") === INITIAL_UID_MAP.join(" ");
+  const interfaces = facts.netInterfaces;
+  return !initial && (facts.homeEntries === null || facts.homeEntries === 0) && interfaces !== null && interfaces.length === 1 && interfaces[0] === "lo";
+}
+
+/** `profile` when bwrap works; `inherit` only inside a user namespace that hides the home folder and has no network but `lo`; else `refused`. Pure. */
+export function linuxMode(facts: LinuxModeFacts): SandboxMode {
+  if (facts.problems.length === 0) return { kind: "profile" };
+  return nestedInHiddenNamespaces(facts) ? { kind: "inherit" } : { kind: "refused", problems: facts.problems };
+}
+
+/** The interface names of the text of `/proc/self/net/dev`. Pure. */
+export function netInterfaces(text: string): string[] {
+  const names: string[] = [];
+  for (const line of text.split("\n").slice(2)) {
+    if (line.trim() === "") continue;
+    const colon = line.indexOf(":");
+    names.push((colon >= 0 ? line.slice(0, colon) : line).trim());
+  }
+  return names;
+}
+
+/**
+ * The folder commands make their temporary folder in. On Linux `/tmp` when `tmp` lies inside `home` (the sandbox hides it), else `tmp`;
+ * elsewhere `/private/tmp` for the user's `/private/var/folders`, else `tmp`. Pure.
+ */
+export function commandTempRoot(tmp: string, platform: string, home: string): string {
+  if (platform === "linux") return isInside(tmp, home) ? "/tmp" : tmp;
   return tmp === "/private/var/folders" || tmp.startsWith("/private/var/folders/") ? "/private/tmp" : tmp;
 }
+
+export interface ToolFacts {
+  readonly path: string;
+  readonly uid: number;
+  readonly mode: number;
+  readonly file: boolean;
+}
+
+export interface LinuxFacts {
+  readonly bwrap: ToolFacts | null;
+  readonly socat: ToolFacts | null;
+  readonly version: string | null;
+  readonly probe: { readonly code: number; readonly output: string; readonly nonce: string } | null;
+  readonly agentTools?: { readonly bwrap: string | null; readonly socat: string | null; readonly unsafeEntry?: string } | undefined;
+}
+
+export interface SandboxFactsInput {
+  readonly platform: string;
+  readonly sandboxExec: boolean;
+  readonly linux?: LinuxFacts | undefined;
+}
+
+export interface WithLinuxFacts {
+  readonly linux?: LinuxFacts | undefined;
+}
+
+export type SandboxUse = "agent" | "command";
+
+/** The arguments every bwrap command of the kernel starts with, before its own binds and the `--`. */
+export function bwrapBaseArgs(): string[] {
+  return ["--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
+}
+
+const BWRAP = "/usr/bin/bwrap";
+const SOCAT = "/usr/bin/socat";
+const MINIMUM_BWRAP = [0, 12, 0] as const;
+const NAMESPACE_REFUSED = /setting up uid map: Permission denied|No permissions to create new namespace/;
+
+const unavailable = (message: string): Problem => problem("ENGINE_SANDBOX_UNAVAILABLE", message, 1);
+
+function toolProblem(fixed: string, facts: ToolFacts | null): string | null {
+  if (facts === null) return `${fixed} is missing`;
+  if (posix.dirname(facts.path) !== "/usr/bin") return `${fixed} resolves to ${facts.path}, outside /usr/bin`;
+  if (!facts.file || facts.uid !== 0 || (facts.mode & 0o022) !== 0) return `${facts.path} must be owned by root and not writable by others`;
+  return null;
+}
+
+function probeProblem(probe: LinuxFacts["probe"]): string | null {
+  if (probe === null) return `the ${BWRAP} probe did not run`;
+  const first = probe.output.split("\n")[0] ?? "";
+  if (probe.code !== 0) {
+    const refused = NAMESPACE_REFUSED.test(probe.output)
+      ? "; user namespaces are refused to bwrap: install the AppArmor profile of box/install.sh (/etc/apparmor.d/factory-bwrap)"
+      : "";
+    return `the ${BWRAP} probe failed with code ${String(probe.code)}: ${first}${refused}`;
+  }
+  return first === probe.nonce ? null : `the ${BWRAP} probe did not print its nonce`;
+}
+
+function versionAtLeastMinimum(version: string | null): boolean {
+  const match = version === null ? null : /^bubblewrap (\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (match === null) return false;
+  const found = [Number(match[1]), Number(match[2]), Number(match[3])];
+  for (let index = 0; index < 3; index += 1) {
+    const diff = (found[index] ?? 0) - (MINIMUM_BWRAP[index] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return true;
+}
+
+function agentToolProblems(linux: LinuxFacts): string[] {
+  const tools = linux.agentTools;
+  if (tools === undefined) return ["the agent's PATH lookup of bwrap and socat was not gathered"];
+  if (tools.unsafeEntry !== undefined) {
+    return [`the agent's PATH has the empty or relative entry "${tools.unsafeEntry}" before bwrap or socat; Claude Code would look there from the agent's folder`];
+  }
+  const messages: string[] = [];
+  for (const [name, fixed, facts] of [["bwrap", BWRAP, linux.bwrap], ["socat", SOCAT, linux.socat]] as const) {
+    const found = tools[name];
+    if (facts === null || found === facts.path) continue;
+    const resolved = facts.path === fixed ? "" : ` (${facts.path})`;
+    messages.push(`Claude Code would run ${found ?? `no ${name}`}, not ${fixed}${resolved}`);
+  }
+  return messages;
+}
+
+function linuxProblems(linux: LinuxFacts | undefined, use: SandboxUse): Problem[] {
+  if (linux === undefined) return [unavailable("the Linux sandbox facts were not gathered")];
+  const messages = [toolProblem(BWRAP, linux.bwrap), toolProblem(SOCAT, linux.socat), probeProblem(linux.probe)].filter((message): message is string => message !== null);
+  if (use === "agent") {
+    if (!versionAtLeastMinimum(linux.version)) {
+      messages.push(`agents need bubblewrap >= 0.12.0 on Linux (CVE-2026-87766); found ${linux.version ?? "no version"}; commands still run`);
+    }
+    messages.push(...agentToolProblems(linux));
+  }
+  return messages.map(unavailable);
+}
+
+/**
+ * `ENGINE_SANDBOX_UNAVAILABLE` unless the platform has a usable sandbox: macOS with `/usr/bin/sandbox-exec`, or Linux with
+ * root-owned `/usr/bin/bwrap` and `/usr/bin/socat` and a probe that ran inside bwrap. Pure.
+ */
