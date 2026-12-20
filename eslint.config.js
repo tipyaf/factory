@@ -11,6 +11,7 @@ export default tseslint.config(
       ".stryker-tmp/**",
       ".pnpmfile.cjs",
       "**/fixtures/**",
+      "!packages/*/test/integration/host/**",
       ".claude/worktrees/**",
     ],
   },
@@ -33,6 +34,33 @@ export default tseslint.config(
         "error",
         { "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true, "ts-check": false },
       ],
+    },
+  },
+  {
+    files: ["packages/*/test/integration/host/**"],
+    rules: {
+      "no-restricted-syntax": ["error", { selector: "TSModuleDeclaration", message: "A host file declares no global, module or namespace." }],
+      "@typescript-eslint/triple-slash-reference": ["error", { lib: "never", path: "never", types: "never" }],
+    },
+  },
+  {
+    files: ["packages/*/test/integration/host/**/*.test.*"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: "TSModuleDeclaration", message: "A host file declares no global, module or namespace." },
+      { selector: "ExportNamedDeclaration", message: "A host test is a leaf: it exports nothing." },
+      { selector: "ExportDefaultDeclaration", message: "A host test is a leaf: it exports nothing." },
+      { selector: "ExportAllDeclaration", message: "A host test is a leaf: it exports nothing." },
+      { selector: "TSExportAssignment", message: "A host test is a leaf: it exports nothing." },
+      ],
+    },
+  },
+  {
+    files: ["packages/*/src/**", "packages/*/test/**"],
+    ignores: ["packages/*/test/integration/host/**"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["**/host/**"], message: "A person's host file is imported by host tests only." }] }],
     },
   },
   {
