@@ -119,7 +119,7 @@ export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts
   readonly destinations?: Readonly<Record<string, DestinationKind>> | undefined;
 }
 
-export type DestinationKind = "plain" | "link" | "missing";
+export type DestinationKind = "plain" | "link" | "unreadable" | "missing";
 
 export type CommandSandbox = { readonly argv: string[]; readonly env: Record<string, string> } | { readonly problems: Problem[] };
 
@@ -270,6 +270,7 @@ function linuxDestinationProblems(input: CommandSandboxInput): Problem[] {
     const kind = destinations[path];
     if (kind === undefined) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `${path} lies inside a writable path and its mount destination was not checked`, 1));
     else if (kind === "link") problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not mount ${path}: a link lies on its way inside a writable path`, 1));
+    else if (kind === "unreadable") problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `${path} cannot be checked: a folder on its way cannot be read`, 1));
   }
   return problems;
 }
@@ -294,7 +295,7 @@ function linuxArgv(input: CommandSandboxInput): string[] {
   ];
 }
 
-export type PathKind = "dir" | "file" | "link" | "other" | "missing";
+export type PathKind = "dir" | "file" | "link" | "other" | "missing" | "unreadable";
 
 /** One step of the way to a path: what `lstat` found there. */
 export interface PathEntry {
@@ -306,11 +307,12 @@ export interface PathEntry {
 
 export type PathFacts = Readonly<Record<string, readonly PathEntry[]>>;
 
-/** `link` when an entry on the way is a link, else `missing` when the path itself is, else `plain`, for each path. Pure. */
+/** `link` when an entry on the way is a link, else `unreadable` when one cannot be read, else `missing` when the path itself is, else `plain`, for each path. Pure. */
 export function destinationKinds(facts: PathFacts): Record<string, DestinationKind> {
   const kinds: Record<string, DestinationKind> = {};
   for (const [path, entries] of Object.entries(facts)) {
     if (entries.some((item) => item.type === "link")) kinds[path] = "link";
+    else if (entries.some((item) => item.type === "unreadable")) kinds[path] = "unreadable";
     else kinds[path] = entries[entries.length - 1]?.type === "missing" ? "missing" : "plain";
   }
   return kinds;
@@ -319,24 +321,28 @@ export function destinationKinds(facts: PathFacts): Record<string, DestinationKi
 export type Repair = { readonly unlink: string } | { readonly rm: string };
 
 /** The protected paths a command changed, with the repair of each: a link is unlinked, never followed; anything else present is removed. Pure. */
-export function protectedChange(before: PathFacts, after: PathFacts): { readonly problems: Problem[]; readonly repairs: Repair[] } {
+export function protectedChange(before: PathFacts, after: PathFacts): { readonly problems: Problem[]; readonly repairs: Repair[]; readonly changed: string[] } {
   const problems: Problem[] = [];
   const repairs: Repair[] = [];
+  const changedPaths: string[] = [];
   for (const [path, was] of Object.entries(before)) {
     const now = after[path] ?? [];
     const wasEntry = (entryPath: string): PathEntry | undefined => was.find((item) => item.path === entryPath);
     const changed = now.some((item) => {
       const old = wasEntry(item.path);
       if (item.type === "link" && old?.type !== "link") return true;
+      if (item.type === "unreadable" && old?.type !== "unreadable") return true;
       return old !== undefined && old.type !== "missing" && (old.type !== item.type || old.dev !== item.dev || old.ino !== item.ino);
     }) || (was[was.length - 1]?.type === "missing" && now[now.length - 1]?.type !== "missing" && now.length > 0);
     if (!changed) continue;
     problems.push(problem("ENGINE_SANDBOX_PROTECTED_CHANGED", `the command changed the protected path ${path}`, 1));
     const link = now.find((item) => item.type === "link");
+    changedPaths.push(path);
+    const lastType = now[now.length - 1]?.type;
     if (link !== undefined) repairs.push({ unlink: link.path });
-    else if (now[now.length - 1]?.type !== "missing" && now.length > 0) repairs.push({ rm: path });
+    else if (lastType !== "unreadable" && lastType !== "missing" && now.length > 0) repairs.push({ rm: path });
   }
-  return { problems, repairs };
+  return { problems, repairs, changed: changedPaths };
 }
 
 export interface LinuxModeFacts {

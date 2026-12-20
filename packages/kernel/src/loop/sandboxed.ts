@@ -159,8 +159,13 @@ async function linkedToolCaches(worktree: string, allowed: readonly string[]): P
 
 /** What `lstat` finds at `path`, never following a link. */
 async function entryOf(path: string): Promise<PathEntry> {
-  const info = await lstat(path, { bigint: false }).catch(() => null);
-  if (info === null) return { path, type: "missing", dev: 0, ino: 0 };
+  let info;
+  try {
+    info = await lstat(path, { bigint: false });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { path, type: code === "ENOENT" ? "missing" : "unreadable", dev: 0, ino: 0 };
+  }
   const type = info.isSymbolicLink() ? "link" : info.isDirectory() ? "dir" : info.isFile() ? "file" : "other";
   return { path, type, dev: info.dev, ino: info.ino };
 }
@@ -172,12 +177,13 @@ export async function protectedState(paths: readonly string[], writable: readonl
     const holder = writable.filter((folder) => path !== folder && inside(path, folder)).sort((a, b) => a.length - b.length)[0];
     if (holder === undefined) continue;
     const entries: PathEntry[] = [];
-    let missing = false;
+    let stopped = false;
     for (const part of relative(holder, path).split("/")) {
       const last = entries[entries.length - 1];
       const next = join(last?.path ?? holder, part);
-      const found: PathEntry = missing ? { path: next, type: "missing", dev: 0, ino: 0 } : await entryOf(next);
-      missing = found.type === "missing";
+      if (last?.type === "unreadable") break;
+      const found: PathEntry = stopped ? { path: next, type: "missing", dev: 0, ino: 0 } : await entryOf(next);
+      stopped = found.type === "missing";
       entries.push(found);
     }
     facts[path] = entries;
@@ -269,8 +275,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     if (!onLinux) return result;
     const change = protectedChange(before, await protectedState(protectedPaths, writable));
     if (change.problems.length === 0) return result;
-    const changed = Object.keys(before).filter((path) => change.problems.some((item) => item.message.includes(path)));
-    await repairProtected(realWorktree, changed, change.repairs);
+    await repairProtected(realWorktree, change.changed, change.repairs);
     return refuse(change.problems);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
