@@ -115,7 +115,11 @@ export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly tempDir: string;
+  readonly workdir?: string | undefined;
+  readonly destinations?: Readonly<Record<string, DestinationKind>> | undefined;
 }
+
+export type DestinationKind = "plain" | "link" | "unreadable" | "missing";
 
 export type CommandSandbox = { readonly argv: string[]; readonly env: Record<string, string> } | { readonly problems: Problem[] };
 
@@ -233,17 +237,149 @@ function unsafeCharacter(path: string): boolean {
 export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
   const refused = sandboxProblems({ platform: input.platform, sandboxExec: input.sandboxExec, linux: input.linux }, "command");
   if (refused.length > 0) return { problems: refused };
-  if (input.platform === "linux") return { problems: [unavailable("the Linux command sandbox is not built yet (REQ-045/S-3)")] };
   const problems: Problem[] = [];
   for (const path of [...input.readablePaths, ...input.writablePaths, ...(input.protectedPaths ?? [])]) {
-    if (unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
+    if (input.platform !== "linux" && unsafeCharacter(path)) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not open ${path}: it holds a quote, a backslash or a control character`, 1));
     else problems.push(...pathProblems({ home: input.home, paths: [path] }));
   }
   if (problems.length > 0) return { problems };
+  const env = { ...proofEnv(input.env), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir };
+  if (input.platform === "linux") {
+    const unsafe = linuxDestinationProblems(input);
+    return unsafe.length > 0 ? { problems: unsafe } : { argv: linuxArgv(input), env };
+  }
   return {
     argv: ["/usr/bin/sandbox-exec", "-p", commandProfile(input), ...input.argv],
-    env: { ...proofEnv(input.env), GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: input.tempDir, TMPDIR: input.tempDir },
+    env,
   };
+}
+
+const insideWritable = (path: string, writable: readonly string[]): boolean => writable.some((folder) => path !== folder && isInside(path, folder));
+
+const depth = (path: string): number => path.split("/").length;
+
+/** `paths` without repeats, parents first. */
+const parentsFirst = (paths: readonly string[]): string[] => [...new Set(paths)].sort((a, b) => depth(a) - depth(b));
+
+/** The paths of the lists that lie inside a writable path and that a mount would create or follow links to: each is refused when unchecked or a link. */
+function linuxDestinationProblems(input: CommandSandboxInput): Problem[] {
+  const destinations = input.destinations ?? {};
+  const problems: Problem[] = [];
+  for (const path of new Set([...input.readablePaths, ...input.writablePaths, ...(input.protectedPaths ?? [])])) {
+    if (!insideWritable(path, input.writablePaths)) continue;
+    const kind = destinations[path];
+    if (kind === undefined) problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `${path} lies inside a writable path and its mount destination was not checked`, 1));
+    else if (kind === "link") problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `the sandbox must not mount ${path}: a link lies on its way inside a writable path`, 1));
+    else if (kind === "unreadable") problems.push(problem("ENGINE_SANDBOX_PATH_UNSAFE", `${path} cannot be checked: a folder on its way cannot be read`, 1));
+  }
+  return problems;
+}
+
+/** The bwrap command line of `input`: the mounts of its lists, then the command. The environment goes through `spawn`, never through argv. */
+function linuxArgv(input: CommandSandboxInput): string[] {
+  const destinations = input.destinations ?? {};
+  const mountable = (path: string): boolean => destinations[path] !== "missing";
+  const readable = parentsFirst(input.readablePaths).filter(mountable).flatMap((path) => ["--ro-bind-try", path, path]);
+  const writable = parentsFirst(input.writablePaths).filter(mountable).flatMap((path) => ["--bind", path, path]);
+  const protectedBinds = parentsFirst(input.protectedPaths ?? []).filter(mountable).flatMap((path) => ["--ro-bind", path, path]);
+  return [
+    BWRAP,
+    ...bwrapBaseArgs(),
+    "--tmpfs", input.home, "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--tmpfs", "/run",
+    ...readable,
+    ...writable,
+    ...protectedBinds,
+    ...(input.workdir === undefined ? [] : ["--chdir", input.workdir]),
+    "--",
+    ...input.argv,
+  ];
+}
+
+export type PathKind = "dir" | "file" | "link" | "other" | "missing" | "unreadable";
+
+/** One step of the way to a path: what `lstat` found there. */
+export interface PathEntry {
+  readonly path: string;
+  readonly type: PathKind;
+  readonly dev: number;
+  readonly ino: number;
+}
+
+export type PathFacts = Readonly<Record<string, readonly PathEntry[]>>;
+
+/** `link` when an entry on the way is a link, else `unreadable` when one cannot be read, else `missing` when the path itself is, else `plain`, for each path. Pure. */
+export function destinationKinds(facts: PathFacts): Record<string, DestinationKind> {
+  const kinds: Record<string, DestinationKind> = {};
+  for (const [path, entries] of Object.entries(facts)) {
+    if (entries.some((item) => item.type === "link")) kinds[path] = "link";
+    else if (entries.some((item) => item.type === "unreadable")) kinds[path] = "unreadable";
+    else kinds[path] = entries[entries.length - 1]?.type === "missing" ? "missing" : "plain";
+  }
+  return kinds;
+}
+
+export type Repair = { readonly unlink: string } | { readonly rm: string };
+
+/** The protected paths a command changed, with the repair of each: a link is unlinked, never followed; anything else present is removed. Pure. */
+export function protectedChange(before: PathFacts, after: PathFacts): { readonly problems: Problem[]; readonly repairs: Repair[]; readonly changed: string[] } {
+  const problems: Problem[] = [];
+  const repairs: Repair[] = [];
+  const changedPaths: string[] = [];
+  for (const [path, was] of Object.entries(before)) {
+    const now = after[path] ?? [];
+    const wasEntry = (entryPath: string): PathEntry | undefined => was.find((item) => item.path === entryPath);
+    const changed = now.some((item) => {
+      const old = wasEntry(item.path);
+      if (item.type === "link" && old?.type !== "link") return true;
+      if (item.type === "unreadable" && old?.type !== "unreadable") return true;
+      return old !== undefined && old.type !== "missing" && (old.type !== item.type || old.dev !== item.dev || old.ino !== item.ino);
+    }) || (was[was.length - 1]?.type === "missing" && now[now.length - 1]?.type !== "missing" && now.length > 0);
+    if (!changed) continue;
+    problems.push(problem("ENGINE_SANDBOX_PROTECTED_CHANGED", `the command changed the protected path ${path}`, 1));
+    const link = now.find((item) => item.type === "link");
+    changedPaths.push(path);
+    const lastType = now[now.length - 1]?.type;
+    if (link !== undefined) repairs.push({ unlink: link.path });
+    else if (lastType !== "unreadable" && lastType !== "missing" && now.length > 0) repairs.push({ rm: path });
+  }
+  return { problems, repairs, changed: changedPaths };
+}
+
+export interface LinuxModeFacts {
+  readonly problems: readonly Problem[];
+  readonly uidMap: string | null;
+  readonly homeEntries: number | null;
+  readonly netInterfaces: readonly string[] | null;
+}
+
+/** How commands run in a process: with the profile, as they are inside an outer sandbox, or not at all. */
+export type SandboxMode = { readonly kind: "profile" } | { readonly kind: "inherit" } | { readonly kind: "refused"; readonly problems: readonly Problem[] };
+
+const INITIAL_UID_MAP = ["0", "0", "4294967295"];
+
+function nestedInHiddenNamespaces(facts: LinuxModeFacts): boolean {
+  if (facts.uidMap === null) return false;
+  const lines = facts.uidMap.split("\n").filter((line) => line.trim() !== "");
+  const initial = lines.length === 1 && (lines[0] ?? "").trim().split(/\s+/).join(" ") === INITIAL_UID_MAP.join(" ");
+  const interfaces = facts.netInterfaces;
+  return !initial && (facts.homeEntries === null || facts.homeEntries === 0) && interfaces !== null && interfaces.length === 1 && interfaces[0] === "lo";
+}
+
+/** `profile` when bwrap works; `inherit` only inside a user namespace that hides the home folder and has no network but `lo`; else `refused`. Pure. */
+export function linuxMode(facts: LinuxModeFacts): SandboxMode {
+  if (facts.problems.length === 0) return { kind: "profile" };
+  return nestedInHiddenNamespaces(facts) ? { kind: "inherit" } : { kind: "refused", problems: facts.problems };
+}
+
+/** The interface names of the text of `/proc/self/net/dev`. Pure. */
+export function netInterfaces(text: string): string[] {
+  const names: string[] = [];
+  for (const line of text.split("\n").slice(2)) {
+    if (line.trim() === "") continue;
+    const colon = line.indexOf(":");
+    names.push((colon >= 0 ? line.slice(0, colon) : line).trim());
+  }
+  return names;
 }
 
 /**
