@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -68,6 +68,19 @@ describe("installSpawn", () => {
     await withFolder(async (folder) => {
       const result = await installSpawn(join(folder, "missing"), [], folder, ENV, 1_000);
       expect(result).toEqual({ code: 127, output: "", timedOut: false });
+    });
+  });
+
+  it("REQ-048/S-4/AC-7 resolves code 127 when spawn cannot start the program at all (cwd a file, name too long)", async () => {
+    await withFolder(async (folder) => {
+      const file = join(folder, "not-a-folder");
+      await writeFile(file, "x");
+      await expect(installSpawn("/bin/sh", [], file, ENV, 1_000)).resolves.toEqual({ code: 127, output: "", timedOut: false });
+      await expect(installSpawn(`/${"a".repeat(3000)}`, [], folder, ENV, 1_000)).resolves.toEqual({
+        code: 127,
+        output: "",
+        timedOut: false,
+      });
     });
   });
 });
