@@ -1,8 +1,15 @@
+import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkRequest } from "../../../src/loop/request-check.ts";
 import { appendLine, git, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 const INTEGRATION = "fx/REQ-010/integration";
 const B_TEST = "packages/kernel/test/integration/b.test.ts";
@@ -25,9 +32,9 @@ async function integrate(repo: StoryRepo, files: Readonly<Record<string, string>
   for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) await appendLine(repo.root, STEPS, { at: "2026-12-14T10:00:00.000Z", level: "L0", target, step: "landed" });
 }
 
-describe("REQ-026/S-7 the request check never runs a host test", () => {
+describe.runIf(process.platform === "darwin")("REQ-026/S-7 the request check never runs a host test", () => {
   it("REQ-026/S-7/AC-3 the integration runner check runs b.test.ts, and no check runs the host folder's c.test.ts", async () => {
-    const tools = await realpath(await mkdtemp("/private/tmp/fx-pnpm-"));
+    const tools = await realpath(await mkdtemp(join(testTempRoot(), "fx-pnpm-")));
     const savedPath = process.env["PATH"];
     try {
       await withStoryRepo(

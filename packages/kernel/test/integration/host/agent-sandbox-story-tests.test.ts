@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -10,16 +11,16 @@ import { startFakeModel } from "../../support/fake-model.ts";
 import { pinnedClaude, runEngine } from "../../support/host-engine.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
+
 const STORY_TEST = 'pnpm exec vitest run -c vitest.integration.config.ts packages/kernel/test/integration/story/fix-test-gap.test.ts -t "REQ-024/S-4/AC-1"';
 
-/** A fresh folder under `/private/tmp`, else under the process's own `TMPDIR` when `/private/tmp` cannot be written. */
+/** A fresh folder under the tests' temporary root. */
 async function worktreeFolder(): Promise<string> {
-  const dir = await mkdtemp("/private/tmp/fx-sandbox-wt-").catch((error: unknown) => {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EPERM" || code === "EACCES") return mkdtemp(join(tmpdir(), "fx-sandbox-wt-"));
-    throw error;
-  });
-  return realpath(dir);
+  return realpath(await mkdtemp(join(testTempRoot(), "fx-sandbox-wt-")));
 }
 
 /** Copies the files the checkout under test tracks, as they are on disk, into `worktree`. */
@@ -33,7 +34,7 @@ async function copyTrackedFiles(worktree: string): Promise<void> {
   }
 }
 
-describe("REQ-026/S-2 the story loop's own tests inside an agent's sandbox", () => {
+describe.runIf(process.platform === "darwin")("REQ-026/S-2 the story loop's own tests inside an agent's sandbox", () => {
   it("REQ-026/S-2/AC-2 the home folder is out of reach and a story loop test passes", async () => {
     const claude = pinnedClaude();
     const home = homedir();

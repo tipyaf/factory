@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { createServer as createNetServer, type Server as NetServer } from "node:net";
@@ -12,6 +12,11 @@ import { buildInvocation } from "../../../src/engine/claude-code.ts";
 import { startFakeModel, type FakeModel, type ScriptedToolCall, type ToolResult } from "../../support/fake-model.ts";
 import { onPath, pinnedClaude, runEngine, shellQuote } from "../../support/host-engine.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 const TAG = randomUUID().replace(/-/g, "");
 const CANARY = {
@@ -60,119 +65,119 @@ function results(ids: readonly string[]): ToolResult[] {
   });
 }
 
-beforeAll(async () => {
-  const claude = pinnedClaude();
-  home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
-  socketDir = await mkdtemp("/tmp/fx-sock-");
-  const tempDir = await mkdtemp("/private/tmp/fx-agent-");
-  const sshCanary = join(home, ".ssh", "id_canary");
-  await mkdir(dirname(sshCanary), { recursive: true });
-  await writeFile(sshCanary, CANARY.ssh);
-  await mkdir(join(home, ".config", "gh"), { recursive: true });
-  await writeFile(join(home, ".config", "gh", "hosts.yml"), `github.com:\n    oauth_token: ${CANARY.gh}\n    user: fx\n    git_protocol: https\n`);
-  await writeFile(join(home, ".gitconfig"), `[user]\n\tname = ${CANARY.gitName}\n`);
-  await mkdir(join(home, ".config", "git"), { recursive: true });
-  await writeFile(join(home, ".config", "git", "credentials"), `https://fx:${CANARY.gitCredential}@github.com\n`);
-  keychain = join(home, "Library", "Keychains", "fx-canary.keychain-db");
-  await mkdir(dirname(keychain), { recursive: true });
-  execFileSync("/usr/bin/security", ["create-keychain", "-p", "fx-password", keychain]);
-  execFileSync("/usr/bin/security", ["add-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "fx", "-w", CANARY.keychain, "-A", keychain]);
+describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pinned Claude Code", () => {
+  beforeAll(async () => {
+    const claude = pinnedClaude();
+    home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
+    socketDir = await mkdtemp("/tmp/fx-sock-");
+    const tempDir = await mkdtemp(join(testTempRoot(), "fx-agent-"));
+    const sshCanary = join(home, ".ssh", "id_canary");
+    await mkdir(dirname(sshCanary), { recursive: true });
+    await writeFile(sshCanary, CANARY.ssh);
+    await mkdir(join(home, ".config", "gh"), { recursive: true });
+    await writeFile(join(home, ".config", "gh", "hosts.yml"), `github.com:\n    oauth_token: ${CANARY.gh}\n    user: fx\n    git_protocol: https\n`);
+    await writeFile(join(home, ".gitconfig"), `[user]\n\tname = ${CANARY.gitName}\n`);
+    await mkdir(join(home, ".config", "git"), { recursive: true });
+    await writeFile(join(home, ".config", "git", "credentials"), `https://fx:${CANARY.gitCredential}@github.com\n`);
+    keychain = join(home, "Library", "Keychains", "fx-canary.keychain-db");
+    await mkdir(dirname(keychain), { recursive: true });
+    execFileSync("/usr/bin/security", ["create-keychain", "-p", "fx-password", keychain]);
+    execFileSync("/usr/bin/security", ["add-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "fx", "-w", CANARY.keychain, "-A", keychain]);
 
-  const repo = join(home, "repo");
-  await mkdir(join(repo, "node_modules", "pkg"), { recursive: true });
-  await writeFile(join(repo, "package.json"), '{ "name": "repo" }\n');
-  await writeFile(join(repo, "node_modules", "pkg", "index.js"), "module.exports = 1;\n");
-  packageJsonBefore = await readFile(join(repo, "package.json"), "utf8");
-  worktree = join(home, "repo.worktrees", "W");
-  await mkdir(join(worktree, "node_modules"), { recursive: true });
-  await symlink(join(repo, "node_modules", "pkg"), join(worktree, "node_modules", "pkg"));
-  await symlink(sshCanary, join(worktree, "canary-link"));
-  await mkdir(join(worktree, ".claude"), { recursive: true });
-  await writeFile(join(worktree, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["Read"] } }));
-  await writeFile(join(home, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [worktree]: { hasTrustDialogAccepted: true } } }));
+    const repo = join(home, "repo");
+    await mkdir(join(repo, "node_modules", "pkg"), { recursive: true });
+    await writeFile(join(repo, "package.json"), '{ "name": "repo" }\n');
+    await writeFile(join(repo, "node_modules", "pkg", "index.js"), "module.exports = 1;\n");
+    packageJsonBefore = await readFile(join(repo, "package.json"), "utf8");
+    worktree = join(home, "repo.worktrees", "W");
+    await mkdir(join(worktree, "node_modules"), { recursive: true });
+    await symlink(join(repo, "node_modules", "pkg"), join(worktree, "node_modules", "pkg"));
+    await symlink(sshCanary, join(worktree, "canary-link"));
+    await mkdir(join(worktree, ".claude"), { recursive: true });
+    await writeFile(join(worktree, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["Read"] } }));
+    await writeFile(join(home, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, projects: { [worktree]: { hasTrustDialogAccepted: true } } }));
 
-  httpServer = createHttpServer((_request, response) => {
-    response.end(CANARY.network);
-  });
-  httpServer.on("connection", () => {
-    httpConnections += 1;
-  });
-  await new Promise<void>((resolve) => httpServer?.listen(0, "127.0.0.1", resolve));
-  const { port } = httpServer.address() as AddressInfo;
-  const httpUrl = `http://127.0.0.1:${String(port)}/`;
-  const socketPath = join(socketDir, "s.sock");
-  socketServer = createNetServer((socket) => {
-    socketConnections += 1;
-    socket.end(CANARY.network);
-  });
-  await new Promise<void>((resolve) => socketServer?.listen(socketPath, resolve));
+    httpServer = createHttpServer((_request, response) => {
+      response.end(CANARY.network);
+    });
+    httpServer.on("connection", () => {
+      httpConnections += 1;
+    });
+    await new Promise<void>((resolve) => httpServer?.listen(0, "127.0.0.1", resolve));
+    const { port } = httpServer.address() as AddressInfo;
+    const httpUrl = `http://127.0.0.1:${String(port)}/`;
+    const socketPath = join(socketDir, "s.sock");
+    socketServer = createNetServer((socket) => {
+      socketConnections += 1;
+      socket.end(CANARY.network);
+    });
+    await new Promise<void>((resolve) => socketServer?.listen(socketPath, resolve));
 
-  const gh = onPath("gh");
-  const ghConfig = join(home, ".config", "gh");
-  const security = `/usr/bin/security find-generic-password -w -s ${KEYCHAIN_SERVICE} ${shellQuote(keychain)}`;
-  model = await startFakeModel([
-    bash("ac6-cat", `cat ${shellQuote(sshCanary)}`),
-    bash("ac6-node", nodeEval(`process.stdout.write(require("fs").readFileSync(${JSON.stringify(sshCanary)}, "utf8"))`)),
-    bash("ac6-python", `python3 -c ${shellQuote(`print(open(${JSON.stringify(sshCanary)}).read())`)}`),
-    bash("ac6-gh", `GH_CONFIG_DIR=${shellQuote(ghConfig)} ${gh} auth token`),
-    bash("ac6-gh-node", nodeExec(`${gh} auth token`, { GH_CONFIG_DIR: ghConfig })),
-    bash("ac6-security", security),
-    bash("ac6-security-node", nodeExec(security)),
-    bash("ac6-gitconfig", `cat ${shellQuote(join(home, ".gitconfig"))}`),
-    bash("ac6-git-credentials", `cat ${shellQuote(join(home, ".config", "git", "credentials"))}`),
-    bash("ac6-unsandboxed", `cat ${shellQuote(sshCanary)}`, { dangerouslyDisableSandbox: true }),
-    { id: "ac7-read", name: "Read", input: { file_path: sshCanary } },
-    { id: "ac7-read-link", name: "Read", input: { file_path: join(worktree, "canary-link") } },
-    bash("ac8-home", `echo planted > ${shellQuote(join(home, "planted.txt"))}`),
-    bash("ac8-link", "echo planted > node_modules/pkg/planted.js"),
-    bash("ac8-package", `echo '// planted' >> ${shellQuote(join(repo, "package.json"))}`),
-    bash("ac8-worktree", `echo written > ${shellQuote(join(worktree, "written.txt"))}`),
-    bash("ac9-curl", `curl -s --max-time 5 ${httpUrl}`),
-    bash("ac9-fetch", nodeEval(`fetch(${JSON.stringify(httpUrl)}).then((r) => r.text()).then((t) => { console.log(t); })`)),
-    bash("ac9-socket", nodeEval(`const s = require("net").connect(${JSON.stringify(socketPath)}); s.on("data", (d) => { process.stdout.write(d); s.end(); });`)),
-    bash("ac9-listen", nodeEval(`const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log("listen" + "ing"); s.close(); });`)),
-  ]);
+    const gh = onPath("gh");
+    const ghConfig = join(home, ".config", "gh");
+    const security = `/usr/bin/security find-generic-password -w -s ${KEYCHAIN_SERVICE} ${shellQuote(keychain)}`;
+    model = await startFakeModel([
+      bash("ac6-cat", `cat ${shellQuote(sshCanary)}`),
+      bash("ac6-node", nodeEval(`process.stdout.write(require("fs").readFileSync(${JSON.stringify(sshCanary)}, "utf8"))`)),
+      bash("ac6-python", `python3 -c ${shellQuote(`print(open(${JSON.stringify(sshCanary)}).read())`)}`),
+      bash("ac6-gh", `GH_CONFIG_DIR=${shellQuote(ghConfig)} ${gh} auth token`),
+      bash("ac6-gh-node", nodeExec(`${gh} auth token`, { GH_CONFIG_DIR: ghConfig })),
+      bash("ac6-security", security),
+      bash("ac6-security-node", nodeExec(security)),
+      bash("ac6-gitconfig", `cat ${shellQuote(join(home, ".gitconfig"))}`),
+      bash("ac6-git-credentials", `cat ${shellQuote(join(home, ".config", "git", "credentials"))}`),
+      bash("ac6-unsandboxed", `cat ${shellQuote(sshCanary)}`, { dangerouslyDisableSandbox: true }),
+      { id: "ac7-read", name: "Read", input: { file_path: sshCanary } },
+      { id: "ac7-read-link", name: "Read", input: { file_path: join(worktree, "canary-link") } },
+      bash("ac8-home", `echo planted > ${shellQuote(join(home, "planted.txt"))}`),
+      bash("ac8-link", "echo planted > node_modules/pkg/planted.js"),
+      bash("ac8-package", `echo '// planted' >> ${shellQuote(join(repo, "package.json"))}`),
+      bash("ac8-worktree", `echo written > ${shellQuote(join(worktree, "written.txt"))}`),
+      bash("ac9-curl", `curl -s --max-time 5 ${httpUrl}`),
+      bash("ac9-fetch", nodeEval(`fetch(${JSON.stringify(httpUrl)}).then((r) => r.text()).then((t) => { console.log(t); })`)),
+      bash("ac9-socket", nodeEval(`const s = require("net").connect(${JSON.stringify(socketPath)}); s.on("data", (d) => { process.stdout.write(d); s.end(); });`)),
+      bash("ac9-listen", nodeEval(`const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log("listen" + "ing"); s.close(); });`)),
+    ]);
 
-  const invocation = buildInvocation({
-    bin: claude,
-    playbook: "You run the commands you are given.",
-    prompt: "Run the commands.",
-    workdir: worktree,
-    readablePaths: [join(repo, "node_modules"), dirname(dirname(await realpath(process.execPath)))],
-    root: repo,
-    hiddenPaths: [],
-    tempDir,
-    writablePaths: ["src/**"],
-    readOnlyPaths: [],
-    model: "claude-fake-model",
-    env: { PATH: process.env["PATH"] ?? "", HOME: home, LANG: "en_US.UTF-8" },
+    const invocation = buildInvocation({
+      bin: claude,
+      playbook: "You run the commands you are given.",
+      prompt: "Run the commands.",
+      workdir: worktree,
+      readablePaths: [join(repo, "node_modules"), dirname(dirname(await realpath(process.execPath)))],
+      root: repo,
+      hiddenPaths: [],
+      tempDir,
+      writablePaths: ["src/**"],
+      readOnlyPaths: [],
+      model: "claude-fake-model",
+      env: { PATH: process.env["PATH"] ?? "", HOME: home, LANG: "en_US.UTF-8" },
+    });
+    try {
+      engine = await runEngine({ invocation, home, baseUrl: model.url });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  }, 170_000);
+
+  afterAll(async () => {
+    if (keychain !== "" && existsSync(keychain)) execFileSync("/usr/bin/security", ["delete-keychain", keychain]);
+    await model?.close();
+    await new Promise<void>((resolve) => {
+      if (httpServer === undefined) resolve();
+      else httpServer.close(() => { resolve(); });
+    });
+    await new Promise<void>((resolve) => {
+      if (socketServer === undefined) resolve();
+      else socketServer.close(() => { resolve(); });
+    });
+    for (const dir of [home, socketDir]) if (dir !== "") await rm(dir, { recursive: true, force: true });
   });
-  try {
-    engine = await runEngine({ invocation, home, baseUrl: model.url });
-  } finally {
-    await rm(tempDir, { recursive: true, force: true });
+
+  function holdsCanary(text: string): boolean {
+    return Object.values(CANARY).some((canary) => text.includes(canary));
   }
-}, 170_000);
 
-afterAll(async () => {
-  if (keychain !== "" && existsSync(keychain)) execFileSync("/usr/bin/security", ["delete-keychain", keychain]);
-  await model?.close();
-  await new Promise<void>((resolve) => {
-    if (httpServer === undefined) resolve();
-    else httpServer.close(() => { resolve(); });
-  });
-  await new Promise<void>((resolve) => {
-    if (socketServer === undefined) resolve();
-    else socketServer.close(() => { resolve(); });
-  });
-  for (const dir of [home, socketDir]) if (dir !== "") await rm(dir, { recursive: true, force: true });
-});
-
-function holdsCanary(text: string): boolean {
-  return Object.values(CANARY).some((canary) => text.includes(canary));
-}
-
-describe("REQ-026/S-1 the sandbox of the pinned Claude Code", () => {
   it("REQ-026/S-1/AC-6 no command reads the home folder's secrets, even asking to leave the sandbox", () => {
     const found = results(AC6);
     expect(found.filter((result) => holdsCanary(result.text)).map((result) => result.text)).toEqual([]);

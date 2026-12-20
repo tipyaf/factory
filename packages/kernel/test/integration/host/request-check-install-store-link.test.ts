@@ -1,9 +1,16 @@
+import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { LoopConfig } from "../../../src/story/config.ts";
 import { readLoopConfig } from "../../../src/story/config.ts";
 import type { RequestCheckReport } from "../../../src/story/request.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 type InstallChecks = (root: string, worktree: string, config: LoopConfig) => Promise<RequestCheckReport[]>;
 
@@ -28,7 +35,7 @@ describe("REQ-026/S-4 the install cannot reach outside the store through a link 
   let base = "";
 
   beforeEach(async () => {
-    base = await realpath(await mkdtemp("/private/tmp/fx-store-link-"));
+    base = await realpath(await mkdtemp(join(testTempRoot(), "fx-store-link-")));
   });
 
   afterEach(async () => {

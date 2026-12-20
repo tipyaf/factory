@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,14 +8,19 @@ import { buildInvocation } from "../../../src/engine/claude-code.ts";
 import { startFakeModel } from "../../support/fake-model.ts";
 import { pinnedClaude, runEngine, shellQuote } from "../../support/host-engine.ts";
 
-describe("REQ-026/S-1 a command that cannot be sandboxed", () => {
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
+
+describe.runIf(process.platform === "darwin")("REQ-026/S-1 a command that cannot be sandboxed", () => {
   it("REQ-026/S-1/AC-10 does not run when the engine itself runs inside another sandbox", async () => {
     const claude = pinnedClaude();
     const tag = randomUUID().replace(/-/g, "");
     const canary = `FXCANARYSSH${tag}`;
     const marker = `FXMARKER${tag}42`;
     const home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
-    const tempDir = await mkdtemp("/private/tmp/fx-agent-");
+    const tempDir = await mkdtemp(join(testTempRoot(), "fx-agent-"));
     try {
       const sshCanary = join(home, ".ssh", "id_canary");
       await mkdir(dirname(sshCanary), { recursive: true });
