@@ -87,6 +87,7 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
         const entry = line.trim();
         if (entry !== "" && !entry.startsWith("#") && (await exists(join(replayTree, entry)))) present.add(entry);
       }
+      await rm(list, { force: true });
       await writeFile(list, replayMacosList(text, (entry) => present.has(entry)));
     }
     await linkDependencies(root, replayTree);
