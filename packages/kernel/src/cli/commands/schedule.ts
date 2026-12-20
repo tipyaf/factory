@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { listRequests, readStanding, readWorld } from "../../loop/schedule-state.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
@@ -19,12 +19,24 @@ function located(path: string, found: readonly Problem[]): ScheduleProblem[] {
   return found.map((item) => ({ path: item.path ?? path, line: item.line, code: item.code, message: item.message }));
 }
 
+/** The text of the backlog: undefined when the file is absent, a problem when it cannot be read. */
+async function readBacklogText(root: string): Promise<{ text: string | undefined } | { problem: ScheduleProblem }> {
+  try {
+    return { text: await readFile(join(root, BACKLOG), "utf8") };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { text: undefined };
+    const message = error instanceof Error ? error.message : String(error);
+    return { problem: { path: BACKLOG, line: 1, code: "SCHEDULE_STATE_INVALID", message: `cannot read the backlog: ${message}` } };
+  }
+}
+
 /** `fx schedule plan [--open-pr]`: prints what one tick would start and why the others wait; it writes and starts nothing (REQ-033/S-8). */
 async function plan(root: string, openPr: boolean, json: boolean, io: Pick<CommandContext, "stdout">): Promise<number> {
   const config = readSchedulerConfig((await nodeFs.readText(join(root, PROJECT))) ?? "");
-  const parsed = parseBacklog(await nodeFs.readText(join(root, BACKLOG)), await listRequests(root));
+  const read = await readBacklogText(root);
+  const parsed = "problem" in read ? { backlog: { order: [], after: {} } as Backlog, problems: [] as Problem[] } : parseBacklog(read.text, await listRequests(root));
   const backlog: Backlog = parsed.backlog;
-  const problems = [...located(BACKLOG, parsed.problems), ...located(PROJECT, config.problems)];
+  const problems = [...("problem" in read ? [read.problem] : []), ...located(BACKLOG, parsed.problems), ...located(PROJECT, config.problems)];
   const now = (): string => new Date().toISOString();
   const world = problems.length > 0 ? { requests: [], problems: [] } : await readWorld(root, now, backlog);
   const distinct = distinctProblems([...problems, ...world.problems]);

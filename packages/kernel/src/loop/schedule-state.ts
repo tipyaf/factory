@@ -231,7 +231,7 @@ async function branchStateOf(root: string, request: string, main: string): Promi
 async function changedOnMain(root: string, request: string, main: string): Promise<string[]> {
   const base = await git(["merge-base", `refs/heads/fx/${request}/integration`, main], root);
   if (base.code !== 0) return [];
-  const diff = await git(["diff", "--name-only", base.stdout.trim(), main], root);
+  const diff = await git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", base.stdout.trim(), main], root);
   return diff.code === 0 ? diff.stdout.split("\n").filter((line) => line !== "") : [];
 }
 
