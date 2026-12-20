@@ -1,5 +1,5 @@
 export interface PinProblem {
-  readonly code: "PIN_MISSING" | "PIN_DISAGREE" | "PIN_NOT_EXACT" | "PIN_NOT_V7" | "LOCK_STALE" | "MANIFEST_INVALID";
+  readonly code: "PIN_MISSING" | "PIN_DISAGREE" | "PIN_NOT_EXACT" | "PIN_NOT_V7" | "LOCK_STALE" | "MANIFEST_INVALID" | "ENGINE_PIN_MISSING" | "TOOLCHAIN_PIN_MISMATCH";
   readonly message: string;
   readonly file?: string;
 }
@@ -149,4 +149,74 @@ export function checkToolchainPins(manifests: readonly PinManifest[], lock: stri
   }
   if (values.length === 1) problems.push(...lockProblems(first.value, entries, lock));
   return { pin: values.length === 1 ? first.value : undefined, problems };
+}
+
+const SHA256 = /^[0-9a-f]{64}$/;
+const KERNEL_FILE = "packages/kernel/package.json";
+const VERSIONS_FILE = "box/versions.env";
+
+/** The hash of `<platform>-<arch>` in the parsed `fx.claudeCodeSha256` map, or the problem when it is absent or not 64 lowercase hex characters. Pure. */
+export function claudePin(pins: Readonly<Record<string, unknown>>, platform: string, arch: string): string | PinProblem {
+  const key = `${platform}-${arch}`;
+  const value = Object.hasOwn(pins, key) ? pins[key] : undefined;
+  if (typeof value === "string" && SHA256.test(value)) return value;
+  return { code: "ENGINE_PIN_MISSING", file: KERNEL_FILE, message: `fx.claudeCodeSha256 has no 64-hex SHA-256 for ${key}` };
+}
+
+/** `export`, `readonly` or `declare` (with flags) before `NAME=value`, which the shell applies as an assignment. */
+const DECLARATION_PREFIX = /^(?:export|readonly|declare(?:\s+-[A-Za-z]+)*)\s+/;
+
+function envValue(text: string, name: string): string | undefined {
+  let found: string | undefined;
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim().replace(DECLARATION_PREFIX, "");
+    if (trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq > 0 && trimmed.slice(0, eq) === name) found = trimmed.slice(eq + 1);
+  }
+  return found;
+}
+
+const BOX_VARIABLES = [
+  { variable: "CLAUDE_CODE_SHA256_ARM64", platform: "linux", arch: "arm64" },
+  { variable: "CLAUDE_CODE_SHA256_X64", platform: "linux", arch: "x64" },
+] as const;
+
+function kernelMissing(message: string): PinProblem[] {
+  return [{ code: "ENGINE_PIN_MISSING", file: KERNEL_FILE, message }];
+}
+
+/**
+ * Compares the Linux hashes of `fx.claudeCodeSha256` (text of `packages/kernel/package.json`) with those of `box/versions.env`.
+ * Each input is a file text or `undefined` when the file is absent; fails closed: a missing or unreadable input is a problem. Pure.
+ */
+export function checkClaudePins(kernelManifest: string | undefined, versionsEnv: string | undefined): readonly PinProblem[] {
+  if (kernelManifest === undefined) return kernelMissing(`${KERNEL_FILE} is missing`);
+  let json: unknown;
+  try {
+    json = JSON.parse(kernelManifest);
+  } catch {
+    return kernelMissing(`${KERNEL_FILE} is not valid JSON`);
+  }
+  const fx: unknown = typeof json === "object" && json !== null ? (json as Record<string, unknown>)["fx"] : undefined;
+  const pins: unknown = typeof fx === "object" && fx !== null ? (fx as Record<string, unknown>)["claudeCodeSha256"] : undefined;
+  if (typeof pins !== "object" || pins === null || Array.isArray(pins)) {
+    return kernelMissing("fx.claudeCodeSha256 is not a map of <platform>-<arch> to SHA-256");
+  }
+  const map = pins as Record<string, unknown>;
+  const problems: PinProblem[] = [];
+  const hashes = BOX_VARIABLES.map((entry) => ({ ...entry, hash: claudePin(map, entry.platform, entry.arch) }));
+  for (const { hash } of hashes) if (typeof hash !== "string") problems.push(hash);
+  if (versionsEnv === undefined) {
+    problems.push({ code: "TOOLCHAIN_PIN_MISMATCH", file: VERSIONS_FILE, message: `${VERSIONS_FILE} is missing` });
+    return problems;
+  }
+  for (const { variable, platform, arch, hash } of hashes) {
+    const value = envValue(versionsEnv, variable);
+    if (value === undefined) problems.push({ code: "TOOLCHAIN_PIN_MISMATCH", file: VERSIONS_FILE, message: `${VERSIONS_FILE} has no ${variable}` });
+    else if (typeof hash === "string" && value !== hash) {
+      problems.push({ code: "TOOLCHAIN_PIN_MISMATCH", file: VERSIONS_FILE, message: `${VERSIONS_FILE} ${variable} differs from fx.claudeCodeSha256["${platform}-${arch}"]` });
+    }
+  }
+  return problems;
 }

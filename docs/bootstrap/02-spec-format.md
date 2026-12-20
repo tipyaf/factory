@@ -320,6 +320,29 @@ JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overri
 
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored.
 
+## Scheduler files (from lot 2.11)
+
+The files that `fx schedule` reads and writes (REQ-033).
+
+`.factory/backlog.yaml` is written by hand and holds `format: 1`, `order` (the request IDs in the rank the person wants, first first) and `after` (a map from a request ID to the request IDs that must be delivered before it starts). An unknown ID, a duplicate in `order`, a cycle in `after` or an unsupported `format` is a problem and the scheduler starts nothing.
+
+The key `scheduler.max_parallel` of `.factory/project.yaml` is the ceiling of units that run at once; it defaults to 1.
+
+Four step records, in `steps.jsonl`, each with `at`, `level`, `target` and `step`:
+
+- `scheduled`: the scheduler started a unit (`target` is the request or the story; `stage` names the stage).
+- `schedule_ended`: a run of one request's stage ended; `stage`, `reason` and `exit` say how. The `reason` is one of `done` (the stage is complete), `no-progress` (it ended and nothing moved), `paused` (a usage limit; it waits), `cap` (a cap of `project.yaml` was reached), `failed` (the child failed or got stuck) and `stopped` (the person asked for it with `fx schedule stop`). `no-progress`, `cap` and `failed` block the request until a `schedule_resumed`.
+- `schedule_held`: `fx schedule hold` (`by` is `git config user.name`, `unknown` when empty; `reason` is optional). The request starts nothing more until a `schedule_resumed`.
+- `schedule_resumed`: `fx schedule resume` on a held or blocked request (`by` as above).
+
+The files under `.fx/scheduler/` are not committed and are created private (folder `0700`, files `0600`), without following a link:
+
+- `.fx/scheduler/lease.json`: the lease of the running scheduler (`format`, `token`, `pid`, `host`, `startedAt`); it is renewed while the scheduler runs.
+- `.fx/scheduler/stop`: the marker that `fx schedule stop` creates; the scheduler ends its children and its lease at its next wake-up and removes it.
+- `.fx/scheduler/takeover`: held for the moment a scheduler takes over a stale lease; it is never broken.
+- `.fx/scheduler/children.json`: the token and the children the scheduler started, so that the next scheduler finds those of a scheduler that died.
+- `.fx/scheduler/commands/<pid>.json`: one file for each guarded command that runs (`pid`, `startedAt`, `command`, `scheduled`); the scheduler waits for the ones with `scheduled` false.
+
 ## Playbook file (from W1)
 
 One file per agent, `packages/kernel/playbooks/<agent>.md`, engine-independent (ADR-0057). Front matter declares the agent (design section 02); the body is the instructions passed to the engine, without the front matter.

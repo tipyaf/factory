@@ -39,6 +39,7 @@ const STEP_NAMES = [
   "review_superseded", "paused", "red_refused", "environment_refused", "request_checked", "acceptance_fix", "pr_opened",
   "alert", "verify", "spec_written", "spec_gated", "architect_written", "architect_gated", "context_restart",
   "context_alert", "context_tuned", "restarted", "breakdown_written", "breakdown_gated", "design_written", "design_gated", "design_validated",
+  "scheduled", "schedule_held", "schedule_resumed", "schedule_ended",
 ] as const satisfies readonly StepName[];
 
 /** Fails to compile when `StepName` has a name `STEP_NAMES` does not list. */

@@ -268,27 +268,27 @@ mutants:
     replacement: 'false'
     reason: 'A mapping comes back as the same node, and anything else is not a mapping either way.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 74
+    line: 120
     mutator: Regex
     replacement: '/(.)\/$/'
     reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 77
+    line: 123
     mutator: Regex
     replacement: '/(.)\/$/'
     reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 87
+    line: 133
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 87
+    line: 133
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 209
+    line: 259
     mutator: EqualityOperator
     replacement: 'index <= path.length'
     reason: 'In unsafeCharacter, at index === path.length charCodeAt is NaN and every comparison of the condition is false.'

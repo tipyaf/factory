@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,6 +8,11 @@ import { openStory } from "../../../src/loop/story-context.ts";
 import { storyTestPaths } from "../../../src/loop/story-tests.ts";
 import { shellQuote } from "../../support/host-engine.ts";
 import { fx, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 const PROFILE = [
   "format: 1",
@@ -32,9 +39,9 @@ function testOf(source: string): string {
   ].join("\n");
 }
 
-describe("REQ-026/S-7 the loop never runs a host test", () => {
+describe.runIf(process.platform === "darwin")("REQ-026/S-7 the loop never runs a host test", () => {
   it("REQ-026/S-7/AC-2 the story's test paths and the green step's checks leave the host test out, and fx check impacted still lists it", async () => {
-    const tools = await realpath(await mkdtemp("/private/tmp/fx-pnpm-"));
+    const tools = await realpath(await mkdtemp(join(testTempRoot(), "fx-pnpm-")));
     const savedPath = process.env["PATH"];
     try {
       await withStoryRepo(

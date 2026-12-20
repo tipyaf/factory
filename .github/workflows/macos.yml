@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeVersion")
-          sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256")
+          sha256=$(node -p "require('./packages/kernel/package.json').fx.claudeCodeSha256['darwin-arm64']")
           folder="$RUNNER_TEMP/claude-code"
           mkdir -p "$folder"
           curl -fsSL -o "$folder/claude" "https://downloads.claude.ai/claude-code-releases/${version}/darwin-arm64/claude"

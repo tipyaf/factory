@@ -120,8 +120,9 @@ async function contents(dir: string): Promise<string[]> {
   return lines;
 }
 
+/** This process's probe folders; other processes (guarded fx commands of tests running in parallel) probe in the same folder. */
 async function probeFolders(): Promise<string[]> {
-  return (await readdir(tmpdir())).filter((name: string) => name.startsWith("fx-probe-"));
+  return (await readdir(tmpdir())).filter((name: string) => name.startsWith(`fx-probe-${String(process.pid)}-`));
 }
 
 /** Records every hook call, then runs the given hook. */

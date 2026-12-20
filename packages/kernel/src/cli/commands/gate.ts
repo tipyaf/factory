@@ -71,7 +71,7 @@ export async function projectLevel(root: string): Promise<string> {
   return readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "unknown";
 }
 
-async function gitUser(cwd: string): Promise<string> {
+export async function gitUser(cwd: string): Promise<string> {
   try {
     const { stdout } = await promisify(execFile)("git", ["config", "user.name"], { cwd });
     return stdout.trim() === "" ? "unknown" : stdout.trim();

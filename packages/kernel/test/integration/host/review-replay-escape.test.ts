@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -5,6 +7,11 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { replayAll } from "../../../src/loop/review.ts";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 const CANARY = `FXCANARYDEV${randomUUID().replace(/-/g, "")}`;
 
@@ -22,12 +29,12 @@ function git(args: readonly string[], cwd: string): void {
 const text = (path: string): Promise<string> => readFile(path, "utf8").catch(() => "");
 
 beforeAll(async () => {
-  home = await realpath(await mkdtemp("/private/tmp/fx-home-"));
+  home = await realpath(await mkdtemp(join(testTempRoot(), "fx-home-")));
   // A folder of the home that the denylist does not name, as ~/Dev is.
   canaryDir = join(home, "Dev", "canary");
   await mkdir(canaryDir, { recursive: true });
   await writeFile(join(canaryDir, "s.txt"), CANARY);
-  parent = await realpath(await mkdtemp("/private/tmp/fx-main-"));
+  parent = await realpath(await mkdtemp(join(testTempRoot(), "fx-main-")));
   root = join(parent, "demo");
   await mkdir(root);
   await writeFile(join(root, "README.md"), "demo\n");

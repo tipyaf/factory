@@ -82,3 +82,28 @@ regexes = ['''^~/\.config/factory/[A-Za-z0-9_-]+\.env$''']
 description = "Source code: `password: expression` is syntax"
 targetRules = ["factory-password-yaml"]
 paths = ['''(?i)\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|pyi|rb|go|rs|java|kts?|scala|groovy|swift|cs|fs|php|dart|lua|ex|exs|c|h|cc|cpp|hpp|m|mm)$''']
+
+# Fake scheduler lease tokens in the REQ-033 tests (lot 2.11): sequential hex
+# strings, never real tokens, that gitleaks' generic-api-key rule flags. They sit
+# in the history of the story commits, so changing them now would not help.
+# Only these 3 exact values, only in these 6 exact files, only for that rule
+# (condition AND): any other value in the same files is still found
+# (scripts/secret-guard-canaries.sh).
+[[allowlists]]
+description = "REQ-033 tests: fake scheduler lease tokens"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = [
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^fedcba9876543210fedcba9876543210$''',
+  '''^00112233445566778899aabbccddeeff$''',
+]
+paths = [
+  '''(?:^|/)packages/kernel/test/integration/cli/schedule-guard-run\.test\.ts$''',
+  '''(?:^|/)packages/kernel/test/integration/story/schedule-lock\.test\.ts$''',
+  '''(?:^|/)packages/kernel/test/integration/story/schedule-run-recover\.test\.ts$''',
+  '''(?:^|/)packages/kernel/test/integration/story/schedule-run-stop\.test\.ts$''',
+  '''(?:^|/)packages/kernel/test/unit/story/schedule-lease\.test\.ts$''',
+  '''(?:^|/)packages/kernel/test/unit/story/schedule-stop\.test\.ts$''',
+]
