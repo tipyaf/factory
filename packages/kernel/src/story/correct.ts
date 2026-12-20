@@ -2,6 +2,7 @@ import { checkCause, MIN_REASON_LENGTH } from "../gate/override.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { Actor, CorrectionRecord, OverrideCause } from "../state/records.ts";
+import { currentReview } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
 export interface CorrectOptions {
@@ -33,6 +34,8 @@ export interface CorrectInput extends CorrectOptions {
   readonly by: string;
   readonly level: string;
   readonly at: string;
+  /** True when the target has an open defect: the route `fx story retry --new-review` needs one. */
+  readonly defectOpen?: boolean;
 }
 
 export type CorrectionPlan = { readonly ok: false; readonly problems: readonly Problem[] } | { readonly ok: true; readonly correction: CorrectionRecord };
@@ -41,7 +44,11 @@ export type CorrectionPlan = { readonly ok: false; readonly problems: readonly P
 export function planCorrection(input: CorrectInput): CorrectionPlan {
   const problems: Problem[] = [];
   if (!input.steps.some((step) => step.target === input.target && step.step === "landed")) {
-    problems.push(problem("CORRECT_NOT_LANDED", `${input.target} has not landed: correct it with fx story retry or fx gate override`, 1));
+    const route = input.defectOpen === true && currentReview(input.steps, input.target) !== undefined;
+    const message = route
+      ? `${input.target} has not landed: commit the person's fix on its branch (host test files, or a code fix with the subject "feat(${input.target}): review fix"), then run fx story retry ${input.target} --reason "<text>" --cause <cause> --new-review to withdraw the review and its proofs, or use fx gate override`
+      : `${input.target} has not landed: correct it with fx story retry or fx gate override`;
+    problems.push(problem("CORRECT_NOT_LANDED", message, 1));
   }
   const reason = input.reason.trim();
   if (reason.length < MIN_REASON_LENGTH) {

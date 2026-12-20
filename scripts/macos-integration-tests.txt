@@ -56,11 +56,13 @@ packages/kernel/test/integration/story/amend-request.test.ts
 packages/kernel/test/integration/story/amend-review.test.ts
 packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
+packages/kernel/test/integration/story/correct-route.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
 packages/kernel/test/integration/story/design-validate.test.ts
 packages/kernel/test/integration/story/diagnosis.test.ts
 packages/kernel/test/integration/story/discard-reason.test.ts
+packages/kernel/test/integration/story/fix-budget-host.test.ts
 packages/kernel/test/integration/story/fix-budget.test.ts
 packages/kernel/test/integration/story/fix-changed-test.test.ts
 packages/kernel/test/integration/story/fix-dispute.test.ts

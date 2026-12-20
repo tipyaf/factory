@@ -31,11 +31,11 @@ export interface StoryRun {
   readonly entries: readonly RunEntry[];
 }
 
-async function readOverrides(root: string): Promise<OverrideRecord[]> {
+export async function readOverrides(root: string): Promise<OverrideRecord[]> {
   return parseJsonLines<OverrideRecord>((await nodeFs.readText(join(root, OVERRIDES_FILE))) ?? "");
 }
 
-async function readAnswers(root: string): Promise<AnswerRecord[]> {
+export async function readAnswers(root: string): Promise<AnswerRecord[]> {
   return answersOf(parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, QUESTIONS_FILE))) ?? ""));
 }
 

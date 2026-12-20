@@ -13,6 +13,7 @@ import { readProjectBudget, readTestBudget, testBudget } from "../story/config.t
 import { testTitles } from "../check/coverage.ts";
 import { checkRed, isUnder, storyTestFiles, titleNamesCriterion } from "../story/red.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
+import { isHostTest } from "../story/host-tests.ts";
 import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
@@ -69,8 +70,9 @@ async function fixBudget(context: StoryContext): Promise<number> {
 }
 
 /** The titles of the story's test files at the branch tip that name each criterion. */
-async function titleCounts(context: StoryContext, criteria: readonly string[]): Promise<Record<string, number>> {
-  const titles = Object.values(await storyTestSources(context, context.names.worktree)).flatMap((source) => testTitles(source));
+async function titleCounts(context: StoryContext, criteria: readonly string[], hostOnly = false): Promise<Record<string, number>> {
+  const sources = Object.entries(await storyTestSources(context, context.names.worktree)).filter(([path]) => !hostOnly || isHostTest(path, context.componentPath));
+  const titles = sources.flatMap(([, source]) => testTitles(source));
   return Object.fromEntries(criteria.map((criterion) => [criterion, titles.filter((title) => titleNamesCriterion(title, criterion)).length]));
 }
 
@@ -201,8 +203,9 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const subject = `test(${target}): review`;
   const budget = await fixBudget(context);
   const counts = await titleCounts(context, findingCriteria(findings));
+  const hostCounts = await titleCounts(context, findingCriteria(findings), true);
   const baselineFailing = await baselineFailures(context);
-  const withFull = (list: readonly Problem[]): readonly Problem[] => [...list, ...fullBudgetProblems({ problems: list, criteria: findingCriteria(findings), titleCounts: counts, budget, target })];
+  const withFull = (list: readonly Problem[]): readonly Problem[] => [...list, ...fullBudgetProblems({ problems: list, criteria: findingCriteria(findings), titleCounts: counts, hostTitleCounts: hostCounts, budget, target })];
   let problems: readonly Problem[] = [];
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
