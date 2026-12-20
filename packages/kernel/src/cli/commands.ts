@@ -1,3 +1,4 @@
+import { boxCommand } from "./commands/box.ts";
 import { checkCommand } from "./commands/check.ts";
 import { contextCommand } from "./commands/context.ts";
 import { designCommand } from "./commands/design.ts";
@@ -32,5 +33,6 @@ export function defaultRegistry(): Registry {
   registry.register(contextCommand);
   registry.register(designCommand);
   registry.register(scheduleCommand);
+  registry.register(boxCommand);
   return registry;
 }
