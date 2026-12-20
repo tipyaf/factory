@@ -9,6 +9,10 @@
 # ADR-0071 will move these files to the Linux box; the list then shrinks.
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
+packages/kernel/test/integration/cli/schedule-guard-run.test.ts
+packages/kernel/test/integration/cli/schedule-guard.test.ts
+packages/kernel/test/integration/cli/schedule-hold.test.ts
+packages/kernel/test/integration/cli/schedule-stop.test.ts
 packages/kernel/test/integration/cli/spec-check-dossier.test.ts
 packages/kernel/test/integration/cli/spec-check-plan.test.ts
 packages/kernel/test/integration/engine/make-temp-dir.test.ts
