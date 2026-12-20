@@ -280,3 +280,10 @@ lots:
     requests: [REQ-047]
     depends_on: []
     summary: "Kernel hotfix of the commit order: a person's commit after red that changes only host test files (`*.test.ts` under `test/integration/host/`) no longer breaks `COMMIT_ORDER`, so REQ-045/S-1 can land; mixed commits and kernel step commits are checked as today"
+  - id: "hotfix-REQ-049"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-049]
+    depends_on: []
+    estimate: { build_usd: 16.8, gates_usd: 2 }
+    summary: "Kernel hotfix of the recurring W2 blockers (UN-30 efficiency, user decision 2026-12-20, hotfix lane ADR-0067; built before lot 2.16): a person's commit of any host-folder file passes `COMMIT_ORDER` with lint tripwires on the folder, the specs gate refuses a predicted support file under the component's `test/` folder, `CORRECT_NOT_LANDED` and `FIX_BUDGET_FULL` name the person route (`fx story retry --new-review`), the proof replay drops the macOS list entries of tests it does not hold, `fx story retry --cause spec` refuses a red commit written for an older story text (`RETRY_RED_KEPT`, `--keep-red`), the platform guard follows `withStoryRepo` wrappers in `test/support`, and equivalent mutants are keyed by the text of their line"
