@@ -17,7 +17,7 @@ interface LinuxFacts {
   readonly agentTools?: { readonly bwrap: string | null; readonly socat: string | null; readonly unsafeEntry?: string };
 }
 
-type Kind = "plain" | "link" | "missing";
+type Kind = "plain" | "link" | "missing" | "unreadable";
 
 interface SandboxInput {
   readonly platform: string;
@@ -39,14 +39,14 @@ type SandboxResult = { readonly argv?: readonly string[]; readonly env?: Readonl
 
 interface Entry {
   readonly path: string;
-  readonly type: "dir" | "file" | "link" | "other" | "missing";
+  readonly type: "dir" | "file" | "link" | "other" | "missing" | "unreadable";
   readonly dev: number;
   readonly ino: number;
 }
 
 type Facts = Readonly<Record<string, readonly Entry[]>>;
 type Repair = { readonly unlink: string } | { readonly rm: string };
-type Change = { readonly problems: readonly Problem[]; readonly repairs: readonly Repair[] };
+type Change = { readonly problems: readonly Problem[]; readonly repairs: readonly Repair[]; readonly changed?: readonly string[] };
 
 interface ModeFacts {
   readonly problems: readonly Problem[];
@@ -266,5 +266,60 @@ describe("REQ-045/S-3 the pure decisions on destinations and protected changes",
     );
     expect(folder.problems).toEqual([]);
     expect(folder.repairs).toEqual([]);
+  });
+
+  it("REQ-045/S-3/AC-9 an unreadable entry is its own kind, refused, changed with no repair, and changed lists only the changed paths", () => {
+    const unreadable = [entry("/w/c", "dir", 1, 20), entry("/w/c/h", "unreadable")];
+    expect(destinationKinds({ "/w/c/h": unreadable })).toEqual({ "/w/c/h": "unreadable" });
+
+    const refused = commandSandbox({
+      ...INPUT,
+      workdir: "/w",
+      writablePaths: ["/w"],
+      protectedPaths: ["/w/c/h"],
+      destinations: { "/w/c/h": "unreadable" },
+    });
+    expect(refused.argv).toBeUndefined();
+    expect(codes(refused.problems)).toEqual(["ENGINE_SANDBOX_PATH_UNSAFE"]);
+    expect(refused.problems?.[0]?.message).toContain("/w/c/h cannot be checked: a folder on its way cannot be read");
+
+    const j = protectedChange(
+      { "/w/c/t/h": [entry("/w/c", "dir", 1, 20), entry("/w/c/t", "missing"), entry("/w/c/t/h", "missing")] },
+      { "/w/c/t/h": [entry("/w/c", "dir", 1, 20), entry("/w/c/t", "dir", 1, 23), entry("/w/c/t/h", "unreadable")] },
+    );
+    expect(codes(j.problems)).toEqual(["ENGINE_SANDBOX_PROTECTED_CHANGED"]);
+    expect(j.problems[0]?.message).toContain("/w/c/t/h");
+    expect(j.repairs).toEqual([]);
+    expect(j.changed).toEqual(["/w/c/t/h"]);
+
+    const changedOf = (before: Facts, after: Facts): unknown => protectedChange(before, after).changed;
+    expect(changedOf({ "/w/.git": [entry("/w/.git", "dir", 1, 10)] }, { "/w/.git": [entry("/w/.git", "dir", 1, 10)] })).toEqual([]);
+    expect(changedOf({ "/w/.gitmodules": [entry("/w/.gitmodules", "missing")] }, { "/w/.gitmodules": [entry("/w/.gitmodules", "file", 1, 11)] })).toEqual(["/w/.gitmodules"]);
+    expect(
+      changedOf(
+        { "/w/c/t": [entry("/w/c", "dir", 1, 20), entry("/w/c/t", "dir", 1, 21)] },
+        { "/w/c/t": [entry("/w/c", "dir", 1, 20), entry("/w/c/t", "link", 1, 30)] },
+      ),
+    ).toEqual(["/w/c/t"]);
+    expect(
+      changedOf(
+        { "/w/c/h": [entry("/w/c", "dir", 1, 20), entry("/w/c/h", "dir", 1, 22)] },
+        { "/w/c/h": [entry("/w/c", "dir", 1, 40), entry("/w/c/h", "dir", 1, 41)] },
+      ),
+    ).toEqual(["/w/c/h"]);
+    expect(
+      changedOf(
+        { "/w/c/t/h": [entry("/w/c", "dir", 1, 20), entry("/w/c/t", "missing"), entry("/w/c/t/h", "missing")] },
+        { "/w/c/t/h": [entry("/w/c", "dir", 1, 20), entry("/w/c/t", "dir", 1, 23), entry("/w/c/t/h", "missing")] },
+      ),
+    ).toEqual([]);
+
+    const both = protectedChange(
+      { "/w/.git": [entry("/w/.git", "dir", 1, 10)], "/w/.gitmodules": [entry("/w/.gitmodules", "missing")] },
+      { "/w/.git": [entry("/w/.git", "dir", 1, 10)], "/w/.gitmodules": [entry("/w/.gitmodules", "file", 1, 11)] },
+    );
+    expect(codes(both.problems)).toEqual(["ENGINE_SANDBOX_PROTECTED_CHANGED"]);
+    expect(both.problems[0]?.message).toContain("/w/.gitmodules");
+    expect(both.changed).toEqual(["/w/.gitmodules"]);
   });
 });
