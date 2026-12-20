@@ -53,9 +53,9 @@ describe("REQ-019/S-1 the equivalents file", () => {
       "mutants:",
       "  - null",
       "  - [a]",
-      '  - { file: 3, line: 3 text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
-      '  - { file: a.ts, line: "3" text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
-      '  - { file: a.ts, line: 3.5 text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
+      '  - { file: 3, line: 3, text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
+      '  - { file: a.ts, line: "3", text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
+      '  - { file: a.ts, line: 3.5, text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
       '  - { file: a.ts, line: 3, text: "t", replacement: "r", reason: "long enough reason" }',
       '  - { file: a.ts, line: 3, text: "t", mutator: M, replacement: 3, reason: "long enough reason" }',
       "  - { file: a.ts, line: 3, text: t, mutator: M, replacement: \"r\", reason: 3 }",
@@ -91,7 +91,7 @@ describe("REQ-019/S-1 the equivalents file", () => {
     ].join("\r\n");
     const result = readEquivalents(text);
     expect(result.entries).toEqual([{ file: "a.ts", line: 3, text: "const a = x;", mutator: "StringLiteral", replacement: "x", reason: "the same either way" }]);
-    expect(result.problems.map((p) => ({ code: p.code, line: p.line }))).toEqual([{ code: "EQUIVALENT_INVALID", line: 8 }]);
+    expect(result.problems.map((p) => ({ code: p.code, line: p.line }))).toEqual([{ code: "EQUIVALENT_INVALID", line: 9 }]);
   });
 
   const LINE_3 = 'const a = x ?? "";';
