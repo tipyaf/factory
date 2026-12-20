@@ -236,4 +236,20 @@ describe("fx schedule run", () => {
       await rm(parent, { recursive: true, force: true });
     }
   });
+
+  it("REQ-033/S-9/AC-1 the real spawn port removes the C1 control characters from what it keeps", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "fx-c1-")));
+    try {
+      const script = join(dir, "child.mjs");
+      // U+009B is the 8-bit CSI: "\u009b2J" clears a terminal that reads C1 controls; U+0085 is NEL
+      await writeFile(script, 'process.stdout.write("a\\u009b2Jb\\u0085c\\n"); process.stderr.write("\\u009b31mred\\n");\n');
+      const ended = await realPorts({ execPath: process.execPath, script }).spawn({ argv: [], env: { ...process.env }, cwd: dir }).wait();
+
+      expect(ended.exit).toBe(0);
+      expect(ended.stdout).toBe("a2Jbc\n");
+      expect(ended.stderr).toBe("31mred\n");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

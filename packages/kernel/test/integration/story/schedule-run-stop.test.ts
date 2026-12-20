@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
@@ -15,6 +15,7 @@ import {
   MARKER,
   requestOf,
   scheduleRecords,
+  STEPS,
   startClock,
   toPr,
   withRunRepo,
@@ -97,6 +98,31 @@ describe("runSchedule: a stop", () => {
         },
       });
       await expectStopped(root, h, result, [10_000, 11_000]);
+    });
+
+    // a run ended by an uncaught error leaves no child behind: its groups get SIGKILL, or the exit handler that sends it stays
+    await withStopRepo(async ({ root }) => {
+      const before = process.listenerCount("exit");
+      const h = fakePorts(root, {
+        clock: startClock(),
+        onSpawn: (child, harness) => {
+          if (harness.spawns.length !== 2) return;
+          // steps.jsonl can no longer be written: recording REQ-011's end throws while REQ-010's child still runs
+          chmodSync(join(root, STEPS), 0o444);
+          child.end({ exit: 0 });
+        },
+      });
+      try {
+        await expect(runSchedule(root, h.options(), h.ports, h.print)).rejects.toThrow();
+      } finally {
+        chmodSync(join(root, STEPS), 0o644);
+      }
+      const running = h.spawns.find((call) => requestOf(call.argv) === "REQ-010");
+      expect(running).toBeDefined();
+      expect(h.children.find((child) => child.pid === running?.pid)?.ended).toBe(false);
+      const killed = h.kills.some((call) => call.pid === running?.pid && call.signal === "SIGKILL");
+      const exitHandlerLeft = process.listenerCount("exit") > before;
+      expect({ killed, exitHandlerLeft }).not.toEqual({ killed: false, exitHandlerLeft: false });
     });
   });
 
@@ -210,6 +236,36 @@ describe("runSchedule: a stop", () => {
         ["REQ-010", "done", 0],
         ["REQ-011", "stopped", null],
       ]);
+      expect(result.outcome).toBe("stopped");
+    });
+
+    // REQ-011's child ends while REQ-010's end is being recorded, then the marker is seen: REQ-011 is still recorded by its end
+    await withStopRepo(async ({ root }) => {
+      let ten: FakeChild | undefined;
+      let eleven: FakeChild | undefined;
+      const h = fakePorts(root, {
+        clock: startClock(),
+        onSpawn: (child) => {
+          if (requestOf(child.call.argv) === "REQ-010") ten = child;
+          else {
+            eleven = child;
+            // REQ-011's stage does its work (it reaches `pr`), then REQ-010's child fails
+            void toPr(root, "REQ-011").then(() => ten?.end({ exit: 1 }));
+          }
+        },
+      });
+      const print = (line: string): void => {
+        h.print(line);
+        if (!line.startsWith("ended REQ-010")) return;
+        // REQ-011's child exits 0 with progress, then a person runs `fx schedule stop`
+        eleven?.end({ exit: 0 });
+        createMarker(root);
+      };
+      const result = await runSchedule(root, h.options(), h.ports, print);
+
+      const end = (await scheduleRecords(root)).find((record) => record["step"] === "schedule_ended" && record["target"] === "REQ-011");
+      expect(end?.["reason"]).toBe("done");
+      expect(h.kills.filter((call) => call.pid === eleven?.pid).map((call) => call.signal)).toEqual([]);
       expect(result.outcome).toBe("stopped");
     });
   });
