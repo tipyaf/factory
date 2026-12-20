@@ -226,3 +226,16 @@ export function reviewClosed(steps: readonly StepRecord[], target: string): bool
   if (!(review.findings ?? []).some((item) => item.class === "fix")) return true;
   return mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_fixed");
 }
+
+/**
+ * The text of the macOS list file without the entries `present` refuses; comments, blank lines and the order stay. An entry
+ * is a line that is not blank and does not start with `#`, as `parseMacosList` reads it.
+ */
+export function replayMacosList(text: string, present: (path: string) => boolean): string {
+  const lines = text.split("\n");
+  const kept = lines.filter((line) => {
+    const entry = line.trim();
+    return entry === "" || entry.startsWith("#") || present(entry);
+  });
+  return kept.length === lines.length ? text : kept.join("\n");
+}
