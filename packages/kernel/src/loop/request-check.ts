@@ -17,7 +17,7 @@ import { acceptanceChecklist, attributeFailures, notLandedProblems, requestCheck
 import { requestStories } from "./amend.ts";
 import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
-import { installStore } from "../story/sandbox.ts";
+import { installFailure, installStore } from "../story/sandbox.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { filesUnder } from "./worktree.ts";
@@ -153,8 +153,10 @@ export async function installChecks(root: string, worktree: string, config: Loop
     }
   }
   for (const command of commands) {
-    const run = await runSandboxed("sh", ["-c", command], worktree, { root, ...(await storeOptions(root)) });
-    checks.push({ name: "install", ok: run.code === 0, output: run.output });
+    const options = await storeOptions(root);
+    const run = await runSandboxed("sh", ["-c", command], worktree, { root, ...options });
+    const needed = run.code === 0 ? null : installFailure(run.output, worktree, options.env?.["npm_config_store_dir"] ?? "an unknown store");
+    checks.push({ name: "install", ok: run.code === 0, output: needed === null ? run.output : `${needed}\n${run.output}` });
   }
   return checks;
 }
