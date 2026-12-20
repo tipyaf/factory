@@ -375,8 +375,9 @@ export function linuxMode(facts: LinuxModeFacts): SandboxMode {
 export function netInterfaces(text: string): string[] {
   const names: string[] = [];
   for (const line of text.split("\n").slice(2)) {
+    if (line.trim() === "") continue;
     const colon = line.indexOf(":");
-    if (line.trim() !== "" && colon >= 0) names.push(line.slice(0, colon).trim());
+    names.push((colon >= 0 ? line.slice(0, colon) : line).trim());
   }
   return names;
 }
