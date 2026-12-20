@@ -66,7 +66,7 @@ export interface Wrapper {
 }
 
 const EXPORTED_FUNCTION =
-  /^(export (?:async )?function |export const )(\w+)(?=(?:<[^\n]*?>)?\s*\(|\s*(?::[^=\n]+)?=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/gm;
+  /^(export (?:async )?function |export const )(\w+)(?=(?:<[^\n]*?>)?\s*\(|\s*(?::[^\n]*?)?=\s*(?:async\s*)?(?:<[^\n>]*>\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/gm;
 const BODY_END = /\n(?:(?:export|function|async function|const|let|class|interface|type)\b|\/\*\*)/;
 
 function escapeRegExp(text: string): string {
