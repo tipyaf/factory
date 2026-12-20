@@ -141,6 +141,7 @@ describe("REQ-033/S-5 the rules of a run", () => {
     expect(parseChildren(file({}, [{ ...child, pid: 0 }]))).toBeUndefined();
     expect(parseChildren(file({}, [{ ...child, stage: "deploy" }]))).toBeUndefined();
     expect(parseChildren(file({}, [{ ...child, request: "REQ-1" }]))).toBeUndefined();
+    expect(parseChildren(file({}, [{ ...child, startedAt: "2026-02-30T00:00:00.000Z" }]))).toBeUndefined();
   });
 
   describe("REQ-033/S-5/AC-4 recovery", () => {
