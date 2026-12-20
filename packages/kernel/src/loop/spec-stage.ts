@@ -46,7 +46,8 @@ export interface StageInput {
 async function probe(): Promise<boolean> {
   let folder: string | undefined;
   try {
-    folder = await realpath(await mkdtemp(join(tmpdir(), "fx-probe-")));
+    // The pid in the name: every guarded command probes too (REQ-033/S-6), in the same temp folder.
+    folder = await realpath(await mkdtemp(join(tmpdir(), `fx-probe-${String(process.pid)}-`)));
     await writeFile(join(folder, "f"), "x");
     await symlink(folder, join(folder, "l"), "dir");
     const handle = await open(join(folder, "f"), READ_FLAGS);
