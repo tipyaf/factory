@@ -4,13 +4,13 @@ import { problem } from "../spec/common.ts";
 import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
-import { checkStorySource } from "../spec/story.ts";
+import { checkStorySource, storyKind } from "../spec/story.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
-import { decisionWithoutUnit } from "./decisions.ts";
+import { decisionWithoutUnit, predictedInTestFolder } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
 import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, storyFiles } from "./request-files.ts";
 import { stagesOf, targetKind } from "./required-items.ts";
@@ -146,8 +146,8 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     const storyText = (await fs.readText(join(root, storyPath))) ?? "";
     const summary = checkStorySource({ fileName: `${story}.md`, requestFolder: request, text: storyText }).summary;
     if (stage === "specs") {
-      const found = await decisionProblem(root, storyText, summary, fs);
-      if (found !== undefined) problems.push(recorded(found, storyPath));
+      const found = [await decisionProblem(root, storyText, summary, fs), ...(await testFolderProblems(root, storyText, summary, fs))];
+      problems.push(...found.filter((item) => item !== undefined).map((item) => recorded(item, storyPath)));
     }
     stories = [story];
     dependsOn = summary?.dependsOn.map((cited) => cited.id) ?? [];
@@ -183,4 +183,25 @@ export async function gateStatus(
     status[stage] = complete ? latest : null;
   }
   return status;
+}
+
+/** The predicted support files of a story that sit under its component's test folder, where no developer run can write. */
+async function testFolderProblems(
+  root: string,
+  storyText: string,
+  summary: ReturnType<typeof checkStorySource>["summary"],
+  fs: SpecFs,
+): Promise<Problem[]> {
+  const read = parseSpecText(storyText);
+  const projectText = await fs.readText(join(root, ".factory/project.yaml"));
+  const componentId = summary?.component?.id;
+  if (!read.ok || projectText === undefined || componentId === undefined) return [];
+  const component = readLoopConfig(projectText).components[componentId];
+  const predicted = read.file.frontMatter["predicted_files"];
+  if (component === undefined || !Array.isArray(predicted)) return [];
+  return predictedInTestFolder({
+    predictedFiles: predicted.filter((item): item is string => typeof item === "string"),
+    componentPath: component.path,
+    kind: storyKind(read.file.frontMatter["kind"]),
+  });
 }
