@@ -150,6 +150,29 @@ export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts
   readonly tempDir: string;
   readonly workdir?: string | undefined;
   readonly destinations?: Readonly<Record<string, DestinationKind>> | undefined;
+  readonly hidden?: readonly string[] | undefined;
+}
+
+export interface HiddenInput {
+  readonly platform: string;
+  readonly mode: "profile" | "inherit";
+  readonly hidden: readonly string[];
+  readonly used: readonly string[];
+}
+
+/** One problem at most for each hidden path: hidden paths need the Linux profile sandbox, an absolute normalized path other than `/`, and no overlap with a used path. Pure. */
+export function hiddenProblems(input: HiddenInput): Problem[] {
+  if (input.hidden.length === 0) return [];
+  if (input.platform !== "linux" || input.mode !== "profile") return [problem("ENGINE_SANDBOX_HIDDEN_UNSUPPORTED", "hidden paths need the Linux command sandbox", 1)];
+  const problems: Problem[] = [];
+  for (const path of input.hidden) {
+    if (!posix.isAbsolute(path) || posix.normalize(path) !== path || path.endsWith("/")) {
+      problems.push(problem("ENGINE_SANDBOX_HIDDEN_INVALID", `${path} must be an absolute normalized path other than /`, 1));
+    } else if (input.used.some((used) => isInside(path, used) || isInside(used, path))) {
+      problems.push(problem("ENGINE_SANDBOX_HIDDEN_INVALID", `${path} holds or lies inside a path the command uses`, 1));
+    }
+  }
+  return problems;
 }
 
 export type DestinationKind = "plain" | "link" | "unreadable" | "missing";
@@ -322,6 +345,7 @@ function linuxArgv(input: CommandSandboxInput): string[] {
     ...readable,
     ...writable,
     ...protectedBinds,
+    ...(input.hidden ?? []).flatMap((path) => ["--tmpfs", path]),
     ...(input.workdir === undefined ? [] : ["--chdir", input.workdir]),
     "--",
     ...input.argv,
