@@ -20,6 +20,8 @@ describe("an offline install that lacks a package names the approved path", () =
   it("REQ-045/S-4/AC-2 names the package of a registry tarball, plain or scoped", () => {
     expect(installFailure(`${TARBALL}https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz.`, "/r/wt", "/s/store")).toBe(line("left-pad@1.3.0"));
     expect(installFailure(`${TARBALL}https://registry.npmjs.org/@types/node/-/node-22.1.0.tgz.`, "/r/wt", "/s/store")).toBe(line("@types/node@22.1.0"));
+    expect(installFailure(`${TARBALL}https://artifactory.example/api/npm/npm-remote/left-pad/-/left-pad-1.3.0.tgz.`, "/r/wt", "/s/store")).toBe(line("left-pad@1.3.0"));
+    expect(installFailure(`${TARBALL}https://artifactory.example/api/npm/npm-remote/@types/node/-/node-22.1.0.tgz.`, "/r/wt", "/s/store")).toBe(line("@types/node@22.1.0"));
   });
 
   it("REQ-045/S-4/AC-2 names the package of a missing meta, and an unknown package for a tarball of another shape", () => {
