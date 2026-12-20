@@ -96,6 +96,7 @@ export function fullBudgetProblems(input: {
   readonly problems: readonly Problem[];
   readonly criteria: readonly string[];
   readonly titleCounts: Readonly<Record<string, number>>;
+  readonly hostTitleCounts?: Readonly<Record<string, number>>;
   readonly budget: number;
   readonly target: string;
 }): Problem[] {
@@ -104,13 +105,18 @@ export function fullBudgetProblems(input: {
   return [...input.criteria]
     .sort()
     .filter((id) => (titleCounts[id] ?? 0) >= budget && named.some((item) => namesCriterion(item.message, id)))
-    .map((id) =>
-      problem(
+    .map((id) => {
+      const host = input.hostTitleCounts?.[id] ?? 0;
+      const person =
+        host > 0
+          ? ` ; the criterion has ${String(host)} title(s) in host tests, which no agent can write: a person commits the change to the host test (and a code fix with the subject "feat(${target}): review fix"), then runs fx story retry ${target} --reason "<text>" --cause test --new-review`
+          : "";
+      return problem(
         "FIX_BUDGET_FULL",
-        `${id} holds ${String(titleCounts[id] ?? 0)} of ${String(budget)} test titles at the story branch tip and the finding needs a test of it: add the finding's assertion to one of its existing tests so it fails now, repair its failing test that the finding's proof names, or run fx spec amend ${target} to raise test_budget.max_tests_per_ac`,
+        `${id} holds ${String(titleCounts[id] ?? 0)} of ${String(budget)} test titles at the story branch tip and the finding needs a test of it: add the finding's assertion to one of its existing tests so it fails now, repair its failing test that the finding's proof names, or run fx spec amend ${target} to raise test_budget.max_tests_per_ac${person}`,
         1,
-      ),
-    );
+      );
+    });
 }
 
 export interface FixRoundPlan {

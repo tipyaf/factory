@@ -60,11 +60,61 @@ export function integrationTestFiles(root: string): string[] {
   return files.sort();
 }
 
+export interface Wrapper {
+  name: string;
+  module: string;
+}
+
+const EXPORTED_FUNCTION =
+  /^(export (?:async )?function |export const )(\w+)(?=(?:<[^\n]*?>)?\s*\(|\s*(?::[^\n]*?)?=\s*(?:async\s*)?(?:<[^\n>]*>\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=\n]*)?=>)/gm;
+const BODY_END = /\n(?:(?:export|function|async function|const|let|class|interface|type)\b|\/\*\*)/;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Exported functions of a module with their bodies, from just after the name to the line before the next top-level item. */
+function exportedBodies(text: string): { name: string; body: string }[] {
+  const found: { name: string; body: string }[] = [];
+  for (const match of text.matchAll(EXPORTED_FUNCTION)) {
+    const name = match[2] ?? "";
+    const start = match.index + (match[1] ?? "").length + name.length;
+    const rest = text.slice(start);
+    const end = BODY_END.exec(rest);
+    found.push({ name, body: end ? rest.slice(0, end.index) : rest });
+  }
+  return found;
+}
+
+/** The exported functions of the support modules that call withStoryRepo(, directly or through another wrapper, by name. */
+export function wrapperNames(modules: Readonly<Record<string, string>>): Wrapper[] {
+  const candidates = Object.entries(modules).flatMap(([module, text]) =>
+    exportedBodies(text)
+      .filter((fn) => fn.name !== "withStoryRepo")
+      .map((fn) => ({ ...fn, module })),
+  );
+  const wrappers = new Map<string, Wrapper>();
+  const calls = (body: string, name: string): boolean => new RegExp(`\\b${escapeRegExp(name)}\\(`).test(body);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const fn of candidates) {
+      if (wrappers.has(fn.name)) continue;
+      const names = ["withStoryRepo", ...wrappers.keys()];
+      if (names.some((name) => calls(fn.body, name))) {
+        wrappers.set(fn.name, { name: fn.name, module: fn.module });
+        grew = true;
+      }
+    }
+  }
+  return [...wrappers.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 /** What is wrong with the list: an unknown, duplicate or unsorted entry, or a macOS-only test left out of it. */
 export function platformProblems(
   files: readonly string[],
   list: readonly string[],
   read: (file: string) => string,
+  wrappers: readonly Wrapper[] = [],
 ): string[] {
   const problems: string[] = [];
   const known = new Set(files);
@@ -80,7 +130,18 @@ export function platformProblems(
     const text = read(file);
     if (PLATFORM_BRANCH.test(text)) continue;
     const marker = MACOS_MARKERS.find((pattern) => pattern.test(text));
-    if (marker) problems.push(`needs macOS (${marker.source}) but is not in ${MACOS_LIST_FILE}: ${file}`);
+    if (marker) {
+      problems.push(`needs macOS (${marker.source}) but is not in ${MACOS_LIST_FILE}: ${file}`);
+      continue;
+    }
+    const wrapper = [...wrappers]
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .find((candidate) => text.includes(`${candidate.name}(`));
+    if (wrapper) {
+      problems.push(
+        `needs macOS (${wrapper.name}( from ${wrapper.module}) but is not in ${MACOS_LIST_FILE}: ${file}`,
+      );
+    }
   }
   return problems;
 }

@@ -56,11 +56,13 @@ packages/kernel/test/integration/story/amend-request.test.ts
 packages/kernel/test/integration/story/amend-review.test.ts
 packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
+packages/kernel/test/integration/story/correct-route.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
 packages/kernel/test/integration/story/design-validate.test.ts
 packages/kernel/test/integration/story/diagnosis.test.ts
 packages/kernel/test/integration/story/discard-reason.test.ts
+packages/kernel/test/integration/story/fix-budget-host.test.ts
 packages/kernel/test/integration/story/fix-budget.test.ts
 packages/kernel/test/integration/story/fix-changed-test.test.ts
 packages/kernel/test/integration/story/fix-dispute.test.ts
@@ -81,6 +83,7 @@ packages/kernel/test/integration/story/green.test.ts
 packages/kernel/test/integration/story/infra-retry.test.ts
 packages/kernel/test/integration/story/integrity-host.test.ts
 packages/kernel/test/integration/story/integrity.test.ts
+packages/kernel/test/integration/story/land-host-files.test.ts
 packages/kernel/test/integration/story/land-host.test.ts
 packages/kernel/test/integration/story/land-state.test.ts
 packages/kernel/test/integration/story/land-superseded.test.ts
@@ -96,6 +99,7 @@ packages/kernel/test/integration/story/red-prompt-facts.test.ts
 packages/kernel/test/integration/story/red-test-checks.test.ts
 packages/kernel/test/integration/story/red-types.test.ts
 packages/kernel/test/integration/story/red.test.ts
+packages/kernel/test/integration/story/replay-list.test.ts
 packages/kernel/test/integration/story/request-accept.test.ts
 packages/kernel/test/integration/story/request-check.test.ts
 packages/kernel/test/integration/story/request-fix.test.ts
@@ -105,6 +109,7 @@ packages/kernel/test/integration/story/restart-review.test.ts
 packages/kernel/test/integration/story/restart-run.test.ts
 packages/kernel/test/integration/story/restart.test.ts
 packages/kernel/test/integration/story/retry-new-review.test.ts
+packages/kernel/test/integration/story/retry-red-kept.test.ts
 packages/kernel/test/integration/story/retry-review.test.ts
 packages/kernel/test/integration/story/retry.test.ts
 packages/kernel/test/integration/story/review-mutation.test.ts

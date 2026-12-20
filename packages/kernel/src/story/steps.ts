@@ -17,6 +17,8 @@ export interface StepRecord {
   readonly by?: string;
   /** `red`: fingerprint of every file under the component's `test/` folder, by path. */
   readonly fingerprints?: Readonly<Record<string, string>>;
+  /** `red`: fingerprint of the story body the red tests were written for (REQ-049/S-5). */
+  readonly story?: string;
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
   /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */

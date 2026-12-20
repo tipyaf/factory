@@ -44,13 +44,11 @@ describe("REQ-047/S-1 a person's commit of host tests only and the commit order"
       after(m1.sha, subject, `${TEST_DIR}/unit/math.test.ts`),
       after(m2.sha, subject, PROBE),
       after(m3.sha, subject, PROBE),
-      after(m4.sha, subject, PROBE),
-      after(m4.sha, subject, `${HOST}/helper.ts`),
     ]);
-    expect(problems.filter((line) => line.includes("ppppppp"))).toEqual([]);
+    expect(problems.filter((line) => line.includes("ppppppp") || line.includes("4444444"))).toEqual([]);
   });
 
-  it("REQ-047/S-1/AC-3 an agent test, a non-test host file, a look-alike path and a kernel step stay refused after red", () => {
+  it("REQ-047/S-1/AC-3 an agent test, a host declaration file, a look-alike path and a kernel step stay refused after red", () => {
     const subject = `test(${T}): person`;
     const paths = [
       `${TEST_DIR}/unit/math.test.ts`,
@@ -65,12 +63,12 @@ describe("REQ-047/S-1 a person's commit of host tests only and the commit order"
     const red: StoryCommit = { sha: "8888888abcd", subject: `test(${T}): red`, files: [PROBE] };
     const problems = check([RED, GREEN, PERSON, ...others, fix, red]);
     expect(problems).toEqual([
-      ...others.map((commit, index) => after(commit.sha, subject, paths[index] ?? "")),
+      ...others.filter((commit) => commit.files[0] !== `${HOST}/helper.ts`).map((commit) => after(commit.sha, subject, commit.files[0] ?? "")),
       `COMMIT_ORDER 7777777 "feat(${T}): review fix" changes ${PROBE}; a review fix changes no test`,
       `COMMIT_ORDER 8888888 "test(${T}): red" is a second red commit`,
       after(red.sha, `test(${T}): red`, PROBE),
     ]);
-    expect(problems.filter((line) => line.includes("ppppppp"))).toEqual([]);
+    expect(problems.filter((line) => line.includes("ppppppp") || line.includes("5555555"))).toEqual([]);
   });
 
   it("REQ-047/S-1/AC-3 a green commit that changes a host test stays refused", () => {

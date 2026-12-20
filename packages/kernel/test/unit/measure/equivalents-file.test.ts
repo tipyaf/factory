@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { EQUIVALENT_FILE, readEquivalents, scoreMutants } from "../../../src/measure/mutation.ts";
 
-const NEEDS = "an entry needs `file`, `line`, `mutator`, `replacement` and `reason`";
+const NEEDS = "an entry needs file, text, mutator, replacement and reason";
 const SHORT = "the reason must have at least 10 characters";
 
 function found(problems: readonly { code: string; message: string; line?: number }[]) {
@@ -53,24 +53,27 @@ describe("REQ-019/S-1 the equivalents file", () => {
       "mutants:",
       "  - null",
       "  - [a]",
-      '  - { file: 3, line: 3, mutator: M, replacement: "r", reason: "long enough reason" }',
-      '  - { file: a.ts, line: "3", mutator: M, replacement: "r", reason: "long enough reason" }',
-      '  - { file: a.ts, line: 3.5, mutator: M, replacement: "r", reason: "long enough reason" }',
-      '  - { file: a.ts, line: 3, replacement: "r", reason: "long enough reason" }',
-      '  - { file: a.ts, line: 3, mutator: M, replacement: 3, reason: "long enough reason" }',
-      "  - { file: a.ts, line: 3, mutator: M, replacement: \"r\", reason: 3 }",
-      '  - { file: a.ts, line: 3, mutator: M, replacement: "r", reason: "012345678" }',
-      '  - { file: a.ts, line: 3, mutator: M, replacement: "r", reason: "        x " }',
-      '  - { file: a.ts, line: 3, mutator: M, replacement: "r", reason: "0123456789" }',
+      '  - { file: 3, line: 3, text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
+      '  - { file: a.ts, line: "3", text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
+      '  - { file: a.ts, line: 3.5, text: "t", mutator: M, replacement: "r", reason: "long enough reason" }',
+      '  - { file: a.ts, line: 3, text: "t", replacement: "r", reason: "long enough reason" }',
+      '  - { file: a.ts, line: 3, text: "t", mutator: M, replacement: 3, reason: "long enough reason" }',
+      "  - { file: a.ts, line: 3, text: t, mutator: M, replacement: \"r\", reason: 3 }",
+      '  - { file: a.ts, line: 3, text: "t", mutator: M, replacement: "r", reason: "012345678" }',
+      '  - { file: a.ts, line: 3, text: "t", mutator: M, replacement: "r", reason: "        x " }',
+      '  - { file: a.ts, line: 3, text: "t", mutator: M, replacement: "r", reason: "0123456789" }',
       "",
     ].join("\n");
     const result = readEquivalents(text);
-    expect(result.entries).toEqual([{ file: "a.ts", line: 3, mutator: "M", replacement: "r", reason: "0123456789" }]);
-    expect(found(result.problems)).toEqual([
-      ...[3, 4, 5, 6, 7, 8, 9, 10].map((line) => ({ code: "EQUIVALENT_INVALID", message: NEEDS, line })),
-      { code: "EQUIVALENT_NO_REASON", message: SHORT, line: 11 },
-      { code: "EQUIVALENT_NO_REASON", message: SHORT, line: 12 },
+    expect(result.entries).toEqual([{ file: "a.ts", line: 3, text: "t", mutator: "M", replacement: "r", reason: "0123456789" }]);
+    expect(result.problems.map((p) => ({ code: p.code, line: p.line }))).toEqual([
+      ...[3, 4, 5, 6, 7, 8, 9, 10].map((line) => ({ code: "EQUIVALENT_INVALID", line })),
+      { code: "EQUIVALENT_NO_REASON", line: 11 },
+      { code: "EQUIVALENT_NO_REASON", line: 12 },
     ]);
+    const missing = found(result.problems).filter((p) => p.line !== undefined && [3, 4, 5, 8, 9, 10].includes(p.line));
+    expect(missing.map((p) => p.message)).toEqual(Array.from({ length: 6 }, () => NEEDS));
+    expect(found(result.problems).filter((p) => p.code === "EQUIVALENT_NO_REASON").map((p) => p.message)).toEqual([SHORT, SHORT]);
   });
 
   it("REQ-019/S-1/AC-3 reads a file written with Windows line breaks", () => {
@@ -79,6 +82,7 @@ describe("REQ-019/S-1 the equivalents file", () => {
       "mutants:",
       "  - file: a.ts",
       "    line: 3",
+      "    text: const a = x;",
       "    mutator: StringLiteral",
       '    replacement: "x"',
       "    reason: the same either way",
@@ -86,38 +90,41 @@ describe("REQ-019/S-1 the equivalents file", () => {
       "",
     ].join("\r\n");
     const result = readEquivalents(text);
-    expect(result.entries).toEqual([{ file: "a.ts", line: 3, mutator: "StringLiteral", replacement: "x", reason: "the same either way" }]);
-    expect(result.problems.map((p) => ({ code: p.code, line: p.line }))).toEqual([{ code: "EQUIVALENT_INVALID", line: 8 }]);
+    expect(result.entries).toEqual([{ file: "a.ts", line: 3, text: "const a = x;", mutator: "StringLiteral", replacement: "x", reason: "the same either way" }]);
+    expect(result.problems.map((p) => ({ code: p.code, line: p.line }))).toEqual([{ code: "EQUIVALENT_INVALID", line: 9 }]);
   });
 
+  const LINE_3 = 'const a = x ?? "";';
+  const LINE_9 = 'const b = y ?? "";';
+  const SOURCE = ["// 1", "// 2", LINE_3, "// 4", "// 5", "// 6", "// 7", "// 8", LINE_9, ""].join("\n");
   const REPORT = {
     schemaVersion: "1",
     thresholds: { high: 80, low: 60 },
     files: {
       "a.ts": {
         language: "typescript",
-        source: "",
+        source: SOURCE,
         mutants: [mutant(3, "Survived", "StringLiteral", '""'), mutant(3, "NoCoverage", "BlockStatement"), mutant(9, "Killed", "StringLiteral", '""')],
       },
-      "b.ts": { language: "typescript", source: "", mutants: [mutant(3, "Survived", "StringLiteral", '""')] },
+      "b.ts": { language: "typescript", source: SOURCE, mutants: [mutant(3, "Survived", "StringLiteral", '""')] },
     },
   };
   const REASON = "the same either way";
 
   it("REQ-019/S-1/AC-4 an entry matches only the mutant of its own file, line, mutator and replacement", () => {
-    const result = scoreMutants(REPORT, [{ file: "a.ts", line: 3, mutator: "StringLiteral", replacement: '""', reason: REASON }]);
+    const result = scoreMutants(REPORT, [{ file: "a.ts", line: 3, text: LINE_3, mutator: "StringLiteral", replacement: '""', reason: REASON }]);
     expect(result.equivalents).toBe(1);
     expect(result.problems).toEqual([]);
   });
 
   it("REQ-019/S-1/AC-4 a mutant without replacement reads as empty and an entry on a killed mutant is stale", () => {
     const result = scoreMutants(REPORT, [
-      { file: "a.ts", line: 3, mutator: "BlockStatement", replacement: "", reason: REASON },
-      { file: "a.ts", line: 9, mutator: "StringLiteral", replacement: '""', reason: REASON },
+      { file: "a.ts", line: 3, text: LINE_3, mutator: "BlockStatement", replacement: "", reason: REASON },
+      { file: "a.ts", line: 9, text: LINE_9, mutator: "StringLiteral", replacement: '""', reason: REASON },
     ]);
     expect(result.equivalents).toBe(1);
     expect(result.problems.map((p: { code: string; message: string; line?: number; path?: string }) => ({ code: p.code, message: p.message, line: p.line, path: p.path }))).toEqual([
-      { code: "EQUIVALENT_STALE", message: "no surviving mutant matches StringLiteral at line 9", line: 9, path: "a.ts" },
+      { code: "EQUIVALENT_STALE", message: `no surviving mutant matches StringLiteral on "${LINE_9}"`, line: 9, path: "a.ts" },
     ]);
   });
 });

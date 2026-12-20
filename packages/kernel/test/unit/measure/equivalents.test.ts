@@ -10,6 +10,10 @@ function read(file: string): string {
   return readFileSync(join(ROOT, file), "utf8");
 }
 
+function indexOf(line: number | undefined): number {
+  return (line ?? 0) - 1;
+}
+
 const DISPUTE = "packages/kernel/src/story/dispute.ts";
 const RUN = "packages/kernel/src/gate/run.ts";
 const VERDICT = "packages/kernel/src/gate/verdict.ts";
@@ -31,7 +35,7 @@ const RUN_GUARD = "!read.ok || projectText === undefined || componentId === unde
 const REVIEW_GUARD = 'problems.length > 0 || !isText(raw["title"]) || severity === undefined || !isMap(proof)';
 const OBJECT_GUARD = 'typeof raw === "object" && raw !== null';
 
-/** file, line, mutator, replacement, expression the line holds */
+/** file, line, mutator, replacement, expression the line holds; a twin survivor repeats its row (REQ-049/S-7) */
 type Expected = readonly [string, number, string, string, string];
 
 const EXPECTED: readonly Expected[] = [
@@ -39,6 +43,8 @@ const EXPECTED: readonly Expected[] = [
   [DISPUTE, 220, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
   [RUN, 69, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
   [RUN, 69, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
+  [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
+  [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
   [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
   [RUN, 77, "OptionalChaining", "summary.criteria", "summary?.criteria"],
   [RUN, 77, "ArrayDeclaration", STRYKER_LIST, "?? []"],
@@ -53,6 +59,7 @@ const EXPECTED: readonly Expected[] = [
   [VERDICT, 57, "ConditionalExpression", "true", OBJECT_GUARD],
   [VERDICT, 65, "StringLiteral", STRYKER_TEXT, 'const [request = "", story] = target.split("/")'],
   [OVERRIDE, 21, "StringLiteral", STRYKER_TEXT, 'const [a, aValue = "", b, bValue = ""] = args'],
+  [OVERRIDE, 21, "StringLiteral", STRYKER_TEXT, 'const [a, aValue = "", b, bValue = ""] = args'],
   [CONFIG, 58, "ArrayDeclaration", STRYKER_LIST, 'Array.isArray(project["repositories"])'],
   [CONFIG, 100, "BlockStatement", "{}", "} catch {"],
   [CONFIG, 124, "ConditionalExpression", "true", 'typeof value === "string" && (EFFORTS as readonly string[]).includes(value)'],
@@ -61,6 +68,9 @@ const EXPECTED: readonly Expected[] = [
   [STORY_RUN, 20, "ArrayDeclaration", STRYKER_LIST, "(defect.problems ?? [])"],
   [STORY_RUN, 28, "ArrayDeclaration", STRYKER_LIST, "answers: readonly AnswerRecord[] = []"],
   [STORY_RUN, 34, "ConditionalExpression", "true", "id !== undefined"],
+  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
+  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
+  [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
   [REVIEW, 68, "ConditionalExpression", "false", REVIEW_GUARD],
   [REVIEW, 68, "LogicalOperator", '(problems.length > 0 || !isText(raw["title"])) && severity === undefined', REVIEW_GUARD],
   [
@@ -81,9 +91,11 @@ const EXPECTED: readonly Expected[] = [
   [SCOPE, 24, "EqualityOperator", "index <= glob.length", "index < glob.length"],
   [REACH, 24, "Regex", "/^(.+?)\\((\\d+),\\d+\\): error TS\\d/", "error TS\\d+/"],
   [REACH, 44, "StringLiteral", STRYKER_TEXT, 'compiler[1] ?? ""'],
+  [REACH, 44, "StringLiteral", STRYKER_TEXT, 'compiler[1] ?? ""'],
   [REACH, 49, "StringLiteral", STRYKER_TEXT, 'message[1] ?? ""'],
   [REACH, 52, "StringLiteral", STRYKER_TEXT, 'lines[index + 1] ?? ""'],
   [REACH, 53, "MethodExpression", "text", 'text.trim() !== ""'],
+  [REACH, 55, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
   [REACH, 55, "StringLiteral", STRYKER_TEXT, 'fileLine[1] ?? ""'],
   [COVERAGE, 27, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
   [COVERAGE, 48, "EqualityOperator", "i <= source.length", "while (i < source.length)"],
@@ -100,10 +112,11 @@ const EXPECTED: readonly Expected[] = [
   [SANDBOX, 133, "StringLiteral", STRYKER_TEXT, 'store === ""'],
   [SANDBOX, 259, "EqualityOperator", "index <= path.length", "index < path.length"],
   [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
+  [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
   [WORKTREE_GIT, 21, "LogicalOperator", "base === undefined && name === undefined", "base === undefined || name === undefined"],
 ];
 
-function keyOf(file: string, line: number, mutator: string, replacement: string): string {
+function keyOf(file: string, line: number | undefined, mutator: string, replacement: string): string {
   return `${file}:${String(line)}:${mutator}:${replacement}`;
 }
 
@@ -111,7 +124,7 @@ function rowKey([file, line, mutator, replacement]: Expected): string {
   return keyOf(file, line, mutator, replacement);
 }
 
-function expressionOf(file: string, line: number, mutator: string, replacement: string): string | undefined {
+function expressionOf(file: string, line: number | undefined, mutator: string, replacement: string): string | undefined {
   return EXPECTED.find((row) => rowKey(row) === keyOf(file, line, mutator, replacement))?.[4];
 }
 
@@ -132,15 +145,16 @@ describe("recorded equivalent mutants", () => {
       const where = `${entry.file}:${String(entry.line)} ${entry.mutator} ${entry.replacement}`;
       const expression = expressionOf(entry.file, entry.line, entry.mutator, entry.replacement);
       expect(expression, where).toBeDefined();
-      const line = read(entry.file).split("\n")[entry.line - 1];
+      expect(Number.isInteger(entry.line), where).toBe(true);
+      const line = read(entry.file).split("\n")[indexOf(entry.line)];
       expect(line, where).toContain(expression);
     }
   });
 
-  it("REQ-019/S-6/AC-1 the file is valid and holds the 60 entries, each once", () => {
+  it("REQ-019/S-6/AC-1 the file is valid and holds the 60 entries and the 9 copies of twin survivors", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(EXPECTED).toHaveLength(60);
+    expect(EXPECTED).toHaveLength(69);
     const recorded = entries.map((entry) => keyOf(entry.file, entry.line, entry.mutator, entry.replacement));
     const expected = EXPECTED.map((row) => rowKey(row));
     expect([...recorded].sort()).toEqual([...expected].sort());
@@ -156,10 +170,10 @@ describe("recorded equivalent mutants", () => {
     }
   });
 
-  it("REQ-024/S-3/AC-1 the file holds the 60 entries, and none for gate/run.ts line 102", () => {
+  it("REQ-024/S-3/AC-1 the file holds the 69 entries, and none for gate/run.ts line 102", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(entries).toHaveLength(60);
+    expect(entries).toHaveLength(69);
     const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
     expect(stale).toEqual([]);
     expect(entries.some((entry) => entry.file === RUN && entry.line === 121 && entry.mutator === "ArrayDeclaration")).toBe(true);
