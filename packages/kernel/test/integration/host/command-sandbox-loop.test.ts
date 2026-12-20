@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
@@ -8,6 +10,11 @@ import { openStory } from "../../../src/loop/story-context.ts";
 import { runStoryTests, runTestChecks, storyTestPaths } from "../../../src/loop/story-tests.ts";
 import { shellQuote } from "../../support/host-engine.ts";
 import { fx, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 const PROFILE = [
   "format: 1",
@@ -27,12 +34,12 @@ function restore(name: "HOME" | "PATH", value: string | undefined): void {
 
 const COMMANDS = ["vitest", "check", "rule", "exec eslint", "exec tsc"];
 
-describe("REQ-026/S-3 the story loop's commands", () => {
+describe.runIf(process.platform === "darwin")("REQ-026/S-3 the story loop's commands", () => {
   it("REQ-026/S-3/AC-4 run sandboxed: they cannot read the home folder nor write outside the worktree", async () => {
     const canary = `FXCANARYSSH${randomUUID().replace(/-/g, "")}`;
-    const home = await realpath(await mkdtemp("/private/tmp/fx-home-"));
-    const tools = await realpath(await mkdtemp("/private/tmp/fx-pnpm-"));
-    const outside = await realpath(await mkdtemp("/private/tmp/fx-outside-"));
+    const home = await realpath(await mkdtemp(join(testTempRoot(), "fx-home-")));
+    const tools = await realpath(await mkdtemp(join(testTempRoot(), "fx-pnpm-")));
+    const outside = await realpath(await mkdtemp(join(testTempRoot(), "fx-outside-")));
     const saved = { HOME: process.env["HOME"], PATH: process.env["PATH"] };
     try {
       await withStoryRepo(

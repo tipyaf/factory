@@ -6,7 +6,7 @@ export interface RunCliOptions {
   readonly registry: Registry;
   readonly io: CommandIo;
   readonly version: string;
-  readonly checkToolchain: (args: readonly string[]) => Problem[];
+  readonly checkToolchain: (args: readonly string[]) => Problem[] | Promise<Problem[]>;
 }
 
 const HELP_SUMMARY = "List the commands";
@@ -44,7 +44,7 @@ export async function runCli(argv: readonly string[], options: RunCliOptions): P
     io.stderr(`unknown command: ${name}\n${helpText(registry)}`);
     return EXIT.usage;
   }
-  const problems = options.checkToolchain([name, ...args]);
+  const problems = await options.checkToolchain([name, ...args]);
   if (problems.length > 0) {
     if (json) io.stdout(JSON.stringify({ problems: problems.map(({ code, message, line }) => ({ code, message, line })) }) + "\n");
     else io.stderr(toolchainReport(problems));

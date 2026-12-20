@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { Problem } from "../../../src/spec/read.ts";
 import { pathProblems, sandboxProblems } from "../../../src/story/sandbox.ts";
 
+const agentSandboxProblems = sandboxProblems as unknown as (input: { readonly platform: string; readonly sandboxExec: boolean }, use: "agent") => Problem[];
+
 function availability(platform: string, sandboxExec: boolean): Problem[] {
-  return sandboxProblems({ platform, sandboxExec });
+  return agentSandboxProblems({ platform, sandboxExec }, "agent");
 }
 
 function unsafe(home: string, paths: readonly string[]): Problem[] {
@@ -13,9 +15,9 @@ function unsafe(home: string, paths: readonly string[]): Problem[] {
 
 describe("REQ-026/S-1 only macOS with Seatbelt can run an agent", () => {
   it("REQ-026/S-1/AC-2 refuses another platform and a macOS without sandbox-exec", () => {
-    const linux = availability("linux", true);
-    expect(linux.map((item) => item.code)).toEqual(["ENGINE_SANDBOX_UNAVAILABLE"]);
-    expect(linux[0]?.message).toContain("linux");
+    const freebsd = availability("freebsd", true);
+    expect(freebsd.map((item) => item.code)).toEqual(["ENGINE_SANDBOX_UNAVAILABLE"]);
+    expect(freebsd[0]?.message).toContain("freebsd");
     const noSeatbelt = availability("darwin", false);
     expect(noSeatbelt.map((item) => item.code)).toEqual(["ENGINE_SANDBOX_UNAVAILABLE"]);
     expect(noSeatbelt[0]?.message).toContain("/usr/bin/sandbox-exec");

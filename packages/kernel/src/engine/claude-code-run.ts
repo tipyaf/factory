@@ -21,7 +21,7 @@ import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { pathProblems, sandboxProblems } from "../story/sandbox.ts";
 import { buildInvocation } from "./invocation.ts";
-import { hasSandboxExec, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
+import { agentPathOf, agentSandboxInput, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -210,9 +210,9 @@ class LiveRun {
 
 /** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
-  const unavailable = sandboxProblems({ platform: process.platform, sandboxExec: hasSandboxExec() });
-  if (unavailable.length > 0) return { ok: false, problems: unavailable };
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
+  const unavailable = sandboxProblems(await agentSandboxInput(agentPathOf(process.env, readable)), "agent");
+  if (unavailable.length > 0) return { ok: false, problems: unavailable };
   const home = await realpath(homedir()).catch(() => homedir());
   const unsafe = pathProblems({ home, paths: await withRealPaths([input.workdir, ...readable]) });
   if (unsafe.length > 0) return { ok: false, problems: unsafe };
@@ -236,7 +236,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const hooksDir = worktreeRun ? await hooksDirOf(input.root) : "/dev/null";
   const extra = worktreeRun ? worktreeProtectedPaths({ root: input.root, worktree: input.workdir, hooksDir }) : [];
   const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
-  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env });
+  const invocation = buildInvocation({ ...input, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
   const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
   const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
   await hooks.onStart?.();

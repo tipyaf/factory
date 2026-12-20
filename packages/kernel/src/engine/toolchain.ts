@@ -7,7 +7,7 @@ import { readNodeRange, requiredTools, toolchainProblems, type Comparator, type 
 import type { StoryContext } from "../loop/story-context.ts";
 import { namedTestRunners } from "../loop/story-tests.ts";
 import { sandboxPath } from "./env.ts";
-import { hasSandboxExec, readablePaths } from "./sandbox-paths.ts";
+import { agentPathOf, agentSandboxInput, readablePaths } from "./sandbox-paths.ts";
 
 const MANIFEST = new URL("../../package.json", import.meta.url);
 const RANGE_FILE = "packages/kernel/package.json";
@@ -52,8 +52,14 @@ function engineRange(): string | undefined {
   }
 }
 
+/** The paths `sandboxPath` keeps in place for an agent run of the factory checkout, none outside one. */
+async function agentReadable(): Promise<string[]> {
+  const root = factoryRoot(process.cwd());
+  return root === undefined ? [] : await readablePaths(root, process.env["PATH"] ?? "").catch(() => []);
+}
+
 /** The problems of the runtime for the command `args`: Node, the tools on the PATH and the sandbox. */
-export function checkToolchain(args: readonly string[]): Problem[] {
+export async function checkToolchain(args: readonly string[]): Promise<Problem[]> {
   const required = requiredTools(args);
   const rangeText = engineRange() ?? "";
   const parsed = readNodeRange(rangeText, "engines");
@@ -69,7 +75,7 @@ export function checkToolchain(args: readonly string[]): Problem[] {
     },
     tools: ["git", "gh", "pnpm"].filter((tool) => required.includes(tool)).map((name) => ({ name, found: onPath(name) })),
     ...(required.includes("sandbox")
-      ? { sandbox: { platform: process.platform, sandboxExec: hasSandboxExec() } }
+      ? { sandbox: await agentSandboxInput(agentPathOf(process.env, await agentReadable())) }
       : {}),
   });
   if (parsed.ok) return problems;
@@ -119,7 +125,8 @@ async function dependenciesPresent(folder: string): Promise<boolean> {
 /** The environment the red step's agent commands and gate will use, gathered for `redEnvironmentProblems`. */
 export async function redEnvironment(context: StoryContext): Promise<RedEnvironmentInput> {
   const { root } = context;
-  const pathVariable = sandboxPath(process.env["PATH"] ?? "", process.env["HOME"], await readablePaths(root, process.env["PATH"] ?? ""));
+  const readable = await readablePaths(root, process.env["PATH"] ?? "");
+  const pathVariable = sandboxPath(process.env["PATH"] ?? "", process.env["HOME"], readable);
   const wanted = await namedTestRunners(context);
   const names = [...new Set(wanted.map((runner) => runner.command.trim().split(/\s+/)[0] ?? "").filter((name) => name !== ""))];
   const found = projectRange(root);
@@ -134,6 +141,6 @@ export async function redEnvironment(context: StoryContext): Promise<RedEnvironm
     },
     programs: names.map((name) => ({ name, found: firstExecutable(name, pathVariable) !== undefined })),
     dependencies: { folder: modules, present: await dependenciesPresent(modules) },
-    sandbox: { platform: process.platform, sandboxExec: hasSandboxExec() },
+    sandbox: await agentSandboxInput(agentPathOf(process.env, readable)),
   };
 }

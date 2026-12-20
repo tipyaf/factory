@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -7,15 +7,20 @@ import { startFakeModel, type ScriptedToolCall } from "../../support/fake-model.
 import { onPath, pinnedClaude, runEngine, shellQuote } from "../../support/host-engine.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
+
 const COPIED = [join(".claude", "settings.json"), join(".claude", "context-guard.json"), join("scripts", "context-guard.mjs")];
 
-describe("REQ-043/S-4 Claude Code acts on the context guard's deny", () => {
+describe.runIf(process.platform === "darwin")("REQ-043/S-4 Claude Code acts on the context guard's deny", () => {
   it("REQ-043/S-4/AC-5 in bypassPermissions a Bash call at 62 % does not run and the model gets the guard's reason", async () => {
     const pinned = pinnedClaude();
     // The engine runs with a short PATH, so the command is resolved here, on the test process PATH.
     const claude = isAbsolute(pinned) ? pinned : onPath(pinned);
     const home = await realpath(await mkdtemp(join(tmpdir(), "fx-host-home-")));
-    const tempDir = await mkdtemp("/private/tmp/fx-agent-");
+    const tempDir = await mkdtemp(join(testTempRoot(), "fx-agent-"));
     try {
       const run = join(home, "run");
       for (const file of COPIED) {

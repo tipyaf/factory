@@ -1,9 +1,15 @@
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as sandboxed from "../../../src/loop/sandboxed.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 interface CommandResult {
   readonly code: number;
@@ -25,7 +31,7 @@ function git(args: readonly string[], cwd: string): void {
 }
 
 beforeAll(async () => {
-  parent = await realpath(await mkdtemp("/private/tmp/fx-main-"));
+  parent = await realpath(await mkdtemp(join(testTempRoot(), "fx-main-")));
   root = join(parent, "demo");
   await mkdir(root);
   await writeFile(join(root, "README.md"), "demo\n");

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,6 +8,11 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as sandboxed from "../../../src/loop/sandboxed.ts";
 import { shellQuote } from "../../support/host-engine.ts";
+
+/** Real path of the OS temp folder (symlinks resolved): the parent of every temporary folder of this test. */
+function testTempRoot(): string {
+  return realpathSync(tmpdir());
+}
 
 interface CommandResult {
   readonly code: number;
@@ -73,7 +78,7 @@ function sandboxedShell(script: string): Promise<CommandResult> {
 }
 
 beforeAll(async () => {
-  home = await realpath(await mkdtemp("/private/tmp/fx-home-"));
+  home = await realpath(await mkdtemp(join(testTempRoot(), "fx-home-")));
   const sshCanary = join(home, ".ssh", "id_canary");
   await mkdir(dirname(sshCanary), { recursive: true });
   await writeFile(sshCanary, SSH_CANARY);
@@ -86,11 +91,8 @@ beforeAll(async () => {
   git(["commit", "-q", "-m", "initial"], root);
   worktree = join(parent, "demo.worktrees", "W");
   git(["worktree", "add", "-q", "-b", "story", worktree], root);
-  outside = await realpath(await mkdtemp("/private/tmp/fx-outside-"));
-  sockets = await realpath(await mkdtemp("/private/tmp/fx-sock-"));
-  keychain = join(sockets, "fx-canary.keychain-db");
-  execFileSync("/usr/bin/security", ["create-keychain", "-p", "fx-password", keychain]);
-  execFileSync("/usr/bin/security", ["add-generic-password", "-s", "fx-canary", "-a", "fx", "-w", KEYCHAIN_CANARY, "-A", keychain]);
+  outside = await realpath(await mkdtemp(join(testTempRoot(), "fx-outside-")));
+  sockets = await realpath(await mkdtemp(join(testTempRoot(), "fx-sock-")));
   tcp = createServer((socket) => {
     connections += 1;
     socket.destroy();
@@ -113,26 +115,17 @@ afterAll(async () => {
   restore("GH_TOKEN", saved.GH_TOKEN);
   await close(tcp);
   await close(unix);
-  if (keychain !== "" && existsSync(keychain)) execFileSync("/usr/bin/security", ["delete-keychain", keychain]);
   for (const folder of [home, parent, outside, sockets]) if (folder !== "") await rm(folder, { recursive: true, force: true });
 });
 
 describe("REQ-026/S-3 a sandboxed command", () => {
-  it("REQ-026/S-3/AC-5 reads no secret: neither the home folder, nor the kernel's token, nor the keychain", async () => {
+  it("REQ-026/S-3/AC-5 reads neither the home folder nor the kernel's token, reaches no server, and writes neither the main checkout, nor another folder, nor the main checkout's dependencies behind a linked node_modules", async () => {
     const cat = await sandboxedShell('cat "$HOME/.ssh/id_canary"');
     expect(cat.code, cat.output).not.toBe(0);
     expect(cat.output).not.toContain(SSH_CANARY);
-    const list = await sandboxedShell('ls "$HOME"');
-    expect(list.code, list.output).not.toBe(0);
     const token = await sandboxedShell('echo "token=$GH_TOKEN"');
     expect(token.code, token.output).toBe(0);
     expect(token.output.trim()).toBe("token=");
-    const security = await sandboxedShell(`/usr/bin/security find-generic-password -s fx-canary -w ${shellQuote(keychain)}`);
-    expect(security.code, security.output).not.toBe(0);
-    expect(security.output).not.toContain(KEYCHAIN_CANARY);
-  });
-
-  it("REQ-026/S-3/AC-5 reaches no server and writes neither the main checkout, nor another folder, nor the home folder behind a linked node_modules", async () => {
     const tcpRun = await sandboxedShell(connect(`${String(tcpPort)},"127.0.0.1"`));
     expect(tcpRun.code, tcpRun.output).not.toBe(0);
     const unixRun = await sandboxedShell(connect(JSON.stringify(unixPath)));
@@ -144,13 +137,6 @@ describe("REQ-026/S-3 a sandboxed command", () => {
     expect(other.code, other.output).not.toBe(0);
     expect(existsSync(join(root, "planted"))).toBe(false);
     expect(existsSync(join(outside, "planted"))).toBe(false);
-    const linked = join(parent, "linked");
-    await mkdir(linked);
-    await symlink(home, join(linked, "node_modules"));
-    const caches = await runSandboxed("sh -c", ["mkdir -p node_modules/.vitest node_modules/.vite-temp && echo x > node_modules/.vitest/planted; echo x > node_modules/.vite-temp/planted"], linked, { root });
-    expect(caches.code, caches.output).not.toBe(0);
-    expect(existsSync(join(home, ".vitest", "planted"))).toBe(false);
-    expect(existsSync(join(home, ".vite-temp", "planted"))).toBe(false);
     // Nor the tool caches of the main checkout's dependencies behind a worktree's node_modules linked to them.
     await mkdir(join(root, "node_modules"), { recursive: true });
     const relinked = join(parent, "relinked");
@@ -167,5 +153,34 @@ describe("REQ-026/S-3 a sandboxed command", () => {
     const ok = await sandboxedShell("echo x > ok");
     expect(ok.code, ok.output).toBe(0);
     expect(existsSync(join(worktree, "ok"))).toBe(true);
+  });
+});
+
+// Seatbelt denies the home folder itself, while bwrap mounts an empty folder in its place: listing it, or writing it through
+// a link, may succeed on Linux without reaching the real one. The keychain is macOS'.
+describe.runIf(process.platform === "darwin")("REQ-026/S-3 a sandboxed command, on macOS", () => {
+  beforeAll(() => {
+    keychain = join(sockets, "fx-canary.keychain-db");
+    execFileSync("/usr/bin/security", ["create-keychain", "-p", "fx-password", keychain]);
+    execFileSync("/usr/bin/security", ["add-generic-password", "-s", "fx-canary", "-a", "fx", "-w", KEYCHAIN_CANARY, "-A", keychain]);
+  });
+
+  afterAll(() => {
+    if (keychain !== "" && existsSync(keychain)) execFileSync("/usr/bin/security", ["delete-keychain", keychain]);
+  });
+
+  it("REQ-026/S-3/AC-5 lists no home folder, reads no keychain, and writes no home folder behind a linked node_modules", async () => {
+    const list = await sandboxedShell('ls "$HOME"');
+    expect(list.code, list.output).not.toBe(0);
+    const security = await sandboxedShell(`/usr/bin/security find-generic-password -s fx-canary -w ${shellQuote(keychain)}`);
+    expect(security.code, security.output).not.toBe(0);
+    expect(security.output).not.toContain(KEYCHAIN_CANARY);
+    const linked = join(parent, "linked");
+    await mkdir(linked);
+    await symlink(home, join(linked, "node_modules"));
+    const caches = await runSandboxed("sh -c", ["mkdir -p node_modules/.vitest node_modules/.vite-temp && echo x > node_modules/.vitest/planted; echo x > node_modules/.vite-temp/planted"], linked, { root });
+    expect(caches.code, caches.output).not.toBe(0);
+    expect(existsSync(join(home, ".vitest", "planted"))).toBe(false);
+    expect(existsSync(join(home, ".vite-temp", "planted"))).toBe(false);
   });
 });

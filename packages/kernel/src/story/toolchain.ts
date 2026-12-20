@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { sandboxProblems } from "./sandbox.ts";
+import { sandboxProblems, type SandboxFactsInput } from "./sandbox.ts";
 
 export type Version = readonly [number, number, number];
 
@@ -20,7 +20,7 @@ export interface ToolchainInput {
     readonly fixFolder?: string;
   };
   readonly tools: readonly { readonly name: string; readonly found: boolean }[];
-  readonly sandbox?: { readonly platform: string; readonly sandboxExec: boolean };
+  readonly sandbox?: SandboxFactsInput;
 }
 
 const VERSION_PART = "v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?";
@@ -146,7 +146,7 @@ export function toolchainProblems(input: ToolchainInput): Problem[] {
   const missing = input.tools
     .filter((tool) => !tool.found)
     .map((tool) => problem("TOOLCHAIN_TOOL_MISSING", `${tool.name} is not on the PATH. Fix: install ${tool.name} or add its folder to the PATH`, 1));
-  const sandbox = input.sandbox === undefined ? [] : sandboxProblems(input.sandbox);
+  const sandbox = input.sandbox === undefined ? [] : sandboxProblems(input.sandbox, "agent");
   return [...nodeProblem(input.node), ...missing, ...sandbox];
 }
 
@@ -161,7 +161,7 @@ export interface RedEnvironmentInput {
   };
   readonly programs: readonly { readonly name: string; readonly found: boolean }[];
   readonly dependencies: { readonly folder: string; readonly present: boolean };
-  readonly sandbox: { readonly platform: string; readonly sandboxExec: boolean };
+  readonly sandbox: SandboxFactsInput;
 }
 
 function missingTool(name: string): Problem {
@@ -181,7 +181,7 @@ export function redEnvironmentProblems(input: RedEnvironmentInput): Problem[] {
   if (!input.dependencies.present) {
     problems.push(problem("TOOLCHAIN_DEPENDENCIES_MISSING", `${input.dependencies.folder} does not lead to installed dependencies. Fix: run \`pnpm install\` in the main checkout, then \`fx story start\` again`, 1));
   }
-  return [...problems, ...sandboxProblems(input.sandbox)];
+  return [...problems, ...sandboxProblems(input.sandbox, "agent")];
 }
 
 export function toolchainReport(problems: readonly Problem[]): string {
