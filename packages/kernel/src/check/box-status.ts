@@ -110,22 +110,33 @@ function groupFields(text: string, name: string): readonly string[] | null {
   return null;
 }
 
+/** A gid field as a number: decimal digits only, so an empty or padded field is read the same everywhere. */
+function parseGid(field: string | undefined): number | null {
+  return field !== undefined && /^[0-9]{1,10}$/.test(field) ? Number(field) : null;
+}
+
 /** The gid (third field) of group `name` in the text of `/etc/group`, or `null`. */
 export function groupId(text: string, name: string): number | null {
   const fields = groupFields(text, name);
-  if (fields === null) return null;
-  const gid = Number(fields[2]);
-  return Number.isInteger(gid) ? gid : null;
+  return fields === null ? null : parseGid(fields[2]);
 }
 
-/** The sorted names holding group `name`, by `/etc/group` or by primary gid in `/etc/passwd`; `null` when no such group. */
+/**
+ * The sorted names holding group `name`: members of every `/etc/group` line giving its gid (whatever the line's
+ * name) and users of `/etc/passwd` with that primary gid; `null` when no such group or no readable gid.
+ */
 export function groupMembers(groupText: string, passwdText: string, name: string): readonly string[] | null {
-  const fields = groupFields(groupText, name);
-  if (fields === null) return null;
-  const members = new Set((fields[3] ?? "").split(",").filter((member) => member !== ""));
+  const gid = groupId(groupText, name);
+  if (gid === null) return null;
+  const members = new Set<string>();
+  for (const line of groupText.split("\n")) {
+    const fields = line.split(":");
+    if (parseGid(fields[2]) !== gid) continue;
+    for (const member of (fields[3] ?? "").split(",")) if (member !== "") members.add(member);
+  }
   for (const line of passwdText.split("\n")) {
     const user = line.split(":");
-    if (user[0] !== undefined && user[0] !== "" && user[3] === fields[2]) members.add(user[0]);
+    if (user[0] !== undefined && user[0] !== "" && parseGid(user[3]) === gid) members.add(user[0]);
   }
   return [...members].sort();
 }
