@@ -2,6 +2,7 @@ format: 1
 mutants:
   - file: packages/kernel/src/story/dispute.ts
     line: 272
+    text: "const test = testAt(input.sources[first.file] ?? \"\", first.line);"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: >-
@@ -9,296 +10,409 @@ mutants:
       whether it is "" or "Stryker was here!", so testAt finds no test either way.
   - file: packages/kernel/src/story/dispute.ts
     line: 220
+    text: "const test = testAt(input.sources[first.file] ?? \"\", first.line, true);"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'In reachDispute, neither fallback text holds a test title, so testAt finds no test either way (the same expression as the entry of line 252, in lintDispute).'
   - file: packages/kernel/src/gate/run.ts
     line: 69
+    text: "if (!read.ok || projectText === undefined || componentId === undefined) return undefined;"
     mutator: LogicalOperator
     replacement: '(!read.ok || projectText === undefined) && componentId === undefined'
     reason: 'A story that does not parse has no summary, so no component id; a missing project file reads as a project without components.'
   - file: packages/kernel/src/gate/run.ts
     line: 69
+    text: "if (!read.ok || projectText === undefined || componentId === undefined) return undefined;"
     mutator: LogicalOperator
     replacement: '!read.ok && projectText === undefined'
     reason: 'A story that does not parse has no summary, so no component id; a missing project file reads as a project without components.'
   - file: packages/kernel/src/gate/run.ts
     line: 69
+    text: "if (!read.ok || projectText === undefined || componentId === undefined) return undefined;"
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Three of the four survivors: each operand alone already makes componentId undefined (twin, the fourth is killed by REQ-018/S-2).'
+  - file: packages/kernel/src/gate/run.ts
+    line: 69
+    text: "if (!read.ok || projectText === undefined || componentId === undefined) return undefined;"
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Three of the four survivors: each operand alone already makes componentId undefined (twin, the fourth is killed by REQ-018/S-2).'
+  - file: packages/kernel/src/gate/run.ts
+    line: 69
+    text: "if (!read.ok || projectText === undefined || componentId === undefined) return undefined;"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'Three of the four survivors: each operand alone already makes componentId undefined (twin, the fourth is killed by REQ-018/S-2).'
   - file: packages/kernel/src/gate/run.ts
     line: 77
+    text: "levels: summary?.criteria.map((criterion) => criterion.level) ?? [],"
     mutator: OptionalChaining
     replacement: 'summary.criteria'
     reason: 'summary is defined on this path: the story parsed.'
   - file: packages/kernel/src/gate/run.ts
     line: 77
+    text: "levels: summary?.criteria.map((criterion) => criterion.level) ?? [],"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'summary is defined on this path, so the fallback list is never used.'
   - file: packages/kernel/src/gate/run.ts
     line: 112
+    text: "problems.push(...kept.map((item) => recorded(item, \"\")));"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Every problem of checkProjectSpecs carries its own path, so the default path is never used.'
   - file: packages/kernel/src/gate/run.ts
     line: 121
+    text: "const anchors: string[] = [];"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'The extra text names no file, and fingerprints skip files that do not exist.'
   - file: packages/kernel/src/gate/run.ts
     line: 146
+    text: "const storyText = (await fs.readText(join(root, storyPath))) ?? \"\";"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Neither text has front matter, so the summary is the same for a missing story file.'
   - file: packages/kernel/src/gate/run.ts
     line: 147
+    text: "const summary = checkStorySource({ fileName: `${story}.md`, requestFolder: request, text: storyText }).summary;"
     mutator: StringLiteral
     replacement: '``'
     reason: 'Only the summary''s unused id depends on the file name.'
   - file: packages/kernel/src/gate/run.ts
     line: 153
+    text: "dependsOn = summary?.dependsOn.map((cited) => cited.id) ?? [];"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'The fallback is used only without a summary, where the extra text names no file and fingerprints skip it.'
   - file: packages/kernel/src/gate/run.ts
     line: 154
+    text: "rules = summary?.rules.map((cited) => cited.id) ?? [];"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'The fallback is used only without a summary, where the extra rule id names no file and fingerprints skip it.'
   - file: packages/kernel/src/gate/verdict.ts
     line: 30
+    text: "} catch {"
     mutator: BlockStatement
     replacement: '{}'
     reason: 'data stays undefined when the text does not parse, which is not a mapping either way.'
   - file: packages/kernel/src/gate/verdict.ts
     line: 41
+    text: "const entry = typeof raw === \"object\" && raw !== null ? (raw as Record<string, unknown>) : {};"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'One of three survivors: a number or a text has no id property either (twin, the others are killed by REQ-018/S-6).'
   - file: packages/kernel/src/gate/verdict.ts
     line: 57
+    text: "if (!list.some((raw) => typeof raw === \"object\" && raw !== null && (raw as Record<string, unknown>)[\"id\"] === item)) {"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'One of three survivors: a number or a text has no id property either (twin, the others are killed by REQ-018/S-6).'
   - file: packages/kernel/src/gate/verdict.ts
     line: 65
+    text: "const [request = \"\", story] = target.split(\"/\");"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'split always gives a first element, so the default is never used.'
   - file: packages/kernel/src/gate/override.ts
     line: 21
+    text: "const [a, aValue = \"\", b, bValue = \"\"] = args;"
+    mutator: StringLiteral
+    replacement: '"Stryker was here!"'
+    reason: 'Both defaults: they are read only when four arguments are given, so none is missing.'
+  - file: packages/kernel/src/gate/override.ts
+    line: 21
+    text: "const [a, aValue = \"\", b, bValue = \"\"] = args;"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both defaults: they are read only when four arguments are given, so none is missing.'
   - file: packages/kernel/src/story/config.ts
     line: 58
+    text: "const repositories = Array.isArray(project[\"repositories\"]) ? (project[\"repositories\"] as unknown[]) : [];"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text as first repository has no main_branch either, so the default branch is kept.'
   - file: packages/kernel/src/story/config.ts
     line: 100
+    text: "} catch {"
     mutator: BlockStatement
     replacement: '{}'
     reason: 'The catch returns nothing either way: the caller falls back to the default.'
   - file: packages/kernel/src/story/config.ts
     line: 124
+    text: "return typeof value === \"string\" && (EFFORTS as readonly string[]).includes(value);"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'includes is false for a value that is not a text.'
   - file: packages/kernel/src/story/config.ts
     line: 152
+    text: "if (typeof value === \"number\" && Number.isFinite(value) && value > 0) return value;"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'One of two survivors: Number.isFinite is false for a value that is not a number (twin, the other is killed by REQ-018/S-7).'
   - file: packages/kernel/src/story/run.ts
     line: 9
+    text: "return { red: red === -1, green: red === -1 || green < red };"
     mutator: EqualityOperator
     replacement: 'green <= red'
     reason: 'Red and green subjects are different commits, so their indexes are never equal.'
   - file: packages/kernel/src/story/run.ts
     line: 20
+    text: "return (defect.problems ?? []).map((item) => /^question (\\S+) is open/.exec(item.message)?.[1]).find((id) => id !== undefined);"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no message, so the question id is not found either way.'
   - file: packages/kernel/src/story/run.ts
     line: 28
+    text: "answers: readonly AnswerRecord[] = [],"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no id, so it answers no question.'
   - file: packages/kernel/src/story/run.ts
     line: 34
+    text: "const answered = id !== undefined && answers.some((record) => record.id === id && record.at >= defect.at);"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'Answer records always have an id, so none matches an undefined one.'
   - file: packages/kernel/src/story/review.ts
     line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'Four of five survivors: every case they change has already pushed a problem (twin, the fifth is killed by REQ-018/S-5).'
   - file: packages/kernel/src/story/review.ts
     line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Four of five survivors: every case they change has already pushed a problem (twin, the fifth is killed by REQ-018/S-5).'
+  - file: packages/kernel/src/story/review.ts
+    line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Four of five survivors: every case they change has already pushed a problem (twin, the fifth is killed by REQ-018/S-5).'
+  - file: packages/kernel/src/story/review.ts
+    line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Four of five survivors: every case they change has already pushed a problem (twin, the fifth is killed by REQ-018/S-5).'
+  - file: packages/kernel/src/story/review.ts
+    line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
     mutator: LogicalOperator
     replacement: '(problems.length > 0 || !isText(raw["title"])) && severity === undefined'
     reason: 'Every case the change lets through has already pushed a problem.'
   - file: packages/kernel/src/story/review.ts
     line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
     mutator: LogicalOperator
     replacement: '(problems.length > 0 || !isText(raw["title"]) || severity === undefined) && !isMap(proof)'
     reason: 'Every case the change lets through has already pushed a problem.'
   - file: packages/kernel/src/story/review.ts
     line: 68
+    text: "if (problems.length > 0 || !isText(raw[\"title\"]) || severity === undefined || !isMap(proof)) return { problems };"
     mutator: LogicalOperator
     replacement: 'problems.length > 0 && !isText(raw["title"])'
     reason: 'Every case the change lets through has already pushed a problem.'
   - file: packages/kernel/src/story/review.ts
     line: 86
+    text: "} catch {"
     mutator: BlockStatement
     replacement: '{}'
     reason: 'data stays undefined when the text does not parse, which is not a mapping either way.'
   - file: packages/kernel/src/story/review.ts
     line: 104
+    text: "const findings: Finding[] = [];"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no severity, so the sort by severity drops it.'
   - file: packages/kernel/src/story/review.ts
     line: 108
+    text: "if (checked.finding !== undefined) findings.push(checked.finding);"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'An undefined finding only comes with problems, and then the findings are not returned.'
   - file: packages/kernel/src/story/review.ts
     line: 201
+    text: "const mine = item.criterion !== undefined && criteria.includes(item.criterion);"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'includes(undefined) is false: the criteria are texts.'
   - file: packages/kernel/src/story/review.ts
     line: 226
+    text: "if (!(review.findings ?? []).some((item) => item.class === \"fix\")) return true;"
     mutator: ArrayDeclaration
     replacement: '["Stryker was here"]'
     reason: 'A text has no class, so it is not a finding to fix.'
   - file: packages/kernel/src/story/scope.ts
     line: 16
+    text: ".filter((path) => !writable.some((glob) => path === glob || matchesWritable(path, glob)))"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'matchesWritable matches a path equal to its glob, every literal being escaped.'
   - file: packages/kernel/src/story/scope.ts
     line: 22
+    text: "if (path === glob) return true;"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'The pattern built from the glob matches the glob''s own text, every literal being escaped.'
   - file: packages/kernel/src/story/scope.ts
     line: 24
+    text: "for (let index = 0; index < glob.length; index += 1) {"
     mutator: EqualityOperator
     replacement: 'index <= glob.length'
     reason: 'The extra character is the empty text, which adds nothing to the pattern.'
   - file: packages/kernel/src/story/reach.ts
     line: 24
+    text: "const COMPILER = /^(.+?)\\((\\d+),\\d+\\): error TS\\d+/;"
     mutator: Regex
     replacement: '/^(.+?)\((\d+),\d+\): error TS\d/'
     reason: 'The pattern has no end anchor, so one digit matches wherever several do.'
   - file: packages/kernel/src/story/reach.ts
     line: 44
+    text: "add(compiler[1] ?? \"\", compiler[2] ?? \"\");"
+    mutator: StringLiteral
+    replacement: '"Stryker was here!"'
+    reason: 'Both fallbacks: a capture group of a match is never undefined.'
+  - file: packages/kernel/src/story/reach.ts
+    line: 44
+    text: "add(compiler[1] ?? \"\", compiler[2] ?? \"\");"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
   - file: packages/kernel/src/story/reach.ts
     line: 49
+    text: "if (current !== undefined) add(current, message[1] ?? \"\");"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'A capture group of a match is never undefined.'
   - file: packages/kernel/src/story/reach.ts
     line: 52
+    text: "const next = lines[index + 1] ?? \"\";"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Neither text is an ESLint message line.'
   - file: packages/kernel/src/story/reach.ts
     line: 53
+    text: "current = text.trim() !== \"\" && !/^\\s/.test(text) && ESLINT_MESSAGE.test(next) ? text.trim() : undefined;"
     mutator: MethodExpression
     replacement: 'text'
     reason: 'One of two survivors: a line of white space only fails the next test either way (twin, the other is killed by REQ-019/S-5).'
   - file: packages/kernel/src/story/reach.ts
     line: 55
+    text: "if (fileLine !== null) add(fileLine[1] ?? \"\", fileLine[2] ?? \"\");"
+    mutator: StringLiteral
+    replacement: '"Stryker was here!"'
+    reason: 'Both fallbacks: a capture group of a match is never undefined.'
+  - file: packages/kernel/src/story/reach.ts
+    line: 55
+    text: "if (fileLine !== null) add(fileLine[1] ?? \"\", fileLine[2] ?? \"\");"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
   - file: packages/kernel/src/check/coverage.ts
     line: 27
+    text: "while (i < source.length) {"
     mutator: EqualityOperator
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
   - file: packages/kernel/src/check/coverage.ts
     line: 48
+    text: "while (i < source.length) {"
     mutator: EqualityOperator
     replacement: 'i <= source.length'
     reason: 'The extra pass reads the empty text, which matches no case and leaves the loop.'
   - file: packages/kernel/src/check/coverage.ts
     line: 194
+    text: "if (interpolation !== -1 && !AC_PREFIX.test(title.slice(0, interpolation))) return undefined;"
     mutator: MethodExpression
     replacement: 'title'
     reason: 'The prefix pattern is anchored at the start and the character after the AC id is $, not a digit.'
   - file: packages/kernel/src/spec/playbook.ts
     line: 32
+    text: "return (value) => typeof value === \"string\" && values.includes(value);"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'includes is false for a value that is not a text.'
   - file: packages/kernel/src/spec/project.ts
     line: 15
+    text: "const document = parseDocument(text, { lineCounter });"
     mutator: ObjectLiteral
     replacement: '{}'
     reason: 'yaml keeps a line counter of its own for pretty errors, its default, so every parse error has a position.'
   - file: packages/kernel/src/spec/project.ts
     line: 19
+    text: "return { ids: [], problems: [problem(\"PROJECT_INVALID\", message, error.linePos?.[0].line ?? 1)] };"
     mutator: OptionalChaining
     replacement: 'error.linePos[0]'
     reason: 'yaml sets linePos on every parse error, pretty errors being its default.'
   - file: packages/kernel/src/spec/project.ts
     line: 21
+    text: "const components = isMap(document.contents) ? document.contents.get(\"components\", true) : undefined;"
     mutator: BooleanLiteral
     replacement: 'false'
     reason: 'A mapping comes back as the same node, and anything else is not a mapping either way.'
   - file: packages/kernel/src/spec/project.ts
     line: 45
+    text: "return typeof level === \"string\" && /^L[0-4]$/.test(level) ? level : undefined;"
     mutator: ConditionalExpression
     replacement: 'true'
     reason: 'A value that is not a text never reads as L0 to L4: yaml gives numbers, booleans, null or nodes.'
   - file: packages/kernel/src/spec/project.ts
     line: 52
+    text: "const components = document.contents.get(\"components\", true);"
     mutator: BooleanLiteral
     replacement: 'false'
     reason: 'A mapping comes back as the same node, and anything else is not a mapping either way.'
   - file: packages/kernel/src/story/sandbox.ts
     line: 120
+    text: "const home = posix.normalize(input.home).replace(/(.)\\/+$/, \"$1\");"
     mutator: Regex
     replacement: '/(.)\/$/'
     reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
   - file: packages/kernel/src/story/sandbox.ts
     line: 123
+    text: "const normalised = posix.normalize(path).replace(/(.)\\/+$/, \"$1\");"
     mutator: Regex
     replacement: '/(.)\/$/'
     reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
   - file: packages/kernel/src/story/sandbox.ts
     line: 133
+    text: "if (store === \"\" || store.includes(\"\\n\") || !posix.isAbsolute(store)) return undefined;"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
   - file: packages/kernel/src/story/sandbox.ts
     line: 133
+    text: "if (store === \"\" || store.includes(\"\\n\") || !posix.isAbsolute(store)) return undefined;"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
   - file: packages/kernel/src/story/sandbox.ts
     line: 259
+    text: "for (let index = 0; index < path.length; index += 1) {"
     mutator: EqualityOperator
     replacement: 'index <= path.length'
     reason: 'In unsafeCharacter, at index === path.length charCodeAt is NaN and every comparison of the condition is false.'
   - file: packages/kernel/src/story/worktree-git.ts
     line: 21
+    text: "if (base === undefined || name === undefined || !posix.isAbsolute(path)) return undefined;"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'Both survivors, on base === undefined and on name === undefined: both groups of the match are defined together or not at all.'
   - file: packages/kernel/src/story/worktree-git.ts
     line: 21
+    text: "if (base === undefined || name === undefined || !posix.isAbsolute(path)) return undefined;"
+    mutator: ConditionalExpression
+    replacement: 'false'
+    reason: 'Both survivors, on base === undefined and on name === undefined: both groups of the match are defined together or not at all.'
+  - file: packages/kernel/src/story/worktree-git.ts
+    line: 21
+    text: "if (base === undefined || name === undefined || !posix.isAbsolute(path)) return undefined;"
     mutator: LogicalOperator
     replacement: 'base === undefined && name === undefined'
     reason: 'In worktreeOf, both groups of the match are defined together or not at all.'
