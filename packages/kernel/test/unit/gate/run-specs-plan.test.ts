@@ -134,6 +134,8 @@ const RUN_EQUIVALENTS: readonly (readonly [number, string, string, string])[] = 
   [69, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
   [69, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
   [69, "ConditionalExpression", "false", RUN_GUARD],
+  [69, "ConditionalExpression", "false", RUN_GUARD],
+  [69, "ConditionalExpression", "false", RUN_GUARD],
   [77, "OptionalChaining", "summary.criteria", "summary?.criteria"],
   [77, "ArrayDeclaration", STRYKER_LIST, "?? []"],
   [112, "StringLiteral", STRYKER_TEXT, 'recorded(item, "")'],
