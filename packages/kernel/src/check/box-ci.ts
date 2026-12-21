@@ -205,7 +205,7 @@ function walkLockfile(value: unknown, path: readonly string[], problems: Problem
   if (typeof value !== "object" || value === null) return;
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const entry = [...path, key];
-    const found = stringProblem(key) ?? (typeof item === "string" && key !== "resolution" ? stringProblem(item) : null);
+    const found = stringProblem(key) ?? (typeof item === "string" ?stringProblem(item) : null);
     if (found !== null) {
       problems.push(problem("BOX_CI_LOCKFILE", `${entry.join(".")}: ${found}`, 1));
       continue;
