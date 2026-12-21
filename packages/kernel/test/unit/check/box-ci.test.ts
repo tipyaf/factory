@@ -241,6 +241,13 @@ describe("REQ-048/S-5 the lockfile", () => {
         lockfile("importers...devDependencies.x.version: link: must be a relative path inside the repository"),
       ]);
     }
+    // A resolution value holding file: or link: gets the first reason that applies, not the resolution one.
+    expect(plain(lockfileProblems(replaced(RESOLUTION_LINE, "    resolution: file:../x")))).toEqual([
+      lockfile("packages.y@1.0.0.resolution: file: is refused"),
+    ]);
+    expect(plain(lockfileProblems(replaced(RESOLUTION_LINE, "    resolution: link:/etc")))).toEqual([
+      lockfile("packages.y@1.0.0.resolution: link: must be a relative path inside the repository"),
+    ]);
   });
 
   it("REQ-048/S-5/AC-8 refuses an anchor, an explicit tag and a second document", () => {

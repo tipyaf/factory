@@ -1,4 +1,4 @@
-import { appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -467,6 +467,42 @@ describe("REQ-048/S-5 statuses and records", () => {
     expect(await resultRecords(world, sha)).toEqual(recorded);
     expect((await stat(resultsFile)).mode & 0o777).toBe(0o640);
   });
+
+  it("REQ-048/S-5/AC-5 a symbolic link planted at the results record file is not followed: its target stays unwritten and BOX_CI_RECORD is kept", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const victim = join(world.root, "victim.jsonl");
+    await writeFile(victim, "victim\n", { mode: 0o640 });
+    const resultsFile = join(world.results, `${sha}.jsonl`);
+    await symlink(victim, join(world.results, `${sha}.jsonl`));
+
+    const { ports, log } = fakePorts();
+    const result = await runFlow(world, sha, ports);
+    expect(result.exit, JSON.stringify(result.problems)).toBe(0);
+    expect(plain(result.problems)).toContainEqual({ code: "BOX_CI_RECORD", message: `${resultsFile} could not be written` });
+    expect(await readFile(victim, "utf8")).toBe("victim\n");
+    expect((await lstat(resultsFile)).isSymbolicLink()).toBe(true);
+    expect(gatePosts(log).at(-1)?.state).toBe("success");
+    expect(await cloneRecords(world)).toHaveLength(1);
+  });
+
+  it("REQ-048/S-5/AC-5 a hard link planted at the results record file is refused for its second link: its target stays unwritten and BOX_CI_RECORD is kept", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const victim = join(world.root, "victim.jsonl");
+    await writeFile(victim, "victim\n", { mode: 0o640 });
+    await chmod(victim, 0o640);
+    const resultsFile = join(world.results, `${sha}.jsonl`);
+    await link(victim, join(world.results, `${sha}.jsonl`));
+
+    const { ports, log } = fakePorts();
+    const result = await runFlow(world, sha, ports);
+    expect(result.exit, JSON.stringify(result.problems)).toBe(0);
+    expect(plain(result.problems)).toContainEqual({ code: "BOX_CI_RECORD", message: `${resultsFile} could not be written` });
+    expect(await readFile(victim, "utf8")).toBe("victim\n");
+    expect(gatePosts(log).at(-1)?.state).toBe("success");
+    expect(await cloneRecords(world)).toHaveLength(1);
+  });
 });
 
 describe("REQ-048/S-5 commit rules", () => {
@@ -738,6 +774,60 @@ describe("REQ-048/S-5 the work folder", () => {
       { code: "BOX_CI_RESULTS_UNSAFE", message: `${results} must be a folder of this user that no other user can write` },
     ]);
     expect(writable.log.posts).toEqual([]);
+  });
+
+  it("REQ-048/S-5/AC-11 refuses a work parent or a results folder that is a link, and replaces a link planted at the store by a fresh empty folder", async () => {
+    const world = await makeWorld(TWO);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+
+    // <workParent> a link to a 0700 folder of this user.
+    const workTarget = join(world.root, "work-target");
+    await mkdir(join(workTarget, sha), { recursive: true });
+    await chmod(workTarget, 0o700);
+    const keep = join(workTarget, sha, "keep");
+    await writeFile(keep, "keep\n");
+    await symlink(workTarget, world.workParent);
+    const linkedWork = fakePorts();
+    const a = await runFlow(world, sha, linkedWork.ports);
+    expect(a.exit).toBe(2);
+    expect(plain(a.problems)).toEqual([{ code: "BOX_CI_WORK_UNSAFE", message: `${world.workParent} must be a 0700 folder of this user` }]);
+    expect(linkedWork.log.installs).toEqual([]);
+    expect(gatePosts(linkedWork.log).at(-1)).toEqual(status("pending", "gate", "running"));
+    expect(await exists(keep)).toBe(true);
+    await rm(world.workParent);
+
+    // <results> a link to a 0750 folder of this user.
+    const results = join(world.root, "results-link");
+    await symlink(world.results, results);
+    const linkedResults = fakePorts();
+    const b = await runFlow(world, sha, linkedResults.ports, results);
+    expect(b.exit).toBe(2);
+    expect(plain(b.problems)).toEqual([
+      { code: "BOX_CI_RESULTS_UNSAFE", message: `${results} must be a folder of this user that no other user can write` },
+    ]);
+    expect(linkedResults.log.posts).toEqual([]);
+
+    // A link planted at <workParent>/<sha>.store.
+    const storeTarget = join(world.root, "store-target");
+    await mkdir(storeTarget);
+    await writeFile(join(storeTarget, "theirs"), "theirs\n");
+    await mkdir(world.workParent);
+    await chmod(world.workParent, 0o700);
+    const store = join(world.workParent, `${sha}.store`);
+    await symlink(storeTarget, join(world.workParent, `${sha}.store`));
+    const seen: { link: boolean; entries: string[] }[] = [];
+    const planted = fakePorts({
+      install: async (_work, installStore) => {
+        seen.push({ link: (await lstat(installStore)).isSymbolicLink(), entries: await readdir(installStore) });
+        return INSTALLED;
+      },
+    });
+    const c = await runFlow(world, sha, planted.ports);
+    expect(c.exit, JSON.stringify(c.problems)).toBe(0);
+    expect(planted.log.installs).toEqual([{ work: join(world.workParent, sha), store }]);
+    expect(seen).toEqual([{ link: false, entries: [] }]);
+    expect(await readdir(storeTarget)).toEqual(["theirs"]);
+    expect(await readFile(join(storeTarget, "theirs"), "utf8")).toBe("theirs\n");
   });
 });
 
