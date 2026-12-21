@@ -114,6 +114,51 @@ Options of the same install; without them nothing changes. Run `box/host/box-up.
 - **Ollama on your Mac.** `--with-ollama` adds the line `192.168.5.2:11434` to the reach list. Ollama keeps listening on `127.0.0.1` only (do not set `OLLAMA_HOST=0.0.0.0`; the script warns if it finds Ollama listening wider and never changes it). The box reaches it through the Lima gateway, which forwards to your Mac's loopback. Check: `box/host/box-status.sh` shows `ollama (host)` with a status 200. The script does not install Ollama or download a model: that is a download, done only with your explicit OK.
 - **OpenRouter: not available yet.** `box-up.sh --with-openrouter` refuses to run. ADR-0065 requires an ADR before OpenRouter is used, and the box cannot keep a key safe from agents yet (interactive agent sessions are not sandboxed and share the user `dev`). Do not store a key in the box. `openrouter.ai` itself is reachable (public host); the blocker is the key. Details: `box/MEASUREMENTS.md`, A6.
 
+## CI in the box
+
+The box checks each pushed branch commit and posts the commit status `factory-box/gate` on GitHub (REQ-048, lot 2.16). A system user `ci` runs `fx box ci <sha>` from the unit `factory-ci.service`, started by a file named after the sha in the spool `/var/spool/factory-ci`. The GitHub token it posts with sits in `/etc/factory-box/secrets/status-token` (`root:factory-ci` 0440): `dev`, and so every agent, cannot read it. These are your steps; no agent or session does any of them for you.
+
+**Never paste the token in a chat, a prompt, a coord line, or anything an agent or its logs can read.** Type it only at the hidden prompt of `box-up.sh` in your own terminal, or put it in a 0600 file that you delete right after.
+
+1. **Create the token** (at the box recipe step of lot 2.16's build, not before). On GitHub, a *fine-grained personal access token*: Resource owner `tipyaf`; Repository access "Only select repositories" = `tipyaf/factory`; Repository permissions "Commit statuses: Read and write" and nothing else; expiry 90 days at most.
+2. **Put it into the box**, from your own terminal on the Mac.
+   - The box must have booted once with recipe version 3 (one `box/host/box-up.sh` run without the option does it), so that its serial log holds the inbox key line; else `box-up.sh` refuses with `boot the box once, then retry`.
+   - The first `--status-token` run of a box pins that key's fingerprint on the Mac (`~/.config/factory-box/inbox-key.<name>.sha256`). After a box rebuild (`limactl delete`, then `box-up.sh`: a new key), add `--new-inbox-key` to that one run, else `box-up.sh` refuses with `inbox key differs from the pinned one; after a box rebuild, rerun with --new-inbox-key`. Use `--new-inbox-key` in no other case; alone, it exits 2 and changes nothing. If `box-up.sh` says `two inbox keys in the serial log; restart the box and retry`, a second key line appeared in the console log: restart the box, retry, and tell the orchestrator.
+   - First restart the box, so that no detached `dev` process of an earlier session survives, and start no agent session until this step ends:
+     ```bash
+     limactl stop factory && limactl start factory
+     ```
+     That is defence in depth, not the control: `box-up.sh` encrypts the token on the Mac to a key only root holds in the box, so any `dev` process sees only ciphertext. `dev`'s linger stays on (the recipe enables it).
+   - Then run, and paste the token at the hidden prompt:
+     ```bash
+     box/host/box-up.sh --status-token -
+     ```
+     Or save the token in a 0600 file, run `box/host/box-up.sh --status-token <file>`, then delete the file.
+   - The recipe's log then shows the installed token's 12-character hash, or names the check that refused. When it names `count`, an extra `status-token.<32 hex>` entry (planted by `dev`) blocked the install ("exactly one"); the recipe has removed every entry: run `box/host/box-up.sh --status-token -` again.
+3. **After lot 2.16's pull request has merged** (`main` then holds `fx box ci` and `box/checks.yaml`), and after step 2: push a branch commit, run `box/host/box-ci.sh <sha>` (the full 40-character sha), and check that `factory-box/gate` shows on the commit. Then, in GitHub, Settings, Rules, Rulesets:
+   - Edit the ruleset "Protect main" (id 28937136, target `~DEFAULT_BRANCH`): add `factory-box/gate` to "Require status checks to pass" (source: any, since a personal token cannot be pinned), keep `Secret scan (gitleaks)` and `Lint, typecheck, test`, and turn on "Require branches to be up to date before merging". Its bypass list holds the repository admin role (your own role): it stays, and nobody merges as admin.
+   - Check, do not change, the ruleset "Protect tags" (id 30017417, created on 2026-12-20):
+     ```bash
+     gh api repos/tipyaf/factory/rulesets/30017417 --jq '{enforcement, conditions, rules: [.rules[].type], bypass_actors}'
+     ```
+     Expected: `enforcement` `active`, the target all tags (`~ALL`), the rules `creation`, `update`, `deletion` and `non_fast_forward`, and the admin role as the only bypass actor. If it differs, set it back.
+   - Check, do not change, the Actions settings:
+     ```bash
+     gh api repos/tipyaf/factory/actions/permissions/workflow
+     ```
+     Expected: `default_workflow_permissions` `read` and `can_approve_pull_request_reviews` `false`. If either differs, set it back (Settings, Actions, General, Workflow permissions).
+4. **Rotation.** Before expiry, create a new token (step 1), repeat step 2, then revoke the old token on GitHub only once the recipe's log shows the new token's hash. An extra `status-token.<32 hex>` entry planted by `dev` blocks a rotation: the log names `count`, the old token stays, every inbox entry is removed; run step 2 again. **If a leak is suspected: revoke the token first**, then repeat steps 1 and 2.
+5. **Commits that need you.** A commit refused by a box rule gets `failure` with a description ending in `needs the user` (workflow files, check scripts, install config, a lockfile that leaves the registry or is not plain YAML, a link out of the tree). `fx request pr` exits 1 with `PR_WORKFLOWS` for a branch that changes a file under `.github/`. Each time, you review the diff and decide how it is pushed and merged.
+6. **Dependabot.** The box does not check `dependabot/` branches. You, or the orchestrator after review, take the change over on a `fix/` branch (as pull request #111, `fix/dependabot-overrides`), which is then checked like any branch.
+7. **A lock left by a crash.** The next run takes it when its boot id or its pid is gone. A lock the runner cannot take cannot be removed by you (`dev` has no sudo, `ci`'s home is 0700, you have no root shell in the box): run `box/host/box-up.sh` again; at each provision the recipe, as root, removes `/var/lib/factory-ci/repo/.git/factory-box-ci.lock` when no `ci` process runs.
+
+Check the runner's setup as `dev` (one line per check, exit 1 on any failure):
+
+```bash
+limactl copy box/tests/runner-check.sh factory:/home/dev/runner-check.sh
+limactl shell factory bash /home/dev/runner-check.sh
+```
+
 ## Security in short
 
 - The box cannot reach your home network, your Mac's services or the cloud metadata address (private ranges refused by an nftables firewall applied as root at every boot); it reaches the internet.

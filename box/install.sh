@@ -1,7 +1,9 @@
 #!/bin/bash
 # Factory box recipe (ADR-0071). Runs as root, on Ubuntu 24.04, at every boot (Lima system provision) or by hand on a VPS.
 # Idempotent: each step checks before it changes anything; run again to repair or update. Versions come from versions.env,
-# which box-up.sh puts in front of this file (RECIPE_VERSION, NODE_VERSION, ...).
+# which box-up.sh puts in front of this file (RECIPE_VERSION, NODE_VERSION, ...). box-up.sh --status-token also writes
+# STATUS_TOKEN_SHA256 there (REQ-048); without it no token is installed from the inbox.
+# Never run this file under `set -x`: the provision's output reaches Lima's serial log on the host.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -21,9 +23,106 @@ fetch_checked() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"
   echo "$2  $3" | sha256sum --check --strict - >/dev/null || { echo "checksum mismatch for $1" >&2; rm -f "$3"; exit 1; }
 }
+canary() { # name expected actual: the recipe's own root canaries (REQ-048), logged, never any secret content
+  if [ "$2" = "$3" ]; then log "canary $1: ok"; else log "canary $1: FAIL (expected '$2', got '$3')"; fi
+}
+SECRETS="$CONF/secrets"
+INBOX="$STATE/inbox"
+INBOX_KEY_DIR="$CONF/inbox-key"
+INBOX_KEY="$INBOX_KEY_DIR/key.pem"
+CI_HOME=/var/lib/factory-ci
+CI_REPO="$CI_HOME/repo"
+CI_RESULTS=/var/lib/factory-ci-results
+CI_SPOOL=/var/spool/factory-ci
+
+# 0a. Inbox key: first thing of every provision (REQ-048) -----------------------------------------------
+# RSA-3072 key, private part root-only, kept across provisions (a new box makes a new one). box-up.sh encrypts the
+# status token to its public part, which leaves root only as one line on /dev/console (Lima's serial log on the host).
+set +x # the key line and the token move below never run under `set -x`
+mkdir -p "$INBOX_KEY_DIR"; chown root:root "$INBOX_KEY_DIR"; chmod 0700 "$INBOX_KEY_DIR"
+if [ ! -e "$INBOX_KEY" ]; then
+  ( umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$INBOX_KEY" )
+fi
+chown root:root "$INBOX_KEY"; chmod 0600 "$INBOX_KEY"
+inbox_pub="$(openssl pkey -in "$INBOX_KEY" -pubout -outform DER | base64 -w 0)"
+printf 'FACTORY-BOX-INBOX-KEY %s\n' "$inbox_pub" > /dev/console
+
+# 0b. Token move: right after the key line, at every provision (REQ-048) -----------------------------------
+# What the move needs: the group factory-ci, the box user (owner group of the inbox), the secrets folder and the inbox.
+getent group factory-ci >/dev/null || groupadd --system factory-ci
+id "$BOX_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$BOX_USER"
+mkdir -p "$SECRETS" "$INBOX"
+chown root:factory-ci "$SECRETS"; chmod 0750 "$SECRETS"
+# `acl` may not be installed yet on a first provision (no token can be sent before one); step 3b runs it again.
+if command -v setfacl >/dev/null; then setfacl -b "$SECRETS"; fi
+chown root:"$BOX_USER" "$INBOX"; chmod 0730 "$INBOX"
+# The checks, in this order; token_move_fail names the first that failed. No content is ever printed or logged: the
+# ciphertext sits only in a root-only temp folder, the clear text only in a local variable and pipes, then in $SECRETS.
+# Character classes are spelled out, so the locale does not change what they match.
+re_entry='^status-token\.[0123456789abcdef]{32}$'
+re_stat='^regular file ([^ ]+) 1 ([0123456789]+)$'
+re_token='^github_pat_[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]{22,255}$'
+token_move_fail=""
+token_move_tmp=""
+token_move() {
+  local entry entries=() st size tok sum tmpf
+  token_move_fail=hash-unset
+  [ -n "${STATUS_TOKEN_SHA256:-}" ] || return 1
+  token_move_fail=count
+  for entry in "$INBOX"/status-token.*; do
+    if [[ "${entry##*/}" =~ $re_entry ]]; then entries+=("$entry"); fi
+  done
+  [ "${#entries[@]}" -eq 1 ] || return 1
+  entry="${entries[0]}"
+  token_move_fail=stat
+  st="$(LC_ALL=C stat -c '%F %U %h %s' -- "$entry" 2>/dev/null)" || return 1
+  [[ "$st" =~ $re_stat ]] || return 1
+  [ "${BASH_REMATCH[1]}" = "$BOX_USER" ] || return 1
+  size="${BASH_REMATCH[2]}"
+  [ "$size" -ge 1 ] && [ "$size" -le 1024 ] || return 1
+  token_move_fail="read"
+  token_move_tmp="$(mktemp -d /root/factory-box-inbox.XXXXXXXX)" || return 1
+  ( umask 077; timeout 5 dd if="$entry" of="$token_move_tmp/ciphertext" iflag=nofollow,nonblock bs=1024 count=1 2>/dev/null ) || return 1
+  [ "$(stat -c '%s' -- "$token_move_tmp/ciphertext")" = "$size" ] || return 1
+  token_move_fail=decrypt
+  # `&& printf x` keeps trailing newlines of the clear text, so the format check below sees the text whole.
+  tok="$(base64 -d "$token_move_tmp/ciphertext" 2>/dev/null \
+    | openssl pkeyutl -decrypt -inkey "$INBOX_KEY" -pkeyopt rsa_padding_mode:oaep 2>/dev/null && printf x)" || return 1
+  tok="${tok%x}"
+  token_move_fail=format
+  [[ "$tok" =~ $re_token ]] || { tok=""; return 1; }
+  token_move_fail="hash"
+  sum="$(printf '%s' "$tok" | sha256sum)"; sum="${sum%% *}"
+  [ "$sum" = "$STATUS_TOKEN_SHA256" ] || { tok=""; return 1; }
+  # All checks passed: the text and one newline, through a root 0600 temp file inside the secrets folder.
+  token_move_fail="write"
+  tmpf="$(mktemp "$SECRETS/.status-token.XXXXXXXX")" || { tok=""; return 1; }
+  if ! printf '%s\n' "$tok" > "$tmpf" || ! install -m 0440 -o root -g factory-ci "$tmpf" "$SECRETS/status-token"; then
+    tok=""; rm -f "$tmpf"; return 1
+  fi
+  tok=""
+  rm -f "$tmpf" || return 1
+  # An ACL entry would pass the 0440 mode check (lstat shows the mask in the group bits): fail closed without it.
+  if ! setfacl -b "$SECRETS/status-token"; then rm -f "$SECRETS/status-token"; token_move_fail=write-acl; return 1; fi
+  token_move_fail=""
+}
+if token_move; then log "status token: installed"; else log "status token: not installed (first failed check: $token_move_fail)"; fi
+# In every case: every inbox entry and the temp folder are removed; after a failed check the current token stays.
+find "$INBOX" -mindepth 1 -delete
+if [ -n "$token_move_tmp" ]; then rm -rf "$token_move_tmp"; fi
+if [ -f "$SECRETS/status-token" ]; then
+  token_hash="$(head -n 1 "$SECRETS/status-token" | tr -d '\n' | sha256sum)"
+  log "status token sha256 prefix: ${token_hash:0:12}"
+else
+  log "status token: none installed"
+fi
+canary inbox-key "root root 600" "$(stat -c '%U %G %a' "$INBOX_KEY")"
+canary inbox-empty 0 "$(find "$INBOX" -mindepth 1 | wc -l)"
+# The recipe version stored by the previous provision (step 7 writes the new one).
+prev_recipe_version="$(cat "$STATE/recipe-version" 2>/dev/null || true)"
 
 # 1. Packages ---------------------------------------------------------------------------
-want_pkgs="ca-certificates curl git gh jq xz-utils unzip build-essential python3 ripgrep nftables bubblewrap socat uidmap podman slirp4netns passt openssh-server apparmor apparmor-utils dbus-user-session"
+want_pkgs="acl ca-certificates curl git gh jq xz-utils unzip build-essential python3 ripgrep nftables bubblewrap socat uidmap podman slirp4netns passt openssh-server apparmor apparmor-utils dbus-user-session"
 # shellcheck disable=SC2086
 if ! dpkg -s $want_pkgs >/dev/null 2>&1; then
   log "apt: installing packages"
@@ -63,12 +162,30 @@ printf 'export DISABLE_AUTOUPDATER=1\n' > /etc/profile.d/factory-box.sh
 
 # 3. User `dev`, no sudo ------------------------------------------------------------------------
 id "$BOX_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$BOX_USER"
-for g in sudo admin lxd docker; do
+# adm and systemd-journal read the system journal, which receives `fx box ci`'s stderr (REQ-048): the box user is in neither.
+for g in sudo admin lxd docker adm systemd-journal; do
   if getent group "$g" >/dev/null; then gpasswd -d "$BOX_USER" "$g" >/dev/null 2>&1 || true; fi
 done
 rm -f /etc/sudoers.d/90-cloud-init-users /etc/sudoers.d/90-lima-users "/etc/sudoers.d/$BOX_USER"
 grep -q "^$BOX_USER:" /etc/subuid || usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$BOX_USER"
 loginctl enable-linger "$BOX_USER" >/dev/null 2>&1 || true
+
+# 3b. CI user `ci`, group `factory-ci`, folders (REQ-048) ----------------------------------------------------
+# `ci` runs only `fx box ci`; groups `ci` and `factory-ci` only; the box user is never in `factory-ci`.
+getent group ci >/dev/null || groupadd --system ci
+if ! id ci >/dev/null 2>&1; then
+  useradd --system --gid ci --groups factory-ci --home-dir "$CI_HOME" --no-create-home --shell /usr/sbin/nologin ci
+fi
+usermod --gid ci --groups factory-ci --home "$CI_HOME" --shell /usr/sbin/nologin ci
+for g in sudo admin lxd docker; do
+  if getent group "$g" >/dev/null; then gpasswd -d ci "$g" >/dev/null 2>&1 || true; fi
+done
+gpasswd -d "$BOX_USER" factory-ci >/dev/null 2>&1 || true
+gpasswd -M ci factory-ci
+mkdir -p "$CI_HOME"; chown ci:ci "$CI_HOME"; chmod 0700 "$CI_HOME"
+chown root:factory-ci "$SECRETS"; chmod 0750 "$SECRETS"; setfacl -b "$SECRETS"
+# S-5's record per sha, read by the merge procedure as the box user: setgid, so each record takes the group of the box user.
+mkdir -p "$CI_RESULTS"; chown ci:"$BOX_USER" "$CI_RESULTS"; chmod 2750 "$CI_RESULTS"
 
 # 4. SSH: key only, box user only -----------------------------------------------------------------
 cat > /etc/ssh/sshd_config.d/10-factory-box.conf <<'BOXEOF'
@@ -210,6 +327,176 @@ BOXEOF
 systemctl daemon-reload
 systemctl enable factory-box-firewall-base.service factory-box-firewall.service >/dev/null 2>&1
 systemctl restart factory-box-firewall.service
+
+# 6b. Kernel settings: hard links, ptrace, no core dump (REQ-048) ----------------------------------------------
+# LimitCORE=0 does not hold when core_pattern pipes the core to a helper (core(5)): plain `core`, no suid dumps, no apport.
+cat > /etc/sysctl.d/60-factory-box.conf <<'BOXEOF'
+fs.protected_hardlinks = 1
+kernel.yama.ptrace_scope = 1
+BOXEOF
+cat > /etc/sysctl.d/60-factory-box-core.conf <<'BOXEOF'
+kernel.core_pattern = core
+fs.suid_dumpable = 0
+BOXEOF
+if systemctl cat apport.service >/dev/null 2>&1; then systemctl disable --now apport.service >/dev/null 2>&1; fi
+sysctl --system >/dev/null
+
+# 6c. Spool and runner clone (REQ-048) ------------------------------------------------------------------
+# The box user drops a sha in the spool (write and search, no listing); `ci` reads it.
+mkdir -p "$CI_SPOOL"; chown ci:"$BOX_USER" "$CI_SPOOL"; chmod 0730 "$CI_SPOOL"
+# Runner clone, as `ci`: no tags ever (a tag named like a branch would steer it), and none on later fetches either.
+if [ ! -e "$CI_REPO" ]; then
+  log "runner clone"
+  runuser -u ci -- git -C "$CI_HOME" clone --no-tags https://github.com/tipyaf/factory.git "$CI_REPO"
+fi
+runuser -u ci -- git -C "$CI_REPO" config remote.origin.tagOpt --no-tags
+# Once, from a provision of an older recipe: the first install of version 3 fetches through the registry window.
+if [ "$prev_recipe_version" != 3 ]; then
+  log "runner clone: removing node_modules and repo.store (previous recipe version '${prev_recipe_version}')"
+  runuser -u ci -- rm -rf "$CI_REPO/node_modules" "$CI_HOME/repo.store"
+fi
+# A lock left by a run that died with the box (no `ci` process alive).
+if [ -z "$(pgrep -u ci || true)" ]; then runuser -u ci -- rm -f "$CI_REPO/.git/factory-box-ci.lock"; fi
+
+# 6d. Box CI units and runner (REQ-048) -------------------------------------------------------------------
+# One spool file per start. The script exports and sets no environment variable, and the unit sets no Environment=:
+# `fx box ci` refuses GIT_*, LD_*, NODE_*, OPENSSL_*, proxy and CA variables and SSLKEYLOGFILE.
+mkdir -p /usr/local/libexec
+cat > /usr/local/libexec/factory-ci-run <<'BOXEOF'
+#!/bin/bash
+# Run by factory-ci.service as `ci`, one spool file per start (REQ-048). Every step runs in the runner clone.
+set -euo pipefail
+spool=/var/spool/factory-ci
+sha_re='^[0123456789abcdef]{40}$'
+git_safe=(-c core.hooksPath=/dev/null -c core.fsmonitor=false)
+say() { printf 'factory-ci-run: %s\n' "$*"; }
+cd /var/lib/factory-ci/repo
+# 1. Entries that are not regular files (folder, FIFO, link, ...): renamed with a leading dot, out of the path unit's
+# glob. A rename that fails ends this start before anything runs (fail closed), and every later start, until it is gone.
+for p in "$spool"/*; do
+  if [ ! -e "$p" ] && [ ! -L "$p" ]; then continue; fi
+  if [ -L "$p" ] || [ ! -f "$p" ]; then
+    name="${p##*/}"
+    if ! mv -T -- "$p" "$spool/.bad-$name.$(date +%s%N)" 2>/dev/null; then
+      say "$(printf 'cannot rename spool entry %q (not a regular file): box CI stops until it is removed' "$name")"
+      exit 1
+    fi
+    say "$(printf 'spool entry %q is not a regular file: renamed .bad-<name>.<time>' "$name")"
+  fi
+done
+# 2. Regular files whose name is not a 40-hex sha: deleted, each with a journal line.
+for p in "$spool"/*; do
+  if [ -L "$p" ] || [ ! -f "$p" ]; then continue; fi
+  name="${p##*/}"
+  if ! [[ "$name" =~ $sha_re ]]; then
+    rm -f -- "$p"
+    say "$(printf 'spool file %q removed: not a 40-hex sha' "$name")"
+  fi
+done
+# 3. The first valid file in name order: deleted, then run.
+sha=""
+for p in "$spool"/*; do
+  name="${p##*/}"
+  if [[ "$name" =~ $sha_re ]] && [ -f "$p" ] && [ ! -L "$p" ]; then sha="$name"; rm -f -- "$p"; break; fi
+done
+if [ -z "$sha" ]; then exit 0; fi
+/usr/bin/git "${git_safe[@]}" fetch --no-tags --prune origin
+tags="$(/usr/bin/git "${git_safe[@]}" for-each-ref --format='%(refname)' refs/tags)"
+if [ -n "$tags" ]; then
+  say "tags found in the runner clone: removed, nothing run for $sha"
+  while IFS= read -r ref; do /usr/bin/git "${git_safe[@]}" update-ref -d "$ref"; done <<< "$tags"
+  exit 1
+fi
+# Always the full ref: git resolves `origin/main` to a tag of that name first (gitrevisions(7)).
+/usr/bin/git "${git_safe[@]}" checkout --detach 'refs/remotes/origin/main^{commit}'
+# main's dependencies, in S-4's install window only (registry through the proxy), into the runner clone's own store.
+if ! /usr/local/bin/node packages/kernel/src/cli/box-install-main.ts /var/lib/factory-ci/repo /var/lib/factory-ci/repo.store; then
+  say "install of main failed: nothing run, nothing posted for $sha"
+  exit 1
+fi
+exec /usr/local/bin/node packages/kernel/src/cli/main.ts box ci "$sha"
+BOXEOF
+chown root:root /usr/local/libexec/factory-ci-run; chmod 0755 /usr/local/libexec/factory-ci-run
+cat > /etc/systemd/system/factory-ci.path <<'BOXEOF'
+[Unit]
+Description=Factory box CI: spool watch
+
+[Path]
+PathExistsGlob=/var/spool/factory-ci/*
+
+[Install]
+WantedBy=multi-user.target
+BOXEOF
+# RestrictAddressFamilies= is a seccomp filter that bwrap and all it starts inherit: it refuses AF_VSOCK, which a
+# network namespace may not cover in a Lima vz VM; AF_NETLINK keeps bwrap's loopback setup working.
+# TimeoutStartSec=82min: main's install 10 + the commit's install 10 + main's check timeouts 47 (box/checks.yaml) + 15;
+# change it with those timeouts, in the same pull request (runner-check.sh asserts it).
+# [Install]: enabled like the path unit; a start at boot with an empty spool exits 0 at once.
+cat > /etc/systemd/system/factory-ci.service <<'BOXEOF'
+[Unit]
+Description=Factory box CI: one spool file
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=ci
+ExecStart=/usr/local/libexec/factory-ci-run
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
+LimitCORE=0
+TimeoutStartSec=82min
+
+[Install]
+WantedBy=multi-user.target
+BOXEOF
+systemctl daemon-reload
+systemctl enable factory-ci.service factory-ci.path >/dev/null 2>&1
+systemctl start factory-ci.path
+
+# 6e. The recipe's own root canaries (REQ-048), logged ------------------------------------------------------
+if [ -f "$SECRETS/status-token" ]; then
+  # The tmpfs of the check sandbox hides the real token file; without it the file is there.
+  hidden=0
+  runuser -u ci -- /usr/bin/bwrap --die-with-parent --new-session --unshare-all --cap-drop ALL --ro-bind / / --dev /dev \
+    --proc /proc --tmpfs /etc/factory-box/secrets -- /usr/bin/test -e /etc/factory-box/secrets/status-token || hidden=$?
+  shown=0
+  runuser -u ci -- /usr/bin/bwrap --die-with-parent --new-session --unshare-all --cap-drop ALL --ro-bind / / --dev /dev \
+    --proc /proc -- /usr/bin/test -e /etc/factory-box/secrets/status-token || shown=$?
+  log "canary bwrap-tmpfs: with tmpfs exit $hidden (must not be 0), without exit $shown (must be 0)"
+  if [ "$hidden" != 0 ] && [ "$shown" = 0 ]; then canary bwrap-tmpfs ok ok; else canary bwrap-tmpfs ok fail; fi
+  canary token-file "root factory-ci 440 1" "$(stat -c '%U %G %a %h' "$SECRETS/status-token")"
+  if token_acl="$(getfacl -cp "$SECRETS/status-token" 2>/dev/null)"; then
+    canary token-acl 0 "$(printf '%s\n' "$token_acl" | grep -cE '^(user|group):[^:]+:' || true)"
+  else
+    canary token-acl 0 "getfacl failed"
+  fi
+fi
+if tagopt="$(runuser -u ci -- git -C "$CI_REPO" config remote.origin.tagOpt)"; then
+  canary runner-tagopt "--no-tags" "$tagopt"
+else
+  canary runner-tagopt "--no-tags" "git config failed"
+fi
+if tags="$(runuser -u ci -- git -C "$CI_REPO" for-each-ref refs/tags)"; then
+  canary runner-tags 0 "$(printf '%s' "$tags" | grep -c . || true)"
+else
+  canary runner-tags 0 "git for-each-ref failed"
+fi
+# Person-run once at the recipe step of 2.16's build, logged; never run by the recipe itself (see the runbook):
+# - The tag canary, with the path unit stopped meanwhile, <tip> being main's tip:
+#     systemctl stop factory-ci.path
+#     runuser -u ci -- git -C /var/lib/factory-ci/repo tag origin/main <tip>~1
+#     runuser -u ci -- touch /var/spool/factory-ci/<tip>
+#     runuser -u ci -- /usr/local/libexec/factory-ci-run
+#     systemctl start factory-ci.path
+#   Expect: the tag line and no install or `box ci` line; `git -C /var/lib/factory-ci/repo for-each-ref refs/tags | wc -l`
+#   prints 0; the spool holds no file named <tip>.
+# - HYPOTHESIS, the AF_VSOCK canary (logged with the merge condition's run); expect "Address family not supported by protocol":
+#     systemd-run --wait --pipe -p User=ci -p RestrictAddressFamilies="AF_UNIX AF_INET AF_INET6 AF_NETLINK" /usr/bin/bwrap \
+#       --die-with-parent --new-session --unshare-all --cap-drop ALL --ro-bind / / --dev /dev --proc /proc -- \
+#       /usr/bin/socat - VSOCK-CONNECT:2:1024
 
 # 7. Record ------------------------------------------------------------------------------------------
 echo "$RECIPE_VERSION" > "$STATE/recipe-version"
