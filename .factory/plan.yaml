@@ -210,6 +210,12 @@ lots:
     depends_on: ["2.16", "2.16b"]
     estimate: { build_usd: 27, gates_usd: 1.8 }
     summary: "R-C, the `fx box` commands and the installer (ADR-0071 decisions 4 and 7): `fx box up`, `status`, `shell`, `upgrade` and `reach` in place of the shell scripts, recipe version compare, a guard refusing project scripts outside a box, the VPS recipe as documentation only, marked untested (the WSL2 recipe is W3; user, 2026-12-22), and P-34's signed one-line installer (user, 2026-12-16)"
+  - id: "2.17b"
+    wave: W2
+    requests: [REQ-052]
+    depends_on: ["2.16b"]
+    estimate: { build_usd: 8, gates_usd: 1.2 }
+    summary: "Latest model of a family (UN-32, user 2026-12-22): `<family>@latest` in the model settings is the highest version of that family in the pricing table of the run's date, resolved in one place to the exact ID and failing closed; `scripts/pricing-check.ts` compares the table with the official pricing page, updates it on request and probes a new model with the pinned Claude Code; the factory's own configuration asks for `opus@latest` and `sonnet@latest`"
   - id: "2.18"
     wave: W2
     requests: [REQ-042]
@@ -226,7 +232,7 @@ lots:
   - id: "2.20"
     wave: W2
     requests: []
-    depends_on: ["2.0a", "2.0b", "2.0c", "2.0d", "2.0e", "2.1", "2.2", "2.3", "2.3b", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.12", "2.13", "2.14", "2.15", "2.16", "2.17", "2.18", "2.19"]
+    depends_on: ["2.0a", "2.0b", "2.0c", "2.0d", "2.0e", "2.1", "2.2", "2.3", "2.3b", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.12", "2.13", "2.14", "2.15", "2.16", "2.17", "2.17b", "2.18", "2.19"]
     summary: "W2 close-out, the reusable wave exit gate (user, 2026-12-16; scope below), including checkpoint A0 of UN-31: consolidate the AI-factory efficiency audit from existing measurements, close the token and latency evidence gaps, and turn the root causes into prioritized optimization requests; once `fx status check` passes on `main`, it adds the weekly `schedule` (P-37) and the `push` trigger of the `Exit check` workflow (REQ-044, on demand only until then)"
   - id: "hotfix-REQ-026"
     wave: W2

@@ -52,9 +52,9 @@ describe("REQ-030/S-5 the architect playbook and its configuration", () => {
     forbids("a link", (line) => /\blink\b/.test(line));
   });
 
-  it("REQ-030/S-5/AC-6 project.yaml gives the architect Opus 5.5 at high effort", async () => {
+  it("REQ-030/S-5/AC-6 project.yaml gives the architect the latest Opus at high effort", async () => {
     const result = readAgentSettings(await readFile(PROJECT, "utf8"));
     expect(result.problems).toEqual([]);
-    expect(result.settings["architect"]).toEqual({ model: "claude-opus-5-5", effort: "high" });
+    expect(result.settings["architect"]).toEqual({ model: "opus@latest", effort: "high" });
   });
 });

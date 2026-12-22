@@ -320,6 +320,23 @@ describe("REQ-050/S-1 fx red-check --stop-hook", () => {
       await rm(other, { recursive: true, force: true });
     }
   }, 300_000);
+
+  it("REQ-050/S-1/AC-3 a check that throws, on a nested or a redirected .git in the worktree, exits 0 silently", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await storyWorktree(repo, { [LINT_FILE]: DEBUGGER_TEST });
+      const hook = ["red-check", TARGET, "--root", repo.root, "--stop-hook"];
+      const silent = { code: 0, stdout: "", stderr: "" };
+      const nested = join(worktree, "packages", "kernel", "test", "nested");
+      await mkdir(join(nested, ".git"), { recursive: true });
+      await writeFile(join(nested, "file.ts"), "export const n = 1;\n");
+      const first = await fxHook(hook, worktree, hookInput(false));
+      expect({ code: first.code, stdout: first.stdout, stderr: first.stderr }, "nested .git").toEqual(silent);
+      await rm(nested, { recursive: true, force: true });
+      await writeFile(join(worktree, ".git"), `gitdir: ${join(repo.root, ".git")}\n`);
+      const second = await fxHook(hook, worktree, hookInput(false));
+      expect({ code: second.code, stdout: second.stdout, stderr: second.stderr }, "redirected .git").toEqual(silent);
+    }, PRECHECK_CONFIG);
+  }, 300_000);
 });
 
 interface HookEntry {
