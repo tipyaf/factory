@@ -1,4 +1,4 @@
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { existsSync, realpathSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -136,6 +136,34 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
     expect(first).toContain(`env -i HOME="$HOME"`);
     expect(first).toContain(`--store-dir="${other}"`);
     expect(first).not.toContain("box-install-main.ts");
+  });
+
+  it("REQ-051/S-5/AC-2 with no port given, the kernel's own box detection chooses the loop store and the window line", async () => {
+    // The default ports, with the three things that would leave this folder replaced: the marker, the sandbox and `pnpm`.
+    const runs: RunOptions[] = [];
+    vi.stubEnv("HOME", home);
+    vi.doMock("../../../src/loop/box-host.ts", async (original) => ({ ...(await original<object>()), inBox: () => Promise.resolve(true) }));
+    vi.doMock("../../../src/loop/sandboxed.ts", async (original) => ({
+      ...(await original<object>()),
+      runSandboxed: (_line: string, _args: readonly string[], _worktree: string, options: RunOptions) => {
+        runs.push(options);
+        return Promise.resolve({ code: 1, output: OFFLINE });
+      },
+      spawnCommand: () => Promise.resolve({ code: 1, output: "" }),
+    }));
+    vi.resetModules();
+    try {
+      expect(homedir()).toBe(home);
+      const { installChecks: withDefaults } = await import("../../../src/loop/request-check.ts");
+      const check = installCheck(await withDefaults(root, worktree, config));
+      expect(runs.map((options) => options.env?.["npm_config_store_dir"])).toEqual([loopStore]);
+      expect(check.output.split("\n")[0] ?? "").toContain(`node "${ENTRY}" "${worktree}" "${loopStore}"`);
+    } finally {
+      vi.doUnmock("../../../src/loop/box-host.ts");
+      vi.doUnmock("../../../src/loop/sandboxed.ts");
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("REQ-051/S-5/AC-3 in a box the run reads only the loop store, made with mode 0700, and the port's store is never asked", async () => {
