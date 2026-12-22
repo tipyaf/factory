@@ -506,7 +506,7 @@ function probeProblem(probe: LinuxFacts["probe"]): string | null {
   return first === probe.nonce ? null : `the ${BWRAP} probe did not print its nonce`;
 }
 
-function versionAtLeastMinimum(version: string | null): boolean {
+export function versionAtLeastMinimum(version: string | null): boolean {
   const match = version === null ? null : /^bubblewrap (\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (match === null) return false;
   const found = [Number(match[1]), Number(match[2]), Number(match[3])];
