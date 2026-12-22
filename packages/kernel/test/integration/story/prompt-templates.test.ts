@@ -9,13 +9,18 @@ async function fixture(name: string): Promise<string> {
   return readFile(new URL(`../../fixtures/prompts/${name}.txt`, import.meta.url), "utf8");
 }
 
+/** A red prompt without its `## Red check` section (REQ-050/S-1), which the prompts of `f26fb27` did not have. */
+function withoutRedCheck(prompt: string): string {
+  return prompt.replace(/\n\n## Red check\n[\s\S]*?(?=\n\n## |\n?$)/, "");
+}
+
 describe("REQ-021/S-1 the repository's templates keep the wording", () => {
   it("REQ-021/S-1/AC-4 the red prompts of a code and a tests story are unchanged", async () => {
     const templates = await promptTemplates();
     const code = { ...RED_CODE_INPUT, templates };
     const tests = { ...RED_TESTS_INPUT, templates };
-    expect(redPrompt(code)).toBe(await fixture("red-code"));
-    expect(redPrompt(tests)).toBe(await fixture("red-tests"));
+    expect(withoutRedCheck(redPrompt(code))).toBe(await fixture("red-code"));
+    expect(withoutRedCheck(redPrompt(tests))).toBe(await fixture("red-tests"));
   });
 
   it("REQ-021/S-1/AC-4 the dispute and fix round prompts are unchanged", async () => {
@@ -28,7 +33,7 @@ describe("REQ-021/S-1 the repository's templates keep the wording", () => {
 
   it("REQ-021/S-1/AC-4 the prompts keep the test commands heading with an empty runner list", async () => {
     const templates = await promptTemplates();
-    expect(redPrompt({ ...RED_CODE_INPUT, runners: [], templates })).toBe(await fixture("red-code-no-runners"));
+    expect(withoutRedCheck(redPrompt({ ...RED_CODE_INPUT, runners: [], templates }))).toBe(await fixture("red-code-no-runners"));
     expect(disputePrompt({ ...DISPUTE_INPUT, runners: [], templates })).toBe(await fixture("dispute-no-runners"));
     expect(fixRedPrompt({ ...FIX_RED_INPUT, runners: [], templates })).toBe(await fixture("fix-red-no-runners"));
   });

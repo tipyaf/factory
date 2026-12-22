@@ -18,7 +18,7 @@ export const STORY_ID = /^S-[1-9]\d*$/;
 
 const KEYS = {
   required: ["format", "id", "request", "title", "component"],
-  optional: ["depends_on", "rules", "predicted_files", "test_budget", "kind"],
+  optional: ["depends_on", "rules", "predicted_files", "test_budget", "kind", "request_sections"],
 };
 const SECTIONS = { required: ["Behaviour", "Acceptance criteria"], optional: ["Out of scope", "Notes"] };
 
@@ -120,6 +120,7 @@ export function checkStorySource(source: StorySource): StoryCheck {
     ...checkValue(file, "component", isNonEmptyString, "a component name"),
     ...checkValue(file, "depends_on", isStringList, "a list of story IDs"),
     ...checkValue(file, "rules", isStringList, "a list of rule IDs"),
+    ...checkValue(file, "request_sections", isStringList, "a list of ## headings of request.md"),
     ...checkValue(file, "predicted_files", isStringList, "a list of paths"),
     ...checkValue(file, "test_budget", isTestBudget, "`{ max_tests_per_ac: <positive integer> }`"),
     ...checkKind(file),

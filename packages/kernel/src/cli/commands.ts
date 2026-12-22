@@ -6,6 +6,7 @@ import { gateCommand } from "./commands/gate.ts";
 import { inboxCommand, questionCommand } from "./commands/inbox.ts";
 import { levelCommand } from "./commands/level.ts";
 import { planCommand } from "./commands/plan.ts";
+import { redCheckCommand } from "./commands/red-check.ts";
 import { requestCommand } from "./commands/request.ts";
 import { runsCommand } from "./commands/runs.ts";
 import { scheduleCommand } from "./commands/schedule.ts";
@@ -34,5 +35,6 @@ export function defaultRegistry(): Registry {
   registry.register(designCommand);
   registry.register(scheduleCommand);
   registry.register(boxCommand);
+  registry.register(redCheckCommand);
   return registry;
 }

@@ -14,7 +14,7 @@ export type GuardView =
   | { readonly kind: "unsafe"; readonly problems: readonly { readonly code: string; readonly path: string; readonly message: string }[] };
 
 /** The commands that never write the main checkout or run a stage. Everything else is guarded (fail closed). */
-const UNGUARDED_COMMANDS: ReadonlySet<string> = new Set(["check", "inbox", "question", "runs", "level", "schedule", "status"]);
+const UNGUARDED_COMMANDS: ReadonlySet<string> = new Set(["check", "inbox", "question", "red-check", "runs", "level", "schedule", "status"]);
 
 const UNGUARDED_SUBCOMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
   gate: new Set(["status", "override"]),

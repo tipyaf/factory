@@ -5,7 +5,10 @@ import { promisify } from "node:util";
 import { parseReasonAndCause, planOverride, readActor } from "../../gate/override.ts";
 import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
+import { fingerprintText } from "../../gate/fingerprint.ts";
+import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
+import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
@@ -13,8 +16,10 @@ import { readPlan } from "../../spec/architecture.ts";
 import { readDossier } from "../../spec/dossier.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
+import { requestSections } from "../../spec/request-sections.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
+import { readRunRecords } from "../../state/runs.ts";
 import { appendStep, readSteps } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
@@ -24,6 +29,7 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 const USAGE = [
   "usage: fx gate <stage> <REQ-nnn/S-n | REQ-nnn>",
+  "       fx gate <stage> <REQ-nnn/S-n | REQ-nnn> --fresh   (run the verifier whatever the stored verdict says)",
   "       fx gate status <REQ-nnn/S-n | REQ-nnn>",
   '       fx gate override <stage> <REQ-nnn/S-n | REQ-nnn> --reason "<text>" --cause code|test|spec|environment|kernel',
   "",
@@ -167,8 +173,16 @@ async function designPrompt(root: string, target: string, folder: string, templa
   return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "" }, dossier, rules, items, checklistText }) };
 }
 
+/** The sections of `request.md` that a story cites with `request_sections`, in the order cited. */
+async function citedRequestSections(root: string, folder: string, value: unknown): Promise<{ readonly heading: string; readonly text: string | undefined }[]> {
+  const headings = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  if (headings.length === 0) return [];
+  const texts = requestSections((await nodeFs.readText(join(root, folder, "request.md"))) ?? "", headings);
+  return headings.map((heading, index) => ({ heading, text: texts[index] }));
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
-async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
+async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean, fresh: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
   if (!enabled) return { record };
   const isRequest = targetKind(target) === "request";
   const items = semanticItems(stage, isRequest ? "request" : "story");
@@ -201,7 +215,19 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
     ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest
     ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText })
-    : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText });
+    : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText, requestSections: await citedRequestSections(root, folder, parsed.ok ? parsed.file.frontMatter["request_sections"] : undefined) });
+  const dependencies = isRequest ? [] : parsed.ok ? parsed.file.frontMatter["depends_on"] : undefined;
+  const dependsOn = await Promise.all((Array.isArray(dependencies) ? dependencies.filter((item): item is string => typeof item === "string") : []).map(async (id) => (await nodeFs.readText(join(root, folder, "stories", `${id}.md`))) ?? ""));
+  const key = verdictKey({ format: VERDICT_KEY_FORMAT, prompt, playbook: verifier.body, model: verifier.settings.model ?? "", effort: verifier.settings.effort ?? "", claudeCodeVersion: await pinnedVersion(), dependsOn });
+  if (!fresh) {
+    const gates = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+    const reused = reusableVerdict(gates, await readRunRecords(root), await readSteps(root), stage, target, key);
+    if (reused?.verifier !== undefined && fingerprintMatchesPrompt(record.fingerprints[mainPath], fingerprintText(mainText))) {
+      const runId = reused.verifier.reused_from ?? reused.verifier.run_id;
+      const applied = applyVerdict(record, reused.verifier.items, runId);
+      return { record: { ...applied, verifier: { ...applied.verifier, key, reused_from: runId } } };
+    }
+  }
   const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
   const text = await nodeFs.readText(file);
   await rm(file, { force: true });
@@ -212,11 +238,12 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
     const failed: GateRecord = { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: VERDICT_FILE, line: item.line, code: item.code, message: item.message }))] };
     return { record: failed, runId: run.runId };
   }
-  return { record: applyVerdict(record, read.entries, run.runId), runId: run.runId };
+  const applied = applyVerdict(record, read.entries, run.runId);
+  return { record: { ...applied, verifier: { ...applied.verifier, key } }, runId: run.runId };
 }
 
 /** Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record; the missing checklist path when there is none. */
-export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean } = {}): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
+export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean; readonly fresh?: boolean } = {}): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
   const text = (await nodeFs.readText(join(root, GATES_FILE))) ?? "";
   const outcome = await runGate({
     root,
@@ -229,13 +256,13 @@ export async function recordGate(root: string, stage: Stage, target: string, opt
     at: new Date().toISOString(),
   });
   if (outcome.kind === "missing-checklist") return { missing: outcome.checklist };
-  const { record, runId } = await verify(root, stage, target, outcome.record, options.verify ?? true);
+  const { record, runId } = await verify(root, stage, target, outcome.record, options.verify ?? true, options.fresh ?? false);
   if (runId !== undefined) await appendStep(root, verifyStep({ at: new Date().toISOString(), level: record.level, target, runId, stage, result: record.result }));
   await appendRecord(join(root, GATES_FILE), record);
   return { record };
 }
 
-async function gate(context: CommandContext, stage: string, target: string): Promise<number> {
+async function gate(context: CommandContext, stage: string, target: string, fresh: boolean): Promise<number> {
   if (!isStage(stage)) {
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
     return EXIT.usage;
@@ -247,7 +274,7 @@ async function gate(context: CommandContext, stage: string, target: string): Pro
   }
   const workspace = await openWorkspace(context);
   if (workspace === undefined) return EXIT.usage;
-  const outcome = await recordGate(workspace.root, stage, target);
+  const outcome = await recordGate(workspace.root, stage, target, { fresh });
   if ("missing" in outcome) {
     context.stderr(`checklist not found: ${outcome.missing}\n`);
     return EXIT.usage;
@@ -269,10 +296,11 @@ export const gateCommand: Command = {
   async run(context) {
     if (context.args[0] === "override") return override(context, context.args.slice(1));
     const [first, target, ...rest] = context.args;
-    if (first === undefined || target === undefined || rest.length > 0 || targetKind(target) === undefined) {
+    const fresh = rest.length === 1 && rest[0] === "--fresh" && first !== "status";
+    if (first === undefined || target === undefined || (rest.length > 0 && !fresh) || targetKind(target) === undefined) {
       context.stderr(USAGE);
       return EXIT.usage;
     }
-    return first === "status" ? status(context, target) : gate(context, first, target);
+    return first === "status" ? status(context, target) : gate(context, first, target, fresh);
   },
 };
