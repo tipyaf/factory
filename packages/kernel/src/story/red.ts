@@ -27,6 +27,8 @@ export interface RedCheck {
   readonly predictedFiles: readonly string[];
   /** Most tests that may name one AC (ADR-0012); no budget check when absent. */
   readonly budget?: number;
+  /** The test files given to the runners, relative to the worktree, and the runners whose report could not be read. */
+  readonly testRun?: { readonly files: readonly string[]; readonly unreadable: readonly string[] };
 }
 
 function escape(text: string): string {
@@ -61,6 +63,15 @@ export function missingModule(message: string, file: string): string | undefined
   return normalize(join(dirname(file), spec));
 }
 
+/** Why the run says nothing about the story's tests; undefined when it does, or when no test file was run. */
+function noResult(check: RedCheck): string | undefined {
+  if (check.testRun === undefined || check.testRun.files.length === 0) return undefined;
+  const { files, unreadable } = check.testRun;
+  const answered = check.results.some((result) => files.includes(result.file) && (check.kind !== "tests" || result.loadError !== undefined || result.tests.length > 0));
+  if (!answered) return `the run gave no result for the story's test files: ${files.join(", ")}`;
+  return unreadable.length > 0 ? `the report of the test command cannot be read: ${unreadable.join(", ")}` : undefined;
+}
+
 /** Problems of the red gate (REQ-004/S-3); empty when the red is good. Pure. */
 export function checkRed(check: RedCheck): Problem[] {
   const problems: Problem[] = [];
@@ -86,6 +97,8 @@ export function checkRed(check: RedCheck): Problem[] {
       }
     }
   }
+  const silent = noResult(check);
+  if (silent !== undefined) problems.push(problem("RED_NO_RESULT", silent, 1));
   let failing = 0;
   for (const result of check.results) {
     if (result.loadError !== undefined) {
@@ -110,7 +123,7 @@ export function checkRed(check: RedCheck): Problem[] {
       }
     }
   }
-  if (!testsOnly && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR")) {
+  if (!testsOnly && silent === undefined && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR")) {
     problems.push(problem("RED_NOT_FAILING", "no story test fails", 1));
   }
   return problems;
