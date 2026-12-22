@@ -193,4 +193,30 @@ describe("REQ-055/S-1 red step and a run that gives no result", () => {
       expect(missing.refused).toEqual([]);
     }, await withRunners({ unit: copy }));
   });
+
+  it("REQ-055/S-1/AC-2 the red step refuses a report file it cannot read although another runner gave results", async () => {
+    const locked = FAILED_RUNNER.replace("exit 1\n", 'chmod 000 "$out"\nexit 1\n');
+    expect(locked).toContain("chmod 000");
+    await withStoryRepo(async (repo) => {
+      const result = await red(repo, [GOOD]);
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.stdout).toContain("RED_NO_RESULT the report of the test command cannot be read: unit");
+      const steps = await jsonLines(repo.root, STEPS);
+      expect(steps.map((record) => record["step"])).not.toContain("red");
+    }, await withRunners({ unit: locked, integration: FAILED_RUNNER }));
+  });
+
+  it("REQ-055/S-1/AC-2 the other callers stop on a report that exists but cannot be read, whatever the read error", async () => {
+    // EACCES for the unit runner, EISDIR for the integration runner.
+    const locked = [OUT, `printf '{}' > "$out"`, 'chmod 000 "$out"', "exit 1", ""].join("\n");
+    const folder = [OUT, 'mkdir "$out"', "exit 1", ""].join("\n");
+    await withStoryRepo(async (repo) => {
+      const start = await fx(["story", "start", TARGET], repo.root);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const worktree = await realpath(join(repo.worktrees, "REQ-010-S-1"));
+      const context = await openStory(repo.root, TARGET);
+      if (Array.isArray(context)) throw new Error(JSON.stringify(context));
+      await expect(runStoryTests(context, worktree, [TEST_FILE])).rejects.toThrow("the report of the test command cannot be read: unit, integration");
+    }, await withRunners({ unit: locked, integration: folder }));
+  });
 });
