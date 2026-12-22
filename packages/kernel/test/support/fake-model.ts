@@ -14,9 +14,19 @@ export interface ToolResult {
   readonly text: string;
 }
 
+/** What the fake model saw of one request to its messages endpoint. */
+export interface RecordedRequest {
+  /** True when the request carries tools: a conversation request, not an auxiliary one (title, summary). */
+  readonly conversation: boolean;
+  /** The text of every `user` message, tool results left out, in order. */
+  readonly userTexts: readonly string[];
+}
+
 export interface FakeModel {
   /** The value of `ANTHROPIC_BASE_URL`. */
   readonly url: string;
+  /** Every request of the run, in order (`count_tokens` calls left out). */
+  readonly requests: readonly RecordedRequest[];
   /** The recorded tool results, by tool call ID. */
   readonly results: ReadonlyMap<string, ToolResult>;
   close(): Promise<void>;
@@ -104,6 +114,7 @@ async function body(request: IncomingMessage): Promise<string> {
  */
 export async function startFakeModel(script: readonly ScriptedToolCall[], options: FakeModelOptions = {}): Promise<FakeModel> {
   const results = new Map<string, ToolResult>();
+  const requests: RecordedRequest[] = [];
   const server: Server = createServer((request, response) => {
     void body(request).then((text) => {
       if ((request.url ?? "").includes("count_tokens")) {
@@ -123,6 +134,8 @@ export async function startFakeModel(script: readonly ScriptedToolCall[], option
         }
       }
       const withTools = (parsed.tools ?? []).length > 0;
+      const userTexts = messages.filter((message) => message.role === "user").flatMap((message) => (typeof message.content === "string" ? [message.content] : blocks(message.content).filter((block) => block.type === "text").map((block) => block.text ?? "")));
+      requests.push({ conversation: withTools, userTexts });
       answer(response, parsed.stream === true, withTools ? script[made] : undefined, options);
     });
   });
@@ -131,6 +144,7 @@ export async function startFakeModel(script: readonly ScriptedToolCall[], option
   return {
     url: `http://127.0.0.1:${String(port)}`,
     results,
+    requests,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
