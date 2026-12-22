@@ -2544,3 +2544,4 @@
 {"at":"2026-12-22T19:20:50.669Z","level":"L1","step":"context_alert","target":"REQ-054/S-1","agent":"reviewer","agent_step":"review","alert":"hard_band","detail":"run run-20261222T192050552Z-0000, turn 5, size 93712"}
 {"at":"2026-12-22T19:20:50.727Z","level":"L1","target":"REQ-054/S-1","step":"review","findings":[]}
 {"at":"2026-12-22T19:22:34.142Z","level":"L1","target":"REQ-054/S-1","step":"landed"}
+{"at":"2026-12-22T19:29:27.487Z","level":"L1","target":"REQ-054","step":"request_checked","head":"1778f5ada395cb881567b486aeffa5ed381f6e73","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
