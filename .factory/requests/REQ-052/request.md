@@ -23,9 +23,9 @@ UN-32 (user, 2026-12-22, translated): "Move the models to version 5.6. This syst
 - Grouping `fx runs report` by model (W3).
 
 ## Stories
-- S-1 — `<family>@latest` resolves to an exact model ID in one place, and fails closed
+- S-1 — A family at latest resolves to an exact model ID in one place, and fails closed
 - S-2 — A script says when the pricing table is behind the official page
-- S-3 — The factory's own configuration asks for `@latest`
+- S-3 — The factory's own configuration asks for latest
 
 ## Notes
 **One list.** The pricing table (`.factory/pricing/<yyyy-mm>.yaml`) is the only list of models: a model with no price can never be chosen, so the cost caps hold, and a price and "latest" move in one reviewed commit.
