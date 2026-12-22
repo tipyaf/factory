@@ -132,7 +132,7 @@ function execute(command: string, args: readonly string[], cwd: string, stdin: s
   });
 }
 
-async function pinnedVersion(): Promise<string> {
+export async function pinnedVersion(): Promise<string> {
   const manifest = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")) as { fx?: { claudeCodeVersion?: string } };
   return manifest.fx?.claudeCodeVersion ?? "";
 }
