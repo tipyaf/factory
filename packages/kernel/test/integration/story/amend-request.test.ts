@@ -83,7 +83,7 @@ describe("REQ-028/S-4 fx spec amend on a request", () => {
   it("REQ-028/S-4/AC-2 re-gates every story then the request, and commits the amendment on the integration branch", async () => {
     await withStoryRepo(async (repo) => {
       const before = await prepare(repo);
-      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [STORY_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [REQUEST_PASS]);
 
       const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -148,7 +148,7 @@ describe("REQ-028/S-4 fx spec amend on a request", () => {
   it("REQ-028/S-4/AC-4 a landed story is re-gated without the verifier, the others and the request with it", async () => {
     await withStoryRepo(async (repo) => {
       const before = await prepare(repo, ["REQ-010/S-1"]);
-      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [STORY_PASS, STORY_PASS, REQUEST_PASS]);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [REQUEST_PASS]);
 
       const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -161,7 +161,7 @@ describe("REQ-028/S-4 fx spec amend on a request", () => {
       expect(last("REQ-010/S-3")).toHaveProperty("verifier");
       expect(last("REQ-010")).toHaveProperty("verifier");
 
-      expect(await fake.prompts()).toHaveLength(3);
+      expect(await fake.prompts()).toHaveLength(1);
       const amendment = (await jsonLines(repo.root, AMENDMENTS)).at(-1) ?? {};
       expect(amendment["target"]).toBe("REQ-010");
       expect(amendment["verifier_skipped"]).toEqual(["REQ-010/S-1"]);

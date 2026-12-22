@@ -139,7 +139,7 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
   it("REQ-030/S-6/AC-4 re-gates the plan, then the stories, then the request, and commits", async () => {
     await withStoryRepo(async (repo) => {
       const before = await prepare(repo);
-      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [PLAN_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [PLAN_PASS, REQUEST_PASS]);
 
       const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -282,7 +282,7 @@ describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
   it("REQ-031/S-5/AC-4 re-gates the breakdown, then the plan, the stories and the request, and commits", async () => {
     await withStoryRepo(async (repo) => {
       const before = await prepareBreakdown(repo);
-      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_PASS, PLAN_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_PASS, PLAN_PASS, REQUEST_PASS]);
 
       const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -324,6 +324,11 @@ describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
     await withStoryRepo(async (repo) => {
       const before = await prepareBreakdown(repo);
       const amendments = (await jsonLines(repo.root, AMENDMENTS)).length;
+      // A gate reuses its stored verdict when the verifier's input is unchanged (REQ-050/S-3): S-1 changes, and S-2 with it as it depends on S-1, so both run the verifier.
+      const storyPath = join(repo.root, REQ, "stories", "S-1.md");
+      const storyText = await readFile(storyPath, "utf8");
+      expect(storyText).toContain("\nDouble and half.\n");
+      await writeFile(storyPath, storyText.replace("\nDouble and half.\n", "\nDouble and half a number.\n"));
       const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_PASS, PLAN_PASS, STORY_REFUSE, STORY_PASS, REQUEST_PASS]);
 
       const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
