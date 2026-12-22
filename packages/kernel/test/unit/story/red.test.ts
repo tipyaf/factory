@@ -112,3 +112,44 @@ describe("REQ-041/S-4 red gate and it.each titles", () => {
     expect(namesCriterion(`foo.it.each([[1, 2]])("${AC2} halves %i", () => {});\n`, AC2)).toBe(false);
   });
 });
+
+describe("REQ-055/S-1 red gate and a run that gives no result", () => {
+  const OTHER = "packages/kernel/test/unit/half.test.ts";
+  const FILES = [FILE, OTHER];
+  const NO_RESULT = { code: "RED_NO_RESULT", message: `the run gave no result for the story's test files: ${FILE}, ${OTHER}`, line: 1 };
+  const NO_RUN = { files: FILES, unreadable: [] };
+  const FAILED = [{ title: `${AC1} doubles`, status: "failed" }];
+
+  it("REQ-055/S-1/AC-1 a run with no result for any story test file is refused, for both story kinds", () => {
+    for (const kind of ["code", "tests"] as const) {
+      expect(checkRed({ ...GOOD, kind, results: [], testRun: NO_RUN }), kind).toEqual([NO_RESULT]);
+    }
+    const noTest = FILES.map((file) => ({ file, tests: [] }));
+    expect(checkRed({ ...GOOD, kind: "tests", results: noTest, testRun: NO_RUN })).toEqual([NO_RESULT]);
+    // the same entries are a result for the kind `code`
+    expect(brief({ kind: "code", results: noTest, testRun: NO_RUN })).toEqual(["RED_NOT_FAILING no story test fails"]);
+  });
+
+  it("REQ-055/S-1/AC-1 only a result for one of the files counts, and the other problems are still reported", () => {
+    const elsewhere = [{ file: "packages/kernel/test/unit/other.test.ts", tests: FAILED }];
+    expect(checkRed({ ...GOOD, results: elsewhere, testRun: NO_RUN })).toEqual([NO_RESULT]);
+    // no result wins over an unreadable report: one problem per call
+    expect(checkRed({ ...GOOD, results: [], testRun: { files: FILES, unreadable: ["unit"] } })).toEqual([NO_RESULT]);
+    const uncovered = brief({ sources: { [FILE]: `it("${AC1} x")` }, results: [], testRun: NO_RUN });
+    expect(uncovered.sort()).toEqual([`RED_AC_UNCOVERED ${AC2} is named by no test title`, `RED_NO_RESULT ${NO_RESULT.message}`]);
+
+    expect(brief({ results: [{ file: OTHER, tests: FAILED }], testRun: NO_RUN })).toEqual([]);
+    const missing = "Cannot find module '../../src/math.ts' imported from /x/math.test.ts";
+    expect(brief({ results: [{ file: FILE, loadError: missing, tests: [] }], testRun: NO_RUN })).toEqual([]);
+    expect(brief({ results: [], testRun: { files: [], unreadable: ["unit"] } })).toEqual([]);
+  });
+
+  it("REQ-055/S-1/AC-2 an unreadable report is refused although another runner gave results", () => {
+    const testRun = { files: [FILE], unreadable: ["unit", "integration"] };
+    const unreadable = { code: "RED_NO_RESULT", message: "the report of the test command cannot be read: unit, integration", line: 1 };
+    expect(checkRed({ ...GOOD, kind: "code", results: [{ file: FILE, tests: FAILED }], testRun })).toEqual([unreadable]);
+    // `no story test fails` is not added to it
+    const skipped = [{ file: FILE, tests: [{ title: `${AC1} doubles`, status: "skipped" }] }];
+    expect(checkRed({ ...GOOD, kind: "code", results: skipped, testRun })).toEqual([unreadable]);
+  });
+});

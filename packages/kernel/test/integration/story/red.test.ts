@@ -1,6 +1,10 @@
-import { join } from "node:path";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { openStory } from "../../../src/loop/story-context.ts";
+import { runStoryTests } from "../../../src/loop/story-tests.ts";
+import { fakeClaude, fx, git, jsonLines, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { repoRoot } from "../../support/temp-workspace.ts";
 
 const TEST_FILE = "packages/kernel/test/unit/math.test.ts";
 
@@ -115,5 +119,78 @@ describe("REQ-041/S-4 red step and it.each titles", () => {
       expect(mine.at(-1)?.["step"]).toBe("red");
       expect(result.stdout).not.toContain("RED_AC_UNCOVERED");
     });
+  });
+});
+
+/** The report path a runner is given, read into `$out`. */
+const OUT = 'for arg in "$@"; do case "$arg" in --outputFile.json=*) out="${arg#*=}" ;; esac; done';
+const CUT = '{"testResults": [';
+const CUT_RUNNER = [OUT, `printf '%s' '${CUT}' > "$out"`, "exit 1", ""].join("\n");
+/** Reports one failed test of the story's test file for each AC. */
+const FAILED_RUNNER = [
+  OUT,
+  `printf '{"testResults":[{"name":"%s","status":"failed","assertionResults":[' "$(pwd -P)/${TEST_FILE}" > "$out"`,
+  `printf '{"title":"${TARGET}/AC-1 doubles","status":"failed","failureMessages":["no"]},' >> "$out"`,
+  `printf '{"title":"${TARGET}/AC-2 halves","status":"failed","failureMessages":["no"]}]}]}' >> "$out"`,
+  "exit 1",
+  "",
+].join("\n");
+
+/** The project files of a stack profile whose only runners are these shell scripts, by runner name. */
+async function withRunners(scripts: Readonly<Record<string, string>>): Promise<Record<string, string>> {
+  const profile = withoutTestChecks(await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"));
+  const runners = Object.keys(scripts).map((name) => `  ${name}: { command: "sh run-${name}.sh {files}" }\n`);
+  const changed = profile.replace(/^runners:\n(?:[ ]+.*\n)+/m, () => `runners:\n${runners.join("")}`);
+  if (changed === profile) throw new Error("the profile has no runners");
+  return { ".factory/profiles/node-ts.yaml": changed, ...Object.fromEntries(Object.entries(scripts).map(([name, text]) => [`run-${name}.sh`, text])) };
+}
+
+describe("REQ-055/S-1 red step and a run that gives no result", () => {
+  it("REQ-055/S-1/AC-3 a test command that writes no report makes no red commit", async () => {
+    await withStoryRepo(async (repo) => {
+      const before = await git(["rev-parse", "main"], repo.root);
+      const result = await red(repo, [GOOD]);
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.stdout).toContain("RED_NO_RESULT");
+      expect(await git(["rev-parse", "fx/REQ-010/S-1"], repo.root)).toBe(before);
+      const steps = await jsonLines(repo.root, STEPS);
+      expect(steps.map((record) => record["step"])).not.toContain("red");
+      expect(steps.at(-1)).toMatchObject({ step: "defect", kind: "red_failed", target: TARGET });
+    }, await withRunners({ unit: "exit 1\n" }));
+  });
+
+  it("REQ-055/S-1/AC-4 a cut report is a red problem, not an internal error", async () => {
+    await withStoryRepo(async (repo) => {
+      const result = await red(repo, [GOOD]);
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.stdout).toContain("RED_NO_RESULT the report of the test command cannot be read: unit");
+      const steps = await jsonLines(repo.root, STEPS);
+      const refused = steps.filter((record) => record["step"] === "red_refused");
+      const codes = refused.map((record) => (record["problems"] as { readonly code: string }[]).map((problem) => problem.code));
+      expect(codes).toEqual([["RED_NO_RESULT"], ["RED_NO_RESULT"]]);
+      expect(steps.map((record) => record["step"])).not.toContain("red");
+    }, await withRunners({ unit: CUT_RUNNER, integration: FAILED_RUNNER }));
+  });
+
+  it("REQ-055/S-1/AC-5 the other callers still stop on a report that is not a JSON object, not on a missing one", async () => {
+    // Copies report.txt of the worktree as its report; writes none when the file is not there.
+    const copy = [OUT, 'if [ -f report.txt ]; then cat report.txt > "$out"; fi', "exit 1", ""].join("\n");
+    await withStoryRepo(async (repo) => {
+      const start = await fx(["story", "start", TARGET], repo.root);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const worktree = await realpath(join(repo.worktrees, "REQ-010-S-1"));
+      await mkdir(dirname(join(worktree, TEST_FILE)), { recursive: true });
+      await writeFile(join(worktree, TEST_FILE), testFile([AC1, AC2]));
+      const context = await openStory(repo.root, TARGET);
+      if (Array.isArray(context)) throw new Error(JSON.stringify(context));
+      for (const text of [CUT, "", "[]"]) {
+        await writeFile(join(worktree, "report.txt"), text);
+        await expect(runStoryTests(context, worktree, [TEST_FILE]), `report: ${text}`).rejects.toThrow(/\bunit\b/);
+      }
+      await rm(join(worktree, "report.txt"));
+      const missing = await runStoryTests(context, worktree, [TEST_FILE]);
+      expect(missing.results).toEqual([]);
+      expect(missing.refused).toEqual([]);
+    }, await withRunners({ unit: copy }));
   });
 });
