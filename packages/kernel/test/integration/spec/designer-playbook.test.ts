@@ -58,9 +58,9 @@ describe("REQ-032/S-5 the designer playbook and its configuration", () => {
     }
   });
 
-  it("REQ-032/S-5/AC-7 project.yaml gives the designer Opus 5.6 at medium effort", async () => {
+  it("REQ-032/S-5/AC-7 project.yaml gives the designer the latest Opus at medium effort", async () => {
     const result = readAgentSettings(await readFile(PROJECT, "utf8"));
     expect(result.problems).toEqual([]);
-    expect(result.settings["designer"]).toEqual({ model: "claude-opus-5-6", effort: "medium" });
+    expect(result.settings["designer"]).toEqual({ model: "opus@latest", effort: "medium" });
   });
 });
