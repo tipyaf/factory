@@ -34,7 +34,7 @@ async function load(): Promise<{ source: string; workflow: Workflow; job: Job; c
   const workflow = parse(source) as Workflow;
   const job = workflow.jobs["pricing"];
   const check = job?.steps.find((step) => step.id === "check")?.run;
-  const publish = job?.steps.at(-1);
+  const publish = job?.steps.find((step) => step.env?.["BRANCH"] !== undefined);
   if (job === undefined || check === undefined || publish?.run === undefined) throw new Error("a job or step is missing");
   return { source, workflow, job, check, publish };
 }
@@ -90,31 +90,36 @@ describe("pricing check workflow", () => {
     expect(job.permissions).toEqual({ contents: "write", "pull-requests": "read" });
     for (const step of job.steps.filter((candidate) => candidate.uses !== undefined)) expect(step.uses).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
     expect(job.steps.find((step) => step.uses?.startsWith("actions/checkout@") === true)?.with).toEqual({ "persist-credentials": false });
-    // Only the last step holds the token, and no expression is pasted into a script.
+    // `prepare` would turn on the git hooks, which refuse the commit on a runner without gitleaks.
+    expect(job.steps.map((step) => step.run)).toContain("pnpm install --frozen-lockfile --ignore-scripts");
+    // Only the publishing step holds the token, and no expression is pasted into a script.
     expect(job.steps.filter((step) => JSON.stringify(step).includes("github.token"))).toEqual([publish]);
     for (const step of job.steps) expect(step.run ?? "").not.toContain("${{");
     expect(source).not.toContain("secrets.");
     expect(publish.if).toBe("steps.check.outputs.changed == 'true'");
     expect(publish.env?.["BRANCH"]).toBe(BRANCH);
+    const last = job.steps.at(-1);
+    expect(last?.if).toBe("steps.check.outputs.left == 'true'");
+    expect(last?.run).toMatch(/exit 1\n$/);
   });
 
   it.each([
-    { name: "up to date", body: 'echo "up to date"', code: 0, changed: false },
-    { name: "the table was updated", body: `echo "NEW x"; echo new > ${TABLE}`, code: 0, changed: true },
-    { name: "a new month's table", body: "echo new > .factory/pricing/2027-01.yaml", code: 0, changed: true },
-    { name: "updated, with an absent model left", body: `echo "ABSENT y"; echo new > ${TABLE}; exit 1`, code: 0, changed: true },
-    { name: "only an absent model", body: 'echo "ABSENT y"; exit 1', code: 1, changed: false },
-    { name: "the page is refused", body: 'echo "REFUSED: no heading"; exit 2', code: 2, changed: false },
-  ])("the check step: $name", async ({ body, code, changed }) => {
+    { name: "up to date", body: 'echo "up to date"', code: 0, output: "" },
+    { name: "the table was updated", body: `echo "NEW x"; echo new > ${TABLE}`, code: 0, output: "changed=true\n" },
+    { name: "a new month's table", body: "echo new > .factory/pricing/2027-01.yaml", code: 0, output: "changed=true\n" },
+    { name: "updated, with an absent model left", body: `echo "ABSENT y"; echo new > ${TABLE}; exit 1`, code: 0, output: "changed=true\nleft=true\n" },
+    { name: "only an absent model", body: 'echo "ABSENT y"; exit 1', code: 0, output: "left=true\n" },
+    { name: "the page is refused", body: 'echo "REFUSED: no heading"; exit 2', code: 2, output: "" },
+  ])("the check step: $name", async ({ body, code, output }) => {
     await withTempDir(async (dir) => {
       const { check } = await load();
       const { shell, bin } = await world(dir);
-      await command(join(bin, "node"), body);
+      await command(join(bin, "node"), `[ "$*" = "scripts/pricing-check.ts --write" ] || exit 9\n${body}`);
 
       const result = await shell(check);
 
       expect(result.code).toBe(code);
-      expect(await readFile(join(dir, "output.txt"), "utf8").catch(() => "")).toBe(changed ? "changed=true\n" : "");
+      expect(await readFile(join(dir, "output.txt"), "utf8").catch(() => "")).toBe(output);
     });
   });
 
@@ -126,13 +131,21 @@ describe("pricing check workflow", () => {
       await writeFile(join(dir, "report.txt"), "NEW claude-opus-5-7\n");
       await writeFile(join(repo, TABLE), "new\n");
       await writeFile(join(repo, "stray.txt"), "stray\n");
+      // A branch left by an earlier pull request, unrelated to this commit.
+      const tree = await git("rev-parse", "main^{tree}");
+      const stale = await git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-m", "stale");
+      await git("push", "-q", "origin", `${stale}:refs/heads/${BRANCH}`);
 
       const result = await shell(publish.run ?? "", { BRANCH });
 
       expect(result.code, result.stderr).toBe(0);
       expect(await git("diff", "--name-only", "main", `origin/${BRANCH}`)).toBe(TABLE);
       expect(await git("log", "-1", "--format=%B", `origin/${BRANCH}`)).toContain("NEW claude-opus-5-7");
-      expect(await readFile(join(dir, "calls.txt"), "utf8")).not.toContain("pr create");
+      expect(await git("log", "-1", "--format=%B", `origin/${BRANCH}`)).not.toContain("@");
+      const calls = await readFile(join(dir, "calls.txt"), "utf8");
+      expect(calls).toContain(`pr list --head ${BRANCH} --state open --json isCrossRepository --jq map(select(.isCrossRepository | not)) | length`);
+      expect(calls).toContain("auth setup-git");
+      expect(calls).not.toContain("pr create");
     });
   });
 
