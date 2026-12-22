@@ -54,7 +54,7 @@ async function boxDirAt(version: number): Promise<string> {
 /** Fake ports around `boxDir`; `answer` is what `run` returns, and every call is recorded in `calls`. */
 function fakeDeps(boxDir: string, change: Partial<Deps> = {}, answer = { code: 0, stdout: HEALTHY_AT("4"), stderr: "" }) {
   const calls: RunCall[] = [];
-  const deps = {
+  const deps: Deps = {
     platform: "darwin",
     env: { PATH: "/usr/bin:/bin", HOME: "/Users/dev" },
     home: "/Users/dev",
@@ -66,7 +66,7 @@ function fakeDeps(boxDir: string, change: Partial<Deps> = {}, answer = { code: 0
       return Promise.resolve(answer);
     },
     ...change,
-  } as Deps;
+  };
   return { deps, calls };
 }
 
@@ -185,7 +185,7 @@ async function boxDirWithScript(out: string): Promise<string> {
 }
 
 function realDeps(boxDir: string, cwd: string, env: Readonly<Record<string, string>>): Deps {
-  return { ...fakeDeps(boxDir).deps, cwd, env, run: boxHostRun } as Deps;
+  return { ...fakeDeps(boxDir).deps, cwd, env, run: boxHostRun };
 }
 
 const DIRTY_ENV = {
