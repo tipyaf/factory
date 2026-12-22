@@ -4,9 +4,9 @@
  * Run from the repository root: `node scripts/gate-canaries.ts`.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -81,8 +81,28 @@ function judge(canary: Canary, code: number | null, stdout: string): string | un
   return undefined;
 }
 
+/** The kernel's command temporary root (story/sandbox.ts), repeated here: a copy of `scripts/` in another folder cannot import the kernel. */
+function tempRoot(): string {
+  const tmp = realpathSync(tmpdir());
+  if (process.platform === "linux") return `${tmp}/`.startsWith(`${realpathSync(homedir())}/`) ? "/tmp" : tmp;
+  return `${tmp}/`.startsWith("/private/var/folders/") ? "/private/tmp" : tmp;
+}
+
+/**
+ * Runs one `fx` child. The box guard (REQ-051/S-4) refuses project code on a computer that never accepted the risk, so the child
+ * gets a valid record, named by FX_BOX_RISK_FILE, in a folder under the temporary root that is removed after the call.
+ */
 function fx(args: readonly string[], cwd: string) {
-  return spawnSync("node", [kernelEntry, "--json", ...args], { cwd, env: process.env, encoding: "utf8" });
+  const root = tempRoot();
+  const folder = mkdtempSync(join(root, "fx-gate-risk-"));
+  try {
+    const file = join(folder, "risk-accepted.json");
+    writeFileSync(file, `${JSON.stringify({ format: 1, accepted_at: new Date().toISOString() })}\n`, { mode: 0o600 });
+    chmodSync(file, 0o600);
+    return spawnSync("node", [kernelEntry, "--json", ...args], { cwd, env: { ...process.env, TMPDIR: root, FX_BOX_RISK_FILE: file }, encoding: "utf8" });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 function runCanary(canary: Canary): string | Skipped | undefined {

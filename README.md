@@ -84,11 +84,19 @@ Factoria is moving its agents, tests and CI checks into a Linux sandbox machine,
 box/host/box-up.sh
 ```
 
-**Planned** one-line install (does not exist yet; P-34 in `docs/bootstrap/04-user-needs.md`, lot 2.17 in `docs/bootstrap/03-waves.md`; it will be a pinned, checksummed, signed bootstrap that ends by calling `box/host/box-up.sh`, not an unpinned `curl | bash`):
+**One-line install** (a signed, pinned release; until the first release exists, this command cannot work). Replace `X.Y.Z` with the version you want and `REPLACE_WITH_RELEASE_KEY` with the release public key (one `K` line per key; the key and its fingerprint are given in [docs/install/factory-box.md](docs/install/factory-box.md#install-a-release)). The command checks the signature of a `bootstrap.sh` made for that exact version before it runs anything, and the bootstrap then verifies and unpacks the release and calls `box/host/box-up.sh`. Details, the trust limit and the `fx box` commands: [docs/install/factory-box.md](docs/install/factory-box.md#install-a-release).
 
+<!-- install-command -->
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tipyaf/factory/main/scripts/install.sh | bash
+V=X.Y.Z
+K='factory-release namespaces="factory-bootstrap-*" ssh-ed25519 REPLACE_WITH_RELEASE_KEY'
+d="$(mktemp -d)" && printf '%s\n' "$K" > "$d/signers" &&
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$d/bootstrap.sh" "https://github.com/tipyaf/factory/releases/download/v$V/bootstrap.sh" &&
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$d/bootstrap.sh.sig" "https://github.com/tipyaf/factory/releases/download/v$V/bootstrap.sh.sig" &&
+/usr/bin/ssh-keygen -Y verify -f "$d/signers" -I factory-release -n "factory-bootstrap-$V" -s "$d/bootstrap.sh.sig" < "$d/bootstrap.sh" &&
+bash "$d/bootstrap.sh" "$V"
 ```
+<!-- /install-command -->
 
 ### Continuous integration
 

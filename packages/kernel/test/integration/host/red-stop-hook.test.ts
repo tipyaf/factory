@@ -97,7 +97,14 @@ describe.runIf(process.platform === "darwin")("REQ-050/S-1 the Stop hook of the 
             writablePaths: ["packages/kernel/test/**"],
             readOnlyPaths: [],
             model: "claude-fake-model",
-            env: { PATH: pathVariable, HOME: home, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: config },
+            env: {
+              PATH: pathVariable,
+              HOME: home,
+              LANG: "en_US.UTF-8",
+              CLAUDE_CONFIG_DIR: config,
+              // REQ-051/S-4: the hook runs `fx red-check`, which the box guard refuses without an accepted risk; the test configuration names a valid record under the temporary root.
+              ...(process.env["FX_BOX_RISK_FILE"] === undefined ? {} : { FX_BOX_RISK_FILE: process.env["FX_BOX_RISK_FILE"] }),
+            },
             stopHook: hookCommand,
           };
           const engine = await runEngine({ invocation: buildInvocation(input), home, baseUrl: model.url });

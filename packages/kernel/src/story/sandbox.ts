@@ -25,13 +25,18 @@ function missingPackage(output: string): string {
   return `${name}@${tarball[2].slice(base.length + 1)}`;
 }
 
-/** The `INSTALL_NEEDS_NETWORK` line when an offline install lacks a package, else `null`. Pure. */
-export function installFailure(output: string, worktree: string, store: string): string | null {
+/** The `INSTALL_NEEDS_NETWORK` line when an offline install lacks a package, else `null`; with `boxEntry` it names the box's registry window. Pure. */
+export function installFailure(output: string, worktree: string, store: string, boxEntry?: string): string | null {
   if (!PNPM_OFFLINE_ERRORS.some((code) => output.includes(code))) return null;
+  const where = boxEntry === undefined ? "outside the sandbox" : "in the box's registry window";
+  const command =
+    boxEntry === undefined
+      ? `env -i HOME="$HOME" PATH="$(dirname "$(command -v pnpm)"):/usr/bin:/bin" pnpm install --frozen-lockfile --ignore-scripts --store-dir="${store}" --registry=https://registry.npmjs.org/ --config.manage-package-manager-versions=false`
+      : `node "${boxEntry}" "${worktree}" "${store}"`;
   return (
     `INSTALL_NEEDS_NETWORK: the install needs ${missingPackage(output)} from the registry, which agents and checks never reach; ` +
-    `the orchestrator installs it outside the sandbox: review the diff in "${worktree}" (a change there to an npm or pnpm config file is a question to the user, and no install runs), ` +
-    `then run 'env -i HOME="$HOME" PATH="$(dirname "$(command -v pnpm)"):/usr/bin:/bin" pnpm install --frozen-lockfile --ignore-scripts --store-dir="${store}" --registry=https://registry.npmjs.org/ --config.manage-package-manager-versions=false' there, ` +
+    `the orchestrator installs it ${where}: review the diff in "${worktree}" (a change there to an npm or pnpm config file is a question to the user, and no install runs), ` +
+    `then run '${command}' there, ` +
     "then run the check again"
   );
 }
@@ -506,7 +511,7 @@ function probeProblem(probe: LinuxFacts["probe"]): string | null {
   return first === probe.nonce ? null : `the ${BWRAP} probe did not print its nonce`;
 }
 
-function versionAtLeastMinimum(version: string | null): boolean {
+export function versionAtLeastMinimum(version: string | null): boolean {
   const match = version === null ? null : /^bubblewrap (\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (match === null) return false;
   const found = [Number(match[1]), Number(match[2]), Number(match[3])];

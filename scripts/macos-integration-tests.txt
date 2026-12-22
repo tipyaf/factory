@@ -7,6 +7,7 @@
 # pinned Claude Code darwin-arm64 binary or /usr/bin/sandbox-exec is needed.
 # A new integration test that fails on Linux for such a reason goes here; the guard rejects a stale or unsorted entry.
 # ADR-0071 will move these files to the Linux box; the list then shrinks.
+packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
 packages/kernel/test/integration/cli/schedule-guard-run.test.ts

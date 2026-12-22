@@ -2,10 +2,27 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { shellWords } from "../../support/shell-words.ts";
-import { fakeClaude, fx, git, jsonLines, MAIN, PROJECT_FILES, STEPS, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx as storyFx, git, jsonLines, MAIN, PROJECT_FILES, STEPS, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
+
+// REQ-051/S-4: `fx red-check`, `story` and `gate` run project code, and these tests compare stderr exactly: the children get a
+// temporary HOME with a valid box guard record and an ignored FX_BOX_RISK_FILE (support/risk-home.ts). No assertion changes.
+let riskHome = "";
+
+beforeAll(async () => {
+  riskHome = await makeRiskHome();
+});
+
+afterAll(async () => {
+  await removeRiskHome(riskHome);
+});
+
+function fx(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<RunResult> {
+  return storyFx(args, cwd, { ...riskEnv(riskHome), ...env });
+}
 
 const RUNS = ".factory/state/runs.jsonl";
 const ESLINT_CONFIG = { "eslint.config.js": 'import tseslint from "typescript-eslint";\nexport default tseslint.config(...tseslint.configs.recommended);\n' };
@@ -189,8 +206,9 @@ function lines(text: string): string[] {
 function fxHook(args: readonly string[], cwd: string, input: string): Promise<RunResult> {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith("VITEST") && key !== "NODE_OPTIONS" && key !== "TEST" && key !== "FX_AGENT_RUN") env[key] = value;
+    if (!key.startsWith("VITEST") && key !== "NODE_OPTIONS" && key !== "TEST" && key !== "FX_AGENT_RUN" && key !== "FX_BOX_RISK_FILE") env[key] = value;
   }
+  env["HOME"] = riskHome;
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [MAIN, ...args], { cwd, env });
     let stdout = "";
