@@ -8,7 +8,7 @@ The factory box is the Linux machine (Ubuntu 24.04) where the factory's agents, 
 
 Until a first release exists (a signed `bootstrap.sh`, `manifest`, `manifest.sig` and tarball published under a `v<X.Y.Z>` tag), this command cannot work. Use "Install" below from a checkout meanwhile.
 
-`V` is the version you type. `K` holds one line per release signing key: replace `REPLACE_WITH_RELEASE_KEY` with the public key (the `ssh-ed25519` part of the key line). The fingerprint of each key is written in the release notes of the first release and in the repository's `SECURITY.md`; compare it with `ssh-keygen -lf` of your key before you trust the command.
+`V` is the version you type. `K` holds one line per release signing key: replace `REPLACE_WITH_RELEASE_KEY` with the public key (the `ssh-ed25519` part of the key line). No release key exists yet: the fingerprint of each key will be published with the first release, also in a second place than the repository. Compare it with `ssh-keygen -lf` of your key before you trust the command.
 
 <!-- install-command -->
 ```bash
