@@ -10,12 +10,13 @@ import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictK
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
+import { loadAgentSettings } from "../../loop/agent-settings.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
 import { readPlan } from "../../spec/architecture.ts";
 import { readDossier } from "../../spec/dossier.ts";
 import { parseSpecText } from "../../spec/read.ts";
-import { readAgentSettings, readGateVerify } from "../../story/config.ts";
+import { readGateVerify } from "../../story/config.ts";
 import { requestSections } from "../../spec/request-sections.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
@@ -200,7 +201,9 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const ids = isPlan ? [...new Set(readPlan(mainText).decisions.flatMap((decision) => decision.cites))].sort() : Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
   const texts = await Promise.all(ids.map(async (id) => ({ id, text: await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`)) })));
   const rules = texts.flatMap((rule) => (rule.text === undefined && isPlan ? [] : [{ id: rule.id, text: rule.text ?? "" }]));
-  const verifier = await loadPlaybook("verifier", readAgentSettings(projectText).settings["verifier"]);
+  const agents = await loadAgentSettings(root, new Date().toISOString());
+  if (!agents.ok) return { record: invalidVerdict(record, `the agent settings are invalid: ${agents.problems.map((item) => `${item.code} ${item.message}`).join("; ")}`) };
+  const verifier = await loadPlaybook("verifier", agents.settings["verifier"]);
   if (!verifier.ok) return { record: invalidVerdict(record, `the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`) };
   const file = join(root, VERDICT_FILE);
   await rm(file, { force: true });

@@ -11,10 +11,11 @@ import type { Problem } from "../spec/read.ts";
 import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { requestChanged } from "../story/architect.ts";
-import { readAgentSettings, readLoopConfig } from "../story/config.ts";
+import { readLoopConfig } from "../story/config.ts";
 import { designReadiness } from "../story/design.ts";
 import { answeredChanged, DESIGNER_POLICY, designerChecklistProblems, designerPlan, designerPrompt, designerWritablePaths } from "../story/designer.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { loadAgentSettings } from "./agent-settings.ts";
 import { removeWorktree, undoHiding } from "./planner.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -144,7 +145,9 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
   const folder = `.factory/requests/${request}`;
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const config = readLoopConfig(projectText);
-  const loaded = await loadPlaybook("designer", readAgentSettings(projectText).settings["designer"]);
+  const agents = await loadAgentSettings(root, new Date().toISOString());
+  if (!agents.ok) return none(agents.problems.map((item) => failure("DESIGN_WRITE_FAILED", `${item.code} ${item.message}`)));
+  const loaded = await loadPlaybook("designer", agents.settings["designer"]);
   if (!loaded.ok) return none(loaded.problems.map((item) => failure("DESIGN_WRITE_FAILED", `${item.code} ${item.message}`)));
   const rules = await Promise.all(
     (await nodeFs.list(join(root, ".factory", "rules")))
