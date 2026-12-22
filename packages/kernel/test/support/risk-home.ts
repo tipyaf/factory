@@ -14,6 +14,8 @@ export async function makeRiskHome(): Promise<string> {
   const record = join(folder, "risk-accepted.json");
   await writeFile(record, `${JSON.stringify({ format: 1, accepted_at: new Date().toISOString() })}\n`, { mode: 0o600 });
   await chmod(record, 0o600);
+  // Reachable but not listable: a kernel started inside a sandbox (the request check) lists HOME and refuses to run commands when it can.
+  await chmod(home, 0o100);
   return home;
 }
 
@@ -26,5 +28,6 @@ export function riskEnv(home: string): Readonly<Record<string, string>> {
 }
 
 export async function removeRiskHome(home: string): Promise<void> {
+  await chmod(home, 0o700);
   await rm(home, { recursive: true, force: true });
 }
