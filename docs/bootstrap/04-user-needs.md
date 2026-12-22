@@ -61,6 +61,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-29 | W4 (closed catalogue only); W6 (local-model translation, with UN-20) | Display language chosen by the user; free text translated by a local model when one exists | to specify |
 | UN-30 | W2, before lot 2.16 (user, 2026-12-20: efficiency first); then every wave | Efficiency: orchestration costs far less; the kernel defects that caused rulings, restarts and re-runs are fixed before the next chain builds (REQ-049, with the root causes of UN-25 referenced, not repeated); lean orchestrator, specs rounds and session titles are process measures | specified (REQ-049) |
 | UN-31 | W2 close-out (A0), W3 entry and close-out (A1/A2), W4 (A3), W5 (A4) | Staged technical audit: efficiency first, full audit finalized on the W3 core vertical slice, then W4 deltas and W5 readiness; bounded investigations; local `audit/` files never committed | to specify |
+| UN-32 | **Always the latest model.** "Move the models to version 5.6. This system must be centralised and always take the latest version of the model when the config says `<model name>@latest`." Stated 2026-12-22 (translated from French). | Add | W2 (lot 2.17b) |
 | P-41 | Not before W4 (user, 2026-12-16: "not planned until W4") | Sprints and suggested reordering | to specify |
 | P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
@@ -72,6 +73,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-49 | **A wall-clock limit on an agent run.** The kernel stops a `claude -p` run only when the context watch says so (`packages/kernel/src/engine/claude-code-run.ts:83-130`, `execute`, on `main` at `78409bc4`); there is no time limit. | `claude -p` hung twice for hours in REQ-048 S-5 (coordination log 2026-12-21T01:30 and 03:53). | UN-5 |
 | P-50 | **The kernel runs the box's install window itself.** In a box, on `INSTALL_NEEDS_NETWORK`, the kernel runs REQ-048 S-4's window after the lockfile and configuration checks of the CI path, instead of printing the line for the orchestrator. W3, orchestrator ruling 2026-12-22: it changes Q-6 and drops the typosquat review. | Red team of REQ-051 (2026-12-22): REQ-051 S-5 makes a skipped window fail the check, but a person or the orchestrator still runs the line. | UN-17 |
 | P-51 | **WSL2 recipe of the factory box.** The recipe and its test on a Windows machine. | Row 2.17 named it; it cannot be tested on the user's Mac (user decision 2026-12-22: VPS documentation in W2, WSL2 in W3). | UN-17 |
+| UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
