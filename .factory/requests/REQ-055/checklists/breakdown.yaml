@@ -1,0 +1,16 @@
+format: 1
+stage: breakdown
+target: REQ-055
+items:
+  - id: needs-mapped
+    state: covered
+    anchor: .factory/requests/REQ-055/breakdown.md#stories
+  - id: graph-acyclic
+    state: covered
+    anchor: .factory/requests/REQ-055/breakdown.md#stories
+  - id: stories-sized
+    state: covered
+    anchor: .factory/requests/REQ-055/breakdown.md#stories
+  - id: mapping-faithful
+    state: covered
+    anchor: .factory/requests/REQ-055/breakdown.md#stories
