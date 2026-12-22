@@ -38,7 +38,8 @@ export async function openStory(root: string, target: string): Promise<StoryCont
   const config = readLoopConfig(projectText);
   const agents = await loadAgentSettings(root, new Date().toISOString());
   const caps = readCostCaps(projectText);
-  if (!agents.ok) return [...agents.problems, ...caps.problems];
+  // A file that does not parse is already among the agents' problems.
+  if (!agents.ok) return [...agents.problems, ...caps.problems.filter((item) => item.code !== "PROJECT_INVALID")];
   if (caps.problems.length > 0) return [...caps.problems];
   const names = storyNames(target, root);
   const storyPath = `.factory/requests/${names.request}/stories/${names.story}.md`;

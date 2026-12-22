@@ -93,6 +93,7 @@ packages/kernel/test/integration/story/land-superseded.test.ts
 packages/kernel/test/integration/story/land.test.ts
 packages/kernel/test/integration/story/model-latest.test.ts
 packages/kernel/test/integration/story/playbook-body.test.ts
+packages/kernel/test/integration/story/project-parse.test.ts
 packages/kernel/test/integration/story/question-answer.test.ts
 packages/kernel/test/integration/story/red-budget.test.ts
 packages/kernel/test/integration/story/red-check.test.ts

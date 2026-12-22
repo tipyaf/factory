@@ -302,3 +302,10 @@ lots:
     depends_on: []
     estimate: { build_usd: 16.8, gates_usd: 2 }
     summary: "Kernel hotfix of the recurring W2 blockers (UN-30 efficiency, user decision 2026-12-20, hotfix lane ADR-0067; built before lot 2.16): a person's commit of host-folder files (declaration files excepted) passes `COMMIT_ORDER` with lint tripwires on the folder, the specs gate refuses a predicted support file under the component's `test/` folder, `CORRECT_NOT_LANDED` and `FIX_BUDGET_FULL` name the person route (`fx story retry --new-review`), the proof replay drops the macOS list entries of tests it does not hold, `fx story retry --cause spec` refuses a red commit written for an older story text (`RETRY_RED_KEPT`, `--keep-red`), the platform guard follows `withStoryRepo` wrappers in `test/support`, and equivalent mutants are keyed by the text of their line"
+  - id: "hotfix-REQ-053"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-053]
+    depends_on: []
+    estimate: { build_usd: 4, gates_usd: 0.5 }
+    summary: "Kernel hotfix (hotfix lane ADR-0067, finding 1 of the verification of PR #184): a `project.yaml` that does not parse gives `PROJECT_INVALID` with the parser's line from the agent settings, cost caps and scheduler readers, and no agent starts"
