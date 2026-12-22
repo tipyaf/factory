@@ -115,6 +115,14 @@ describe("specs-rounds start", () => {
     }
   });
 
+  it("REQ-050/S-5/AC-2 a PR number with leading zeros does not get past the cap of #170", async () => {
+    const before = lines(UNRELATED, R1, R2);
+    const log = logFile(before);
+    const result = await rounds(["start", "0170", "--log", log, "--tag", "t", "--at", AT]);
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).not.toContain("SPECS-ROUND");
+    expect(readFileSync(log, "utf8")).toBe(before);
+  });
 });
 
 describe("specs-rounds check", () => {
@@ -212,6 +220,17 @@ describe("specs-rounds usage", () => {
       expect(result.code, tag).toBe(2);
       expect(result.stdout + result.stderr, tag).toMatch(/usage/i);
       expect(readFileSync(log, "utf8"), tag).toBe(before);
+    }
+  });
+
+  it("REQ-050/S-5/AC-5 an --at instant that does not exist on the calendar is a usage error and writes nothing", async () => {
+    const before = lines(UNRELATED);
+    const log = logFile(before);
+    for (const at of ["2026-02-30T00:00:00Z", "2026-04-31T12:00:00Z", "2027-02-29T00:00:00Z", "2026-12-20T25:00:00Z", "2026-12-20T23:60:00Z"]) {
+      const result = await rounds(["start", "170", "--log", log, "--tag", "t", "--at", at]);
+      expect(result.code, at).toBe(2);
+      expect(result.stdout + result.stderr, at).toMatch(/usage/i);
+      expect(readFileSync(log, "utf8"), at).toBe(before);
     }
   });
 });
