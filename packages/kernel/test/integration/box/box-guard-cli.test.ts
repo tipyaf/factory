@@ -1,9 +1,10 @@
-import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAIN } from "../../support/story-repo.ts";
-import { run, type RunResult } from "../../support/temp-workspace.ts";
+import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 const dirs: string[] = [];
 
@@ -45,5 +46,17 @@ describe("REQ-051/S-4 the box guard of the real fx", () => {
     const ran = await fx(cwd, riskFile, ["story", "run", "REQ-010/S-1"]);
     expect(output(ran)).not.toContain("BOX_RISK_NOT_ACCEPTED");
     expect(ran.stderr).toContain("note: box guard record from FX_BOX_RISK_FILE");
+  });
+
+  it("REQ-051/S-4/AC-4 lists this macOS-only test in sort order, so the platform guard that runs before the suites passes", async () => {
+    const entries = (await readFile(join(repoRoot, "scripts", "macos-integration-tests.txt"), "utf8"))
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    expect(entries).toContain("packages/kernel/test/integration/box/box-guard-cli.test.ts");
+    expect(entries).toEqual([...entries].sort());
+    const guard = spawnSync(process.execPath, [join("scripts", "check-platform-tests.ts")], { cwd: repoRoot, encoding: "utf8" });
+    expect(guard.stderr).toBe("");
+    expect(guard.status).toBe(0);
   });
 });
