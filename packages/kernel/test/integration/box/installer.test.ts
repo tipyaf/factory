@@ -487,6 +487,53 @@ describe("scripts/install.sh", () => {
     expect(existsSync(fx.marker)).toBe(true);
     expect(existsSync(planted)).toBe(false);
   });
+
+  it("REQ-051/S-6/AC-2 a signed manifest of the three lines followed by empty lines runs nothing", async () => {
+    const fx = await fixture();
+    await publish(fx, { version: "1.2.3", manifest: (lines) => [...lines, "", ""] });
+    expect((await readFile(join(releaseDir(fx, "1.2.3"), "manifest"), "utf8")).split("\n")).toHaveLength(6);
+    const ran = await install(fx, await installerCopy(fx), ["1.2.3"]);
+    expect({ code: ran.code, reason: hasReason(ran.stderr) }).toEqual({ code: 1, reason: true });
+    expect(leftovers(fx, "1.2.3")).toEqual({ marker: false, record: false, release: false });
+  });
+
+  it("REQ-051/S-6/AC-3 a downgrade is refused when bash can write no temporary file, and when a higher version is recorded during the install", async () => {
+    // (1) No writable TMPDIR, /tmp or HOME: a comparison that cannot run must refuse, not let 1.0.0 in.
+    const fx = await fixture();
+    const tmp = join(fx.root, "tmp");
+    await mkdir(tmp);
+    await writeScript(join(fx.bin, "mktemp"), MKTEMP_SHIM.replaceAll("REAL", realTool("mktemp")).replaceAll("${TMPDIR:-/tmp}", tmp));
+    await publish(fx, { version: "1.0.0" });
+    await writeRecord(fx, "2.0.0\n");
+    await mkdir(join(fx.home, ".local", "share"), { recursive: true });
+    const copy = await installerCopy(fx);
+    await chmod(fx.home, 0o555);
+    const ran = await install(fx, copy, ["1.0.0"], { TMPDIR: "/nonexistent" }).finally(() => chmod(fx.home, 0o755));
+    expect({ code: ran.code, reason: hasReason(ran.stderr) }).toEqual({ code: 1, reason: true });
+    expect(await textOf(recordPath(fx))).toBe("2.0.0\n");
+    expect(existsSync(fx.marker)).toBe(false);
+
+    // (2) 1.0.0 passes its check, then waits at its hash while 2.0.0 installs: the record must stay 2.0.0.
+    const race = await fixture();
+    await publish(race, { version: "1.0.0" });
+    await publish(race, { version: "2.0.0" });
+    const waiting = join(race.root, "waiting");
+    const go = join(race.root, "go");
+    await writeScript(
+      join(race.bin, "shasum"),
+      `case "$*" in *1.0.0*) touch '${waiting}'; while [ ! -e '${go}' ]; do sleep 0.1; done;; esac\nexec '${realTool("shasum")}' "$@"`,
+    );
+    const raceCopy = await installerCopy(race);
+    const older = install(race, raceCopy, ["1.0.0"]);
+    for (let n = 0; n < 300 && !existsSync(waiting); n++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(existsSync(waiting)).toBe(true);
+    const newer = install(race, raceCopy, ["2.0.0"]);
+    // A fix that makes 2.0.0 wait for 1.0.0 must not hang the test: 1.0.0 is let go after 2.0.0 ends or after 10 s.
+    await Promise.race([newer, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+    await writeFile(go, "");
+    await Promise.all([older, newer]);
+    expect(await textOf(recordPath(race))).toBe("2.0.0\n");
+  }, 60_000);
 });
 
 const BLOCK = /<!-- install-command -->\n([\s\S]*?)\n<!-- \/install-command -->/;
