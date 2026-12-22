@@ -132,7 +132,7 @@ function parseReport(text: string): JsonReport | undefined {
 /**
  * Runs the given test files with every runner and returns one result per file; `output` is the runners' text.
  * A refused runner gives a problem in `refused` and no result: its report is not read. A runner whose report
- * is not a JSON object is named in `unreadable`; a runner that wrote no report only gives no result.
+ * cannot be read or is not a JSON object is named in `unreadable`; a runner that wrote no report only gives no result.
  */
 export async function readStoryRun(
   context: StoryContext,
@@ -156,8 +156,8 @@ export async function readStoryRun(
         refused.push(testRunRefused(name, run.output));
         continue;
       }
-      const text = await readFile(report, "utf8").catch(() => "{}");
-      const parsed = parseReport(text);
+      const text = await readFile(report, "utf8").catch((error: unknown) => ((error as NodeJS.ErrnoException).code === "ENOENT" ? "{}" : undefined));
+      const parsed = text === undefined ? undefined : parseReport(text);
       if (parsed === undefined) {
         unreadable.push(name);
         continue;
