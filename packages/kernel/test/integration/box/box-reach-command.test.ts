@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { boxCodesIn, boxDirAt, cleanDirs, fakeBoxDeps, freshDir, runBox } from "../../support/box-host-ports.ts";
 
@@ -166,5 +168,56 @@ describe("fx box reach usage and --json", () => {
     expect(ran.stdout).not.toContain("warning");
     expect(ran.stderr).toContain("warning: this is your computer's loopback port 11434");
     expect(await readFile(world.file, "utf8")).toBe("10.0.0.1:1 # db\n192.168.5.2:11434\n");
+  });
+});
+
+describe("fx box reach review findings", () => {
+  it("REQ-051/S-3/AC-2 add keeps a non-UTF-8 byte of another line byte for byte", async () => {
+    const world = await reachWorld();
+    const before = Buffer.from([...Buffer.from("# caf"), 0xe9, ...Buffer.from("\n10.0.0.6:80\n")]);
+    await mkdir(world.folder, { recursive: true, mode: 0o700 });
+    await writeFile(world.file, before, { mode: 0o600 });
+    const ran = await runBox(world.deps, ["reach", "add", "10.0.0.5:5432"]);
+    expect(ran.exit).toBe(0);
+    const after = await readFile(world.file);
+    expect(after.toString("hex")).toBe(Buffer.concat([before, Buffer.from("10.0.0.5:5432\n")]).toString("hex"));
+  });
+
+  it("REQ-051/S-3/AC-3 a FIFO in place of the reach file is refused with BOX_REACH_UNSAFE, without a hang", async () => {
+    const world = await reachWorld();
+    await mkdir(world.folder, { recursive: true, mode: 0o700 });
+    await promisify(execFile)("mkfifo", [world.file]);
+    for (const args of [["reach", "list"], ["reach", "add", "10.0.0.1:1"]]) {
+      const ran = await runBox(world.deps, args);
+      expect({ args, exit: ran.exit }).toEqual({ args, exit: 1 });
+      expect(boxCodesIn(ran)).toContain("BOX_REACH_UNSAFE");
+    }
+    expect((await stat(world.file)).isFIFO()).toBe(true);
+    expect(await readdir(world.folder)).toEqual(["reach.list"]);
+  }, 5000);
+
+  it("REQ-051/S-3/AC-4 --json after a refused pair of a readable file reports the pairs of the file", async () => {
+    const world = await reachWorld();
+    await reachFileAt(world.file, "10.0.0.6:80\n");
+    const ran = await runBox(world.deps, ["reach", "add", "bad"], true);
+    expect(ran.exit).toBe(1);
+    const doc = oneDocument(ran.stdout);
+    expect(doc["ok"]).toBe(false);
+    expect(doc["file"]).toBe(world.file);
+    expect(doc["pairs"]).toEqual(["10.0.0.6:80"]);
+    expect(doc["changed"]).toBe(false);
+    expect(await readFile(world.file, "utf8")).toBe("10.0.0.6:80\n");
+  });
+
+  it("REQ-051/S-3/AC-4 --json on a reach refused inside an agent run prints the reach document", async () => {
+    const world = await reachWorld({ FX_AGENT_RUN: "1" });
+    const ran = await runBox(world.deps, ["reach", "list"], true);
+    expect(ran.exit).not.toBe(0);
+    const doc = oneDocument(ran.stdout);
+    expect(doc["ok"]).toBe(false);
+    expect(doc["file"]).toBe(world.file);
+    expect(doc["pairs"]).toEqual([]);
+    expect(doc["changed"]).toBe(false);
+    expect(boxCodesIn(ran)).toContain("BOX_AGENT_RUN");
   });
 });
