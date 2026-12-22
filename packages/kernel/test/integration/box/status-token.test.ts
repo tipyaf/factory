@@ -103,7 +103,7 @@ describe("readStatusToken", () => {
     });
   });
 
-  it("REQ-048/S-2/AC-2 names only the error code of an open that fails or meets a link swapped in after the check", async () => {
+  it("REQ-048/S-2/AC-2 names only the error code of an open that fails, meets a link swapped in after the check, or gets another file", async () => {
     await withTokenDir(`${TOKEN}\n`, async ({ root, file, expected }) => {
       const denied = (): Promise<never> =>
         Promise.reject(Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" }));
@@ -120,6 +120,12 @@ describe("readStatusToken", () => {
       const result = (await readStatusToken(file, root, expected, swapping)) as Result;
       expect(result["token"], "i").toBeUndefined();
       expect(plain(result), "i").toEqual([{ code: "BOX_TOKEN_UNREADABLE", message: `${file} cannot be opened: ELOOP` }]);
+    });
+    await withTokenDir(`${TOKEN}\n`, async ({ root, file, other, expected }) => {
+      // The open port hands out another regular file with the same content: not the one that was checked.
+      const result = (await readStatusToken(file, root, expected, (_path, flags) => open(other, flags))) as Result;
+      expect(result["token"], "j").toBeUndefined();
+      expect(plain(result).map((problem) => problem.code), "j").toEqual(["BOX_TOKEN_UNSAFE"]);
     });
   });
 });

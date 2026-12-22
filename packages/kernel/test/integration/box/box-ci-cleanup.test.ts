@@ -93,7 +93,7 @@ function ports(onCheck: (work: string) => void) {
 }
 
 describe("REQ-048/S-5 removeTree and the work folders a check leaves", () => {
-  it("REQ-048/S-5/AC-11 removes a work folder nested past PATH_MAX with a mode-000 folder, so a later run on another commit still runs", async () => {
+  async function removesNestedWorkFolder(): Promise<void> {
     const world = await makeWorld();
     const first = await world.commit("one");
     const second = await world.commit("two");
@@ -108,9 +108,9 @@ describe("REQ-048/S-5 removeTree and the work folders a check leaves", () => {
 
     const b = await runBoxCi({ ...input, sha: second }, ports(() => undefined));
     expect({ exit: b.exit, problems: b.problems.map((item) => item.message) }).toEqual({ exit: 0, problems: [] });
-  });
+  }
 
-  it("REQ-048/S-5/AC-11 never follows a link: a link in the tree, or the path itself, leaves its target and its mode alone", async () => {
+  async function neverFollowsALink(): Promise<void> {
     const root = await tempRoot();
     const outside = join(root, "outside");
     await mkdir(outside);
@@ -131,9 +131,15 @@ describe("REQ-048/S-5 removeTree and the work folders a check leaves", () => {
 
     expect((await stat(outside)).mode & 0o777).toBe(0o500);
     expect(await exists(join(outside, "keep"))).toBe(true);
-  });
+  }
 
-  it("REQ-048/S-5/AC-11 refuses a path that is not absolute", async () => {
+  async function refusesARelativePath(): Promise<void> {
     await expect(removeTree("work/x")).rejects.toThrow("absolute");
+  }
+
+  it("REQ-048/S-5/AC-11 removes a work folder nested past PATH_MAX with a mode-000 folder so a later run still runs, follows no link and refuses a relative path", async () => {
+    await removesNestedWorkFolder();
+    await neverFollowsALink();
+    await refusesARelativePath();
   });
 });

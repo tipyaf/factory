@@ -751,7 +751,7 @@ describe("REQ-048/S-5 the work folder", () => {
     expect(await readFile(config, "utf8")).toBe(configBefore);
   });
 
-  it("REQ-048/S-5/AC-11 refuses a work parent others can enter and a results folder others can write", async () => {
+  async function refusesOpenFolders(): Promise<void> {
     const world = await makeWorld(TWO);
     const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
 
@@ -774,9 +774,9 @@ describe("REQ-048/S-5 the work folder", () => {
       { code: "BOX_CI_RESULTS_UNSAFE", message: `${results} must be a folder of this user that no other user can write` },
     ]);
     expect(writable.log.posts).toEqual([]);
-  });
+  }
 
-  it("REQ-048/S-5/AC-11 refuses a work parent or a results folder that is a link, and replaces a link planted at the store by a fresh empty folder", async () => {
+  async function refusesLinkedFolders(): Promise<void> {
     const world = await makeWorld(TWO);
     const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
 
@@ -828,6 +828,11 @@ describe("REQ-048/S-5 the work folder", () => {
     expect(seen).toEqual([{ link: false, entries: [] }]);
     expect(await readdir(storeTarget)).toEqual(["theirs"]);
     expect(await readFile(join(storeTarget, "theirs"), "utf8")).toBe("theirs\n");
+  }
+
+  it("REQ-048/S-5/AC-11 refuses a work parent others can enter or a results folder others can write or that is a link, and replaces a link planted at the store by a fresh empty folder", async () => {
+    await refusesOpenFolders();
+    await refusesLinkedFolders();
   });
 });
 
