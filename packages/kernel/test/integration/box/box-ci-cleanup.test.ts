@@ -100,7 +100,9 @@ describe("REQ-048/S-5 removeTree and the work folders a check leaves", () => {
     await git(["fetch", "-q", "origin"], world.clone);
     const input = { repo: REPO, clone: world.clone, workParent: world.workParent, results: world.results };
 
-    const a = await runBoxCi({ ...input, sha: first }, ports((work) => nestPastPathMax(work)));
+    const a = await runBoxCi({ ...input, sha: first }, ports((work) => {
+      nestPastPathMax(work);
+    }));
     expect({ exit: a.exit, problems: a.problems.map((item) => item.code) }).toEqual({ exit: 0, problems: [] });
     expect(await exists(join(world.workParent, first))).toBe(false);
 
