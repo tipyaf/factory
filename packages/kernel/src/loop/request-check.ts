@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { runGate } from "../gate/run.ts";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../check/coverage.ts";
@@ -18,6 +19,7 @@ import { requestStories } from "./amend.ts";
 import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { installFailure, installStore } from "../story/sandbox.ts";
+import { inBox } from "./box-host.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { filesUnder } from "./worktree.ts";
@@ -130,8 +132,40 @@ async function storeOptions(root: string): Promise<{ readable?: string[]; writab
   return { readable: [store], ...(linked ? {} : { writable: [projects] }), env: { npm_config_store_dir: store } };
 }
 
+type StoreOptions = { readable?: string[]; writable?: string[]; env?: Record<string, string> };
+
+export interface InstallPorts {
+  readonly inBox: () => Promise<boolean>;
+  readonly run: typeof runSandboxed;
+  readonly store: (root: string) => Promise<StoreOptions>;
+  readonly home: string;
+}
+
+const BOX_INSTALL_ENTRY = fileURLToPath(new URL("../cli/box-install-main.ts", import.meta.url));
+
+/** The box's own loop store, made 0700 when missing; `undefined` when it is a link, not a folder, or not the user's. */
+async function boxLoopStore(home: string): Promise<{ store: string; options: StoreOptions } | undefined> {
+  const parent = join(home, ".local", "share", "factory-box");
+  const store = join(parent, "loop-store");
+  await mkdir(dirname(parent), { recursive: true }).catch(() => undefined);
+  // Each folder of the fixed path is made when missing and must be the user's own folder, not a link.
+  for (const folder of [parent, store]) {
+    await mkdir(folder, { mode: 0o700 }).catch(() => undefined);
+    const stat = await lstat(folder).catch(() => undefined);
+    if (stat === undefined || stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid?.()) return undefined;
+  }
+  const projects = join(store, "projects");
+  const linked = await lstat(projects).then((entry) => entry.isSymbolicLink(), () => false);
+  return { store, options: { readable: [store], ...(linked ? {} : { writable: [projects] }), env: { npm_config_store_dir: store } } };
+}
+
 /** One `install` check per distinct install command of the components' profiles (REQ-023/S-1). */
-export async function installChecks(root: string, worktree: string, config: LoopConfig): Promise<RequestCheckReport[]> {
+export async function installChecks(
+  root: string,
+  worktree: string,
+  config: LoopConfig,
+  ports: InstallPorts = { inBox, run: runSandboxed, store: storeOptions, home: homedir() },
+): Promise<RequestCheckReport[]> {
   const profiles = new Set(Object.values(config.components).flatMap((component) => (component.profile === undefined ? [] : [component.profile])));
   const commands = new Set<string>();
   for (const profile of profiles) {
@@ -152,10 +186,21 @@ export async function installChecks(root: string, worktree: string, config: Loop
       if ((await lstat(target).catch(() => undefined))?.isSymbolicLink() === true) await rm(target, { force: true });
     }
   }
+  const box = await ports.inBox();
   for (const command of commands) {
-    const options = await storeOptions(root);
-    const run = await runSandboxed("sh", ["-c", command], worktree, { root, ...options });
-    const needed = run.code === 0 ? null : installFailure(run.output, worktree, options.env?.["npm_config_store_dir"] ?? "an unknown store");
+    let options: StoreOptions;
+    if (box) {
+      const loop = await boxLoopStore(ports.home);
+      if (loop === undefined) {
+        checks.push({ name: "install", ok: false, output: "BOX_LOOP_STORE_UNSAFE: the box's loop store is a link, not a folder or not yours; nothing was installed" });
+        continue;
+      }
+      options = loop.options;
+    } else {
+      options = await ports.store(root);
+    }
+    const run = await ports.run("sh", ["-c", command], worktree, { root, ...options });
+    const needed = run.code === 0 ? null : installFailure(run.output, worktree, options.env?.["npm_config_store_dir"] ?? "an unknown store", box ? BOX_INSTALL_ENTRY : undefined);
     checks.push({ name: "install", ok: run.code === 0, output: needed === null ? run.output : `${needed}\n${run.output}` });
   }
   return checks;
