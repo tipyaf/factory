@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,8 +22,9 @@ describe("REQ-026/S-6 the install script goes on when .git is protected", () => 
     const init = await run("git", ["init", "-q"], dir);
     expect(init.code, init.stderr).toBe(0);
     await chmod(join(dir, ".git"), 0o555);
-    const result = await run("sh", ["-c", prepare], dir);
-    expect(result.code, result.stdout + result.stderr).toBe(0);
+    // Not through `run`: a shell there makes every caller's path part of a shell command (code scanning).
+    const result = spawnSync("sh", ["-c", prepare], { cwd: dir, encoding: "utf8" });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(await readFile(join(dir, ".git", "config"), "utf8")).not.toContain("hooksPath");
   });
 });

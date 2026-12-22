@@ -91,7 +91,7 @@ describe("probe command through pnpm", () => {
   let here: string;
 
   beforeEach(() => {
-    here = mkdtempSync(join(ROOT, ".spike-probe-"));
+    here = mkdtempSync(join(tmpdir(), "spike-probe-typed-"));
     writeFileSync(
       join(here, "probe.yaml"),
       "engine:\n  model: claude-sonnet-5-5\n  command: req-010-no-such-engine-command\n",

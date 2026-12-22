@@ -28,8 +28,10 @@ function triggers(on: Workflow["on"]): string[] {
 }
 
 describe("REQ-044/S-5 the exit check workflow", () => {
-  it("REQ-044/S-5/AC-4 runs on workflow_dispatch only: no schedule, no push, no pull_request", () => {
-    expect(triggers(workflow().on)).toEqual(["workflow_dispatch"]);
+  it("REQ-044/S-5/AC-4 runs on push to main, weekly and on demand, never on pull_request (amended 2026-12-22)", () => {
+    const { on } = workflow();
+    expect(triggers(on)).toEqual(["push", "schedule", "workflow_dispatch"]);
+    expect((on as Readonly<Record<string, { branches?: unknown }>>)["push"]?.branches).toEqual(["main"]);
   });
 
   it("REQ-044/S-5/AC-4 reads contents only, checks out the full history and runs fx status check", () => {

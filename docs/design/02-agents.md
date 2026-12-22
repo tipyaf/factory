@@ -64,6 +64,8 @@ A script-driven conversation loop in the UI: routes each user turn to the domain
 - **Tier**: `frontier`.
 - **Human**: yes, via the design session.
 
+> Amended 2026-12-22: the kernel builds roles 3 and 4 as one agent, the `designer` (REQ-032; [ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md)).
+
 ### 5. UX designer
 - **Stage**: design, when an interface is touched.
 - **Mission**: produce mockups as real code (components + design tokens, ADR-0015) for every screen and state (empty, loading, error, nominal), iterate on annotations.
@@ -123,7 +125,7 @@ A script-driven conversation loop in the UI: routes each user turn to the domain
 - **Tools**: write production code in its worktree; run story tests and diff-scoped checks; never the full suite.
 - **Tier**: `standard` (per-component override possible).
 - **Human**: no.
-- **Loop control (no budget)**: the run is flagged **stuck** when the same failing test set persists over N iterations without diff progress, or edits repeat, or consumption exceeds the historical envelope (ADR-0028). Stuck → one fresh-context retry with a summary → verifier diagnosis → story stopped with a "stuck" defect and the diagnosis; a human decides.
+- **Loop control**: at most `story_loop.max_green_runs` developer runs per story (`.factory/project.yaml`, 2 today) and the USD caps of `cost_caps` (ADR-0066). When the checks still fail, the story stops with a `stuck` defect and the verifier's diagnosis; a human decides. (Amended 2026-12-22: the earlier text said there was no budget.)
 
 ### 11. Reviewer
 - **Stage**: build (once per story).

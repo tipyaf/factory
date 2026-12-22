@@ -18,13 +18,34 @@ Usage: fx [--json] <command> [arguments]
 
 Global flags must appear before the command name (`run.ts:23-33`). Exit codes shared by every command: `0` ok, `1` problems, `2` usage (`packages/kernel/src/cli/registry.ts:15`).
 
-Commands (from `fx help` output): `help`, `check`, `gate`, `inbox`, `level`, `question`, `runs`, `spec`, `state`, `story` — registered in `packages/kernel/src/cli/commands.ts:12-24`.
+Commands (from `fx help` output): `help`, `check`, `gate`, `inbox`, `level`, `question`, `runs`, `spec`, `state`, `story` — registered in `packages/kernel/src/cli/commands.ts:12-24`. Commands added since that capture each have their own section below, with their own date.
 
 ## `fx help`
 
 - Usage: `fx help` (a bare `fx` with no arguments prints the same list, `run.ts:34-37`).
 - Purpose: "List the commands" (`packages/kernel/src/cli/run.ts:9`, captured help output).
 - Options: none.
+
+## `fx box`
+
+- Source: `packages/kernel/src/cli/commands/box.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
+- Usage:
+
+```
+usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box upgrade | fx box shell | fx box reach | fx box accept-risk
+```
+
+- Purpose: check, start or enter the factory box, or check a commit in it (REQ-048, REQ-051).
+
+| Subcommand or option | Effect |
+|---|---|
+| `status` | The repository's recipe version, the box's, and the problems between them. |
+| `up` | Runs `box-up.sh`, then fails on any problem of the box status. |
+| `upgrade` | Brings the box to the repository's recipe; refused when the box is ahead (`BOX_AHEAD`). |
+| `shell` | Opens a shell in the box. |
+| `reach list|add|remove` | Edits the host's reach list; the box is not touched. |
+| `accept-risk` | A person in a terminal accepts, once, that project code runs on this computer outside the box. |
+| `ci <sha>` | Checks a commit in the box and posts the commit statuses. |
 
 ## `fx check`
 
@@ -42,6 +63,40 @@ usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx che
 | `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:56-59`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:53` |
 
 Options: `--json` is accepted in the command arguments (`check.ts:85`) as well as globally.
+
+## `fx context`
+
+- Source: `packages/kernel/src/cli/commands/context.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
+- Usage:
+
+```
+usage: fx context report [--by agent|step|request|target] [--target <id>] [--json] | context tune [--apply] [--json]
+```
+
+- Purpose: report on and tune the context of agent runs (REQ-035, ADR-0069).
+
+| Subcommand or option | Effect |
+|---|---|
+| `report` | Figures of the recorded runs, grouped by `--by`, for one `--target` when given. |
+| `tune` | Prints the proposed context settings; `--apply` records the tuning and the alerts not already recorded. |
+
+## `fx design`
+
+- Source: `packages/kernel/src/cli/commands/design.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
+- Usage:
+
+```
+usage:
+  fx design <REQ-nnn> [--no-gate]
+  fx design validate <REQ-nnn>
+```
+
+- Purpose: design a request (REQ-032).
+
+| Subcommand or option | Effect |
+|---|---|
+| `<REQ-nnn> [--no-gate]` | The design session on a terminal. |
+| `validate <REQ-nnn>` | A person's validation of a gated design dossier. |
 
 ## `fx gate`
 
@@ -119,6 +174,41 @@ usage: fx question answer <Q-id> --text "<answer>" [--json]
 
 Options: `--text "<answer>"` (required), `--json` accepted in the command arguments (`inbox.ts:83`).
 
+## `fx red-check`
+
+- Source: `packages/kernel/src/cli/commands/red-check.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
+- Usage:
+
+```
+usage: fx red-check <REQ-nnn/S-n> --root <main checkout> [--stop-hook]
+```
+
+- Purpose: show the lint and type problems the kernel refuses in the red tests (REQ-050).
+
+| Subcommand or option | Effect |
+|---|---|
+| `--root <main checkout>` | The checkout that holds the records and the configuration. |
+| `--stop-hook` | The agent's Stop hook: exit 2 with the problems on stderr, else exit 0 with nothing printed, whatever goes wrong. |
+
+## `fx request`
+
+- Source: `packages/kernel/src/cli/commands/request.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
+- Usage:
+
+```
+usage: fx request run|check|fix|accept|pr <REQ-nnn>
+```
+
+- Purpose: run the stories of a request in dependency order, or its checks (REQ-022, REQ-027).
+
+| Subcommand or option | Effect |
+|---|---|
+| `run` | Runs the stories in dependency order. |
+| `check` | The request-level checks on the integration branch. |
+| `fix` | A fix round on the request-level findings. |
+| `accept` | The request-level acceptance. |
+| `pr` | Opens the request's pull request and records it. |
+
 ## `fx runs`
 
 - Summary (captured): "Report on recorded agent runs: runs report [--target <id>] [--by agent|target|step|request]" (`packages/kernel/src/cli/commands/runs.ts:30`).
@@ -137,6 +227,26 @@ usage: fx runs report [--target <REQ-nnn or REQ-nnn/S-n>] [--by agent|target|ste
 | `--by` | `agent` (default), `target`, `step` or `request` (`runs.ts:15`, `runs.ts:21`) | `runs.ts:7` |
 
 `--json`: global only for this command — `runs report` rejects any flag other than `--target`/`--by` in its own arguments (`runs.ts:17-22`) and reads JSON mode from `context.json` (`runs.ts:44`).
+
+## `fx schedule`
+
+- Source: `packages/kernel/src/cli/commands/schedule.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
+- Usage:
+
+```
+usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>]
+       fx schedule hold REQ-nnn [--reason <text>] | fx schedule resume REQ-nnn | fx schedule stop
+```
+
+- Purpose: start requests in an order the kernel computes, and show where each stands (REQ-033).
+
+| Subcommand or option | Effect |
+|---|---|
+| `status [REQ-nnn]` | Where each request stands; writes and starts nothing. |
+| `plan [--open-pr]` | What one tick would start and why the others wait; writes and starts nothing. |
+| `run` | The scheduling loop; `--max-starts` takes an integer from 1 to 100. |
+| `hold, resume` | Holds or releases one request, with one step record. |
+| `stop` | Creates the stop marker when a loop holds the lease. |
 
 ## `fx spec`
 
@@ -189,7 +299,7 @@ usage: fx status [--wave W<n>] [--in-flight] [--clone <path>]... [--ci] [--json]
 - Output: one line per problem, `<code> <file or target> <message>`, or `exit check: 0 problems`. `--json` prints one document `{ ok, problems }`, each problem `{ code, path, message, line? }`.
 - Codes: `EXIT_REQUEST_NOT_PLANNED` (a W0, W1 or W2 request folder in no lot), `EXIT_REQUEST_MISSING` (a lot names a request with no folder), `PLAN_TABLES_STALE` and the plan table problems (the generated tables differ from the file), `EXIT_PR_RECORD_MISSING` (`request_checked` with no `pr_opened` on main), `EXIT_PARTLY_LANDED_ON_MAIN` (some, not all, stories of a request `landed` on main), `EXIT_RECORD_SCHEMA` (a line of a `.factory/state/*.jsonl` file of main outside the schema, with its file and line), `EXIT_LEVEL_MISMATCH` (the latest record of `steps.jsonl`, `runs.jsonl` or `gates.jsonl` has a level other than `project.autonomy_level`), `LOT_OVER_LIMIT` (a lot not merged past its `limit.by` or above its `limit.build_usd`).
 - Exit codes: 0 no problem, 1 problems, 2 wrong usage.
-- Workflow: `.github/workflows/exit-check.yml` ("Exit check") runs it on `workflow_dispatch` only; the W2 close-out adds the weekly `schedule` and the `push` trigger once the check passes on `main`.
+- Workflow: `.github/workflows/exit-check.yml` ("Exit check") runs it on every `push` to `main`, weekly (`schedule`) and on `workflow_dispatch`.
 
 ## `fx story`
 

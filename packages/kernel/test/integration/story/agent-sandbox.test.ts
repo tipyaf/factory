@@ -1,22 +1,19 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeClaude, fx, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
-/** The first `pnpm` of the test's own `PATH`, which the test's `pnpm` scripts hand over to. */
-function realPnpm(): string {
-  for (const dir of (process.env["PATH"] ?? "").split(delimiter)) {
-    if (isAbsolute(dir) && existsSync(join(dir, "pnpm"))) return join(dir, "pnpm");
-  }
-  throw new Error("no pnpm on the test's PATH");
-}
-
-/** Writes an executable `pnpm` at `path` that runs the real one. */
+/**
+ * Writes an executable `pnpm` at `path` for the story's `pnpm vitest …` runners. It runs the worktree's own Vitest with
+ * this Node.js, both inside what the kernel opens: it must not hand over to the machine's `pnpm`, which may lie under
+ * the home folder, and the command sandbox hides that folder.
+ */
 async function pnpmScript(path: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `#!/bin/sh\nexec "${realPnpm()}" "$@"\n`, { mode: 0o755 });
+  const script = ["#!/bin/sh", '[ "$1" = vitest ] || exit 2', "shift", `exec "${process.execPath}" node_modules/vitest/vitest.mjs "$@"`, ""].join("\n");
+  await writeFile(path, script, { mode: 0o755 });
 }
 
 function settingsOf(args: readonly string[]): { sandbox?: { enabled?: unknown; allowUnsandboxedCommands?: unknown; filesystem?: { allowRead?: unknown } } } {

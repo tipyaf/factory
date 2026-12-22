@@ -83,7 +83,7 @@ Host factory-box
   ForwardAgent no
 ```
 
-Steps for the user: (a) add the block; (b) check `ssh factory-box id` prints `uid=501(dev)`; (c) in Claude Desktop, add an SSH connection to the host `factory-box`; (d) in the first session on it, run `claude login` once in the box (the box has its own login; the Mac's login is not shared). The Lima port can change if the VM is recreated: re-read `limactl list`. **Not verified**: the Desktop SSH connection itself (I cannot click in Desktop). Reasoned: a Desktop session on that host runs the box's Claude Code, with the box's own login, the box firewall and the per-run sandbox; it sees only the box's files.
+Steps for the user: (a) add the block; (b) check `ssh factory-box id` prints `uid=501(dev)`; (c) in Claude Desktop, add an SSH connection to the host `factory-box`; (d) in the first session on it, run `claude auth login` once in the box (the box has its own login; the Mac's login is not shared). The Lima port can change if the VM is recreated: re-read `limactl list`. **Not verified**: the Desktop SSH connection itself (I cannot click in Desktop). Reasoned: a Desktop session on that host runs the box's Claude Code, with the box's own login, the box firewall and the per-run sandbox; it sees only the box's files.
 
 **2. Orchestrator visibility of box activity.** Options compared:
 
