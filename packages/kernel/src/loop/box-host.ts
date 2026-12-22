@@ -59,7 +59,7 @@ export async function inBox(path: string = BOX_MARKER): Promise<boolean> {
   }
 }
 
-/** The text of the reach file read through one checked handle: a missing file is empty, a link or a non-regular file is refused. */
+/** The text of the reach file (latin1: one char per byte, so a write keeps every byte) read through one checked handle: a missing file is empty, a link or a non-regular file is refused. */
 export async function readReachFile(file: string): Promise<{ readonly text: string } | { readonly unsafe: string }> {
   let handle;
   try {
@@ -70,7 +70,7 @@ export async function readReachFile(file: string): Promise<{ readonly text: stri
   }
   try {
     if (!(await handle.stat()).isFile()) return { unsafe: `${file} is not a regular file` };
-    return { text: await handle.readFile("utf8") };
+    return { text: await handle.readFile("latin1") };
   } finally {
     await handle.close();
   }
@@ -82,7 +82,7 @@ export async function writeReachFile(file: string, text: string): Promise<void> 
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const temporary = join(folder, `.${basename(file)}.${String(process.pid)}.${randomBytes(6).toString("hex")}.tmp`);
   try {
-    await writeFile(temporary, text, { flag: "wx", mode: 0o600 });
+    await writeFile(temporary, text, { flag: "wx", mode: 0o600, encoding: "latin1" });
     await rename(temporary, file);
   } catch (error) {
     await rm(temporary, { force: true });

@@ -208,9 +208,14 @@ function reachEntries(text: string): string[] {
   return text.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => pairOf(line) !== "");
 }
 
+/** Text read as latin1 (one char per byte) shown as the UTF-8 it was written in. */
+function asUtf8(text: string): string {
+  return Buffer.from(text, "latin1").toString("utf8");
+}
+
 function reachReport(context: CommandContext, file: string, text: string, changed: boolean, problems: readonly Problem[], notes: readonly string[]): number {
   const exit = problems.length === 0 ? EXIT.ok : EXIT.problems;
-  const pairs = reachEntries(text).map(pairOf);
+  const pairs = reachEntries(text).map((line) => asUtf8(pairOf(line)));
   if (context.json) {
     context.stdout(`${JSON.stringify({ ok: exit === 0, file, pairs, changed, problems: problems.map(({ code, message, line }) => ({ code, message, line })) })}\n`);
     for (const item of problems) context.stderr(`${item.code} ${item.message}\n`);
@@ -226,20 +231,20 @@ function reachReport(context: CommandContext, file: string, text: string, change
 async function runReach(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
   const json = context.json || rest.includes("--json");
   const io = { ...context, json };
+  const named = deps.env["FACTORY_BOX_REACH"];
+  const file = named !== undefined && named !== "" ? resolve(deps.cwd, named) : join(deps.home, ".config", "factory-box", "reach.list");
   const refused = boxHostRefusals({ env: deps.env, platform: deps.platform, insideBox: await deps.inBox() });
-  if (refused.length > 0) return report(io, EXIT.problems, refused);
+  if (refused.length > 0) return reachReport(io, file, "", false, refused, []);
   const parsed = parseReachArgs(rest.filter((arg) => arg !== "--json"));
   if ("problem" in parsed) {
     context.stderr(REACH_USAGE);
     return EXIT.usage;
   }
-  const named = deps.env["FACTORY_BOX_REACH"];
-  const file = named !== undefined && named !== "" ? resolve(deps.cwd, named) : join(deps.home, ".config", "factory-box", "reach.list");
-  const invalid = parsed.verb === "list" ? null : reachProblem(parsed.pair);
-  if (invalid !== null) return reachReport(io, file, "", false, [invalid], []);
   const read = await readReachFile(file);
   if ("unsafe" in read) return reachReport(io, file, "", false, [problem("BOX_REACH_UNSAFE", read.unsafe, 1)], []);
-  if (parsed.verb === "list") return reachReport(io, file, read.text, false, [], json ? [] : reachEntries(read.text));
+  const invalid = parsed.verb === "list" ? null : reachProblem(parsed.pair);
+  if (invalid !== null) return reachReport(io, file, read.text, false, [invalid], []);
+  if (parsed.verb === "list") return reachReport(io, file, read.text, false, [], json ? [] : reachEntries(read.text).map(asUtf8));
   const change = applyReach(read.text, parsed.verb, parsed.pair);
   if (change.problem !== null) return reachReport(io, file, read.text, false, [change.problem], []);
   if (!change.changed) return reachReport(io, file, read.text, false, [], json ? [] : [parsed.pair]);
