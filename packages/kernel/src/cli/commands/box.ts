@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -10,6 +11,7 @@ import { applyReach, pairOf, parseReachArgs, REACH_USAGE, reachProblem } from ".
 import { BOX_PNPM } from "../../check/box-install.ts";
 import { groupId, groupMembers, groupProblems, STATUS_TOKEN_FROM, STATUS_TOKEN_GROUP, STATUS_TOKEN_PATH } from "../../check/box-status.ts";
 import { postStatus, readStatusToken } from "../../engine/box-status.ts";
+import { riskRecordPath, riskRecordReplaceable } from "../../loop/box-guard.ts";
 import { boxGit, runBoxCi, type BoxCiPorts } from "../../loop/box-ci.ts";
 import { boxHostRun, inBox, readReachFile, writeReachFile, type BoxRunOptions, type BoxRunResult } from "../../loop/box-host.ts";
 import { installSpawn, runInstall } from "../../loop/box-install.ts";
@@ -29,6 +31,10 @@ export interface BoxHostDeps {
   readonly home: string;
   readonly cwd: string;
   readonly boxDir: string;
+  /** Only `accept-risk` uses these three: a missing terminal means a refusal. */
+  readonly interactive?: boolean;
+  confirm?(prompt: string): Promise<string | undefined>;
+  now?(): string;
   inBox(): Promise<boolean>;
   run(command: string, args: readonly string[], options: BoxRunOptions): Promise<BoxRunResult>;
 }
@@ -254,6 +260,42 @@ async function runReach(deps: BoxHostDeps, context: CommandContext, rest: readon
   return reachReport(io, file, change.text, true, [], [...warning, "applies at the next fx box up"]);
 }
 
+const ACCEPT_USAGE = "usage: fx box accept-risk\n";
+
+/** `fx box accept-risk` (REQ-051/S-4): a person in a terminal accepts, once, that project code runs on this computer outside the box. */
+async function runAcceptRisk(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
+  if (rest.length > 0 || context.json) {
+    context.stderr(ACCEPT_USAGE);
+    return EXIT.usage;
+  }
+  const refused = boxHostRefusals({ env: deps.env, platform: deps.platform, insideBox: await deps.inBox() });
+  if (refused.length > 0) return report(context, EXIT.problems, refused);
+  if (deps.interactive !== true) return report(context, EXIT.problems, [problem("BOX_RISK_NOT_INTERACTIVE", "fx box accept-risk needs a terminal on stdin and stdout", 1)]);
+  context.stdout("Project code and agents will run on this computer, outside the box's walls; the sandbox still applies.\n");
+  const answer = await deps.confirm?.("Type accept to accept this risk: ");
+  if (answer?.trim() !== "accept") return report(context, EXIT.problems, [problem("BOX_RISK_NOT_CONFIRMED", "the risk was not accepted: nothing was written", 1)]);
+  const file = riskRecordPath(deps.home);
+  if (!(await riskRecordReplaceable(file))) return report(context, EXIT.problems, [problem("BOX_RISK_UNSAFE", `${file} is a link or not a regular file: remove it first`, 1)]);
+  const acceptedAt = (deps.now ?? (() => new Date().toISOString()))();
+  await writeReachFile(file, `${JSON.stringify({ format: 1, accepted_at: acceptedAt })}\n`);
+  context.stdout(`risk accepted on this computer: ${file} at ${acceptedAt}\n`);
+  return EXIT.ok;
+}
+
+/** Reads one line from stdin after showing the prompt; `undefined` at the end of input. */
+function readLine(prompt: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const lines = createInterface({ input: process.stdin, output: process.stdout });
+    lines.once("close", () => {
+      resolve(undefined);
+    });
+    lines.question(prompt, (answer) => {
+      resolve(answer);
+      lines.close();
+    });
+  });
+}
+
 /** `fx box status`, `up`, `upgrade` and `shell` (REQ-051) and `fx box ci <sha>` (REQ-048/S-5). */
 export function createBoxCommand(deps: BoxHostDeps): Command {
   return {
@@ -267,6 +309,7 @@ export function createBoxCommand(deps: BoxHostDeps): Command {
       if (sub === "upgrade") return runUpgrade(deps, context, rest);
       if (sub === "shell") return runShell(deps, context, rest);
       if (sub === "reach") return runReach(deps, context, rest);
+      if (sub === "accept-risk") return runAcceptRisk(deps, context, rest);
       context.stderr(USAGE);
       return EXIT.usage;
     },
@@ -280,6 +323,9 @@ export const boxCommand: Command = createBoxCommand({
   home: os.homedir(),
   cwd: process.cwd(),
   boxDir: fileURLToPath(new URL("../../../../../box", import.meta.url)),
+  interactive: process.stdin.isTTY && process.stdout.isTTY,
   inBox,
+  confirm: readLine,
+  now: () => new Date().toISOString(),
   run: boxHostRun,
 });
