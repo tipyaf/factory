@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fx, git, jsonLines, STORY, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, STORY, TARGET, withStoryRepo, type FakeClaude, type StoryRepo } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const AMENDMENTS = ".factory/state/amendments.jsonl";
@@ -72,6 +72,53 @@ describe("REQ-016/S-3 fx spec amend", () => {
       expect(result.stdout + result.stderr).toContain("AC_STRUCTURE");
       expect(await jsonLines(repo.root, AMENDMENTS)).toEqual([]);
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
+    });
+  });
+});
+
+/** Turns the verifier on for the story gates, commits it, then drops the `When` line of S-1's AC-1. Returns a fake verifier with no call yet. */
+async function breakVerifiedStory(repo: StoryRepo): Promise<FakeClaude> {
+  await writeFile(join(repo.root, ".factory", "project.yaml"), `${PROJECT_FILES[".factory/project.yaml"] ?? ""}gates:\n  verify: [specs]\n`);
+  await git(["commit", "-q", "-a", "-m", "verify the stories"], repo.root);
+  const before = await readFile(join(repo.root, STORY), "utf8");
+  const broken = await edit(repo.root, (text) => text.replace("When it is used\n", ""));
+  expect(broken).not.toBe(before);
+  const verdict = "format: 1\nitems:\n  - id: behaviour-described\n    verdict: pass\n  - id: ac-verifiable\n    verdict: pass\n";
+  return fakeClaude(join(repo.root, "..", "fake-verifier"), [{ write: { ".fx/verdict.yaml": verdict } }]);
+}
+
+describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", () => {
+  it("REQ-055/S-2/AC-1 a story amendment with a specs problem prints it once and starts no gate and no agent", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await breakVerifiedStory(repo);
+      const gates = await readFile(join(repo.root, GATES), "utf8");
+
+      const result = await fx(["spec", "amend", TARGET, "--reason", REASON], repo.root, fake.env);
+      const output = result.stdout + result.stderr;
+      expect(result.code, output).toBe(1);
+      const lines = output.split("\n");
+      const reported = lines.filter((line) => line.includes("AC_STRUCTURE"));
+      expect(reported, output).toHaveLength(1);
+      expect(reported[0]).toMatch(/S-1\.md:\d+ AC_STRUCTURE \S/);
+      expect(lines.filter((line) => line.startsWith("gate "))).toEqual([]);
+      expect(await fake.calls()).toEqual([]);
+      expect(await readFile(join(repo.root, GATES), "utf8")).toBe(gates);
+    });
+  });
+
+  it("REQ-055/S-2/AC-3 the JSON output of the refusal lists no gate and no re-gated target", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await breakVerifiedStory(repo);
+
+      const result = await fx(["--json", "spec", "amend", TARGET, "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const report = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(report["amended"]).toBe(false);
+      expect(report["regated"]).toEqual([]);
+      expect(report["gates"]).toEqual([]);
+      expect(report["files"]).toContain(STORY);
+      const problems = report["problems"] as readonly { readonly code: string }[];
+      expect(problems.filter((problem) => problem.code === "AC_STRUCTURE")).toHaveLength(1);
     });
   });
 });

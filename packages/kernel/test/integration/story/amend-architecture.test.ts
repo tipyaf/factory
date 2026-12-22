@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const AMENDMENTS = ".factory/state/amendments.jsonl";
@@ -342,6 +342,42 @@ describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
       ]);
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
+    }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
+  }, 300_000);
+});
+
+const STATE_FILES = [GATES, AMENDMENTS, ".factory/state/steps.jsonl", ".factory/state/runs.jsonl"];
+
+/** The text of each state file, by path; `null` for a file that does not exist. */
+async function stateTexts(root: string): Promise<Record<string, string | null>> {
+  const texts: Record<string, string | null> = {};
+  for (const file of STATE_FILES) texts[file] = await readFile(join(root, file), "utf8").catch(() => null);
+  return texts;
+}
+
+describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", () => {
+  it("REQ-055/S-2/AC-2 a request amendment with a specs problem in a story pays no verifier and records nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      await prepareBreakdown(repo);
+      const storyPath = join(repo.root, STORY);
+      const storyText = await readFile(storyPath, "utf8");
+      expect(storyText).toContain("When it is used\n");
+      await writeFile(storyPath, storyText.replace("When it is used\n", ""));
+      const before = await stateTexts(repo.root);
+      // The setup ran the gates and their verifier, so these two hold records: an equal text below is not two missing files.
+      expect(before[GATES]).toBeTruthy();
+      expect(before[".factory/state/runs.jsonl"]).toBeTruthy();
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [BREAKDOWN_PASS, PLAN_PASS, STORY_PASS, STORY_PASS, REQUEST_PASS]);
+
+      const result = await fx(["spec", "amend", "REQ-010", "--reason", REASON], repo.root, fake.env);
+      const output = result.stdout + result.stderr;
+      expect(result.code, output).toBe(1);
+      const lines = output.split("\n");
+      expect(lines.filter((line) => line.includes("AC_STRUCTURE")), output).toHaveLength(1);
+      expect(lines.filter((line) => line.startsWith("gate "))).toEqual([]);
+      expect(await fake.calls()).toEqual([]);
+      expect(await stateTexts(repo.root)).toEqual(before);
+      expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
     }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
   }, 300_000);
 });
