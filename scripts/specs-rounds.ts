@@ -22,7 +22,7 @@ export const MAX_ROUNDS = 2;
 export const RULING_TAG = "orchestrator";
 
 const TAG_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-const PR_PATTERN = /^\d+$/;
+const PR_PATTERN = /^[1-9]\d*$/;
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const ISO = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z`;
 const USAGE = [
@@ -89,6 +89,13 @@ interface Options {
   readonly at: string | undefined;
 }
 
+/** True for an ISO instant ending in Z that exists on the calendar (2026-02-30 does not). */
+function isInstant(value: string): boolean {
+  if (!INSTANT_PATTERN.test(value)) return false;
+  const time = Date.parse(value);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
 /** The options of the command line, or undefined when it is a usage error. */
 export function parseArguments(args: readonly string[], now: string): Options | undefined {
   const [command, pr, ...rest] = args;
@@ -108,7 +115,7 @@ export function parseArguments(args: readonly string[], now: string): Options | 
   const tag = flags.get("--tag");
   if (tag === undefined || !TAG_PATTERN.test(tag) || tag === RULING_TAG) return undefined;
   const at = flags.get("--at") ?? now;
-  if (!INSTANT_PATTERN.test(at) || Number.isNaN(Date.parse(at))) return undefined;
+  if (!isInstant(at)) return undefined;
   return { command, pr, log, tag, at };
 }
 
