@@ -42,62 +42,6 @@ interface Session {
   readonly expected: readonly string[];
 }
 
-/** Runs one real Claude Code session in a story worktree holding `sources`, with the kernel's invocation and sandbox. */
-async function session(sources: Readonly<Record<string, string>>, check: (session: Session) => void): Promise<void> {
-  const claude = pinnedClaude();
-  const home = homedir();
-  const installed = await realpath(repoRoot);
-  const config = await realpath(await mkdtemp(join(tmpdir(), "fx-claude-config-")));
-  const tempDir = await makeTempDir();
-  const hidden = await hiddenPaths();
-  try {
-    await withStoryRepo(async (repo) => {
-      const root = await realpath(repo.root);
-      const started = await fx(["story", "start", TARGET], root);
-      expect(started.code, started.stdout + started.stderr).toBe(0);
-      const worktree = await realpath(join(repo.worktrees, "REQ-010-S-1"));
-      for (const [path, text] of Object.entries(sources)) {
-        await mkdir(dirname(join(worktree, path)), { recursive: true });
-        await writeFile(join(worktree, path), text);
-      }
-      // The kernel never writes `hasTrustDialogAccepted`: the worktree is not trusted here either.
-      await writeFile(join(config, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true }));
-      const context = await openStory(root, TARGET);
-      if (Array.isArray(context)) throw new Error(JSON.stringify(context));
-      const pathVariable = process.env["PATH"] ?? "";
-      const model = await startFakeModel([{ id: "hook-git", name: "Bash", input: { command: `git -C ${shellQuote(worktree)} status`, description: "Show the git status" } }]);
-      try {
-        const hookCommand = [process.execPath, join(installed, "packages", "kernel", "src", "cli", "main.ts"), "red-check", TARGET, "--root", root, "--stop-hook"].map((part) => shellQuote(part)).join(" ");
-        const input: InvocationInput = {
-          bin: claude,
-          playbook: "You do what you are told.",
-          prompt: "Run the command.",
-          workdir: worktree,
-          root,
-          readablePaths: await readablePaths(installed, pathVariable),
-          hiddenPaths: [...hidden, root],
-          tempDir,
-          writablePaths: ["packages/kernel/test/**"],
-          readOnlyPaths: [],
-          model: "claude-fake-model",
-          env: { PATH: pathVariable, HOME: home, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: config },
-          stopHook: hookCommand,
-        };
-        const engine = await runEngine({ invocation: buildInvocation(input), home, baseUrl: model.url });
-        const git = model.results.get("hook-git");
-        const problems = await precheck(context);
-        const expected = problems.map((item) => `- ${item.code} ${item.message}`);
-        check({ model, git: { isError: git?.isError ?? false, text: git?.text ?? "" }, output: engine.stdout + engine.stderr, expected });
-      } finally {
-        await model.close();
-      }
-    }, FILES);
-  } finally {
-    await removeTempDir(tempDir);
-    await rm(config, { recursive: true, force: true });
-  }
-}
-
 /** The problems of the pre-check: `redPrecheck`, or before the story's code exists the same two checks `redStep` runs. */
 async function precheck(context: StoryContext): Promise<readonly { readonly code: string; readonly message: string }[]> {
   const module = red as Record<string, unknown>;
@@ -115,6 +59,62 @@ function feedbackOf(model: FakeModel): string | undefined {
 }
 
 describe.runIf(process.platform === "darwin")("REQ-050/S-1 the Stop hook of the red run, in the pinned Claude Code", () => {
+  /** Runs one real Claude Code session in a story worktree holding `sources`, with the kernel's invocation and sandbox. */
+  async function session(sources: Readonly<Record<string, string>>, check: (session: Session) => void): Promise<void> {
+    const claude = pinnedClaude();
+    const home = homedir();
+    const installed = await realpath(repoRoot);
+    const config = await realpath(await mkdtemp(join(tmpdir(), "fx-claude-config-")));
+    const tempDir = await makeTempDir();
+    const hidden = await hiddenPaths();
+    try {
+      await withStoryRepo(async (repo) => {
+        const root = await realpath(repo.root);
+        const started = await fx(["story", "start", TARGET], root);
+        expect(started.code, started.stdout + started.stderr).toBe(0);
+        const worktree = await realpath(join(repo.worktrees, "REQ-010-S-1"));
+        for (const [path, text] of Object.entries(sources)) {
+          await mkdir(dirname(join(worktree, path)), { recursive: true });
+          await writeFile(join(worktree, path), text);
+        }
+        // The kernel never writes `hasTrustDialogAccepted`: the worktree is not trusted here either.
+        await writeFile(join(config, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true }));
+        const context = await openStory(root, TARGET);
+        if (Array.isArray(context)) throw new Error(JSON.stringify(context));
+        const pathVariable = process.env["PATH"] ?? "";
+        const model = await startFakeModel([{ id: "hook-git", name: "Bash", input: { command: `git -C ${shellQuote(worktree)} status`, description: "Show the git status" } }]);
+        try {
+          const hookCommand = [process.execPath, join(installed, "packages", "kernel", "src", "cli", "main.ts"), "red-check", TARGET, "--root", root, "--stop-hook"].map((part) => shellQuote(part)).join(" ");
+          const input: InvocationInput = {
+            bin: claude,
+            playbook: "You do what you are told.",
+            prompt: "Run the command.",
+            workdir: worktree,
+            root,
+            readablePaths: await readablePaths(installed, pathVariable),
+            hiddenPaths: [...hidden, root],
+            tempDir,
+            writablePaths: ["packages/kernel/test/**"],
+            readOnlyPaths: [],
+            model: "claude-fake-model",
+            env: { PATH: pathVariable, HOME: home, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: config },
+            stopHook: hookCommand,
+          };
+          const engine = await runEngine({ invocation: buildInvocation(input), home, baseUrl: model.url });
+          const git = model.results.get("hook-git");
+          const problems = await precheck(context);
+          const expected = problems.map((item) => `- ${item.code} ${item.message}`);
+          check({ model, git: { isError: git?.isError ?? false, text: git?.text ?? "" }, output: engine.stdout + engine.stderr, expected });
+        } finally {
+          await model.close();
+        }
+      }, FILES);
+    } finally {
+      await removeTempDir(tempDir);
+      await rm(config, { recursive: true, force: true });
+    }
+  }
+
   it("REQ-050/S-1/AC-5 shows the author the problems of the pre-check once, though the git directory is unreadable in its sandbox", async () => {
     await session(PROBLEM_SOURCES, ({ model, git, output, expected }) => {
       expect(git.isError, `${git.text}\n${output}`).toBe(true);
