@@ -16,7 +16,7 @@ The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where t
 | `tests/template-check.sh` | Fails if the Lima template enables SSH agent forwarding (run by `box-up.sh`) |
 | `tests/secret-blocked-check.sh` | Fails unless `box-secret.sh` (any name) and `box-up.sh --with-openrouter` refuse |
 | `tests/canary.sh` | Firewall canary (run in the box) |
-| `tests/runner-check.sh` | Checks the CI runner as `dev`: users, groups, units (`factory-ci.path` enabled, `factory-ci.service` static), sysctl, firewall (run in the box, REQ-048) |
+| `tests/runner-check.sh` | Checks the CI runner as `dev`: users, groups, units (`factory-ci.path` enabled, `factory-ci.service` static), sysctl, and the console device `dev` must not write (run in the box, REQ-048) |
 | `tests/sandbox-proof.sh` | SEC-089 proof with the real Claude Code (run in the box, needs `claude login`) |
 | `tests/ci-timing.sh` | Runs the CI commands of the factory repo in the box and times them |
 
