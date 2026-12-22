@@ -52,9 +52,9 @@ describe("REQ-031/S-4 the planner playbook and its configuration", () => {
     forbids("a link", (line) => /\blink\b/.test(line));
   });
 
-  it("REQ-031/S-4/AC-6 project.yaml gives the planner Sonnet 5.6 at high effort", async () => {
+  it("REQ-031/S-4/AC-6 project.yaml gives the planner the latest Sonnet at high effort", async () => {
     const result = readAgentSettings(await readFile(PROJECT, "utf8"));
     expect(result.problems).toEqual([]);
-    expect(result.settings["planner"]).toEqual({ model: "claude-sonnet-5-6", effort: "high" });
+    expect(result.settings["planner"]).toEqual({ model: "sonnet@latest", effort: "high" });
   });
 });

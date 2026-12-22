@@ -4,8 +4,9 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { checkStorySource, storyKind, type StoryKind } from "../spec/story.ts";
-import { readAgentSettings, readCostCaps,readLoopConfig, type AgentSetting, type LoopConfig } from "../story/config.ts";
+import { readCostCaps,readLoopConfig, type AgentSetting, type LoopConfig } from "../story/config.ts";
 import { storyNames, type StoryNames } from "../story/workspace.ts";
+import { loadAgentSettings } from "./agent-settings.ts";
 
 /** What every step needs to know about one story, read from the main checkout. */
 export interface StoryContext {
@@ -35,9 +36,10 @@ export interface StoryContext {
 export async function openStory(root: string, target: string): Promise<StoryContext | Problem[]> {
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const config = readLoopConfig(projectText);
-  const agents = readAgentSettings(projectText);
+  const agents = await loadAgentSettings(root, new Date().toISOString());
   const caps = readCostCaps(projectText);
-  if (agents.problems.length > 0 || caps.problems.length > 0) return [...agents.problems, ...caps.problems];
+  if (!agents.ok) return [...agents.problems, ...caps.problems];
+  if (caps.problems.length > 0) return [...caps.problems];
   const names = storyNames(target, root);
   const storyPath = `.factory/requests/${names.request}/stories/${names.story}.md`;
   const storyText = await nodeFs.readText(join(root, storyPath));
