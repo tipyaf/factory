@@ -1,8 +1,9 @@
 import { testSegments, type TestSegment } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { REFUSED_EXIT } from "./green.ts";
 import { titleNamesCriterion, type TestFileResult } from "./red.ts";
-import { attemptSteps, currentReview, type ClassifiedFinding, type Replay } from "./review.ts";
+import { attemptSteps, currentReview, type ClassifiedFinding, type Finding, type Replay } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
 /** The `fix` findings of the target's latest review, or none once a `review_fixed` record follows it. Pure. */
@@ -75,6 +76,16 @@ export function openProofs(findings: readonly ClassifiedFinding[], replays: read
   return findings.flatMap((item, index) => {
     const how = proofFailure(item, replays[index]);
     return how === undefined ? [] : [problem("PROOF_STILL_FAILS", `the proof of "${item.title}" ${how}: ${item.proof.command}`, 1)];
+  });
+}
+
+/** One `PROOF_REFUSED` per replay that was refused: it neither reproduces nor closes its finding. Pure. */
+export function refusedProofs(findings: readonly Pick<Finding, "title" | "proof">[], replays: readonly Replay[]): Problem[] {
+  return findings.flatMap((item, index) => {
+    const replay = replays[index];
+    if (replay?.exitCode !== REFUSED_EXIT) return [];
+    const output = replay.output === undefined || replay.output === "" ? "" : `\n${replay.output}`;
+    return [problem("PROOF_REFUSED", `the proof of "${item.title}" was refused (exit ${String(REFUSED_EXIT)}): ${item.proof.command}${output}`, 1)];
   });
 }
 
