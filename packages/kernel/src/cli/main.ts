@@ -1,7 +1,12 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { defaultRegistry } from "./commands.ts";
 import { checkToolchain } from "../engine/toolchain.ts";
+import { boxGuard, openRecord } from "../loop/box-guard.ts";
+import { inBox } from "../loop/box-host.ts";
+import { commandTempRoot } from "../story/sandbox.ts";
 import { cleanup, guardCommand, release } from "../loop/schedule-guard.ts";
 import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
 import { findFactoryRoot } from "../spec/project.ts";
@@ -20,6 +25,18 @@ process.exitCode = await runCli(process.argv.slice(2), {
   version: manifest.version,
   checkToolchain,
   guard: async (name, args) => {
+    const home = homedir();
+    const unsafe = await boxGuard(name, args, {
+      env: process.env,
+      home,
+      tempRoot: commandTempRoot(realpathSync(tmpdir()), process.platform, realpathSync(home)),
+      uid: process.getuid?.() ?? -1,
+      inBox,
+      openRecord,
+      realpath,
+      stderr: (line) => process.stderr.write(line),
+    });
+    if (unsafe.length > 0) return unsafe;
     const root = await findFactoryRoot(process.cwd(), nodeFs);
     if (root !== undefined) return guardCommand(root, name, args, process.env);
     Reflect.deleteProperty(process.env, SCHEDULED_BY_ENV);
