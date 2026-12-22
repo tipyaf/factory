@@ -11,8 +11,8 @@ providers:
   anthropic: { kind: anthropic, secret: ANTHROPIC_KEY }
   local:     { kind: ollama, base_url: http://ollama:11434 }
 tiers:                                    # tier → concrete model per provider
-  frontier: [anthropic/claude-opus-5-5]
-  standard: [anthropic/claude-sonnet-5-5, local/qwen-coder]
+  frontier: [anthropic/claude-opus-5-6]
+  standard: [anthropic/claude-sonnet-5-6, local/qwen-coder]
   small:    [anthropic/claude-haiku-5-5, local/small-model]
 confidentiality:                          # ADR-0027
   public:       [anthropic, local]
@@ -71,6 +71,6 @@ forbidden_patterns: ["eslint-disable", "@ts-ignore", "\\.skip\\(", "\\.only\\("]
 agent: developer
 tier: standard
 effort: medium
-fallback: [anthropic/claude-sonnet-5-5, local/qwen-coder]
+fallback: [anthropic/claude-sonnet-5-6, local/qwen-coder]
 requires: { tool_calls: true, min_context: 128000, structured_output: true }
 ```
