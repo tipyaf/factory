@@ -20,7 +20,7 @@ import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box upgrade | fx box shell\n";
+const USAGE = "usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box upgrade | fx box shell | fx box reach | fx box accept-risk\n";
 const UP_USAGE = "usage: fx box up [--with-ollama] [--with-openrouter] [--forward-agent] [--status-token <file|->] [--new-inbox-key]\n";
 const UPGRADE_USAGE = "usage: fx box upgrade\n";
 const SHELL_USAGE = "usage: fx box shell [-- <command> [<argument> ...]]\n";
@@ -300,7 +300,7 @@ function readLine(prompt: string): Promise<string | undefined> {
 export function createBoxCommand(deps: BoxHostDeps): Command {
   return {
     name: "box",
-    summary: "Check, start or enter the box, or check a commit in it: box status | up | upgrade | shell | ci <sha>",
+    summary: "Check, start or enter the box, or check a commit in it: box status | up | upgrade | shell | reach | accept-risk | ci <sha>",
     async run(context) {
       const [sub, ...rest] = context.args;
       if (sub === "ci") return runCi(context, rest);
