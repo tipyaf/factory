@@ -99,4 +99,17 @@ describe("REQ-050/S-4 a story cites ## headings of its request", () => {
       ]);
     }
   });
+
+  it("REQ-050/S-4/AC-1 a ## heading of request.md is not unknown when the request front matter does not parse", () => {
+    const broken = ["---", "format: 1", "id: REQ-010", "title: [unclosed", "---", "## Need", "Why.", "## Scope", "- What.", "## Stories", "- S-1 — Story S-1"].join("\n");
+    const problems = checkRequestSpecs({
+      folder: "REQ-010",
+      requestText: broken,
+      stories: [{ fileName: "S-1.md", text: story("[Need]") }],
+      ruleIds: new Set(),
+      componentIds: new Set(["kernel"]),
+    });
+    expect(problems.map((problem) => problem.code)).toContain("YAML_INVALID");
+    expect(brief(problems.filter((problem) => problem.code === "REQUEST_SECTION_UNKNOWN"))).toEqual([]);
+  });
 });
