@@ -74,7 +74,7 @@ describe("REQ-018/S-7 loop settings of the project file", () => {
     expect(DEFAULT_INFRA_DELAYS).toEqual([1000, 4000, 16000]);
   });
 
-  it("REQ-018/S-7/AC-3 a null cap is absent without a problem, a text cap is refused, invalid YAML gives nothing", () => {
+  it("REQ-018/S-7/AC-3 a null cap is absent without a problem, a text cap is refused, invalid YAML gives one problem and no cap", () => {
     const nullCap = readCostCaps("cost_caps: { story: null, request: 40 }");
     expect({ story: nullCap.story, request: nullCap.request, problems: nullCap.problems }).toEqual({ story: null, request: 40, problems: [] });
     const textCap = readCostCaps('cost_caps: { story: "5" }');
@@ -82,10 +82,11 @@ describe("REQ-018/S-7 loop settings of the project file", () => {
     expect(textCap.problems.map((item) => item.code)).toEqual(["COST_CAP_INVALID"]);
     expect(textCap.problems[0]?.message).toBe('cost_caps.story must be a number greater than 0, got `"5"`');
     const invalid = readCostCaps("cost_caps: [");
-    expect({ story: invalid.story, request: invalid.request, problems: invalid.problems }).toEqual({ story: null, request: null, problems: [] });
+    expect({ story: invalid.story, request: invalid.request }).toEqual({ story: null, request: null });
+    expect(invalid.problems.map((item) => item.code)).toEqual(["PROJECT_INVALID"]);
   });
 
-  it("REQ-018/S-7/AC-3 refuses a blank model and an unknown effort, and gives nothing for invalid YAML", () => {
+  it("REQ-018/S-7/AC-3 refuses a blank model and an unknown effort, and gives one problem and no setting for invalid YAML", () => {
     const text = [
       "agents:",
       "  developer: { effort: low }",
@@ -101,7 +102,8 @@ describe("REQ-018/S-7 loop settings of the project file", () => {
     expect(result.problems[1]?.message).toContain("verifier");
     expect(result.problems[2]?.message).toBe("agent `spec-writer`: effort `huge` is not one of low, medium, high, xhigh, max");
     const invalid = readAgentSettings("agents: [");
-    expect({ settings: invalid.settings, problems: invalid.problems }).toEqual({ settings: {}, problems: [] });
+    expect(invalid.settings).toEqual({});
+    expect(invalid.problems.map((item) => item.code)).toEqual(["PROJECT_INVALID"]);
   });
 
   it("REQ-018/S-7/AC-4 drops only the blank lines that start the body", () => {
