@@ -107,6 +107,15 @@ describe("fx box up", () => {
     expect(ran.exit).toBe(1);
     expect(boxCodesIn(ran)).toContain("BOX_BWRAP_OLD");
   });
+
+  it("REQ-051/S-2/AC-1 an empty --status-token value exits 2 with the usage and runs nothing", async () => {
+    const boxDir = await boxDirAt(4);
+    const { deps, calls } = fakeBoxDeps(boxDir, { statuses: [UNREACHABLE, healthy("4")], change: { env: DIRTY_ENV, cwd: "/w" } });
+    const ran = await runBox(deps, ["up", "--status-token", ""]);
+    expect(ran.exit).toBe(2);
+    expect(calls).toEqual([]);
+    expect(`${ran.stdout}${ran.stderr}`).toContain("usage:");
+  });
 });
 
 describe("fx box upgrade", () => {
