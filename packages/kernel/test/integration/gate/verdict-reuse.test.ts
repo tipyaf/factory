@@ -1,9 +1,25 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { recordGate } from "../../../src/cli/commands/gate.ts";
+import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { VERDICT_KEY_FORMAT, verdictKey } from "../../../src/gate/verdict-key.ts";
 import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, STEPS, withStoryRepo, type FakeClaude, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
+
+/** Runs once `runGate` has fingerprinted the files, before `verify()` reads them again. */
+const hook = vi.hoisted((): { afterRunGate: (() => Promise<void>) | undefined } => ({ afterRunGate: undefined }));
+vi.mock("../../../src/gate/run.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/gate/run.ts")>();
+  return {
+    ...actual,
+    runGate: async (input: Parameters<typeof actual.runGate>[0]) => {
+      const outcome = await actual.runGate(input);
+      await hook.afterRunGate?.();
+      return outcome;
+    },
+  };
+});
 
 const GATES = ".factory/state/gates.jsonl";
 const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
@@ -210,6 +226,37 @@ describe("REQ-050/S-3 a gate reuses the previous verdict when the verifier's inp
       expect(await lastGate(repo.root)).not.toHaveProperty("verifier");
       expect(await gateSpecs(repo, fake)).toBe(0);
       expect(await fake.prompts()).toHaveLength(3);
+    });
+  });
+});
+
+describe("REQ-050/S-3 a reuse needs the fingerprinted story text to be the one rendered into the prompt", () => {
+  it("REQ-050/S-3/AC-4 a story text that changes between the fingerprint and the prompt runs the verifier", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await setUp(repo, [PASS, PASS]);
+      expect(await gateSpecs(repo, fake)).toBe(0);
+      const stored = await readFile(join(repo.root, STORY), "utf8");
+      const sentence = "Squares are never negative.";
+      const changed = stored.replace("## Acceptance criteria", `${sentence}\n## Acceptance criteria`);
+      await writeFile(join(repo.root, STORY), changed);
+      // runGate fingerprints the changed text; the file reads as the stored text again when verify() renders the prompt.
+      hook.afterRunGate = () => writeFile(join(repo.root, STORY), stored);
+      const saved = { ...process.env };
+      Object.assign(process.env, fake.env);
+      try {
+        const outcome = await recordGate(repo.root, "specs", TARGET);
+        if (!("record" in outcome)) throw new Error(`missing ${outcome.missing}`);
+        expect(outcome.record.fingerprints[STORY]).toBe(fingerprintText(changed));
+        expect(outcome.record.verifier).not.toHaveProperty("reused_from");
+        expect(await fake.prompts()).toHaveLength(2);
+        expect(await verifySteps(repo.root)).toHaveLength(2);
+      } finally {
+        hook.afterRunGate = undefined;
+        for (const name of Object.keys(fake.env)) {
+          if (saved[name] === undefined) Reflect.deleteProperty(process.env, name);
+          else process.env[name] = saved[name];
+        }
+      }
     });
   });
 });

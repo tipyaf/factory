@@ -147,3 +147,11 @@ describe("REQ-050/S-3 the reusable verdict", () => {
     }
   });
 });
+
+describe("REQ-050/S-3 the reusable verdict needs stored items", () => {
+  it("REQ-050/S-3/AC-2 a record with the key and a verifier run but no items is not reused", () => {
+    const noItems = { run_id: "run-1", key: "K" } as unknown as NonNullable<GateRecord["verifier"]>;
+    expect(reusableVerdict([gate({ verifier: noItems })], RUNS, STEPS, "specs", TARGET, "K")).toBeUndefined();
+    expect(reusableVerdict([gate(), gate({ verifier: noItems })], RUNS, STEPS, "specs", TARGET, "K")).toBeUndefined();
+  });
+});
