@@ -136,6 +136,8 @@ function citedSections(storyText: string): Cited[] {
 }
 
 function sectionProblems(cited: readonly Cited[], requestText: string): Problem[] {
+  // A request that does not parse already has its own problem; its headings cannot be told.
+  if (!parseSpecText(requestText).ok) return [];
   return cited.flatMap((section): Problem[] => {
     const count = countSectionHeadings(requestText, section.id);
     if (count === 0) return [problem("REQUEST_SECTION_UNKNOWN", `request section "${section.id}" is not a ## heading of request.md`, section.line)];
