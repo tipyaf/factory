@@ -206,9 +206,10 @@ lots:
     summary: "Kernel efficiency (UN-31 checkpoint A0, P1-1 and P1-3; user decision 2026-12-20: right after lot 2.16, before 2.17): the red test author gets its lint and type problems from the kernel before the run is recorded, by a Stop hook in the red run's settings that runs the pre-check once and continues the session once (the pre-check and its fix run stay as a safety net); the verifier's verdict of a gate is reused on an exact key (rendered prompt, playbook, model and effort, pinned Claude Code version, depends_on stories) with the validity fingerprints unchanged; a story cites the request sections it relies on and the verifier sees them; a script counts verification rounds per specs pull request and refuses a third without an orchestrator ruling line; a script measures refused reds and specs verify runs per 10 stories, before and after"
   - id: "2.17"
     wave: W2
-    requests: []
+    requests: [REQ-051]
     depends_on: ["2.16", "2.16b"]
-    summary: "R-C, the `fx box` commands and the installer (ADR-0071 decisions 4 and 7): `fx box up`, `status`, `shell`, `upgrade` and `reach` in place of the shell scripts, recipe version compare, a guard refusing project scripts outside a box, the WSL2 and VPS recipes, and P-34's signed one-line installer (user, 2026-12-16)"
+    estimate: { build_usd: 27, gates_usd: 1.8 }
+    summary: "R-C, the `fx box` commands and the installer (ADR-0071 decisions 4 and 7): `fx box up`, `status`, `shell`, `upgrade` and `reach` in place of the shell scripts, recipe version compare, a guard refusing project scripts outside a box, the VPS recipe as documentation only, marked untested (the WSL2 recipe is W3; user, 2026-12-22), and P-34's signed one-line installer (user, 2026-12-16)"
   - id: "2.18"
     wave: W2
     requests: [REQ-042]
