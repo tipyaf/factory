@@ -93,3 +93,33 @@ export function boxScriptEnv(env: Readonly<Record<string, string | undefined>>, 
   if (clean["FACTORY_BOX_REACH"] !== undefined && clean["FACTORY_BOX_REACH"] !== "") clean["FACTORY_BOX_REACH"] = resolve(cwd, clean["FACTORY_BOX_REACH"]);
   return clean;
 }
+
+const UP_FLAGS = new Set(["--with-ollama", "--with-openrouter", "--forward-agent", "--new-inbox-key"]);
+
+/** The arguments to pass to `box-up.sh`: the listed options, a relative `--status-token` file made absolute against `cwd`; else a usage problem. */
+export function parseUpArgs(args: readonly string[], cwd: string): { readonly args: string[] } | { readonly problems: Problem[] } {
+  const passed: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (UP_FLAGS.has(arg)) {
+      passed.push(arg);
+    } else if (arg === "--status-token") {
+      const value = args[index + 1];
+      if (value === undefined || value === "" || value.startsWith("--")) return { problems: [problem("BOX_USAGE", "--status-token needs a file or -", 1)] };
+      passed.push(arg, value === "-" ? value : resolve(cwd, value));
+      index += 1;
+    } else {
+      return { problems: [problem("BOX_USAGE", `unknown argument ${arg}`, 1)] };
+    }
+  }
+  return { args: passed };
+}
+
+const UPGRADE_REFUSED = new Set(["BOX_UNREACHABLE", "BOX_STATUS_UNREADABLE", "BOX_AHEAD"]);
+
+/** What `fx box upgrade` does with the problems of the box status: refuse, say the recipe is applied, or run `box-up.sh`. */
+export function upgradeAction(problems: readonly Problem[]): { readonly action: "refuse"; readonly problems: Problem[] } | { readonly action: "applied" | "run" } {
+  const refused = problems.filter((item) => UPGRADE_REFUSED.has(item.code));
+  if (refused.length > 0) return { action: "refuse", problems: refused };
+  return { action: problems.length === 0 ? "applied" : "run" };
+}

@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import { BOX_CLONE, BOX_RESULTS, BOX_WORK_PARENT, boxCheckOptions, boxCiProblems, boxCloneProblems, boxRepo } from "../../check/box-ci.ts";
-import { boxHostRefusals, boxRecipe, boxScriptEnv, boxStatusProblems, parseBoxStatus, recipeVersion } from "../../check/box-host.ts";
+import { boxHostRefusals, boxRecipe, boxScriptEnv, boxStatusProblems, parseBoxStatus, parseUpArgs, recipeVersion, upgradeAction } from "../../check/box-host.ts";
 import { BOX_PNPM } from "../../check/box-install.ts";
 import { groupId, groupMembers, groupProblems, STATUS_TOKEN_FROM, STATUS_TOKEN_GROUP, STATUS_TOKEN_PATH } from "../../check/box-status.ts";
 import { postStatus, readStatusToken } from "../../engine/box-status.ts";
@@ -17,7 +17,10 @@ import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx box status [--json] | fx box ci <sha> [--json]\n";
+const USAGE = "usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box upgrade | fx box shell\n";
+const UP_USAGE = "usage: fx box up [--with-ollama] [--with-openrouter] [--forward-agent] [--status-token <file|->] [--new-inbox-key]\n";
+const UPGRADE_USAGE = "usage: fx box upgrade\n";
+const SHELL_USAGE = "usage: fx box shell [-- <command> [<argument> ...]]\n";
 
 export interface BoxHostDeps {
   readonly platform: string;
@@ -115,6 +118,75 @@ function statusReport(context: CommandContext, input: { repo: number | null; box
   return exit;
 }
 
+interface BoxState {
+  readonly repo: number | null;
+  readonly box: number | null;
+  readonly problems: readonly Problem[];
+}
+
+/** The status of the box: the repository's recipe version, the box's, and the problems between them. */
+async function readState(deps: BoxHostDeps): Promise<BoxState> {
+  const versions = recipeVersion(await readFile(join(deps.boxDir, "versions.env"), "utf8").catch(() => ""));
+  if ("problems" in versions) return { repo: null, box: null, problems: versions.problems };
+  const ran = await deps.run(join(deps.boxDir, "host/box-status.sh"), [], { env: boxScriptEnv(deps.env, deps.cwd), cwd: deps.boxDir, capture: true });
+  if (ran.code !== 0) return { repo: versions.version, box: null, problems: [problem("BOX_UNREACHABLE", "the box did not answer: run fx box up", 1)] };
+  const facts = parseBoxStatus(ran.stdout);
+  return { repo: versions.version, box: boxRecipe(facts), problems: boxStatusProblems(facts, versions.version) };
+}
+
+/** Runs `box-up.sh` with the arguments, then fails on any problem of the box status: the sandbox must work. */
+async function runUpScript(deps: BoxHostDeps, context: CommandContext, args: readonly string[]): Promise<number> {
+  const ran = await deps.run(join(deps.boxDir, "host/box-up.sh"), args, { env: boxScriptEnv(deps.env, deps.cwd), cwd: deps.boxDir, capture: false });
+  if (ran.code !== 0) return ran.code;
+  const after = await readState(deps);
+  return after.problems.length === 0 ? EXIT.ok : report(context, EXIT.problems, after.problems);
+}
+
+/** The refusals and the usage of `up`, `upgrade` and `shell`; undefined when the command may go on. */
+async function hostGate(deps: BoxHostDeps, context: CommandContext, rest: readonly string[], usage: string, wrongUsage: boolean): Promise<number | undefined> {
+  const refused = boxHostRefusals({ env: deps.env, platform: deps.platform, insideBox: await deps.inBox() });
+  if (refused.length > 0) return report(context, EXIT.problems, refused);
+  if (wrongUsage || context.json || rest.includes("--json")) {
+    context.stderr(usage);
+    return EXIT.usage;
+  }
+  return undefined;
+}
+
+async function runUp(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
+  const parsed = parseUpArgs(rest, deps.cwd);
+  const gate = await hostGate(deps, context, rest, UP_USAGE, "problems" in parsed);
+  if (gate !== undefined || "problems" in parsed) return gate ?? EXIT.usage;
+  const before = await readState(deps);
+  if (before.problems.some((item) => item.code === "BOX_AHEAD")) return report(context, EXIT.problems, before.problems);
+  return runUpScript(deps, context, parsed.args);
+}
+
+async function runUpgrade(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
+  const gate = await hostGate(deps, context, rest, UPGRADE_USAGE, rest.length > 0);
+  if (gate !== undefined) return gate;
+  const before = await readState(deps);
+  const decision = upgradeAction(before.problems);
+  if (decision.action === "refuse") return report(context, EXIT.problems, decision.problems);
+  if (decision.action === "applied") {
+    context.stdout(`recipe ${String(before.box)} already applied\n`);
+    return EXIT.ok;
+  }
+  return runUpScript(deps, context, []);
+}
+
+async function runShell(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
+  const command = rest.slice(1);
+  const wrongUsage = rest.length > 0 && (rest[0] !== "--" || command.length === 0);
+  const gate = await hostGate(deps, context, rest, SHELL_USAGE, wrongUsage);
+  if (gate !== undefined) return gate;
+  const name = deps.env["FACTORY_BOX_NAME"] ?? "factory";
+  const args = rest.length === 0 ? ["shell", name] : ["shell", name, "--", ...command];
+  const ran = await deps.run("limactl", args, { env: boxScriptEnv(deps.env, deps.cwd), cwd: deps.boxDir, capture: false });
+  if (ran.code === 127) return report(context, EXIT.problems, [problem("BOX_LIMACTL_MISSING", "limactl was not found: install Lima", 1)]);
+  return ran.code;
+}
+
 async function runStatus(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
   const json = context.json || rest.includes("--json");
   const io = { ...context, json };
@@ -124,26 +196,22 @@ async function runStatus(deps: BoxHostDeps, context: CommandContext, rest: reado
     context.stderr(USAGE);
     return EXIT.usage;
   }
-  const versions = recipeVersion(await readFile(join(deps.boxDir, "versions.env"), "utf8").catch(() => ""));
-  if ("problems" in versions) return statusReport(io, { repo: null, box: null, problems: versions.problems });
-  const ran = await deps.run(join(deps.boxDir, "host/box-status.sh"), [], { env: boxScriptEnv(deps.env, deps.cwd), cwd: deps.boxDir, capture: true });
-  if (ran.code !== 0) {
-    const unreachable = problem("BOX_UNREACHABLE", "the box did not answer: run fx box up", 1);
-    return statusReport(io, { repo: versions.version, box: null, problems: [unreachable] });
-  }
-  const facts = parseBoxStatus(ran.stdout);
-  return statusReport(io, { repo: versions.version, box: boxRecipe(facts), problems: boxStatusProblems(facts, versions.version) });
+  const state = await readState(deps);
+  return statusReport(io, { repo: state.repo, box: state.box, problems: state.problems });
 }
 
-/** `fx box status` (REQ-051/S-1) and `fx box ci <sha>` (REQ-048/S-5). */
+/** `fx box status`, `up`, `upgrade` and `shell` (REQ-051) and `fx box ci <sha>` (REQ-048/S-5). */
 export function createBoxCommand(deps: BoxHostDeps): Command {
   return {
     name: "box",
-    summary: "Check the box or a commit in it: box status [--json] | box ci <sha> [--json]",
+    summary: "Check, start or enter the box, or check a commit in it: box status | up | upgrade | shell | ci <sha>",
     async run(context) {
       const [sub, ...rest] = context.args;
       if (sub === "ci") return runCi(context, rest);
       if (sub === "status") return runStatus(deps, context, rest);
+      if (sub === "up") return runUp(deps, context, rest);
+      if (sub === "upgrade") return runUpgrade(deps, context, rest);
+      if (sub === "shell") return runShell(deps, context, rest);
       context.stderr(USAGE);
       return EXIT.usage;
     },
