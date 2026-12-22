@@ -3,14 +3,15 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import os from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { BOX_CLONE, BOX_RESULTS, BOX_WORK_PARENT, boxCheckOptions, boxCiProblems, boxCloneProblems, boxRepo } from "../../check/box-ci.ts";
 import { boxHostRefusals, boxRecipe, boxScriptEnv, boxStatusProblems, parseBoxStatus, parseUpArgs, recipeVersion, upgradeAction } from "../../check/box-host.ts";
+import { applyReach, pairOf, parseReachArgs, REACH_USAGE, reachProblem } from "../../check/box-reach.ts";
 import { BOX_PNPM } from "../../check/box-install.ts";
 import { groupId, groupMembers, groupProblems, STATUS_TOKEN_FROM, STATUS_TOKEN_GROUP, STATUS_TOKEN_PATH } from "../../check/box-status.ts";
 import { postStatus, readStatusToken } from "../../engine/box-status.ts";
 import { boxGit, runBoxCi, type BoxCiPorts } from "../../loop/box-ci.ts";
-import { boxHostRun, inBox, type BoxRunOptions, type BoxRunResult } from "../../loop/box-host.ts";
+import { boxHostRun, inBox, readReachFile, writeReachFile, type BoxRunOptions, type BoxRunResult } from "../../loop/box-host.ts";
 import { installSpawn, runInstall } from "../../loop/box-install.ts";
 import { runSandboxed } from "../../loop/sandboxed.ts";
 import { problem } from "../../spec/common.ts";
@@ -200,6 +201,54 @@ async function runStatus(deps: BoxHostDeps, context: CommandContext, rest: reado
   return statusReport(io, { repo: state.repo, box: state.box, problems: state.problems });
 }
 
+const GATEWAY_PAIR = /^192\.168\.5\.2:([0-9]+)$/;
+
+/** The reach list's lines that are entries, as written, without their line end. */
+function reachEntries(text: string): string[] {
+  return text.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => pairOf(line) !== "");
+}
+
+function reachReport(context: CommandContext, file: string, text: string, changed: boolean, problems: readonly Problem[], notes: readonly string[]): number {
+  const exit = problems.length === 0 ? EXIT.ok : EXIT.problems;
+  const pairs = reachEntries(text).map(pairOf);
+  if (context.json) {
+    context.stdout(`${JSON.stringify({ ok: exit === 0, file, pairs, changed, problems: problems.map(({ code, message, line }) => ({ code, message, line })) })}\n`);
+    for (const item of problems) context.stderr(`${item.code} ${item.message}\n`);
+    for (const note of notes) context.stderr(`${note}\n`);
+  } else {
+    for (const item of problems) context.stderr(`${item.code} ${item.message}\n`);
+    for (const note of notes) context.stdout(`${note}\n`);
+  }
+  return exit;
+}
+
+/** `fx box reach list | add | remove` (REQ-051/S-3): edits the host's reach list; the box is not touched. */
+async function runReach(deps: BoxHostDeps, context: CommandContext, rest: readonly string[]): Promise<number> {
+  const json = context.json || rest.includes("--json");
+  const io = { ...context, json };
+  const refused = boxHostRefusals({ env: deps.env, platform: deps.platform, insideBox: await deps.inBox() });
+  if (refused.length > 0) return report(io, EXIT.problems, refused);
+  const parsed = parseReachArgs(rest.filter((arg) => arg !== "--json"));
+  if ("problem" in parsed) {
+    context.stderr(REACH_USAGE);
+    return EXIT.usage;
+  }
+  const named = deps.env["FACTORY_BOX_REACH"];
+  const file = named !== undefined && named !== "" ? resolve(deps.cwd, named) : join(deps.home, ".config", "factory-box", "reach.list");
+  const invalid = parsed.verb === "list" ? null : reachProblem(parsed.pair);
+  if (invalid !== null) return reachReport(io, file, "", false, [invalid], []);
+  const read = await readReachFile(file);
+  if ("unsafe" in read) return reachReport(io, file, "", false, [problem("BOX_REACH_UNSAFE", read.unsafe, 1)], []);
+  if (parsed.verb === "list") return reachReport(io, file, read.text, false, [], json ? [] : reachEntries(read.text));
+  const change = applyReach(read.text, parsed.verb, parsed.pair);
+  if (change.problem !== null) return reachReport(io, file, read.text, false, [change.problem], []);
+  if (!change.changed) return reachReport(io, file, read.text, false, [], json ? [] : [parsed.pair]);
+  await writeReachFile(file, change.text);
+  const gateway = GATEWAY_PAIR.exec(parsed.pair)?.[1];
+  const warning = parsed.verb === "add" && gateway !== undefined ? [`warning: this is your computer's loopback port ${gateway}`] : [];
+  return reachReport(io, file, change.text, true, [], [...warning, "applies at the next fx box up"]);
+}
+
 /** `fx box status`, `up`, `upgrade` and `shell` (REQ-051) and `fx box ci <sha>` (REQ-048/S-5). */
 export function createBoxCommand(deps: BoxHostDeps): Command {
   return {
@@ -212,6 +261,7 @@ export function createBoxCommand(deps: BoxHostDeps): Command {
       if (sub === "up") return runUp(deps, context, rest);
       if (sub === "upgrade") return runUpgrade(deps, context, rest);
       if (sub === "shell") return runShell(deps, context, rest);
+      if (sub === "reach") return runReach(deps, context, rest);
       context.stderr(USAGE);
       return EXIT.usage;
     },
