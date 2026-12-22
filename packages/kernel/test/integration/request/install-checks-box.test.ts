@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopConfig } from "../../../src/story/config.ts";
 import { readLoopConfig } from "../../../src/story/config.ts";
 import type { RequestCheckReport } from "../../../src/story/request.ts";
@@ -112,6 +112,7 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (base !== "") await rm(base, { recursive: true, force: true });
   });
 
@@ -177,6 +178,18 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
     expect(storeCalls).toEqual([]);
     expect((await lstat(loopStore)).isSymbolicLink()).toBe(true);
     expect((await stat(victim)).mode & 0o777).toBe(0o755);
+
+    const factoryBox = join(home, ".local", "share", "factory-box");
+    const elsewhere = join(base, "elsewhere");
+    await rm(factoryBox, { recursive: true, force: true });
+    await mkdir(elsewhere);
+    await symlink(elsewhere, factoryBox);
+    const linked = world(true);
+    const linkedCheck = installCheck(await installChecks(root, worktree, config, linked.ports));
+    expect(linkedCheck.ok).toBe(false);
+    expect(linkedCheck.output).toContain("BOX_LOOP_STORE_UNSAFE");
+    expect(linked.runs).toEqual([]);
+    expect(existsSync(join(elsewhere, "loop-store"))).toBe(false);
   });
 
   it("REQ-051/S-5/AC-3 in a box a loop store that is a file fails the install check with BOX_LOOP_STORE_UNSAFE and runs nothing", async () => {
@@ -187,5 +200,25 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
     expect(check.ok).toBe(false);
     expect(check.output).toContain("BOX_LOOP_STORE_UNSAFE");
     expect(runs).toEqual([]);
+
+    await rm(loopStore);
+    await mkdir(loopStore, { mode: 0o700 });
+    const owner = (await lstat(loopStore)).uid;
+    vi.spyOn(process, "getuid").mockReturnValue(owner + 1);
+    const notOwned = world(true);
+    const notOwnedCheck = installCheck(await installChecks(root, worktree, config, notOwned.ports));
+    vi.restoreAllMocks();
+    expect(notOwnedCheck.ok).toBe(false);
+    expect(notOwnedCheck.output).toContain("BOX_LOOP_STORE_UNSAFE");
+    expect(notOwned.runs).toEqual([]);
+
+    const factoryBox = join(home, ".local", "share", "factory-box");
+    await rm(factoryBox, { recursive: true, force: true });
+    await writeFile(factoryBox, "not a folder");
+    const parentFile = world(true);
+    const parentFileCheck = installCheck(await installChecks(root, worktree, config, parentFile.ports));
+    expect(parentFileCheck.ok).toBe(false);
+    expect(parentFileCheck.output).toContain("BOX_LOOP_STORE_UNSAFE");
+    expect(parentFile.runs).toEqual([]);
   });
 });
