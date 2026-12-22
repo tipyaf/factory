@@ -112,7 +112,8 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
     const provisions: (number | null)[] = [];
     const run: BoxDeps["run"] = (command) => {
       if (command.endsWith("host/box-up.sh")) {
-        provisions.push(spawnSync("bash", [recipe], { env: { PATH: `${bin}:/usr/bin:/bin` } }).status);
+        // box-up.sh puts versions.env in front of the recipe: with the version set, a record written too early holds it.
+        provisions.push(spawnSync("bash", [recipe], { env: { PATH: `${bin}:/usr/bin:/bin`, RECIPE_VERSION: "4" } }).status);
         // As on a real box: `limactl start` exits 0 although the provision failed.
         return Promise.resolve({ code: 0, stdout: "", stderr: "" });
       }
