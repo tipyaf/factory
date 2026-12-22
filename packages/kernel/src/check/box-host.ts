@@ -105,7 +105,7 @@ export function parseUpArgs(args: readonly string[], cwd: string): { readonly ar
       passed.push(arg);
     } else if (arg === "--status-token") {
       const value = args[index + 1];
-      if (value === undefined || value.startsWith("--")) return { problems: [problem("BOX_USAGE", "--status-token needs a file or -", 1)] };
+      if (value === undefined || value === "" || value.startsWith("--")) return { problems: [problem("BOX_USAGE", "--status-token needs a file or -", 1)] };
       passed.push(arg, value === "-" ? value : resolve(cwd, value));
       index += 1;
     } else {
