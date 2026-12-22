@@ -101,7 +101,7 @@ export async function lintFiles(worktree: string, files: readonly string[], root
  * The type check of the component on the test files the red changed, when the component has a `tsconfig.json`: the
  * errors the story's code cannot resolve are the test author's (REQ-015/S-2).
  */
-export async function redTypeCheck(context: StoryContext, changed: readonly string[], testDir: string): Promise<Problem[]> {
+export async function redTypeCheck(context: RedContext, changed: readonly string[], testDir: string): Promise<Problem[]> {
   const worktree = context.names.worktree;
   const config = `${context.componentPath}/tsconfig.json`;
   if (!(await exists(join(worktree, config)))) return [];
@@ -117,6 +117,15 @@ export async function redTypeCheck(context: StoryContext, changed: readonly stri
   const diagnostics = parseTscOutput(run.output);
   if (run.code !== 0 && diagnostics.length === 0) return [problem("RED_TYPECHECK", `the type check did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
   return redTypeProblems({ diagnostics, testFiles, extending });
+}
+
+type RedContext = Pick<StoryContext, "names" | "componentPath" | "predictedFiles" | "root">;
+
+/** The lint and type problems of the test files the red changed: what `redStep` refuses before the red gate, and `fx red-check` shows. */
+export async function redPrecheck(context: RedContext): Promise<Problem[]> {
+  const testDir = `${context.componentPath}/test`;
+  const changed = await changedFiles(context.names.worktree);
+  return [...(await redLint(context.names.worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir))];
 }
 
 /** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
@@ -158,7 +167,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = redPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, kind: context.kind, writableFiles, questionProblems, answers });
-    const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+    const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, stopCheck: { target }, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
@@ -173,12 +182,11 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     questionProblems = [];
-    const changed = await changedFiles(worktree);
-    const precheck = [...(await redLint(worktree, changed, testDir, root)), ...(await redTypeCheck(context, changed, testDir))];
+    const precheck = await redPrecheck(context);
     if (precheck.length > 0) {
       await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, precheck: true, problems: precheck.map((item) => recorded(item)) });
       const fixPrompt = redCheckPrompt({ templates: await promptTemplates(), target, testDir, problems: precheck, writableFiles });
-      const fixRun = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt: fixPrompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+      const fixRun = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt: fixPrompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, stopCheck: { target }, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
       if (!fixRun.ok) return { ok: false, problems: fixRun.problems };
       const fixPaused = await usagePause(context, clock, fixRun);
       if (fixPaused.length > 0) return { ok: false, problems: fixPaused };

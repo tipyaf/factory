@@ -66,7 +66,8 @@ export interface RedPromptInput {
   readonly templates: PromptTemplates;
 }
 
-function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
+/** One `- <CODE> <message>` line per problem. */
+export function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
   return problems.map((item) => `- ${item.code} ${item.message}`);
 }
 

@@ -4,3 +4,7 @@ You may only change files under {{test-dir}}/{{#writable-files}} and these files
 ## Problems
 
 {{problems}}
+
+## Red check
+
+The kernel checks your test files with the lint and type checks when you stop, and shows the problems that remain, once; fix them then. Do not run `eslint` or `tsc` for this: their errors on a story's missing module are not yours.
