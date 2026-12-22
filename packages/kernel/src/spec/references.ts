@@ -1,6 +1,7 @@
 import { readPlan } from "./architecture.ts";
-import { problem, type Cited } from "./common.ts";
+import { citedList, problem, type Cited } from "./common.ts";
 import { parseSpecText, type Problem } from "./read.ts";
+import { countSectionHeadings } from "./request-sections.ts";
 import { checkRequestSource } from "./request.ts";
 import { checkStorySource, type StorySummary } from "./story.ts";
 
@@ -129,6 +130,20 @@ function planProblems(planText: string, stories: readonly StoryText[], summaries
   return problems;
 }
 
+function citedSections(storyText: string): Cited[] {
+  const read = parseSpecText(storyText);
+  return read.ok ? citedList(read.file, "request_sections") : [];
+}
+
+function sectionProblems(cited: readonly Cited[], requestText: string): Problem[] {
+  return cited.flatMap((section): Problem[] => {
+    const count = countSectionHeadings(requestText, section.id);
+    if (count === 0) return [problem("REQUEST_SECTION_UNKNOWN", `request section "${section.id}" is not a ## heading of request.md`, section.line)];
+    if (count > 1) return [problem("REQUEST_SECTION_AMBIGUOUS", `request section "${section.id}" is a ## heading of request.md more than once`, section.line)];
+    return [];
+  });
+}
+
 /**
  * Checks one request folder: the request, each story, and the references between them and to rules and
  * components. Pure. Each problem's `path` is relative to the request folder.
@@ -161,6 +176,7 @@ export function checkRequestSpecs(specs: RequestSpecs): Problem[] {
         : [
             ...unknown(summary.component === undefined ? [] : [summary.component], specs.componentIds, "COMPONENT_UNKNOWN", "component"),
             ...unknown(summary.rules, specs.ruleIds, "RULE_UNKNOWN", "rule"),
+            ...sectionProblems(citedSections(story.text), specs.requestText),
             ...unknown(summary.dependsOn, storyIds, "DEPENDENCY_UNKNOWN", "story"),
           ];
     problems.push(...at(path, [...result.problems, ...references]));
