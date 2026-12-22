@@ -21,3 +21,7 @@ At most {{budget}} tests per AC.{{/budget}}{{answers}}
 ## The previous attempt failed the check: question file
 
 {{question-problems}}{{/question-problems}}
+
+## Red check
+
+The kernel checks your test files with the lint and type checks when you stop, and shows the problems that remain, once; fix them then. Do not run `eslint` or `tsc` for this: their errors on a story's missing module are not yours.
