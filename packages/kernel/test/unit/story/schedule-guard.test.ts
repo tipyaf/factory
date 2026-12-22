@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultRegistry } from "../../../src/cli/commands.ts";
 import type { LeaseView } from "../../../src/loop/schedule-lock.ts";
 import { commandText, guardVerdict, isGuarded } from "../../../src/story/schedule-guard.ts";
+import { requiredTools } from "../../../src/story/toolchain.ts";
 
 const GUARDED_LINES = [
   "spec breakdown",
@@ -69,9 +70,18 @@ describe("isGuarded", () => {
       .map((command) => command.name);
     expect(names).toEqual(expect.arrayContaining(["plan", "context", "story", "gate"]));
     const unguarded = names.filter((name) => !isGuarded(name, []));
-    expect([...unguarded].sort()).toEqual(["check", "inbox", "level", "question", "runs", "schedule", "status"]);
+    expect([...unguarded].sort()).toEqual(["check", "inbox", "level", "question", "red-check", "runs", "schedule", "status"]);
     expect(isGuarded("plan", [])).toBe(true);
     expect(isGuarded("context", [])).toBe(true);
+  });
+});
+
+describe("REQ-050/S-1 fx red-check", () => {
+  it("REQ-050/S-1/AC-4 is not guarded and needs only node", () => {
+    expect(isGuarded("red-check", ["REQ-010/S-1"])).toBe(false);
+    expect(isGuarded("red-check", ["REQ-010/S-1", "--root", "/r", "--stop-hook"])).toBe(false);
+    expect(requiredTools(["red-check", "REQ-010/S-1"])).toEqual(["node"]);
+    expect(requiredTools(["red-check", "REQ-010/S-1", "--root", "/r", "--stop-hook"])).toEqual(["node"]);
   });
 });
 
