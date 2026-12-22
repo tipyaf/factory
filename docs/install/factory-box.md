@@ -89,7 +89,7 @@ limactl shell factory
 then, in the box:
 
 ```bash
-claude login
+claude auth login
 ```
 
 Follow the link and sign in with your Claude subscription, then `exit`. Nobody else sees or handles this login.
