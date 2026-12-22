@@ -20,7 +20,7 @@ const ESLINT_CONFIG = [
   "    return {",
   "      Program() {",
   '        const lines = context.sourceCode.text.split("\\n");',
-  `        const index = lines.findIndex((line) => line.includes(${JSON.stringify(MARKER)}));`,
+  '        const index = lines.findIndex((line) => line.includes("// LINT_AFTER_GREEN"));',
   '        if (index >= 0 && existsSync("packages/kernel/src/math.ts")) {',
   `          context.report({ loc: { line: index + 1, column: 0 }, message: ${JSON.stringify(MESSAGE)} });`,
   "        }",
