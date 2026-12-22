@@ -262,6 +262,12 @@ export async function recordGate(root: string, stage: Stage, target: string, opt
   return { record };
 }
 
+/** The line that says a verdict was reused and names the command that runs the verifier again; none for a fresh verdict. */
+export function reuseLines(record: GateRecord, again = "--fresh"): string[] {
+  const from = record.verifier?.reused_from;
+  return from === undefined ? [] : [`verdict reused from ${from}; ${again} runs the verifier again`];
+}
+
 async function gate(context: CommandContext, stage: string, target: string, fresh: boolean): Promise<number> {
   if (!isStage(stage)) {
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
@@ -284,7 +290,8 @@ async function gate(context: CommandContext, stage: string, target: string, fres
     context.stdout(JSON.stringify(record) + "\n");
   } else {
     const lines = record.problems.map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
-    context.stdout(lines.join("") + `gate ${stage} ${target}: ${record.result}\n`);
+    const reuse = reuseLines(record).map((line) => `${line}\n`);
+    context.stdout(lines.join("") + reuse.join("") + `gate ${stage} ${target}: ${record.result}\n`);
   }
   return record.result === "pass" ? EXIT.ok : EXIT.problems;
 }

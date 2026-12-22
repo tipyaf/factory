@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -187,6 +187,19 @@ describe("specs-rounds usage", () => {
       const result = await rounds(args);
       expect(result.code, args.join(" ")).toBe(2);
       expect(existsSync(missing), args.join(" ")).toBe(false);
+    }
+  });
+
+  it("REQ-050/S-5/AC-5 a log that cannot be read or written exits 2 with one line naming it", async () => {
+    for (const [mode, action] of [
+      [0o000, "read"],
+      [0o400, "write"],
+    ] as const) {
+      const log = logFile(lines(UNRELATED));
+      chmodSync(log, mode);
+      const result = await rounds(["start", "170", "--log", log, "--tag", "t", "--at", AT]);
+      expect(result.code, action).toBe(2);
+      expect(output(result), action).toEqual([`cannot ${action} ${log}`]);
     }
   });
 

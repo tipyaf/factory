@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
  * `start` appends the round line when the round is allowed (n <= MAX_ROUNDS, or a user ruling line for n); `check` reports
  * the recorded rounds above MAX_ROUNDS that have no ruling line. The log is only ever appended to.
  *
- * Exits 0 when all is well, 1 when a round is refused or found without its ruling, 2 on wrong usage.
+ * Exits 0 when all is well, 1 when a round is refused or found without its ruling, 2 on wrong usage or a log that cannot be read or written.
  */
 
 export interface RoundProblem {
@@ -124,12 +124,22 @@ function usageError(): number {
   return 2;
 }
 
+function fileError(action: "read" | "write", path: string): number {
+  process.stderr.write(`cannot ${action} ${path}\n`);
+  return 2;
+}
+
 export function main(args: readonly string[]): number {
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const options = parseArguments(args, now);
   if (options === undefined) return usageError();
   if (!existsSync(options.log) || !statSync(options.log).isFile()) return usageError();
-  const text = readFileSync(options.log, "utf8");
+  let text: string;
+  try {
+    text = readFileSync(options.log, "utf8");
+  } catch {
+    return fileError("read", options.log);
+  }
   if (options.command === "check") {
     const problems = checkRounds(text, options.pr);
     for (const problem of problems) process.stdout.write(`${problem.message}\n`);
@@ -141,7 +151,11 @@ export function main(args: readonly string[]): number {
     return 1;
   }
   const line = roundLine(options.at ?? now, options.tag ?? "", options.pr, nextRound(text, options.pr));
-  appendFileSync(options.log, `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
+  try {
+    appendFileSync(options.log, `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
+  } catch {
+    return fileError("write", options.log);
+  }
   process.stdout.write(`${line}\n`);
   return 0;
 }
