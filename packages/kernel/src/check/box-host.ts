@@ -88,7 +88,8 @@ export function boxScriptEnv(env: Readonly<Record<string, string | undefined>>, 
     if (value === undefined) continue;
     if (ALLOWED.has(name) || ALLOWED_PREFIXES.some((prefix) => name.startsWith(prefix))) clean[name] = value;
   }
-  if (clean["PATH"] !== undefined) clean["PATH"] = clean["PATH"].split(":").filter((entry) => entry.startsWith("/")).join(":");
+  const absolute = (clean["PATH"] ?? "").split(":").filter((entry) => entry.startsWith("/")).join(":");
+  clean["PATH"] = absolute === "" ? "/usr/bin:/bin" : absolute;
   if (clean["FACTORY_BOX_REACH"] !== undefined && clean["FACTORY_BOX_REACH"] !== "") clean["FACTORY_BOX_REACH"] = resolve(cwd, clean["FACTORY_BOX_REACH"]);
   return clean;
 }

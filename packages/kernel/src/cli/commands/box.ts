@@ -29,8 +29,8 @@ export interface BoxHostDeps {
   run(command: string, args: readonly string[], options: BoxRunOptions): Promise<BoxRunResult>;
 }
 
-function report(context: CommandContext, exit: number, problems: readonly Problem[]): number {
-  if (context.json) context.stdout(`${JSON.stringify({ ok: exit === 0, problems: problems.map(({ code, message, line }) => ({ code, message, line })) })}\n`);
+function report(context: CommandContext, exit: number, problems: readonly Problem[], extra: Record<string, number | null> = {}): number {
+  if (context.json) context.stdout(`${JSON.stringify({ ok: exit === 0, ...extra, problems: problems.map(({ code, message, line }) => ({ code, message, line })) })}\n`);
   else for (const item of problems) context.stderr(`${item.code} ${item.message}\n`);
   return exit;
 }
@@ -119,7 +119,7 @@ async function runStatus(deps: BoxHostDeps, context: CommandContext, rest: reado
   const json = context.json || rest.includes("--json");
   const io = { ...context, json };
   const refused = boxHostRefusals({ env: deps.env, platform: deps.platform, insideBox: await deps.inBox() });
-  if (refused.length > 0) return report(io, EXIT.problems, refused);
+  if (refused.length > 0) return report(io, EXIT.problems, refused, { repo_recipe: null, box_recipe: null });
   if (rest.some((arg) => arg !== "--json")) {
     context.stderr(USAGE);
     return EXIT.usage;
