@@ -3,7 +3,8 @@
 # Idempotent: each step checks before it changes anything; run again to repair or update. Versions come from versions.env,
 # which box-up.sh puts in front of this file (RECIPE_VERSION, NODE_VERSION, ...). box-up.sh --status-token also writes
 # STATUS_TOKEN_SHA256 there (REQ-048); without it no token is installed from the inbox.
-# Never run this file under `set -x`: the provision's output reaches Lima's serial log on the host.
+# Never run this file under `set -x`: the provision's output is kept by cloud-init in the box, and the lines of the console
+# functions below go to the device the host records (/dev/hvc0 on Lima vz; /dev/console is tty1 there, not recorded).
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -23,8 +24,31 @@ fetch_checked() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"
   echo "$2  $3" | sha256sum --check --strict - >/dev/null || { echo "checksum mismatch for $1" >&2; rm -f "$3"; exit 1; }
 }
+# BEGIN console (REQ-048): the only lines that leave the box for the Mac's serial log. Tests read this block (REQ-048/S-5/AC-16).
+# Lima vz records /dev/hvc0 in ~/.lima/<name>/serialv.log, and only that; /dev/console is tty1 there. So the key line and the
+# evidence lines go to /dev/hvc0 when it is a character device, else to /dev/console. Never the whole output of the recipe,
+# never a secret, never a `set -x` trace. A line is cut to printable ASCII (no newline, no escape), so no text a `dev` process
+# chose can start a second `FACTORY-BOX-INBOX-KEY` line, and it starts after a newline (a login prompt has none).
+console_dev() { # [dir]: the device the host records: hvc0 when it is a character device (never `-e`: `>` would make a file)
+  local d="${1:-/dev}"
+  if [ -c "$d/hvc0" ]; then printf '%s\n' "$d/hvc0"; else printf '%s\n' "$d/console"; fi
+}
+console_text() { # text: what is written for one line: a newline, the text cut to printable ASCII (at most 1024 characters), a newline
+  local text
+  text="$(printf '%s' "$1" | LC_ALL=C tr -cd '[:print:]')"; text="${text:0:1024}"
+  printf '\n%s\n' "$text"
+}
+console_line() { # text [dir]: one line, never blocking the recipe (a short timeout, tee opens the device) nor stopping it
+  local dev
+  dev="$(console_dev "${2:-/dev}")"
+  [ -c "$dev" ] || { echo "[factory-box] console: $dev is not a character device, line not written"; return 0; }
+  console_text "$1" | timeout 5 tee "$dev" >/dev/null 2>&1 || echo "[factory-box] console: writing to $dev failed"
+  return 0
+}
+# END console
+evidence() { log "$*"; console_line "[factory-box] $*"; } # a fixed line a person reads on the Mac, in serialv.log too
 canary() { # name expected actual: the recipe's own root canaries (REQ-048), logged, never any secret content
-  if [ "$2" = "$3" ]; then log "canary $1: ok"; else log "canary $1: FAIL (expected '$2', got '$3')"; fi
+  if [ "$2" = "$3" ]; then evidence "canary $1: ok"; else evidence "canary $1: FAIL (expected '$2', got '$3')"; fi
 }
 SECRETS="$CONF/secrets"
 INBOX="$STATE/inbox"
@@ -38,15 +62,21 @@ CI_SPOOL=/var/spool/factory-ci
 
 # 0a. Inbox key: first thing of every provision (REQ-048) -----------------------------------------------
 # RSA-3072 key, private part root-only, kept across provisions (a new box makes a new one). box-up.sh encrypts the
-# status token to its public part, which leaves root only as one line on /dev/console (Lima's serial log on the host).
+# status token to its public part, which leaves root only as one line on the console device (console_dev: /dev/hvc0 on
+# Lima vz, which the host records in ~/.lima/<name>/serialv.log; /dev/console is tty1 there and reaches nothing).
 set +x # the key line and the token move below never run under `set -x`
+# systemd starts a getty on hvc0 as soon as the device exists; its login prompt has no newline and a later login would make
+# its user the owner of the terminal. It is masked and stopped (a failure only logs: the line is written after a newline).
+if [ -c /dev/hvc0 ]; then
+  timeout 20 systemctl mask --now serial-getty@hvc0.service >/dev/null 2>&1 || log "console: serial-getty@hvc0 could not be masked"
+fi
 mkdir -p "$INBOX_KEY_DIR"; chown root:root "$INBOX_KEY_DIR"; chmod 0700 "$INBOX_KEY_DIR"
 if [ ! -e "$INBOX_KEY" ]; then
   ( umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$INBOX_KEY" )
 fi
 chown root:root "$INBOX_KEY"; chmod 0600 "$INBOX_KEY"
 inbox_pub="$(openssl pkey -in "$INBOX_KEY" -pubout -outform DER | base64 -w 0)"
-printf 'FACTORY-BOX-INBOX-KEY %s\n' "$inbox_pub" > /dev/console
+console_line "FACTORY-BOX-INBOX-KEY $inbox_pub"
 
 # 0b. Token move: right after the key line, at every provision (REQ-048) -----------------------------------
 # What the move needs: the group factory-ci, the box user (owner group of the inbox), the secrets folder and the inbox.
@@ -107,7 +137,7 @@ token_move() {
   if ! setfacl -b "$SECRETS/status-token"; then rm -f "$SECRETS/status-token"; token_move_fail=write-acl; return 1; fi
   token_move_fail=""
 }
-if token_move; then log "status token: installed"; else log "status token: not installed (first failed check: $token_move_fail)"; fi
+if token_move; then evidence "status token: installed"; else evidence "status token: not installed (first failed check: $token_move_fail)"; fi
 # In every case: every inbox entry and the temp folder are removed; after a failed check the current token stays.
 # The inbox is moved aside and made again, so a `dev` process that keeps writing in it cannot stop the recipe (a `find -delete`
 # fails when an entry appears during the walk); the old folder is removed at best, and again at the next provision.
@@ -119,12 +149,24 @@ rm -rf "$old_inbox" || log "inbox: the old entries could not all be removed (lef
 if [ -n "$token_move_tmp" ]; then rm -rf "$token_move_tmp"; fi
 if [ -f "$SECRETS/status-token" ]; then
   token_hash="$(head -n 1 "$SECRETS/status-token" | tr -d '\n' | sha256sum)"
-  log "status token sha256 prefix: ${token_hash:0:12}"
+  evidence "status token sha256 prefix: ${token_hash:0:12}"
 else
-  log "status token: none installed"
+  evidence "status token: none installed"
 fi
 canary inbox-key "root root 600" "$(stat -c '%U %G %a' "$INBOX_KEY")"
 canary inbox-empty 0 "$(find "$INBOX" -mindepth 1 | wc -l)"
+# The console device (REQ-048 B-3): a character device owned by root, no write for others, and for the group only when it
+# is `tty` with no member; `dev` is removed from `tty` in step 3. A device that does not exist (a VPS by hand) is skipped.
+if [ -c /dev/hvc0 ]; then
+  hvc_stat="$(stat -c '%U %G %a' /dev/hvc0)"; hvc_owner="${hvc_stat%% *}"; hvc_rest="${hvc_stat#* }"; hvc_group="${hvc_rest%% *}"
+  hvc_mode="${hvc_rest##* }"; hvc_mode="$(printf '%04d' "$hvc_mode")"; hvc_group_ok=ok
+  if (( (8#${hvc_mode:2:1}) & 2 )); then
+    { [ "$hvc_group" = tty ] && [ -z "$(getent group tty | cut -d: -f4)" ]; } || hvc_group_ok=bad
+  fi
+  canary console-dev-owner root "$hvc_owner"
+  canary console-dev-others 0 "${hvc_mode:3:1}"
+  canary console-dev-group ok "$hvc_group_ok"
+fi
 # The recipe version stored by the previous provision (step 7 writes the new one).
 prev_recipe_version="$(cat "$STATE/recipe-version" 2>/dev/null || true)"
 
@@ -170,7 +212,7 @@ printf 'export DISABLE_AUTOUPDATER=1\n' > /etc/profile.d/factory-box.sh
 # 3. User `dev`, no sudo ------------------------------------------------------------------------
 id "$BOX_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$BOX_USER"
 # adm and systemd-journal read the system journal, which receives `fx box ci`'s stderr (REQ-048): the box user is in neither.
-for g in sudo admin lxd docker adm systemd-journal; do
+for g in sudo admin lxd docker adm systemd-journal tty; do
   if getent group "$g" >/dev/null; then gpasswd -d "$BOX_USER" "$g" >/dev/null 2>&1 || true; fi
 done
 rm -f /etc/sudoers.d/90-cloud-init-users /etc/sudoers.d/90-lima-users "/etc/sudoers.d/$BOX_USER"
@@ -366,7 +408,16 @@ fi
 # A lock left by a run that died with the box (no `ci` process alive).
 # The same moment: whatever a check left in the work folder (a tree nested past PATH_MAX, a folder at mode 000) is removed, so a
 # re-provision always repairs a box whose runs stopped on a leftover. `chmod` and `rm` walk by descriptors and follow no link.
-if [ -z "$(pgrep -u ci || true)" ]; then
+# The path unit is stopped first, so that no run starts while the recipe works on these folders or rewrites the runner script
+# (REQ-048 N-1); a spool file dropped meanwhile starts a run when the unit starts again, at the end or when the recipe fails.
+path_unit_stopped=0
+path_unit_restore() { if [ "$path_unit_stopped" = 1 ]; then path_unit_stopped=0; systemctl start factory-ci.path >/dev/null 2>&1 || true; fi; }
+trap path_unit_restore EXIT
+if systemctl cat factory-ci.path >/dev/null 2>&1; then
+  if systemctl stop factory-ci.path; then path_unit_stopped=1; else log "runner: the path unit could not be stopped"; fi
+fi
+# The clear only runs when no `ci` process lives and the service is not active (a run that began before the stop goes on).
+if [ -z "$(pgrep -u ci || true)" ] && ! systemctl is-active --quiet factory-ci.service; then
   runuser -u ci -- rm -f "$CI_REPO/.git/factory-box-ci.lock"
   if [ -d "$CI_WORK" ] && [ ! -L "$CI_WORK" ]; then
     runuser -u ci -- /bin/chmod -R u+rwx -- "$CI_WORK" || log "work folder: chmod did not reach every entry"
@@ -378,7 +429,8 @@ fi
 # One spool file per start. The script exports and sets no environment variable, and the unit sets no Environment=:
 # `fx box ci` refuses GIT_*, LD_*, NODE_*, OPENSSL_*, proxy and CA variables and SSLKEYLOGFILE.
 mkdir -p /usr/local/libexec
-cat > /usr/local/libexec/factory-ci-run <<'BOXEOF'
+# Written to a temporary name, then moved over: bash reads a running script by position, so a run in progress keeps its old text.
+cat > /usr/local/libexec/.factory-ci-run.new <<'BOXEOF'
 #!/bin/bash
 # Run by factory-ci.service as `ci`, one spool file per start (REQ-048). Every step runs in the runner clone.
 set -euo pipefail
@@ -433,7 +485,8 @@ if ! /usr/local/bin/node packages/kernel/src/cli/box-install-main.ts /var/lib/fa
 fi
 exec /usr/local/bin/node packages/kernel/src/cli/main.ts box ci "$sha"
 BOXEOF
-chown root:root /usr/local/libexec/factory-ci-run; chmod 0755 /usr/local/libexec/factory-ci-run
+chown root:root /usr/local/libexec/.factory-ci-run.new; chmod 0755 /usr/local/libexec/.factory-ci-run.new
+mv -f /usr/local/libexec/.factory-ci-run.new /usr/local/libexec/factory-ci-run
 cat > /etc/systemd/system/factory-ci.path <<'BOXEOF'
 [Unit]
 Description=Factory box CI: spool watch
@@ -474,6 +527,7 @@ rm -f /etc/systemd/system/multi-user.target.wants/factory-ci.service
 systemctl daemon-reload
 systemctl enable factory-ci.path >/dev/null 2>&1
 systemctl start factory-ci.path
+path_unit_stopped=0
 
 # 6e. The recipe's own root canaries (REQ-048), logged ------------------------------------------------------
 if [ -f "$SECRETS/status-token" ]; then
@@ -484,7 +538,7 @@ if [ -f "$SECRETS/status-token" ]; then
   shown=0
   runuser -u ci -- /usr/bin/bwrap --die-with-parent --new-session --unshare-all --cap-drop ALL --ro-bind / / --dev /dev \
     --proc /proc -- /usr/bin/test -e /etc/factory-box/secrets/status-token || shown=$?
-  log "canary bwrap-tmpfs: with tmpfs exit $hidden (must not be 0), without exit $shown (must be 0)"
+  evidence "canary bwrap-tmpfs: with tmpfs exit $hidden (must not be 0), without exit $shown (must be 0)"
   if [ "$hidden" != 0 ] && [ "$shown" = 0 ]; then canary bwrap-tmpfs ok ok; else canary bwrap-tmpfs ok fail; fi
   canary token-file "root factory-ci 440 1" "$(stat -c '%U %G %a %h' "$SECRETS/status-token")"
   if token_acl="$(getfacl -cp "$SECRETS/status-token" 2>/dev/null)"; then
@@ -519,4 +573,4 @@ fi
 
 # 7. Record ------------------------------------------------------------------------------------------
 echo "$RECIPE_VERSION" > "$STATE/recipe-version"
-log "recipe version $RECIPE_VERSION applied"
+evidence "recipe version $RECIPE_VERSION applied"

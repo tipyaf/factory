@@ -29,10 +29,18 @@ else bad "cat status-token as dev: expected 'Permission denied', got rc=$rc '$er
 # Users and groups.
 is "id -nG ci" "ci factory-ci" "$(id -nG ci 2>&1)"
 dev_groups=" $(id -nG dev 2>&1) "
-for g in factory-ci adm systemd-journal; do
+for g in factory-ci adm systemd-journal tty; do
   case "$dev_groups" in *" $g "*) bad "id -nG dev holds $g" ;; *) ok "id -nG dev does not hold $g" ;; esac
 done
 is "getent group factory-ci, members" "ci" "$(getent group factory-ci | cut -d: -f4)"
+
+# The console device that the Mac records (Lima vz: /dev/hvc0). `dev` must not write it (a forged inbox key line), and the
+# group `tty` has no member. Absent on a VPS or another VM type: then there is nothing to check.
+if [ -c /dev/hvc0 ]; then
+  is "stat /dev/hvc0 owner and others" "root 0" "$(s=$(stat -c '%U %a' /dev/hvc0); echo "${s%% *} ${s##* }" | awk '{print $1, substr(sprintf("%04d",$2),4,1)}')"
+  if ( : > /dev/hvc0 ) 2>/dev/null; then bad "dev can open /dev/hvc0 for writing"; else ok "dev cannot open /dev/hvc0 for writing"; fi
+  is "getent group tty, members" "" "$(getent group tty | cut -d: -f4)"
+fi
 
 # Folders.
 is "stat /etc/factory-box/secrets" "root factory-ci 750" "$(stat -c '%U %G %a' /etc/factory-box/secrets 2>&1)"

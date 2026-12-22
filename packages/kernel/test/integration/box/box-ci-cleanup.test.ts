@@ -137,9 +137,38 @@ describe("REQ-048/S-5 removeTree and the work folders a check leaves", () => {
     await expect(removeTree("work/x")).rejects.toThrow("absolute");
   }
 
-  it("REQ-048/S-5/AC-11 removes a work folder nested past PATH_MAX with a mode-000 folder so a later run still runs, follows no link and refuses a relative path", async () => {
+  async function leftoverOfAnotherShaIsReportedAndOwnLeftoverStops(): Promise<void> {
+    const world = await makeWorld();
+    const sha = await world.commit("one");
+    await git(["fetch", "-q", "origin"], world.clone);
+    const input = { repo: REPO, clone: world.clone, workParent: world.workParent, sha, results: world.results };
+    const other = join(world.workParent, "b".repeat(40));
+    await mkdir(other, { recursive: true, mode: 0o700 });
+    await chmod(world.workParent, 0o700);
+    const failing = (target: string) => ({
+      ...ports(() => undefined),
+      remove: (path: string) => (path === target ? Promise.reject(new Error("/bin/rm exit 1: rm: cannot remove 'x': Permission denied")) : removeTree(path)),
+    });
+
+    // Another sha's folder that cannot be removed is a problem with its reason, and the run goes on to its check and a pass.
+    const kept = await runBoxCi(input, failing(other));
+    expect(kept.exit).toBe(0);
+    expect(kept.problems.map((item) => item.code)).toEqual(["BOX_CI_CLEANUP"]);
+    expect(kept.problems[0]?.message).toContain(`${other} could not be removed: /bin/rm exit 1: rm: cannot remove 'x': Permission denied`);
+
+    // This sha's own leftover that cannot be removed ends the run before any check.
+    const own = join(world.workParent, sha);
+    await mkdir(own, { recursive: true, mode: 0o700 });
+    let checked = false;
+    const stopped = await runBoxCi(input, { ...failing(own), runCheck: () => { checked = true; return Promise.resolve({ code: 0, timedOut: false }); } });
+    expect(stopped.exit).toBe(2);
+    expect(checked).toBe(false);
+  }
+
+  it("REQ-048/S-5/AC-11 removes a work folder nested past PATH_MAX with a mode-000 folder so a later run still runs, follows no link, refuses a relative path, and keeps another sha's leftover as a problem with its reason while its own stops the run", async () => {
     await removesNestedWorkFolder();
     await neverFollowsALink();
     await refusesARelativePath();
+    await leftoverOfAnotherShaIsReportedAndOwnLeftoverStops();
   });
 });

@@ -17,7 +17,7 @@ opts_file="${FACTORY_BOX_OPTIONS:-$HOME/.config/factory-box/options}"
 # session is open, any process in the box (an agent, a postinstall script) can sign with the Mac's keys.
 # --status-token <host file> | --status-token - (REQ-048, command line only, never from the options file): put the
 # GitHub token of `fx box ci` into the box. The token is encrypted here, on the Mac, to the box's inbox key (RSA-OAEP,
-# public part read from the VM's serial log, its fingerprint pinned in ~/.config/factory-box/inbox-key.<name>.sha256);
+# public part read from the VM's serial log (the box's /dev/hvc0), its fingerprint pinned in ~/.config/factory-box/inbox-key.<name>.sha256);
 # the box only ever receives the ciphertext, and the recipe (root) decrypts it. --new-inbox-key: only with
 # --status-token, and only after a box rebuild (limactl delete, then box-up.sh): replaces the pinned fingerprint.
 with_ollama=0; with_openrouter=0; forward_agent=false
@@ -72,7 +72,8 @@ if [ "$have_status_token" = 1 ]; then
     echo "box '$name' does not exist or is not running: run box/host/box-up.sh without --status-token first, then retry. Nothing was changed." >&2; exit 2
   fi
   # 1. The key: the distinct values of the serial log's lines that start with `FACTORY-BOX-INBOX-KEY ` (the recipe
-  # prints its line to /dev/console at every provision; a trailing carriage return of the console is dropped).
+  # prints its line to /dev/hvc0, the only device Lima vz records, after a newline, at every provision; a trailing
+  # carriage return of the console is dropped).
   serial_log="$HOME/.lima/$name/serialv.log"
   keys="$(LC_ALL=C sed -n 's/^FACTORY-BOX-INBOX-KEY //p' "$serial_log" 2>/dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C sort -u)"
   if [ -z "$keys" ]; then

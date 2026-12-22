@@ -39,6 +39,8 @@ export interface BoxCiPorts {
   now(): string;
   bootId(): string;
   pidAlive(pid: number): boolean;
+  /** Removes one work folder entry; `removeTree` when absent (a test gives its own, to make one removal fail). */
+  remove?(path: string): Promise<void>;
 }
 
 export interface BoxCiOutcome {
@@ -73,6 +75,11 @@ function errorCode(error: unknown): string {
   return typeof error === "object" && error !== null && "code" in error ? String((error).code) : "";
 }
 
+/** Why a removal failed: the message of `tool()` (exit code and first line of the error), else the code or the text. */
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : errorCode(error) || String(error);
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -93,9 +100,15 @@ interface Context {
 /** Runs `file` with `args` on its own: no shell, a fixed environment; rejects when it exits non-zero. */
 function tool(file: string, args: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { cwd: "/", env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, maxBuffer: 1024 * 1024 }, (error) => {
-      if (error === null) resolve();
-      else reject(new Error(error.message, { cause: error }));
+    execFile(file, args, { cwd: "/", env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, maxBuffer: 1024 * 1024 }, (error, _stdout, stderr) => {
+      if (error === null) {
+        resolve();
+        return;
+      }
+      // The reason of a failed removal: the exit code and the first line of the tool's own error, printable characters only.
+      const first = (stderr.split("\n")[0] ?? "").replace(/[^\x20-\x7e]/g, "").slice(0, 200);
+      const code = typeof error.code === "number" ? `exit ${String(error.code)}` : String(error.code ?? "failed");
+      reject(new Error(`${file} ${code}${first === "" ? "" : `: ${first}`}`, { cause: error }));
     });
   });
 }
@@ -333,11 +346,12 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   }
   ctx.workChecked = true;
   const own = new Set([sha, `${sha}.store`, `${sha}.proxy`]);
+  const remove = ports.remove ?? removeTree;
   for (const entry of await readdir(workParent)) {
     // Only this commit's own folders must be gone before the run; another commit's leftover is kept as a problem and the run goes on.
-    await removeTree(join(workParent, entry)).catch((error: unknown) => {
+    await remove(join(workParent, entry)).catch((error: unknown) => {
       if (own.has(entry)) throw error;
-      ctx.leftovers.push(problem("BOX_CI_CLEANUP", `${join(workParent, entry)} could not be removed: ${errorCode(error)}`, 1));
+      ctx.leftovers.push(problem("BOX_CI_CLEANUP", `${join(workParent, entry)} could not be removed: ${reason(error)}`, 1));
     });
   }
   const work = join(workParent, sha);
@@ -382,8 +396,8 @@ async function end(input: BoxCiInput, ports: BoxCiPorts, ctx: Context, outcome: 
   const problems = [...outcome.problems, ...ctx.leftovers];
   if (ctx.workChecked) {
     for (const path of [join(workParent, sha), join(workParent, `${sha}.store`), join(workParent, `${sha}.proxy`)]) {
-      await removeTree(path).catch((error: unknown) => {
-        problems.push(problem("BOX_CI_CLEANUP", `${path} could not be removed: ${errorCode(error)}`, 1));
+      await (ports.remove ?? removeTree)(path).catch((error: unknown) => {
+        problems.push(problem("BOX_CI_CLEANUP", `${path} could not be removed: ${reason(error)}`, 1));
       });
     }
   }
