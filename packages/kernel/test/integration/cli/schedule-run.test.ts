@@ -2,17 +2,32 @@ import { spawn as spawnChild } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { acquireLease, releaseLease } from "../../../src/loop/schedule-lock.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
 import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, writeDated } from "../../support/schedule-lease.ts";
+import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { CHILDREN, GATES, STEPS } from "../../support/schedule-run.ts";
 import { put, text } from "../../support/schedule-state.ts";
 import { fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
 
-/** A `PATH` with node, git and the system tools, and no `claude`. */
-const NO_CLAUDE = { PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":"), FX_CLAUDE_BIN: "/nonexistent/claude" };
+/**
+ * A `PATH` with node, git and the system tools, and no `claude`. REQ-051/S-4: these tests compare the whole output of
+ * `fx schedule run` exactly, so the children get a temporary HOME with a valid box guard record and an ignored FX_BOX_RISK_FILE
+ * (support/risk-home.ts); HOME is set once the folder exists. No assertion changes.
+ */
+const NO_CLAUDE: Record<string, string> = { PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":"), FX_CLAUDE_BIN: "/nonexistent/claude" };
+let riskHome = "";
+
+beforeAll(async () => {
+  riskHome = await makeRiskHome();
+  Object.assign(NO_CLAUDE, riskEnv(riskHome));
+});
+
+afterAll(async () => {
+  await removeRiskHome(riskHome);
+});
 
 function output(result: RunResult): string {
   return `${result.stdout}${result.stderr}`;
