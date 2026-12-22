@@ -119,19 +119,31 @@ interface JsonReport {
   }[];
 }
 
+/** The report of a runner's text; undefined when the text is not a JSON object. */
+function parseReport(text: string): JsonReport | undefined {
+  try {
+    const report: unknown = JSON.parse(text);
+    return typeof report === "object" && report !== null && !Array.isArray(report) ? report : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Runs the given test files with every runner and returns one result per file; `output` is the runners' text.
- * A refused runner gives a problem in `refused` and no result: its report is not read.
+ * A refused runner gives a problem in `refused` and no result: its report is not read. A runner whose report
+ * cannot be read or is not a JSON object is named in `unreadable`; a runner that wrote no report only gives no result.
  */
-export async function runStoryTests(
+export async function readStoryRun(
   context: StoryContext,
   worktree: string,
   files: readonly string[],
-): Promise<{ results: TestFileResult[]; output: string; refused: Problem[] }> {
+): Promise<{ results: TestFileResult[]; output: string; refused: Problem[]; unreadable: string[] }> {
   const results: TestFileResult[] = [];
   let output = "";
   const refused: Problem[] = [];
-  if (files.length === 0) return { results, output, refused };
+  const unreadable: string[] = [];
+  if (files.length === 0) return { results, output, refused, unreadable };
   const real = await realpath(worktree);
   const scratch = await makeCommandTempDir("fx-tests-");
   try {
@@ -144,8 +156,13 @@ export async function runStoryTests(
         refused.push(testRunRefused(name, run.output));
         continue;
       }
-      const text = await readFile(report, "utf8").catch(() => "{}");
-      for (const file of (JSON.parse(text) as JsonReport).testResults ?? []) {
+      const text = await readFile(report, "utf8").catch((error: unknown) => ((error as NodeJS.ErrnoException).code === "ENOENT" ? "{}" : undefined));
+      const parsed = text === undefined ? undefined : parseReport(text);
+      if (parsed === undefined) {
+        unreadable.push(name);
+        continue;
+      }
+      for (const file of parsed.testResults ?? []) {
         const path = relative(real, file.name);
         const tests = (file.assertionResults ?? []).map((test) => ({ title: test.title ?? test.fullName ?? "", status: test.status }));
         const message = file.message ?? "";
@@ -156,6 +173,17 @@ export async function runStoryTests(
     await rm(scratch, { recursive: true, force: true });
     await rm(join(worktree, ".vitest"), { recursive: true, force: true });
   }
+  return { results, output, refused, unreadable };
+}
+
+/** `readStoryRun` for the steps that cannot go on without every report. */
+export async function runStoryTests(
+  context: StoryContext,
+  worktree: string,
+  files: readonly string[],
+): Promise<{ results: TestFileResult[]; output: string; refused: Problem[] }> {
+  const { results, output, refused, unreadable } = await readStoryRun(context, worktree, files);
+  if (unreadable.length > 0) throw new Error(`the report of the test command cannot be read: ${unreadable.join(", ")}`);
   return { results, output, refused };
 }
 
