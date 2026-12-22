@@ -144,3 +144,20 @@ describe("efficiency report: measure and format", () => {
     expect(from.find((line) => line.startsWith("specs verdict reuses:"))).toMatch(/^specs verdict reuses: 0 \(n\/a\b/);
   });
 });
+
+describe("efficiency report: the window of the records", () => {
+  it("REQ-050/S-2/AC-1 states the first record of each kind, so a diluted baseline is visible", () => {
+    const early = "2026-12-01T00:00:00.000Z";
+    const lines = report({
+      steps: [
+        step(BEFORE, "REQ-010/S-2", "red"),
+        step(early, "REQ-010/S-1", "red"),
+        step(AFTER, "REQ-010/S-2", "red_refused", { attempt: 1, precheck: true }),
+        step(BEFORE, "REQ-010/S-2", "red_refused", { attempt: 1 }),
+        step(BEFORE, "REQ-010/S-1", "verify", { run_id: "v1", stage: "specs", result: "pass" }),
+      ],
+    });
+    expect(lines[0]).toBe(`first records: red steps ${early}, precheck refusals ${AFTER}, specs gates none, specs verify steps ${BEFORE}`);
+    expect(lines[1]).toBe("a 'before' ratio mixes these windows when they differ");
+  });
+});

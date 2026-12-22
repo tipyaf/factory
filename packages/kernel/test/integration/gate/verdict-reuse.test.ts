@@ -125,7 +125,9 @@ describe("REQ-050/S-3 a gate reuses the previous verdict when the verifier's inp
       // A verdict file left in the checkout is not read when the verdict is reused.
       await mkdir(join(repo.root, ".fx"), { recursive: true });
       await writeFile(join(repo.root, ".fx", "verdict.yaml"), REFUSE.write?.[".fx/verdict.yaml"] ?? "");
-      expect(await gateSpecs(repo, fake)).toBe(0);
+      const again = await fx(["gate", "specs", TARGET], repo.root, fake.env);
+      expect(again.code).toBe(0);
+      expect(again.stdout).toContain(`verdict reused from ${String(first.run_id)}; --fresh runs the verifier again\n`);
       expect(await fake.prompts()).toHaveLength(1);
       expect(await verifySteps(repo.root)).toHaveLength(1);
       const record = await lastGate(repo.root);
@@ -141,7 +143,9 @@ describe("REQ-050/S-3 a gate reuses the previous verdict when the verifier's inp
   it("REQ-050/S-3/AC-3 a stored refuse verdict is reused and refuses again", async () => {
     await withStoryRepo(async (repo) => {
       const fake = await setUp(repo, [REFUSE, PASS]);
-      expect(await gateSpecs(repo, fake)).toBe(1);
+      const fresh = await fx(["gate", "specs", TARGET], repo.root, fake.env);
+      expect(fresh.code).toBe(1);
+      expect(fresh.stdout).not.toContain("verdict reused");
       const first = verifierOf(await lastGate(repo.root));
       expect(typeof first.key).toBe("string");
       expect(await gateSpecs(repo, fake)).toBe(1);
@@ -156,6 +160,19 @@ describe("REQ-050/S-3 a gate reuses the previous verdict when the verifier's inp
       expect(reused.items).toEqual(first.items);
       expect(reused.reused_from).toBe(first.run_id);
       expect(reused.key).toBe(first.key);
+    });
+  });
+
+  it("REQ-050/S-3/AC-3 fx spec amend names the reused verdict and the gate command that runs the verifier again", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await setUp(repo, [PASS]);
+      await appendToBehaviour(repo.root, STORY, "Squares are never negative.");
+      expect(await gateSpecs(repo, fake)).toBe(0);
+      const runId = String(verifierOf(await lastGate(repo.root)).run_id);
+      const result = await fx(["spec", "amend", TARGET, "--reason", REASON], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(`specs ${TARGET}: verdict reused from ${runId}; fx gate specs ${TARGET} --fresh runs the verifier again\n`);
+      expect(await fake.prompts()).toHaveLength(1);
     });
   });
 

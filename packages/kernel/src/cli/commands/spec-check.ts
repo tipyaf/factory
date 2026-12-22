@@ -9,6 +9,7 @@ import { amendLines, isRequestId, regatedList } from "../../story/amend.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { nodeFs } from "../node-fs.ts";
+import { reuseLines } from "./gate.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn> [--no-gate]\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
@@ -39,10 +40,11 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
   } else {
     const lines = outcome.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}`);
     const gateLines = outcome.gates.flatMap((record) => record.problems).map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}`);
+    const reuses = outcome.gates.flatMap((record) => reuseLines(record, `fx gate ${record.stage} ${record.target} --fresh`).map((line) => `${record.stage} ${record.target}: ${line}`));
     const regated = regatedList(outcome);
     const shown = amendLines(target, { ok: outcome.ok, gates: outcome.gates, files: outcome.files, regated, superseded: outcome.superseded, verifierSkipped: outcome.verifierSkipped });
     const next = outcome.ok && outcome.design ? [`next: fx design validate ${target}`] : [];
-    context.stdout([...lines, ...gateLines, ...shown, ...next].map((line) => `${line}\n`).join(""));
+    context.stdout([...lines, ...gateLines, ...reuses, ...shown, ...next].map((line) => `${line}\n`).join(""));
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }

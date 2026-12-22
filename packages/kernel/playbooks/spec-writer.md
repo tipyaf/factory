@@ -26,6 +26,7 @@ You turn a request into stories that a test author and a developer can build see
 - Write each AC with a `Given`, one `When`, and a `Then` that states an observable result (a value, a code, a file, an exit code), then its `Level`.
 - Apply the `fail-before-code` rule: every AC must fail once the stories in its `depends_on` have landed and before the story's own code exists. Check each AC against the current code and write under `Notes`, "How each AC fails today", one line per AC.
 - Cite the rules the story must follow.
+- When a story relies on a part of `request.md`, list that `##` heading in `request_sections`: the verifier of the story gets its text.
 - List `predicted_files` and `depends_on`.
 - Put decisions in `business_logic` folders, and give each story that touches such a folder at least one `unit` AC (CODE-004).
 - When a story adds an input to an existing function, make that input optional.
