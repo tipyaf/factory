@@ -270,9 +270,9 @@ export interface VerdictPromptInput {
   readonly requestSections?: readonly { readonly heading: string; readonly text: string | undefined }[];
 }
 
-function citedSections(sections: NonNullable<VerdictPromptInput["requestSections"]>): string {
+function citedSections(sections: NonNullable<VerdictPromptInput["requestSections"]>, templates: PromptTemplates): string {
   if (sections.length === 0) return "";
-  const blocks = sections.map((section) => `### ${section.heading}\n\n${section.text ?? "(no such section in request.md)"}\n\n`);
+  const blocks = sections.map((section) => `### ${section.heading}\n\n${section.text ?? render(templates, "cited-missing", {})}\n\n`);
   return `## Cited request sections\n\n${blocks.join("")}`;
 }
 
@@ -292,7 +292,7 @@ export function verdictPrompt(input: VerdictPromptInput): string {
     "sections-rule": (input.requestSections ?? []).length > 0 ? render(input.templates, "rule-request-sections", {}) : "",
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
-    cited: citedSections(input.requestSections ?? []),
+    cited: citedSections(input.requestSections ?? [], input.templates),
     rules: ruleSections(input.rules),
     checklist: input.checklistText.trim(),
   });
