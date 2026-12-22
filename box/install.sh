@@ -13,6 +13,10 @@ BOX_USER="${BOX_USER:-dev}"
 STATE=/var/lib/factory-box
 CONF=/etc/factory-box
 mkdir -p "$STATE" "$CONF"
+# The record is of the last complete provision: taken away here, written back only at the end (step 7). A provision that fails
+# then leaves none and `fx box status` says the box is behind (`limactl start` exits 0 even when this script fails). The old
+# one is kept beside it for the steps that compare with the previous version.
+if [ -f "$STATE/recipe-version" ]; then mv -f "$STATE/recipe-version" "$STATE/recipe-version.previous"; fi
 case "$(uname -m)" in
   aarch64) ARCH=ARM64; NODE_ARCH=arm64; CC_ARCH=arm64; GL_ARCH=arm64 ;;
   x86_64) ARCH=X64; NODE_ARCH=x64; CC_ARCH=x64; GL_ARCH=x64 ;;
@@ -167,8 +171,8 @@ if [ -c /dev/hvc0 ]; then
   canary console-dev-others 0 "${hvc_mode:3:1}"
   canary console-dev-group ok "$hvc_group_ok"
 fi
-# The recipe version stored by the previous provision (step 7 writes the new one).
-prev_recipe_version="$(cat "$STATE/recipe-version" 2>/dev/null || true)"
+# The recipe version of the last complete provision (moved aside above; step 7 writes the new one).
+prev_recipe_version="$(cat "$STATE/recipe-version.previous" 2>/dev/null || true)"
 
 # 1. Packages ---------------------------------------------------------------------------
 want_pkgs="acl ca-certificates curl git gh jq xz-utils unzip build-essential python3 ripgrep nftables meson ninja-build libcap-dev pkgconf socat uidmap podman slirp4netns passt openssh-server apparmor apparmor-utils dbus-user-session"
