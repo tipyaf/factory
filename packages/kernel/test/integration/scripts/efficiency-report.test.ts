@@ -184,6 +184,23 @@ describe("efficiency report: the script", () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
+  it("REQ-050/S-2/AC-3 a --split with an impossible calendar date (2026-02-30) prints a usage line and exits 2", async () => {
+    const root = stateRoot({ "steps.jsonl": jsonl([{ at: "2026-03-01T12:00:00.000Z", level: "story", target: "REQ-010/S-1", step: "red" }]) });
+    const result = await report(root, ["--split", "2026-02-30T00:00:00Z"]);
+    expect(result.code).toBe(2);
+    expect(`${result.stdout}\n${result.stderr}`.toLowerCase()).toContain("usage");
+    expect(result.stdout).not.toContain("red stories:");
+  });
+
+  it("REQ-050/S-2/AC-4 a line made only of spaces or of U+2028 is not JSON and is counted as skipped", async () => {
+    const red = JSON.stringify({ at: AFTER, level: "story", target: "REQ-010/S-1", step: "red" });
+    const root = stateRoot({ "steps.jsonl": `${red}\n \n   \n\u2028\n` });
+    const result = await report(root, ["--split", SPLIT]);
+    expect(result.code).toBe(0);
+    expect(block(result.stdout, `from ${SPLIT}`)).toContain("red stories: 1");
+    expect(lines(result.stdout).at(-1)).toBe("skipped lines: 3");
+  });
+
   it("REQ-050/S-2/AC-5 two runs give the same report and change no file under the root", async () => {
     const root = stateRoot({
       "steps.jsonl": jsonl([...SPECS_STEPS, { at: BEFORE, level: "story", target: "REQ-010/S-3", step: "red_refused", attempt: 1, precheck: true }]),
