@@ -1,0 +1,88 @@
+name: Pricing check
+
+# Once a day: compares the pricing table with the official pricing page (scripts/pricing-check.ts) and pushes the
+# branch automation/pricing-table when a price changed or a model is new. Its pull request is opened from outside, with a
+# user's login: GitHub Actions may not open one in this repository, and the CI of one it opened would wait for a manual
+# approval. A merge can change the model `<family>@latest` resolves to, so the diff is reviewed; nothing is merged here.
+# While that pull request is open, later runs leave the branch alone, so a later change waits for its merge.
+# A red run means a person must look: the page or a table was refused, or a model of the table is absent or retired.
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pricing-check
+  cancel-in-progress: false
+
+jobs:
+  pricing:
+    name: Compare the pricing table with the official page
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the branch (the ruleset protects main)
+      pull-requests: read # is its pull request open?
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # No scripts: this job can write to the repository, and `prepare` would turn on the git hooks, which refuse a commit
+      # without gitleaks. The CI of the pull request runs gitleaks.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Compare and update the table
+        id: check
+        run: |
+          code=0
+          node scripts/pricing-check.ts --write > "$RUNNER_TEMP/report.txt" || code=$?
+          cat "$RUNNER_TEMP/report.txt"
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          if [ -n "$(git status --porcelain -- .factory/pricing)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$code" -eq 1 ]; then echo "left=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Push the branch
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: automation/pricing-table
+        run: |
+          # `--head` also matches the branches of forks: they do not count.
+          open=$(gh pr list --head "$BRANCH" --state open --json isCrossRepository --jq 'map(select(.isCrossRepository | not)) | length')
+          if [ "$open" != "0" ]; then
+            echo "::notice::a pull request from $BRANCH is already open: left as it is"
+            exit 0
+          fi
+          {
+            echo "chore(pricing): update the pricing table from the official page"
+            echo
+            cat "$RUNNER_TEMP/report.txt"
+            echo
+            echo "Before the merge: compare the diff with https://platform.claude.com/docs/en/about-claude/pricing."
+            echo "A NEW model becomes what the latest alias of its family resolves to; run scripts/pricing-check.ts locally"
+            echo "to see whether the pinned Claude Code knows it (not checked here)."
+          } > "$RUNNER_TEMP/message.txt"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -- .factory/pricing
+          git commit -F "$RUNNER_TEMP/message.txt"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+
+      - name: Fail when a person must decide
+        if: steps.check.outputs.left == 'true'
+        run: |
+          echo "::error::an absent or retired model is left in the pricing table (see the report above)"
+          exit 1
