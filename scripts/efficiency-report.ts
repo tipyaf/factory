@@ -5,7 +5,8 @@ import { join } from "node:path";
  * Counts the refused reds and the specs verify runs of the factory's own records, before and from a split instant.
  *
  * Usage: node scripts/efficiency-report.ts [--root <folder>] [--split <ISO instant>] [--json]
- * Reads <root>/.factory/state/steps.jsonl, runs.jsonl and gates.jsonl and writes nothing. Exits 0, or 2 on wrong usage.
+ * Reads <root>/.factory/state/steps.jsonl, runs.jsonl and gates.jsonl and writes nothing. Exits 0, or 2 on wrong usage
+ * or a state file that is there and cannot be read.
  */
 
 export const DEFAULT_SPLIT = "2026-12-18T13:01:00Z";
@@ -36,8 +37,17 @@ export interface Block {
   readonly "specs verdict reuses": Ratio;
 }
 
+/** The first instant of each record kind a ratio is computed from (`null` when there is none). */
+export interface Since {
+  readonly "red steps": string | null;
+  readonly "precheck refusals": string | null;
+  readonly "specs gates": string | null;
+  readonly "specs verify steps": string | null;
+}
+
 export interface Report {
   readonly split: string;
+  readonly since: Since;
   readonly before: Block;
   readonly from: Block;
 }
@@ -136,6 +146,24 @@ function measureBlock(records: Records): Block {
   };
 }
 
+function firstAt(rows: readonly Row[]): string | null {
+  let first: { readonly ms: number; readonly at: string } | undefined;
+  for (const row of rows) {
+    const ms = parseInstant(row["at"]);
+    if (ms !== undefined && (first === undefined || ms < first.ms)) first = { ms, at: row["at"] as string };
+  }
+  return first?.at ?? null;
+}
+
+function sinceOf(records: Records): Since {
+  return {
+    "red steps": firstAt(records.steps.filter((row) => row["step"] === "red")),
+    "precheck refusals": firstAt(records.steps.filter((row) => row["step"] === "red_refused" && row["precheck"] === true)),
+    "specs gates": firstAt(records.gates.filter((row) => row["stage"] === "specs" && isStory(row))),
+    "specs verify steps": firstAt(records.steps.filter((row) => row["step"] === "verify" && row["stage"] === "specs" && isStory(row))),
+  };
+}
+
 /** The report of the records, the ones with `at` earlier than the split in `before` and the others in `from`. */
 export function measure(records: Records, split: string): Report {
   const splitMs = parseInstant(split) ?? Number.NaN;
@@ -143,7 +171,7 @@ export function measure(records: Records, split: string): Report {
   const part = (rows: readonly Row[], before: boolean): readonly Row[] => rows.filter((row) => isBefore(row) === before);
   const side = (before: boolean): Block =>
     measureBlock({ steps: part(records.steps, before), runs: part(records.runs, before), gates: part(records.gates, before) });
-  return { split, before: side(true), from: side(false) };
+  return { split, since: sinceOf(records), before: side(true), from: side(false) };
 }
 
 function blockLines(block: Block): string[] {
@@ -165,7 +193,9 @@ function blockLines(block: Block): string[] {
 
 /** The text of the report, one block after the other. */
 export function formatReport(report: Report): string {
-  return [`before ${report.split}`, ...blockLines(report.before), `from ${report.split}`, ...blockLines(report.from)].join("\n");
+  const since = Object.entries(report.since).map(([kind, at]) => `${kind} ${at === null ? "none" : String(at)}`);
+  const window = [`first records: ${since.join(", ")}`, "a 'before' ratio mixes these windows when they differ"];
+  return [...window, `before ${report.split}`, ...blockLines(report.before), `from ${report.split}`, ...blockLines(report.from)].join("\n");
 }
 
 /** The report as the object `--json` prints. */
@@ -174,10 +204,13 @@ export function reportJson(report: Report, skipped: number): unknown {
 }
 
 function readRows(root: string, name: string): { readonly rows: readonly Row[]; readonly skipped: number } {
+  const path = join(root, ".factory", "state", name);
   try {
-    return parseJsonl(readFileSync(join(root, ".factory", "state", name), "utf8"));
-  } catch {
-    return { rows: [], skipped: 0 };
+    return parseJsonl(readFileSync(path, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { rows: [], skipped: 0 };
+    console.error(`cannot read ${path}`);
+    process.exit(2);
   }
 }
 
