@@ -11,6 +11,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { readRunRecords } from "../state/runs.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { prBody, prDecision, type PrStory } from "../story/pr-body.ts";
+import { workflowProblems } from "../check/box-ci.ts";
 import { requestStories } from "./amend.ts";
 import { commitStateRecords, sameHeads, type StateCommitOutcome } from "./state-commit.ts";
 import { runCommand } from "./story-tests.ts";
@@ -23,13 +24,13 @@ async function readText(path: string): Promise<string> {
   return (await nodeFs.readText(path)) ?? "";
 }
 
-async function prStories(root: string, request: string, branch: string): Promise<PrStory[]> {
+async function prStories(root: string, request: string, ref: string): Promise<PrStory[]> {
   const stories: PrStory[] = [];
   for (const { id } of await requestStories(root, request)) {
     const text = await readText(join(root, ".factory", "requests", request, "stories", `${id}.md`));
     const title = parseTitle(text);
     const target = `${request}/${id}`;
-    const log = await git(["log", "--format=%h %s", "--fixed-strings", `--grep=land(${target})`, branch], root);
+    const log = await git(["log", "--format=%h %s", "--fixed-strings", `--grep=land(${target})`, ref], root);
     const subject = `land(${target})`;
     const commit = log.stdout.split("\n").map((line) => line.split(" ")).find(([, ...words]) => words.join(" ") === subject)?.[0] ?? "";
     stories.push({ target, title, commit });
@@ -53,10 +54,16 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const decision = prDecision(request, head, steps, acceptance, (recorded) => passed.has(recorded));
   if (decision.kind === "refused") return { ok: false, problems: [decision.problem] };
   if (decision.kind === "already") return { ok: true, url: decision.url, head, already: true };
-  const push = await git(["push", "origin", `${branch}:refs/heads/${branch}`], root);
+  const compared = `refs/remotes/origin/${config.mainBranch}`;
+  const fetched = await git(["fetch", "--no-tags", "origin", `+refs/heads/${config.mainBranch}:${compared}`], root);
+  const diff = fetched.code === 0 ? await git(["diff", "-z", "--name-only", "--no-renames", compared, head, "--", ".github"], root) : fetched;
+  if (diff.code !== 0) return { ok: false, problems: [problem("PR_WORKFLOWS", `cannot compare ${head} with ${compared}; needs the user`, 1)] };
+  const workflows = workflowProblems(diff.stdout.split("\0").filter((path) => path !== ""), "PR_WORKFLOWS");
+  if (workflows.length > 0) return { ok: false, problems: workflows };
+  const push = await git(["push", "origin", `${head}:refs/heads/${branch}`], root);
   if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
   const title = parseTitle(await readText(join(root, ".factory", "requests", request, "request.md")));
-  const body = prBody({ request, title, stories: await prStories(root, request, branch), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks, steps: steps.filter((record) => record.target.startsWith(`${request}/`)) });
+  const body = prBody({ request, title, stories: await prStories(root, request, head), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks, steps: steps.filter((record) => record.target.startsWith(`${request}/`)) });
   const scratch = await mkdtemp(join(tmpdir(), "fx-pr-"));
   try {
     const file = join(scratch, "body.md");

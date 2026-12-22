@@ -10,7 +10,7 @@ import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
+import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
 
 export interface CommandResult {
   readonly code: number;
@@ -192,11 +192,12 @@ export async function protectedState(paths: readonly string[], writable: readonl
 }
 
 /** Carries out the repairs of `protectedChange`, then restores from `HEAD` each changed path the worktree tracks. */
-async function repairProtected(worktree: string, changed: readonly string[], repairs: ReturnType<typeof protectedChange>["repairs"]): Promise<void> {
+async function repairProtected(worktree: string, changed: readonly string[], repairs: ReturnType<typeof protectedChange>["repairs"], noGit: boolean): Promise<void> {
   for (const repair of repairs) {
     if ("unlink" in repair) await unlink(repair.unlink).catch(() => undefined);
     else await rm(repair.rm, { recursive: true, force: true }).catch(() => undefined);
   }
+  if (noGit) return;
   for (const path of changed) {
     const name = relative(worktree, path);
     if (name === "" || name.startsWith("..")) continue;
@@ -221,13 +222,16 @@ export async function makeCommandTempDir(prefix: string): Promise<string> {
  * `root`, the main checkout, comes from the caller and is never guessed from the worktree: without it the command does not run.
  * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command.
  */
-export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>> }): Promise<CommandResult> {
+export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string }): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
   const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
   const root = (options as { readonly root?: unknown }).root;
   if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
+  const hiddenPaths = options.hidden ?? [];
+  const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
+  if (unsupported.length > 0) return refuse(unsupported);
   if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs);
   // A worktree that does not exist starts no process: the spawn fails with code 127.
   if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
@@ -245,11 +249,14 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if (followed.length > 0) return refuse(followed);
     const readable = [...new Set(chains.flat())];
-    const projectText = await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => "");
+    const noGit = options.noGit === true;
+    const projectText = options.projectText ?? (noGit ? "" : await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => ""));
     const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
-    const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: await hooksDirOf(await real(root)) })];
+    const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: noGit ? join(await real(root), ".git", "hooks") : await hooksDirOf(await real(root)) })];
     const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
     const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
+    const unusable = hiddenProblems({ platform: process.platform, mode: "profile", hidden: hiddenPaths, used: [realWorktree, ...roots, ...writable, ...protectedPaths] });
+    if (unusable.length > 0) return refuse(unusable);
     const facts = await sandboxFacts();
     const onLinux = process.platform === "linux";
     const destinations = onLinux ? destinationKinds(await protectedState([...readable, ...writable, ...protectedPaths], writable)) : undefined;
@@ -268,6 +275,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
       argv: [command, ...args, ...extraArgs],
       env,
       tempDir,
+      hidden: hiddenPaths,
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
@@ -275,7 +283,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     if (!onLinux) return result;
     const change = protectedChange(before, await protectedState(protectedPaths, writable));
     if (change.problems.length === 0) return result;
-    await repairProtected(realWorktree, change.changed, change.repairs);
+    await repairProtected(realWorktree, change.changed, change.repairs, noGit);
     return refuse(change.problems);
   } finally {
     await rm(tempDir, { recursive: true, force: true });

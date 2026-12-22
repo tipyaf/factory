@@ -1,0 +1,313 @@
+import { describe, expect, it } from "vitest";
+import {
+  boxCheckOptions,
+  boxCiProblems,
+  boxCloneProblems,
+  boxRepo,
+  installConfigProblems,
+  lockfileProblems,
+  lockOwner,
+  scriptsProblems,
+  treeLinkProblems,
+  workflowProblems,
+} from "../../../src/check/box-ci.ts";
+import type { Problem } from "../../../src/spec/read.ts";
+import { sandboxProblems } from "../../../src/story/sandbox.ts";
+import { requiredTools } from "../../../src/story/toolchain.ts";
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const BOOT = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+/** The problems as code and message only. */
+function plain(problems: readonly Problem[]): { code: string; message: string }[] {
+  return problems.map((problem) => ({ code: problem.code, message: problem.message }));
+}
+
+const USAGE = { code: "BOX_CI_USAGE", message: "usage: fx box ci <sha> (a full 40-character commit sha)" };
+const env = (name: string): { code: string; message: string } => ({ code: "BOX_CI_ENV", message: `${name} must not be set` });
+
+describe("REQ-048/S-5 fx box ci refuses its arguments, platform, environment and origin", () => {
+  it("REQ-048/S-5/AC-1 refuses a missing or short or upper-case sha and a platform other than Linux, and accepts a full sha on Linux", () => {
+    expect(plain(boxCiProblems([], "linux", {}))).toEqual([USAGE]);
+    expect(plain(boxCiProblems(["abc"], "linux", {}))).toEqual([USAGE]);
+    expect(plain(boxCiProblems(["0123456789ABCDEF0123456789abcdef01234567"], "linux", {}))).toEqual([USAGE]);
+    expect(boxCiProblems([SHA], "linux", {})).toEqual([]);
+    expect(plain(boxCiProblems([SHA], "darwin", {}))).toEqual([
+      { code: "BOX_CI_PLATFORM", message: "fx box ci runs in the box (Linux)" },
+    ]);
+  });
+
+  it("REQ-048/S-5/AC-1 refuses each TLS, GIT_, LD_, NODE_ and OPENSSL_ variable, the listed ones first, then the others by name", () => {
+    const set = {
+      NODE_OPTIONS: "--require /x.js",
+      SSL_CERT_DIR: "/x",
+      HOME: "/h",
+      OPENSSL_CONF: "/x",
+      LD_PRELOAD: "/x.so",
+      GIT_CONFIG_COUNT: "1",
+      GIT_SSH_COMMAND: "x",
+      NODE_PATH: "/x",
+      GIT_CONFIG_KEY_0: "core.sshCommand",
+      LD_LIBRARY_PATH: "/x",
+      GIT_DIR: "/x",
+      GITHUB_ACTIONS: "true",
+      SSLKEYLOGFILE: "/k",
+    };
+    expect(plain(boxCiProblems([SHA], "linux", set))).toEqual([
+      env("SSL_CERT_DIR"),
+      env("SSLKEYLOGFILE"),
+      env("GIT_CONFIG_COUNT"),
+      env("GIT_CONFIG_KEY_0"),
+      env("GIT_DIR"),
+      env("GIT_SSH_COMMAND"),
+      env("LD_LIBRARY_PATH"),
+      env("LD_PRELOAD"),
+      env("NODE_OPTIONS"),
+      env("NODE_PATH"),
+      env("OPENSSL_CONF"),
+    ]);
+  });
+
+  it("REQ-048/S-5/AC-1 reads only a github.com https origin, runs only in the runner clone and needs node, git and pnpm", () => {
+    expect(boxRepo("https://github.com/tipyaf/factory.git")).toEqual({ owner: "tipyaf", repo: "factory" });
+    expect(boxRepo("https://github.com/tipyaf/factory")).toEqual({ owner: "tipyaf", repo: "factory" });
+    for (const url of [
+      "git@github.com:tipyaf/factory.git",
+      "https://github.com.evil.example/tipyaf/factory",
+      "https://github.com/tipyaf/factory/extra",
+      "https://github.com/tipyaf/..",
+      "https://github.com/tipyaf/.",
+    ]) {
+      expect(boxRepo(url), url).toBeNull();
+    }
+    expect(boxCloneProblems("/var/lib/factory-ci/repo")).toEqual([]);
+    expect(plain(boxCloneProblems("/var/lib/factory-ci/repo2"))).toEqual([
+      { code: "BOX_CI_CLONE", message: "run fx box ci in the runner clone" },
+    ]);
+    expect(requiredTools(["box", "ci"])).toEqual(["node", "git", "pnpm"]);
+  });
+});
+
+describe("REQ-048/S-5 the lock's owner", () => {
+  it("REQ-048/S-5/AC-3 a lock of this boot names its pid, a lock of another boot is stale, any other text is unreadable", () => {
+    expect(lockOwner(`4242 ${BOOT}\n`, BOOT)).toEqual({ pid: 4242 });
+    expect(lockOwner("999999 11111111-2222-3333-4444-555555555555\n", BOOT)).toBe("stale");
+    for (const text of ["garbage", "", `4242 ${BOOT}`, `0 ${BOOT}\n`, `04242 ${BOOT}\n`, `4242 ${BOOT}\n\n`, `-1 ${BOOT}\n`]) {
+      expect(lockOwner(text, BOOT), JSON.stringify(text)).toBe("unreadable");
+    }
+  });
+});
+
+const WORKFLOWS_MESSAGE = (path: string): string => `${path} changes a file under .github/; needs the user`;
+
+describe("REQ-048/S-5 workflow files and check scripts", () => {
+  it("REQ-048/S-5/AC-6 refuses each path under .github/, with the code it is given, and nothing else", () => {
+    expect(plain(workflowProblems([".github/workflows/ci.yml"], "BOX_CI_WORKFLOWS"))).toEqual([
+      { code: "BOX_CI_WORKFLOWS", message: WORKFLOWS_MESSAGE(".github/workflows/ci.yml") },
+    ]);
+    expect(plain(workflowProblems([".github/dependabot.yml"], "BOX_CI_WORKFLOWS"))).toEqual([
+      { code: "BOX_CI_WORKFLOWS", message: WORKFLOWS_MESSAGE(".github/dependabot.yml") },
+    ]);
+    expect(workflowProblems(["docs/.github/x"], "BOX_CI_WORKFLOWS")).toEqual([]);
+    expect(workflowProblems(["src/github.ts"], "BOX_CI_WORKFLOWS")).toEqual([]);
+    expect(plain(workflowProblems([".github/actions/a/action.yml"], "PR_WORKFLOWS"))).toEqual([
+      { code: "PR_WORKFLOWS", message: WORKFLOWS_MESSAGE(".github/actions/a/action.yml") },
+    ]);
+  });
+
+  it("REQ-048/S-5/AC-6 refuses a package.json whose scripts changed or appeared, not one whose devDependencies alone changed", () => {
+    const root = JSON.stringify({ name: "r", scripts: { "test:box": "vitest run", lint: "eslint ." } });
+    const rootChanged = JSON.stringify({ name: "r", scripts: { "test:box": "true", lint: "eslint ." } });
+    expect(plain(scriptsProblems({ "package.json": { main: root, head: rootChanged } }))).toEqual([
+      { code: "BOX_CI_SCRIPTS", message: "package.json changes scripts" },
+    ]);
+    const x = JSON.stringify({ name: "x" });
+    const xScripts = JSON.stringify({ name: "x", scripts: { test: "true" } });
+    expect(plain(scriptsProblems({ "packages/x/package.json": { main: x, head: xScripts } }))).toEqual([
+      { code: "BOX_CI_SCRIPTS", message: "packages/x/package.json changes scripts" },
+    ]);
+    const deps = JSON.stringify({ name: "r", scripts: { lint: "eslint ." }, devDependencies: { a: "1.0.0" } });
+    const depsChanged = JSON.stringify({ name: "r", scripts: { lint: "eslint ." }, devDependencies: { a: "1.0.1" } });
+    expect(scriptsProblems({ "package.json": { main: deps, head: depsChanged } })).toEqual([]);
+  });
+});
+
+const CONFIG_MESSAGE = (path: string): string => `${path} changes npm or pnpm config against main`;
+const ROOT_PACKAGE = { name: "r", private: true, packageManager: "pnpm@10.32.1", devDependencies: { a: "1.0.0" }, pnpm: { overrides: { b: "1.0.0" } } };
+
+describe("REQ-048/S-5 npm and pnpm config and git attributes", () => {
+  it("REQ-048/S-5/AC-7 refuses each npm or pnpm config file, patch, package.json change outside the dependency keys and git attributes file", () => {
+    const main = JSON.stringify(ROOT_PACKAGE);
+    const plainFile = (path: string): readonly Problem[] => installConfigProblems([path], {}, []);
+    for (const path of [
+      ".npmrc",
+      "packages/x/.npmrc",
+      "pnpm-workspace.yaml",
+      ".pnpmfile.cjs",
+      ".pnpmfile.mjs",
+      "packages/x/package.yaml",
+      "package.json5",
+      "patches/a.patch",
+      "packages/x/patches/b.patch",
+    ]) {
+      expect(plain(plainFile(path)), path).toEqual([{ code: "BOX_CI_INSTALL_CONFIG", message: CONFIG_MESSAGE(path) }]);
+    }
+    const overrides = JSON.stringify({ ...ROOT_PACKAGE, pnpm: { overrides: { b: "2.0.0" } } });
+    const manager = JSON.stringify({ ...ROOT_PACKAGE, packageManager: "pnpm@9.0.0" });
+    for (const [name, packageFiles] of [
+      ["pnpm.overrides", { "package.json": { main, head: overrides } }],
+      ["packageManager", { "package.json": { main, head: manager } }],
+    ] as const) {
+      expect(plain(installConfigProblems(["package.json"], packageFiles, [])), name).toEqual([
+        { code: "BOX_CI_INSTALL_CONFIG", message: CONFIG_MESSAGE("package.json") },
+      ]);
+    }
+    const added = { "packages/y/package.json": { main: null, head: JSON.stringify({ name: "y" }) } };
+    expect(plain(installConfigProblems(["packages/y/package.json"], added, []))).toEqual([
+      { code: "BOX_CI_INSTALL_CONFIG", message: CONFIG_MESSAGE("packages/y/package.json") },
+    ]);
+    expect(plain(installConfigProblems(["fixes/a.diff"], {}, ["fixes/a.diff"]))).toEqual([
+      { code: "BOX_CI_INSTALL_CONFIG", message: CONFIG_MESSAGE("fixes/a.diff") },
+    ]);
+    for (const path of [".gitattributes", "packages/x/.gitattributes"]) {
+      expect(plain(plainFile(path)), path).toEqual([
+        { code: "BOX_CI_INSTALL_CONFIG", message: `${path} changes git attributes against main` },
+      ]);
+    }
+  });
+
+  it("REQ-048/S-5/AC-7 accepts a package.json whose devDependencies alone changed, and the lockfile", () => {
+    const main = JSON.stringify(ROOT_PACKAGE);
+    const head = JSON.stringify({ ...ROOT_PACKAGE, devDependencies: { a: "1.0.1", c: "2.0.0" } });
+    expect(installConfigProblems(["package.json"], { "package.json": { main, head } }, [])).toEqual([]);
+    expect(installConfigProblems(["pnpm-lock.yaml"], {}, [])).toEqual([]);
+  });
+});
+
+const B = [
+  "lockfileVersion: '9.0'",
+  "settings:",
+  "  excludeLinksFromLockfile: false",
+  "importers:",
+  "  .:",
+  "    devDependencies:",
+  "      x:",
+  "        specifier: workspace:*",
+  "        version: link:packages/kernel",
+  "packages:",
+  "  y@1.0.0:",
+  "    resolution: {integrity: sha512-Ab+/9=}",
+  "",
+].join("\n");
+const RESOLUTION_LINE = "    resolution: {integrity: sha512-Ab+/9=}";
+const VERSION_LINE = "        version: link:packages/kernel";
+
+/** `B` with its line `line` replaced by `replacement`. */
+function replaced(line: string, replacement: string): string {
+  expect(B.split("\n")).toContain(line);
+  return B.split("\n").map((each) => (each === line ? replacement : each)).join("\n");
+}
+
+const lockfile = (message: string): { code: string; message: string } => ({ code: "BOX_CI_LOCKFILE", message });
+
+describe("REQ-048/S-5 the lockfile", () => {
+  it("REQ-048/S-5/AC-8 accepts registry integrities and a link inside the repository, and refuses any other resolution", () => {
+    expect(lockfileProblems(B)).toEqual([]);
+    for (const line of [
+      "    resolution: {integrity: sha512-Ab, tarball: https://evil.example/x.tgz}",
+      "    resolution: {commit: abc, repo: https://github.com/x/y, type: git}",
+      "    resolution:",
+      "    'resolution': {tarball: x}",
+      '    "resol\\u0075tion": {tarball: x}',
+    ]) {
+      expect(plain(lockfileProblems(replaced(RESOLUTION_LINE, line))), line).toEqual([
+        lockfile("packages.y@1.0.0.resolution: resolution is not one registry integrity"),
+      ]);
+    }
+  });
+
+  it("REQ-048/S-5/AC-8 refuses file: and a link: that is not a relative path inside the repository, read whole", () => {
+    expect(plain(lockfileProblems(replaced(VERSION_LINE, "        version: file:../x")))).toEqual([
+      lockfile("importers...devDependencies.x.version: file: is refused"),
+    ]);
+    for (const line of [
+      "        version: link:/etc",
+      "        version: link:../outside",
+      "        version: link:a /../../x",
+      "        version: link:a)/../../x",
+      "        version: link:packages\n          /../../x",
+    ]) {
+      expect(plain(lockfileProblems(replaced(VERSION_LINE, line))), line).toEqual([
+        lockfile("importers...devDependencies.x.version: link: must be a relative path inside the repository"),
+      ]);
+    }
+    // A resolution value holding file: or link: gets the first reason that applies, not the resolution one.
+    expect(plain(lockfileProblems(replaced(RESOLUTION_LINE, "    resolution: file:../x")))).toEqual([
+      lockfile("packages.y@1.0.0.resolution: file: is refused"),
+    ]);
+    expect(plain(lockfileProblems(replaced(RESOLUTION_LINE, "    resolution: link:/etc")))).toEqual([
+      lockfile("packages.y@1.0.0.resolution: link: must be a relative path inside the repository"),
+    ]);
+  });
+
+  it("REQ-048/S-5/AC-8 refuses an anchor, an explicit tag and a second document", () => {
+    for (const text of [
+      replaced(VERSION_LINE, "        version: &v link:packages/kernel"),
+      replaced(VERSION_LINE, "        version: !!str link:packages/kernel"),
+      `${B}---\nz: 1\n`,
+    ]) {
+      expect(plain(lockfileProblems(text)), text).toEqual([lockfile("pnpm-lock.yaml: not one plain YAML document")]);
+    }
+  });
+});
+
+const outside = (path: string): { code: string; message: string } => ({ code: "BOX_CI_LINK", message: `${path} links outside the tree` });
+
+describe("REQ-048/S-5 committed links", () => {
+  it("REQ-048/S-5/AC-14 accepts a link that stays in the tree", () => {
+    expect(treeLinkProblems([{ path: "docs/a", target: "../README.md" }])).toEqual([]);
+  });
+
+  it("REQ-048/S-5/AC-14 refuses an absolute link, one that climbs out, one that goes through a link out, a loop and a link named node_modules", () => {
+    expect(plain(treeLinkProblems([{ path: "a", target: "/etc/factory-box/secrets/status-token" }]))).toEqual([outside("a")]);
+    expect(plain(treeLinkProblems([{ path: "a/b", target: "../../x" }]))).toEqual([outside("a/b")]);
+    expect(plain(treeLinkProblems([{ path: "a/b", target: ".." }, { path: "c", target: "a/b/.." }]))).toEqual([outside("c")]);
+    expect(plain(treeLinkProblems([{ path: "x", target: "y" }, { path: "y", target: "x" }]))).toEqual([outside("x"), outside("y")]);
+    expect(plain(treeLinkProblems([{ path: "packages/k/node_modules", target: "../../node_modules" }]))).toEqual([
+      { code: "BOX_CI_LINK", message: "packages/k/node_modules is a link named node_modules" },
+    ]);
+  });
+});
+
+describe("REQ-048/S-5 the checks' sandbox options", () => {
+  it("REQ-048/S-5/AC-11 boxCheckOptions gives the work root, the timeout, the hidden secrets, no git and the project text, nothing else", () => {
+    expect(boxCheckOptions("/w", { id: "a", command: "x", timeoutMin: 2 }, "p: 1\n")).toStrictEqual({
+      root: "/w",
+      timeoutMs: 120000,
+      hidden: ["/etc/factory-box/secrets"],
+      noGit: true,
+      projectText: "p: 1\n",
+    });
+  });
+});
+
+const BUBBLEWRAP_09 = {
+  bwrap: { path: "/usr/bin/bwrap", uid: 0, mode: 0o100755, file: true },
+  socat: { path: "/usr/bin/socat", uid: 0, mode: 0o100755, file: true },
+  version: "bubblewrap 0.9.0",
+  probe: { code: 0, output: "n1\n", nonce: "n1" },
+  agentTools: { bwrap: "/usr/bin/bwrap", socat: "/usr/bin/socat" },
+};
+
+describe("REQ-048/S-5 the box's toolchain check", () => {
+  it("REQ-048/S-5/AC-15 fx box ci needs no sandbox, so bubblewrap 0.9.0 runs commands and only agents are refused", () => {
+    expect(requiredTools(["box", "ci"])).toEqual(["node", "git", "pnpm"]);
+    expect(sandboxProblems({ platform: "linux", sandboxExec: false, linux: BUBBLEWRAP_09 }, "command")).toEqual([]);
+    expect(plain(sandboxProblems({ platform: "linux", sandboxExec: false, linux: BUBBLEWRAP_09 }, "agent"))).toEqual([
+      {
+        code: "ENGINE_SANDBOX_UNAVAILABLE",
+        message: "agents need bubblewrap >= 0.12.0 on Linux (CVE-2026-87766); found bubblewrap 0.9.0; commands still run",
+      },
+    ]);
+  });
+});

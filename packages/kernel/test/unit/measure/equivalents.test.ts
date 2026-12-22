@@ -110,7 +110,7 @@ const EXPECTED: readonly Expected[] = [
   [SANDBOX, 123, "Regex", "/(.)\\/$/", "replace(/(.)\\/+$/"],
   [SANDBOX, 133, "ConditionalExpression", "false", 'store === ""'],
   [SANDBOX, 133, "StringLiteral", STRYKER_TEXT, 'store === ""'],
-  [SANDBOX, 259, "EqualityOperator", "index <= path.length", "index < path.length"],
+  [SANDBOX, 282, "EqualityOperator", "index <= path.length", "index < path.length"],
   [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
   [WORKTREE_GIT, 21, "ConditionalExpression", "false", "base === undefined || name === undefined"],
   [WORKTREE_GIT, 21, "LogicalOperator", "base === undefined && name === undefined", "base === undefined || name === undefined"],
