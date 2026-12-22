@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, openSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, readdir, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -77,6 +79,8 @@ describe("boxGuard", () => {
     await symlink(valid, link);
     const writable = join(tempRoot, "writable.json");
     await writeRecord(writable, VALID, 0o666);
+    const groupWritable = join(tempRoot, "group-writable.json");
+    await writeRecord(groupWritable, VALID, 0o620);
     const notJson = join(tempRoot, "not-json.json");
     await writeRecord(notJson, "accepted\n");
     const format2 = join(tempRoot, "format-2.json");
@@ -93,6 +97,7 @@ describe("boxGuard", () => {
       ["missing", join(tempRoot, "missing.json"), {}],
       ["link", link, {}],
       ["mode 0666", writable, {}],
+      ["mode 0620", groupWritable, {}],
       ["not JSON", notJson, {}],
       ["format 2", format2, {}],
       ["no accepted_at", undated, {}],
@@ -102,6 +107,17 @@ describe("boxGuard", () => {
       const guarded = await guard({ env: { HOME: home, FX_BOX_RISK_FILE: file }, home, tempRoot, ...change });
       expect({ name, ...guarded }).toEqual({ name, codes: ["BOX_RISK_NOT_ACCEPTED"], notes: 1 });
     }
+    // A FIFO with no writer must not hold the open. If it does, a writer comes after five seconds: a failure, not a hang.
+    const fifo = join(tempRoot, "fifo.json");
+    execFileSync("mkfifo", [fifo]);
+    let waitedForWriter = false;
+    const writer = setTimeout(() => {
+      waitedForWriter = true;
+      closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK));
+    }, 5_000);
+    const piped = await guard({ env: { HOME: home, FX_BOX_RISK_FILE: fifo }, home, tempRoot });
+    clearTimeout(writer);
+    expect({ waitedForWriter, ...piped }).toEqual({ waitedForWriter: false, codes: ["BOX_RISK_NOT_ACCEPTED"], notes: 1 });
   });
 
   it("REQ-051/S-4/AC-2 a valid record named by the variable outside the root is ignored: refused, no note", async () => {
@@ -111,6 +127,22 @@ describe("boxGuard", () => {
     const file = join(outside, "risk-accepted.json");
     await writeRecord(file, VALID);
     expect(await guard({ env: { HOME: home, FX_BOX_RISK_FILE: file }, home, tempRoot })).toEqual({ codes: ["BOX_RISK_NOT_ACCEPTED"], notes: 0 });
+
+    // A folder whose name only begins with the root's name, and a folder link under the root that leads outside.
+    const root = join(tempRoot, "tmp");
+    await mkdir(root);
+    await mkdir(`${root}X`);
+    const beside = join(`${root}X`, "risk-accepted.json");
+    await writeRecord(beside, VALID);
+    await symlink(outside, join(tempRoot, "folder-link"));
+    const cases: [string, string, string][] = [
+      ["name prefix", beside, root],
+      ["folder link", join(tempRoot, "folder-link", "risk-accepted.json"), tempRoot],
+    ];
+    for (const [name, named, under] of cases) {
+      const guarded = await guard({ env: { HOME: home, FX_BOX_RISK_FILE: named }, home, tempRoot: under });
+      expect({ name, ...guarded }).toEqual({ name, codes: ["BOX_RISK_NOT_ACCEPTED"], notes: 0 });
+    }
   });
 
   it("REQ-051/S-4/AC-2 inside a box story run goes through with no record", async () => {
