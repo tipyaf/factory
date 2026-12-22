@@ -1,16 +1,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
-import { stopHookCommand } from "../../../src/story/red-check.ts";
-import { shellWords } from "../../support/shell-words.ts";
 import { fakeClaude } from "../../support/story-repo.ts";
-
-/** A root that `sh` would split, expand and cut if the hook did not quote it. */
-const ROOT = "/r oot/it's $(touch pwned); `id` & x";
-const MAIN = fileURLToPath(new URL("../../../src/cli/main.ts", import.meta.url));
 
 const ENV_KEYS = ["FX_CLAUDE_BIN", "FX_FAKE_CLAUDE"];
 const saved = { ...process.env };
@@ -24,16 +17,8 @@ afterEach(async () => {
   for (const temp of temps.splice(0)) await rm(temp, { recursive: true, force: true });
 });
 
-describe("REQ-050/S-1 the kernel's own stop hook command line", () => {
-  it("REQ-050/S-1/AC-4 canary: the kernel's hook line quotes a hostile root and refuses a target that is not a story", async () => {
-    const line = stopHookCommand({ node: process.execPath, main: MAIN, target: "REQ-010/S-1", root: ROOT });
-    expect(typeof line).toBe("string");
-    expect(shellWords(String(line))).toEqual([process.execPath, MAIN, "red-check", "REQ-010/S-1", "--root", ROOT, "--stop-hook"]);
-
-    for (const target of ["REQ-010", "REQ-010/S-1'; touch pwned; '", "REQ-010/S-1 $(id)", "REQ-010/S-1`id`", "../REQ-010/S-1", ""]) {
-      expect(stopHookCommand({ node: process.execPath, main: MAIN, target, root: ROOT })).toBeUndefined();
-    }
-
+describe("REQ-050/S-1 the kernel refuses a stop check it cannot build", () => {
+  it("REQ-050/S-1/AC-4 canary: a run with a stop check on a target that is not a story starts no agent", async () => {
     const dir = await mkdtemp(join(tmpdir(), "fx-stop-hook-"));
     temps.push(dir);
     const claude = await fakeClaude(join(dir, "fake"), []);

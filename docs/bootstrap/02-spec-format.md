@@ -96,6 +96,7 @@ title: Validate front matter
 component: kernel
 depends_on: [S-1]
 rules: [TST-001, TST-003]
+request_sections: [Scope]               # optional, `##` headings of request.md
 predicted_files:
   - packages/kernel/src/spec/front-matter.ts
 test_budget: { max_tests_per_ac: 3 }   # optional, overrides the project budget
@@ -121,6 +122,7 @@ Level: unit
 - **AC body**: at least one `Given`, exactly one `When`, at least one `Then`; extra lines start with `And`. Then `Level: unit | integration | e2e`. Optional `Source: need | mockup:<screen>/<state> | rule:<RULE-ID>` (default `need`).
 - **IDs**: request `REQ-<3+ digits>`; story `S-<n>`; full forms `REQ-002/S-2` and `REQ-002/S-2/AC-1`. `REQ-010` is reserved for test fixtures of the kernel and is never a real request: the loop finds a story's tests by their AC IDs, and kernel tests already use `REQ-010/S-1/AC-…` in their sources.
 - **Tests** name the full AC ID at the start of their title: `it("REQ-002/S-2/AC-1 rejects an unknown format version", …)`.
+- `request_sections` (optional) is a list of `##` headings of `request.md`, written as the text of the heading. The specs verifier of the story gets the text of those sections, in the order listed. `fx spec check` refuses a heading that `request.md` does not have (`REQUEST_SECTION_UNKNOWN`) or has more than once (`REQUEST_SECTION_AMBIGUOUS`). There is no limit on the number of headings.
 - `depends_on` lists stories of the same request; cross-request dependencies go through the request's `Notes` until W2.
 - No status, step or date in spec files: those are state records. The same holds for the plan and bootstrap documents ([03-waves.md](03-waves.md), [04-user-needs.md](04-user-needs.md), the READMEs): a status is computed from records, never written by hand ([README.md](README.md), build process rules).
 

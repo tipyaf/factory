@@ -201,6 +201,17 @@ describe("efficiency report: the script", () => {
     expect(lines(result.stdout).at(-1)).toBe("skipped lines: 3");
   });
 
+  it("REQ-050/S-2/AC-4 a state file that is there and cannot be read exits 2 with one line naming it", async () => {
+    for (const name of ["steps.jsonl", "runs.jsonl", "gates.jsonl"]) {
+      const root = stateRoot({});
+      mkdirSync(join(root, ".factory", "state", name));
+      const result = await report(root);
+      expect(result.code, name).toBe(2);
+      expect(result.stdout, name).toBe("");
+      expect(lines(result.stderr), name).toEqual([`cannot read ${join(root, ".factory", "state", name)}`]);
+    }
+  });
+
   it("REQ-050/S-2/AC-5 two runs give the same report and change no file under the root", async () => {
     const root = stateRoot({
       "steps.jsonl": jsonl([...SPECS_STEPS, { at: BEFORE, level: "story", target: "REQ-010/S-3", step: "red_refused", attempt: 1, precheck: true }]),
