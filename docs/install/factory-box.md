@@ -165,7 +165,7 @@ limactl shell factory bash /home/dev/runner-check.sh
 - Each agent run is sandboxed inside the box (bubblewrap, through Claude Code's own sandbox): it writes only in its worktree and cannot read keys or tokens.
 - `dev` has no sudo, containers are rootless (podman): nothing in the box can turn the firewall off. You have no root shell either: the recipe is the only way to change system files.
 - Ubuntu 24.04 restricts user namespaces with AppArmor; the recipe adds one profile for `/usr/bin/bwrap` only (`/etc/apparmor.d/factory-bwrap`); the system-wide switch stays on.
-- The box never runs as a CI runner for a public repository and never runs code from pull requests it did not create.
+- The repository is public. The box is never a self-hosted GitHub Actions runner (ADR-0071 decision 5): GitHub never sends it a job. Its own CI (`fx box ci`) checks only commits on the branch prefixes of `box/checks.yaml`, read from `main`, that the person asked it to check, and posts one commit status.
 
 ## Maintenance
 
