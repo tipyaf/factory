@@ -101,6 +101,15 @@ describe("fx box status with fake ports", () => {
       expect(ran.exit).toBe(1);
       expect(codesIn(ran)).toEqual([code]);
       expect(calls).toEqual([]);
+
+      const json = fakeDeps(boxDir, change);
+      const ranJson = await runStatus(json.deps, ["status", "--json"]);
+      expect(ranJson.exit).toBe(1);
+      const document = JSON.parse(ranJson.stdout) as { ok: unknown; problems: { code: string }[] };
+      expect(Object.keys(document)).toEqual(expect.arrayContaining(["ok", "repo_recipe", "box_recipe", "problems"]));
+      expect(document.ok).toBe(false);
+      expect(document.problems.map((problem) => problem.code)).toEqual([code]);
+      expect(json.calls).toEqual([]);
     }
   });
 
@@ -234,5 +243,30 @@ describe("fx box status with the real run port", () => {
     const ran = await runStatus(realDeps(boxDir, boxDir, DIRTY_ENV), ["status"]);
     expect(ran.exit).toBe(1);
     expect(codesIn(ran)).toEqual(["BOX_UNREACHABLE"]);
+  });
+
+  it("REQ-051/S-1/AC-4 a caller PATH with only relative entries, or no PATH, never runs a limactl planted in boxDir", async () => {
+    const env: [string, Record<string, string>][] = [
+      ["PATH=.", { PATH: ".", HOME: "/Users/dev" }],
+      ["no PATH", { HOME: "/Users/dev" }],
+    ];
+    for (const [label, callerEnv] of env) {
+      const boxDir = await boxDirAt(3);
+      await mkdir(join(boxDir, "host"));
+      const script = join(boxDir, "host/box-status.sh");
+      await writeFile(script, "#!/bin/bash\nlimactl shell factory bash -s\n");
+      await chmod(script, 0o755);
+      const planted = join(boxDir, "limactl");
+      const marker = join(boxDir, "PLANTED_RAN");
+      await writeFile(planted, `#!/bin/sh\n/usr/bin/touch '${marker}'\n/bin/cat <<'STATUS'\n${HEALTHY_AT("3").trimEnd()}\nSTATUS\n`);
+      await chmod(planted, 0o755);
+      const ran = await runStatus(realDeps(boxDir, boxDir, callerEnv), ["status"]);
+      const markerRan = await readFile(marker, "utf8").then(
+        () => true,
+        () => false,
+      );
+      expect({ label, markerRan }).toEqual({ label, markerRan: false });
+      expect(`${ran.stdout}${ran.stderr}`).not.toContain("recipe: box 3, repository 3");
+    }
   });
 });
