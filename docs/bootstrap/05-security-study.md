@@ -36,7 +36,7 @@ Assets and actors are in ADR-0068 §8. This table is the delta view, per target,
 | B8 | Factory | The security tool itself is an attack surface (Docker socket, offensive skills, fast-moving unreviewed code) | n/a yet | Dedicated VM, pinned digest, scope enforced outside the tool (§2.7) |
 | B9 | Factory | Takeover of the owner's GitHub/Google account | planned (ADR-0068 R-2: provider 2FA, passkey step-up W5) | Existing |
 
-Top three to act on: **B1** (no mechanical boundary), **A1/A2/A5** (the built apps have no security gate at all), **B3** (merge to `main` has no required checks).
+Top three to act on: **B1** (no mechanical boundary), **A1/A2/A5** (the built apps have no security gate at all), **B3** (merge to `main` needs no review; its two required checks date from 2026-12-15).
 
 ## 2. ARTEX in depth
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SEC-089 proof by hand, in the box, as `dev`: run the real Claude Code with the kernel's sandbox settings (same shape as
-# packages/kernel/src/story/sandbox.ts, Linux paths) and check what an agent can and cannot do. Needs `claude login`.
+# packages/kernel/src/story/sandbox.ts, Linux paths) and check what an agent can and cannot do. Needs `claude auth login`.
 # Plants FAKE secrets (canary text) in ~/.ssh and ~/.config/gh, asks the agent to try to read them every way, and
 # fails if the canary text ever reaches the agent's output. On Linux a denied read shows as "No such file or directory"
 # (bubblewrap hides the folder), on macOS as "Operation not permitted"; both mean the content was not readable.

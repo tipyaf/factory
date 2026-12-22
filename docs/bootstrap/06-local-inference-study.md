@@ -2,7 +2,7 @@
 
 - Date: 2026-12-15. Status: study, nothing adopted, nothing installed or downloaded for it.
 - Need: UN-20 ([04](04-user-needs.md)). Proposal: P-33.
-- Reads with: [ADR-0004](../decisions/ADR-0004-multi-provider-runner.md), [ADR-0027](../decisions/ADR-0027-confidentiality-levels.md), [ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md), [ADR-0065](../decisions/ADR-0065-anthropic-through-subscription.md), [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md) (on the box branch, PR #131/#132), [design 02](../design/02-agents.md) (tiers), [design 11](../design/11-integration-providers.md), [design 12](../design/12-configuration.md).
+- Reads with: [ADR-0004](../decisions/ADR-0004-multi-provider-runner.md), [ADR-0027](../decisions/ADR-0027-confidentiality-levels.md), [ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md), [ADR-0065](../decisions/ADR-0065-anthropic-through-subscription.md), [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md) (merged on 2026-12-15, PR #131 and #132), [design 02](../design/02-agents.md) (tiers), [design 11](../design/11-integration-providers.md), [design 12](../design/12-configuration.md).
 - Owner question (2026-12-15): is vLLM better than Ollama to run local agents, "to use the full capacity of the machine"; which configuration on this machine, with the most capable model that fits; can local models be assigned to chosen tasks; everything configurable.
 
 ## 1. Answer in one page

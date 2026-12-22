@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,7 +76,9 @@ async function world(dir: string): Promise<{ shell: (script: string, env?: Recor
   // GitHub runs a step without `shell:` as `bash -e <file>`.
   const shell = async (script: string, extra: Record<string, string> = {}): Promise<RunResult> => {
     await writeFile(join(dir, "step.sh"), script);
-    return run("bash", ["-e", join(dir, "step.sh")], repo, { ...env, ...extra });
+    // Not through `run`: see prepare-script.test.ts.
+    const step = spawnSync("bash", ["-e", "../step.sh"], { cwd: repo, encoding: "utf8", env: { ...process.env, ...env, ...extra } });
+    return { code: step.status ?? 1, stdout: step.stdout, stderr: step.stderr };
   };
   return { shell, repo, bin, git };
 }
