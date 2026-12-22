@@ -369,31 +369,31 @@ mutants:
     replacement: 'false'
     reason: 'A mapping comes back as the same node, and anything else is not a mapping either way.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 120
+    line: 125
     text: "const home = posix.normalize(input.home).replace(/(.)\\/+$/, \"$1\");"
     mutator: Regex
     replacement: '/(.)\/$/'
     reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 123
+    line: 128
     text: "const normalised = posix.normalize(path).replace(/(.)\\/+$/, \"$1\");"
     mutator: Regex
     replacement: '/(.)\/$/'
     reason: 'In pathProblems, posix.normalize has already collapsed repeated slashes, so at most one trailing slash is left for the pattern to drop.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 133
+    line: 138
     text: "if (store === \"\" || store.includes(\"\\n\") || !posix.isAbsolute(store)) return undefined;"
     mutator: ConditionalExpression
     replacement: 'false'
     reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 133
+    line: 138
     text: "if (store === \"\" || store.includes(\"\\n\") || !posix.isAbsolute(store)) return undefined;"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'In installStore, an empty store is not absolute, so the isAbsolute test of the same line refuses it.'
   - file: packages/kernel/src/story/sandbox.ts
-    line: 282
+    line: 287
     text: "for (let index = 0; index < path.length; index += 1) {"
     mutator: EqualityOperator
     replacement: 'index <= path.length'
