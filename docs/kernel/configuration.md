@@ -6,6 +6,8 @@
 
 ## `.factory/project.yaml`
 
+A file that does not parse as YAML (syntax error, duplicate key, second document, unresolved alias) gives `PROJECT_INVALID`, with the parser's line, and starts no agent.
+
 | Key path | Current value | Code that reads it | Validation (problem code when invalid) | Default when absent |
 |---|---|---|---|---|
 | `format` | `1` | none — see [keys read by no code](#keys-present-in-a-file-but-read-by-no-code) | — | — |

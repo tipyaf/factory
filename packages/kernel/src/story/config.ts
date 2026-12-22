@@ -138,12 +138,12 @@ export interface CostCaps {
 
 /** Reads `cost_caps:` of `project.yaml`: the USD caps and the invalid values (ADR-0066). Pure. */
 export function readCostCaps(text: string): CostCaps {
-  let data: Record<string, unknown>;
-  try {
-    data = record(parse(text));
-  } catch {
-    data = {};
+  const parsed = parseProject(text);
+  if (parsed.problem !== undefined) {
+    const unparsed = [parsed.problem];
+    return { story: null, request: null, problems: unparsed };
   }
+  const data = parsed.data;
   const caps = record(data["cost_caps"]);
   const problems: Problem[] = [];
   const read = (key: "story" | "request"): number | null => {
@@ -166,12 +166,9 @@ export interface SchedulerConfig {
 
 /** Reads `scheduler:` of `project.yaml`: the parallelism ceiling, an integer from 1 to 8. Pure. */
 export function readSchedulerConfig(text: string): SchedulerConfig {
-  let data: Record<string, unknown>;
-  try {
-    data = record(parse(text));
-  } catch {
-    data = {};
-  }
+  const parsed = parseProject(text);
+  if (parsed.problem !== undefined) return { maxParallel: 1, problems: [parsed.problem] };
+  const data = parsed.data;
   if ("scheduler" in data && (typeof data["scheduler"] !== "object" || data["scheduler"] === null || Array.isArray(data["scheduler"]))) {
     return { maxParallel: 1, problems: [problem("SCHEDULER_CONFIG_INVALID", "scheduler.max_parallel must be an integer from 1 to 8: `scheduler` must be a map", 1)] };
   }
@@ -187,12 +184,9 @@ export function readSchedulerConfig(text: string): SchedulerConfig {
 
 /** Reads `agents:` of `project.yaml`: the model and effort of each agent, and the invalid values. Pure. */
 export function readAgentSettings(text: string): AgentSettings {
-  let data: Record<string, unknown>;
-  try {
-    data = record(parse(text));
-  } catch {
-    data = {};
-  }
+  const parsed = parseProject(text);
+  if (parsed.problem !== undefined) return { settings: {}, problems: [parsed.problem] };
+  const data = parsed.data;
   const settings: Record<string, AgentSetting> = {};
   const problems: Problem[] = [];
   for (const [agent, value] of Object.entries(record(data["agents"]))) {
@@ -238,4 +232,16 @@ export function resolveAgentSettings(header: Readonly<Record<string, unknown>>, 
     ...(effort === undefined ? {} : { effort }),
     ...(project?.cacheTtl === undefined ? {} : { cacheTtl: project.cacheTtl }),
   };
+}
+
+type ParsedProject = { readonly data: Record<string, unknown>; readonly problem?: undefined } | { readonly problem: Problem };
+
+function parseProject(text: string): ParsedProject {
+  try {
+    return { data: record(parse(text)) };
+  } catch (error) {
+    const { message, linePos } = error as Error & { readonly linePos?: readonly { readonly line: number }[] };
+    const first = (message.split("\n")[0] ?? "").replace(/:$/, "");
+    return { problem: problem("PROJECT_INVALID", `.factory/project.yaml does not parse: ${first}`, linePos?.[0]?.line ?? 1) };
+  }
 }
