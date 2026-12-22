@@ -35,7 +35,7 @@ Commands once installed:
 | `fx box upgrade` | Applies a newer recipe to the box. |
 | `fx box shell` | Opens a shell as `dev` in the box. |
 | `fx box reach` | Lists or edits the private `ip:port` pairs the box may reach. |
-| `fx box accept-risk` | Records that you accept a named risk the box reports. |
+| `fx box accept-risk` | Lets project code and agents run OUTSIDE a box, on this computer: records that you accept that risk (you type `accept` in a terminal). |
 
 ## Before you start (Mac)
 
