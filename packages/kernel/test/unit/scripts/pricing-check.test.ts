@@ -115,6 +115,14 @@ describe("readPage", () => {
     ];
     for (const cells of prices) rowRefusal(pageRow("Claude Opus 5.6", cells));
   });
+
+  it("REQ-052/S-2/AC-2 refuses a second table that stands in a block quote", () => {
+    const tables: Readonly<Record<string, readonly string[]>> = {
+      "in a block quote": ["> | Model | Base input tokens |", "> | --- | --- |", "> | Claude Opus 5.6 | $9 / MTok |"],
+      "in a block quote, without outer pipes": ["> Model | Base input tokens", "> --- | ---", "> Claude Opus 5.6 | $9 / MTok"],
+    };
+    for (const [name, lines] of Object.entries(tables)) refusalOf(name, pageOf(pricingSection([OPUS]), [...lines, ""].join("\n")));
+  });
 });
 
 describe("comparePage", () => {
