@@ -68,8 +68,7 @@ async function session(sources: Readonly<Record<string, string>>, check: (sessio
       const model = await startFakeModel([{ id: "hook-git", name: "Bash", input: { command: `git -C ${shellQuote(worktree)} status`, description: "Show the git status" } }]);
       try {
         const hookCommand = [process.execPath, join(installed, "packages", "kernel", "src", "cli", "main.ts"), "red-check", TARGET, "--root", root, "--stop-hook"].map((part) => shellQuote(part)).join(" ");
-        // The names of the hook options of `buildInvocation` are the build's (S-1 Notes); both spellings are given, the one it does not read is ignored.
-        const input: InvocationInput & Record<string, unknown> = {
+        const input: InvocationInput = {
           bin: claude,
           playbook: "You do what you are told.",
           prompt: "Run the command.",
@@ -82,7 +81,6 @@ async function session(sources: Readonly<Record<string, string>>, check: (sessio
           readOnlyPaths: [],
           model: "claude-fake-model",
           env: { PATH: pathVariable, HOME: home, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: config },
-          stopCheck: { target: TARGET },
           stopHook: hookCommand,
         };
         const engine = await runEngine({ invocation: buildInvocation(input), home, baseUrl: model.url });
@@ -127,7 +125,8 @@ describe.runIf(process.platform === "darwin")("REQ-050/S-1 the Stop hook of the 
       expect(feedback, output).toBeDefined();
       expect(expected.length).toBe(2);
       expect(feedback).toContain(expected.join("\n"));
-      expect((feedback ?? "").split("\n").filter((line) => line.startsWith("- RED_"))).toEqual(expected);
+      // Claude Code may put its own words before the first line on the same line: count the problems, they are exactly the expected ones.
+      expect((feedback ?? "").match(/- RED_[A-Z]+ /g)?.length).toBe(expected.length);
     });
   }, 900_000);
 
