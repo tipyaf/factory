@@ -6,7 +6,7 @@ import { parseReasonAndCause, planOverride, readActor } from "../../gate/overrid
 import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { fingerprintText } from "../../gate/fingerprint.ts";
-import { reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
+import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
@@ -213,7 +213,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   if (!fresh) {
     const gates = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
     const reused = reusableVerdict(gates, await readRunRecords(root), await readSteps(root), stage, target, key);
-    if (reused?.verifier !== undefined && reused.fingerprints[mainPath] === fingerprintText(mainText)) {
+    if (reused?.verifier !== undefined && fingerprintMatchesPrompt(record.fingerprints[mainPath], fingerprintText(mainText))) {
       const runId = reused.verifier.reused_from ?? reused.verifier.run_id;
       const applied = applyVerdict(record, reused.verifier.items, runId);
       return { record: { ...applied, verifier: { ...applied.verifier, key, reused_from: runId } } };

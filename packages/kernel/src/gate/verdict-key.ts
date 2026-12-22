@@ -26,11 +26,16 @@ export function verdictKey(input: VerdictKeyInput): string {
   return `sha256:${hash.digest("hex")}`;
 }
 
+/** Whether the story file fingerprinted in the new record is the text rendered into the prompt. Pure. */
+export function fingerprintMatchesPrompt(fingerprint: string | undefined, renderedFingerprint: string): boolean {
+  return fingerprint === renderedFingerprint;
+}
+
 /** The latest gate record of the stage and target when it holds the key and its verifier run is on record; otherwise undefined. Pure. */
 export function reusableVerdict(records: readonly GateRecord[], runs: readonly RunRecord[], steps: readonly StepRecord[], stage: Stage, target: string, key: string): GateRecord | undefined {
   const latest = records.filter((record) => record.stage === stage && record.target === target).at(-1);
   const verifier = latest?.verifier;
-  if (latest === undefined || verifier === undefined || latest.overridden || verifier.key !== key) return undefined;
+  if (latest === undefined || verifier === undefined || latest.overridden || verifier.key !== key || !Array.isArray(verifier.items)) return undefined;
   const runId = verifier.reused_from ?? verifier.run_id;
   const ran = runs.some((run) => run.run_id === runId && run.agent === "verifier" && run.step === "verify" && run.target === target);
   const stepped = steps.some((step) => step.step === "verify" && step.run_id === runId && step.stage === stage && step.target === target);
