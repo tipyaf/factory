@@ -145,11 +145,15 @@ const BOX_INSTALL_ENTRY = fileURLToPath(new URL("../cli/box-install-main.ts", im
 
 /** The box's own loop store, made 0700 when missing; `undefined` when it is a link, not a folder, or not the user's. */
 async function boxLoopStore(home: string): Promise<{ store: string; options: StoreOptions } | undefined> {
-  const store = join(home, ".local", "share", "factory-box", "loop-store");
-  await mkdir(dirname(store), { recursive: true });
-  await mkdir(store, { mode: 0o700 }).catch(() => undefined);
-  const stat = await lstat(store).catch(() => undefined);
-  if (stat === undefined || stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid?.()) return undefined;
+  const parent = join(home, ".local", "share", "factory-box");
+  const store = join(parent, "loop-store");
+  await mkdir(dirname(parent), { recursive: true }).catch(() => undefined);
+  // Each folder of the fixed path is made when missing and must be the user's own folder, not a link.
+  for (const folder of [parent, store]) {
+    await mkdir(folder, { mode: 0o700 }).catch(() => undefined);
+    const stat = await lstat(folder).catch(() => undefined);
+    if (stat === undefined || stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid?.()) return undefined;
+  }
   const projects = join(store, "projects");
   const linked = await lstat(projects).then((entry) => entry.isSymbolicLink(), () => false);
   return { store, options: { readable: [store], ...(linked ? {} : { writable: [projects] }), env: { npm_config_store_dir: store } } };
