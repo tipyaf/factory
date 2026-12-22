@@ -309,3 +309,10 @@ lots:
     depends_on: []
     estimate: { build_usd: 4, gates_usd: 0.5 }
     summary: "Kernel hotfix (hotfix lane ADR-0067, finding 1 of the verification of PR #184): a `project.yaml` that does not parse gives `PROJECT_INVALID` with the parser's line from the agent settings, cost caps and scheduler readers, and no agent starts"
+  - id: "hotfix-REQ-054"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-054]
+    depends_on: []
+    estimate: { build_usd: 6, gates_usd: 0.5 }
+    summary: "Kernel hotfix (hotfix lane ADR-0067, merge condition 2(iii) of PR #186): a command of the story loop that ends with 126 (sandbox refusal) fails its step: story tests, linter, type check and review proofs; nothing is committed, and a refused run is never read as a test result"
