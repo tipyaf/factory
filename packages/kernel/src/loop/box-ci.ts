@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { appendFile, chmod, link, lstat, mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import {
   checkStatus,
   gateStatus,
@@ -81,6 +81,7 @@ interface Context {
   held: boolean;
   lockText: string;
   workChecked: boolean;
+  leftovers: Problem[];
   recording: boolean;
   main: string;
   checks: readonly BoxCheck[];
@@ -89,16 +90,28 @@ interface Context {
   resultsGid: number;
 }
 
-/** Removes `path` on its own: a walk that opens each folder (a check may leave one at mode 000), then `rm`. */
-async function removeTree(path: string): Promise<void> {
-  const walk = async (entry: string): Promise<void> => {
-    const info = await lstat(entry).catch(() => undefined);
-    if (info?.isDirectory() !== true) return;
-    await chmod(entry, info.mode | 0o700);
-    for (const child of await readdir(entry)) await walk(join(entry, child));
-  };
-  await walk(path);
-  await rm(path, { recursive: true, force: true });
+/** Runs `file` with `args` on its own: no shell, a fixed environment; rejects when it exits non-zero. */
+function tool(file: string, args: readonly string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { cwd: "/", env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, maxBuffer: 1024 * 1024 }, (error) => {
+      if (error === null) resolve();
+      else reject(error);
+    });
+  });
+}
+
+/**
+ * Removes the absolute `path` on its own, however deep it is and whatever modes a check left (REQ-048/S-5, AC-11): a folder is
+ * opened with `chmod -R u+rwx` (its failure is not the verdict), then `rm -rf` removes it; both walk by file descriptors, so a
+ * name longer than PATH_MAX does not stop them, and neither follows a link met in the walk. A path that is not a folder (a link,
+ * a file) is only removed, never opened: `chmod` would follow a link given on its command line.
+ */
+export async function removeTree(path: string): Promise<void> {
+  if (!isAbsolute(path)) throw new Error(`removeTree needs an absolute path: ${path}`);
+  const info = await lstat(path).catch(() => undefined);
+  if (info === undefined) return;
+  if (info.isDirectory()) await tool("/bin/chmod", ["-R", "u+rwx", "--", path]).catch(() => undefined);
+  await tool("/bin/rm", ["-rf", "--", path]);
 }
 
 async function acquireLock(lock: string, ports: BoxCiPorts, ctx: Context): Promise<boolean> {
@@ -213,6 +226,7 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     held: false,
     lockText: "",
     workChecked: false,
+    leftovers: [],
     recording: false,
     main: "",
     checks: [],
@@ -318,7 +332,14 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
     return { exit: 2, problems: [problem("BOX_CI_WORK_UNSAFE", `${workParent} must be a 0700 folder of this user`, 1)] };
   }
   ctx.workChecked = true;
-  for (const entry of await readdir(workParent)) await removeTree(join(workParent, entry));
+  const own = new Set([sha, `${sha}.store`, `${sha}.proxy`]);
+  for (const entry of await readdir(workParent)) {
+    // Only this commit's own folders must be gone before the run; another commit's leftover is kept as a problem and the run goes on.
+    await removeTree(join(workParent, entry)).catch((error: unknown) => {
+      if (own.has(entry)) throw error;
+      ctx.leftovers.push(problem("BOX_CI_CLEANUP", `${join(workParent, entry)} could not be removed: ${errorCode(error)}`, 1));
+    });
+  }
   const work = join(workParent, sha);
   const store = join(workParent, `${sha}.store`);
   await mkdir(store, { mode: 0o700 });
@@ -358,7 +379,7 @@ async function writeResults(file: string, line: string, ctx: Context): Promise<v
 /** Step 14: removes the work folders, appends the record, then removes the lock. */
 async function end(input: BoxCiInput, ports: BoxCiPorts, ctx: Context, outcome: BoxCiOutcome): Promise<BoxCiOutcome> {
   const { sha, clone, workParent, results } = input;
-  const problems = [...outcome.problems];
+  const problems = [...outcome.problems, ...ctx.leftovers];
   if (ctx.workChecked) {
     for (const path of [join(workParent, sha), join(workParent, `${sha}.store`), join(workParent, `${sha}.proxy`)]) {
       await removeTree(path).catch((error: unknown) => {

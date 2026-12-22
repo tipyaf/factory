@@ -53,8 +53,10 @@ is "sysctl fs.suid_dumpable" "0" "$(sysctl -n fs.suid_dumpable 2>&1)"
 # Units.
 for u in factory-ci.path factory-ci.service; do
   is "$u exists (LoadState)" "loaded" "$(systemctl show -p LoadState --value "$u" 2>&1)"
-  is "$u enabled" "enabled" "$(systemctl is-enabled "$u" 2>&1)"
 done
+is "factory-ci.path enabled" "enabled" "$(systemctl is-enabled factory-ci.path 2>&1)"
+# The service has no [Install]: only the path unit starts it, so boot never waits for a run.
+is "factory-ci.service static (not enabled)" "static" "$(systemctl is-enabled factory-ci.service 2>&1)"
 svc=factory-ci.service
 families="$(systemctl show -p RestrictAddressFamilies --value "$svc" 2>&1 | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ')"
 is "$svc RestrictAddressFamilies (sorted)" "AF_INET AF_INET6 AF_NETLINK AF_UNIX " "$families"

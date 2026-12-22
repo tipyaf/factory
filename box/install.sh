@@ -31,6 +31,7 @@ INBOX="$STATE/inbox"
 INBOX_KEY_DIR="$CONF/inbox-key"
 INBOX_KEY="$INBOX_KEY_DIR/key.pem"
 CI_HOME=/var/lib/factory-ci
+CI_WORK="$CI_HOME/work"
 CI_REPO="$CI_HOME/repo"
 CI_RESULTS=/var/lib/factory-ci-results
 CI_SPOOL=/var/spool/factory-ci
@@ -108,7 +109,13 @@ token_move() {
 }
 if token_move; then log "status token: installed"; else log "status token: not installed (first failed check: $token_move_fail)"; fi
 # In every case: every inbox entry and the temp folder are removed; after a failed check the current token stays.
-find "$INBOX" -mindepth 1 -delete
+# The inbox is moved aside and made again, so a `dev` process that keeps writing in it cannot stop the recipe (a `find -delete`
+# fails when an entry appears during the walk); the old folder is removed at best, and again at the next provision.
+rm -rf "$STATE"/inbox-old.* || log "inbox: an old inbox folder could not be removed (a dev process keeps writing in it)"
+old_inbox="$STATE/inbox-old.$$"
+mv -T "$INBOX" "$old_inbox"
+mkdir "$INBOX"; chown root:"$BOX_USER" "$INBOX"; chmod 0730 "$INBOX"
+rm -rf "$old_inbox" || log "inbox: the old entries could not all be removed (left in $old_inbox until the next provision)"
 if [ -n "$token_move_tmp" ]; then rm -rf "$token_move_tmp"; fi
 if [ -f "$SECRETS/status-token" ]; then
   token_hash="$(head -n 1 "$SECRETS/status-token" | tr -d '\n' | sha256sum)"
@@ -351,12 +358,21 @@ if [ ! -e "$CI_REPO" ]; then
 fi
 runuser -u ci -- git -C "$CI_REPO" config remote.origin.tagOpt --no-tags
 # Once, from a provision of an older recipe: the first install of version 3 fetches through the registry window.
-if [ "$prev_recipe_version" != 3 ]; then
+case "$prev_recipe_version" in ''|*[!0-9]*) prev_version_number=0 ;; *) prev_version_number="$prev_recipe_version" ;; esac
+if [ "$prev_version_number" -lt 3 ]; then
   log "runner clone: removing node_modules and repo.store (previous recipe version '${prev_recipe_version}')"
   runuser -u ci -- rm -rf "$CI_REPO/node_modules" "$CI_HOME/repo.store"
 fi
 # A lock left by a run that died with the box (no `ci` process alive).
-if [ -z "$(pgrep -u ci || true)" ]; then runuser -u ci -- rm -f "$CI_REPO/.git/factory-box-ci.lock"; fi
+# The same moment: whatever a check left in the work folder (a tree nested past PATH_MAX, a folder at mode 000) is removed, so a
+# re-provision always repairs a box whose runs stopped on a leftover. `chmod` and `rm` walk by descriptors and follow no link.
+if [ -z "$(pgrep -u ci || true)" ]; then
+  runuser -u ci -- rm -f "$CI_REPO/.git/factory-box-ci.lock"
+  if [ -d "$CI_WORK" ] && [ ! -L "$CI_WORK" ]; then
+    runuser -u ci -- /bin/chmod -R u+rwx -- "$CI_WORK" || log "work folder: chmod did not reach every entry"
+    runuser -u ci -- /usr/bin/find "$CI_WORK" -mindepth 1 -maxdepth 1 -exec /bin/rm -rf -- {} + || log "work folder: some entries could not be removed"
+  fi
+fi
 
 # 6d. Box CI units and runner (REQ-048) -------------------------------------------------------------------
 # One spool file per start. The script exports and sets no environment variable, and the unit sets no Environment=:
@@ -377,11 +393,12 @@ for p in "$spool"/*; do
   if [ ! -e "$p" ] && [ ! -L "$p" ]; then continue; fi
   if [ -L "$p" ] || [ ! -f "$p" ]; then
     name="${p##*/}"
-    if ! mv -T -- "$p" "$spool/.bad-$name.$(date +%s%N)" 2>/dev/null; then
+    # The new name never holds the old one (a name of 231 to 255 bytes would pass 255 bytes); the old name goes to the journal.
+    if ! mv -T -- "$p" "$spool/.bad.$(date +%s%N).$$" 2>/dev/null; then
       say "$(printf 'cannot rename spool entry %q (not a regular file): box CI stops until it is removed' "$name")"
       exit 1
     fi
-    say "$(printf 'spool entry %q is not a regular file: renamed .bad-<name>.<time>' "$name")"
+    say "$(printf 'spool entry %q is not a regular file: renamed .bad.<time>.<pid>' "$name")"
   fi
 done
 # 2. Regular files whose name is not a 40-hex sha: deleted, each with a journal line.
@@ -431,10 +448,12 @@ BOXEOF
 # network namespace may not cover in a Lima vz VM; AF_NETLINK keeps bwrap's loopback setup working.
 # TimeoutStartSec=82min: main's install 10 + the commit's install 10 + main's check timeouts 47 (box/checks.yaml) + 15;
 # change it with those timeouts, in the same pull request (runner-check.sh asserts it).
-# [Install]: enabled like the path unit; a start at boot with an empty spool exits 0 at once.
+# No [Install]: only factory-ci.path is enabled (its glob catches a file already there at boot), so boot never waits for a run.
 cat > /etc/systemd/system/factory-ci.service <<'BOXEOF'
 [Unit]
 Description=Factory box CI: one spool file
+After=network-online.target factory-box-firewall.service
+Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
@@ -448,12 +467,12 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 UMask=0077
 LimitCORE=0
 TimeoutStartSec=82min
-
-[Install]
-WantedBy=multi-user.target
 BOXEOF
 systemctl daemon-reload
-systemctl enable factory-ci.service factory-ci.path >/dev/null 2>&1
+# A previous recipe version enabled the service too: its link is removed.
+rm -f /etc/systemd/system/multi-user.target.wants/factory-ci.service
+systemctl daemon-reload
+systemctl enable factory-ci.path >/dev/null 2>&1
 systemctl start factory-ci.path
 
 # 6e. The recipe's own root canaries (REQ-048), logged ------------------------------------------------------
