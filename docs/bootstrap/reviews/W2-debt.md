@@ -1,0 +1,141 @@
+# W2 debt register
+
+- Date: 2026-12-22 (lot 2.20). Source: the close-out debt audit of `main` at `a493f1cb`; 84 open rows, each with one decision. The 51 with no trace in the repository come first, then the partly traced, then the traced.
+- Paths without a prefix are under `packages/kernel/src/` or `packages/kernel/`. Severity `n/r`: not rated.
+- The W3 candidates noted on 2026-12-22 (verify reports of pull requests 181, 185, 186 and 188, the Linux socket test, the sign-in command) are rows of this table.
+
+## W3 lot groups
+
+Each group becomes one or more requests when W3 is planned; the plan is not changed here.
+
+| Group | Covers |
+|---|---|
+| debt-kernel | story loop, landing, specs commands, readers of project files |
+| debt-gates | deterministic gates, specs-gate checks, story texts |
+| debt-tests | mutation score, weak or platform-only tests |
+| debt-security | sandbox, records of a public repository, box CI bypasses |
+| debt-box | factory box and installer |
+| debt-ci | CI scripts and reports |
+
+## Audit rows
+
+| id | severity | defect | file:line | decision |
+|---|---|---|---|---|
+| D-12 | LOW | `workspace.test.ts` / `probe-cli.test.ts` race on `.spike-probe-*` in the repo root (load flake: REQ-001 AC-1/AC-2; ENOENT in repo copy) | `packages/spike/test/integration/probe-cli.test.ts:94` | fixed in lot 2.20 |
+| D-20 | LOW | Chained `.only/.skip/.todo` after an exempt `describe.runIf` in the host folder passes DISABLED_TEST; `it.skipIf(process.platform)` exempts a whole … | `check/test-rules.ts:87` | W3 debt-gates |
+| D-22 | LOW | Specs gate does not require `scripts/macos-integration-tests.txt` in `predicted_files` when a story adds `withStoryRepo` tests (5 occurrences) | `packages/kernel/playbooks/test-author.md:46` | W3 debt-gates |
+| D-24 | LOW | `storyCommits` uses `diff-tree` without `-z` (quoted paths escape COMMIT_ORDER) and `rev-list --no-merges` (merge commits invisible) | `packages/kernel/src/loop/land.ts:25` | W3 debt-kernel |
+| D-25 | LOW | Check-then-merge gap at landing: a commit added during the gate is merged unchecked (pre-existing) | `packages/kernel/src/loop/land.ts:120-143` | W3 debt-kernel |
+| D-27 | LOW | `host-tests.ts` hardening: symlink/gitlink/mode-only changes exempt by name; coverage reads host test titles; test-file regex defined twice | `packages/kernel/src/loop/request-check.ts:63` | W3 debt-gates |
+| D-28 | MEDIUM | `fx spec breakdown` on a request without a `## Stories` section runs planner and verifier, then fails in `amendSpec` (SECTION_MISSING not filtered) | `packages/kernel/src/loop/amend.ts:145-147` | REQ-055 (in build) |
+| D-29 | n/r | Merge-conflict on union-type additions (e.g. `StepName`) between parallel integrations: no retry cause fits; land could auto-resolve | `loop/land.ts:136-139` | W3 debt-kernel |
+| D-33 | n/r | fx runs started as session background tasks die; always detach (nohup setsid) | — | lot 2.20, `reviews/W2.md` |
+| D-38 | LOW | REQ-033 advisories: `parseBacklog` YAML warning on stderr; `readWorld` decides started/baseMoved in the io layer instead of pure functions | `packages/kernel/src/story/schedule-world.ts:78-81` | W3 debt-kernel |
+| D-39 | LOW | REQ-026/S-2 advisory: pure decision `sandboxPath` lives in the io folder `src/engine/env.ts` | `packages/kernel/src/engine/env.ts:66` | W3 debt-kernel |
+| D-41 | LOW | FIX-95 `worktreeOf` fails on paths with a newline, so `git()` runs without GIT_DIR pinning (unreachable today) | `packages/kernel/src/story/worktree-git.ts:18` | dropped: a risk already accepted, the path cannot be reached today |
+| D-43 | LOW | FIX-99 / FIX-100 hiddenPaths with two roots untested end to end; `FX_EXTRA_SESSIONS_ROOT` undocumented, relative value silently dropped | `engine/sandbox-paths.ts:188-198` | W3 debt-security |
+| D-49 | LOW | verify-161 (REQ-044) kernel robustness: wrong-shaped JSON record crashes `fx status` (tokenTotal); `show()/names()` read any git error as absent; … | `measure/status.ts` | W3 debt-kernel |
+| D-50 | NIT | verify-161 nits: runCheck splits the message on `: `; `pr_opened` url passed unvalidated to `gh pr view`; renderer prints `2.0` as `2`; `--wave W9` … | `cli/commands/status.ts` | W3 debt-kernel |
+| D-51 | LOW | verify-164 (REQ-046): `filesUnder` changed kernel-wide outside predicted_files; `baselineFailures` runs host tests without `isHostTest` filter; … | `loop/story-tests.ts:110` | W3 debt-kernel |
+| D-52 | NIT | verify-164 nits: leftover red-time cast in integrity.test.ts; AC-2-titled test checks list sort; `mayChange own.length <= 1` unstated; AC ids sorted … | `story/fix.ts:117` | W3 debt-kernel |
+| D-53 | LOW | verify-166 (REQ-032) LOW: designer-written checklist outside quoted data (`prompts.ts:422`); readiness hint `fx design validate` refused … | `cli/commands/design.ts:16` | W3 debt-kernel |
+| D-54 | LOW | verify-166 record-keeping LOW/NIT: amendment trail understates S-6/S-7 edits; short sha in a correction record; bidi controls unescaped; unused … | — | dropped: it concerns past records, which are append-only |
+| D-55 | LOW | verify-159 (REQ-031): corrections record names the wrong commit (c078984 -> 381a2f8); S-3 and S-6 ran past the 5 USD story cap with no recorded ruling | — | lot 2.20, `reviews/W2.md` |
+| D-56 | NIT | verify-159 nits: `neutralise` handles only CR/LF/CRLF; hidden-write defence only in `planner.ts`; project.yaml comment alignment; correction … | `story/prompts.ts:349` | W3 debt-kernel |
+| D-59 | LOW | verify-162 (REQ-046 specs): second paid attempt kept in the fix round (documented); `commitAll` (`git add -A`) does not exclude the host folder … | `packages/kernel/src/loop/worktree.ts:44` | W3 debt-kernel |
+| D-62 | LOW | verify-153 R3-L4: S-4 amend cf4c4f7 gated without the specs verifier | — | dropped: a past amendment of a landed story, nothing left to change |
+| D-67 | LOW | verify-148 (REQ-041): S-2/AC-3 `rm .fx/proofs` untested on run-failure, pause, invalid-review exits | `loop/review.ts` | W3 debt-tests |
+| D-72 | LOW | verify-131/132 (box) LOW: ADR amendment 14 wording; `template-check.sh` not run by CI; `box-status.sh` reports only the full firewall unit; … | `box/host/box-up.sh:53` | W3 debt-box |
+| D-82 | LOW | REQ-034 specs verify residuals: restart append order; `fx request pr` push needed for `pr_opened` on main; unguarded `fx story run` between restart … | — | W3 debt-kernel |
+| N-1 | MEDIUM | A test command that writes no report still gives a committed red (verify-pr-188 f1) | `packages/kernel/src/story/red.ts:113` | REQ-055 (in build) |
+| N-2 | MEDIUM | A failed provision hides the recipe version: BOX_AHEAD refusal lost (verify-pr-186 round 2 f1); MUST be fixed before recipe 5 Must be fixed before any recipe 5. | `box/install.sh:19` | W3 debt-box |
+| N-16 | LOW | Replay writes outside the replay tree if `scripts/` is a committed symlink (175 L-3) | `packages/kernel/src/loop/review.ts:83-90` | W3 debt-security |
+| N-17 | LOW | Predicted-file test-folder check void for a component path ending `/` or `.` (175 L-4) | `packages/kernel/src/gate/decisions.ts:36` | W3 debt-gates |
+| N-18 | LOW | Weak assertions in fix-budget-host and correct-route (175 L-5) | `test/integration/story/fix-budget-host.test.ts:40` | W3 debt-tests |
+| N-19 | LOW | Stop-hook fail-open canary runs only on macOS (181 LOW-A) | `test/integration/story/red-check.test.ts` | W3 debt-tests |
+| N-20 | LOW | efficiency-report has no `--since`: no comparable baseline; header lacks three kinds (181 LOW-B, LOW-C) | `scripts/efficiency-report.ts:158-197` | W3 debt-ci |
+| N-21 | LOW | Reused verdict still hidden by some commands (181 LOW-D) | `loop/design-session.ts:75-82` | W3 debt-kernel |
+| N-22 | LOW | REQ-050/S-2 story no longer describes the script output (181 LOW-E) | `.factory/requests/REQ-050/stories/S-2.md:25` | W3 debt-gates |
+| N-23 | LOW | Box CI: links differing only in invalid UTF-8 bytes bypass the link rule (178 L-1) | `packages/kernel/src/loop/box-ci.ts:210` | W3 debt-security |
+| N-24 | LOW | Unbounded output of a sandboxed command crashes the kernel above ~512 MiB (178 L-2) | `packages/kernel/src/loop/sandboxed.ts` | W3 debt-security |
+| N-28 | LOW | box-up.sh ignores LIMA_HOME; fixed SSH port blocks a second box | `box/lima/factory.yaml:23` | W3 debt-box |
+| N-29 | LOW | A land conflict on one file costs a whole story redo | `packages/kernel/src/loop/land.ts:136-139` | W3 debt-kernel |
+| N-30 | LOW | pricing-page: quadratic regex on a line of spaces; leading zero accepted; atomic write untested; readPage heading variants (184 f2-5) | `packages/kernel/src/measure/pricing-page.ts:20` | W3 debt-ci |
+| N-31 | LOW | Pricing workflow: `gh pr list` has no --limit; a load failure reads as "absent or retired model" (185 N1, N2) | `.github/workflows/pricing-check.yml:62` | W3 debt-ci |
+| N-32 | LOW | Box installer and guard: untested branches; `~/.local` link followed; unescaped `$()` in the install line; code 127 read as missing limactl (186 f3-f6) | `packages/kernel/src/loop/request-check.ts:156-160` | W3 debt-box |
+| N-33 | LOW | Signed manifest with NUL bytes accepted; `accepted_at` any string (186 f8, f9) | `scripts/install.sh:116` | W3 debt-box |
+| N-34 | LOW | A missing HOME or TMPDIR gives a raw ENOENT exit 2 (fails closed) | `packages/kernel/src/cli/main.ts:28-35` | W3 debt-kernel |
+| N-36 | LOW | Unresolved alias gives line 1 while docs promise the parser line; schedule path on a broken file untested; command list incomplete (187 f1-f3) | `packages/kernel/src/story/config.ts:245` | W3 debt-kernel |
+| N-37 | LOW | Refused (126) run: fix-round guard untested; land drops the message; request check attributes failures from a refused report; PROOF message and whole-review failure (188 f2-f6) | `packages/kernel/src/loop/fix.ts:104` | W3 debt-kernel |
+| N-38 | LOW | No CI test proves Unix socket and network denial for Linux agents (AC-9 is darwin only) | `packages/kernel/test/integration/host/agent-sandbox.test.ts:68` | W3 debt-security |
+| N-39 | LOW | REQ-045/S-2 text does not name the sockets and `claude-empty-*` folders Claude Code makes outside the session folder | — | W3 debt-gates |
+| N-40 | LOW | Platform guard false positive on a literal inside a test assertion (residue of D-21) | `scripts/test-platform.ts:14-28` | W3 debt-gates |
+| N-41 | LOW | Docs still say `claude login` (command is `claude auth login`) | `box/README.md:20` | fixed in lot 2.20 |
+| N-45 | INFO | A sandbox failure in a box was hidden by tests with a fake `run`: such stories need one real run (lesson of REQ-051/S-5); box recipes need a rehearsal on a throwaway VM | — | lot 2.20, `reviews/W2.md` |
+| D-32 | n/r | Cost caps mix specs-gating and build spend; committed story cap 5 USD too low once a restart is needed; amend mid-review voids a paid review; lot … | — | lot 2.20, `reviews/W2.md` |
+| D-37 | LOW | REQ-045/S-2 lows: `scripts/check-toolchain-pins.ts` throws (EISDIR/EACCES) on an unreadable `box/versions.env`; no live canary for `/run/user/<uid>` … | `scripts/check-toolchain-pins.ts:31` | W3 debt-box |
+| D-42 | LOW | FIX-85 REQ-032/S-7 breakdown readiness skips the gateStatus rule: reason `stale` instead of `not-gated` for a file added after the gate | `packages/kernel/src/story/design.ts:23-28` | W3 debt-kernel |
+| D-83 | INFO | REQ-034 build verify: appended state-only commit could carry a forged `request_checked` record (inherent to in-repo records) | — | W3 debt-kernel |
+| N-15 | LOW | Aliased import of a platform wrapper and other call forms escape the guard (175 L-2) | `scripts/test-platform.ts:68-70` | W3 debt-gates |
+| N-43 | INFO | Box "First box run" and factory-box/gate deferred (user ruling); box does not post a status | `docs/install/factory-box.md` | lot 2.20, `reviews/W2.md` |
+| N-44 | LOW | Claude Code pin 2.1.307 predates the 5.6 models (32K max_tokens, 200K window) | `box/versions.env` | W3 debt-box |
+| D-13 | LOW | Stryker excludes tests that read source text (`run-specs-plan.test.ts`, `equivalents.test.ts`); equivalent mutants are pinned by line number and … | `measure/mutation.ts:104-130` | W3 debt-tests |
+| D-14 | MEDIUM | `green.ts` computes the changed files before refreshing intent-to-add: a moved file reads as unclassified and burns `max_green_runs` | `packages/kernel/src/loop/green.ts:42` | W3 debt-kernel |
+| D-15 | LOW | Green start discards uncommitted inputs made outside the sandbox (REQ-042 lockfile lost once) | `packages/kernel/src/loop/discard.ts:9-14` | W3 debt-kernel |
+| D-16 | MEDIUM | Fix-round test author does not see the review finding text (RED_AC_UNCOVERED / PROOF_STILL_FAILS root cause) | `packages/kernel/src/story/prompts.ts:191` | W3 debt-kernel |
+| D-18 | LOW | Defect output and kernel-written records carry absolute home paths (up to 4000 chars into `steps.jsonl`) | `loop/util.ts:12` | W3 debt-security |
+| D-19 | MEDIUM | `if (...) { it(...) }` wrapper evades DISABLED_TEST / TST-003 entirely | `packages/kernel/src/check/test-rules.ts:88-99` | W3 debt-gates |
+| D-23 | LOW | Specs gate does not list existing tests that pin a changed prompt/template text ('Existing tests to update', FIX-CANDIDATE 9) | `playbooks/spec-writer.md:34` | W3 debt-gates |
+| D-60 | LOW | verify-153 (REQ-043) residuals: macOS firmlink path lifts context-guard write bounds; `preflight.ts` ignores git exit status and accepts a line added … | `scripts/context-guard.mjs` | W3 debt-security |
+| D-61 | LOW | verify-153 R3D-L1 / FIX-CANDIDATE: `npx --verbose cowsay -p vitest` passes (switch before the command + `-p <declared>` hides the command) | `scripts/npx-check.ts` | W3 debt-gates |
+| D-63 | LOW | verify-154 (REQ-042) TS 7 workarounds: type-aware lint on TS 6.0.3 via alias; no tracked removal of `typescript6` alias, `.pnpmfile.cjs`, Stryker … | — | W3 debt-ci |
+| D-76 | NIT | verify-156 R2-N1: P-40 says four requests have `request_checked` with no `pr_opened`; the count is five | `docs/bootstrap/04-user-needs.md` | fixed in lot 2.20 |
+| D-77 | LOW | verify-156 R2-L1: P-40/P-37 promise a weekly/CI exit-check that lot 2.19 no longer delivers (moved to 2.20) | `.github/workflows/exit-check.yml:4-5` | fixed in lot 2.20 |
+| D-85 | LOW | Orphan remote branches: 163 remote branches, 160 already merged into origin/main; 2 unmerged dependabot TypeScript 7.0.2 branches; stale local … | — | lot 2.20, branch clean-up |
+| N-3 | MEDIUM | No wall-clock limit on an agent run (review hung twice in REQ-048) | `engine/claude-code-run.ts` | W3 debt-kernel |
+| N-4 | LOW | The disabled-test check misses a command dropped on Linux by a conditional array (verify-pr-171 LOW-1) | `packages/kernel/test/integration/host/command-sandbox-own-tests.test.ts:33-35` | W3 debt-gates |
+| N-5 | LOW | Platform-neutral assertions moved into darwin blocks (verify-pr-171 LOW-2) | `host/request-check-install.test.ts:82` | W3 debt-tests |
+| N-6 | LOW | REQ-033 non-macOS branches of "never skipped" ACs run nowhere (verify-pr-172 L-1) | — | W3 debt-tests |
+| N-7 | LOW | `syncDirty` ignores all `.fx/`; a staged rename into it hides its source (172 L-2) | `packages/kernel/src/story/sync.ts:100` | W3 debt-kernel |
+| N-9 | LOW | `baseMovedFiles` broader than spec; guard looser than spec (172 L-5, L-6) | `packages/kernel/src/story/schedule-world.ts:214` | W3 debt-kernel |
+| N-10 | LOW | REQ-028/S-7 text no longer matches the pid-named probe folder (172 L-7) | `.factory/requests/REQ-028/stories/S-7.md:21` | W3 debt-gates |
+| N-11 | LOW | No command withdraws one review proof of an unlanded story | — | W3 debt-kernel |
+| N-12 | LOW | `landStep` ignores overrides.jsonl | `packages/kernel/src/loop/land.ts:120-143` | W3 debt-kernel |
+| N-13 | LOW | macOS check sandbox blocks setuid /bin/ps; document in test rules | — | W3 debt-gates |
+| N-14 | LOW | `fx plan check` does not scan requests with no plan lot | `check/exit-check.ts` | W3 debt-kernel |
+| N-35 | LOW | Readers that hide a broken project.yaml: gates.verify, loop config, budget, context config; unreadable file read as absent | `story/config.ts` | W3 debt-kernel |
+| N-42 | LOW | Nested `fx` inside bwrap refuses its toolchain check | `host/command-sandbox-own-tests.test.ts:32-35` | W3 debt-tests |
+
+## Other W3 work from the close-out
+
+| id | severity | defect | file:line | decision |
+|---|---|---|---|---|
+| C-MUT | MEDIUM | Full mutation score 79.36 % on `a493f1cb`, under the 80 % of ADR-0014 (not blocking); 40 of 122 files under 80 %. Test-only stories, the four files near 0 % first: `schedule-lines.ts`, `schedule-format.ts`, `pricing-probe.ts`, `status-format.ts`; also `check/test-rules.ts`, `story/amend.ts`, `story/correct.ts`, `story/green.ts`, `story/prompts.ts` | `packages/kernel/src/story/schedule-lines.ts` | W3 debt-tests |
+| F-1 | LOW | A request.md without `## Stories` is accepted by the breakdown, architect and specs stages, then refused by the amendment that follows (demonstration request REQ-055) | `packages/kernel/src/story/planner.ts` | W3 debt-kernel |
+| F-3 | LOW | No intake command, and no recorded "design not applicable" for a bug: both happen outside the kernel's records (demonstration request REQ-055) | — | W3 debt-kernel |
+| F-41 | LOW | The diagnosis's recommendation is printed but not given to the rerun (second half of the W2 finding of PR #65) | `loop/run.ts:119` | W3 debt-kernel |
+| C-LOT24 | LOW | Advisory findings of lot 2.4: `CHECKLIST_MISSING` has an empty path; kind decisions in the io layer were not checked | `loop/amend.ts:176` | W3 debt-kernel |
+| C-EFFORT | n/r | The reviewer's effort trial says "then decide" and no decision is recorded | `.factory/project.yaml:24` | lot 2.20, `reviews/W2.md` |
+
+## Not re-checked
+
+The audit could not settle 21 older rows either way: D-17, D-30, D-31, D-34, D-35, D-57, D-58, D-65, D-66, D-70, D-73, D-75, D-78, D-79, D-80, D-81, D-84, N-8, N-25, N-26, N-27. They are not decided here; the W3 planning checks each one before it takes or drops it.
+
+## Records that cannot be repaired
+
+Decided by the orchestrator under the user's mandate of 2026-12-22 (full autonomy on the audit's findings), not signed by the user. No gate record is written for any of them: nothing is recorded as passed that did not run.
+
+**No request-level acceptance.** Not applicable for these 16 requests; no `acceptance` record is added. The stage was built by REQ-027 (pull request #123, merged 2026-12-15):
+
+- built before the stage existed: REQ-015 to REQ-026, REQ-029, REQ-036 and REQ-039 (15);
+- REQ-040 (1) was merged a little after it (pull request #125, the same day) and ran neither the request check nor the acceptance gate.
+
+**Merged on a failed or missing request check.**
+
+| request | what the records say | what did run |
+|---|---|---|
+| REQ-022 (#73) | last `request_checked` is `fail` (`mutation-dry-run`), a defect of the check's own worktree fixed later by REQ-023/S-1 | CI "Lint, typecheck, test" passed on the merged head |
+| REQ-027 (#123) | last `request_checked` is `fail` (unit tests REQ-017/S-4/AC-2 and REQ-019/S-6/AC-2, equivalent mutants pinned by line), and the request-level acceptance ends on `fail` | CI "Lint, typecheck, test" and the secret scan passed on the merged head |
+| REQ-040 (#125, merged as `1cd10136`) | no `request_checked` record | CI "Lint, typecheck, test" and the secret scan passed on the merged head |
+
+The `pr_opened` records of REQ-022, 027, 036, 037, 039 and 040 were added on 2026-12-22, after the merges; each carries a `late_correction` field that says so.
