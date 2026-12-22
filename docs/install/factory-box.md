@@ -1,8 +1,41 @@
 # Install the factory box
 
-> **Status: Mac (Lima) tested on 2026-12-15; the rest is planned.** The design is [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md); the measurements are in the [spike report](../analyses/factory-box-spike.md). The commands below were run on an Apple silicon Mac. The `fx box` commands, the one-line `scripts/install.sh`, Windows (WSL2) and VPS installs do not exist yet: [Other computers](#other-computers) says what is planned.
+> **Status: Mac (Lima) tested on 2026-12-15; the rest is planned.** The design is [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md); the measurements are in the [spike report](../analyses/factory-box-spike.md). The commands below were run on an Apple silicon Mac. The signed one-line install cannot work until a first release exists; Windows (WSL2) is planned, and the VPS recipe is untested: [Other computers](#other-computers) says more.
 
 The factory box is the Linux machine (Ubuntu 24.04) where the factory's agents, tests and CI checks run. You keep using your own computer and Claude desktop; they reach the box over SSH.
+
+## Install a release
+
+Until a first release exists (a signed `bootstrap.sh`, `manifest`, `manifest.sig` and tarball published under a `v<X.Y.Z>` tag), this command cannot work. Use "Install" below from a checkout meanwhile.
+
+`V` is the version you type. `K` holds one line per release signing key: replace `REPLACE_WITH_RELEASE_KEY` with the public key (the `ssh-ed25519` part of the key line). The fingerprint of each key is written in the release notes of the first release and in the repository's `SECURITY.md`; compare it with `ssh-keygen -lf` of your key before you trust the command.
+
+<!-- install-command -->
+```bash
+V=X.Y.Z
+K='factory-release namespaces="factory-bootstrap-*" ssh-ed25519 REPLACE_WITH_RELEASE_KEY'
+d="$(mktemp -d)" && printf '%s\n' "$K" > "$d/signers" &&
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$d/bootstrap.sh" "https://github.com/tipyaf/factory/releases/download/v$V/bootstrap.sh" &&
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$d/bootstrap.sh.sig" "https://github.com/tipyaf/factory/releases/download/v$V/bootstrap.sh.sig" &&
+/usr/bin/ssh-keygen -Y verify -f "$d/signers" -I factory-release -n "factory-bootstrap-$V" -s "$d/bootstrap.sh.sig" < "$d/bootstrap.sh" &&
+bash "$d/bootstrap.sh" "$V"
+```
+<!-- /install-command -->
+
+The command downloads `bootstrap.sh` and its signature over https, checks the signature with the system `ssh-keygen` against the keys in `K`, and only then runs the script. The signature namespace holds the version (`factory-bootstrap-<V>`), so an older signed `bootstrap.sh` served as a newer one is refused. Nothing sets `set -e` in your shell. The bootstrap runs `scripts/install.sh <V>`, which downloads the release's `manifest`, `manifest.sig` and `factory-box-<V>.tar.gz`, checks the signature (namespace `factory-manifest`) and the sha256 of the tarball, refuses a version lower than the one in `~/.config/factory-box/installed-version`, unpacks into `~/.local/share/factory-box/releases/<V>`, records the version and runs its `box/host/box-up.sh`.
+
+**Trust limit.** The signature proves that the holder of the release key made the files; it does not prove that the keys you pasted are the real ones, or that the code is free of bugs. If `K` comes from a page an attacker controls, the check proves nothing: take the key from a source you trust and check its fingerprint.
+
+Commands once installed:
+
+| Command | What it does |
+|---|---|
+| `fx box up` | Creates or repairs the box and starts it. |
+| `fx box status` | Shows the recipe version, the firewall and the tools. |
+| `fx box upgrade` | Applies a newer recipe to the box. |
+| `fx box shell` | Opens a shell as `dev` in the box. |
+| `fx box reach` | Lists or edits the private `ip:port` pairs the box may reach. |
+| `fx box accept-risk` | Records that you accept a named risk the box reports. |
 
 ## Before you start (Mac)
 
@@ -179,9 +212,18 @@ limactl shell factory bash /home/dev/runner-check.sh
 ## Other computers
 
 - **Linux desktop**: the same Lima steps (needs KVM). Not run yet; the recipe has x86_64 pins, untested.
-- **Windows**: a dedicated WSL2 distribution running `box/install.sh`. Planned.
-- **VPS or cloud VM**: copy `box/versions.env` and `box/install.sh` to the machine (KVM-based, Ubuntu 24.04) and run them as root (`cat box/versions.env box/install.sh | sudo bash`), then use the user `dev`. The reach list is `/etc/factory-box/reach.list`, edited as root. Not run yet.
-- **One-line install and `fx box up | upgrade | status | shell`**: planned (request R-C).
+- **Windows**: planned (W3). Not described here.
+- **VPS or cloud VM**: see [VPS (UNTESTED)](#vps-untested) below.
+
+## VPS (UNTESTED)
+
+Not run yet. On a KVM VPS with Ubuntu 24.04, as root, in a copy of the `box/` folder:
+
+```bash
+set -a; . ./versions.env; set +a; ./install.sh
+```
+
+Private `ip:port` pairs the box may reach, if any, go in `/etc/factory-box/reach.list`. The recipe installs the firewall. Then, as `dev`, run `box/tests/canary.sh`: it must print `ok` on every line before you use the box.
 
 Rather let Claude do it? Paste this in Claude Code, on the computer that will host the box:
 
