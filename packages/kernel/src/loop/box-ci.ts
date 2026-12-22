@@ -95,7 +95,7 @@ function tool(file: string, args: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(file, args, { cwd: "/", env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, maxBuffer: 1024 * 1024 }, (error) => {
       if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error(String(error)));
+      else reject(new Error(error.message, { cause: error }));
     });
   });
 }
