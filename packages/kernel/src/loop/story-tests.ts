@@ -3,7 +3,8 @@ import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
-import { readProfileChecks, type ProfileChecks } from "../story/green.ts";
+import type { Problem } from "../spec/read.ts";
+import { readProfileChecks, REFUSED_EXIT, testRunRefused, type ProfileChecks } from "../story/green.ts";
 import { readMutationSetting, type MutationSetting } from "../story/review.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
@@ -118,23 +119,31 @@ interface JsonReport {
   }[];
 }
 
-/** Runs the given test files with every runner and returns one result per file; `output` is the runners' text. */
+/**
+ * Runs the given test files with every runner and returns one result per file; `output` is the runners' text.
+ * A refused runner gives a problem in `refused` and no result: its report is not read.
+ */
 export async function runStoryTests(
   context: StoryContext,
   worktree: string,
   files: readonly string[],
-): Promise<{ results: TestFileResult[]; output: string }> {
+): Promise<{ results: TestFileResult[]; output: string; refused: Problem[] }> {
   const results: TestFileResult[] = [];
   let output = "";
-  if (files.length === 0) return { results, output };
+  const refused: Problem[] = [];
+  if (files.length === 0) return { results, output, refused };
   const real = await realpath(worktree);
   const scratch = await makeCommandTempDir("fx-tests-");
   try {
-    for (const [index, line] of (await testRunners(context)).entries()) {
+    for (const [index, { name, command: line }] of (await namedTestRunners(context)).entries()) {
       const report = join(scratch, `report-${String(index)}.json`);
       const command = line.replace("{files}", files.join(" "));
       const run = await runSandboxed(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree, { root: context.root, scratch });
       output += run.output;
+      if (run.code === REFUSED_EXIT) {
+        refused.push(testRunRefused(name, run.output));
+        continue;
+      }
       const text = await readFile(report, "utf8").catch(() => "{}");
       for (const file of (JSON.parse(text) as JsonReport).testResults ?? []) {
         const path = relative(real, file.name);
@@ -147,7 +156,7 @@ export async function runStoryTests(
     await rm(scratch, { recursive: true, force: true });
     await rm(join(worktree, ".vitest"), { recursive: true, force: true });
   }
-  return { results, output };
+  return { results, output, refused };
 }
 
 /** Imports of every `.ts` file under the component's `src/` and `test/` folders, by worktree path. */

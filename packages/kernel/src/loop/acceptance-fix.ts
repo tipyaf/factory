@@ -95,6 +95,7 @@ async function runRound(story: StoryContext, clock: Clock, tip: string, worktree
   const context: StoryContext = { ...story, names: { ...names, worktree, storyBranch: branch } };
   const baseline = await fingerprintFiles(worktree, await filesUnder(worktree, `${context.componentPath}/test`));
   const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  if (failing.refused.length > 0) return { problems: failing.refused, unrecorded: true };
   if (storyTestsPass(failing.results)) return { problems: [fixNothingProblem(context.target)] };
   const attempt = await developerRuns(context, clock, baseline, failing.output);
   if (attempt.commit === undefined) return attempt;
