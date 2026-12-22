@@ -23,6 +23,7 @@ const UNGUARDED_SUBCOMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
   design: new Set(["validate"]),
   plan: new Set(["check"]),
   context: new Set(["report"]),
+  box: new Set(["status", "shell", "reach", "accept-risk"]),
 };
 
 export function isGuarded(name: string, args: readonly string[]): boolean {
