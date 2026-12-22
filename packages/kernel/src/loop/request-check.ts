@@ -143,20 +143,24 @@ export interface InstallPorts {
 
 const BOX_INSTALL_ENTRY = fileURLToPath(new URL("../cli/box-install-main.ts", import.meta.url));
 
+/** The store layout folder of the `pnpm` major the box installs (`box/versions.env`). A new major needs it changed: until then the check fails closed. */
+const PNPM_STORE_LAYOUT = "v10";
+
 /** The box's own loop store, made 0700 when missing; `undefined` when it is a link, not a folder, or not the user's. */
 async function boxLoopStore(home: string): Promise<{ store: string; options: StoreOptions } | undefined> {
   const parent = join(home, ".local", "share", "factory-box");
   const store = join(parent, "loop-store");
   await mkdir(dirname(parent), { recursive: true }).catch(() => undefined);
   // Each folder of the fixed path is made when missing and must be the user's own folder, not a link.
-  for (const folder of [parent, store]) {
+  // pnpm keeps a store given as `<dir>` in `<dir>/<layout>` and registers each project in its `projects` folder.
+  const versioned = join(store, PNPM_STORE_LAYOUT);
+  const projects = join(versioned, "projects");
+  for (const folder of [parent, store, versioned, projects]) {
     await mkdir(folder, { mode: 0o700 }).catch(() => undefined);
     const stat = await lstat(folder).catch(() => undefined);
     if (stat === undefined || stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid?.()) return undefined;
   }
-  const projects = join(store, "projects");
-  const linked = await lstat(projects).then((entry) => entry.isSymbolicLink(), () => false);
-  return { store, options: { readable: [store], ...(linked ? {} : { writable: [projects] }), env: { npm_config_store_dir: store } } };
+  return { store, options: { readable: [store], writable: [projects], env: { npm_config_store_dir: store } } };
 }
 
 /** One `install` check per distinct install command of the components' profiles (REQ-023/S-1). */

@@ -83,7 +83,7 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
       },
       store: (asked) => {
         storeCalls.push(asked);
-        return Promise.resolve({ readable: [other], writable: [join(other, "projects")], env: { npm_config_store_dir: other } });
+        return Promise.resolve({ readable: [other], writable: [join(other, "v10", "projects")], env: { npm_config_store_dir: other } });
       },
       home,
     };
@@ -147,8 +147,10 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
     expect(options?.env?.["npm_config_store_dir"]).toBe(loopStore);
     expect(options?.readable ?? []).toContain(loopStore);
     expect(options?.readable ?? []).not.toContain(other);
-    expect(options?.writable ?? []).toContain(join(loopStore, "projects"));
-    expect(options?.writable ?? []).not.toContain(join(other, "projects"));
+    expect(options?.writable ?? []).toContain(join(loopStore, "v10", "projects"));
+    expect(options?.writable ?? []).not.toContain(join(other, "v10", "projects"));
+    // The sandbox binds every writable path: one that does not exist stops the run before it starts.
+    for (const path of options?.writable ?? []) expect((await lstat(path)).isDirectory()).toBe(true);
     const made = await lstat(loopStore);
     expect(made.isDirectory()).toBe(true);
     expect(made.mode & 0o777).toBe(0o700);
@@ -190,6 +192,19 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
     expect(linkedCheck.output).toContain("BOX_LOOP_STORE_UNSAFE");
     expect(linked.runs).toEqual([]);
     expect(existsSync(join(elsewhere, "loop-store"))).toBe(false);
+
+    for (const inside of [["v10"], ["v10", "projects"]]) {
+      await rm(factoryBox, { recursive: true, force: true });
+      const link = join(loopStore, ...inside);
+      await mkdir(join(link, ".."), { recursive: true });
+      await symlink(victim, link);
+      const nested = world(true);
+      const nestedCheck = installCheck(await installChecks(root, worktree, config, nested.ports));
+      expect(nestedCheck.output).toContain("BOX_LOOP_STORE_UNSAFE");
+      expect(nested.runs).toEqual([]);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(existsSync(join(victim, "projects"))).toBe(false);
+    }
   });
 
   it("REQ-051/S-5/AC-3 in a box a loop store that is a file fails the install check with BOX_LOOP_STORE_UNSAFE and runs nothing", async () => {
