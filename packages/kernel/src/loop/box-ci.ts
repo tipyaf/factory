@@ -40,7 +40,7 @@ export interface BoxCiPorts {
   bootId(): string;
   pidAlive(pid: number): boolean;
   /** Removes one work folder entry; `removeTree` when absent (a test gives its own, to make one removal fail). */
-  remove?(path: string): Promise<void>;
+  remove?: (path: string) => Promise<void>;
 }
 
 export interface BoxCiOutcome {
@@ -107,7 +107,7 @@ function tool(file: string, args: readonly string[]): Promise<void> {
       }
       // The reason of a failed removal: the exit code and the first line of the tool's own error, printable characters only.
       const first = (stderr.split("\n")[0] ?? "").replace(/[^\x20-\x7e]/g, "").slice(0, 200);
-      const code = typeof error.code === "number" ? `exit ${String(error.code)}` : String(error.code ?? "failed");
+      const code = typeof error.code === "number" ? `exit ${String(error.code)}` : (error.code ?? "failed");
       reject(new Error(`${file} ${code}${first === "" ? "" : `: ${first}`}`, { cause: error }));
     });
   });
