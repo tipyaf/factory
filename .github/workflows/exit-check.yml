@@ -1,10 +1,13 @@
 name: Exit check
 
-# On demand only. Until the W2 close-out (lot 2.20) repairs the record gaps the check fails by design, so a run on
-# every push or every week would only put a red check on main's head. The close-out adds the weekly `schedule`
-# (the drift check of P-37) and the `push` trigger (branches main) once the check passes on main.
+# The drift check of P-37: on every push to main, weekly, and on demand. Added by the W2 close-out (lot 2.20),
+# once the check passed on main.
 
 on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
