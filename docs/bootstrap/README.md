@@ -9,7 +9,7 @@ The factory is built by waves, with autonomy earned step by step, and it obeys i
 | [03-waves.md](03-waves.md) | Waves W0–W6, their lots and exit criteria (ADR-0053, ADR-0056) |
 | [04-user-needs.md](04-user-needs.md) | User needs and orchestrator proposals, input for future specs |
 | [context-handoff.md](context-handoff.md) | Handoff file checklist and template, for a session that clears its context (ADR-0069) |
-| [reviews/](reviews/) | Wave reviews: [W0](reviews/W0.md), [W1](reviews/W1.md); W2's review is `reviews/W2.md`, written by the W2 close-out lot from [the draft](reviews/W2-review-draft.md) and [the findings](reviews/W2-findings.md) |
+| [reviews/](reviews/) | Wave reviews: [W0](reviews/W0.md), [W1](reviews/W1.md); W2's review is [reviews/W2.md](reviews/W2.md), written by the W2 close-out lot, with [the findings](reviews/W2-findings.md) and [the debt register](reviews/W2-debt.md) |
 
 The specs of the current wave live in [`/.factory/requests`](../../.factory/requests).
 
