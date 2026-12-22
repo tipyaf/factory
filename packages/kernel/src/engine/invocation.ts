@@ -19,6 +19,8 @@ export interface InvocationInput {
   readonly effort?: string | undefined;
   readonly cacheTtl?: CacheTtl | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  /** The command line of a Stop hook, built by the kernel with quoted absolute paths. */
+  readonly stopHook?: string | undefined;
   /** Absent: today's (macOS) settings. */
   readonly platform?: string;
   readonly uid?: number;
@@ -31,6 +33,9 @@ export interface Invocation {
   readonly stdin: string;
   readonly env: Readonly<Record<string, string | undefined>>;
 }
+
+/** Seconds a Stop hook may run: a type check of a component on a fresh worktree takes tens of seconds. */
+const STOP_HOOK_TIMEOUT = 300;
 
 const CACHE_TTL_VARIABLES: Readonly<Record<CacheTtl, string>> = { "5m": "FORCE_PROMPT_CACHING_5M", "1h": "ENABLE_PROMPT_CACHING_1H" };
 
@@ -52,6 +57,7 @@ function fileRules(workdir: string, paths: readonly string[]): string[] {
  * `workdir`. Pure.
  */
 export function buildInvocation(input: InvocationInput): Invocation {
+  const hooks = input.stopHook === undefined ? {} : { hooks: { Stop: [{ hooks: [{ type: "command", command: input.stopHook, timeout: STOP_HOOK_TIMEOUT }] }] } };
   const settings = {
     sandbox: sandboxSettings({ workdir: input.workdir, root: input.root, hiddenPaths: input.hiddenPaths, readablePaths: input.readablePaths, protectedPaths: input.protectedPaths, platform: input.platform ?? "darwin", uid: input.uid }),
     permissions: {
@@ -59,6 +65,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
       allow: ["Bash", `Read(/${posix.join(input.workdir, "**")})`, ...fileRules(input.workdir, input.writablePaths)],
       deny: ["Bash(gh *)", "Bash(security *)", ...fileRules(input.workdir, input.readOnlyPaths)],
     },
+    ...hooks,
   };
   const env = agentEnv(input.env);
   if (env["PATH"] !== undefined) env["PATH"] = sandboxPath(env["PATH"], env["HOME"], input.readablePaths);

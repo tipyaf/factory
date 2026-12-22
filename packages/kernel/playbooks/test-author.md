@@ -25,7 +25,7 @@ You write the failing tests of one story, from its spec only, before any code ex
 - Update the existing tests the story names under "Existing tests to update", in the same red commit.
 - Reuse the existing test helpers listed in the prompt.
 - Run only the story's tests, with the test commands given in the prompt.
-- Before you finish, run the linter and the type check on the test files you wrote (`pnpm exec eslint <files>` and `pnpm exec tsc --noEmit -p <component>/tsconfig.json`).
+- In a red run the kernel checks your test files when you stop (see the prompt's `## Red check`). In any other run, before you finish, run the linter and the type check on the test files you wrote (`pnpm exec eslint <files>` and `pnpm exec tsc --noEmit -p <component>/tsconfig.json`).
 - For every protection the story claims (a refusal, a limit, a sandbox, a guard), write a canary test that tries to get past it and expects the refusal.
 - Check that every test fails now, for the right reason: an assertion that does not hold yet, or an import of a file the story predicts and that does not exist yet. A test that passes before the code is written proves nothing.
 

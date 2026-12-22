@@ -66,7 +66,8 @@ export interface RedPromptInput {
   readonly templates: PromptTemplates;
 }
 
-function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
+/** One `- <CODE> <message>` line per problem. */
+export function problemLines(problems: readonly Pick<Problem, "code" | "message">[]): string[] {
   return problems.map((item) => `- ${item.code} ${item.message}`);
 }
 
@@ -265,6 +266,14 @@ export interface VerdictPromptInput {
   readonly items: readonly string[];
   readonly checklistText: string;
   readonly templates: PromptTemplates;
+  /** The request sections the story cites, in the order cited; `text` is undefined for a heading not in `request.md`. */
+  readonly requestSections?: readonly { readonly heading: string; readonly text: string | undefined }[];
+}
+
+function citedSections(sections: NonNullable<VerdictPromptInput["requestSections"]>, templates: PromptTemplates): string {
+  if (sections.length === 0) return "";
+  const blocks = sections.map((section) => `### ${section.heading}\n\n${section.text ?? render(templates, "cited-missing", {})}\n\n`);
+  return `## Cited request sections\n\n${blocks.join("")}`;
 }
 
 function isTestsStory(text: string): boolean {
@@ -280,8 +289,10 @@ export function verdictPrompt(input: VerdictPromptInput): string {
     target: input.target,
     items: input.items.map((item) => `- ${item}\n`).join(""),
     rule: input.items.includes("ac-verifiable") ? render(input.templates, name, {}) : "",
+    "sections-rule": (input.requestSections ?? []).length > 0 ? render(input.templates, "rule-request-sections", {}) : "",
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
+    cited: citedSections(input.requestSections ?? [], input.templates),
     rules: ruleSections(input.rules),
     checklist: input.checklistText.trim(),
   });

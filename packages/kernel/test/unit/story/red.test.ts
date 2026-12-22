@@ -16,6 +16,11 @@ const GOOD: RedCheck = {
   predictedFiles: ["packages/kernel/src/math.ts"],
 };
 
+/** A red prompt without its `## Red check` section (REQ-050/S-1/AC-4), which this test of REQ-004/S-3 does not pin. */
+function withoutRedCheck(prompt: string): string {
+  return prompt.replace(/\n\n## Red check\n[\s\S]*?(?=\n\n## |\n?$)/, "");
+}
+
 function brief(check: Partial<RedCheck>): string[] {
   return checkRed({ ...GOOD, ...check }).map((item) => `${item.code} ${item.message}${item.path === undefined ? "" : ` @${item.path}`}`);
 }
@@ -57,7 +62,7 @@ describe("REQ-004/S-3 red gate decisions", () => {
 describe("REQ-004/S-3 red prompt and load errors", () => {
   it("REQ-004/S-3/AC-5 the retry prompt lists the previous problems", () => {
     const input = { target: "REQ-010/S-1", templates: repoTemplates(), storyPath: "s.md", storyText: "  Story text.\n", rules: [{ id: "TST-001", text: "Name the AC.\n" }], testDir: "t", helpers: [] };
-    const first = redPrompt({ ...input, problems: [] });
+    const first = withoutRedCheck(redPrompt({ ...input, problems: [] }));
     expect(first).toBe(
       [
         "Write the failing tests of story REQ-010/S-1. You may only change files under t/.",
@@ -78,7 +83,7 @@ describe("REQ-004/S-3 red prompt and load errors", () => {
         "",
       ].join("\n"),
     );
-    const retry = redPrompt({ ...input, helpers: ["t/h.ts"], problems: [{ code: "RED_AC_UNCOVERED", message: "AC-2 is named by no test title", line: 1 }] });
+    const retry = withoutRedCheck(redPrompt({ ...input, helpers: ["t/h.ts"], problems: [{ code: "RED_AC_UNCOVERED", message: "AC-2 is named by no test title", line: 1 }] }));
     expect(retry).toContain("## Existing test helpers\n\n- t/h.ts\n\n## The previous attempt failed the red gate\n\n- RED_AC_UNCOVERED AC-2 is named by no test title\n");
   });
 

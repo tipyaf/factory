@@ -16,10 +16,15 @@ function sections(prompt: string): string[] {
   return prompt.split("\n").filter((line) => line.startsWith("## ")).map((line) => line.slice(3));
 }
 
+/** The sections of a red prompt but its `## Red check` (REQ-050/S-1), which has no place of its own among the facts. */
+function factSections(prompt: string): string[] {
+  return sections(prompt).filter((title) => title !== "Red check");
+}
+
 describe("REQ-007/S-3 prompts name the project facts", () => {
   it("REQ-007/S-3/AC-1 the red prompt has the layout, the test commands and the budget after the rules", () => {
     const prompt = redPrompt({ ...RED, component: "packages/kernel", runners: RUNNERS, budget: 2 });
-    expect(sections(prompt)).toEqual(["Story (s.md)", "Rules", "Project layout", "Test commands", "Test budget", "Existing test helpers"]);
+    expect(factSections(prompt)).toEqual(["Story (s.md)", "Rules", "Project layout", "Test commands", "Test budget", "Existing test helpers"]);
     expect(prompt).toContain("packages/kernel/src/");
     expect(prompt).toContain("packages/kernel/test/unit/");
     expect(prompt).toContain("packages/kernel/test/integration/");
@@ -27,7 +32,7 @@ describe("REQ-007/S-3 prompts name the project facts", () => {
     expect(prompt).toContain("integration: pnpm vitest run -c vitest.integration.config.ts <test files>");
     expect(prompt).not.toContain("{files}");
     expect(prompt).toContain("At most 2 tests per AC.");
-    expect(sections(redPrompt(RED))).toEqual(["Story (s.md)", "Rules", "Existing test helpers"]);
+    expect(factSections(redPrompt(RED))).toEqual(["Story (s.md)", "Rules", "Existing test helpers"]);
   });
 
   it("REQ-007/S-3/AC-2 the story's budget wins over the project's, which wins over 3", () => {
