@@ -38,12 +38,12 @@ const MAX_DISPUTES = 2;
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const tests = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  const checks: CheckResult[] = [{ name: "story tests", ok: storyTestsPass(tests.results), output: tests.output }];
+  const checks: CheckResult[] = [{ name: "story tests", ok: tests.refused.length === 0 && storyTestsPass(tests.results), output: tests.output, problems: tests.refused }];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
   const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
   const impactedRun = await runStoryTests(context, worktree, impacted);
-  checks.push({ name: "impacted tests", ok: impacted.length === 0 || storyTestsPass(impactedRun.results), output: impactedRun.output });
+  checks.push({ name: "impacted tests", ok: impactedRun.refused.length === 0 && (impacted.length === 0 || storyTestsPass(impactedRun.results)), output: impactedRun.output, problems: impactedRun.refused });
   const profile = await profileChecks(context);
   for (const rule of profile.rules) {
     const run = await runSandboxed("sh", ["-c", ruleCommand(rule.check, changed)], worktree, { root: context.root });
@@ -87,7 +87,9 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
-  const failingTests = (await runStoryTests(context, worktree, await storyTestPaths(context, worktree))).output;
+  const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
+  const failingTests = failing.output;
   const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE, QUESTION_FILE] };
   const runners = await namedTestRunners(context);
   const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));

@@ -7,6 +7,7 @@ import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import { refusedProofs } from "../story/fix.ts";
 import { reviewPrompt } from "../story/prompts.ts";
 import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, replayMacosList, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
@@ -152,6 +153,8 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
       replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false, output: "" } : await replayWithOutput(item.proof.command, worktree, root));
     }
     await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+    problems = refusedProofs(read.findings, replays);
+    if (problems.length > 0) continue;
     const findings = classifyFindings(read.findings, replays, context.criteria, mutation);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review", findings });
     const lines = findings.map((item) => `${item.class} ${item.severity} ${item.title}`);

@@ -8,7 +8,7 @@ import { parseSpecText, type Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
-import { testCheckProblems } from "../story/green.ts";
+import { REFUSED_EXIT, testCheckProblems } from "../story/green.ts";
 import { storyBodyFingerprint } from "../story/retry.ts";
 import { redCheckPrompt, redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
@@ -91,7 +91,7 @@ export async function lintFiles(worktree: string, files: readonly string[], root
     const report = join(scratch, "eslint.json");
     const run = await runSandboxed("pnpm exec eslint --no-warn-ignored --format json --output-file", [report, ...files], worktree, { root, scratch });
     const messages = parseEslintReport(await readFile(report, "utf8").catch(() => ""), await realpath(worktree));
-    return messages === undefined ? { output: run.output } : { messages, output: run.output };
+    return run.code === REFUSED_EXIT || messages === undefined ? { output: run.output } : { messages, output: run.output };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -115,7 +115,7 @@ export async function redTypeCheck(context: RedContext, changed: readonly string
   }
   const run = await runSandboxed("pnpm exec tsc --noEmit --pretty false -p", [config], worktree, { root: context.root });
   const diagnostics = parseTscOutput(run.output);
-  if (run.code !== 0 && diagnostics.length === 0) return [problem("RED_TYPECHECK", `the type check did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
+  if (run.code === REFUSED_EXIT || (run.code !== 0 && diagnostics.length === 0)) return [problem("RED_TYPECHECK", `the type check did not run on the story's tests: ${run.output.trim().split("\n")[0] ?? ""}`, 1)];
   return redTypeProblems({ diagnostics, testFiles, extending });
 }
 
@@ -134,7 +134,8 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
-  const { results, output } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  const { results, output, refused } = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
+  if (refused.length > 0) return { problems: refused, output };
   const checks = await runTestChecks(context, worktree);
   const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
   return { problems: [...problems, ...(await redLint(worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };

@@ -9,6 +9,18 @@ export interface CheckResult {
   readonly name: string;
   readonly ok: boolean;
   readonly output: string;
+  /** Why the check's command was refused; reported after the check's own problem. */
+  readonly problems?: readonly Problem[];
+}
+
+/** The exit code of a refused command: it says nothing about what the command was asked to check. */
+export const REFUSED_EXIT = 126;
+
+const REFUSAL_LIMIT = 2000;
+
+/** The `TEST_RUN_REFUSED` problem of a test runner's command. Pure. */
+export function testRunRefused(runner: string, output: string): Problem {
+  return problem("TEST_RUN_REFUSED", `the ${runner} test command was refused (exit ${String(REFUSED_EXIT)}): ${output.trim().slice(0, REFUSAL_LIMIT)}`, 1);
 }
 
 /** Keeps the end of a long output, where runners print their failures and summary. */
@@ -31,11 +43,11 @@ function disputeProblems(output: string): Problem[] {
     .flatMap((match) => (match?.[1] === undefined || match[2] === undefined ? [] : [problem(match[1], match[2], 1)]));
 }
 
-/** One problem per failed check, for the `stuck` defect. Pure. */
+/** One problem per failed check, then the problems the check holds, for the `stuck` defect. Pure. */
 export function checkProblems(checks: readonly CheckResult[]): Problem[] {
   return checks
     .filter((check) => !check.ok)
-    .flatMap((check) => (check.name === "dispute file" ? disputeProblems(check.output) : [problem("GREEN_CHECK_FAILED", `${check.name} fails`, 1)]));
+    .flatMap((check) => (check.name === "dispute file" ? disputeProblems(check.output) : [problem("GREEN_CHECK_FAILED", `${check.name} fails`, 1), ...(check.problems ?? [])]));
 }
 
 /**

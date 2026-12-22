@@ -6,7 +6,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems, testCheckProblems } from "../story/green.ts";
-import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, roundResults, roundTestEdits, type FindingProof, type RoundTestEdits, type TestRef } from "../story/fix.ts";
+import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, refusedProofs, roundResults, roundTestEdits, type FindingProof, type RoundTestEdits, type TestRef } from "../story/fix.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
@@ -52,11 +52,12 @@ async function fixRedGate(context: StoryContext, findings: readonly ClassifiedFi
 }
 
 /** The story's tests that fail at the branch tip before the round, by file and title. */
-async function baselineFailures(context: StoryContext): Promise<TestRef[]> {
+async function baselineFailures(context: StoryContext): Promise<{ failing: TestRef[]; refused: readonly Problem[] }> {
   const files = Object.keys(await storyTestSources(context, context.names.worktree));
-  if (files.length === 0) return [];
+  if (files.length === 0) return { failing: [], refused: [] };
   const run = await runStoryTests(context, context.names.worktree, files);
-  return run.results.flatMap((result) => result.tests.filter((test) => test.status === "failed").map((test) => ({ file: result.file, title: test.title })));
+  const failing = run.results.flatMap((result) => result.tests.filter((test) => test.status === "failed").map((test) => ({ file: result.file, title: test.title })));
+  return { failing, refused: run.refused };
 }
 
 function findingCriteria(findings: readonly ClassifiedFinding[]): string[] {
@@ -100,6 +101,7 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
     if (before.code === 0) head[path] = before.stdout;
   }
   const run = await runStoryTests(context, worktree, files);
+  if (run.refused.length > 0) return { problems: run.refused, tests: [], output: run.output };
   const results = roundResults(run.results, head, sources);
   const edits = judgeEdits ? await testEdits(context, changed, run.results, criteria, inputs) : undefined;
   const problems = checkRed({ changed, testDir, criteria, sources, results, predictedFiles: context.predictedFiles });
@@ -168,6 +170,8 @@ async function resumeRound(context: StoryContext, clock: Clock, findings: readon
     return replay === undefined || openProofs([item], [replay]).length > 0;
   });
   await discardChanges(worktree);
+  const refused = refusedProofs(findings, replays);
+  if (refused.length > 0) return { ok: false, problems: refused };
   if (open.length === 0 && checkProblems(await runChecks(context)).length === 0) {
     await discardChanges(worktree);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
@@ -204,7 +208,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const budget = await fixBudget(context);
   const counts = await titleCounts(context, findingCriteria(findings));
   const hostCounts = await titleCounts(context, findingCriteria(findings), true);
-  const baselineFailing = await baselineFailures(context);
+  const baseline = await baselineFailures(context);
+  if (baseline.refused.length > 0) return { ok: false, problems: baseline.refused };
   const withFull = (list: readonly Problem[]): readonly Problem[] => [...list, ...fullBudgetProblems({ problems: list, criteria: findingCriteria(findings), titleCounts: counts, hostTitleCounts: hostCounts, budget, target })];
   let problems: readonly Problem[] = [];
   let output = "";
@@ -219,7 +224,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
-    const gate = await fixRedGate(context, findings, baselineFailing);
+    const gate = await fixRedGate(context, findings, baseline.failing);
     output = gate.output;
     problems = blockingRedProblems(gate.problems);
     if (problems.length > 0) {
@@ -227,9 +232,12 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     const paths = await commitRoundTests(worktree, testDir, subject);
-    const plan = fixRoundPlan({ findings, replays: await replayAll(findings, worktree, root), tests: gate.tests });
+    const replays = await replayAll(findings, worktree, root);
+    const plan = fixRoundPlan({ findings, replays, tests: gate.tests });
+    const refused = refusedProofs(findings, replays);
     await discardChanges(worktree);
-    if (plan.problems.length === 0 && plan.developer.length === 0) problems = checkProblems(await runChecks(context));
+    if (refused.length > 0) problems = refused;
+    else if (plan.problems.length === 0 && plan.developer.length === 0) problems = checkProblems(await runChecks(context));
     else problems = plan.problems;
     if (problems.length > 0) {
       await resetRound(context, clock, paths);
