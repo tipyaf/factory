@@ -25,6 +25,8 @@ D-28: `amendSpec` (`packages/kernel/src/loop/amend.ts`) collects the problems of
 - An amendment without specs problems: what it records, commits and reports is unchanged.
 
 ## Stories
+- S-1 — The red step refuses a test run that gives no result
+- S-2 — An amendment with specs problems stops before any gate
 
 ## Notes
 **The two needs are independent**: they share no source file, so each one fits one story and neither depends on the other.
