@@ -213,7 +213,7 @@ lots:
   - id: "2.17b"
     wave: W2
     requests: [REQ-052]
-    depends_on: ["2.17"]
+    depends_on: ["2.16b"]
     estimate: { build_usd: 8, gates_usd: 1.2 }
     summary: "Latest model of a family (UN-32, user 2026-12-22): `<family>@latest` in the model settings is the highest version of that family in the pricing table of the run's date, resolved in one place to the exact ID and failing closed; `scripts/pricing-check.ts` compares the table with the official pricing page, updates it on request and probes a new model with the pinned Claude Code; the factory's own configuration asks for `opus@latest` and `sonnet@latest`"
   - id: "2.18"
