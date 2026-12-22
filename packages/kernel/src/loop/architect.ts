@@ -13,8 +13,9 @@ import type { GateRecord, RecordedProblem } from "../state/records.ts";
 import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
 import { architectChecklistProblems, architectPlan, architectPrompt, architectWritablePaths, requestChanged } from "../story/architect.ts";
-import { readAgentSettings, readLoopConfig } from "../story/config.ts";
+import { readLoopConfig } from "../story/config.ts";
 import { ARCHITECT_POLICY, pathsOutsideWritable } from "../story/spec-stage.ts";
+import { loadAgentSettings } from "./agent-settings.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { amendSpec } from "./amend.ts";
 import { loadPlaybook } from "./red.ts";
@@ -104,7 +105,9 @@ async function runInWorktree(input: ArchitectInput, before: string, breakdownTex
   const folder = `.factory/requests/${request}`;
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const config = readLoopConfig(projectText);
-  const loaded = await loadPlaybook("architect", readAgentSettings(projectText).settings["architect"]);
+  const agents = await loadAgentSettings(root, new Date().toISOString());
+  if (!agents.ok) return none(agents.problems.map((item) => failure("ARCH_WRITE_FAILED", `${item.code} ${item.message}`)));
+  const loaded = await loadPlaybook("architect", agents.settings["architect"]);
   if (!loaded.ok) return none(loaded.problems.map((item) => failure("ARCH_WRITE_FAILED", `${item.code} ${item.message}`)));
   const rules = await Promise.all(
     (await nodeFs.list(join(root, ".factory", "rules")))

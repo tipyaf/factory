@@ -9,12 +9,13 @@ import { checkBreakdown, readBreakdown } from "../spec/breakdown.ts";
 import { problem } from "../spec/common.ts";
 import { readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
+import { loadAgentSettings } from "./agent-settings.ts";
 import { amendSpec } from "./amend.ts";
 import type { GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { requestChanged } from "../story/architect.ts";
-import { readAgentSettings, readLoopConfig } from "../story/config.ts";
+import { readLoopConfig } from "../story/config.ts";
 import { breakdownChecklistProblems, breakdownPlan, breakdownPrompt, breakdownWritablePaths, PLANNER_POLICY } from "../story/planner.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { promptTemplates } from "./prompt-templates.ts";
@@ -114,7 +115,9 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
   const folder = `.factory/requests/${request}`;
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const config = readLoopConfig(projectText);
-  const loaded = await loadPlaybook("planner", readAgentSettings(projectText).settings["planner"]);
+  const agents = await loadAgentSettings(root, new Date().toISOString());
+  if (!agents.ok) return none(agents.problems.map((item) => failure("BREAKDOWN_WRITE_FAILED", `${item.code} ${item.message}`)));
+  const loaded = await loadPlaybook("planner", agents.settings["planner"]);
   if (!loaded.ok) return none(loaded.problems.map((item) => failure("BREAKDOWN_WRITE_FAILED", `${item.code} ${item.message}`)));
   const rules = await Promise.all(
     (await nodeFs.list(join(root, ".factory", "rules")))
