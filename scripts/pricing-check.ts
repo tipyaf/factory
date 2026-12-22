@@ -135,7 +135,7 @@ function runBinary(bin: string, args: readonly string[], cwd: string, env: Recor
 }
 
 async function probeModel(model: string, deps: Deps): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "pricing-probe-"));
+  let dir: string | undefined;
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => {
@@ -148,6 +148,7 @@ async function probeModel(model: string, deps: Deps): Promise<string> {
     });
   });
   try {
+    dir = await mkdtemp(join(tmpdir(), "pricing-probe-"));
     await new Promise<void>((listening, failed) => {
       server.once("error", failed);
       server.listen(0, "127.0.0.1", listening);
@@ -167,7 +168,8 @@ async function probeModel(model: string, deps: Deps): Promise<string> {
   } finally {
     server.closeAllConnections();
     server.close();
-    await rm(dir, { recursive: true, force: true });
+    // A folder left behind must not change the exit code.
+    if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

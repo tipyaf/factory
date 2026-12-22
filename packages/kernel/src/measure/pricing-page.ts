@@ -1,4 +1,4 @@
-import { isMap, parseDocument } from "yaml";
+import { isMap, parseDocument, visit, type Document } from "yaml";
 import { compareModelVersions, parseModelId } from "./models.ts";
 import type { PriceTable, Prices } from "./pricing.ts";
 
@@ -75,7 +75,10 @@ export function readPage(text: string): PageResult {
   if (again !== undefined) return refuse(`a second heading \`${HEADING}\``, again);
   const next = lines.findIndex((line, index) => index > heading && /^#{1,2} /.test(line));
   const end = next < 0 ? lines.length : next;
-  const isTableLine = (line: string): boolean => line.trimStart().startsWith("|") || DELIMITER.test(line);
+  const isTableLine = (line: string): boolean => {
+    const unquoted = line.replace(/^(?:\s*>)+/, "");
+    return unquoted.trimStart().startsWith("|") || DELIMITER.test(unquoted);
+  };
   const header = lines.findIndex((line, index) => index > heading && index < end && isTableLine(line));
   if (header < 0) return refuse("no table in the section", heading);
   if (lines[header] !== HEADER) return refuse("the table header is not the expected one", header);
@@ -170,9 +173,23 @@ export function comparePage(rows: readonly PageRow[], table: PriceTable): string
   return differenceLines(pageChanges(rows, table));
 }
 
+/** Gives each alias its own copy of the node, so that a change to one row never reaches another. */
+function expandAliases(document: Document): void {
+  visit(document, {
+    Alias: (_, alias) => {
+      const copy = alias.resolve(document)?.clone() as typeof alias | undefined;
+      if (copy === undefined) return undefined;
+      delete copy.anchor;
+      const { comment, commentBefore, spaceBefore } = alias;
+      return Object.assign(copy, { comment, commentBefore, spaceBefore });
+    },
+  });
+}
+
 /** The text of a table with the changed prices, the new rows and one more header comment; every other row and comment stays. */
 export function updatedTable(text: string, changes: PageChanges, comment: string): string {
   const document = parseDocument(text.replace(/\r\n/g, "\n"));
+  expandAliases(document);
   for (const item of changes.changed) document.setIn(["models", item.model, item.category], item.to);
   const models = document.get("models");
   if (isMap(models)) {
