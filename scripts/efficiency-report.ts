@@ -48,11 +48,18 @@ export interface Options {
   readonly json: boolean;
 }
 
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** The instant of an ISO string in milliseconds, or `undefined` when it is not an ISO instant. */
 export function parseInstant(text: unknown): number | undefined {
-  if (typeof text !== "string" || !ISO_INSTANT.test(text)) return undefined;
+  if (typeof text !== "string") return undefined;
+  const match = ISO_INSTANT.exec(text);
+  if (match === null) return undefined;
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as [number, number, number, number, number, number];
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  calendar.setUTCFullYear(year);
+  const sameDay = calendar.getUTCMonth() === month - 1 && calendar.getUTCDate() === day;
+  if (!sameDay || hour > 23 || minute > 59 || second > 59) return undefined;
   const ms = Date.parse(text);
   return Number.isNaN(ms) ? undefined : ms;
 }
@@ -82,7 +89,7 @@ export function parseJsonl(text: string): { readonly rows: readonly Row[]; reado
   const rows: Row[] = [];
   let skipped = 0;
   for (const line of text.split("\n")) {
-    if (line.trim() === "") continue;
+    if (line === "") continue;
     try {
       const value: unknown = JSON.parse(line);
       if (typeof value === "object" && value !== null && !Array.isArray(value)) rows.push(value as Row);
