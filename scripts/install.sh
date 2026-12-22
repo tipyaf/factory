@@ -43,8 +43,9 @@ number_less() {
 # Succeeds when the version $1 is lower than the version $2, compared number by number.
 version_less() {
   local a1 a2 a3 b1 b2 b3
-  IFS=. read -r a1 a2 a3 <<< "$1"
-  IFS=. read -r b1 b2 b3 <<< "$2"
+  local ra="${1#*.}" rb="${2#*.}"
+  a1="${1%%.*}"; a2="${ra%%.*}"; a3="${ra#*.}"
+  b1="${2%%.*}"; b2="${rb%%.*}"; b3="${rb#*.}"
   if number_less "$a1" "$b1"; then return 0; fi
   if number_less "$b1" "$a1"; then return 1; fi
   if number_less "$a2" "$b2"; then return 0; fi
@@ -112,7 +113,12 @@ verify_manifest() {
   local tarball="factory-box-$version.tar.gz"
   local head="version=$version"$'\n'"tarball=$tarball"$'\n'"sha256="
   local content expected actual
-  content="$(cat "$WORK_DIR/manifest")"
+  content="$(cat "$WORK_DIR/manifest"; printf x)"
+  content="${content%x}"
+  case "$content" in
+    *$'\n') content="${content%$'\n'}" ;;
+    *) fail 1 "the manifest is not the three lines of release $version" ;;
+  esac
   case "$content" in
     "$head"*) ;;
     *) fail 1 "the manifest is not the three lines of release $version" ;;
@@ -165,7 +171,9 @@ main() {
   download "$version" "factory-box-$version.tar.gz"
   verify_signature
   verify_manifest "$version"
+  check_downgrade "$version"
   unpack "$version"
+  check_downgrade "$version"
   record_version "$version"
   rm -rf "$WORK_DIR"
   WORK_DIR=""
