@@ -16,6 +16,7 @@ import { readPlan } from "../../spec/architecture.ts";
 import { readDossier } from "../../spec/dossier.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readAgentSettings, readGateVerify } from "../../story/config.ts";
+import { requestSections } from "../../spec/request-sections.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
 import { readRunRecords } from "../../state/runs.ts";
@@ -172,6 +173,14 @@ async function designPrompt(root: string, target: string, folder: string, templa
   return { prompt: designVerdictPrompt({ templates, target, request: { path: `${folder}/request.md`, text: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "" }, dossier, rules, items, checklistText }) };
 }
 
+/** The sections of `request.md` that a story cites with `request_sections`, in the order cited. */
+async function citedRequestSections(root: string, folder: string, value: unknown): Promise<{ readonly heading: string; readonly text: string | undefined }[]> {
+  const headings = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  if (headings.length === 0) return [];
+  const texts = requestSections((await nodeFs.readText(join(root, folder, "request.md"))) ?? "", headings);
+  return headings.map((heading, index) => ({ heading, text: texts[index] }));
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
 async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean, fresh: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
   if (!enabled) return { record };
@@ -206,7 +215,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
     ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest
     ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText })
-    : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText });
+    : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText, requestSections: await citedRequestSections(root, folder, parsed.ok ? parsed.file.frontMatter["request_sections"] : undefined) });
   const dependencies = isRequest ? [] : parsed.ok ? parsed.file.frontMatter["depends_on"] : undefined;
   const dependsOn = await Promise.all((Array.isArray(dependencies) ? dependencies.filter((item): item is string => typeof item === "string") : []).map(async (id) => (await nodeFs.readText(join(root, folder, "stories", `${id}.md`))) ?? ""));
   const key = verdictKey({ format: VERDICT_KEY_FORMAT, prompt, playbook: verifier.body, model: verifier.settings.model ?? "", effort: verifier.settings.effort ?? "", claudeCodeVersion: await pinnedVersion(), dependsOn });
