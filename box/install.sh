@@ -171,7 +171,7 @@ fi
 prev_recipe_version="$(cat "$STATE/recipe-version" 2>/dev/null || true)"
 
 # 1. Packages ---------------------------------------------------------------------------
-want_pkgs="acl ca-certificates curl git gh jq xz-utils unzip build-essential python3 ripgrep nftables bubblewrap socat uidmap podman slirp4netns passt openssh-server apparmor apparmor-utils dbus-user-session"
+want_pkgs="acl ca-certificates curl git gh jq xz-utils unzip build-essential python3 ripgrep nftables meson ninja-build libcap-dev pkgconf socat uidmap podman slirp4netns passt openssh-server apparmor apparmor-utils dbus-user-session"
 # shellcheck disable=SC2086
 if ! dpkg -s $want_pkgs >/dev/null 2>&1; then
   log "apt: installing packages"
@@ -179,6 +179,32 @@ if ! dpkg -s $want_pkgs >/dev/null 2>&1; then
   # shellcheck disable=SC2086
   apt-get install -y -qq --no-install-recommends $want_pkgs
 fi
+# Upstream bubblewrap as /usr/bin/bwrap (REQ-051): Ubuntu 24.04 ships 0.9.0 and the kernel refuses agents below 0.12.0. The apt package
+# is not in want_pkgs and is removed first, so that an update of it cannot overwrite the file below (its file is /usr/bin/bwrap too).
+if dpkg -s bubblewrap >/dev/null 2>&1; then
+  log "apt: removing the distribution's bubblewrap"
+  apt-get remove -y -qq bubblewrap
+fi
+if [ "$(/usr/bin/bwrap --version 2>/dev/null || true)" != "bubblewrap $BWRAP_VERSION" ]; then
+  log "bubblewrap $BWRAP_VERSION"
+  tmp=$(mktemp -d); f="bubblewrap-$BWRAP_VERSION.tar.xz"
+  fetch_checked "https://github.com/containers/bubblewrap/releases/download/v$BWRAP_VERSION/$f" "$BWRAP_SHA256" "$tmp/$f"
+  tar -xJf "$tmp/$f" -C "$tmp"
+  meson setup "$tmp/build" "$tmp/bubblewrap-$BWRAP_VERSION" --prefix=/usr -Dman=disabled -Dtests=false -Dselinux=disabled \
+    -Dbash_completion=disabled -Dzsh_completion=disabled >/dev/null
+  ninja -C "$tmp/build" >/dev/null
+  install -o root -g root -m 0755 "$tmp/build/bwrap" /usr/bin/bwrap
+  rm -rf "$tmp"
+fi
+# The box marker (REQ-051 S-1): the kernel reads it to know that it runs in a box. A regular file owned by root, not writable by
+# anyone else, under root's folder; `dev` cannot create or change it. Written to a new name and moved, so no reader sees half a file.
+printf 'factory-box\n' > "$CONF/.box.new"; chown root:root "$CONF/.box.new"; chmod 0644 "$CONF/.box.new"; mv -f "$CONF/.box.new" "$CONF/box"
+# Managed settings of the pinned Claude Code: its `sandbox.bwrapPath` is honored only from here (checked in the 2.1.307 binary: "Only honored
+# from admin-controlled managed settings"), so an agent's PATH cannot choose which bwrap the agent's own sandbox runs.
+install -d -o root -g root -m 0755 /etc/claude-code
+printf '{\n  "sandbox": { "bwrapPath": "/usr/bin/bwrap" }\n}\n' > /etc/claude-code/.managed-settings.new
+chown root:root /etc/claude-code/.managed-settings.new; chmod 0644 /etc/claude-code/.managed-settings.new
+mv -f /etc/claude-code/.managed-settings.new /etc/claude-code/managed-settings.json
 
 # 2. Node, pnpm, gitleaks, Claude Code: pinned, checksummed, no installer script -------------------
 if [ ! -x "/opt/node-v$NODE_VERSION/bin/node" ]; then
@@ -191,7 +217,10 @@ fi
 for b in node npm npx; do ln -sf "/opt/node-v$NODE_VERSION/bin/$b" "/usr/local/bin/$b"; done
 if [ "$(/usr/local/bin/pnpm --version 2>/dev/null || true)" != "$PNPM_VERSION" ]; then
   log "pnpm $PNPM_VERSION"
-  /usr/local/bin/npm install -g --silent "pnpm@$PNPM_VERSION"
+  tmp=$(mktemp -d); f="pnpm-$PNPM_VERSION.tgz"
+  fetch_checked "https://registry.npmjs.org/pnpm/-/$f" "$PNPM_SHA256" "$tmp/$f"
+  /usr/local/bin/npm install -g --silent "$tmp/$f"
+  rm -rf "$tmp"
   ln -sf "/opt/node-v$NODE_VERSION/bin/pnpm" /usr/local/bin/pnpm
 fi
 if ! gitleaks version 2>/dev/null | grep -q "$GITLEAKS_VERSION"; then
