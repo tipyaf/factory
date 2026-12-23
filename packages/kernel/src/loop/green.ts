@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
@@ -9,7 +9,7 @@ import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
-import { lintDispute, planDispute, readDispute, reachDispute, type Dispute } from "../story/dispute.ts";
+import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
 import { locateFailures, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
@@ -23,7 +23,7 @@ import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { componentImports, impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
 import { isHostTest } from "../story/host-tests.ts";
@@ -188,9 +188,24 @@ async function openDisputeStep(context: StoryContext, clock: Clock, dispute: Dis
   return { ok: false, problems: [open] };
 }
 
+/** The test file of each support file of the story, by path, and the text of those test files (REQ-064/S-2). */
+async function storySupport(context: StoryContext, worktree: string): Promise<{ supportOf: Record<string, string>; supportSources: Record<string, string> }> {
+  const changed: string[] = [];
+  for (const path of await storyChangedFiles(context, worktree)) if (await exists(join(worktree, path))) changed.push(path);
+  const supportOf = supportTests({
+    componentPath: context.componentPath,
+    changed,
+    storyTests: await storyTestPaths(context, worktree),
+    imports: await componentImports(context.componentPath, worktree),
+  });
+  const supportSources: Record<string, string> = {};
+  for (const path of new Set(Object.values(supportOf))) supportSources[path] = await readFile(join(worktree, path), "utf8");
+  return { supportOf, supportSources };
+}
+
 /**
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
- * lints the story's test files and the changed source files with the code in place. Undefined when the linter is not
+ * lints the story's test and support files and the changed source files with the code in place. Undefined when the linter is not
  * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when the code
  * has linter messages too, which the developer can fix.
  */
@@ -198,7 +213,9 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
-  const testLint = (await lintFiles(worktree, await lintable(worktree, await storyTestPaths(context, worktree)), context.root))?.messages;
+  const support = await storySupport(context, worktree);
+  const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(support.supportOf)];
+  const testLint = (await lintFiles(worktree, await lintable(worktree, testFiles), context.root))?.messages;
   if (testLint === undefined || testLint.length === 0) return undefined;
   const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
   const sources = await lintable(worktree, changed);
@@ -212,6 +229,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
     testLint,
     sourceLint,
     sources: await storyTestSources(context, worktree),
+    ...support,
     records: await readSteps(context.root),
     max: MAX_DISPUTES,
   });
@@ -233,7 +251,8 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
   const worktreeRoot = context.names.worktree;
   const withPlaces = failures.map((check) => ({ check, places: check.name.startsWith("rule ") ? locateFailures(check.output, worktreeRoot) : [] }));
   const storyTests = await storyTestPaths(context, worktreeRoot);
-  const decision = reach({ failures: withPlaces.map((item) => ({ name: item.check.name, places: item.places })), writable, testDir: `${context.componentPath}/test`, storyTests });
+  const support = await storySupport(context, worktreeRoot);
+  const decision = reach({ failures: withPlaces.map((item) => ({ name: item.check.name, places: item.places })), writable, testDir: `${context.componentPath}/test`, storyTests: [...storyTests, ...Object.keys(support.supportOf)] });
   if (decision === "continue") return undefined;
   if (decision === "dispute") {
     const evidence: Record<string, string> = {};
@@ -249,6 +268,7 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
       name: withPlaces[0]?.check.name ?? "",
       places,
       sources: await storyTestSources(context, worktreeRoot),
+      ...support,
       evidence,
       records: await readSteps(context.root),
       max: MAX_DISPUTES,
