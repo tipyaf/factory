@@ -58,3 +58,35 @@ describe("REQ-016/S-6 red gate of a test-only story", () => {
     expect(checkRed({ ...TESTS, results: passing })).toEqual([]);
   });
 });
+
+describe("REQ-064/S-1 red gate and the result of each story test file", () => {
+  const OTHER = "packages/kernel/test/unit/half.test.ts";
+  const PASSING = [{ title: `${AC1} doubles`, status: "passed" }, { title: `${AC2} halves`, status: "passed" }];
+  const FAILING = [{ title: `${AC1} doubles`, status: "failed" }, { title: `${AC2} halves`, status: "failed" }];
+  const ENDED_BADLY = { name: "unit", code: 1, output: "Error: late rejection\n", files: [FILE] };
+  const CODE: RedCheck = { ...TESTS, kind: "code", changed: [FILE] };
+
+  it("REQ-064/S-1/AC-3 a story test file with no result is refused by its name although another one has a result", () => {
+    const testRun = { files: [FILE, OTHER], unreadable: [], runs: [ENDED_BADLY] };
+    const noResult = { code: "RED_NO_RESULT", message: `the run gave no result for the story's test files: ${OTHER}`, line: 1 };
+    expect(checkRed({ ...CODE, results: [{ file: FILE, tests: FAILING }], testRun })).toEqual([noResult]);
+    // for a test-only story a file with no test and no load error has no result
+    const empty = [{ file: FILE, tests: PASSING }, { file: OTHER, tests: [] }];
+    expect(checkRed({ ...TESTS, results: empty, testRun: { ...testRun, runs: [{ ...ENDED_BADLY, code: 0 }] } })).toEqual([noResult]);
+  });
+
+  it("REQ-064/S-1/AC-3 a hidden failure refuses a test-only story and says nothing about a code story", () => {
+    const testRun = { files: [FILE], unreadable: [], runs: [ENDED_BADLY] };
+    const fileFailed = [{ file: FILE, fileError: "Error: teardown broke", tests: PASSING }];
+    const failedFile = checkRed({ ...TESTS, results: fileFailed, testRun });
+    expect(failedFile.map((item) => [item.code, item.path])).toEqual([["TEST_FILE_FAILED", FILE]]);
+    const failedRun = checkRed({ ...TESTS, results: [{ file: FILE, tests: PASSING }], testRun });
+    expect(failedRun.map((item) => item.code)).toEqual(["TEST_RUN_FAILED"]);
+    expect(failedRun[0]?.message).toContain("late rejection");
+
+    expect(checkRed({ ...CODE, results: [{ file: FILE, tests: FAILING }], testRun })).toEqual([]);
+    const hidden = [{ file: FILE, tests: FAILING }, { file: OTHER, fileError: "Error: teardown broke", tests: [{ title: "later", status: "skipped" }] }];
+    const twoRuns = { files: [FILE, OTHER], unreadable: [], runs: [ENDED_BADLY, { ...ENDED_BADLY, name: "integration", files: [OTHER] }] };
+    expect(checkRed({ ...CODE, results: hidden, testRun: twoRuns })).toEqual([]);
+  });
+});
