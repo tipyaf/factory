@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runsProjectCode } from "../../../src/check/box-guard.ts";
+import { riskFileChoice, riskRecordProblem, runsProjectCode } from "../../../src/check/box-guard.ts";
 import { defaultRegistry } from "../../../src/cli/commands.ts";
 
 type Class = "guarded" | "allowed";
@@ -79,5 +79,61 @@ describe("runsProjectCode", () => {
     expect(runsProjectCode("story", ["zzz", "REQ-010/S-1"])).toBe(true);
     expect(runsProjectCode("gate", [])).toBe(true);
     expect(runsProjectCode("box", ["up"])).toBe(false);
+  });
+});
+
+describe("riskFileChoice", () => {
+  const inside = { envFile: "/tmp/r/risk.json", realParent: "/tmp/r", realTempRoot: "/tmp" };
+
+  it("REQ-058/S-3/AC-1 reads the named file, with a note, when its folder is the temp root or below it", () => {
+    const accepted = [inside, { ...inside, realParent: "/tmp" }, { ...inside, realTempRoot: "/tmp/" }];
+    for (const input of accepted) {
+      expect(riskFileChoice(input), JSON.stringify(input)).toEqual({ file: "/tmp/r/risk.json", note: true });
+    }
+  });
+
+  it("REQ-058/S-3/AC-1 keeps the default record, without a note, for a missing input or a folder elsewhere", () => {
+    const refused = [
+      { ...inside, envFile: undefined },
+      { ...inside, envFile: "" },
+      { ...inside, realParent: undefined },
+      { ...inside, realTempRoot: undefined },
+      { ...inside, realParent: "/home/u" },
+      { ...inside, realParent: "/tmp-x" },
+    ];
+    for (const input of refused) {
+      expect(riskFileChoice(input), JSON.stringify(input)).toEqual({ file: undefined, note: false });
+    }
+  });
+});
+
+describe("riskRecordProblem", () => {
+  const valid = { kind: "file", uid: 501, currentUid: 501, mode: 0o100600, text: '{"format":1,"accepted_at":"2026-12-23T10:00:00Z"}' } as const;
+
+  it("REQ-058/S-3/AC-2 accepts a regular file of the user that only the user can write", () => {
+    expect(riskRecordProblem(valid)).toBeUndefined();
+    expect(riskRecordProblem({ ...valid, mode: 0o100644 })).toBeUndefined();
+  });
+
+  it("REQ-058/S-3/AC-2 refuses another kind, then another user, then a group or other write bit", () => {
+    expect(riskRecordProblem({ ...valid, kind: "other", uid: 502, mode: 0o100666 })).toBe("the record is not a regular file");
+    expect(riskRecordProblem({ ...valid, uid: 502, mode: 0o100666 })).toBe("the record belongs to another user");
+    expect(riskRecordProblem({ ...valid, mode: 0o100620 })).toBe("the record can be written by its group or others");
+    expect(riskRecordProblem({ ...valid, mode: 0o100602 })).toBe("the record can be written by its group or others");
+  });
+
+  it("REQ-058/S-3/AC-3 refuses a text that is not a JSON object with format 1 and an acceptance date", () => {
+    const refused: readonly (readonly [text: string, problem: string])[] = [
+      ["{", "the record is not JSON"],
+      ["null", "the record is not a JSON object"],
+      ["[]", "the record is not a JSON object"],
+      ["7", "the record is not a JSON object"],
+      ['{"format":2,"accepted_at":"x"}', "the record format is not 1"],
+      ['{"format":"1","accepted_at":"x"}', "the record format is not 1"],
+      ['{"accepted_at":"x"}', "the record format is not 1"],
+      ['{"format":1}', "the record has no accepted_at"],
+      ['{"format":1,"accepted_at":5}', "the record has no accepted_at"],
+    ];
+    for (const [text, problem] of refused) expect(riskRecordProblem({ ...valid, text }), text).toBe(problem);
   });
 });
