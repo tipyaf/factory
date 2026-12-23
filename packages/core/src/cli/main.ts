@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../db/database.ts";
 import { NO_IMPORT, runImport } from "../import/importer.ts";
+import { runStatus, UNKNOWN_STATUS } from "../import/status.ts";
 import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
 
 interface Folders {
@@ -36,6 +37,7 @@ function migrate({ folder, home }: Folders): Outcome {
 const COMMANDS: readonly CoreCommand[] = [
   { name: "migrate", arguments: [], unknown: NO_VERSIONS, run: migrate },
   { name: "import", arguments: [], unknown: NO_IMPORT, run: runImport },
+  { name: "status", arguments: [], unknown: UNKNOWN_STATUS, run: runStatus },
 ];
 
 function run(argv: readonly string[]): Output {

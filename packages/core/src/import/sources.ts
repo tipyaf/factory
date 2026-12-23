@@ -1,9 +1,10 @@
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
 import { SECRET_ALLOW_FILE } from "@factory/kernel/src/check/secrets.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { parseCheckoutList, parseProject, RECORD_KINDS, refState, type RecordKind } from "../rules/boundary.ts";
 import { mainPath, type Checkout, type Origin } from "../rules/copy.ts";
+import { checkoutProblems, treeEntryKind, type CheckoutFacts, type StateEntry } from "../rules/sources.ts";
 import { readGit } from "./git.ts";
 
 const LIST_FILE = "checkouts.yaml";
@@ -73,6 +74,7 @@ function readWorking(root: string, file: string): Found {
 }
 
 interface Entry {
+  readonly mode: string;
   readonly type: string;
   readonly object: string;
 }
@@ -88,8 +90,8 @@ function listCommit(root: string, commit: string, path: string): Map<string, Ent
       .filter((row) => row !== "")
       .map((row) => {
         const tab = row.indexOf("\t");
-        const [, type = "", object = ""] = row.slice(0, tab).split(" ");
-        return [row.slice(tab + 1), { type, object }];
+        const [mode = "", type = "", object = ""] = row.slice(0, tab).split(" ");
+        return [row.slice(tab + 1), { mode, type, object }];
       }),
   );
 }
@@ -143,15 +145,16 @@ function committedFiles(root: string, commit: string, mainBranch: string): { fil
 }
 
 interface Main {
+  /** The commit of the main branch, also when its project file cannot be taken. */
+  readonly commit: string | undefined;
   readonly checkout: Checkout | undefined;
-  readonly allow: string | undefined;
-  readonly files: readonly ReadFile[];
   readonly problems: readonly Problem[];
 }
 
-function readMain(root: string, mainBranch: string): Main {
-  const failed = (problems: readonly Problem[]): Main => ({ checkout: undefined, allow: undefined, files: [], problems });
-  const missing = (what: string): Main => failed([problem("MAIN_UNREADABLE", `${root}: ${what} origin/${mainBranch}`, root)]);
+/** Finds the main commit and its project; it reads no record file. */
+function resolveMain(root: string, mainBranch: string): Main {
+  const failed = (problems: readonly Problem[], commit?: string): Main => ({ commit, checkout: undefined, problems });
+  const missing = (what: string, commit?: string): Main => failed([problem("MAIN_UNREADABLE", `${root}: ${what} origin/${mainBranch}`, root)], commit);
   const ref = `refs/remotes/origin/${mainBranch}`;
   const shown = readGit(root, ["show-ref", "--verify", "--hash", ref]);
   if (shown.status !== 0) {
@@ -163,21 +166,97 @@ function readMain(root: string, mainBranch: string): Main {
 
   const projectPath = mainPath(root, mainBranch, PROJECT_FILE);
   const projectFile = readCommitted(root, commit, mainBranch, PROJECT_FILE);
-  if (projectFile.state === "absent") return missing("there is no project file at");
-  if (projectFile.state === "unreadable") return failed([unreadable(projectFile.path)]);
+  if (projectFile.state === "absent") return missing("there is no project file at", commit);
+  if (projectFile.state === "unreadable") return failed([unreadable(projectFile.path)], commit);
   const project = parseProject(projectFile.bytes.toString());
-  if (!project.ok) return failed(project.problems.map((found) => ({ ...found, path: projectPath })));
+  if (!project.ok) return failed(project.problems.map((found) => ({ ...found, path: projectPath })), commit);
   if (project.mainBranch !== mainBranch) {
-    return failed([problem("MAIN_BRANCH_MISMATCH", `${root}: origin/${mainBranch} names another main branch`, projectPath)]);
+    return failed([problem("MAIN_BRANCH_MISMATCH", `${root}: origin/${mainBranch} names another main branch`, projectPath)], commit);
   }
+  return { commit, checkout: { path: root, project: project.id, mainBranch, mainCommit: commit }, problems: [] };
+}
 
-  const { files, problems } = committedFiles(root, commit, mainBranch);
-  const allowFile = readCommitted(root, commit, mainBranch, SECRET_ALLOW_FILE);
+interface Committed {
+  readonly allow: string | undefined;
+  readonly files: readonly ReadFile[];
+  readonly problems: readonly Problem[];
+}
+
+function readMain(root: string, { mainBranch, mainCommit }: Checkout): Committed {
+  const { files, problems } = committedFiles(root, mainCommit, mainBranch);
+  const allowFile = readCommitted(root, mainCommit, mainBranch, SECRET_ALLOW_FILE);
   return {
-    checkout: { path: root, project: project.id, mainBranch, mainCommit: commit },
     allow: allowFile.state === "read" ? allowFile.bytes.toString() : undefined,
     files,
     problems: allowFile.state === "unreadable" ? [...problems, unreadable(allowFile.path)] : problems,
+  };
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function diskLinks(root: string): string[] {
+  const names = root.split(sep);
+  const parts = names.slice(1).map((_, index) => names.slice(0, index + 2).join(sep));
+  const inside = [".factory", PROJECT_FILE, STATE_FOLDER].map((file) => join(root, file));
+  return [...parts, ...inside].filter(isLink);
+}
+
+/** A folder that cannot be listed gives no entry: reading its record files reports it. */
+function diskEntries(root: string): StateEntry[] {
+  try {
+    return readdirSync(join(root, STATE_FOLDER), { withFileTypes: true }).map((entry): StateEntry => {
+      const kind = entry.isSymbolicLink() ? "link" : entry.isFile() ? "file" : entry.isDirectory() ? "folder" : "other";
+      return { origin: "checkout", name: entry.name, kind };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function committedShape(root: string, main: Main, mainBranch: string): { links: string[]; entries: StateEntry[] } {
+  const { commit } = main;
+  if (commit === undefined) return { links: [], entries: [] };
+  const links = [".factory", STATE_FOLDER]
+    .filter((file) => {
+      const entry = listCommit(root, commit, file)?.get(file);
+      return entry !== undefined && treeEntryKind(entry.mode, entry.type) === "link";
+    })
+    .map((file) => mainPath(root, mainBranch, file));
+  const prefix = `${STATE_FOLDER}/`;
+  const entries = [...(listCommit(root, commit, prefix) ?? [])].map(
+    ([path, { mode, type }]): StateEntry => ({ origin: "main", name: path.slice(prefix.length), kind: treeEntryKind(mode, type) }),
+  );
+  return { links, entries };
+}
+
+function gitPlace(root: string): Pick<CheckoutFacts, "topLevel" | "gitDir" | "commonDir"> {
+  const run = readGit(root, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]);
+  const [topLevel = null, gitDir = null, commonDir = null] = run.status === 0 ? run.stdout.toString().split("\n") : [];
+  return { topLevel, gitDir, commonDir };
+}
+
+function readFacts(root: string, main: Main | undefined, mainBranch: string | undefined): CheckoutFacts {
+  const committed = main === undefined || mainBranch === undefined ? { links: [], entries: [] } : committedShape(root, main, mainBranch);
+  return {
+    path: root,
+    exists: isDirectory(root),
+    links: [...diskLinks(root), ...committed.links],
+    ...gitPlace(root),
+    entries: [...diskEntries(root), ...committed.entries],
   };
 }
 
@@ -192,18 +271,18 @@ function workingMainBranch(root: string): { readonly mainBranch: string } | { re
 
 export function readCheckout(root: string): ReadCheckout {
   const named = workingMainBranch(root);
+  const mainBranch = "problems" in named ? undefined : named.mainBranch;
+  const main = mainBranch === undefined ? undefined : resolveMain(root, mainBranch);
+  const refused = checkoutProblems(readFacts(root, main, mainBranch), existsSync(join(root, ".git")));
+  const read = { path: root, checkout: main?.checkout, mainBranch, allow: undefined, files: [], problems: refused };
+  if (refused.length > 0) return read;
   const working = workingFiles(root);
-  if ("problems" in named) {
-    const problems = [...named.problems, ...working.problems];
-    return { path: root, checkout: undefined, mainBranch: undefined, allow: undefined, files: working.files, problems };
-  }
-  const main = readMain(root, named.mainBranch);
+  if ("problems" in named) return { ...read, files: working.files, problems: [...named.problems, ...working.problems] };
+  const committed = main?.checkout === undefined ? undefined : readMain(root, main.checkout);
   return {
-    path: root,
-    checkout: main.checkout,
-    mainBranch: named.mainBranch,
-    allow: main.allow,
-    files: [...working.files, ...main.files],
-    problems: [...working.problems, ...main.problems],
+    ...read,
+    allow: committed?.allow,
+    files: [...working.files, ...(committed?.files ?? [])],
+    problems: [...working.problems, ...(main?.problems ?? []), ...(committed?.problems ?? [])],
   };
 }
