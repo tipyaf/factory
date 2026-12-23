@@ -2,29 +2,16 @@ name: macOS sandbox
 
 # The integration tests that need macOS: the OS sandbox, the pinned darwin Claude Code binary, /private/tmp fixtures. They
 # are listed in ONE place (scripts/macos-integration-tests.txt, kept right by scripts/check-platform-tests.ts) and the
-# Linux job of ci.yml runs every other test file. Never on a pull request: hosted macOS runners are scarce and slow (22 to
-# 40 min plus queueing). The builds already run the full suite locally (`fx request check`, `pnpm test:macos`) and a
-# verifier reviews each PR; this run on main is informational. A failure of this workflow is a test failure to fix or
-# revert at once, but a run cancelled with "The job was not acquired by Runner of type hosted" is macOS runner
-# capacity, not a test failure.
+# Linux job of ci.yml runs every other test file. By hand only (`workflow_dispatch`): the proof is `pnpm test:macos` run
+# locally on the pull request's head before a merge of code, together with scripts/check-platform-tests.ts and
+# scripts/gate-canaries.ts. A run here checks them on a clean machine; a run cancelled with "The job was not acquired by
+# Runner of type hosted" is macOS runner capacity, not a test failure.
 
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  # Pull request: one group per PR, and a newer push cancels the older run.
-  # Push on main, nightly, manual: one group per run, so no run is cancelled. A shared group is not enough even
-  # without cancel-in-progress: GitHub keeps one pending run per group and cancels it when a newer one is queued, so
-  # merges close together (macOS job still queued) lost their run (e.g. 3176ff2 and 68fd2e6 on 2026-12-15).
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   macos:

@@ -2,9 +2,9 @@ name: CI
 
 # Pull request and main: the `secrets` job and the `suite` job ("Lint, typecheck, test"), both on Linux. `suite` runs lint,
 # typecheck, the unit tests, the integration tests that work off macOS and Stryker's initial test run
-# (`pnpm mutation --dry-run`). The integration files that need macOS run in their own workflow, macos.yml ("macOS
-# sandbox"), so that a hosted macOS runner that is never acquired cannot turn this one red (docs/bootstrap/04-user-needs.md
-# P-27). Every test file runs in exactly one of the two workflows.
+# (`pnpm mutation --dry-run`). The integration files that need macOS have their own workflow, macos.yml ("macOS
+# sandbox"), run by hand only (docs/bootstrap/04-user-needs.md P-27); their proof is `pnpm test:macos` run locally before
+# a merge of code. Every test file belongs to exactly one of the two workflows.
 # The full mutation run stays manual (`pnpm mutation`).
 # The `secrets` job is the CI layer of the secret guard (docs/kernel/secret-guard.md).
 
