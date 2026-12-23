@@ -416,16 +416,27 @@ async function readyBranch(repo: StoryRepo, files: Readonly<Record<string, strin
   return { bare, head };
 }
 
-/** `fx request pr` exits 1 with `message`, pushes nothing, calls no `gh` and records no `pr_opened`. */
-async function expectNoPr(repo: StoryRepo, bare: string, message: string): Promise<void> {
+/** `fx request pr` exits 1 with `code` and `message`, pushes nothing, calls no `gh` and records no `pr_opened`. */
+async function expectNoPr(repo: StoryRepo, bare: string, message: string, code = "PR_WORKFLOWS"): Promise<void> {
   const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
   const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
   expect(result.code, result.stdout + result.stderr).toBe(1);
-  expect(result.stdout + result.stderr).toContain("PR_WORKFLOWS");
+  expect(result.stdout + result.stderr).toContain(code);
   expect(result.stdout + result.stderr).toContain(message);
   expect(await originBranch(bare)).toBeNull();
   expect(await gh.calls()).toEqual([]);
   expect(prOpened(await jsonLines(repo.root, STEPS))).toEqual([]);
+}
+
+/** Gives origin's `main` one more commit writing `text` at `path`, from another clone. */
+async function advanceMain(repo: StoryRepo, bare: string, path: string, text: string): Promise<void> {
+  const other = join(repo.root, "..", "other");
+  await git(["clone", "-q", bare, other], repo.root);
+  await mkdir(dirname(join(other, path)), { recursive: true });
+  await writeFile(join(other, path), text);
+  await git(["add", "-A"], other);
+  await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a commit on main"], other);
+  await git(["push", "-q", "origin", "HEAD:refs/heads/main"], other);
 }
 
 const workflowsMessage = (path: string): string => `${path} changes a file under .github/; needs the user`;
@@ -463,13 +474,7 @@ describe("REQ-048/S-5 fx request pr pushes no branch that changes a file under .
   it("REQ-048/S-5/AC-13 compares with origin's main as fetched now, so a workflow main gained since is refused", async () => {
     await withStoryRepo(async (repo) => {
       const { bare } = await readyBranch(repo, { "NOTES.md": "notes\n" });
-      const other = join(repo.root, "..", "other");
-      await git(["clone", "-q", bare, other], repo.root);
-      await mkdir(join(other, ".github", "workflows"), { recursive: true });
-      await writeFile(join(other, ".github", "workflows", "y.yml"), "name: y\n");
-      await git(["add", "-A"], other);
-      await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "workflow on main"], other);
-      await git(["push", "-q", "origin", "HEAD:refs/heads/main"], other);
+      await advanceMain(repo, bare, ".github/workflows/y.yml", "name: y\n");
       await expectNoPr(repo, bare, workflowsMessage(".github/workflows/y.yml"));
     }, ACCEPTANCE);
   });
@@ -530,5 +535,38 @@ describe("REQ-057/S-1 fx request pr publishes no secret", () => {
       await rm(join(repo.root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
       await expectScanned(repo, bare, "SECRET_SCAN_FAILED", "");
     }, ACCEPTANCE);
+  });
+});
+
+const LOCKFILE = "pnpm-lock.yaml";
+
+/** A pnpm lockfile text with these keys of `packages`. */
+function lockfile(keys: readonly string[]): string {
+  return ["lockfileVersion: '9.0'", "", "packages:", "", ...keys.flatMap((key) => [`  ${key}:`, "    resolution: {integrity: sha512-x}", ""])].join("\n");
+}
+
+describe("REQ-057/S-2 fx request pr shows the dependencies the branch adds", () => {
+  it("REQ-057/S-2/AC-5 lists the package added since the merge base, even when main gained it too", async () => {
+    await withStoryRepo(async (repo) => {
+      const added = lockfile(["alpha@1.0.0", "left-pad@1.3.0"]);
+      const { bare, head } = await readyBranch(repo, { [LOCKFILE]: added });
+      await advanceMain(repo, bare, LOCKFILE, added);
+      const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await originBranch(bare)).toBe(head);
+      const body = lines(await gh.body());
+      const section = body.indexOf("### Dependencies added to the lockfile");
+      expect(section).toBeGreaterThanOrEqual(0);
+      expect(body.indexOf("- `left-pad` 1.3.0 (new)")).toBeGreaterThan(section);
+      expect(body.filter((line) => line.includes("`alpha`"))).toEqual([]);
+    }, { ...ACCEPTANCE, [LOCKFILE]: lockfile(["alpha@1.0.0"]) });
+  });
+
+  it("REQ-057/S-2/AC-5 refuses a tip whose lockfile is not a lockfile, pushing nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const { bare } = await readyBranch(repo, { [LOCKFILE]: "not a lockfile\n" });
+      await expectNoPr(repo, bare, "PR_LOCKFILE", "PR_LOCKFILE");
+    }, { ...ACCEPTANCE, [LOCKFILE]: lockfile(["alpha@1.0.0"]) });
   });
 });

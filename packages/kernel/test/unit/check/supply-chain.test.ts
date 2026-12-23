@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import { installSettingProblems, usesProblems, versionProblems } from "../../../src/check/supply-chain.ts";
+import type { Problem } from "../../../src/spec/read.ts";
+import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const DIGEST = "0123456789abcdef".repeat(4);
+const WORKFLOW = ".github/workflows/ci.yml";
+const WORKSPACE = "pnpm-workspace.yaml";
+const MANIFEST = "package.json";
+
+const GOOD_WORKSPACE = ["packages:", "  - packages/*", "minimumReleaseAge: 4320", "onlyBuiltDependencies: []", ""].join("\n");
+const GOOD_MANIFEST = JSON.stringify({
+  name: "demo",
+  dependencies: { exact: "1.2.3", pre: "1.2.3-beta.1", build: "1.2.3+build.5", alias: "npm:other@2.0.0", scoped: "npm:@scope/other@2.0.0" },
+  devDependencies: { local: "workspace:*" },
+  optionalDependencies: { optional: "0.0.1" },
+  peerDependencies: { peer: "10.20.30" },
+  pnpm: { overrides: { "qs@6.15.1": "6.17.1" } },
+});
+
+/** A workflow of one job with the given lines as its steps; the first is at line 6. */
+function workflow(steps: readonly string[]): string {
+  return ["on: push", "jobs:", "  build:", "    runs-on: ubuntu-latest", "    steps:", ...steps.map((step) => `      ${step}`), ""].join("\n");
+}
+
+function codes(problems: readonly Problem[]): string[] {
+  return problems.map((item) => item.code);
+}
+
+describe("REQ-057/S-2 what the supply-chain check refuses", () => {
+  it("REQ-057/S-2/AC-1 refuses each specifier that is not exact, printing it only when it cannot hold a credential", () => {
+    const atLimit = "x".repeat(32);
+    const overLimit = "y".repeat(33);
+    const gitSource = `git+https://ada:${GITHUB_SECRET}@example.test/repo.git`;
+    // One entry per refused package: its specifier, and whether the message may show it.
+    const refused: Readonly<Record<string, readonly [specifier: string, printed: boolean]>> = {
+      "caret-dep": ["^1.2.3", true],
+      "tag-dep": ["latest", true],
+      "git-dep": [gitSource, false],
+      "limit-dep": [atLimit, true],
+      "long-dep": [overLimit, false],
+      "short-dep": ["owner/repo", false],
+      "alias-dep": ["npm:other@^2.0.0", false],
+      "partial-dep": ["1.2", true],
+      "union-dep": ["1.2.3 || 2.0.0", true],
+      "optional-dep": ["~1.2.3", true],
+      "peer-dep": [">=1.2.3", true],
+      "override-dep": ["^3.0.0", true],
+    };
+    const specifiers = (names: readonly string[]): Record<string, string> => Object.fromEntries(names.map((name) => [name, refused[name]?.[0] ?? ""]));
+    const text = JSON.stringify({
+      dependencies: { exact: "1.2.3", alias: "npm:other@2.0.0", ...specifiers(["caret-dep", "tag-dep", "git-dep", "limit-dep", "long-dep", "short-dep"]) },
+      devDependencies: { local: "workspace:*", ...specifiers(["alias-dep", "partial-dep", "union-dep"]) },
+      optionalDependencies: specifiers(["optional-dep"]),
+      peerDependencies: specifiers(["peer-dep"]),
+      pnpm: { overrides: specifiers(["override-dep"]) },
+    });
+
+    const problems: readonly Problem[] = versionProblems([{ path: MANIFEST, text }]);
+    expect(problems).toHaveLength(Object.keys(refused).length);
+    expect(new Set(codes(problems))).toEqual(new Set(["SUPPLY_VERSION_RANGE"]));
+    for (const [name, [specifier, printed]] of Object.entries(refused)) {
+      const messages = problems.map((item) => item.message).filter((message) => message.includes(name));
+      expect(messages, name).toHaveLength(1);
+      expect(messages[0]?.includes(specifier), name).toBe(printed);
+    }
+    expect(JSON.stringify(problems)).not.toContain(GITHUB_SECRET);
+  });
+
+  it("REQ-057/S-2/AC-1 refuses each `uses:` that is not pinned with its version comment, whatever its writing style", () => {
+    const text = workflow([
+      `- uses: actions/checkout@${SHA} # v4.2.2`,
+      "- uses: ./.github/actions/setup",
+      `- uses: docker://alpine@sha256:${DIGEST}`,
+      "- { uses: actions/cache@v4 }",
+      `- uses: actions/setup-node@${SHA}`,
+      `- uses: actions/setup-node@${SHA} # pinned`,
+      '- "uses": "actions/upload@main" # v4',
+      "- uses: docker://alpine:3.20 # v3",
+      `- { name: v4, uses: actions/cache@${SHA} }`,
+      `- uses: actions/checkout@${SHA.slice(1)} # v4.2.2`,
+      "- run: |",
+      '    echo "uses: actions/in-a-script@v1"',
+    ]);
+    const problems: readonly Problem[] = usesProblems([{ path: WORKFLOW, text }]);
+    expect(problems.map(({ code, line }) => ({ code, line }))).toEqual([9, 10, 11, 12, 13, 14, 15].map((line) => ({ code: "SUPPLY_USES_UNPINNED", line })));
+
+    // A value written as an alias is still the value of the key.
+    const aliased = `env:\n  REF: &ref actions/cache@v4\n${workflow(["- uses: *ref"])}`;
+    expect(codes(usesProblems([{ path: WORKFLOW, text: aliased }]))).toEqual(["SUPPLY_USES_UNPINNED"]);
+  });
+
+  it("REQ-057/S-2/AC-1 refuses each weakened or misplaced install setting on the file that holds it", () => {
+    const four = ["minimumReleaseAge: 4319", "onlyBuiltDependencies:", "  - esbuild", '  - "@scope/*"', "allowBuilds:", "  esbuild: true", "overrides:", "  qs: 6.17.1", ""].join("\n");
+    const problems: readonly Problem[] = installSettingProblems({ workspaceText: four, manifestText: GOOD_MANIFEST });
+    expect(problems.map(({ code, path }) => ({ code, path }))).toEqual(Array.from({ length: 4 }, () => ({ code: "SUPPLY_SETTING", path: WORKSPACE })));
+
+    const age = "minimumReleaseAge: 4320\n";
+    const built = "onlyBuiltDependencies: []\n";
+    const workspaces = [
+      built,
+      `${built}minimumReleaseAge: "4320"\n`,
+      `${built}minimumReleaseAge: 4320.5\n`,
+      age,
+      `${age}onlyBuiltDependencies: esbuild\n`,
+      `${age}onlyBuiltDependencies: [1]\n`,
+      `${age}${built}dangerouslyAllowAllBuilds: true\n`,
+      `${age}${built}onlyBuiltDependenciesFile: builds.json\n`,
+      `${age}${built}neverBuiltDependencies: [esbuild]\n`,
+      `${age}${built}auditConfig: { ignoreGhsas: [GHSA-aaaa-bbbb-cccc] }\n`,
+      `${age}${built}minimumReleaseAgeExclude: ["@scope/*"]\n`,
+    ];
+    for (const workspaceText of workspaces) {
+      const found: readonly Problem[] = installSettingProblems({ workspaceText, manifestText: GOOD_MANIFEST });
+      expect(found.map(({ code, path }) => ({ code, path })), workspaceText).toEqual([{ code: "SUPPLY_SETTING", path: WORKSPACE }]);
+    }
+
+    const manifests = [
+      { pnpm: { dangerouslyAllowAllBuilds: true } },
+      { pnpm: { allowBuilds: { esbuild: true } } },
+      { pnpm: { onlyBuiltDependenciesFile: "builds.json" } },
+      { pnpm: { neverBuiltDependencies: ["esbuild"] } },
+      { pnpm: { auditConfig: { ignoreGhsas: ["GHSA-aaaa-bbbb-cccc"] } } },
+      { pnpm: { minimumReleaseAge: 4320 } },
+      { pnpm: { onlyBuiltDependencies: [] } },
+      { resolutions: { qs: "6.17.1" } },
+    ].map((value) => JSON.stringify(value));
+    for (const manifestText of manifests) {
+      const found: readonly Problem[] = installSettingProblems({ workspaceText: GOOD_WORKSPACE, manifestText });
+      expect(found.map(({ code, path }) => ({ code, path })), manifestText).toEqual([{ code: "SUPPLY_SETTING", path: MANIFEST }]);
+    }
+  });
+
+  it("REQ-057/S-2/AC-1 accepts a compliant set and refuses a file it cannot read", () => {
+    const steps = [`- uses: actions/checkout@${SHA} # v4.2.2`, `- uses: github/codeql-action/init@${SHA} # v3`, "- uses: ./.github/actions/setup"];
+    expect(versionProblems([{ path: MANIFEST, text: GOOD_MANIFEST }])).toEqual([]);
+    expect(usesProblems([{ path: WORKFLOW, text: workflow(steps) }])).toEqual([]);
+    expect(installSettingProblems({ workspaceText: GOOD_WORKSPACE, manifestText: GOOD_MANIFEST })).toEqual([]);
+    expect(installSettingProblems({ workspaceText: `${GOOD_WORKSPACE}minimumReleaseAgeExclude: [esbuild]\n`, manifestText: GOOD_MANIFEST })).toEqual([]);
+
+    for (const text of ["{ not json", "[]", "null", '"text"']) {
+      expect(codes(versionProblems([{ path: MANIFEST, text }])), text).toEqual(["SUPPLY_FILE_INVALID"]);
+    }
+    expect(codes(versionProblems([{ path: "packages/a/package.json", text: GOOD_MANIFEST }]))).toEqual(["SUPPLY_FILE_INVALID"]);
+    expect(new Set(codes(usesProblems([{ path: WORKFLOW, text: "jobs: [\n" }])))).toEqual(new Set(["SUPPLY_FILE_INVALID"]));
+  });
+});

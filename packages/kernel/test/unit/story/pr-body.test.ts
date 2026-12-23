@@ -92,3 +92,21 @@ describe("REQ-022/S-4 the body of a request's pull request", () => {
     expect(lines(body).slice(-2)).toEqual(["- unit tests: pass", "- coverage: fail"]);
   });
 });
+
+describe("REQ-057/S-2 the pull request body lists the added dependencies", () => {
+  it("REQ-057/S-2/AC-4 adds the section before the checks, and nothing for an empty list", () => {
+    const input = { request: "REQ-010", title: "Arithmetic", stories: STORIES, runs: [], checks: [{ name: "unit tests", ok: true }] };
+    const dependencies = [
+      { name: "@scope/fresh", version: "3.1.0", isNew: true },
+      { name: "alpha", version: "2.0.0", isNew: false },
+    ];
+    expectInOrder(prBody({ ...input, dependencies }), [
+      "### Dependencies added to the lockfile",
+      "- `@scope/fresh` 3.1.0 (new)",
+      "- `alpha` 2.0.0 (new version)",
+      "### Checks",
+    ]);
+
+    expect(prBody({ ...input, dependencies: [] })).toBe(prBody(input));
+  });
+});
