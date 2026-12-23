@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -353,5 +354,99 @@ describe("REQ-061/S-1 a run over a limit", () => {
       expect(await fake.prompts()).toEqual([]);
       expect(await jsonLines(repo.root, RUNS)).toEqual([]);
     });
+  });
+});
+
+async function storyWorktree(repo: StoryRepo): Promise<string> {
+  const worktree = join(repo.worktrees, "REQ-010-S-1");
+  await git(["worktree", "add", "-q", "-b", "fx/REQ-010/S-1", worktree], repo.root);
+  return worktree;
+}
+
+/** Writes the runner of one agent in the project file of a checkout. */
+async function setRunner(folder: string, agent: string, kind: string): Promise<void> {
+  await writeFile(join(folder, PROJECT_FILE), `${PROJECT_FILES[PROJECT_FILE] ?? ""}agents:\n  ${agent}: { runner: ${kind} }\n`);
+}
+
+/** Runs the test author once in the worktree; returns its problem codes, none when it ran. */
+async function runCodes(repo: StoryRepo, workdir: string): Promise<string[]> {
+  const result = await runAgentOnce({ ...INPUT, root: repo.root, workdir });
+  return result.ok ? [] : result.problems.map((item) => item.code);
+}
+
+describe("REQ-061/S-2 the way an agent starts", () => {
+  it("REQ-061/S-2/AC-4 canary: a container run is refused and never started directly, whatever the worktree says", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await storyWorktree(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{}]);
+      Object.assign(process.env, fake.env);
+
+      await setRunner(repo.root, "test-author", "container");
+      await setRunner(worktree, "test-author", "direct");
+      const refused = await runCodes(repo, worktree);
+      expect(refused.some((code) => code.startsWith("CONTAINER_")), refused.join(", ")).toBe(true);
+      expect(await fake.prompts()).toEqual([]);
+
+      // The control: this engine does start, and the worktree's own setting is not read.
+      await setRunner(repo.root, "test-author", "direct");
+      await setRunner(worktree, "test-author", "container");
+      const result = await runAgentOnce({ ...INPUT, root: repo.root, workdir: worktree });
+      expect(result).toMatchObject({ ok: true, status: "success" });
+      expect(await fake.prompts()).toHaveLength(1);
+    });
+  });
+
+  it("REQ-061/S-2/AC-4 starts no engine with a verifier in a container or no project file in the main checkout", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await storyWorktree(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{}]);
+      Object.assign(process.env, fake.env);
+
+      await setRunner(repo.root, "verifier", "container");
+      expect(await runCodes(repo, worktree)).toEqual(["AGENT_RUNNER_VERIFIER"]);
+
+      await rm(join(repo.root, PROJECT_FILE));
+      expect(await runCodes(repo, worktree)).toEqual(["PROJECT_UNREADABLE"]);
+      expect(await fake.prompts()).toEqual([]);
+    });
+  });
+});
+
+const LIVE_KEYS = ["format", "name", "target", "step", "agent", "runner", "started_at", "time_limit_ms", "pid", "process_start"];
+
+/** Runs one fake engine; returns the live files read by `onStart`, by name, and the names left once the run has returned. */
+async function liveFiles(run: FakeRun): Promise<{ readonly during: Readonly<Record<string, string>>; readonly after: readonly string[] }> {
+  return withStoryRepo(async ({ root }) => {
+    const live = join(root, ".fx", "live");
+    const fake = await fakeClaude(join(root, "..", "fake"), [run]);
+    Object.assign(process.env, fake.env);
+    const during: Record<string, string> = {};
+    const onStart = (): void => {
+      if (!existsSync(live)) return;
+      for (const name of readdirSync(live)) during[name] = readFileSync(join(live, name), "utf8");
+    };
+    await runAgentOnce({ ...INPUT, root, workdir: root }, { onStart });
+    expect(await fake.prompts()).toHaveLength(1);
+    return { during, after: existsSync(live) ? await readdir(live) : [] };
+  });
+}
+
+describe("REQ-061/S-2 the live file of a run", () => {
+  it("REQ-061/S-2/AC-5 is there with the facts of the run while it lasts, and gone after it", async () => {
+    const { during, after } = await liveFiles({});
+    const files = Object.entries(during);
+    expect(files).toHaveLength(1);
+    const [file, text] = files[0] ?? ["", ""];
+    expect(file).toMatch(/^fx-[0-9a-f]{12}-\d{8}t\d{9}z-[0-9a-f]{8}\.json$/);
+    const live = JSON.parse(text) as Record<string, unknown>;
+    expect(Object.keys(live).sort()).toEqual([...LIVE_KEYS].sort());
+    expect(live).toMatchObject({ format: 1, name: file.slice(0, -".json".length), target: TARGET, step: "red", agent: "test-author", runner: "direct", time_limit_ms: 2_700_000, pid: process.pid });
+    expect(after).toEqual([]);
+  });
+
+  it("REQ-061/S-2/AC-5 is gone after a run whose engine exits with code 1", async () => {
+    const { during, after } = await liveFiles({ exit: 1 });
+    expect(Object.keys(during)).toHaveLength(1);
+    expect(after).toEqual([]);
   });
 });
