@@ -348,7 +348,7 @@ lots:
     wave: W3
     depends_on: ["3.0", "3.1"]
     estimate: { build_usd: 22, gates_usd: 2 }
-    summary: "Runner: a second way to start the engine, in a container, set per agent and off by default (about 5 stories; stories 2 and 3 only if the container spike passes; only story 5 needs lot 3.1): 1 the start of the engine as an interface, 2 the container, 3 outgoing network through a logging proxy, 4 limits, with a wall-clock limit for both ways of starting (P-49), 5 the live state of a run in the database, and cleanup of dead rows at start"
+    summary: "Runner: a second way to start the engine, in a container, set per agent and off by default (ruling R-A1-5; about 5 stories; only story 5 needs lot 3.1): 1 the start of the engine as an interface, 2 the container, 3 no network in the container, and outgoing traffic through the mounted socket of a logging proxy, 4 limits, with a wall-clock limit for both ways of starting (P-49), 5 the live state of a run in the database, and cleanup of dead rows at start. Accepted when a real story runs in the container from red to landed"
   - id: "3.4"
     wave: W3
     depends_on: []
