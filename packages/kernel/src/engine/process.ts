@@ -112,10 +112,12 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
     const running = (): boolean => !exited && child.pid !== undefined;
 
     const readTable = async (): Promise<ProcessRow[] | null> => {
+      // taken before the reading: an engine that ends during it is still the parent in that table
+      const engine = running() ? (child.pid ?? null) : null;
       const table = await readProcesses();
       if (table === null) return null;
       const pgid = table.find((row) => row.pid === process.pid)?.pgid ?? process.pid;
-      const rows = runTree({ table, known, engine: running() ? (child.pid ?? null) : null, self: { pid: process.pid, pgid } });
+      const rows = runTree({ table, known, engine, self: { pid: process.pid, pgid } });
       const seen = new Map([...known, ...rows].map((row) => [`${String(row.pid)} ${row.start}`, row]));
       known = [...seen.values()];
       return rows;
@@ -192,10 +194,16 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
         startSweep();
         finish(child.exitCode ?? 1);
       }, grace + AFTER_GRACE_MS);
-      if (running()) {
+      if (!running()) {
+        startSweep();
+        return;
+      }
+      // read before the engine is signalled: once it has ended, a child in a group of its own cannot be linked to it
+      void readTable().then(() => {
+        if (!running()) return;
         child.kill("SIGTERM");
         sweepTimer = setTimeout(startSweep, grace);
-      } else startSweep();
+      });
     };
 
     let time = 0;
