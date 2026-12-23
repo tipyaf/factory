@@ -308,6 +308,17 @@ describe("REQ-059/S-2 core migrate", () => {
     }
     // --data was followed: the default folder was not made.
     expect(readdirSync(home).sort()).toEqual(["blocked", "foreign", "newer"]);
+
+    // A version below 0 is never one of ours. The story names no code for it: any refusal of the schema will do.
+    const other = newHome();
+    const negative = join(other, "negative", "factory.db");
+    buildDatabase(negative, "CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('kept'); PRAGMA user_version = -1;");
+    const before = contentOf(negative);
+    const run = await core(other, "--json", "migrate", "--data", dirname(negative));
+    const { from, to, problems } = documentOf(run);
+    expect(codesOf(problems).join(" "), "a negative version").toMatch(/^SCHEMA_[A-Z]+$/);
+    expect([run.status, from, to], "a negative version").toEqual([1, null, null]);
+    expect(contentOf(negative), "a negative version").toEqual(before);
   });
 
   it("REQ-059/S-2/AC-5 openCopy refuses an empty and an absent database and creates nothing, and an unknown command is USAGE", async () => {
@@ -334,6 +345,17 @@ describe("REQ-059/S-2 core migrate", () => {
     expect(json.status).toBe(2);
     expect(codesOf(documentOf(json).problems)).toEqual(["USAGE"]);
     expect(readdirSync(home).sort()).toEqual(["absent", "empty"]);
+
+    // A home longer than a path may be makes os.homedir() throw: the unexpected error.
+    const refusals = [
+      { code: "USAGE", run: await core(home, "--json", "migrate", "extra") },
+      { code: "INTERNAL", run: await core(`/${"x".repeat(5_000)}`, "--json", "migrate") },
+    ];
+    for (const { code, run } of refusals) {
+      const { from, to, problems } = documentOf(run);
+      expect([run.status, ...codesOf(problems)], code).toEqual([2, code]);
+      expect([from, to], code).toEqual([null, null]);
+    }
   });
 
   it("REQ-059/S-2/AC-5 a migration that fails leaves the version before it, and a refused list changes nothing", async () => {

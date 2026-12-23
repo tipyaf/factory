@@ -27,6 +27,8 @@ describe("REQ-059/S-2 migrationProblems", () => {
       // The DROP belongs to another statement than the ALTER TABLE, and takes no data away.
       withSecond("ALTER TABLE t ADD COLUMN d TEXT;\nDROP INDEX IF EXISTS i;"),
       withSecond("CREATE TRIGGER g AFTER INSERT ON t BEGIN\n  UPDATE t SET c = CASE WHEN c = '' THEN 'x' ELSE c END;\n  DELETE FROM t WHERE id = 0;\nEND;"),
+      // SQLite takes `end` as a column name: it does not end the body.
+      withSecond("ALTER TABLE t ADD COLUMN end TEXT;\nCREATE TRIGGER g AFTER INSERT ON t BEGIN UPDATE t SET end = c WHERE id = NEW.id; END;"),
     ];
     for (const list of good) expect(migrationProblems(list), list[1]?.sql).toEqual([]);
     expect(MIGRATIONS.map((migration: Migration) => migration.number)).toEqual([1]);
@@ -49,6 +51,15 @@ describe("REQ-059/S-2 migrationProblems", () => {
     for (const sql of drops) {
       expect(codes(migrationProblems(withSecond(sql))), sql).toEqual(["MIGRATION_DROP"]);
       expect(codes(migrationProblems(withSecond(sql, ""))), `${sql} with an empty reason`).toEqual(["MIGRATION_DROP"]);
+    }
+
+    // A column name in the body of a trigger does not hide the drop that stands between two triggers.
+    for (const column of ["écase", "caseé", "end"]) {
+      const sql = `ALTER TABLE t ADD COLUMN ${column} TEXT;
+CREATE TRIGGER g AFTER INSERT ON t BEGIN UPDATE t SET ${column} = NULL WHERE id = 1; END;
+ALTER TABLE t DROP c;
+CREATE TRIGGER h AFTER INSERT ON t BEGIN DELETE FROM t WHERE id = 0; END;`;
+      expect(codes(migrationProblems(withSecond(sql))), sql).toEqual(["MIGRATION_DROP"]);
     }
   });
 
