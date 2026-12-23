@@ -23,7 +23,8 @@ const KEYS = {
 type Key = keyof typeof KEYS;
 
 function isMap(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  // A tagged collection (!!omap, !!set) is a Map or a Set, with no own key to read.
+  return typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 }
 
 function whole(value: number, key: Key): number {
