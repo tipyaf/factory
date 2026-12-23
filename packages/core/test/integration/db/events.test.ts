@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { READ_EVENTS, READ_OLDEST_EVENT } from "../../../src/db/database.ts";
 import { MIGRATIONS } from "../../../src/db/migrations.ts";
 import { parseStateFile } from "../../../src/rules/boundary.ts";
 import { buildCopy, type SourceLines } from "../../../src/rules/copy.ts";
@@ -255,5 +256,20 @@ describe("REQ-060/S-3 an import that cannot write its events", () => {
     const written = withCopy(home, (database) => database.replaceCopy({ content, lastDone: last, at: AT }));
     expect("added" in written && written.added).toBe(1);
     expect(eventsOf(home).map((row) => [row["n"], row["at"]])).toEqual([[2, AT]]);
+  });
+});
+
+describe("the statements of the event stream", () => {
+  it("reach the page and the oldest event through the index, with no scan of events and no sort", () => {
+    withDatabase(":memory:", (database) => {
+      database.exec(MIGRATIONS.map((migration) => migration.sql).join("\n"));
+      const planOf = (sql: string, ...given: SQLInputValue[]): string[] =>
+        database.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...given).map((row) => String(row["detail"]));
+
+      const [page, oldest] = [planOf(READ_EVENTS.sql, 0, 100), planOf(READ_OLDEST_EVENT.sql)];
+      expect(page).toContain("SEARCH events USING INDEX events_company_n (company_id=? AND n>?)");
+      expect(page.filter((step) => step.includes("TEMP B-TREE"))).toEqual([]);
+      expect(oldest).toContain("SEARCH events USING COVERING INDEX events_company_n (company_id=?)");
+    });
   });
 });

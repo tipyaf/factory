@@ -580,16 +580,20 @@ function applyLive(database: DatabaseSync, path: string, { put, remove, at }: Li
   }
 }
 
-const READ_EVENTS = {
+// The next two go through the index (company_id, n): each open stream asks them every second.
+export const READ_OLDEST_EVENT = { sql: "SELECT min(n) AS n FROM events WHERE company_id = (SELECT id FROM companies)" };
+
+export const READ_EVENTS = {
   sql: `SELECT events.n AS n, projects.key AS project, events.kind AS kind, events.record_id AS record,
     events.request AS request, events.story AS story, events.at AS at
-    FROM events JOIN projects ON projects.id = events.project_id WHERE events.n > ? ORDER BY events.n LIMIT ?`,
+    FROM events JOIN projects ON projects.id = events.project_id
+    WHERE events.company_id = (SELECT id FROM companies) AND events.n > ? ORDER BY events.n LIMIT ?`,
 };
 
 function eventsAfter(database: DatabaseSync, path: string, { after, limit }: { readonly after: number; readonly limit: number }): EventsResult {
   return reading(database, path, ({ epoch }) => {
     const last = Number(database.prepare("SELECT last_event FROM copy WHERE id = 1").get()?.["last_event"]);
-    const oldest = database.prepare("SELECT min(n) AS n FROM events").get()?.["n"];
+    const oldest = database.prepare(READ_OLDEST_EVENT.sql).get()?.["n"];
     // The schema holds these types.
     const events = database
       .prepare(READ_EVENTS.sql)
