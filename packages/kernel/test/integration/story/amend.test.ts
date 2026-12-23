@@ -1,7 +1,24 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, PROJECT_FILES, STORY, TARGET, withStoryRepo, type FakeClaude, type StoryRepo } from "../../support/story-repo.ts";
+import * as architect from "../../support/architect-repo.ts";
+import * as planner from "../../support/planner-repo.ts";
+import * as specWriter from "../../support/spec-write-repo.ts";
+import {
+  ACTOR_MISSING,
+  fakeClaude,
+  fx,
+  git,
+  jsonLines,
+  PROJECT_FILES,
+  stateFiles,
+  STEPS,
+  STORY,
+  TARGET,
+  withStoryRepo,
+  type FakeClaude,
+  type StoryRepo,
+} from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const AMENDMENTS = ".factory/state/amendments.jsonl";
@@ -76,15 +93,21 @@ describe("REQ-016/S-3 fx spec amend", () => {
   });
 });
 
-/** Turns the verifier on for the story gates, commits it, then drops the `When` line of S-1's AC-1. Returns a fake verifier with no call yet. */
-async function breakVerifiedStory(repo: StoryRepo): Promise<FakeClaude> {
+/** Turns the verifier on for the story gates and commits it. Returns a fake verifier that passes, with no call yet. */
+async function verifyStories(repo: StoryRepo): Promise<FakeClaude> {
   await writeFile(join(repo.root, ".factory", "project.yaml"), `${PROJECT_FILES[".factory/project.yaml"] ?? ""}gates:\n  verify: [specs]\n`);
   await git(["commit", "-q", "-a", "-m", "verify the stories"], repo.root);
+  const verdict = "format: 1\nitems:\n  - id: behaviour-described\n    verdict: pass\n  - id: ac-verifiable\n    verdict: pass\n";
+  return fakeClaude(join(repo.root, "..", "fake-verifier"), [{ write: { ".fx/verdict.yaml": verdict } }]);
+}
+
+/** Turns the verifier on (`verifyStories`), then drops the `When` line of S-1's AC-1. */
+async function breakVerifiedStory(repo: StoryRepo): Promise<FakeClaude> {
+  const fake = await verifyStories(repo);
   const before = await readFile(join(repo.root, STORY), "utf8");
   const broken = await edit(repo.root, (text) => text.replace("When it is used\n", ""));
   expect(broken).not.toBe(before);
-  const verdict = "format: 1\nitems:\n  - id: behaviour-described\n    verdict: pass\n  - id: ac-verifiable\n    verdict: pass\n";
-  return fakeClaude(join(repo.root, "..", "fake-verifier"), [{ write: { ".fx/verdict.yaml": verdict } }]);
+  return fake;
 }
 
 describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", () => {
@@ -119,6 +142,99 @@ describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", (
       expect(report["files"]).toContain(STORY);
       const problems = report["problems"] as readonly { readonly code: string }[];
       expect(problems.filter((problem) => problem.code === "AC_STRUCTURE")).toHaveLength(1);
+    });
+  });
+});
+
+const NO_ACTOR = { FX_ACTOR: "" };
+
+describe("REQ-056/S-4 fx spec amend names its actor", () => {
+  it("REQ-056/S-4/AC-1 is refused without a valid actor before any agent run, state write or branch move", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await verifyStories(repo);
+      await edit(repo.root, (text) => text.replace("Double and half.\n", "Double and half. Halving rounds down.\n"));
+      await git(["branch", BRANCH], repo.root);
+      const state = await stateFiles(repo.root);
+      const refs = await git(["for-each-ref"], repo.root);
+
+      for (const [actor, code] of [["", "ACTOR_MISSING"], ["Ada", "ACTOR_INVALID"]] as const) {
+        const env = { ...fake.env, FX_ACTOR: actor };
+        const json = await fx(["spec", "amend", TARGET, "--reason", REASON, "--json"], repo.root, env);
+        expect(json.code, json.stdout + json.stderr).toBe(1);
+        const report = JSON.parse(json.stdout) as Record<string, unknown>;
+        expect(report["amended"]).toBe(false);
+        expect(report["gates"]).toEqual([]);
+        expect((report["problems"] as readonly { readonly code: string }[]).map((item) => item.code)).toEqual([code]);
+
+        const plain = await fx(["spec", "amend", TARGET, "--reason", REASON], repo.root, env);
+        expect(plain.code, plain.stdout + plain.stderr).toBe(1);
+        expect(plain.stdout + plain.stderr).toContain(code);
+      }
+
+      expect(await fake.calls()).toEqual([]);
+      expect(await stateFiles(repo.root)).toEqual(state);
+      expect(await git(["for-each-ref"], repo.root)).toBe(refs);
+    });
+  });
+
+  it("REQ-056/S-4/AC-2 the amendment record has the declared actor next to by", async () => {
+    await withStoryRepo(async (repo) => {
+      await edit(repo.root, (text) => text.replace("Double and half.\n", "Double and half. Halving rounds down.\n"));
+
+      const result = await fx(["spec", "amend", TARGET, "--reason", REASON], repo.root, { FX_ACTOR: "orchestrator" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const amendments = await jsonLines(repo.root, AMENDMENTS);
+      expect(amendments).toHaveLength(1);
+      expect(amendments[0]).toMatchObject({ target: TARGET, actor: "orchestrator", by: "Ada" });
+    });
+  });
+});
+
+interface StageRepo {
+  readonly parent: string;
+  readonly root: string;
+}
+
+interface SpecStage {
+  readonly action: string;
+  readonly files: Readonly<Record<string, string>>;
+  readonly withRepo: (fn: (repo: StageRepo) => Promise<void>) => Promise<void>;
+}
+
+const SPEC_STAGES: readonly SpecStage[] = [
+  { action: "breakdown", files: planner.AGENT_FILES, withRepo: (fn) => planner.withPlannerRepo(fn) },
+  { action: "architect", files: architect.AGENT_FILES, withRepo: (fn) => architect.withArchitectRepo(fn) },
+  { action: "write", files: specWriter.AGENT_FILES, withRepo: (fn) => specWriter.withSpecRepo(fn) },
+];
+
+describe("REQ-056/S-4 the stage commands need an actor for their gate", () => {
+  it("REQ-056/S-4/AC-3 breakdown, architect and write are refused without an actor before anything starts, and write --no-gate is not", async () => {
+    for (const { action, files, withRepo } of SPEC_STAGES) {
+      await withRepo(async (repo) => {
+        const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: files }]);
+        const env = { ...fake.env, ...NO_ACTOR };
+
+        const usage = await fx(["spec", action, "REQ-010", "--bogus"], repo.root, env);
+        expect(usage.code, `${action}\n${usage.stdout}${usage.stderr}`).toBe(2);
+        const outside = await fx(["spec", action, "REQ-010"], repo.parent, env);
+        expect(outside.code, `${action}\n${outside.stdout}${outside.stderr}`).toBe(2);
+
+        const result = await fx(["spec", action, "REQ-010"], repo.root, env);
+        const label = `${action}\n${result.stdout}${result.stderr}`;
+        expect(result.code, label).toBe(1);
+        expect(result.stdout.split("\n"), label).toContain(`${ACTOR_MISSING.code} ${ACTOR_MISSING.message}`);
+        expect(await fake.calls(), label).toEqual([]);
+        expect(await specWriter.exists(join(repo.parent, "demo.worktrees")), label).toBe(false);
+        expect(await specWriter.branches(repo.root), label).toEqual(["main"]);
+        expect(await jsonLines(repo.root, STEPS), label).toEqual([]);
+      });
+    }
+
+    await specWriter.withSpecRepo(async (repo) => {
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: specWriter.AGENT_FILES }]);
+      const result = await fx(["spec", "write", "REQ-010", "--no-gate"], repo.root, { ...fake.env, ...NO_ACTOR });
+      expect(result.stdout + result.stderr).not.toContain("ACTOR_MISSING");
+      expect(await specWriter.specWrittenRecords(repo.root), result.stdout + result.stderr).toHaveLength(1);
     });
   });
 });

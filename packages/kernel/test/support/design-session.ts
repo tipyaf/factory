@@ -146,15 +146,16 @@ export function person(answers: readonly (string | undefined)[], onAsk?: () => P
   };
 }
 
-/** Runs `call` with the fake `claude` as the engine's binary, then restores the environment. */
 /** What `runDesignSession` returns, as the tests read it. */
 export interface SessionOutcome {
   readonly problems: readonly Problem[];
 }
 
+/** Runs `call` with the fake `claude` as the engine's binary and `user` as the declared actor, then restores the environment. */
 export async function withFake<T>(fake: FakeClaude, call: () => Promise<T>): Promise<T> {
-  const saved = Object.fromEntries(Object.keys(fake.env).map((name) => [name, process.env[name]]));
-  Object.assign(process.env, fake.env);
+  const env = { FX_ACTOR: "user", ...fake.env };
+  const saved = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, env);
   try {
     return await call();
   } finally {

@@ -5,6 +5,7 @@ import { validateDesign } from "../../loop/design-validate.ts";
 import { git } from "../../git/git.ts";
 import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
+import { commandActor } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
@@ -42,6 +43,7 @@ async function session(context: CommandContext, json: boolean, request: string, 
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
+  if (gate && commandActor({ json, stdout: context.stdout }) === undefined) return EXIT.problems;
   const human = json ? context.stderr : context.stdout;
   const result = await runDesignSession({
     root,
