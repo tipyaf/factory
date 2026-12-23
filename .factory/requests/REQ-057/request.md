@@ -31,7 +31,7 @@ Exposed today: the owner of the factory, whose GitHub and engine tokens can reac
 - `fx check secrets` scans a given input (the staged changes, a story's diff, the tracked tree, a text) with high-confidence patterns and exact matches of known secret values. A finding names the pattern or the variable and a SHA-256 fingerprint, never the value. Accepted false positives live in `.factory/security/secret-scan-allow.yaml` with a reason and an expiry date. No `fx gate override` accepts a finding.
 - The kernel runs that scan on the state records before it commits them, on the pull request title and body before `fx request pr` posts them, and on the prompt and playbook before an agent run. A secret in a prompt is masked and recorded as a security finding.
 - Supply chain: a check that refuses a version range, an unpinned `uses:`, or a `pnpm-workspace.yaml` without a `minimumReleaseAge` of at least 4320 minutes and an explicit build script list; a dependency audit that fails on a high or critical advisory, with exceptions of at most 30 days; a flag for every dependency the lockfile diff adds, shown in the pull request body.
-- The specs gate refuses a request of a W3 to W5 lot that cites no item of the project's checklist outside the process items (section 9, SEC-150 to SEC-152) and gives no written reason, or cites an item the checklist does not have; it warns above five stories. The security section of the reviewer playbook makes the reviewer check the cited items.
+- The specs gate refuses a request of a W3 to W5 lot that cites no item of the project's checklist outside the process items (section 9, SEC-150 to SEC-152) and gives no written reason, or cites an item the checklist does not have; it warns above five stories. The security section of the reviewer playbook makes the reviewer check the items a story cites.
 - The raw output folder in mode `0700`, pruned after 30 days.
 
 ## Out of scope
@@ -62,7 +62,7 @@ Exposed today: the owner of the factory, whose GitHub and engine tokens can reac
 
 **Known values.** Without the loader, the exact-match values are those of a fixed list of environment variables that hold a secret on this machine today (GitHub and engine tokens or keys). The lot that brings the loader adds its secrets to the same list.
 
-**Which request a lot holds** comes from `.factory/plan.yaml`; which ids exist comes from the checklist file the project names. A request is checked when the plan or its front matter puts it in W3 to W5. SEC-150 to SEC-152 are process items: citing only them does not pass the gate. A request that touches no other security area says why, in one written line of its Notes.
+**Which request a lot holds** comes from `.factory/plan.yaml`; which ids exist comes from the checklist file the project names. A request is checked when the plan or its front matter puts it in W3 to W5. The check fails closed: a `wave` that is not W0 to W6 is refused, and so is a missing plan file when the project names a checklist or the request is of W3 to W5. SEC-150 to SEC-152 are process items: citing only them does not pass the gate. A request that touches no other security area says why, in one written line of its Notes.
 
 **Files shared with REQ-056** (being built), under `packages/kernel/src`: `loop/land.ts`, `loop/amend.ts`, `cli/commands/gate.ts`, `cli/commands/spec-check.ts`. The build of this request starts after REQ-056 is merged.
 
@@ -82,6 +82,8 @@ They do not guard against these; the layer that covers each one is named:
 - a frozen install: `minimumReleaseAge` acts only when the lockfile is resolved, never under `--frozen-lockfile` (https://github.com/pnpm/pnpm/issues/10438);
 - a malicious release older than three days with no advisory: review of the flagged dependency only;
 - a written reason that is false: the specs review;
+- an item that `request.md` cites and no story cites: the reviewer does not see it; the specs review and human review of the pull request;
+- settings in an `.npmrc` outside the repository: none;
 - a build started with `fx story start` while the request's own specs gate fails: the scheduler requires that gate, the command does not;
 - a lockfile entry changed under the same name and version, or a dependency added by a pull request that `fx request pr` did not open (Dependabot, by hand): human review;
 - a secret in a file name: not scanned, and printed as a path;
