@@ -2734,3 +2734,4 @@
 {"at":"2026-12-23T09:31:25.120Z","level":"L1","target":"REQ-056/S-5","step":"alert","run_id":"run-20261223T093125120Z-0000","run_step":"review","metric":"duration_ms","value":889035,"threshold":876886.5}
 {"at":"2026-12-23T09:31:25.447Z","level":"L1","target":"REQ-056/S-5","step":"review","findings":[]}
 {"at":"2026-12-23T09:32:59.044Z","level":"L1","target":"REQ-056/S-5","step":"landed"}
+{"at":"2026-12-23T09:41:13.675Z","level":"L1","target":"REQ-056","step":"request_checked","head":"6779a38f53515704580a5164c911ab151b1f8204","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
