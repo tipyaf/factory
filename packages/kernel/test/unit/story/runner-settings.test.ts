@@ -92,5 +92,16 @@ describe("REQ-061/S-2 the runner of an agent", () => {
     const { problems } = readRunners(project("agents:", "  verifier: { runner: container }"));
     expect(problems.map((item) => item.code)).toEqual(["AGENT_RUNNER_VERIFIER"]);
     expect(problems[0]?.message).toContain("main checkout");
+    // A tagged collection is refused or read as the map it holds: it never leaves the agent direct without a word.
+    const tagged: readonly string[] = [
+      project("agents:", "  developer: !!omap [ runner: container ]"),
+      project("agents: !!omap [ developer: { runner: container } ]"),
+      project("agents:", "  developer: !!set { runner, container }"),
+    ];
+    const silentlyDirect = tagged.filter((text) => {
+      const result = readRunners(text);
+      return result.problems.length === 0 && result.settings.runners["developer"] !== "container";
+    });
+    expect(silentlyDirect).toEqual([]);
   });
 });
