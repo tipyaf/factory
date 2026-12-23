@@ -66,8 +66,9 @@ export interface RunResult {
  * Runs a command and collects its output. Vitest's own environment variables are not passed on, nor the agent run marker
  * `FX_AGENT_RUN`, so that a test behaves the same inside an agent run; `extraEnv` sets it when a test wants it.
  * `FX_ACTOR` is `user` whatever the caller declares; `extraEnv` sets another actor, or none with an empty value.
+ * With `input`, the command reads that text on its standard input.
  */
-export function run(command: string, args: readonly string[], cwd: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<RunResult> {
+export function run(command: string, args: readonly string[], cwd: string, extraEnv: Readonly<Record<string, string>> = {}, input?: string): Promise<RunResult> {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.startsWith("VITEST") && key !== "NODE_OPTIONS" && key !== "TEST" && key !== "FX_AGENT_RUN") env[key] = value;
@@ -75,6 +76,7 @@ export function run(command: string, args: readonly string[], cwd: string, extra
   Object.assign(env, { FX_ACTOR: "user" }, extraEnv);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env });
+    if (input !== undefined) child.stdin.end(input);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {

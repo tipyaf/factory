@@ -40,10 +40,8 @@ async function withRepo(fn: (root: string) => Promise<void>): Promise<void> {
 }
 
 /** `fx check secrets --stdin` fed `text`. */
-async function scanStdin(root: string, text: string): Promise<RunResult> {
-  const file = join(root, "..", "stdin.txt");
-  await writeFile(file, text);
-  return run("/bin/sh", ["-c", '"$0" "$1" check secrets --stdin < "$2"', process.execPath, MAIN, file], root);
+function scanStdin(root: string, text: string): Promise<RunResult> {
+  return run(process.execPath, [MAIN, "check", "secrets", "--stdin"], root, {}, text);
 }
 
 /** Leaves `config.ts` unmerged, with three stages in the index and its first text on disk. */
