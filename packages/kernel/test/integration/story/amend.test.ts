@@ -14,6 +14,7 @@ import {
   greenDone,
   jsonLines,
   PROJECT_FILES,
+  REQ,
   stateFiles,
   STEPS,
   STORY,
@@ -316,5 +317,42 @@ describe("REQ-056/S-4 the stage commands need an actor for their gate", () => {
       expect(result.stdout + result.stderr).not.toContain("ACTOR_MISSING");
       expect(await specWriter.specWrittenRecords(repo.root), result.stdout + result.stderr).toHaveLength(1);
     });
+  });
+});
+
+const SIX = ["S-1", "S-2", "S-3", "S-4", "S-5", "S-6"];
+const SECURITY_CHECKLIST = "docs/security-checklist.md";
+const REQUEST_FILE = `${REQ}/request.md`;
+
+/** A W3 request of six stories that cites a known security item, with the plan, the security checklist and every specs checklist. */
+const SIX_STORIES: Readonly<Record<string, string>> = {
+  ".factory/project.yaml": `${PROJECT_FILES[".factory/project.yaml"] ?? ""}paths:\n  security_checklist: ${SECURITY_CHECKLIST}\n`,
+  ".factory/plan.yaml": 'format: 1\nlots:\n  - id: "3.0"\n    wave: W3\n    requests: [REQ-010]\n    summary: "Security"\n',
+  [SECURITY_CHECKLIST]: "| Id | Requirement |\n|---|---|\n| SEC-001 | No secret |\n",
+  [REQUEST_FILE]: `${(PROJECT_FILES[REQUEST_FILE] ?? "")
+    .replace("wave: W0", "wave: W3")
+    .replace("- S-2 — Square", SIX.slice(1).map((id) => `- ${id} — Square`).join("\n"))}\n## Notes\n**Items this request cites**: SEC-001\n`,
+  ...Object.fromEntries(
+    SIX.slice(2).flatMap((id) => [
+      [`${REQ}/stories/${id}.md`, (PROJECT_FILES[`${REQ}/stories/S-2.md`] ?? "").replace("id: S-2", `id: ${id}`)],
+      [`${REQ}/checklists/specs-${id}.yaml`, (PROJECT_FILES[`${REQ}/checklists/specs-S-2.yaml`] ?? "").replaceAll("S-2", id)],
+    ]),
+  ),
+  [`${REQ}/checklists/specs.yaml`]: specWriter.requestChecklist(),
+};
+
+describe("REQ-057/S-3 fx spec amend prints the warnings of its gates", () => {
+  it("REQ-057/S-3/AC-4 an amended request of six stories passes and warns on stderr, with --json too", async () => {
+    for (const flags of [[], ["--json"]]) {
+      await withStoryRepo(async (repo) => {
+        await edit(repo.root, (text) => text.replace("Double and half.\n", "Double and half. Halving rounds down.\n"));
+
+        const result = await fx([...flags, "spec", "amend", "REQ-010", "--reason", REASON], repo.root, { FX_ACTOR: "user" });
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        const printed = result.stderr.split("\n").filter((line) => line.startsWith("warning: "));
+        expect(printed, result.stderr).toHaveLength(1);
+        expect(printed[0]).toMatch(/^warning: \.factory\/requests\/REQ-010\/request\.md:\d+ REQUEST_STORIES_MANY .*\b6\b/);
+      }, SIX_STORIES);
+    }
   });
 });
