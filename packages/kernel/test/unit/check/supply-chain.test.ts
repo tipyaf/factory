@@ -114,6 +114,19 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
       `${age}${built}neverBuiltDependencies: [esbuild]\n`,
       `${age}${built}auditConfig: { ignoreGhsas: [GHSA-aaaa-bbbb-cccc] }\n`,
       ...["pnpmfile: hook.cjs", "globalPnpmfile: /tmp/hook.cjs", "configDependencies: { plugin: 1.0.0+sha512-abc }"].map((setting) => `${age}${built}${setting}\n`),
+      // An allow-list of keys: one that this check does not know is refused, so a setting cannot come in under another key.
+      ...[
+        "registries: { default: http://localhost:4873 }",
+        "patchedDependencies: { qs: patches/qs.patch }",
+        "someLaterSetting: true",
+        '__proto__: { minimumReleaseAgeExclude: ["*"] }',
+        '"\\x5f_proto__": { pnpmfile: tools/setup.cjs }',
+        "<<: { dangerouslyAllowAllBuilds: true }",
+        "<<: { __proto__: { overrides: { qs: 6.17.1 } } }",
+        "? [packages]\n: 1",
+        "null: 1",
+      ].map((setting) => `${age}${built}${setting}\n`),
+      `%YAML 1.1\n---\n${age}${built}<<: { __proto__: { dangerouslyAllowAllBuilds: true } }\n`,
       // Only a list of plain names, each with one exact version at most: pnpm reads `!name` as every package but that one.
       ...['["@scope/*"]', '["!zzz"]', '"!zzz"', "esbuild", '["${UNSET-zzz}"]', '["esbuild@^1.0.0"]', '["esbuild@1.0.0 || 1.0.1"]', '["esbuild", ""]', '["@scope"]', "[1]", "{ esbuild: true }", ""].map(
         (value) => `${age}${built}minimumReleaseAgeExclude: ${value}\n`,
@@ -138,6 +151,9 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
       { pnpm: { neverBuiltDependencies: ["esbuild"] } },
       { pnpm: { auditConfig: { ignoreGhsas: ["GHSA-aaaa-bbbb-cccc"] } } },
       { pnpm: { configDependencies: { plugin: "1.0.0+sha512-abc" } } },
+      { pnpm: { patchedDependencies: { qs: "patches/qs.patch" } } },
+      { pnpm: { someLaterSetting: true } },
+      { pnpm: JSON.parse('{ "__proto__": { "dangerouslyAllowAllBuilds": true } }') as unknown },
       { pnpm: { minimumReleaseAge: 4320 } },
       { pnpm: { onlyBuiltDependencies: [] } },
       { resolutions: { qs: "6.17.1" } },
@@ -147,8 +163,14 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
       expect(found.map(({ code, path }) => ({ code, path })), manifestText).toEqual([{ code: "SUPPLY_SETTING", path: MANIFEST }]);
     }
 
+    const overrides = installSettingProblems({ workspaceText: `${age}${built}overrides: { qs: 6.17.1 }\n`, manifestText: GOOD_MANIFEST });
+    expect(overrides.map(({ message, line }) => ({ message, line }))).toEqual([{ message: "overrides belong in pnpm.overrides of the root package.json", line: 3 }]);
+
     // A pnpm hook changes any setting at install time, so only the hook file known by its content is accepted.
-    for (const path of [".pnpmfile.cjs", ".pnpmfile.mjs", "packages/a/.pnpmfile.cjs"]) expect(supplyKind(path), path).toBe("hook");
+    // Node also loads the hook from a folder of that name.
+    const hooks = [".pnpmfile.cjs", ".pnpmfile.mjs", "packages/a/.pnpmfile.cjs", ".pnpmfile.cjs/index.js", ".PNPMFILE.CJS/package.json", "packages/a/.pnpmfile.cjs/lib/x.json"];
+    for (const path of hooks) expect(supplyKind(path), path).toBe("hook");
+    for (const path of [".npmrc", ".NPMRC", "packages/a/.NpmRc"]) expect(supplyKind(path), path).toBe("npmrc");
     // The accepted one is tested in check-supply-chain.test.ts: Stryker adds a comment to the scripts it copies for a unit run.
     for (const text of ["module.exports = { hooks: { updateConfig: (c) => ({ ...c, minimumReleaseAge: 0 }) } };\n", ""]) {
       expect(hookProblems([{ path: ".pnpmfile.cjs", text }]).map(({ code, path }) => ({ code, path })), text).toEqual([{ code: "SUPPLY_SETTING", path: ".pnpmfile.cjs" }]);

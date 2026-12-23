@@ -59,6 +59,11 @@ describe("REQ-057/S-1 what a secret is", () => {
     ];
     // The default of a variable is a real password, not a placeholder.
     const defaults = [":-", "-", ":=", "="].map((sign) => databaseUrl("app", ["${PGPASS", "s3cretPw99zQ}"].join(sign)));
+    // So is the quoted default of a TypeScript expression, also behind another variable, in a JSON text and after a user with a default.
+    const quotedDefaults = ['?? "s3cretPw99zQ"', '|| "s3cretPw99zQ"', "??'s3cretPw99zQ'", "|| `s3cretPw99zQ`", '|| process.env["PW"] ?? "s3cretPw99zQ"', String.raw`?? \"s3cretPw99zQ\"`, '?? "s3cretPw99zQ@/}"'].map((rest) =>
+      databaseUrl("app", `\${process.env.PGPASS ${rest}}`.replace(" ??'", "??'")),
+    );
+    quotedDefaults.push(databaseUrl('${process.env.PGUSER ?? "app"}', '${process.env.PGPASS ?? "s3cretPw99zQ"}'));
     const cases: readonly (readonly [id: string, secret: string, matched: readonly string[]])[] = [
       ["private-key", key, [key, key.replace(/^-+/, "")]],
       ...keys.map((text) => ["private-key", text, [text]] as const),
@@ -69,7 +74,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       ["google-oauth-secret", GOOGLE_OAUTH_SECRET, [GOOGLE_OAUTH_SECRET]],
       ["aws-access-key", AWS_SECRET, [AWS_SECRET]],
       ["npm-token", NPM_SECRET, [NPM_SECRET]],
-      ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$")), slashUrl, ...quotedUrls, ...defaults, databaseUrl("app", "hunter22").replace("://", "ql+asyncpg://")].map(
+      ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$")), slashUrl, ...quotedUrls, ...defaults, ...quotedDefaults, databaseUrl("app", "hunter22").replace("://", "ql+asyncpg://")].map(
         (url) => ["database-url", url, [url.replace("localhost", ""), url]] as const,
       ),
     ];
@@ -103,7 +108,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       expect(masked).toContain("[masked:database-url]");
       for (const password of [quotedPassword, "hunter22"]) expect(masked).not.toContain(password);
     }
-    // Each fingerprint is slow on purpose, and this test needs about 30 of them.
+    // Each fingerprint is slow on purpose, and this test needs about 40 of them.
   }, 30_000);
 
   it("REQ-057/S-1/AC-1 finds a known value once, as its variable, and in its JSON-escaped form", () => {
@@ -133,12 +138,37 @@ describe("REQ-057/S-1 what a secret is", () => {
 
   it("REQ-057/S-1/AC-1 finds nothing in a bare key header, a placeholder URL or a short value", () => {
     const short = "t".repeat(15);
-    const placeholders = ["${PASSWORD}", "${PASSWORD:?not set}".replace(/ /g, "_"), "${config.db.password}", "$PASSWORD", "<password>", "{password}"];
+    const placeholders = ["${PASSWORD}", "${PASSWORD:?not set}".replace(/ /g, "_"), "${config.db.password}", "${PASSWORD:-}", "$PASSWORD", "<password>", "{password}"];
     // A port, then a path with an `@`: no password.
     const ports = ["postgres://localhost:5432/db?owner=a@b.example", "mongodb://one:27017,two:27017/db?owner=a@b.example"];
-    const texts = [`${KEY_HEADER}\n`, `${KEY_HEADER}\nProc-Type: 4,ENCRYPTED\n\n`, ...placeholders.map((password) => databaseUrl("app", password)), ...ports, short];
+    // A default that is empty or shorter than a password, and the default of a port or of a user.
+    const harmless = ['?? ""', "|| ''", '?? "ab"', "|| undefined"].map((rest) => databaseUrl("app", `\${process.env.PGPASS ${rest}}`));
+    harmless.push(databaseUrl("app", "${PGPASS??''}"), databaseUrl("app", "${PGPASS||''}"), databaseUrl('${process.env.PGUSER ?? "app"}', "${PGPASS}"));
+    harmless.push(["postgres", '://localhost:${process.env.PGPORT ?? "5432"}/db?owner=a@b.example'].join(""));
+    const texts = [`${KEY_HEADER}\n`, `${KEY_HEADER}\nProc-Type: 4,ENCRYPTED\n\n`, ...placeholders.map((password) => databaseUrl("app", password)), ...ports, ...harmless, short];
     expect(findSecrets(texts.map((text) => input("a.txt", text)), rulesOf({ GH_TOKEN: short }))).toEqual([]);
   });
+
+  it("REQ-057/S-1/AC-1 a long hostile text is scanned in a short time", () => {
+    const body = `${KEY_HEADER}\n${"A".repeat(50)}`;
+    const scheme = ["postgres", "://"].join("");
+    const texts = [
+      `${body}${" ".repeat(60_000)}A`,
+      `${body}${"\\".repeat(60_000)}nA`,
+      `${body}${"\\n".repeat(30_000)}A`,
+      `${scheme}app:${"${".repeat(30_000)}`,
+      `${scheme}app:\${${"||'".repeat(20_000)}`,
+      `${scheme}app:\${a ??${" ".repeat(60_000)}`,
+      `${scheme}\${ `.repeat(5_000),
+      `${scheme}\${a}`.repeat(5_000),
+      `${scheme}app:\${a||'bcd'} `.repeat(3_000),
+    ];
+    for (const text of texts) {
+      const start = performance.now();
+      findSecrets([input("a.txt", text)], rulesOf());
+      expect.soft(performance.now() - start, text.slice(0, 120)).toBeLessThan(3_000);
+    }
+  }, 120_000);
 
   it("REQ-057/S-1/AC-1 the allow file covers a live pattern match only, never a known value or an expired entry", () => {
     const allowText = allowFile([

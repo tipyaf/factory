@@ -119,6 +119,14 @@ describe("REQ-057/S-2 fx check supply-chain and fx check audit", () => {
       expect.soft(changed.stdout).toMatch(/^\.pnpmfile\.cjs:\d+ SUPPLY_SETTING ./m);
     });
 
+    // Its content is accepted at the root only, and a folder with the name of a hook file is a hook too.
+    await withRepo({ ...COMPLIANT, "packages/a/.pnpmfile.cjs": hook, ".pnpmfile.cjs/index.js": hook }, async (root) => {
+      const { code, stdout, stderr } = await fx(["check", "supply-chain"], root);
+      expect.soft(code, stdout + stderr).toBe(1);
+      expect.soft(stdout).toMatch(/^packages\/a\/\.pnpmfile\.cjs:\d+ SUPPLY_SETTING ./m);
+      expect.soft(stdout).toMatch(/^\.pnpmfile\.cjs\/index\.js:\d+ SUPPLY_SETTING ./m);
+    });
+
     // A package name with line breaks cannot forge a line of the output.
     const forged = "x\n0 problems in 2 files\r\n::stop-commands::t\ny";
     await withRepo({ ...COMPLIANT, [RANGED]: JSON.stringify({ name: "a", dependencies: { [forged]: "^1.0.0" } }) }, async (root) => {

@@ -9,6 +9,17 @@ export const SECRET_ALLOW_FILE = ".factory/security/secret-scan-allow.yaml";
 const PRIVATE_KEY =
   /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\+[nr])+[A-Za-z][A-Za-z0-9-]{0,40}:[^\r\n\\]{0,200}(?=[\r\n\\])){0,10}(?:[A-Za-z0-9+/=\s]|\\+[nr]){40,}(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?/g;
 
+/**
+ * The password of a database URL written as a TypeScript expression with a quoted default, `${process.env.PW ?? "..."}`, up to
+ * its last `@`. The user may be such an expression too. Each part has a bound, so that a long text cannot make the search slow.
+ */
+const QUOTED_DEFAULT = String.raw`(?:[^\s:@/"$]|\$(?!\{)|\$\{[^}]{0,200}\}){0,100}:[^\s"@/]{0,64}?\$\{[^}]{0,200}?(?:\?\?|\|\|)[\s(]{0,20}(?<quote>\\{0,4}["'\x60])(?:(?!\k<quote>)[^\r\n]){3,256}\k<quote>[^}]{0,200}\}[^\s"/]{0,256}`;
+
+/** A password written as it is. It may hold a raw `/`, unless the text before it is a port: then an `@` further on is in the path. */
+const PLAIN_PASSWORD = String.raw`[^\s:@/"]*:(?<password>[^\s/"]{3,}|(?!\d{1,5}[/,])[^\s"@]{3,256})`;
+
+const DATABASE_SCHEME = String.raw`(?:(?:postgres(?:ql)?|mysql|mariadb)(?:\+\w+)?|mongodb(?:\+srv)?|rediss?):\/\/`;
+
 export const SECRET_PATTERNS: readonly { readonly id: string; readonly regex: RegExp }[] = [
   { id: "private-key", regex: PRIVATE_KEY },
   { id: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,255}/g },
@@ -18,8 +29,7 @@ export const SECRET_PATTERNS: readonly { readonly id: string; readonly regex: Re
   { id: "google-oauth-secret", regex: /GOCSPX-[A-Za-z0-9_-]{28}/g },
   { id: "aws-access-key", regex: /(?:AKIA|ASIA)[A-Z2-7]{16}/g },
   { id: "npm-token", regex: /npm_[A-Za-z0-9]{36}/g },
-  // Group 1 is the password. It may hold a raw `/`, unless the text before it is a port: then an `@` further on is in the path.
-  { id: "database-url", regex: /(?:(?:postgres(?:ql)?|mysql|mariadb)(?:\+\w+)?|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"]*:([^\s/"]{3,}|(?!\d{1,5}[/,])[^\s"@]{3,256})@/g },
+  { id: "database-url", regex: new RegExp(`${DATABASE_SCHEME}(?:${QUOTED_DEFAULT}|${PLAIN_PASSWORD})@`, "g") },
 ];
 
 export const SECRET_VARIABLES: readonly string[] = [
@@ -32,8 +42,8 @@ export const SECRET_VARIABLES: readonly string[] = [
   "CLAUDE_CODE_OAUTH_TOKEN",
 ];
 
-/** A `${...}` is a name, a path or a call, with an error message at most: a default value (`:-`, `-`, `=`) is a password. */
-const PLACEHOLDER = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][\w.()[\]]*(?::?\?[^}]*)?\}|<[^>]*>|\{[^}]*\})$/;
+/** A `${...}` is a name, a path or a call, with an error message or an empty default at most: a default value (`:-`, `-`, `=`) is a password. */
+const PLACEHOLDER = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][\w.()[\]]*(?::?\?[^}]*|:?[-=]|\|\|'')?\}|<[^>]*>|\{[^}]*\})$/;
 const KNOWN_MINIMUM = 16;
 
 const FINGERPRINT_SALT = "factory:secret-scan-allow:1";
@@ -165,6 +175,18 @@ function matchOf(start: number, text: string, detector: string, kind: Match["kin
   return { start, end: start + text.length, detector, kind, fingerprint: secretFingerprint(text) };
 }
 
+/** `text` without the white space and the escaped line breaks at its end. A loop: a regular expression for this is quadratic. */
+function withoutEndBreaks(text: string): string {
+  let end = text.length;
+  for (;;) {
+    if (/\s/.test(text.charAt(end - 1))) end -= 1;
+    else if (/^\\[nr]$/.test(text.slice(Math.max(end - 2, 0), end))) {
+      end -= 2;
+      while (text.charAt(end - 1) === "\\") end -= 1;
+    } else return text.slice(0, end);
+  }
+}
+
 function matches(text: string, rules: SecretRules): Match[] {
   const values: Match[] = [];
   for (const { name, value } of rules.known) {
@@ -177,9 +199,9 @@ function matches(text: string, rules: SecretRules): Match[] {
   const patterns: Match[] = [];
   for (const { id, regex } of SECRET_PATTERNS) {
     for (const found of text.matchAll(regex)) {
-      if (id === "database-url" && PLACEHOLDER.test(found[1] ?? "")) continue;
+      if (id === "database-url" && PLACEHOLDER.test(found.groups?.["password"] ?? "")) continue;
       // A key body without its footer may end in white space, which is not part of the key.
-      const secret = id === "private-key" ? found[0].replace(/(?:\s|\\+[nr])+$/, "") : found[0];
+      const secret = id === "private-key" ? withoutEndBreaks(found[0]) : found[0];
       patterns.push(matchOf(found.index, secret, id, "pattern"));
     }
   }

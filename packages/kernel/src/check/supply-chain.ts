@@ -19,11 +19,13 @@ const PINNED_ACTION = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-fA-F]{40}$/;
 const PINNED_IMAGE = /^docker:\/\/\S+@sha256:[0-9a-fA-F]{64}$/;
 const VERSION_COMMENT = /^#.*v\d/;
 const PLAIN_NAME = new RegExp(String.raw`^(?:@[A-Za-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*(?:@${VERSION})?$`);
-/** The accepted pnpm hook files, by content: a change of one needs a change here in the same diff. The first is that of REQ-042. */
+const HOOK = ".pnpmfile.cjs";
+/** The accepted contents of the root pnpm hook file: a change of one needs a change here in the same diff. The first is that of REQ-042. */
 const KNOWN_HOOKS: ReadonlySet<string> = new Set(["sha256:ccdb5d9669d87d936c833da4f7e208c2af5a276c5e1dad2c4fbcd31706bf5f54"]);
 const MINIMUM_AGE = 4320;
-const REFUSED_SETTINGS = ["dangerouslyAllowAllBuilds", "allowBuilds", "onlyBuiltDependenciesFile", "neverBuiltDependencies", "auditConfig", "pnpmfile", "globalPnpmfile", "configDependencies"];
-const WORKSPACE_ONLY = ["minimumReleaseAge", "onlyBuiltDependencies"];
+/** The only settings accepted in each file. A new one is added here with a check of its value: a list of refused names always misses one. */
+const WORKSPACE_SETTINGS = ["packages", "minimumReleaseAge", "minimumReleaseAgeExclude", "onlyBuiltDependencies"];
+const MANIFEST_SETTINGS = ["overrides"];
 
 type Values = Readonly<Record<string, unknown>>;
 
@@ -130,8 +132,8 @@ function keyLine(text: string, key: string): number {
 
 function workspaceSettings(text: string): Values | undefined {
   try {
-    // pnpm applies merge keys, so they are applied here too.
-    const value: unknown = parse(text, { merge: true });
+    // Merge keys are not applied: `<<` is a key like another, and it is refused.
+    const value: unknown = parse(text, { logLevel: "error" });
     return value === null ? {} : asObject(value);
   } catch {
     return undefined;
@@ -143,9 +145,10 @@ function builtProblem(built: unknown): string | undefined {
   return built.some((item) => item.includes("*")) ? "onlyBuiltDependencies must name each package, without `*`" : undefined;
 }
 
-/** pnpm expands `${VAR-default}` in a setting's key and text value, which hides what they give. */
-function expanded(text: string): boolean {
-  return text.includes("${");
+/** The refusal of a key that is not a known setting: `__proto__`, `<<` and `${VAR-default}`, which hide a setting, are such keys too. */
+function unknownSetting(key: string, prefix: string, settings: readonly string[]): string {
+  const shown = /^[A-Za-z_]+$/.test(key) ? `${prefix}${key}` : "a key that is not the plain name of a setting";
+  return `${shown} is not allowed: the accepted keys are ${settings.map((name) => prefix + name).join(", ")}`;
 }
 
 /** The install settings of the workspace file and the root manifest that weaken or move the baseline. */
@@ -166,22 +169,21 @@ export function installSettingProblems(input: { readonly workspaceText: string; 
     }
     const built = builtProblem(workspace["onlyBuiltDependencies"]);
     if (built !== undefined) inWorkspace("onlyBuiltDependencies", built);
-    for (const key of REFUSED_SETTINGS.filter((name) => Object.hasOwn(workspace, name))) inWorkspace(key, `${key} is not allowed`);
-    if (Object.hasOwn(workspace, "overrides")) inWorkspace("overrides", "overrides belong in pnpm.overrides of the root package.json");
+    for (const key of Object.keys(workspace).filter((name) => !WORKSPACE_SETTINGS.includes(name))) {
+      inWorkspace(key, key === "overrides" ? "overrides belong in pnpm.overrides of the root package.json" : unknownSetting(key, "", WORKSPACE_SETTINGS));
+    }
     // An allow-list: pnpm reads a pattern here, and `!name` is every package but that one.
     const excluded = Object.hasOwn(workspace, "minimumReleaseAgeExclude") ? workspace["minimumReleaseAgeExclude"] : [];
     if (!Array.isArray(excluded) || !excluded.every((item) => typeof item === "string" && PLAIN_NAME.test(item))) {
       inWorkspace("minimumReleaseAgeExclude", "minimumReleaseAgeExclude must be a list of plain package names, each with one exact version at most");
     }
-    for (const key of Object.keys(workspace).filter(expanded)) inWorkspace(key, "a key with `${` is refused: write each setting by its name");
   }
   const manifest = jsonObject(input.manifestText) ?? {};
   const pnpm = asObject(manifest["pnpm"]) ?? {};
   const inManifest = (key: string, message: string): void => {
     refuse(ROOT_MANIFEST, input.manifestText, key, message);
   };
-  for (const key of [...REFUSED_SETTINGS, ...WORKSPACE_ONLY].filter((name) => Object.hasOwn(pnpm, name))) inManifest(key, `pnpm.${key} is not allowed`);
-  for (const key of Object.keys(pnpm).filter(expanded)) inManifest(key, "a key of pnpm with `${` is refused: write each setting by its name");
+  for (const key of Object.keys(pnpm).filter((name) => !MANIFEST_SETTINGS.includes(name))) inManifest(key, unknownSetting(key, "pnpm.", MANIFEST_SETTINGS));
   if (Object.hasOwn(manifest, "resolutions")) inManifest("resolutions", "resolutions is not allowed: overrides belong in pnpm.overrides");
   return problems;
 }
@@ -196,9 +198,9 @@ export function otherManifestProblems(paths: readonly string[]): Problem[] {
   return paths.map((path) => at(path, "SUPPLY_FILE_INVALID", `the check reads ${ROOT_MANIFEST} only: write the manifest in that file`));
 }
 
-/** A pnpm hook file can change any setting at install time, so only a known content is accepted. */
+/** A pnpm hook file can change any setting at install time, so only the root one is accepted, with a known content. */
 export function hookProblems(files: readonly SupplyFile[]): Problem[] {
-  return files.filter(({ text }) => !KNOWN_HOOKS.has(fingerprintText(text))).map(({ path }) => at(path, "SUPPLY_SETTING", "this pnpm hook file is not a known one: review it, then change its hash in KNOWN_HOOKS (check/supply-chain.ts)"));
+  return files.filter(({ path, text }) => path !== HOOK || !KNOWN_HOOKS.has(fingerprintText(text))).map(({ path }) => at(path, "SUPPLY_SETTING", `only the root ${HOOK} is accepted, with a known content: review it, then change its hash in KNOWN_HOOKS (check/supply-chain.ts)`));
 }
 
 export type SupplyKind = "manifest" | "otherManifest" | "uses" | "workspace" | "npmrc" | "hook";
@@ -206,11 +208,13 @@ export type SupplyKind = "manifest" | "otherManifest" | "uses" | "workspace" | "
 /** Which of the checks reads the tracked file at `path`, if any. */
 export function supplyKind(path: string): SupplyKind | undefined {
   const name = path.slice(path.lastIndexOf("/") + 1);
+  // Node loads a hook from a folder too: `.pnpmfile.cjs/index.js`.
+  if (path.split("/").some((part) => /^\.pnpmfile\./i.test(part))) return "hook";
   if (path === WORKSPACE) return "workspace";
   if (name === ROOT_MANIFEST) return "manifest";
   if (/^package\.(?:yaml|json5)$/i.test(name)) return "otherManifest";
-  if (/^\.pnpmfile\./i.test(name)) return "hook";
-  if (name === ".npmrc") return "npmrc";
+  // A Mac opens a file whatever the case of its name.
+  if (name.toLowerCase() === ".npmrc") return "npmrc";
   if (name === "action.yml" || name === "action.yaml" || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) return "uses";
   return undefined;
 }
