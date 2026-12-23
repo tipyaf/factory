@@ -122,3 +122,15 @@ describe("REQ-034/S-2 restart plan", () => {
     expect(view.gate).toBeDefined();
   });
 });
+
+describe("REQ-056/S-3 the actor of a restart plan", () => {
+  it("REQ-056/S-3/AC-2 names the actor in the override record only", () => {
+    const view = plan({ actor: "user" });
+    expect(view.ok).toBe(true);
+    expect(view.override).toHaveProperty("actor", "user");
+    expect(view.step).toMatchObject({ step: "restarted" });
+    expect(view.step).not.toHaveProperty("actor");
+    expect(view.gate).toMatchObject({ stage: "build" });
+    expect(view.gate).not.toHaveProperty("actor");
+  });
+});

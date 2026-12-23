@@ -3,16 +3,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { INTEGRATION, moveIntegration, RESTART_ARGS, RESTART_REASON } from "../../support/integration-commit.ts";
 import {
+  ACTOR_MISSING,
   appendLine,
   fakeClaude,
   fx,
   git,
+  jsonLines,
   MATH_FILE,
   MATH_GOOD,
   PROJECT_FILES,
   RED_TEST,
   RED_TEST_FILE,
   redDone,
+  stateFiles,
   STEPS,
   TARGET,
   withStoryRepo,
@@ -212,6 +215,52 @@ describe("REQ-034/S-2 a refused fx story restart", () => {
       const result = await refused(repo);
       expect(result.code, result.output).toBe(1);
       expect(result.output).toContain("STORY_LANDED");
+    });
+  });
+});
+
+/** Runs a restart without an actor and checks that it is refused and changed nothing. */
+async function refusedWithoutActor(repo: StoryRepo, args: readonly string[]): Promise<void> {
+  const before = { ...(await snapshot(repo)), state: await stateFiles(repo.root), worktrees: await git(["worktree", "list", "--porcelain"], repo.root) };
+  expect(before.branch).toBeDefined();
+  expect(before.worktree).toBe(true);
+  const result = await fx(args, repo.root, { FX_ACTOR: "" });
+  expect(result.code, result.stdout + result.stderr).toBe(1);
+  expect(result.stdout.split("\n")).toContain(`${ACTOR_MISSING.code} ${ACTOR_MISSING.message}`);
+  const after = { ...(await snapshot(repo)), state: await stateFiles(repo.root), worktrees: await git(["worktree", "list", "--porcelain"], repo.root) };
+  expect(after).toEqual(before);
+}
+
+describe("REQ-056/S-3 fx story restart names its actor", () => {
+  const args = ["story", "restart", TARGET, "--reason", RESTART_REASON, "--cause", "spec"];
+
+  it("REQ-056/S-3/AC-5 is refused without an actor, then records the declared one", async () => {
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      await moveIntegration(repo.root);
+      await refusedWithoutActor(repo, args);
+
+      const result = await fx(args, repo.root, { FX_ACTOR: "orchestrator" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect((await jsonLines(repo.root, OVERRIDES)).at(-1)).toMatchObject({ target: TARGET, cause: "spec", reason: RESTART_REASON, actor: "orchestrator" });
+    });
+  });
+
+  it("REQ-056/S-3/AC-5 finishing an interrupted restart needs an actor too, and writes no record", async () => {
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      const from = await git(["rev-parse", STORY_BRANCH], repo.root);
+      const integration = await moveIntegration(repo.root);
+      const backup = `backup/REQ-010-S-1-${from.slice(0, 7)}`;
+      await git(["tag", backup, from], repo.root);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "restarted", reason: RESTART_REASON, cause: "spec", from, integration, backup });
+      await refusedWithoutActor(repo, args);
+
+      const records = await Promise.all(RECORDS.map((file) => text(repo.root, file)));
+      const result = await fx(args, repo.root, { FX_ACTOR: "orchestrator" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await branchTip(repo.root)).toBeUndefined();
+      expect(await Promise.all(RECORDS.map((file) => text(repo.root, file)))).toEqual(records);
     });
   });
 });

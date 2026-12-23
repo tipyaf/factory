@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import { parseReasonAndCause, planOverride, readActor } from "../../gate/override.ts";
+import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
 import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
 import { fingerprintText } from "../../gate/fingerprint.ts";
@@ -25,6 +25,7 @@ import { appendStep, readSteps } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
 import { promptTemplates } from "../../loop/prompt-templates.ts";
+import { commandActor } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
@@ -99,17 +100,12 @@ async function override(context: CommandContext, args: readonly string[]): Promi
     context.stderr(`${mismatch}\n${USAGE}`);
     return EXIT.usage;
   }
-  const declared = readActor(process.env["FX_ACTOR"]);
-  if ("problem" in declared) {
-    const problems = [declared.problem];
-    if (context.json) context.stdout(JSON.stringify({ problems }) + "\n");
-    else context.stdout(`${declared.problem.code} ${declared.problem.message}\n`);
-    return EXIT.problems;
-  }
+  const actor = commandActor(context);
+  if (actor === undefined) return EXIT.problems;
   const workspace = await openWorkspace(context);
   if (workspace === undefined) return EXIT.usage;
   const plan = planOverride({
-    ...declared,
+    actor,
     records: workspace.records,
     stage,
     target,

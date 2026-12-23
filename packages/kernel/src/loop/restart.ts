@@ -4,7 +4,7 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { branchExists, git } from "../git/git.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { problem } from "../spec/common.ts";
-import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../state/records.ts";
+import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type Actor, type OverrideRecord } from "../state/records.ts";
 import { readRunRecords } from "../state/runs.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { backupTag, changedPaths, parseWorktrees, planRestart } from "../story/restart.ts";
@@ -22,7 +22,7 @@ async function real(path: string): Promise<string> {
 }
 
 /** `fx story restart`: puts the story branch aside in a tag, records it, and removes the branch and its worktree (REQ-034/S-2). */
-export async function restartStory(context: StoryContext, reason: string, cause: string, clock: Clock): Promise<StepOutcome> {
+export async function restartStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor): Promise<StepOutcome> {
   const { root, target, names, config } = context;
   const storyRef = `refs/heads/${names.storyBranch}`;
   const tipOf = async (ref: string): Promise<string | undefined> => {
@@ -66,6 +66,7 @@ export async function restartStory(context: StoryContext, reason: string, cause:
     tagAt: tagFor === undefined ? undefined : await tipOf(`refs/tags/${tagFor}`),
     spent,
     cap: caps.story,
+    ...(actor === undefined ? {} : { actor }),
   });
   if (!plan.ok) return { ok: false, problems: plan.problems };
 

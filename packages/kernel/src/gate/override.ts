@@ -24,9 +24,12 @@ export function parseReasonAndCause(args: readonly string[]): { readonly reason:
   return undefined;
 }
 
-/** The actor `FX_ACTOR` declares, none when it is unset or empty, or the problem `ACTOR_INVALID`. Pure. */
-export function readActor(value: string | undefined): { readonly actor?: Actor } | { readonly problem: Problem } {
-  if (value === undefined || value === "") return {};
+/** The actor `FX_ACTOR` declares, or why there is none. Pure. */
+export function declaredActor(env: Readonly<Record<string, string | undefined>>): { readonly actor: Actor } | { readonly problem: Problem } {
+  const value = env["FX_ACTOR"];
+  if (value === undefined || value === "") {
+    return { problem: problem("ACTOR_MISSING", "no actor is declared: write FX_ACTOR=user or FX_ACTOR=orchestrator in front of the command, never in a shell profile", 1) };
+  }
   if (value === "user" || value === "orchestrator") return { actor: value };
   return { problem: problem("ACTOR_INVALID", "FX_ACTOR must be user or orchestrator", 1) };
 }
