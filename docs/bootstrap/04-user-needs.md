@@ -35,8 +35,8 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | to specify |
 | P-47 | W2 now (user OK 2026-12-20) | Lean resume of a session, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
 | P-48 | W2 now (user OK 2026-12-20) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
-| P-49 | W3 (candidate) | A wall-clock limit on an agent run, in the kernel | to discuss |
-| P-50 | W3 (candidate) | In the box, the kernel runs the registry-window install itself | to discuss |
+| P-49 | W3, lot 3.3 | A wall-clock limit on an agent run, in the kernel | to specify |
+| P-50 | W4 or later (orchestrator ruling 2026-12-23) | In the box, the kernel runs the registry-window install itself | to discuss |
 | P-51 | W3 (user decision 2026-12-22) | WSL2 recipe of the factory box | to specify |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
@@ -64,7 +64,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
-| P-45 | W3, after the state records request (W2 review, R1), or earlier as hotfixes if one blocks a build | Kernel follow-ups left out of REQ-043 | to discuss |
+| P-45 | W4 or later, or earlier for an item that blocks a build (orchestrator ruling 2026-12-23) | Kernel follow-ups left out of REQ-043 | to discuss |
 | UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
 | UN-33 | W3 | Minimal command that creates a request; a bug with no screen change skips the design step | to specify |
 
