@@ -2,12 +2,15 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../db/database.ts";
 import { NO_IMPORT, runImport } from "../import/importer.ts";
+import { NO_EXPORT, NOT_COMPARED, runCompare, runExport } from "../import/rehearsal.ts";
 import { runStatus, UNKNOWN_STATUS } from "../import/status.ts";
 import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
 
 interface Folders {
   readonly folder: string;
   readonly home: string;
+  /** The arguments of the command. */
+  readonly args: readonly string[];
 }
 
 interface CoreCommand extends Command {
@@ -38,6 +41,8 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "migrate", arguments: [], unknown: NO_VERSIONS, run: migrate },
   { name: "import", arguments: [], unknown: NO_IMPORT, run: runImport },
   { name: "status", arguments: [], unknown: UNKNOWN_STATUS, run: runStatus },
+  { name: "export", arguments: ["folder"], unknown: NO_EXPORT, run: runExport },
+  { name: "compare", arguments: ["folder"], unknown: NOT_COMPARED, run: runCompare },
 ];
 
 function run(argv: readonly string[]): Output {
@@ -50,7 +55,7 @@ function run(argv: readonly string[]): Output {
     const home = homedir();
     const folder = line.data ?? join(home, ".local", "share", "factory");
     if (command === undefined) throw new Error(`no code for ${line.name}`);
-    return outputOf(line.json, command.run({ folder, home }));
+    return outputOf(line.json, command.run({ folder, home, args: line.values }));
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
     return outputOf(line.json, { values, text: "", problems: [internalProblem(code)] });
