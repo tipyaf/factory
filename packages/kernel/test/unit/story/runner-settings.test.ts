@@ -105,3 +105,37 @@ describe("REQ-061/S-2 the runner of an agent", () => {
     expect(silentlyDirect).toEqual([]);
   });
 });
+
+/** The container settings of a `runner` block, with the problem codes and the first message. */
+function container(...lines: readonly string[]): { readonly container: unknown; readonly codes: readonly string[]; readonly message: string } {
+  const { settings, problems } = readRunnerSettings(project("runner:", ...lines));
+  return { container: settings.container, codes: problems.map((item: Problem) => item.code), message: problems[0]?.message ?? "" };
+}
+
+describe("REQ-061/S-3 the limits of a container", () => {
+  it("REQ-061/S-3/AC-1 reads the five keys, gives the defaults and refuses a value out of its bounds by name", () => {
+    const whole = container("  memory_mb: 2048", "  cpus: 1.5", "  processes: 256", "  worktree_mb: 512", "  max_containers: 3");
+    expect(whole.codes).toEqual([]);
+    expect(whole.container).toEqual({ memoryBytes: 2_147_483_648, cpus: 1.5, processes: 256, worktreeBytes: 536_870_912, maxRuns: 3 });
+
+    const empty = container();
+    expect(empty.codes).toEqual([]);
+    expect(empty.container).toEqual({ memoryBytes: null, cpus: 2, processes: 512, worktreeBytes: 1_073_741_824, maxRuns: 2 });
+
+    expect(container("  cpus: 0.01", "  max_containers: 16").codes).toEqual([]);
+    const wrong: readonly (readonly [string, string])[] = [
+      ["max_containers", "17"],
+      ["max_containers", "1.5"],
+      ["processes", "1.5"],
+      ["memory_mb", "0"],
+      ["memory_mb", "1.5"],
+      ["cpus", "0.009"],
+      ["worktree_mb", "0"],
+    ];
+    for (const [key, value] of wrong) {
+      const refused = container(`  ${key}: ${value}`);
+      expect(refused.codes, `${key}: ${value}`).toEqual(["RUNNER_CONFIG_INVALID"]);
+      expect(refused.message).toContain(key);
+    }
+  });
+});
