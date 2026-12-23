@@ -72,8 +72,9 @@ export async function core(home: string, args: readonly string[], env: Readonly<
 
 /** Runs the command entry as on a disk that fills up: a write that takes a file past `blocks` of 1024 bytes fails. */
 export async function coreOnFullDisk(home: string, args: readonly string[], blocks: number): Promise<Run> {
-  const script = `ulimit -f ${String(blocks)} && exec "$0" "$@"`;
-  return await runOf("bash", ["-c", script, process.execPath, MAIN, ...args], { ...process.env, HOME: home });
+  // The two paths go through the environment, so that no path is part of the shell's command.
+  const script = `ulimit -f ${String(blocks)} && exec "$NODE_UNDER_TEST" "$ENTRY_UNDER_TEST" "$@"`;
+  return await runOf("bash", ["-c", script, "bash", ...args], { ...process.env, HOME: home, NODE_UNDER_TEST: process.execPath, ENTRY_UNDER_TEST: MAIN });
 }
 
 async function runOf(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<Run> {
