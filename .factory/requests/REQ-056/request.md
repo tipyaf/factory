@@ -29,6 +29,11 @@ First W3 request (ruling R1 of the [W2 review](../../../docs/bootstrap/reviews/W
 - The level count (`packages/kernel/src/measure/level.ts`): an override or a correction counts whoever made it, with or without an actor.
 
 ## Stories
+- S-1 — The check of the tests after red reads one fingerprint and a commit
+- S-2 — Red, fix round and ruling records hold one fingerprint and a commit
+- S-3 — Override, correct, retry and restart require a declared actor
+- S-4 — An amendment requires a declared actor before any write or agent run
+- S-5 — An agent run has no actor and cannot make a decision that needs one
 
 ## Notes
 **Design step skipped**: this request changes no screen. It changes state records, command refusals and their messages, so there is no dossier, and no `dossier/` folder (rule of 2026-12-22 for W3).
