@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgent } from "../../../src/engine/claude-code.ts";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
+import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { nextRunId } from "../../../src/measure/record.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
@@ -77,28 +78,33 @@ describe("REQ-004/S-2 run an agent through headless Claude Code", () => {
   });
 });
 
+const OTHER_NPM = ["npm", "x7Y8".repeat(9)].join("_");
+
 describe("REQ-057/S-1 no secret reaches the engine", () => {
   it("REQ-057/S-1/AC-5 masks the prompt and the playbook and records one alert per distinct finding", async () => {
     await withStoryRepo(async ({ root }) => {
       const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
       Object.assign(process.env, fake.env, { GH_TOKEN: PLAIN_VALUE });
-      const input = { ...INPUT, prompt: `Use ${PLAIN_VALUE}, then ${PLAIN_VALUE} again.`, playbook: `Publish with ${NPM_SECRET}.` };
+      const input = { ...INPUT, prompt: `Use ${PLAIN_VALUE}, then ${PLAIN_VALUE} again.`, playbook: `Publish with ${NPM_SECRET}.\nOr ${OTHER_NPM} and ${NPM_SECRET}.` };
       const result = await runAgentOnce({ ...input, root, workdir: root });
       expect(result).toMatchObject({ ok: true, status: "success" });
 
       expect(await fake.prompts()).toEqual(["Use [masked:GH_TOKEN], then [masked:GH_TOKEN] again."]);
       const [call] = (await fake.calls()).filter((item) => "prompt" in item);
-      expect(call?.["args"]).toContain("Publish with [masked:npm-token].");
+      expect(call?.["args"]).toContain("Publish with [masked:npm-token].\nOr [masked:npm-token] and [masked:npm-token].");
 
       const alerts = (await jsonLines(root, STEPS)).filter((record) => record["alert"] === "secret_in_prompt");
       const shared = { level: "L0", target: TARGET, step: "alert", alert: "secret_in_prompt", agent: "test-author", run_step: "red" };
       expect(alerts.map((record) => ({ ...record, at: "" }))).toEqual([
-        { ...shared, at: "", detail: `prompt: GH_TOKEN ${fingerprintText(PLAIN_VALUE)}` },
-        { ...shared, at: "", detail: `playbook: npm-token ${fingerprintText(NPM_SECRET)}` },
+        { ...shared, at: "", detail: "prompt: GH_TOKEN, line 1" },
+        { ...shared, at: "", detail: "playbook: npm-token, line 1" },
+        { ...shared, at: "", detail: "playbook: npm-token, line 2" },
       ]);
       for (const record of alerts) expect(Date.parse(String(record["at"]))).toBeLessThanOrEqual(Number(call?.["at"]));
       const written = JSON.stringify([await fake.calls(), await jsonLines(root, STEPS)]);
-      for (const secret of [PLAIN_VALUE, NPM_SECRET]) expect(written).not.toContain(secret);
+      for (const secret of [PLAIN_VALUE, NPM_SECRET, OTHER_NPM]) {
+        for (const trace of [secret, fingerprintText(secret), secretFingerprint(secret)]) expect(written).not.toContain(trace);
+      }
     });
   });
 

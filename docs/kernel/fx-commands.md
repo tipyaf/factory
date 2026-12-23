@@ -92,7 +92,7 @@ Three more subcommands come from REQ-057 (added 2026-12-23):
 
 | Subcommand | Purpose | Exit codes |
 |---|---|---|
-| `secrets [--staged \| --stdin \| --files [<path> ...]]` | Looks for secrets ([secret-guard.md](secret-guard.md)): in the tracked files, in the added lines of the index, in one text, or in the whole text of the given files (a missing path is skipped). It prints the pattern or the variable and a `sha256:` fingerprint, never the value. | 0; 1 on `SECRET_FOUND` or `SECRET_ALLOW_INVALID`; 2 on wrong usage, a git failure or an unreadable file |
+| `secrets [--staged \| --stdin \| --files [<path> ...]]` | Looks for secrets ([secret-guard.md](secret-guard.md)): in the tracked files, in the added lines of the index, in one text, or in the whole text of the given files (a missing path is skipped). It prints the pattern or the variable, never the value. With `--json` each finding also has a `scrypt:` fingerprint, for the allow file. | 0; 1 on `SECRET_FOUND` or `SECRET_ALLOW_INVALID`; 2 on wrong usage, a git failure or an unreadable file |
 | `supply-chain` | Refuses a version range (`SUPPLY_VERSION_RANGE`), a `uses:` not pinned by commit with its version in a comment (`SUPPLY_USES_UNPINNED`), a weakened install setting or a tracked `.npmrc` (`SUPPLY_SETTING`) and a file it cannot read (`SUPPLY_FILE_INVALID`). No network. | 0; 1 on a problem; 2 on wrong usage or a git failure |
 | `audit` | Runs `pnpm audit` and refuses a high or critical advisory (`AUDIT_ADVISORY`), a report it cannot read (`AUDIT_UNREADABLE`) and a bad exception (`AUDIT_ALLOW_INVALID`). It needs the network. | 0; 1 on a problem; 2 on wrong usage |
 

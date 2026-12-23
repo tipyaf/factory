@@ -29,7 +29,7 @@ Do the steps in this order.
 
 ## When `fx` reports `SECRET_FOUND`
 
-The message gives the pattern or the variable, and a `sha256:` fingerprint. It never gives the value.
+The message gives the pattern or the variable. It never gives the value, nor a fingerprint of it.
 
 | Where | What to do |
 |---|---|
@@ -48,12 +48,14 @@ The message gives the pattern or the variable, and a `sha256:` fingerprint. It n
 ```yaml
 format: 1
 allow:
-  - fingerprint: "sha256:<64 lower-case hexadecimal digits>"
+  - fingerprint: "scrypt:<64 lower-case hexadecimal digits>"
     reason: Example URL of the vendor documentation
     expires: 2027-03-31
 ```
 
+- `fx check secrets --json` gives the `fingerprint` of each finding. Nothing else shows it: no message, no state record.
+- An entry with an old `sha256:` fingerprint is refused, and the scan with it. Remove the entry, run the command above and write the new fingerprint.
 - An entry needs a reason of at least 10 characters and an expiry date. It holds through that day (UTC).
-- **Never allow a real secret, even an old or short one: rotate it.** The fingerprint is public with the repository, and a short password can be guessed from it.
+- **Never allow a real secret, even an old or short one: rotate it.** The fingerprint is public with the repository. It is a slow hash (scrypt), yet a short or common password can still be guessed from it.
 - `fx gate override` does not accept a finding.
 - The file is reviewed like code.

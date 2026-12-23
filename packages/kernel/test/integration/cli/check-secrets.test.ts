@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fingerprintText } from "../../../src/gate/fingerprint.ts";
+import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { scannedDiff } from "../../../src/loop/state-commit.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { GITHUB_SECRET, NPM_SECRET } from "../../support/fake-secrets.ts";
@@ -66,14 +66,15 @@ function expectOneFound(result: RunResult, place: string, message: string, input
   const rows = result.stdout.trimEnd().split("\n");
   expect(rows).toEqual([`${place} SECRET_FOUND ${message}`, `1 secrets in ${String(inputs)} inputs`]);
   for (const secret of [GITHUB_SECRET, NPM_SECRET]) expect(output).not.toContain(secret);
+  expect(output).not.toMatch(/scrypt:|sha256:/);
 }
 
 describe("REQ-057/S-1 fx check secrets", () => {
   it("REQ-057/S-1/AC-3 finds the secret of the tree, the index, a file and standard input", async () => {
     await withRepo(async (root) => {
-      const tracked = `${TRACKED} holds a secret: pattern github-token, ${fingerprintText(GITHUB_SECRET)}`;
-      const staged = `${STAGED} holds a secret: pattern npm-token, ${fingerprintText(NPM_SECRET)}`;
-      const fed = `standard input holds a secret: pattern npm-token, ${fingerprintText(NPM_SECRET)}`;
+      const tracked = `${TRACKED} holds a secret: pattern github-token`;
+      const staged = `${STAGED} holds a secret: pattern npm-token`;
+      const fed = `standard input holds a secret: pattern npm-token`;
       expectOneFound(await fx(["check", "secrets"], root), `${TRACKED}:3`, tracked, 3);
       expectOneFound(await fx(["check", "secrets", "--staged"], root), `${STAGED}:3`, staged, 1);
       expectOneFound(await scanStdin(root, `first\n${NPM_SECRET}\n`), "standard input:2", fed, 1);
@@ -96,7 +97,7 @@ describe("REQ-057/S-1 fx check secrets", () => {
         line: 3,
         code: "SECRET_FOUND",
         detector: "github-token",
-        fingerprint: fingerprintText(GITHUB_SECRET),
+        fingerprint: secretFingerprint(GITHUB_SECRET),
       });
       expect(result.stdout + result.stderr).not.toContain(GITHUB_SECRET);
     });

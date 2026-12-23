@@ -32,7 +32,7 @@ export const ALLOW_FILE = ".factory/security/secret-scan-allow.yaml";
 export const MALFORMED_ALLOW = [
   "format: 1",
   "allow:",
-  `  - fingerprint: "sha256:${"0".repeat(64)}"`,
+  `  - fingerprint: "scrypt:${"0".repeat(64)}"`,
   "    reason: too short",
   "    expires: 2999-01-01",
   "",

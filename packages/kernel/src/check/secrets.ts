@@ -1,5 +1,5 @@
+import { scryptSync } from "node:crypto";
 import { parse } from "yaml";
-import { fingerprintText } from "../gate/fingerprint.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -30,6 +30,22 @@ export const SECRET_VARIABLES: readonly string[] = [
 
 const PLACEHOLDER = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}|<[^>]*>|\{[^}]*\})$/;
 const KNOWN_MINIMUM = 16;
+
+const FINGERPRINT_SALT = "factory:secret-scan-allow:1";
+const fingerprints = new Map<string, string>();
+
+/**
+ * `scrypt:<hex>` of a found secret, with `\r\n` replaced by `\n`. A slow hash, since a secret may be a short password; the
+ * salt is fixed, so that an allow entry holds on every computer. It is shown by `--json` only and never goes in a record.
+ */
+export function secretFingerprint(secret: string): string {
+  const text = secret.replace(/\r\n/g, "\n");
+  const known = fingerprints.get(text);
+  if (known !== undefined) return known;
+  const made = `scrypt:${scryptSync(text, FINGERPRINT_SALT, 32).toString("hex")}`;
+  fingerprints.set(text, made);
+  return made;
+}
 
 export interface SecretRules {
   readonly known: readonly { readonly name: string; readonly value: string }[];
@@ -69,7 +85,7 @@ function isDay(value: unknown): value is string {
 }
 
 const ENTRY_KEYS: readonly { readonly key: string; readonly valid: (value: unknown) => boolean; readonly expected: string }[] = [
-  { key: "fingerprint", valid: (value) => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value), expected: "`sha256:` and 64 lower-case hex digits" },
+  { key: "fingerprint", valid: (value) => typeof value === "string" && /^scrypt:[0-9a-f]{64}$/.test(value), expected: "`scrypt:` and 64 lower-case hex digits; to renew an old `sha256:` entry, remove it, run `fx check secrets --json` and copy the `fingerprint` it gives" },
   { key: "reason", valid: (value) => typeof value === "string" && value.trim().length >= 10, expected: "at least 10 characters" },
   { key: "expires", valid: isDay, expected: "a real day, YYYY-MM-DD" },
 ];
@@ -141,7 +157,7 @@ function byPosition(a: Match, b: Match): number {
 }
 
 function matchOf(start: number, text: string, detector: string, kind: Match["kind"]): Match {
-  return { start, end: start + text.length, detector, kind, fingerprint: fingerprintText(text) };
+  return { start, end: start + text.length, detector, kind, fingerprint: secretFingerprint(text) };
 }
 
 function matches(text: string, rules: SecretRules): Match[] {
@@ -280,9 +296,10 @@ export function newLineInputs(name: string, work: string, tip: string | undefine
   return inputs;
 }
 
+/** One problem per finding, without its fingerprint: a message may end in a committed record or a public log. */
 export function secretProblems(findings: readonly SecretFinding[]): Problem[] {
-  return findings.map(({ detector, kind, fingerprint, name, file, line }) => {
+  return findings.map(({ detector, kind, name, file, line }) => {
     const what = kind === "pattern" ? `pattern ${detector}` : `the value of ${detector}`;
-    return { ...problem("SECRET_FOUND", `${name} holds a secret: ${what}, ${fingerprint}`, line), ...(file ? { path: name } : {}) };
+    return { ...problem("SECRET_FOUND", `${name} holds a secret: ${what}`, line), ...(file ? { path: name } : {}) };
   });
 }

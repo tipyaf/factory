@@ -217,7 +217,12 @@ async function maskedInput(input: AgentInput, rules: SecretRules, level: string)
   const prompt = maskSecrets(input.prompt, rules);
   const playbook = maskSecrets(input.playbook, rules);
   for (const [name, { findings }] of [["prompt", prompt], ["playbook", playbook]] as const) {
-    for (const detail of new Set(findings.map((finding) => `${name}: ${finding.detector} ${finding.fingerprint}`))) {
+    // The record is committed: it says where the secret is, and holds no fingerprint of it.
+    const seen = new Set<string>();
+    for (const { detector, fingerprint, line } of findings) {
+      if (seen.has(`${detector} ${fingerprint}`)) continue;
+      seen.add(`${detector} ${fingerprint}`);
+      const detail = `${name}: ${detector}, line ${String(line)}`;
       await appendStep(input.root, { at: new Date().toISOString(), level, target: input.target, step: "alert", alert: "secret_in_prompt", agent: input.agent, run_step: input.step, detail });
     }
   }

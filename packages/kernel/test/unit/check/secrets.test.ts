@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffInputs, findSecrets, maskSecrets, SECRET_PATTERNS, secretProblems, secretRules, type SecretFinding, type SecretInput } from "../../../src/check/secrets.ts";
-import { fingerprintText } from "../../../src/gate/fingerprint.ts";
+import { diffInputs, findSecrets, maskSecrets, SECRET_PATTERNS, secretFingerprint, secretProblems, secretRules, type SecretFinding, type SecretInput } from "../../../src/check/secrets.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import {
   ALLOW_FILE,
@@ -29,7 +28,7 @@ function rulesOf(env: Readonly<Record<string, string>> = {}, allowText?: string)
 
 function allowFile(entries: readonly { readonly secret: string; readonly expires: string }[]): string {
   const rows = entries.flatMap(({ secret, expires }) => [
-    `  - fingerprint: "${fingerprintText(secret)}"`,
+    `  - fingerprint: "${secretFingerprint(secret)}"`,
     "    reason: an invented value of the documentation",
     `    expires: ${expires}`,
   ]);
@@ -71,7 +70,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       cases.map(([id], index) => ({ detector: id, kind: "pattern", name: `src/${id}-${String(index)}.txt`, file: true, line: 6 })),
     );
     for (const [index, [id, , matched]] of cases.entries()) {
-      expect(matched.map(fingerprintText), id).toContain(findings[index]?.fingerprint);
+      expect(matched.map(secretFingerprint), id).toContain(findings[index]?.fingerprint);
     }
 
     const problems = secretProblems(findings);
@@ -80,7 +79,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       code: "SECRET_FOUND",
       path: "src/github-token-1.txt",
       line: 6,
-      message: `src/github-token-1.txt holds a secret: pattern github-token, ${fingerprintText(GITHUB_SECRET)}`,
+      message: `src/github-token-1.txt holds a secret: pattern github-token`,
     });
     const reported = JSON.stringify([findings, problems]);
     for (const secret of [...cases.map(([, value]) => value), "A".repeat(64), "hunter22", ["pa", "word"].join("$$"), quotedPassword]) {
@@ -102,16 +101,16 @@ describe("REQ-057/S-1 what a secret is", () => {
 
     const findings = findSecrets([label, input("steps.jsonl", JSON.stringify({ detail: quoted }), 3), input("a.txt", sixteen)], rules);
     expect(findings).toEqual([
-      { detector: "GH_TOKEN", kind: "variable", fingerprint: fingerprintText(GITHUB_SECRET), name: "pull request body", file: false, line: 2 },
-      { detector: "ANTHROPIC_AUTH_TOKEN", kind: "variable", fingerprint: fingerprintText(escaped), name: "steps.jsonl", file: true, line: 3 },
-      { detector: "GITHUB_TOKEN", kind: "variable", fingerprint: fingerprintText(sixteen), name: "a.txt", file: true, line: 1 },
+      { detector: "GH_TOKEN", kind: "variable", fingerprint: secretFingerprint(GITHUB_SECRET), name: "pull request body", file: false, line: 2 },
+      { detector: "ANTHROPIC_AUTH_TOKEN", kind: "variable", fingerprint: secretFingerprint(escaped), name: "steps.jsonl", file: true, line: 3 },
+      { detector: "GITHUB_TOKEN", kind: "variable", fingerprint: secretFingerprint(sixteen), name: "a.txt", file: true, line: 1 },
     ]);
 
     const problems = secretProblems(findings);
     expect(problems[0]).toMatchObject({
       code: "SECRET_FOUND",
       line: 2,
-      message: `pull request body holds a secret: the value of GH_TOKEN, ${fingerprintText(GITHUB_SECRET)}`,
+      message: `pull request body holds a secret: the value of GH_TOKEN`,
     });
     expect(problems[0]?.path).toBeUndefined();
     const reported = JSON.stringify([findings, problems]);
@@ -196,7 +195,10 @@ describe("REQ-057/S-1 masks, diffs and the allow file", () => {
   });
 
   it("REQ-057/S-1/AC-2 a malformed allow file gives one problem per fault and no rules, and never the value", () => {
-    const good = fingerprintText("an invented value");
+    const good = secretFingerprint("an invented value");
+    // Computed apart, with Python: the allow file of a project keeps this form.
+    expect(good).toBe("scrypt:3d4562a97d81ab6dc13549ad359e77d57beb0f4031306cdd00b2326c2e103d39");
+    expect(secretFingerprint("a\r\nb")).toBe(secretFingerprint("a\nb"));
     const allowText = [
       "format: 1",
       "allow:",
@@ -212,6 +214,12 @@ describe("REQ-057/S-1 masks, diffs and the allow file", () => {
     const messages = problems.map((item: Problem) => item.message).join("\n");
     for (const key of ["reason", "owner", "fingerprint"]) expect(messages).toContain(key);
     expect(JSON.stringify(result)).not.toContain(NPM_SECRET);
+
+    // An entry of the old form is refused, and the message says how to renew it.
+    const oldText = `format: 1\nallow:\n  - { fingerprint: "sha256:${"0".repeat(64)}", reason: "a long enough reason", expires: 2027-01-31 }\n`;
+    const old = secretRules({ env: {}, allowText: oldText, today: TODAY });
+    expect(old).not.toHaveProperty("rules");
+    expect("problems" in old ? old.problems.map((item: Problem) => item.message) : []).toEqual([expect.stringMatching(/`scrypt:`.*renew an old `sha256:` entry.*fx check secrets --json/)]);
 
     // A token written as a key is a fault like any other unknown key, and is not quoted either.
     const keyText = `format: 1\nallow:\n  - { fingerprint: "${good}", reason: "a long enough reason", expires: 2027-01-31, ${NPM_SECRET}: 1 }\n`;
