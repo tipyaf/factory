@@ -23,12 +23,28 @@ interface MigrateDocument {
 }
 
 const MAIN = join(import.meta.dirname, "..", "..", "..", "src", "cli", "main.ts");
-/** The tables of migration 1 with their columns, in alphabetical order. */
+/** The tables of every migration with their columns, in alphabetical order. */
 const TABLES: Readonly<Record<string, readonly string[]>> = {
   checkouts: ["id", "main_branch", "main_commit", "path", "project_id"],
   companies: ["id"],
   copy: ["company_id", "epoch", "id"],
   imports: ["added", "at", "company_id", "id", "problem_code", "problem_count", "problem_message", "removed", "result"],
+  live_runs: [
+    "agent",
+    "checkout",
+    "company_id",
+    "id",
+    "name",
+    "pid",
+    "process_start",
+    "project_id",
+    "runner",
+    "seen_at",
+    "started_at",
+    "step",
+    "target",
+    "time_limit_ms",
+  ],
   projects: ["company_id", "id", "key"],
   records: ["at", "id", "kind", "level", "line", "project_id", "sha256", "target"],
   sightings: ["line_number", "record_id", "source_id"],
@@ -193,9 +209,9 @@ describe("REQ-059/S-2 core migrate", () => {
     const file = databaseOf(home);
     const first = await core(home, "--json", "migrate");
     expect(first.status, first.stderr).toBe(0);
-    expect(first.stdout.trim()).toBe('{"from":0,"to":1,"problems":[]}');
+    expect(first.stdout.trim()).toBe('{"from":0,"to":2,"problems":[]}');
     withDatabase(file, (database) => {
-      expect(versionOf(database)).toBe(1);
+      expect(versionOf(database)).toBe(2);
       expect(tablesOf(database)).toEqual(Object.keys(TABLES).map((name) => ({ name, strict: true })));
       for (const [table, columns] of Object.entries(TABLES)) expect(columnsOf(database, table).map((column) => column.name), table).toEqual(columns);
       expect(database.prepare("SELECT id FROM companies").all().map((row) => row["id"])).toEqual(["local"]);
@@ -205,7 +221,7 @@ describe("REQ-059/S-2 core migrate", () => {
 
     const second = await core(home, "--json", "migrate");
     expect(second.status).toBe(0);
-    expect(documentOf(second)).toEqual({ from: 1, to: 1, problems: [] });
+    expect(documentOf(second)).toEqual({ from: 2, to: 2, problems: [] });
     expect(epochOf(file)).toBe(epoch);
 
     for (const path of [file, `${file}-wal`, `${file}-shm`]) rmSync(path, { force: true });
@@ -253,9 +269,9 @@ describe("REQ-059/S-2 core migrate", () => {
       const home = newHome();
       const runs = await Promise.all([core(home, "--json", "migrate"), core(home, "--json", "migrate")]);
       expect(runs.map((run) => run.status), runs.map((run) => run.stdout + run.stderr).join("\n")).toEqual([0, 0]);
-      expect(runs.map((run) => documentOf(run).to)).toEqual([1, 1]);
+      expect(runs.map((run) => documentOf(run).to)).toEqual([2, 2]);
       withDatabase(databaseOf(home), (database) => {
-        expect([versionOf(database), countOf(database, "companies"), countOf(database, "copy")]).toEqual([1, 1, 1]);
+        expect([versionOf(database), countOf(database, "companies"), countOf(database, "copy")]).toEqual([2, 1, 1]);
       });
     }
   });
@@ -273,7 +289,7 @@ describe("REQ-059/S-2 core migrate", () => {
       holder.exec("COMMIT");
       const runs = await Promise.all(started);
       expect(runs.map((run) => run.status), runs.map((run) => run.stdout + run.stderr).join("\n")).toEqual([0, 0]);
-      expect([versionOf(holder), countOf(holder, "companies"), countOf(holder, "copy")]).toEqual([1, 1, 1]);
+      expect([versionOf(holder), countOf(holder, "companies"), countOf(holder, "copy")]).toEqual([2, 1, 1]);
     } finally {
       holder.close();
     }
@@ -281,7 +297,7 @@ describe("REQ-059/S-2 core migrate", () => {
 
   it("REQ-059/S-2/AC-5 a newer, a foreign and a blocked database are refused and keep their version, objects and rows", async () => {
     const cases = [
-      { folder: "newer", code: "SCHEMA_NEWER", sql: "CREATE TABLE later (id INTEGER); INSERT INTO later VALUES (7); PRAGMA user_version = 2;" },
+      { folder: "newer", code: "SCHEMA_NEWER", sql: "CREATE TABLE later (id INTEGER); INSERT INTO later VALUES (7); PRAGMA user_version = 3;" },
       { folder: "foreign", code: "SCHEMA_FOREIGN", sql: "CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('kept');" },
       { folder: "blocked", code: "DATABASE_FAILED", sql: "CREATE VIEW companies AS SELECT 1 AS id;" },
     ];
