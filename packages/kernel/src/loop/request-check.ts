@@ -101,10 +101,13 @@ const shellWord = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`
 
 /** Runs a request check that asks for `{tracked}`, with a list of the tracked files that no check before it could write (REQ-062/S-1). */
 async function trackedCommand(root: string, worktree: string, command: string): Promise<{ code: number; output: string }> {
-  const diff = await git(["diff", "--quiet", "HEAD"], worktree);
-  if (diff.code === 1) return { code: 1, output: "TRACKED_FILES_CHANGED: a check before this one changed a tracked file of the worktree; the command was not run" };
-  const listed = diff.code === 0 ? await git(["ls-files", "--deduplicate", "-z"], worktree) : diff;
-  if (listed.code !== 0) return { code: listed.code, output: `TRACKED_LIST_FAILED: git ended with code ${String(listed.code)}; the command was not run` };
+  // git rejects when a check before this one left the worktree unsafe to run it in: that fails this check only.
+  const refused = (error: Error) => ({ code: 1, stdout: "", stderr: error.message });
+  // Attributes come from HEAD: a new `.gitattributes` could otherwise hide a change from the diff.
+  const diff = await git(["--attr-source=HEAD", "diff", "--quiet", "HEAD"], worktree).catch(refused);
+  if (diff.code === 1 && diff.stderr === "") return { code: 1, output: "TRACKED_FILES_CHANGED: a check before this one changed a tracked file of the worktree; the command was not run" };
+  const listed = diff.code === 0 ? await git(["ls-files", "--deduplicate", "-z"], worktree).catch(refused) : diff;
+  if (listed.code !== 0) return { code: listed.code, output: `TRACKED_LIST_FAILED: git ended with code ${String(listed.code)}; the command was not run\n${listed.stderr.trim()}` };
   const folder = await makeCommandTempDir("fx-tracked-");
   try {
     const list = join(folder, "tracked");
@@ -302,12 +305,14 @@ export async function checkRequest(root: string, request: string, clock: () => s
     }
     const scratch = await makeCommandTempDir("fx-request-");
     try {
+      // Read before any check runs: what a check leaves in the worktree can neither change the titles nor stop git.
+      const coverage = await coverageCheck(root, worktree, request, config);
       const runners = await runnerChecks(root, worktree, config, scratch);
       const checks = [
         ...installs,
         ...runners.checks,
         ...(await profileCommandChecks(root, worktree, config, changed)),
-        await coverageCheck(root, worktree, request, config),
+        coverage,
       ];
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution }));

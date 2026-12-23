@@ -51,9 +51,14 @@ async function findBinary(pathVariable: string): Promise<string | undefined> {
   return undefined;
 }
 
-async function gitList(root: string): Promise<string | undefined> {
-  const listed = await git(["ls-files", "--deduplicate", "-z"], root);
-  return listed.code === 0 ? listed.stdout : undefined;
+const TIMEOUT: Problem = { code: "SAST_TIMEOUT", message: "the scan did not end within the time limit", line: 1 };
+
+/** The files git lists; `undefined` when git cannot, as in a sandbox that hides the repository of the worktree. */
+async function gitList(root: string, deadline: number): Promise<string | undefined> {
+  return git(["ls-files", "--deduplicate", "-z"], root, {}, deadline).then(
+    (listed) => (listed.code === 0 ? listed.stdout : undefined),
+    () => undefined,
+  );
 }
 
 /** Whether `path` is a regular file under `root`, reached through no link. */
@@ -68,13 +73,15 @@ async function regularFile(root: string, path: string): Promise<boolean> {
   return true;
 }
 
-async function listTargets(input: SastInput): Promise<{ targets: readonly string[] } | { problems: readonly Problem[] }> {
+async function listTargets(input: SastInput, deadline: number): Promise<{ targets: readonly string[] } | { problems: readonly Problem[] }> {
   let given: string | undefined;
   if (input.trackedFile !== undefined) {
     given = await textOf(input.trackedFile);
     if (given === undefined) return { problems: [sastListFailed("the given list of files cannot be read", input.trackedFile)] };
   }
-  const read = sastList(given, await gitList(input.root));
+  const listed = await gitList(input.root, deadline);
+  if (Date.now() >= deadline) return { problems: [TIMEOUT] };
+  const read = sastList(given, listed);
   if ("problem" in read) return { problems: [read.problem] };
   const unusable: Problem[] = [];
   for (const path of read.targets) {
@@ -124,7 +131,7 @@ function runGroup(program: string, args: readonly string[], cwd: string, env: Re
 type Scan = { readonly report: SastReport } | { readonly problems: readonly Problem[] };
 
 async function scanFolder(program: string, rulesFile: string, folder: string, deadline: number): Promise<Scan> {
-  const timeout: Scan = { problems: [{ code: "SAST_TIMEOUT", message: "the scan did not end within the time limit", line: 1 }] };
+  const timeout: Scan = { problems: [TIMEOUT] };
   const remaining = deadline - Date.now();
   if (remaining <= 0) return timeout;
   const home = await mkdtemp(join(tmpdir(), "fx-sast-home-"));
@@ -165,7 +172,7 @@ export async function runSast(input: SastInput): Promise<SastRun> {
   if (digest !== pin.sha256) return ended([{ code: "SAST_BINARY_MISMATCH", message: `${program} is not the pinned Opengrep ${pin.version}: its SHA-256 is ${digest}`, line: 1 }]);
   const refused = sastRuleProblems(await textOf(input.rulesFile), input.rules);
   if (refused.length > 0) return ended(refused);
-  const listed = await listTargets(input);
+  const listed = await listTargets(input, deadline);
   if ("problems" in listed) return ended(listed.problems);
 
   const { targets } = listed;
@@ -184,14 +191,16 @@ export async function runSast(input: SastInput): Promise<SastRun> {
   );
   if (canaryProblems.length > 0) return ended(canaryProblems, targets.length);
 
+  const uncopied: Problem[] = [];
   const problems = await withScanFolder(
     async (folder) => {
       for (const path of targets) {
         await mkdir(dirname(join(folder, path)), { recursive: true });
-        await copyFile(join(input.root, path), join(folder, path));
+        await copyFile(join(input.root, path), join(folder, path)).catch(() => uncopied.push(sastListFailed("a listed file cannot be copied", path)));
       }
     },
     async (folder) => {
+      if (uncopied.length > 0) return uncopied;
       const scan = await scanFolder(program, input.rulesFile, folder, deadline);
       if ("problems" in scan) return scan.problems;
       const incomplete = sastScanProblems(targets, scan.report, ruleIds);
