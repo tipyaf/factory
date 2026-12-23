@@ -1,8 +1,9 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NPM_SECRET } from "../../support/fake-secrets.ts";
 import { appendLine, fakeClaude, fx, git, greenDone, jsonLines, PROJECT_FILES, STEPS, STORY, TARGET, withStoryRepo, type FakeClaude, type StoryRepo } from "../../support/story-repo.ts";
+import { run } from "../../support/temp-workspace.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const AMENDMENTS = ".factory/state/amendments.jsonl";
@@ -127,6 +128,27 @@ describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", (
 /** The project with the reviews on and the verifier on for the story gates. */
 const REVIEWED_AND_VERIFIED = `${(PROJECT_FILES[".factory/project.yaml"] ?? "").replace("  max_green_runs: 3\n", "  max_green_runs: 3\n  review: true\n")}gates:\n  verify: [specs]\n`;
 
+/**
+ * A folder with a `git` that plays another process: at the first `git show` after the amendment is recorded, which is its
+ * scan, it appends `record` to the steps and leaves a file `done`. It then runs the real git.
+ */
+async function racingGit(root: string, record: Readonly<Record<string, unknown>>): Promise<string> {
+  const real = (await run("/bin/sh", ["-c", "command -v git"], root)).stdout.trim();
+  const bin = join(root, "..", "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "line"), `${JSON.stringify(record)}\n`);
+  const script = [
+    "#!/bin/sh",
+    `case " $* " in *" show "*)`,
+    `  if [ -s "${join(root, AMENDMENTS)}" ] && [ ! -e "${bin}/done" ]; then : > "${bin}/done"; cat "${bin}/line" >> "${join(root, STEPS)}"; fi;;`,
+    "esac",
+    `exec "${real}" "$@"`,
+    "",
+  ].join("\n");
+  await writeFile(join(bin, "git"), script, { mode: 0o755 });
+  return bin;
+}
+
 describe("REQ-057/S-1 fx spec amend commits no secret", () => {
   it("REQ-057/S-1/AC-4 refuses a secret in a record or in the amended story, keeping only its gate runs' records", async () => {
     const verdict = "format: 1\nitems:\n  - id: behaviour-described\n    verdict: pass\n  - id: ac-verifiable\n    verdict: pass\n";
@@ -164,5 +186,17 @@ describe("REQ-057/S-1 fx spec amend commits no secret", () => {
         expect(added).not.toContain("review_superseded");
       });
     }
+
+    // What is committed is the text that was scanned: a record appended after the scan has read its file stays out.
+    await withStoryRepo(async ({ root }) => {
+      await edit(root, (text) => text.replace("Double and half.\n", "Double and half. Halving rounds down.\n"));
+      const record = { at: new Date().toISOString(), level: "L0", target: TARGET, step: "alert" };
+      await appendLine(root, STEPS, { ...record, detail: "nothing to hide" });
+      const bin = await racingGit(root, { ...record, detail: NPM_SECRET });
+      await fx(["spec", "amend", TARGET, "--reason", REASON], root, { FX_ACTOR: "user", PATH: `${bin}:${process.env["PATH"] ?? ""}` });
+      expect(await readFile(join(bin, "done"), "utf8")).toBe("");
+      const committed = await git(["show", `${BRANCH}:${STEPS}`], root).catch(() => "");
+      expect(committed.includes(NPM_SECRET), "the committed steps.jsonl holds the secret").toBe(false);
+    });
   });
 });

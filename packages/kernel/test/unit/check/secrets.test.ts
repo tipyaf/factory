@@ -45,6 +45,9 @@ describe("REQ-057/S-1 what a secret is", () => {
     // The text of each secret, and the texts its match may cover: the spec leaves open whether the dashes of a key header
     // and the host of a URL belong to the match.
     const key = privateKey("A");
+    // A single quote is legal in the user information of a URL.
+    const quotedPassword = ["pa", "sswordOf14"].join("'");
+    const quotedUrls = [databaseUrl("app", quotedPassword), databaseUrl(["o", "neil"].join("'"), "hunter22")];
     const cases: readonly (readonly [id: string, secret: string, matched: readonly string[]])[] = [
       ["private-key", key, [key, key.replace(/^-+/, "")]],
       ["github-token", GITHUB_SECRET, [GITHUB_SECRET]],
@@ -54,7 +57,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       ["google-oauth-secret", GOOGLE_OAUTH_SECRET, [GOOGLE_OAUTH_SECRET]],
       ["aws-access-key", AWS_SECRET, [AWS_SECRET]],
       ["npm-token", NPM_SECRET, [NPM_SECRET]],
-      ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$"))].map(
+      ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$")), ...quotedUrls].map(
         (url) => ["database-url", url, [url, url.replace("localhost", "")]] as const,
       ),
     ];
@@ -80,8 +83,13 @@ describe("REQ-057/S-1 what a secret is", () => {
       message: `src/github-token-1.txt holds a secret: pattern github-token, ${fingerprintText(GITHUB_SECRET)}`,
     });
     const reported = JSON.stringify([findings, problems]);
-    for (const secret of [...cases.map(([, value]) => value), "A".repeat(64), "hunter22", ["pa", "word"].join("$$")]) {
+    for (const secret of [...cases.map(([, value]) => value), "A".repeat(64), "hunter22", ["pa", "word"].join("$$"), quotedPassword]) {
       expect(reported).not.toContain(JSON.stringify(secret).slice(1, -1));
+    }
+    for (const url of quotedUrls) {
+      const masked = maskSecrets(url, rulesOf()).text;
+      expect(masked).toContain("[masked:database-url]");
+      for (const password of [quotedPassword, "hunter22"]) expect(masked).not.toContain(password);
     }
   });
 
@@ -204,6 +212,14 @@ describe("REQ-057/S-1 masks, diffs and the allow file", () => {
     const messages = problems.map((item: Problem) => item.message).join("\n");
     for (const key of ["reason", "owner", "fingerprint"]) expect(messages).toContain(key);
     expect(JSON.stringify(result)).not.toContain(NPM_SECRET);
+
+    // A token written as a key is a fault like any other unknown key, and is not quoted either.
+    const keyText = `format: 1\nallow:\n  - { fingerprint: "${good}", reason: "a long enough reason", expires: 2027-01-31, ${NPM_SECRET}: 1 }\n`;
+    const secretKey = secretRules({ env: {}, allowText: keyText, today: TODAY });
+    expect(secretKey).not.toHaveProperty("rules");
+    const keyProblems = "problems" in secretKey ? secretKey.problems : [];
+    expect(keyProblems.map((item: Problem) => [item.code, item.path])).toEqual([["SECRET_ALLOW_INVALID", ALLOW_FILE]]);
+    expect(JSON.stringify(secretKey)).not.toContain(NPM_SECRET);
   });
 
   it("REQ-057/S-1/AC-2 refuses an allow entry whose expiry is not a real day", () => {

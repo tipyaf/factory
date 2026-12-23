@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -46,6 +46,21 @@ async function scanStdin(root: string, text: string): Promise<RunResult> {
   return run("/bin/sh", ["-c", '"$0" "$1" check secrets --stdin < "$2"', process.execPath, MAIN, file], root);
 }
 
+/** Leaves `config.ts` unmerged, with three stages in the index and its first text on disk. */
+async function conflict(root: string): Promise<void> {
+  const text = await readFile(join(root, TRACKED), "utf8");
+  await git(["reset", "-q", "--hard"], root);
+  await git(["switch", "-q", "-c", "side"], root);
+  for (const branch of ["side", "main"]) {
+    await git(["switch", "-q", branch], root);
+    await writeFile(join(root, TRACKED), text.replace("two", branch));
+    await git(["commit", "-q", "-a", "-m", branch], root);
+  }
+  await run("git", ["merge", "side"], root);
+  expect((await git(["ls-files", "--unmerged"], root)).split("\n")).toHaveLength(3);
+  await writeFile(join(root, TRACKED), text);
+}
+
 /** The command found one secret: its line, the last line, and no secret in the output. */
 function expectOneFound(result: RunResult, place: string, message: string, inputs: number): void {
   const output = result.stdout + result.stderr;
@@ -65,6 +80,9 @@ describe("REQ-057/S-1 fx check secrets", () => {
       expectOneFound(await fx(["check", "secrets", "--staged"], root), `${STAGED}:3`, staged, 1);
       expectOneFound(await scanStdin(root, `first\n${NPM_SECRET}\n`), "standard input:2", fed, 1);
       expectOneFound(await fx(["check", "secrets", "--files", TRACKED, "missing.ts"], root), `${TRACKED}:3`, tracked, 1);
+      // An unmerged file has one index entry per stage, and is still one input.
+      await conflict(root);
+      expectOneFound(await fx(["check", "secrets"], root), `${TRACKED}:3`, tracked, 3);
     });
   });
 
