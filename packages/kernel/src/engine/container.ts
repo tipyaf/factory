@@ -7,6 +7,7 @@ import { graceMs } from "../measure/context-live.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { containerArgs, endLimit, entryProblems, loginCopy, ownEnded, placeTurn, PODMAN, readOnlyMounts, type ContainerInput } from "../story/container.ts";
+import type { EgressPair } from "../story/egress.ts";
 import { liveState, type LiveState } from "../story/live-run.ts";
 import { awakeTime } from "../story/run-limits.ts";
 import { bwrapBaseArgs } from "../story/sandbox.ts";
@@ -20,13 +21,15 @@ const LIST_BYTES = 4 * 1_048_576;
 /** The login must outlast the time limit by this much. */
 const LOGIN_MARGIN_MS = 600_000;
 const WAIT_STEP_MS = 1000;
+/** The engine's way out: the relay of the entry program, and no traffic it can do without. */
+const PROXY_ENV = { HTTPS_PROXY: "http://127.0.0.1:3128", HTTP_PROXY: "http://127.0.0.1:3128", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
 const CLIENT_VARIABLES = ["PATH", "HOME", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const;
 
 export type OpenEgress = (input: {
   readonly folder: string;
   readonly run: EngineCall["run"];
   readonly root: string;
-  readonly allow: readonly string[];
+  readonly allow: readonly EgressPair[];
   readonly mask: (text: string) => string;
 }) => Promise<{ readonly ok: true; close(): Promise<void> } | { readonly ok: false; readonly problem: Problem }>;
 
@@ -206,7 +209,7 @@ async function fillFolder({ call }: Attempt, input: ContainerInput, login: strin
       command: await programPath(invocation),
       args: invocation.args,
       cwd: invocation.cwd,
-      env,
+      env: { ...env, ...PROXY_ENV },
       promptBytes: Buffer.byteLength(invocation.stdin),
       nonce,
       probeArgs: [...bwrapBaseArgs(), "--", "/bin/echo", nonce],
@@ -298,7 +301,7 @@ async function runWithProxy(attempt: Attempt, input: ContainerInput, login: stri
   } catch (error) {
     return { ok: false, problems: [problem("CONTAINER_START", `the run folder cannot be filled (${errorCode(error)})`, 1)] };
   }
-  const proxy = await attempt.egress({ folder: join(input.folder, "egress"), run: call.run, root: call.root, allow: [], mask: call.mask });
+  const proxy = await attempt.egress({ folder: join(input.folder, "egress"), run: call.run, root: call.root, allow: call.settings.egress, mask: call.mask });
   if (!proxy.ok) return { ok: false, problems: [proxy.problem] };
   try {
     return await runInFolder(attempt, input, nonce);
@@ -367,6 +370,9 @@ async function awaitPlace(attempt: Attempt, place: { readonly retryMs: number; r
 export async function runContainer(call: EngineCall, ports: ContainerPorts = {}): Promise<EngineResult> {
   const egress = ports.egress ?? null;
   if (egress === null) return { ok: false, problems: [problem("CONTAINER_PROXY", "no proxy listens for this run", 1)] };
+  if (call.settings.egress.length === 0) {
+    return { ok: false, problems: [problem("CONTAINER_EGRESS_EMPTY", "runner.egress lists no place to reach; a container run needs it", 1)] };
+  }
   const place = ports.place ?? { settleMs: 3000, retryMs: 10_000, maxMs: call.settings.timeMs };
   const attempt: Attempt = { call, egress, bin: ports.podman ?? PODMAN, runtime: ports.runtimeFolder ?? userRuntimeFolder(), settleMs: place.settleMs };
   // from the first lost place on, the starts count in the wait as much as the pauses

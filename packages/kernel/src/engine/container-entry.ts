@@ -1,6 +1,7 @@
 // The program of a container, copied alone into the run folder: `node:` imports only.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
+import { connect, createServer, type Socket } from "node:net";
 
 /** What `call.json` of the run folder holds. */
 export interface EntryCall {
@@ -22,6 +23,7 @@ export interface EntryReport {
 }
 
 const CGROUP = "/sys/fs/cgroup";
+const NO_RELAY = 96;
 const SHORT_INPUT = 97;
 const MEMORY_KILL = 98;
 const KILLED = 137;
@@ -31,7 +33,7 @@ export function entryExit(end: { readonly code: number | null; readonly signal: 
   if (end.code === 0) return 0;
   const kills = /^oom_kill (\d+)$/m.exec(memoryEvents ?? "");
   if (kills !== null && Number(kills[1]) > 0) return MEMORY_KILL;
-  if (end.code === null || [SHORT_INPUT, MEMORY_KILL, KILLED].includes(end.code)) return 1;
+  if (end.code === null || [NO_RELAY, SHORT_INPUT, MEMORY_KILL, KILLED].includes(end.code)) return 1;
   return end.code;
 }
 
@@ -48,6 +50,31 @@ function probe(args: readonly string[]): EntryReport["sandbox"] {
   const code = result.status ?? 1;
   const output = code === 0 ? result.stdout : [result.stderr, result.error?.message].filter(Boolean).join("");
   return { code, output: output.trim().slice(0, 300) };
+}
+
+function join(one: Socket, other: Socket): void {
+  one.on("error", () => other.destroy());
+  one.on("close", () => other.end(() => other.destroy()));
+  one.pipe(other);
+}
+
+/** Joins each connection to `127.0.0.1:3128` to the proxy of the kernel; false when it cannot listen. */
+function relay(): Promise<boolean> {
+  const server = createServer({ allowHalfOpen: true }, (client) => {
+    const proxy = connect({ path: "/run/factory/egress/proxy.sock", allowHalfOpen: true });
+    join(client, proxy);
+    join(proxy, client);
+  });
+  return new Promise((resolve) => {
+    server.once("error", () => {
+      resolve(false);
+    });
+    server.listen(3128, "127.0.0.1", () => {
+      // the relay alone does not keep the program running
+      server.unref();
+      resolve(true);
+    });
+  });
 }
 
 async function readInput(): Promise<Buffer> {
@@ -68,6 +95,10 @@ async function main(): Promise<void> {
   }
   const temporary = call.env["CLAUDE_CODE_TMPDIR"];
   if (temporary !== undefined) mkdirSync(temporary, { recursive: true, mode: 0o700 });
+  if (!(await relay())) {
+    process.exitCode = NO_RELAY;
+    return;
+  }
   const report: EntryReport = {
     factory: "container-check",
     sandbox: probe(call.probeArgs),

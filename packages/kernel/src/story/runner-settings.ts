@@ -1,6 +1,7 @@
 import { parse } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { egressPair, type EgressPair } from "./egress.ts";
 
 /** How an agent is started. */
 export type RunnerKind = "direct" | "container";
@@ -18,6 +19,8 @@ export interface RunnerSettings {
   readonly container: ContainerSettings;
   readonly timeMs: number;
   readonly outputBytes: number;
+  /** The only places a container run reaches. */
+  readonly egress: readonly EgressPair[];
   /** The way of the agents that name one; absent means `direct`. */
   readonly runners: Readonly<Record<string, RunnerKind>>;
 }
@@ -71,7 +74,7 @@ function whole(value: number, key: Key): number {
   return Math.max(1, Math.floor(value * KEYS[key].unit));
 }
 
-const DEFAULTS: RunnerSettings = { container: containerSettings((key) => CONTAINER_KEYS[key].fallback), runners: {}, timeMs: whole(KEYS.time_minutes.fallback, "time_minutes"), outputBytes: whole(KEYS.output_mb.fallback, "output_mb") };
+const DEFAULTS: RunnerSettings = { container: containerSettings((key) => CONTAINER_KEYS[key].fallback), runners: {}, egress: [], timeMs: whole(KEYS.time_minutes.fallback, "time_minutes"), outputBytes: whole(KEYS.output_mb.fallback, "output_mb") };
 
 function invalid(message: string): Problem {
   return problem("RUNNER_CONFIG_INVALID", message, 1);
@@ -79,6 +82,13 @@ function invalid(message: string): Problem {
 
 function unreadable(message: string): { settings: RunnerSettings; problems: Problem[] } {
   return { settings: DEFAULTS, problems: [problem("PROJECT_INVALID", `.factory/project.yaml ${message}`, 1)] };
+}
+
+function readEgress(value: unknown): { egress: EgressPair[]; problems: Problem[] } {
+  const rule = "runner.egress must be a list of `<host>:<port>` texts, each a lower-case host name and a port from 1 to 65535";
+  const pairs = Array.isArray(value) ? value.map((item) => (typeof item === "string" ? egressPair(item) : null)) : [null];
+  const egress = pairs.filter((pair) => pair !== null);
+  return egress.length === pairs.length ? { egress, problems: [] } : { egress: [], problems: [invalid(rule)] };
 }
 
 function agentInvalid(message: string): Problem {
@@ -125,7 +135,7 @@ export function readRunnerSettings(text: string): { settings: RunnerSettings; pr
   if (!isMap(runner)) return { settings: { ...DEFAULTS, runners: agents.runners }, problems: [invalid("runner must be a map"), ...agents.problems] };
 
   const problems = Object.keys(runner)
-    .filter((key) => !Object.hasOwn(KEYS, key) && !Object.hasOwn(CONTAINER_KEYS, key))
+    .filter((key) => key !== "egress" && !Object.hasOwn(KEYS, key) && !Object.hasOwn(CONTAINER_KEYS, key))
     .map((key) => invalid(`runner.${key} is not a known key`));
   const read = (key: Key): number => {
     const { fallback, max } = KEYS[key];
@@ -144,6 +154,8 @@ export function readRunnerSettings(text: string): { settings: RunnerSettings; pr
     problems.push(invalid(containerRule(key)));
     return fallback;
   };
-  const settings = { timeMs: read("time_minutes"), outputBytes: read("output_mb"), runners: agents.runners, container: containerSettings(readContainer) };
+  const list = readEgress(Object.hasOwn(runner, "egress") ? runner["egress"] : []);
+  problems.push(...list.problems);
+  const settings = { egress: list.egress, timeMs: read("time_minutes"), outputBytes: read("output_mb"), runners: agents.runners, container: containerSettings(readContainer) };
   return { settings, problems: [...problems, ...agents.problems] };
 }
