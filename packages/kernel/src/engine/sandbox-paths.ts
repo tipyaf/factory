@@ -23,7 +23,8 @@ export interface SandboxFacts {
   readonly probeArgs: string[];
 }
 
-async function toolFacts(fixed: string): Promise<ToolFacts | null> {
+/** The real file behind `fixed`; null when it is absent. */
+export async function toolFacts(fixed: string): Promise<ToolFacts | null> {
   try {
     const path = await realpath(fixed);
     const info = await lstat(path);
