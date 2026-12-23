@@ -129,6 +129,18 @@ async function codeOf(response: Response): Promise<unknown> {
   return ((await response.json()) as { readonly code?: unknown }).code;
 }
 
+/** A database whose next read of events throws once `failure.next` is set, as a closed or locked one does. */
+function throwingReads(failure: { next: boolean }): (database: CoreDatabase) => CoreDatabase {
+  return (database) => ({
+    ...database,
+    eventsAfter: (given) => {
+      if (!failure.next) return database.eventsAfter(given);
+      failure.next = false;
+      throw new Error("database is not open");
+    },
+  });
+}
+
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
@@ -301,5 +313,35 @@ describe("REQ-060/S-4 the event stream", () => {
     expect(listening.map((client) => client.ended())).toEqual(listening.map(() => true));
     expect(await last.next()).toBeNull();
     expect(await (await bench.open()).next()).toBeNull();
+  });
+
+  it("REQ-060/S-4/AC-4 a live stream whose read throws ends and frees exactly one place, and the clock goes on", async () => {
+    const { home } = await importPair(newHome());
+    const failure = { next: false };
+    const bench = openBench(home, throwingReads(failure));
+    const live = await bench.open();
+    await live.listen();
+    expect(taken(live)).toEqual([signal("ready", idOf(home))]);
+    for (let others = 0; others < 4; others += 1) await bench.open();
+    expect((await bench.ask()).status).toBe(429);
+
+    failure.next = true;
+    await expect(bench.advance(1000)).resolves.toBeUndefined();
+    expect(failure.next).toBe(false);
+    expect(live.ended()).toBe(true);
+    expect([(await bench.ask()).status, (await bench.ask()).status]).toEqual([200, 429]);
+  });
+
+  it("REQ-060/S-4/AC-4 a stream whose first read throws is done with no block and frees exactly one place", async () => {
+    const { home } = await importPair(newHome());
+    const failure = { next: true };
+    const bench = openBench(home, throwingReads(failure));
+    const first = await bench.open();
+    for (let others = 0; others < 4; others += 1) await bench.open();
+    expect((await bench.ask()).status).toBe(429);
+
+    await expect(first.next()).resolves.toBeNull();
+    expect(failure.next).toBe(false);
+    expect([(await bench.ask()).status, (await bench.ask()).status]).toEqual([200, 429]);
   });
 });
