@@ -16,6 +16,8 @@ rules:
               - pattern: $A + "..."
               - pattern: "`...` + $B"
       - pattern: "[...].join(...)"
+      - pattern: $LIST.join()
+      - pattern: $LIST.join("...")
       - pattern: process.env
       - pattern: process.argv
       - pattern: process.cwd()
@@ -26,9 +28,13 @@ rules:
       - pattern: mkdtempSync(...)
       - pattern: mkdtemp(...)
       - pattern: readFileSync(...)
+      - pattern: $FS.readFileSync(...)
       - pattern: readFile(...)
+      - pattern: $FS.readFile(...)
       - pattern: readdirSync(...)
+      - pattern: $FS.readdirSync(...)
       - pattern: readdir(...)
+      - pattern: $FS.readdir(...)
     pattern-sanitizers:
       - patterns:
           - pattern: $F(...)
@@ -42,12 +48,12 @@ rules:
               - pattern: execSync($S, ...)
               - pattern: child_process.exec($S, ...)
               - pattern: child_process.execSync($S, ...)
-              - pattern: "$RUN($S, {..., shell: true, ...})"
-              - pattern: "$RUN($S, $ARGS, {..., shell: true, ...})"
-              - pattern: "$RUN($CMD, $S, {..., shell: true, ...})"
-              - pattern: '$RUN($S, {..., shell: "...", ...})'
-              - pattern: '$RUN($S, $ARGS, {..., shell: "...", ...})'
-              - pattern: '$RUN($CMD, $S, {..., shell: "...", ...})'
+              - pattern: "$RUN($S, {..., shell: true, ...}, ...)"
+              - pattern: "$RUN($S, $ARGS, {..., shell: true, ...}, ...)"
+              - pattern: "$RUN($CMD, $S, {..., shell: true, ...}, ...)"
+              - pattern: '$RUN($S, {..., shell: "...", ...}, ...)'
+              - pattern: '$RUN($S, $ARGS, {..., shell: "...", ...}, ...)'
+              - pattern: '$RUN($CMD, $S, {..., shell: "...", ...}, ...)'
           - focus-metavariable: $S
       - patterns:
           - pattern-either:
@@ -84,6 +90,22 @@ rules:
                           ...
                   - pattern: $R($S, ...)
           - focus-metavariable: $S
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $O = {..., shell: true, ...};
+                  ...
+              - pattern-inside: |
+                  $O = {..., shell: "...", ...};
+                  ...
+          - pattern-either:
+              - pattern: "$RUN($S, $O, ...)"
+              - pattern: "$RUN($S, $ARGS, $O, ...)"
+              - pattern: "$RUN($CMD, $S, $O, ...)"
+              - pattern: "$RUN($S, {..., ...$O, ...}, ...)"
+              - pattern: "$RUN($S, $ARGS, {..., ...$O, ...}, ...)"
+              - pattern: "$RUN($CMD, $S, {..., ...$O, ...}, ...)"
+          - focus-metavariable: $S
 
   - id: code-from-value
     severity: ERROR
@@ -99,8 +121,33 @@ rules:
               - pattern: new Function(..., $S)
               - pattern: Function(..., $S)
               - pattern: vm.$M($S, ...)
+              - pattern: runInContext($S, ...)
+              - pattern: $VM.runInContext($S, ...)
               - pattern: runInNewContext($S, ...)
+              - pattern: $VM.runInNewContext($S, ...)
               - pattern: runInThisContext($S, ...)
+              - pattern: $VM.runInThisContext($S, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import { runInContext as $R } from "node:vm";
+                          ...
+                      - pattern-inside: |
+                          import { runInContext as $R } from "vm";
+                          ...
+                      - pattern-inside: |
+                          import { runInNewContext as $R } from "node:vm";
+                          ...
+                      - pattern-inside: |
+                          import { runInNewContext as $R } from "vm";
+                          ...
+                      - pattern-inside: |
+                          import { runInThisContext as $R } from "node:vm";
+                          ...
+                      - pattern-inside: |
+                          import { runInThisContext as $R } from "vm";
+                          ...
+                  - pattern: $R($S, ...)
               - pattern: new Script($S, ...)
               - patterns:
                   - pattern: $RUN($NODE, [..., $E, $S, ...], ...)
@@ -136,7 +183,7 @@ rules:
           - pattern: $O.$K
           - metavariable-regex:
               metavariable: $K
-              regex: (?i)^(secret|password|passwd|passphrase|api_?key|token)$
+              regex: (?i)^(\w*_)?(secret|password|passwd|passphrase|api_?key|token)$
       - patterns:
           - pattern: process.env[$K]
           - metavariable-regex:
@@ -144,7 +191,9 @@ rules:
               regex: (?i).*(secret|password|token|api_?key).*
     pattern-sinks:
       - patterns:
-          - pattern: createHash($ALG).update($S, ...)
+          - pattern-either:
+              - pattern: createHash($ALG).update($S, ...)
+              - pattern: $CRYPTO.createHash($ALG).update($S, ...)
           - metavariable-regex:
               metavariable: $ALG
               regex: (?i).*(md5|sha-?1|sha-?224|sha-?256|sha-?384|sha-?512).*
@@ -169,10 +218,61 @@ rules:
               - pattern: spawnSync($CMD, ...)
               - pattern: execFile($CMD, ...)
               - pattern: execFileSync($CMD, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import * as $CP from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import * as $CP from "child_process";
+                          ...
+                      - pattern-inside: |
+                          import $CP from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import $CP from "child_process";
+                          ...
+                  - pattern-either:
+                      - pattern: $CP.spawn($CMD, ...)
+                      - pattern: $CP.spawnSync($CMD, ...)
+                      - pattern: $CP.execFile($CMD, ...)
+                      - pattern: $CP.execFileSync($CMD, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import { spawn as $R } from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import { spawn as $R } from "child_process";
+                          ...
+                      - pattern-inside: |
+                          import { spawnSync as $R } from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import { spawnSync as $R } from "child_process";
+                          ...
+                      - pattern-inside: |
+                          import { execFile as $R } from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import { execFile as $R } from "child_process";
+                          ...
+                      - pattern-inside: |
+                          import { execFileSync as $R } from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import { execFileSync as $R } from "child_process";
+                          ...
+                  - pattern: $R($CMD, ...)
           - pattern-not: spawn("...", ...)
           - pattern-not: spawnSync("...", ...)
           - pattern-not: execFile("...", ...)
           - pattern-not: execFileSync("...", ...)
+          - pattern-not: $OBJ.spawn("...", ...)
+          - pattern-not: $OBJ.spawnSync("...", ...)
+          - pattern-not: $OBJ.execFile("...", ...)
+          - pattern-not: $OBJ.execFileSync("...", ...)
+          - pattern-not: $R("...", ...)
           - focus-metavariable: $CMD
 
   - id: promisified-exec
