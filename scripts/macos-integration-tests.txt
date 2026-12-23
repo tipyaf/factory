@@ -85,6 +85,8 @@ packages/kernel/test/integration/story/green-impacted.test.ts
 packages/kernel/test/integration/story/green-lint-dispute.test.ts
 packages/kernel/test/integration/story/green-question.test.ts
 packages/kernel/test/integration/story/green-reach.test.ts
+packages/kernel/test/integration/story/green-support-dispute.test.ts
+packages/kernel/test/integration/story/green-test-run.test.ts
 packages/kernel/test/integration/story/green-writable.test.ts
 packages/kernel/test/integration/story/green.test.ts
 packages/kernel/test/integration/story/infra-retry.test.ts
