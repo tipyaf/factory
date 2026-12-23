@@ -176,6 +176,8 @@ Every checkpoint records the exact baseline commit and tool versions, coverage, 
 
 The `audit/` reports, dashboard, scripts and raw evidence are **local working files, excluded from Git and never committed**. Only the resulting decisions, requests, ADRs and ordinary project documents enter version control. The coordination log receives each checkpoint's start, result and blocker so the super-orchestrator can schedule the next one.
 
+**Review**: [reviews/W2.md](reviews/W2.md) — every request merged, close-out lot 2.20 done; exit criterion not met (a person is still needed outside design and pull request review); W3 starts at L1, GO of 2026-12-23 by delegation of the user.
+
 ## W3 — Core
 Headless core in TypeScript (ADR-0038): API, SQLite database and migration path to Postgres, state records moved from files to the database, typed SSE events, Runner wrapping the official engine ([ADR-0046](../decisions/ADR-0046-multi-provider-library-spike.md), ADR-0065) with the A/B harness (ADR-0057), measurement and comparability groups (ADR-0047), alerts (ADR-0028).
 Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-security-baseline.md) and cites the items of the [security checklist](../analyses/security-checklist-w3-w5.md) it touches; the first W3 request is the one on state records below; then lot 3.0, security foundations, before any database code. The OS sandbox for every agent run (SEC-089) is REQ-026.
