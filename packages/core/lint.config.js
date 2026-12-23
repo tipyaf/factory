@@ -22,6 +22,9 @@ const SQL_MESSAGE = "SQL is a fixed text or a member named sql.";
 const NETWORK_MESSAGE = "packages/core sends no request and opens no connection.";
 const SERVER_MESSAGE = "Only src/api/server.ts imports node:http, for createServer and types.";
 const NETWORK_GLOBALS = ["fetch", "WebSocket", "EventSource"];
+// The global object is refused as a whole: a copy, a cast or a chain of it would hide the name of a network global.
+const GLOBAL_OBJECT_MESSAGE = "packages/core does not use the global object, which reaches the network globals.";
+const GLOBAL_OBJECTS = ["globalThis", "global"];
 const NETWORK_MODULE = "^(node:)?(http|https|http2|net|tls|dgram)(/|$)|^undici(/|$)";
 // In the server file, `node:http` is left to `serverHttp`.
 const NOT_SERVER_HTTP = "^http(/|$)|^node:http/|^(node:)?(https|http2|net|tls|dgram)(/|$)|^undici(/|$)";
@@ -70,14 +73,7 @@ const parseCalls = [
   ...text("JSON", PARSE_MESSAGE),
 ];
 const yamlCalls = dynamicImport("^yaml(/|$)", YAML_MESSAGE);
-const GLOBAL_OBJECT = "MemberExpression[object.name=/^(globalThis|global)$/]";
-const NETWORK_NAME = `/^(${NETWORK_GLOBALS.join("|")})$/`;
-const networkCalls = [
-  ...dynamicImport(NETWORK_MODULE, NETWORK_MESSAGE),
-  ...[`[property.name=${NETWORK_NAME}]`, `[property.value=${NETWORK_NAME}]`, `[property.quasis.0.value.cooked=${NETWORK_NAME}]`].map(
-    (property) => ({ selector: `${GLOBAL_OBJECT}${property}`, message: NETWORK_MESSAGE }),
-  ),
-];
+const networkCalls = dynamicImport(NETWORK_MODULE, NETWORK_MESSAGE);
 const FIXED_SQL = "Literal, TemplateLiteral[expressions.length=0], MemberExpression[computed=false][property.name='sql']";
 const builtSql = [
   "[callee.property.name=/^(prepare|exec)$/]",
@@ -94,8 +90,12 @@ function syntax(files, selectors, ignores = []) {
   return { files, ignores: [HOST, ...ignores], rules: { "no-restricted-syntax": ["error", ...selectors] } };
 }
 
-function globals(files, names) {
-  return { files, rules: { "no-restricted-globals": ["error", ...names.map((name) => ({ name, message: NETWORK_MESSAGE }))] } };
+function globals(files) {
+  const refused = [
+    ...NETWORK_GLOBALS.map((name) => ({ name, message: NETWORK_MESSAGE })),
+    ...GLOBAL_OBJECTS.map((name) => ({ name, message: GLOBAL_OBJECT_MESSAGE })),
+  ];
+  return { files, rules: { "no-restricted-globals": ["error", ...refused] } };
 }
 
 export default [
@@ -107,7 +107,7 @@ export default [
   imports([BOUNDARY], [sqliteImport, ...moduleImports], [networkImport]),
   imports([DATABASE], moduleImports, [yamlImport, networkImport]),
 
-  globals([CORE_SRC], NETWORK_GLOBALS),
+  globals([CORE_SRC]),
 
   syntax(["packages/**/*.ts"], sqliteCalls, [DATABASE, CORE_TESTS]),
   syntax([KERNEL], coreCalls),
