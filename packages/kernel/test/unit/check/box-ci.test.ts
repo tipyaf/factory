@@ -261,6 +261,102 @@ describe("REQ-048/S-5 the lockfile", () => {
   });
 });
 
+const KERNEL = "link:../kernel";
+const LINK_REFUSED = "link: must be a relative path inside the repository";
+
+/** A lockfile where `importer` depends on `k` at `version` in `section`, beside the importers `others`. */
+function workspace(version: string, { importer = "packages/core", others = ["packages/kernel"], section = "dependencies" } = {}): string {
+  return [
+    "lockfileVersion: '9.0'",
+    "importers:",
+    `  ${importer}:`,
+    `    ${section}:`,
+    "      k:",
+    "        specifier: workspace:*",
+    `        version: ${version}`,
+    ...others.map((other) => `  ${other}: {}`),
+    "",
+  ].join("\n");
+}
+
+const refusedAt = (place: string): { code: string; message: string }[] => [lockfile(`${place}: ${LINK_REFUSED}`)];
+
+describe("REQ-048/S-5 the lockfile's links between workspace packages", () => {
+  it("REQ-048/S-5/AC-8 accepts a link that climbs from its importer to another importer of the lockfile", () => {
+    for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      expect(lockfileProblems(workspace(KERNEL, { section })), section).toEqual([]);
+    }
+    expect(lockfileProblems(workspace("link:../../packages/kernel"))).toEqual([]);
+    expect(lockfileProblems(workspace("link:../../../packages/kernel", { importer: "apps/web/ui" }))).toEqual([]);
+    expect(lockfileProblems(workspace("link:..", { importer: "packages/kernel/demo" }))).toEqual([]);
+  });
+
+  it("REQ-048/S-5/AC-8 refuses a climbing link whose target is not another importer", () => {
+    const place = "importers.packages/core.dependencies.k.version";
+    expect(plain(lockfileProblems(workspace(KERNEL, { others: [] })))).toEqual(refusedAt(place));
+    expect(plain(lockfileProblems(workspace("link:../core")))).toEqual(refusedAt(place));
+    expect(plain(lockfileProblems(workspace("link:../constructor")))).toEqual(refusedAt(place));
+    expect(plain(lockfileProblems(workspace("link:../..", { others: ["."] })))).toEqual(refusedAt(place));
+    // An empty key is no folder pnpm writes: reaching the root does not make it an importer.
+    expect(plain(lockfileProblems(workspace("link:..", { importer: "x", others: ["''"] })))).toEqual(refusedAt("importers.x.dependencies.k.version"));
+  });
+
+  it("REQ-048/S-5/AC-8 refuses a link that climbs above the root or is not ups followed by plain folders", () => {
+    // Each of these would reach an importer if climbing above the root or a later `..` were let through.
+    const others = ["packages/kernel", "x"];
+    for (const version of [
+      "link:../../../x",
+      "link:../../packages/../../x",
+      "link:../kernel/../kernel",
+      "link:./../kernel",
+      "link:../kernel/.",
+      "link:../kernel/",
+      "link:..//kernel",
+      "link:../kernel x",
+      "link:../kernel\n          /../../x",
+      "link:../kernel#/../../x",
+      '"link:../kernel #/../../x"',
+    ]) {
+      expect(plain(lockfileProblems(workspace(version, { others }))), version).toEqual(refusedAt("importers.packages/core.dependencies.k.version"));
+    }
+  });
+
+  it("REQ-048/S-5/AC-8 refuses a climbing link from an importer whose key is not plain folders", () => {
+    for (const [importer, target] of [
+      ["../x", "../kernel"],
+      ["packages/../..", "packages/../kernel"],
+      ["packages/./core", "packages/./kernel"],
+      ["packages//core", "packages//kernel"],
+    ] as const) {
+      expect(plain(lockfileProblems(workspace(KERNEL, { importer, others: [target] }))), importer).toEqual(
+        refusedAt(`importers.${importer}.dependencies.k.version`),
+      );
+    }
+    expect(plain(lockfileProblems(workspace("link:../kernel", { importer: ".", others: ["kernel"] })))).toEqual(
+      refusedAt("importers...dependencies.k.version"),
+    );
+  });
+
+  it("REQ-048/S-5/AC-8 refuses the same climbing link anywhere but an importer's dependency version", () => {
+    const kernel = "  packages/kernel: {}";
+    const entry = "{dependencies: {k: {version: 'link:../kernel'}}}";
+    for (const [lines, place] of [
+      [["importers:", kernel, `packages: {packages/core: ${entry}}`], "packages.packages/core.dependencies.k.version"],
+      [["importers:", kernel, `snapshots: {packages/core: ${entry}}`], "snapshots.packages/core.dependencies.k.version"],
+      [["importers:", kernel, `overrides: {packages/core: ${entry}}`], "overrides.packages/core.dependencies.k.version"],
+      [["importers:", kernel, "overrides: {k: 'link:../kernel'}"], "overrides.k"],
+      [["importers:", kernel, `importers.packages/core: ${entry}`], "importers.packages/core.dependencies.k.version"],
+      [["importers:", kernel, "  packages/core: {peerDependencies: {k: {version: 'link:../kernel'}}}"], "importers.packages/core.peerDependencies.k.version"],
+      [["importers:", kernel, "  packages/core: {dependencies: {k: {specifier: 'link:../kernel'}}}"], "importers.packages/core.dependencies.k.specifier"],
+      [["importers:", kernel, "  packages/core: {dependencies: {k: 'link:../kernel'}}"], "importers.packages/core.dependencies.k"],
+      [["importers:", kernel, "  packages/core: {dependencies: {k: {a: {version: 'link:../kernel'}}}}"], "importers.packages/core.dependencies.k.a.version"],
+      [["importers:", kernel, "  packages/core: {dependencies: [{version: 'link:../kernel'}]}"], "importers.packages/core.dependencies.0.version"],
+    ] as const) {
+      expect(plain(lockfileProblems(["lockfileVersion: '9.0'", ...lines, ""].join("\n"))), lines.join(" ")).toEqual(refusedAt(place));
+    }
+  });
+});
+
 const outside = (path: string): { code: string; message: string } => ({ code: "BOX_CI_LINK", message: `${path} links outside the tree` });
 
 describe("REQ-048/S-5 committed links", () => {
