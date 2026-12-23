@@ -22,10 +22,9 @@ Exposed: the owner, whose code would change with no analysis and with fewer chec
 
 ## Scope
 - `fx check sast` runs Opengrep 2.2.0 with our rules on every tracked JavaScript and TypeScript file, tests included, offline. A missing or different binary, a platform with no measured run, a scan that is incomplete or too long, or a report that cannot be read is a refusal, never a pass.
-- Our rules: `shell-from-value`, `code-from-value`, `shell-through-helper`, `secret-to-fast-hash`, and the hole of `promisify(exec)` closed. One canary per rule. The findings that exist today are in a reviewed baseline.
+- Our rules: `shell-from-value`, `code-from-value`, `shell-through-helper`, `secret-to-fast-hash`, and the hole of `promisify(exec)` closed. One canary per rule. A finding is accepted only through a reviewed baseline file.
 - `fx box ci` runs the secret scan, the supply-chain check and the dependency audit on the commit, outside the sandbox of the other checks, without running any code of the commit.
 - `fx box ci` reads a private repository with the token that only its runner can read.
-- By hand: the switch checklist for the user, and the places where the new command runs.
 
 ## Out of scope
 - The switch itself, a change of a repository setting, a paid plan or tool.
@@ -36,6 +35,10 @@ Exposed: the owner, whose code would change with no analysis and with fewer chec
 - Dependabot: it stays free on a private repository and is kept as it is.
 
 ## Stories
+- S-1 — Run the pinned Opengrep offline with `fx check sast` and refuse a missing or incomplete scan
+- S-2 — Ship our rules with one canary each and accept today's findings only through a reviewed baseline
+- S-3 — Run the secret, supply-chain, audit and gitleaks checks of `fx box ci` outside the sandbox, on git objects only
+- S-4 — Let `fx box ci` fetch a private repository with the token only its runner can read
 
 ## Notes
 **Design step skipped**: this request changes no screen.
@@ -56,23 +59,28 @@ Exposed: the owner, whose code would change with no analysis and with fewer chec
 - 872 files under `packages/` and `scripts/`, 19 findings (6 in source, 1 in `scripts/`, 12 in tests), 19 seconds, about 1.3 GB.
 - Without extra options the scan skips `test/` folders and files above 1 MB, and ends with code 0.
 - When files are named one by one, `paths.scanned` lists them all, even those whose cross-file rules did not run. Only a warning says so ("absent from the interfile graph"). So that list alone proves nothing.
-- A file that cannot be parsed gives a warning and code 0. Findings give code 0 without `--error`.
+- A file read in part gives a warning and code 0, but not every syntax error does: of six files with invalid code, five gave no warning. A rule that hits its time limit gives a warning and code 0. Findings give code 0 without `--error`.
+- Started in the repository, Opengrep builds its cross-file graph from every file it finds there. With `--no-git-ignore`, or where git cannot be read (as in the sandbox of `fx request check`), `node_modules` is included and the scan does not end: stopped after more than 2 minutes, and after 50 seconds for 8 files. A copy of the tracked files alone, in an empty folder, gives the same 19 findings in 21 seconds, with the 8 files of the root included.
+- An empty `.semgrepignore` in the scanned folder replaces Opengrep's own list of skipped folders. With `--quiet`, a normal run writes nothing on the error output.
 - An inline comment `nosemgrep` hides a finding. With `--disable-nosem` it is reported with `is_ignored: true`.
 - The rule id in the report starts with the path of the rule file, so it differs between computers. Only its last part is ours.
+- By default Opengrep reports one finding per sink: a second file that sends a value to an accepted helper changes nothing. With `--interfile-dedup-by=source-sink` each source counts: 69 findings on the same 19 lines, the same in three runs.
+- With `node:child_process`, the trial rules missed `import * as`, the default import and a renamed `exec`, with no warning. The corrected rules find these forms.
+- A finding starts on the line of the argument, not of the call, and can cover several lines.
 - On this repository each of the four rules warns that its search stopped at depth 3. This is the one warning a normal run gives.
 - `promisify(exec)` hides the shell from `shell-from-value`: confirmed. A plain rule on `promisify` of `exec`, with no data flow, finds the five forms tried (renamed imports included) and does not report `promisify(execFile)`. This repository has none today.
 
 **Decisions for the stories**
 - *The binary.* The kernel never downloads it. The version and one SHA-256 per platform sit in `packages/kernel/package.json`, beside the pin of Claude Code. The command finds `opengrep` in `PATH`, compares its digest with the pin, then runs it. A platform is pinned only once a run on it was measured and recorded; any other one is refused with its own code, and nothing says that it works. Today that is macOS arm64 alone. Linux waits for the user's answer on the downloads (question 1), so the box and hosted CI run no `check sast` before that. The digests published by the release `v2.2.0` are `d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618` (macOS arm64), `135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca` (Linux arm64) and `c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74` (Linux x64).
-- *A complete scan.* The command gives the list of files itself, from `git ls-files`. It refuses when the scanned files are not exactly that list, when a rule was skipped, and on any error or warning other than the depth warning above (a list of what is allowed, not of what is forbidden). Before the tree, it scans the canaries with the same binary, the same options and the same rule files, and refuses when one is not found. One time limit covers the whole command, canaries included; reaching it is a refusal, whatever was found before.
-- *The baseline*, `.factory/security/sast-baseline.yaml`: rule, path, the text of the line, how many times that line is found in that file, and a reason. A new finding fails, and so does a second copy of an accepted line: the number must be exactly the one found. An entry that matches nothing fails too, so the list can only shrink or be reviewed. No inline comment and no `fx gate override` accepts a finding.
+- *A complete scan.* The command takes the list of files from `git ls-files`, copies these files into an empty folder of its own and scans that folder. It refuses when the scanned files are not exactly that list, when a rule was skipped, and on any error or warning other than the depth warning above (a list of what is allowed, not of what is forbidden). The canary of the rule across files has two files, so it also proves the cross-file analysis. Before the tree, it scans the canaries with the same binary, the same options and the same rule files, and refuses when one is not found. One time limit covers the whole command, canaries included; reaching it is a refusal, whatever was found before.
+- *The baseline*, `.factory/security/sast-baseline.yaml`: rule, path, the text of the finding, how many findings have that text in that file, and a reason. A new finding fails, and so does a second copy of an accepted line or a new unsafe caller of an accepted helper: the number must be exactly the one found. An entry that matches nothing fails too, so the list can only shrink or be reviewed. No inline comment and no `fx gate override` accepts a finding.
 - *The rules ship with the kernel*, with the canaries. The text of a canary is assembled when the test or the command runs, so no file of the repository holds a vulnerable sample.
 - *S-3 reads git objects, not the checked-out folder.* The runner's clone holds the commit: the manifests, workflows and texts are read with `git ls-tree` and `git cat-file`, by the kernel of `main`. No file of the tested folder is opened, no command of the commit runs. A closed list of kernel checks is declared in `box/checks.yaml`.
 - *The audit runs in an empty folder made by the kernel*, which holds one file: the lockfile of the commit. Measured on pnpm 10.32.1 with a control project: this file alone gives the same advisories as the whole project. The other files of a commit are not neutral: a `.pnpmfile.cjs` runs its code during `pnpm audit`, an `.npmrc` sends the request to another registry, `auditConfig` (in `package.json` or `pnpm-workspace.yaml`) hides an advisory, `packageManager` downloads and starts another pnpm. The exceptions come from `.factory/security/audit-allow.yaml` of `main`. The registry is given on the command line. The audit needs `registry.npmjs.org` only: it runs in the install sandbox that exists, behind its registry proxy. When the registry does not answer, pnpm gives a JSON error, which is a refusal.
 - *gitleaks*, already pinned in the box (8.30.1), scans the commits that `main` does not have (`main..sha`, merges included), with the configuration of `main` written in a file outside the clone. Measured: an inline comment `gitleaks:allow` hides a finding unless `--ignore-gitleaks-allow` is given; a `.gitleaksignore` in the scanned folder or in the current folder hides one too, and `--gitleaks-ignore-path` does not prevent it; a `.gitattributes` in the scanned folder hides the text of a file. So the scan names the git folder of the clone, not its checked-out files, and starts from an empty folder. A line `ERR` in its log is a refusal, because it ends with code 0 when its own `git` call fails.
 - *S-4 uses the token the runner already has*, with one more right, "Contents: Read-only". git receives it through its environment, for the address of this repository only, never in an argument, a remote URL, a file of the clone or a log. Only the fetch receives it, not the other git commands. git follows a redirect by default, and measured here it then asks the other host (curl 8.7.1 did not send it the token): redirects are switched off for this call, so a redirect is a failed fetch and no other host is asked. A second token would mean a second rotation for no smaller exposure: the runner holds the code anyway.
 
-**Committed by hand, outside the stories** (a story writes only under `packages/kernel`), reviewed in the pull request of the build: `box/versions.env` and `box/install.sh` (Opengrep in the box, checked by digest as gitleaks is; the authenticated clone and fetch; new recipe version), `box/checks.yaml` (`sast` and the kernel checks), `.factory/profiles/node-ts.yaml` (`fx check sast` as a request check), `.factory/security/sast-baseline.yaml`, `docs/install/factory-box.md` (the new right of the token), `docs/kernel/fx-commands.md`. Under `.github/`, after the user's yes only: one step in the job `secrets` of `ci.yml` while the repository is public.
+**Committed by hand, outside the stories** (a story writes only under `packages/kernel`, so no story delivers these; the build session does), reviewed in the pull request of the build: the switch checklist `docs/install/going-private.md`; `box/versions.env` and `box/install.sh` (Opengrep in the box, checked by digest as gitleaks is; the authenticated clone and fetch; new recipe version), `box/checks.yaml` (`sast` and the kernel checks), `.factory/profiles/node-ts.yaml` (`fx check sast` as a request check), `.factory/security/sast-baseline.yaml`, `docs/install/factory-box.md` (the new right of the token), `docs/kernel/fx-commands.md`. Under `.github/`, after the user's yes only: one step in the job `secrets` of `ci.yml` while the repository is public.
 
 **Where each check runs once the repository is private**
 
@@ -98,7 +106,7 @@ Hosted CI on `main` only is about 50 merges a week of 6 minutes, so about 8 USD 
 
 **Threat model.** Guarded against, as mistakes by a person or an agent:
 - shell or program text built from a value, a shell started through a helper or `promisify`, a secret hashed with a fast hash, in a tracked JavaScript or TypeScript file, in the flows our rules can follow;
-- a scan that did not happen or was partial and looks green: missing, older or replaced binary, skipped folder, large or unparsable file, rule that did not load, inline ignore comment, ignore file in the repository, time limit, platform never measured, second copy of an accepted line;
+- a scan that did not happen or was partial and looks green: missing, older or replaced binary, skipped folder, large file, file read in part, rule that did not load or ran out of time, inline ignore comment, ignore file in the repository, time limit, platform never measured, second copy of an accepted line, new unsafe caller of an accepted helper;
 - a commit in the box that carries a known secret, a version range, an unpinned action, or a dependency with a high advisory, once hosted CI no longer runs on it;
 - a commit that tries to use a kernel check of the box to run its code or read the token: the checks read git objects, the audit sees the lockfile of the commit and nothing else of it, and the token folder stays hidden from every sandbox;
 - a commit that brings its own gitleaks configuration, ignore file or inline comment to hide a secret: none of them is read;
@@ -106,6 +114,7 @@ Hosted CI on `main` only is about 50 merges a week of 6 minutes, so about 8 USD 
 
 Not guarded against; the layer that covers each one is named:
 - the defects our rules do not describe (path traversal, SQL injection, SSRF, link following, unchecked input, flows deeper than 3 calls): the independent security review of each pull request, and new rules with lots 3.1 and 3.2;
+- a file with a syntax error that Opengrep reads without a warning: type check and lint refuse it;
 - code written to escape the rules on purpose: the same review. Pattern rules are not a wall;
 - a change to the rules, the pin, the baseline or `box/checks.yaml` in the same pull request: human review. The box reads `box/checks.yaml` and runs its kernel checks from `main`, but `check sast` runs as the commit's own code, like lint;
 - a binary replaced between the check of its digest and its start: none. Someone who can do that already controls the account;
@@ -119,7 +128,7 @@ Not guarded against; the layer that covers each one is named:
 - what the audit tells the npm registry: the names and versions of our dependencies, and the names of our package folders (`packages/core` and the like), measured on the lockfile of this repository. No code, no repository name and no package name of ours is in it. This is accepted: hosted CI sends the same today;
 - a new advisory published after the merge: Dependabot alerts.
 
-**To be checked in the build** (not verified today): Opengrep on Linux, in the box and under the command sandbox (`PATH` folders readable, enough memory with other checks), which decides whether Linux is pinned; how a rule that hits its time limit is reported; `pnpm audit` through the registry proxy of the install sandbox; that "Contents: Read-only" is enough for `git fetch` (the official page read does not say it in words); how `dev` and the sessions in the box fetch a private repository.
+**To be checked in the build** (not verified today): Opengrep on Linux, in the box and under the command sandbox (`PATH` folders readable, enough memory with other checks), which decides whether Linux is pinned; `pnpm audit` through the registry proxy of the install sandbox; that "Contents: Read-only" is enough for `git fetch` (the official page read does not say it in words); how `dev` and the sessions in the box fetch a private repository.
 
 **Questions for the user**, none blocks the specs:
 1. *Downloads.* Opengrep 2.2.0 from its official GitHub release: 176 MB on the Mac, 166 MB in the box, 162 MB for each hosted run while the repository is public. Recommended: yes for the Mac and the box, no for hosted CI, where CodeQL still runs.
