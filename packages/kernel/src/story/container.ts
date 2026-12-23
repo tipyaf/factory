@@ -158,6 +158,7 @@ export function readOnlyMounts(input: Pick<ContainerInput, "folder" | "home" | "
     [`${input.folder}/entry.ts`, "/run/factory/entry.ts"],
     [`${input.folder}/call.json`, "/run/factory/call.json"],
     [`${input.folder}/login.json`, `${input.home}/.claude/.credentials.json`],
+    [`${input.folder}/egress`, "/run/factory/egress"],
   ];
 }
 

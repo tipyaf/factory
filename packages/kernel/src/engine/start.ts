@@ -8,6 +8,7 @@ import type { LiveRun } from "../story/live-run.ts";
 import type { RunnerKind, RunnerSettings } from "../story/runner-settings.ts";
 import { folderLeft, kernelStates, listContainers, programPath, removeContainer, runContainer, userRuntimeFolder } from "./container.ts";
 import { removeRunFolder } from "./container-root.ts";
+import { openEgress } from "./egress-proxy.ts";
 import type { Invocation } from "./invocation.ts";
 import { readLiveRuns, removeLiveRun, writeLiveRun } from "./live-files.ts";
 import { execute, type ExecEnd } from "./process.ts";
@@ -75,7 +76,7 @@ async function containerRefusals(call: EngineCall): Promise<Problem[]> {
 
 export const containerStart: EngineStart = {
   kind: "container",
-  start: (call) => runContainer(call),
+  start: (call) => runContainer(call, { egress: openEgress }),
 };
 
 export interface SweepPorts {

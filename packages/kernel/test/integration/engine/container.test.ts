@@ -25,6 +25,7 @@ const ACCESS = "zz-access-token";
 const REFRESH = "zz-refresh-token";
 const MINUTE_MS = 60_000;
 const TIME_MINUTES = 5;
+const ALLOWLIST: readonly string[] = ['  egress: ["api.anthropic.com:443"]'];
 /** The variables the Podman client may get; macOS adds the last one to every process. */
 const CLIENT_ENV = ["PATH", "HOME", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "CONTAINERS_CONF", "__CF_USER_TEXT_ENCODING"];
 /** Variables a shell sets by itself: the fake is started through one. */
@@ -76,7 +77,7 @@ function liveRun(name: string, pid: number, start: string | null): LiveRun {
   return { format: 1, name, target: "REQ-010/S-1", step: "red", agent: "test-author", runner: "container", started_at: "2026-12-23T10:11:12.345Z", time_limit_ms: TIME_MINUTES * MINUTE_MS, pid, process_start: start };
 }
 
-function engineCall({ root, worktree, config, podman }: World, maxContainers: number, home: string): EngineCall {
+function engineCall({ root, worktree, config, podman }: World, maxContainers: number, home: string, egress: readonly string[]): EngineCall {
   return {
     run: liveRun(OWN, process.pid, null),
     root,
@@ -84,7 +85,7 @@ function engineCall({ root, worktree, config, podman }: World, maxContainers: nu
     invocation: { command: process.execPath, args: ["-p"], cwd: worktree, stdin: PROMPT, env: { PATH: process.env["PATH"] ?? "", HOME: home, CLAUDE_CONFIG_DIR: config, FX_ZZ: "zz" } },
     readablePaths: [join(root, "node_modules")],
     protectedPaths: [join(worktree, ".git"), join(worktree, ".gitmodules")],
-    settings: readRunnerSettings(["runner:", `  time_minutes: ${String(TIME_MINUTES)}`, "  memory_mb: 512", `  max_containers: ${String(maxContainers)}`, ""].join("\n")).settings,
+    settings: readRunnerSettings(["runner:", `  time_minutes: ${String(TIME_MINUTES)}`, "  memory_mb: 512", `  max_containers: ${String(maxContainers)}`, ...egress, ""].join("\n")).settings,
     detached: false,
     reap: false,
     ready: () => {
@@ -97,6 +98,10 @@ function engineCall({ root, worktree, config, podman }: World, maxContainers: nu
 
 interface Changes {
   readonly home?: string;
+  /** The lines of the allowlist in the `runner` block; the documented one by default. */
+  readonly egress?: readonly string[];
+  /** Told what the proxy is opened with. */
+  readonly opening?: (input: { readonly folder: string; readonly root: string; readonly allow: unknown }) => void;
   /** Done at the end of each closing of the proxy, with the folder of its socket. */
   readonly closing?: (folder: string) => Promise<void>;
 }
@@ -104,11 +109,12 @@ interface Changes {
 /** Runs the container with short waits and a proxy that marks its opening and its closing. */
 function start(place: World, maxContainers = 2, wait = { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS }, changes: Changes = {}): ReturnType<typeof runContainer> {
   const { podman, runtime } = place;
-  return runContainer(engineCall(place, maxContainers, changes.home ?? homedir()), {
+  return runContainer(engineCall(place, maxContainers, changes.home ?? homedir(), changes.egress ?? ALLOWLIST), {
     podman: podman.bin,
     runtimeFolder: runtime,
     place: wait,
-    egress: ({ folder }) => {
+    egress: ({ folder, root, allow }) => {
+      changes.opening?.({ folder, root, allow });
       const found = statSync(folder, { throwIfNoEntry: false });
       place.proxies.push({ folder, mode: found?.isDirectory() === true ? found.mode & 0o777 : null });
       podman.mark("proxy open");
@@ -306,6 +312,33 @@ describe("REQ-061/S-3 a container run whose own folder or proxy fails", () => {
     expect(result.ok ? "" : result.problems[0]?.message).toContain("ENAMETOOLONG");
     expect(place.proxies).toEqual([]);
     expect(calls(await expectClean(place), "run")).toEqual([]);
+  });
+});
+
+describe("REQ-061/S-4 the allowlist of a container run", () => {
+  it("REQ-061/S-4/AC-5 canary: a run with an empty or absent allowlist makes no folder, opens no proxy and calls no Podman", async () => {
+    for (const egress of [["  egress: []"], []]) {
+      const label = JSON.stringify(egress);
+      const place = await world();
+      await writeLogin(place.config, 60 * MINUTE_MS);
+      const refused = await start(place, 2, WAIT, { egress });
+      expect(refused.ok ? [] : codes(refused.problems), label).toEqual(["CONTAINER_EGRESS_EMPTY"]);
+      // No call of Podman, no opening of the proxy and no `ready`.
+      expect(await place.podman.events(), label).toEqual([]);
+      expect(await readdir(place.runtime), label).toEqual([]);
+    }
+  });
+
+  it("REQ-061/S-4/AC-5 gives the pairs of the list to the proxy and the address of the relay to the engine", async () => {
+    const place = await world();
+    await writeLogin(place.config, 60 * MINUTE_MS);
+    const opened: unknown[] = [];
+    const result = await start(place, 2, WAIT, { opening: (input) => opened.push(input) });
+    expect(result).toMatchObject({ ok: true, end: { code: 0, limit: null } });
+    expect(opened).toEqual([{ folder: join(place.runtime, `fx-agent-${OWN}`, "egress"), root: place.root, allow: [{ host: "api.anthropic.com", port: 443 }] }]);
+    const call = calls(await expectClean(place), "run")[0]?.found?.call;
+    for (const key of ["HTTPS_PROXY", "HTTP_PROXY"]) expect(call).toMatch(new RegExp(`"${key}":\\s*"http://127\\.0\\.0\\.1:3128/?"`));
+    expect(call).toMatch(/"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":\s*"1"/);
   });
 });
 

@@ -139,3 +139,57 @@ describe("REQ-061/S-3 the limits of a container", () => {
     }
   });
 });
+
+/** The `egress` of the settings of a `runner` block, with the problem codes. */
+function egress(...lines: readonly string[]): { readonly settings: unknown; readonly codes: readonly string[] } {
+  const { settings, problems } = readRunnerSettings(project("runner:", ...lines));
+  return { settings, codes: problems.map((item: Problem) => item.code) };
+}
+
+/** A host of `length` characters, in labels of 50 at most. */
+function longHost(length: number): string {
+  return `${"a".repeat(49)}.`.repeat(5).concat("b".repeat(length - 250));
+}
+
+describe("REQ-061/S-4 the allowlist of the container", () => {
+  it("REQ-061/S-4/AC-1 reads each pair of the list, and an absent or empty list is empty with no problem", () => {
+    const lists: readonly (readonly [readonly string[], readonly unknown[]])[] = [
+      [['  egress: ["api.anthropic.com:443"]'], [{ host: "api.anthropic.com", port: 443 }]],
+      [[], []],
+      [["  egress: []"], []],
+      [['  egress: ["a-1.b2:1", "1.a:65535"]'], [{ host: "a-1.b2", port: 1 }, { host: "1.a", port: 65_535 }]],
+      [[`  egress: ["${longHost(253)}:443"]`], [{ host: longHost(253), port: 443 }]],
+    ];
+    for (const [lines, pairs] of lists) {
+      const { settings, codes } = egress(...lines);
+      expect(codes, lines.join("\n")).toEqual([]);
+      expect(settings, lines.join("\n")).toHaveProperty("egress", pairs);
+    }
+  });
+
+  it("REQ-061/S-4/AC-1 canary: refuses every other form of a pair, and a value that is not a list", () => {
+    // The control: the same block with a good pair is accepted.
+    expect(egress('  egress: ["api.anthropic.com:443"]').codes).toEqual([]);
+    const texts = [
+      "API.anthropic.com:443",
+      "api.anthropic.com.:443",
+      "localhost:443",
+      "1.2.3.4:443",
+      "api.123:443",
+      `${longHost(254)}:443`,
+      "api.anthropic.com:0",
+      "api.anthropic.com:65536",
+      "api.anthropic.com:0443",
+      "user@api.anthropic.com:443",
+      "api.anthropic.com",
+      "api..com:443",
+      "*.anthropic.com:443",
+      "https://api.anthropic.com:443",
+      " api.anthropic.com:443",
+      "api.anthropic.com:443\n",
+      "",
+    ];
+    const values = [...texts.map((text) => JSON.stringify([text])), '["api.anthropic.com:443", "localhost:443"]', '"api.anthropic.com:443"', "{ host: api.anthropic.com, port: 443 }", "[443]", "3"];
+    for (const value of values) expect(egress(`  egress: ${value}`).codes, value).toEqual(["RUNNER_CONFIG_INVALID"]);
+  });
+});
