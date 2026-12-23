@@ -64,4 +64,30 @@ INSERT INTO copy (id, company_id, epoch) VALUES (1, 'local', lower(hex(randomblo
 PRAGMA user_version = 1;
 `;
 
-export const MIGRATIONS: readonly Migration[] = [{ number: 1, sql: FIRST_SCHEMA }];
+const LIVE_RUNS = `
+CREATE UNIQUE INDEX projects_company_id ON projects (company_id, id);
+CREATE TABLE live_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id TEXT NOT NULL,
+  project_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  checkout TEXT NOT NULL,
+  target TEXT NOT NULL,
+  step TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  runner TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  time_limit_ms INTEGER NOT NULL,
+  pid INTEGER NOT NULL,
+  process_start TEXT,
+  seen_at TEXT NOT NULL,
+  UNIQUE (company_id, project_id, name),
+  FOREIGN KEY (company_id, project_id) REFERENCES projects (company_id, id)
+) STRICT;
+PRAGMA user_version = 2;
+`;
+
+export const MIGRATIONS: readonly Migration[] = [
+  { number: 1, sql: FIRST_SCHEMA },
+  { number: 2, sql: LIVE_RUNS },
+];

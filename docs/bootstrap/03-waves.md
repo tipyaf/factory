@@ -222,6 +222,8 @@ Decided for W3 (2026-12-22, [W2 review](reviews/W2.md#7-rulings-and-decisions)):
 
 A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3.0). Estimates are kernel runs at W2's 4.72 USD a story, gates included; with steering, about three times that. Lots after A2 are in order of value.
 
+**Acceptance of lot 3.3** is a step of its own: the merge of its build pull request does not accept it. It needs one real, small story run in a container of the box from red to landed (a paid run, with a login renewed in the box), and the measured default of `runner.memory_mb`. Until both exist the lot stays open and no `project.yaml` sets an agent to `container`.
+
 **In parallel**: 3.2 with 3.3; 3.4 as soon as a slot is free. **Never in parallel**: 3.0 with 3.0a or 3.1; two lots that change `packages/kernel/src/loop`.
 
 **Maximum duration**: 14 calendar days from 2026-12-23, so **2027-01-06** ([W2 review](reviews/W2.md#5-maximum-duration-of-w3-proposal)). On that day scope is cut from the bottom of the table, not extended. **Minimum W3**: lots 3.0a to 3.3, checkpoint A2, then 3.4, 3.5, 3.6 and 3.11. The user is told of each of their items that is cut.

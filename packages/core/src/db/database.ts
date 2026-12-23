@@ -15,6 +15,7 @@ import {
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
+import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
 import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
 import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
@@ -66,6 +67,18 @@ export interface RecordQuery {
   readonly limit: number | null;
 }
 
+export type LiveRowsResult =
+  | { readonly rows: readonly StoredLiveRow[]; readonly checkouts: readonly ({ readonly path: string } & LiveProject)[] }
+  | { readonly problems: readonly Problem[] };
+
+export interface LiveChange {
+  readonly put: readonly LiveRow[];
+  readonly remove: readonly number[];
+  readonly at: string;
+}
+
+export type ApplyLiveResult = { readonly live: number; readonly removed: number } | { readonly problems: readonly Problem[] };
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
@@ -82,6 +95,9 @@ export interface CoreDatabase {
   targetRows(query: { readonly project: string }): Read<{ readonly targets: readonly TargetRow[] | null }>;
   recordRows(query: RecordQuery): Read<{ readonly records: readonly RecordRow[] | null }>;
   recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
+  /** The live rows, and the checkouts of the last import with their projects. */
+  liveRows(): LiveRowsResult;
+  applyLive(change: LiveChange): ApplyLiveResult;
   close(): Problem[];
 }
 
@@ -444,6 +460,62 @@ function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase
   };
 }
 
+const READ_LIVE_ROWS = {
+  sql: `SELECT id, company_id AS companyId, project_id AS projectId, name, checkout, target, step, agent, runner,
+  started_at AS startedAt, time_limit_ms AS timeLimitMs, pid, process_start AS processStart, seen_at AS seenAt FROM live_runs ORDER BY id`,
+};
+
+const PUT_LIVE_ROW = {
+  sql: `INSERT INTO live_runs
+    (company_id, project_id, name, checkout, target, step, agent, runner, started_at, time_limit_ms, pid, process_start, seen_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (company_id, project_id, name) DO UPDATE SET
+    checkout = excluded.checkout, target = excluded.target, step = excluded.step, agent = excluded.agent, runner = excluded.runner,
+    started_at = excluded.started_at, time_limit_ms = excluded.time_limit_ms, pid = excluded.pid,
+    process_start = excluded.process_start, seen_at = excluded.seen_at`,
+};
+
+function liveRows(database: DatabaseSync, path: string): LiveRowsResult {
+  try {
+    database.exec("BEGIN");
+    // The schema holds these types.
+    const rows = database
+      .prepare(READ_LIVE_ROWS.sql)
+      .all()
+      .map((row) => ({ ...row }) as unknown as StoredLiveRow);
+    const checkouts = database
+      .prepare("SELECT path, company_id AS company, projects.id AS id FROM checkouts JOIN projects ON projects.id = checkouts.project_id")
+      .all()
+      .map((row) => ({ path: String(row["path"]), company: String(row["company"]), id: Number(row["id"]) }));
+    return { rows, checkouts };
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function applyLive(database: DatabaseSync, path: string, { put, remove, at }: LiveChange): ApplyLiveResult {
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    const deleteRow = database.prepare("DELETE FROM live_runs WHERE id = ?");
+    let removed = 0;
+    for (const id of remove) removed += Number(deleteRow.run(id).changes);
+    const putRow = database.prepare(PUT_LIVE_ROW.sql);
+    for (const row of put) {
+      const { companyId, projectId, name, checkout, target, step, agent, runner, startedAt, timeLimitMs, pid, processStart } = row;
+      putRow.run(companyId, projectId, name, checkout, target, step, agent, runner, startedAt, timeLimitMs, pid, processStart, at);
+    }
+    const live = Number(database.prepare("SELECT count(*) AS count FROM live_runs").get()?.["count"]);
+    database.exec("COMMIT");
+    return { live, removed };
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -455,6 +527,8 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     copyState: () => copyState(database, path),
     exportedLines: () => exportedLines(database, path),
     ...readOperations(database, path),
+    liveRows: () => liveRows(database, path),
+    applyLive: (change) => applyLive(database, path, change),
     close: () => {
       try {
         if (database.isOpen) database.close();

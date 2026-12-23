@@ -18,6 +18,7 @@ The recipe of the factory box (ADR-0071): a Linux machine (Ubuntu 24.04) where t
 | `tests/canary.sh` | Firewall canary (run in the box) |
 | `tests/runner-check.sh` | Checks the CI runner as `dev`: users, groups, units (`factory-ci.path` enabled, `factory-ci.service` static), sysctl, and the console device `dev` must not write (run in the box, REQ-048) |
 | `tests/sandbox-proof.sh` | SEC-089 proof with the real Claude Code (run in the box, needs `claude auth login`) |
+| `tests/container-proof.sh` | Proof of the container runner (REQ-061, ADR-0073) with the real kernel, Podman and Claude Code against a fake API: no login, no paid run (run in the box as `dev`, about 5 minutes; result in `MEASUREMENTS.md`, A7) |
 | `tests/ci-timing.sh` | Runs the CI commands of the factory repo in the box and times them |
 
 To change what the box contains: edit `install.sh` or `versions.env`, bump `RECIPE_VERSION`, run `box/host/box-up.sh`.

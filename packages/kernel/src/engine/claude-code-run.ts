@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { maskSecrets, type SecretRules } from "../check/secrets.ts";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { checkCostCaps } from "../measure/caps.ts";
-import { feedEvent, graceMs, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
+import { feedEvent, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
 import { expiredRawFiles, nextRunId, rawDirProblems, RAW_DIR, type PathKind } from "../measure/record.ts";
 import { runAlerts } from "../measure/thresholds.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
@@ -24,114 +24,31 @@ import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { stopHookCommand } from "../story/red-check.ts";
 import { pathProblems, sandboxProblems } from "../story/sandbox.ts";
+import { limitedOutput, limitReason } from "../story/run-limits.ts";
+import { runName, type LiveRun } from "../story/live-run.ts";
+import { readRunnerSettings, type RunnerSettings } from "../story/runner-settings.ts";
 import { buildInvocation } from "./invocation.ts";
+import { processFacts } from "./live-files.ts";
+import { execute } from "./process.ts";
+import { startEngine } from "./start.ts";
 import { agentPathOf, agentSandboxInput, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
+export { endProcessGroup } from "./process.ts";
+
 type Json = Readonly<Record<string, unknown>>;
+
+const VERSION_TIME_MS = 30_000;
+/** The folder of the kernel's files in a container: the agent's commands see nothing of it. */
+const CONTAINER_KERNEL_FOLDER = "/run/factory";
+
+function leftProcess(): Problem {
+  return problem("AGENT_PROCESS_LEFT", "a process of the agent is still running after its run; nothing was read", 1);
+}
 
 /** What a caller may hook into a run. */
 export interface RunHooks {
   /** Called once, after every check and right before the child is spawned. */
   readonly onStart?: () => void | Promise<void>;
-}
-
-interface Spawned {
-  readonly left?: boolean;
-  readonly code: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-/** Watches the lines of a run; `onLine` returns true when the run must be ended. */
-interface Watch {
-  readonly detached: boolean;
-  readonly onLine: (line: string) => boolean;
-}
-
-const POLL_MS = 50;
-
-/** Sends SIGKILL to the process group, then polls until no process is left; false when some remain after `waitMs` (REQ-028/S-7). */
-export async function endProcessGroup(pgid: number, options: { readonly alive?: (pgid: number) => boolean; readonly waitMs?: number } = {}): Promise<boolean> {
-  const alive =
-    options.alive ??
-    ((group: number): boolean => {
-      try {
-        process.kill(-group, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-  try {
-    process.kill(-pgid, "SIGKILL");
-  } catch {
-    // no such group: nothing left to end
-  }
-  const deadline = Date.now() + (options.waitMs ?? 5000);
-  while (alive(pgid)) {
-    if (Date.now() >= deadline) return false;
-    await new Promise((done) => setTimeout(done, POLL_MS));
-  }
-  return true;
-}
-
-function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
-  if (pid === undefined) return;
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // The group is already gone.
-  }
-}
-
-function execute(command: string, args: readonly string[], cwd: string, stdin: string, env: Readonly<Record<string, string | undefined>>, watch?: Watch, reap = false): Promise<Spawned> {
-  return new Promise((resolve) => {
-    const child = spawn(command, [...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: watch?.detached === true || reap });
-    let reaped: Promise<boolean> = Promise.resolve(true);
-    let stdout = "";
-    let stderr = "";
-    let rest = "";
-    let stopped = false;
-    let killTimer: NodeJS.Timeout | undefined;
-    const stop = (): void => {
-      stopped = true;
-      signalGroup(child.pid, "SIGTERM");
-      killTimer = setTimeout(() => {
-        signalGroup(child.pid, "SIGKILL");
-      }, graceMs(process.env["FX_CONTEXT_KILL_GRACE_MS"]));
-    };
-    const read = (line: string): void => {
-      if (watch?.onLine(line) === true && !stopped) stop();
-    };
-    child.stdout.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
-      stdout += text;
-      if (watch === undefined) return;
-      const cut = splitLines(rest, text);
-      rest = cut.rest;
-      cut.lines.forEach(read);
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on("error", (error) => {
-      resolve({ code: 127, stdout, stderr: stderr + error.message });
-    });
-    child.on("exit", () => {
-      if (stopped) signalGroup(child.pid, "SIGKILL");
-      if (reap) reaped = endProcessGroup(child.pid ?? 0);
-    });
-    child.on("close", (code) => {
-      clearTimeout(killTimer);
-      if (watch !== undefined) splitLines(rest, "\n").lines.forEach((line) => void watch.onLine(line));
-      void reaped.then((gone) => {
-        resolve({ code: code ?? 1, stdout, stderr, left: !gone });
-      });
-    });
-    // an agent that exits before reading its prompt closes the pipe: the exit code tells the story
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(stdin);
-  });
 }
 
 export async function pinnedVersion(): Promise<string> {
@@ -141,12 +58,17 @@ export async function pinnedVersion(): Promise<string> {
 
 const checked = new Set<string>();
 
-async function checkVersion(bin: string, cwd: string): Promise<Problem[]> {
+async function checkVersion(bin: string, cwd: string, limits: RunnerSettings): Promise<Problem[]> {
   if (checked.has(bin)) return [];
   const pinned = await pinnedVersion();
-  const result = await execute(bin, ["--version"], cwd, "", process.env);
+  const timeMs = Math.min(VERSION_TIME_MS, limits.timeMs);
+  const result = await execute({ command: bin, args: ["--version"], cwd, stdin: "", env: process.env, detached: false, reap: false, limits: { timeMs, outputBytes: limits.outputBytes } });
+  if (result.limit === "RUN_TIME_LIMIT") {
+    const timeout = problem("ENGINE_VERSION_TIMEOUT", `${bin} --version did not answer within ${String(timeMs / 1000)} seconds`, 1);
+    return result.left ? [timeout, leftProcess()] : [timeout];
+  }
   const installed = /^\s*(\S+)/.exec(result.stdout)?.[1] ?? "none";
-  if (result.code !== 0 || installed !== pinned) {
+  if (result.limit !== null || result.code !== 0 || installed !== pinned) {
     const message = `Claude Code ${installed} is installed (${bin}); the factory is pinned to ${pinned}`;
     return [problem("ENGINE_VERSION_MISMATCH", message, 1)];
   }
@@ -167,7 +89,7 @@ function withoutResult(stdout: string): string {
 }
 
 /** The events of a run as they are read, and what the context asks of the engine (REQ-035/S-4). */
-class LiveRun {
+class ContextWatch {
   readonly events: Json[] = [];
   readonly given: string[] = [];
   stop: ContextStop | null = null;
@@ -258,6 +180,14 @@ async function prepareRawDir(root: string): Promise<Problem[]> {
   return [];
 }
 
+/** What the live file says of this run. */
+async function liveRunOf(input: AgentInput, runner: LiveRun["runner"], timeMs: number): Promise<LiveRun> {
+  const at = new Date().toISOString();
+  const name = runName({ checkout: await realpath(input.root), at, random: randomBytes(4).toString("hex") });
+  const facts = await processFacts();
+  return { format: 1, name, target: input.target, step: input.step, agent: input.agent, runner, started_at: at, time_limit_ms: timeMs, pid: process.pid, process_start: facts(process.pid).start };
+}
+
 /** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
@@ -275,12 +205,16 @@ export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Pro
 }
 
 async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readonly string[], tempDir: string, hidden: readonly string[]): Promise<AgentResult> {
-  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
+  // the main checkout's file alone: the worktree's is the agent's to change
+  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => null);
+  if (projectText === null) return { ok: false, problems: [problem("PROJECT_UNREADABLE", ".factory/project.yaml of the main checkout is absent or cannot be read", 1)] };
   const caps = readCostCaps(projectText);
   const unparsed = caps.problems.filter((item) => item.code === "PROJECT_INVALID");
   if (unparsed.length > 0) return { ok: false, problems: unparsed };
+  const runner = readRunnerSettings(projectText);
+  if (runner.problems.length > 0) return { ok: false, problems: runner.problems };
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
-  const version = await checkVersion(bin, input.workdir);
+  const version = await checkVersion(bin, input.workdir, runner.settings);
   if (version.length > 0) return { ok: false, problems: version };
   const capped = checkCostCaps(await readRunRecords(input.root), input.target, caps, await readSteps(input.root)).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
@@ -289,19 +223,44 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const hooksDir = worktreeRun ? await hooksDirOf(input.root) : "/dev/null";
   const extra = worktreeRun ? worktreeProtectedPaths({ root: input.root, worktree: input.workdir, hooksDir }) : [];
   const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
-  const stopHook = input.stopCheck === undefined ? undefined : stopHookCommand({ node: process.execPath, main: fileURLToPath(new URL("../cli/main.ts", import.meta.url)), target: input.stopCheck.target, root: input.root });
-  if (input.stopCheck !== undefined && stopHook === undefined) return { ok: false, problems: [problem("AGENT_STOP_CHECK_TARGET", `${input.stopCheck.target} is not a story target; no stop hook`, 1)] };
+  const kind = runner.settings.runners[input.agent] ?? "direct";
+  // no Stop hook in a container: the main checkout it would call is absent there
+  const stopCheck = kind === "container" ? undefined : input.stopCheck;
+  const stopHook = stopCheck === undefined ? undefined : stopHookCommand({ node: process.execPath, main: fileURLToPath(new URL("../cli/main.ts", import.meta.url)), target: stopCheck.target, root: input.root });
+  if (stopCheck !== undefined && stopHook === undefined) return { ok: false, problems: [problem("AGENT_STOP_CHECK_TARGET", `${stopCheck.target} is not a story target; no stop hook`, 1)] };
   const secrets = await loadSecretRules(input.root);
   if ("problems" in secrets) return { ok: false, problems: secrets.problems };
   const rawProblems = await prepareRawDir(input.root);
   if (rawProblems.length > 0) return { ok: false, problems: rawProblems };
   const masked = await maskedInput(input, secrets.rules, readLoopConfig(projectText).level);
-  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
-  const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
-  const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
-  await hooks.onStart?.();
-  const result = await execute(invocation.command, invocation.args, invocation.cwd, invocation.stdin, invocation.env, watch, input.reapProcesses === true);
-  if (result.left === true) return { ok: false, problems: [problem("AGENT_PROCESS_LEFT", "a process of the agent is still running after its run; nothing was read", 1)] };
+  const protectedPaths = worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [];
+  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths, bin, readablePaths: readable, hiddenPaths: kind === "container" ? [CONTAINER_KERNEL_FOLDER] : hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
+  const live = input.context === undefined ? null : new ContextWatch(input.context, input.restarts ?? 0);
+  const lines: string[] = [];
+  const onLine = (line: string): boolean => {
+    lines.push(line);
+    return live?.onLine(line) ?? false;
+  };
+  const started = await startEngine(kind, {
+    run: await liveRunOf(input, kind, runner.settings.timeMs),
+    root: input.root,
+    workdir: input.workdir,
+    invocation,
+    readablePaths: readable,
+    protectedPaths,
+    settings: runner.settings,
+    detached: input.context?.mode === "enforce",
+    reap: input.reapProcesses === true,
+    onLine,
+    ready: async () => {
+      await hooks.onStart?.();
+    },
+    mask: (text) => maskSecrets(text, secrets.rules).text,
+  });
+  if (!started.ok) return { ok: false, problems: started.problems };
+  const { end: result, cleanup = [] } = started;
+  const limit = result.limit === null ? null : limitReason(result.limit, runner.settings);
+  if (result.left && limit === null) return { ok: false, problems: [leftProcess(), ...cleanup] };
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
   const runId = nextRunId(at, history.at(-1)?.run_id);
@@ -311,7 +270,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   if (rawLost.length === 0) await writeFile(join(input.root, rawRef), result.stdout);
   const stop = live?.stop ?? null;
   const parsed = parseRunOutput(stop === null ? result.stdout : withoutResult(result.stdout));
-  const output = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };
+  const watched = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };
+  const output = limit === null ? watched : limitedOutput(lines, limit);
   const recorded = await recordRun({
     root: input.root,
     at,
@@ -332,7 +292,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     await appendStep(input.root, { at: run.at, level: run.level, target: run.target, step: "alert", run_id: run.run_id, run_step: run.step, ...alert });
   }
   // returned only now: a run whose output is lost still counts in the cost caps
-  if (rawLost.length > 0) return { ok: false, problems: rawLost };
+  if (limit !== null) return { ok: false, problems: [problem(limit.code, limit.message, 1), ...(result.left ? [leftProcess()] : []), ...rawLost, ...cleanup] };
+  if (rawLost.length > 0 || cleanup.length > 0) return { ok: false, problems: [...rawLost, ...cleanup] };
   return {
     ok: true,
     runId,

@@ -8,9 +8,10 @@ import { openRequestPr } from "../../loop/request-pr.ts";
 import { runStory, type StoryRun } from "../../loop/run.ts";
 import { openStory } from "../../loop/story-context.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
-import { storyOrder } from "../../story/order.ts";
+import { blockedStories, storyOrder } from "../../story/order.ts";
 import { roundLine } from "../../story/acceptance-fix.ts";
 import { attributionTitles, requestCheckLines } from "../../story/request.ts";
+import { limitStop } from "../../story/run-limits.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun, stateFields, stateLines } from "./story.ts";
@@ -23,12 +24,25 @@ interface StoryReport {
   readonly entries: StoryRun["entries"];
 }
 
-function json(context: CommandContext, request: string, order: readonly string[], stories: readonly StoryReport[], problems: readonly unknown[]): void {
-  context.stdout(JSON.stringify({ request, order, stories, problems }) + "\n");
+/** The stories stopped at a limit and those left out because they depend on one. */
+interface Stops {
+  readonly stopped: readonly { readonly target: string; readonly code: string }[];
+  readonly skipped: readonly { readonly target: string; readonly after: string }[];
+}
+
+const NO_STOPS: Stops = { stopped: [], skipped: [] };
+
+function json(context: CommandContext, request: string, order: readonly string[], stories: readonly StoryReport[], problems: readonly unknown[], { stopped, skipped }: Stops = NO_STOPS): void {
+  context.stdout(JSON.stringify({ request, order, stories, problems, ...(stopped.length === 0 ? {} : { stopped }), ...(skipped.length === 0 ? {} : { skipped }) }) + "\n");
+}
+
+function stopLines({ stopped, skipped }: Stops): string {
+  return [...stopped.map((item) => `stopped at a limit: ${item.target} ${item.code}`), ...skipped.map((item) => `not started: ${item.target}, it depends on ${item.after}`)].map((line) => `${line}\n`).join("");
 }
 
 async function runRequest(context: CommandContext, root: string, request: string): Promise<number> {
-  const { order, problems } = storyOrder(await requestStories(root, request));
+  const stories = await requestStories(root, request);
+  const { order, problems } = storyOrder(stories);
   if (problems.length > 0) {
     if (context.json) json(context, request, order, [], problems);
     else context.stdout(problems.map((item) => `${item.code} ${item.message}\n`).join(""));
@@ -36,25 +50,38 @@ async function runRequest(context: CommandContext, root: string, request: string
   }
   const reports: StoryReport[] = [];
   const at = (): string => new Date().toISOString();
+  const stopped = new Map<string, string>();
+  const stops = (): Stops => ({
+    stopped: [...stopped].map(([id, code]) => ({ target: `${request}/${id}`, code })),
+    skipped: blockedStories(stories, [...stopped.keys()]).map(({ id, after }) => ({ target: `${request}/${id}`, after: `${request}/${after}` })),
+  });
   for (const id of order) {
+    if (blockedStories(stories, [...stopped.keys()]).some((item) => item.id === id)) continue;
     const target = `${request}/${id}`;
     const story = await openStory(root, target);
     if (Array.isArray(story)) {
-      if (context.json) json(context, request, order, reports, story);
-      else context.stdout(story.map((item) => `${item.code} ${item.message}\n`).join(""));
+      if (context.json) json(context, request, order, reports, story, stops());
+      else context.stdout(story.map((item) => `${item.code} ${item.message}\n`).join("") + stopLines(stops()));
       return EXIT.problems;
     }
     const result = await runStory(story, at);
     reports.push({ target, landed: result.ok, entries: result.entries });
     if (!context.json) printRun(context, target, result);
-    if (!result.ok) {
-      if (context.json) json(context, request, order, reports, []);
-      return EXIT.problems;
+    if (result.ok) continue;
+    const last = result.entries.at(-1);
+    const failed = last !== undefined && "outcome" in last && !last.outcome.ok ? last.outcome.problems : [];
+    const code = failed[0]?.code;
+    if (code !== undefined && limitStop(failed)) {
+      stopped.set(id, code);
+      continue;
     }
+    if (context.json) json(context, request, order, reports, [], stops());
+    else context.stdout(stopLines(stops()));
+    return EXIT.problems;
   }
-  if (context.json) json(context, request, order, reports, []);
-  else context.stdout(`request ${request}: ${String(order.length)} stories landed\n`);
-  return EXIT.ok;
+  if (context.json) json(context, request, order, reports, [], stops());
+  else context.stdout(stopped.size === 0 ? `request ${request}: ${String(order.length)} stories landed\n` : stopLines(stops()));
+  return stopped.size === 0 ? EXIT.ok : EXIT.problems;
 }
 
 async function checkCommandRun(context: CommandContext, root: string, request: string): Promise<number> {

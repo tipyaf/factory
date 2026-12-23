@@ -67,3 +67,15 @@ export function storyOrder(stories: readonly OrderedStory[]): StoryOrder {
   }
   return { order, problems };
 }
+
+/** The stories that reach a stopped one through their dependencies, in story order, each with the first it reaches. Pure. */
+export function blockedStories(stories: readonly OrderedStory[], stopped: readonly string[]): { id: string; after: string }[] {
+  const deps = new Map(stories.map((story) => [story.id, story.dependsOn]));
+  const ids = new Set(deps.keys());
+  return stories.flatMap(({ id }) => {
+    if (stopped.includes(id)) return [];
+    const reached = reach(id, deps, ids);
+    const after = stopped.find((other) => reached.has(other));
+    return after === undefined ? [] : [{ id, after }];
+  });
+}

@@ -492,7 +492,7 @@ const NAMESPACE_REFUSED = /setting up uid map: Permission denied|No permissions 
 
 const unavailable = (message: string): Problem => problem("ENGINE_SANDBOX_UNAVAILABLE", message, 1);
 
-function toolProblem(fixed: string, facts: ToolFacts | null): string | null {
+export function toolProblem(fixed: string, facts: ToolFacts | null): string | null {
   if (facts === null) return `${fixed} is missing`;
   if (posix.dirname(facts.path) !== "/usr/bin") return `${fixed} resolves to ${facts.path}, outside /usr/bin`;
   if (!facts.file || facts.uid !== 0 || (facts.mode & 0o022) !== 0) return `${facts.path} must be owned by root and not writable by others`;

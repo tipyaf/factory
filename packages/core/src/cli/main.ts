@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../db/database.ts";
 import { NO_IMPORT, runImport } from "../import/importer.ts";
+import { NO_LIVE, runLive } from "../import/live.ts";
 import { NO_EXPORT, NOT_COMPARED, runCompare, runExport } from "../import/rehearsal.ts";
 import { runStatus, UNKNOWN_STATUS } from "../import/status.ts";
 import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
@@ -16,7 +17,7 @@ interface Folders {
 interface CoreCommand extends Command {
   /** The values of the JSON document when they are not known after a refusal. */
   readonly unknown: Outcome["values"];
-  run(folders: Folders): Outcome;
+  run(folders: Folders): Outcome | Promise<Outcome>;
 }
 
 const NO_VERSIONS = { from: null, to: null };
@@ -43,9 +44,10 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "status", arguments: [], unknown: UNKNOWN_STATUS, run: runStatus },
   { name: "export", arguments: ["folder"], unknown: NO_EXPORT, run: runExport },
   { name: "compare", arguments: ["folder"], unknown: NOT_COMPARED, run: runCompare },
+  { name: "live", arguments: [], unknown: NO_LIVE, run: runLive },
 ];
 
-function run(argv: readonly string[]): Output {
+async function run(argv: readonly string[]): Promise<Output> {
   const line = parseCommandLine(argv, COMMANDS);
   const command = namedCommand(argv, COMMANDS);
   const values = command?.unknown ?? {};
@@ -55,14 +57,14 @@ function run(argv: readonly string[]): Output {
     const home = homedir();
     const folder = line.data ?? join(home, ".local", "share", "factory");
     if (command === undefined) throw new Error(`no code for ${line.name}`);
-    return outputOf(line.json, command.run({ folder, home, args: line.values }));
+    return outputOf(line.json, await command.run({ folder, home, args: line.values }));
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
     return outputOf(line.json, { values, text: "", problems: [internalProblem(code)] });
   }
 }
 
-const output = run(process.argv.slice(2));
+const output = await run(process.argv.slice(2));
 process.stdout.write(output.stdout);
 process.stderr.write(output.stderr);
 process.exitCode = output.status;
