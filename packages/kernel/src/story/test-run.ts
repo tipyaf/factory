@@ -26,6 +26,11 @@ function end(output: string): string {
   return tail(output, END_LIMIT).trim();
 }
 
+/** The runner's command without its own `coverage.enabled` setting: vitest refuses the option twice, and the kernel adds its own. Pure. */
+export function withoutCoverageSetting(command: string): string {
+  return command.replace(/\s--coverage\.enabled(?:(?:=|\s+)(?:true|false))?(?=\s|$)/g, "");
+}
+
 function failedFiles(results: readonly TestFileResult[]): Problem[] {
   return results.flatMap(({ file, fileError }) =>
     fileError === undefined

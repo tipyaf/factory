@@ -10,7 +10,7 @@ import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
 import { readTestReport } from "../story/test-report.ts";
-import type { RunnerRun } from "../story/test-run.ts";
+import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
 import type { StoryContext } from "./story-context.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
@@ -133,7 +133,7 @@ export async function readStoryRun(
   try {
     for (const [index, { name, command: line }] of (await namedTestRunners(context)).entries()) {
       const report = join(scratch, `report-${String(index)}.json`);
-      const command = line.replace("{files}", files.join(" "));
+      const command = withoutCoverageSetting(line).replace("{files}", files.join(" "));
       const run = await runSandboxed(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`, "--coverage.enabled=false"], worktree, { root: context.root, scratch });
       output += run.output;
       if (run.code === REFUSED_EXIT) {
