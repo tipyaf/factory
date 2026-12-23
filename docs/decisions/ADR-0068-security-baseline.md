@@ -4,6 +4,7 @@
 - Date: 2026-12-13
 - Builds on: ADR-0008, ADR-0009, ADR-0010, ADR-0022, ADR-0025, ADR-0027, ADR-0031, ADR-0036, ADR-0061, ADR-0062, ADR-0065
 - Amends: ADR-0058 and ADR-0040 (authentication: no local accounts, no passwords, no two-factor plugin, no SSO plugin in the MVP; section 3), ADR-0028 (security alerts are immediate, not in the daily digest; section 7), design section 10 (authentication paragraph) and design section 11 (secrets paragraph) for the MVP
+- Amended: 2026-12-23 (section 4, network exposure before and after the login; see Amendments)
 - Checklist: [security-checklist-w3-w5.md](../analyses/security-checklist-w3-w5.md) — every rule below has a `SEC-nnn` id there, which lot specs cite
 
 ## Context
@@ -224,6 +225,12 @@ Its acceptance test runs a real agent invocation and proves that reading `~/.ssh
 - Design section 10's "local accounts with strong password policy and MFA, plus OIDC SSO" and design section 11's "secrets stored encrypted at rest" are amended for the MVP by sections 3 and 1.1.
 - Costs: a few more stories (one for the engine sandbox, six for the foundations lot, the container work in the Runner lot, the passkey step-up in W5), a slower first sign-in setup (allowlist command), sensitive actions only from the local CLI during W4, and a passkey prompt for sensitive actions from W5.
 - Each section is re-checked at every wave review; library facts (Better Auth, Postgres, Claude Code) are re-checked when their version is pinned.
+
+## Amendments
+- Amendment 2026-12-23 (orchestrator ruling R-A1-2, checkpoint A1, under the user's mandate of 2026-12-22), section 4, network exposure. Loopback alone does not stop another local process, nor a web page through DNS rebinding.
+  - **Until W4's login lot lands**, the core listens only on a Unix socket in a `0700` folder, with no TCP port, and no route changes state. A browser cannot open the socket.
+  - **From the login lot on**, the core may open TCP on `127.0.0.1` as section 4 says, with the login required on every route and every request refused unless its `Host` is on an exact allowlist.
+  - The items are SEC-052 and SEC-060. When the other items are built is in the checklist's "Lots" column.
 
 ## Options not taken
 - **Network exposure (W5)**: a public internet exposure behind a reverse proxy (more attack surface for a one-user tool; would need its own ADR with stricter limits and lockout). Chosen: private network only (section 4).

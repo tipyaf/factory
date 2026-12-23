@@ -26,7 +26,7 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```
 
-From W3 the records in `state/` move to the database; the folder is then removed.
+The records in `state/` stay the truth for all of W3; the database is a copy of them. When they move is in [ADR-0062](../decisions/ADR-0062-state-records-committed-with-landing.md), amendment of 2026-12-23.
 
 ## Plan file
 

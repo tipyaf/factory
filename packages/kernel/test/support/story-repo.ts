@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
@@ -209,10 +209,10 @@ export const ACTOR_MISSING = {
   line: 1,
 } as const;
 
+// A real append: a scheduler may read the file meanwhile, and a rewrite would show it an empty one.
 export async function appendLine(root: string, file: string, record: Readonly<Record<string, unknown>>): Promise<void> {
   await mkdir(dirname(join(root, file)), { recursive: true });
-  const before = await readFile(join(root, file), "utf8").catch(() => "");
-  await writeFile(join(root, file), before + JSON.stringify(record) + "\n");
+  await appendFile(join(root, file), JSON.stringify(record) + "\n");
 }
 
 export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code");
