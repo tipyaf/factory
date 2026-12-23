@@ -21,6 +21,7 @@ packages/kernel/test/integration/cli/spec-check-dossier.test.ts
 packages/kernel/test/integration/cli/spec-check-plan.test.ts
 packages/kernel/test/integration/engine/make-temp-dir.test.ts
 packages/kernel/test/integration/engine/run-agent-alert.test.ts
+packages/kernel/test/integration/engine/run-agent-cleanup.test.ts
 packages/kernel/test/integration/engine/run-agent-context.test.ts
 packages/kernel/test/integration/engine/run-agent-reap.test.ts
 packages/kernel/test/integration/engine/run-agent-request-cap.test.ts
