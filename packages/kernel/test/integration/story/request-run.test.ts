@@ -81,6 +81,17 @@ const LIMITED_FILES = {
 const TOO_LOUD: FakeRun = { stream: [{ line: "x".repeat(60_000) }], linger: 2000 };
 const CUBE_RUNS: readonly FakeRun[] = [{ write: { "packages/kernel/test/unit/cube.test.ts": CUBE_TEST } }, { write: { "packages/kernel/src/cube.ts": CUBE_GOOD } }];
 
+/** A dispute the stopped developer wrote: it is not the word of the run that resumes the step. */
+const STALE_DISPUTE = [
+  "format: 1",
+  `test: ${RED_TEST_FILE}`,
+  'title: "REQ-010/S-1/AC-1 doubles"',
+  "criterion: REQ-010/S-1/AC-1",
+  "claim: The test is wrong.",
+  "evidence: It asks for 4.",
+  "",
+].join("\n");
+
 const STOPPED_LINE = "stopped at a limit: REQ-010/S-1 RUN_OUTPUT_LIMIT";
 const SKIPPED_LINE = "not started: REQ-010/S-2, it depends on REQ-010/S-1";
 
@@ -117,6 +128,27 @@ describe("REQ-061/S-1 fx request run after a stop at a limit", () => {
       expect(second.stdout).not.toContain("stopped at a limit");
       const after = await jsonLines(repo.root, STEPS);
       for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) expect(indexOf(after, target, "landed")).toBeGreaterThanOrEqual(0);
+    });
+
+    // The same when the developer is the one stopped, after it wrote a dispute file.
+    await withLimitedRequest(async (repo) => {
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [
+        { write: { [RED_TEST_FILE]: RED_TEST } },
+        { ...TOO_LOUD, write: { ".fx/dispute.yaml": STALE_DISPUTE } },
+        ...CUBE_RUNS,
+        { write: { [MATH_FILE]: MATH_GOOD } },
+        { write: { [SQUARE_TEST_FILE]: SQUARE_TEST } },
+        { write: { [SQUARE_FILE]: SQUARE_GOOD } },
+      ]);
+      const first = await fx(["request", "run", "REQ-010"], repo.root, fake.env);
+      expect(first.code, first.stdout + first.stderr).toBe(1);
+      expect(first.stdout.trimEnd().split("\n").slice(-2)).toEqual([STOPPED_LINE, SKIPPED_LINE]);
+
+      const second = await fx(["request", "run", "REQ-010"], repo.root, fake.env);
+      const steps = await jsonLines(repo.root, STEPS);
+      expect(steps.filter((record) => record["step"] === "dispute" || record["step"] === "defect")).toEqual([]);
+      expect(second.code, second.stdout + second.stderr).toBe(0);
+      for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) expect(indexOf(steps, target, "landed")).toBeGreaterThanOrEqual(0);
     });
   });
 
