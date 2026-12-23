@@ -10,6 +10,13 @@ export function exportFile(project: string, kind: string): string {
   return `${project}/${kind}.jsonl`;
 }
 
+/** An export names its folders after the keys of the database, which must not lead out of it. */
+export function exportNameProblems(lines: readonly { readonly project: string; readonly kind: string }[]): Problem[] {
+  const known = (kind: string): boolean => RECORD_KINDS.some((name) => name === kind);
+  const sound = lines.every(({ project, kind }) => PROJECT_ID.test(project) && known(kind));
+  return sound ? [] : [problem("PROJECT_ID_INVALID", "the copy holds a project or a kind whose name cannot be a file name")];
+}
+
 /** The path of the entry itself: with a final `/` or `/.`, a symbolic link would be followed. */
 export function entryPath(path: string): string {
   return path.replace(/(?<=.)(?:\/\.?)+$/, "");

@@ -1,6 +1,8 @@
 import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import type { CopyView, ProjectRow, TargetRow } from "../rules/answers.ts";
+import type { RecordKind, RecordRow } from "../rules/boundary.ts";
 import { copyChange, recordKey, type Content } from "../rules/copy.ts";
 import { dataPathProblems, type DataPathFacts } from "../rules/data-path.ts";
 import {
@@ -9,14 +11,27 @@ import {
   missingDatabase,
   oneByteProblems,
   retriesLock,
+  serverRunning,
   settingProblems,
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
 import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
+import { lockProblems } from "../rules/socket.ts";
+import type { StreamState } from "../rules/stream.ts";
+import {
+  importEvents,
+  numberEvents,
+  projectMarks,
+  type AddedRecord,
+  type ImportChange,
+  type MarkedCheckout,
+  type MarkedSighting,
+  type NumberedEvent,
+} from "../rules/events.ts";
 import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
-import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
+import { createPrivate, DATABASE_FILE, readDataPath, readEntry, sizeOf } from "./data-folder.ts";
 import { MIGRATIONS } from "./migrations.ts";
 
 export interface OpenOptions {
@@ -50,6 +65,21 @@ export interface ExportedLine {
   readonly text: string;
 }
 
+type Refused = { readonly problems: readonly Problem[] };
+
+/** A read with the view of its own transaction. */
+export type Read<T> = ({ readonly view: CopyView } & T) | Refused;
+
+export interface RecordQuery {
+  readonly project: string;
+  readonly kind: RecordKind;
+  /** A request also gives its stories. */
+  readonly target: string | null;
+  readonly before: { readonly at: string; readonly id: number } | null;
+  /** Every record when null. */
+  readonly limit: number | null;
+}
+
 export type LiveRowsResult =
   | { readonly rows: readonly StoredLiveRow[]; readonly checkouts: readonly ({ readonly path: string } & LiveProject)[] }
   | { readonly problems: readonly Problem[] };
@@ -62,6 +92,8 @@ export interface LiveChange {
 
 export type ApplyLiveResult = { readonly live: number; readonly removed: number } | { readonly problems: readonly Problem[] };
 
+export type EventsResult = (StreamState & { readonly events: readonly NumberedEvent[] }) | Refused;
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
@@ -73,9 +105,16 @@ export interface CoreDatabase {
   copyState(): CopyState | { readonly problems: readonly Problem[] };
   /** Every record, ordered by project, kind, time, then first import. */
   exportedLines(): readonly ExportedLine[] | { readonly problems: readonly Problem[] };
+  copyView(): CopyView | Refused;
+  projectRows(): Read<{ readonly projects: readonly ProjectRow[] }>;
+  targetRows(query: { readonly project: string }): Read<{ readonly targets: readonly TargetRow[] | null }>;
+  recordRows(query: RecordQuery): Read<{ readonly records: readonly RecordRow[] | null }>;
+  recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
   applyLive(change: LiveChange): ApplyLiveResult;
+  /** The events above a number, with the state they were read in. */
+  eventsAfter(query: { readonly after: number; readonly limit: number }): EventsResult;
   close(): Problem[];
 }
 
@@ -212,14 +251,54 @@ function idOf(ids: ReadonlyMap<string, number>, key: string): number {
   return id;
 }
 
+/** The marks of the copy as it is stored. */
+function heldMarks(database: DatabaseSync): ReadonlyMap<string, string> {
+  // The schema holds these types.
+  const checkouts = database
+    .prepare("SELECT projects.key AS project, path, main_commit AS mainCommit FROM checkouts JOIN projects ON projects.id = checkouts.project_id")
+    .all()
+    .map((row) => ({ ...row }) as unknown as MarkedCheckout);
+  const sightings = database
+    .prepare(
+      `SELECT projects.key AS project, records.kind AS kind, records.sha256 AS sha256, checkouts.path AS checkout,
+          sources.origin AS origin, sightings.line_number AS line
+        FROM sightings JOIN records ON records.id = sightings.record_id JOIN projects ON projects.id = records.project_id
+          JOIN sources ON sources.id = sightings.source_id JOIN checkouts ON checkouts.id = sources.checkout_id`,
+    )
+    .all()
+    .map((row) => ({ ...row }) as unknown as MarkedSighting);
+  return projectMarks({ checkouts, sightings });
+}
+
+/** The marks of the new content, with the sightings of the records held before only. */
+function contentMarks(content: Content, held: ReadonlyMap<string, number>): ReadonlyMap<string, string> {
+  const sightings = content.records
+    .filter((record) => held.has(recordKey(record)))
+    .flatMap(({ project, kind, sha256, sightings: seen }) => seen.map((sighting) => ({ ...sighting, project, kind, sha256 })));
+  return projectMarks({ checkouts: content.checkouts, sightings });
+}
+
+function writeEvents(database: DatabaseSync, company: string, change: ImportChange): void {
+  const counter = Number(database.prepare("SELECT last_event FROM copy WHERE id = 1").get()?.["last_event"]);
+  const { last, dropThrough, rows } = numberEvents(counter, change);
+  const findProject = database.prepare("SELECT id FROM projects WHERE company_id = ? AND key = ?");
+  const addEvent = database.prepare(
+    "INSERT INTO events (company_id, project_id, n, kind, record_id, request, story, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const { project, n, kind, record, request, story, at } of rows) {
+    addEvent.run(company, Number(findProject.get(company, project)?.["id"]), n, kind, record, request, story, at);
+  }
+  database.prepare("DELETE FROM events WHERE company_id = ? AND n <= ?").run(company, dropThrough);
+  database.prepare("UPDATE copy SET last_event = ? WHERE id = 1").run(last);
+}
+
 /** Replaces checkouts, sources and sightings; a record still held keeps its row. */
-function writeCopy(database: DatabaseSync, content: Content, at: string): ReplaceResult {
+function writeCopy(database: DatabaseSync, { content, lastDone, at }: Replacement): ReplaceResult {
   const company = String(database.prepare("SELECT id FROM companies").get()?.["id"]);
   const held = heldRecords(database);
   const { added, removed, newEpoch } = copyChange([...held.keys()], content);
+  const before = heldMarks(database);
   database.exec("DELETE FROM sightings; DELETE FROM sources; DELETE FROM checkouts");
-  const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
-  for (const key of removed) deleteRecord.run(idOf(held, key));
 
   const addProject = database.prepare("INSERT INTO projects (company_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING");
   const findProject = database.prepare("SELECT id FROM projects WHERE company_id = ? AND key = ?");
@@ -239,13 +318,22 @@ function writeCopy(database: DatabaseSync, content: Content, at: string): Replac
 
   const addRecord = database.prepare("INSERT INTO records (project_id, kind, sha256, line, at, level, target) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const addSighting = database.prepare("INSERT INTO sightings (record_id, source_id, line_number) VALUES (?, ?, ?)");
+  const addedRecords: AddedRecord[] = [];
   for (const record of content.records) {
     const { project, kind, sha256, text, level, target } = record;
-    const id =
-      held.get(recordKey(record)) ??
-      Number(addRecord.run(idOf(projects, project), kind, sha256, text, record.at, level, target).lastInsertRowid);
+    let id = held.get(recordKey(record));
+    if (id === undefined) {
+      id = Number(addRecord.run(idOf(projects, project), kind, sha256, text, record.at, level, target).lastInsertRowid);
+      addedRecords.push({ project, kind, record: id, target });
+    }
     for (const { checkout, origin, line } of record.sightings) addSighting.run(id, idOf(sources, `${origin}/${kind}/${checkout}`), line);
   }
+
+  const after = contentMarks(content, held);
+  writeEvents(database, company, importEvents({ first: lastDone === null, newEpoch, at, added: addedRecords, before, after }));
+  // After the events: those of an older epoch refer to these records.
+  const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
+  for (const key of removed) deleteRecord.run(idOf(held, key));
 
   if (newEpoch) database.exec("UPDATE copy SET epoch = lower(hex(randomblob(16))) WHERE id = 1");
   database
@@ -255,11 +343,11 @@ function writeCopy(database: DatabaseSync, content: Content, at: string): Replac
   return { added, removed: removed.length, epoch };
 }
 
-function replaceCopy(database: DatabaseSync, path: string, { content, lastDone, at }: Replacement): ReplaceResult {
+function replaceCopy(database: DatabaseSync, path: string, replacement: Replacement): ReplaceResult {
   try {
     database.exec("BEGIN IMMEDIATE");
-    if (readLastDone(database) !== lastDone) return { superseded: true };
-    const written = writeCopy(database, content, at);
+    if (readLastDone(database) !== replacement.lastDone) return { superseded: true };
+    const written = writeCopy(database, replacement);
     database.exec("COMMIT");
     return written;
   } catch (error) {
@@ -336,6 +424,108 @@ function exportedLines(database: DatabaseSync, path: string): ReturnType<CoreDat
   }
 }
 
+// A project of the copy is one that a checkout refers to.
+const IN_COPY = "EXISTS (SELECT 1 FROM checkouts WHERE checkouts.project_id = projects.id)";
+
+const FIND_PROJECT = { sql: `SELECT id FROM projects WHERE key = ? AND ${IN_COPY}` };
+
+const READ_PROJECTS = {
+  sql: `SELECT projects.key AS key, count(records.id) AS records, max(records.at) AS last_at
+    FROM projects LEFT JOIN records ON records.project_id = projects.id
+    WHERE ${IN_COPY} GROUP BY projects.id ORDER BY projects.key`,
+};
+
+const RECORD_COLUMNS = `records.id AS id, records.at AS at, records.target AS target, records.line AS line,
+  EXISTS (SELECT 1 FROM sightings JOIN sources ON sources.id = sightings.source_id
+    WHERE sightings.record_id = records.id AND sources.origin = 'main') AS on_main`;
+
+const READ_RECORDS = {
+  sql: `SELECT ${RECORD_COLUMNS} FROM records WHERE project_id = :project AND kind = :kind
+    AND (:target IS NULL OR target = :target OR substr(target, 1, length(:target) + 1) = :target || '/')
+    AND (:at IS NULL OR at < :at OR (at = :at AND id < :id))
+    ORDER BY at DESC, id DESC LIMIT :limit`,
+};
+
+const READ_RECORD = { sql: `SELECT ${RECORD_COLUMNS} FROM records WHERE id = ? AND project_id = ? AND kind = ?` };
+
+function readView(database: DatabaseSync): CopyView {
+  const last = database.prepare("SELECT id, at FROM imports ORDER BY id DESC LIMIT 1").get();
+  const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
+  return { importId: last === undefined ? null : Number(last["id"]), importAt: last === undefined ? null : String(last["at"]), epoch };
+}
+
+function reading<T>(database: DatabaseSync, path: string, read: (view: CopyView) => T): T | Refused {
+  try {
+    database.exec("BEGIN");
+    return read(readView(database));
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function projectId(database: DatabaseSync, project: string): number | null {
+  const row = database.prepare(FIND_PROJECT.sql).get(project);
+  return row === undefined ? null : Number(row["id"]);
+}
+
+function readProjects(database: DatabaseSync): ProjectRow[] {
+  return database
+    .prepare(READ_PROJECTS.sql)
+    .all()
+    .map((row) => ({ key: String(row["key"]), records: Number(row["records"]), lastAt: row["last_at"] === null ? null : String(row["last_at"]) }));
+}
+
+function readTargets(database: DatabaseSync, project: string): TargetRow[] | null {
+  const id = projectId(database, project);
+  if (id === null) return null;
+  return database
+    .prepare(
+      `SELECT target, count(*) AS records, min(at) AS first_at, max(at) AS last_at
+        FROM records WHERE project_id = ? AND target IS NOT NULL GROUP BY target`,
+    )
+    .all(id)
+    .map((row) => ({ target: String(row["target"]), records: Number(row["records"]), firstAt: String(row["first_at"]), lastAt: String(row["last_at"]) }));
+}
+
+function recordOf(row: Readonly<Record<string, unknown>>): RecordRow {
+  const target = row["target"];
+  return {
+    id: Number(row["id"]),
+    at: String(row["at"]),
+    target: typeof target === "string" ? target : null,
+    text: String(row["line"]),
+    onMain: row["on_main"] === 1,
+  };
+}
+
+function readRecords(database: DatabaseSync, { project, kind, target, before, limit }: RecordQuery): RecordRow[] | null {
+  const id = projectId(database, project);
+  if (id === null) return null;
+  return database
+    .prepare(READ_RECORDS.sql)
+    .all({ project: id, kind, target, at: before?.at ?? null, id: before?.id ?? null, limit: limit ?? -1 })
+    .map(recordOf);
+}
+
+function readRecord(database: DatabaseSync, project: string, kind: RecordKind, record: number): RecordRow | null {
+  const id = projectId(database, project);
+  if (id === null) return null;
+  const row = database.prepare(READ_RECORD.sql).get(record, id, kind);
+  return row === undefined ? null : recordOf(row);
+}
+
+function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow"> {
+  return {
+    copyView: () => reading(database, path, (view) => view),
+    projectRows: () => reading(database, path, (view) => ({ view, projects: readProjects(database) })),
+    targetRows: ({ project }) => reading(database, path, (view) => ({ view, targets: readTargets(database, project) })),
+    recordRows: (query) => reading(database, path, (view) => ({ view, records: readRecords(database, query) })),
+    recordRow: ({ project, kind, id }) => reading(database, path, (view) => ({ view, record: readRecord(database, project, kind, id) })),
+  };
+}
+
 const READ_LIVE_ROWS = {
   sql: `SELECT id, company_id AS companyId, project_id AS projectId, name, checkout, target, step, agent, runner,
   started_at AS startedAt, time_limit_ms AS timeLimitMs, pid, process_start AS processStart, seen_at AS seenAt FROM live_runs ORDER BY id`,
@@ -392,6 +582,29 @@ function applyLive(database: DatabaseSync, path: string, { put, remove, at }: Li
   }
 }
 
+// The next two go through the index (company_id, n): each open stream asks them every second.
+export const READ_OLDEST_EVENT = { sql: "SELECT min(n) AS n FROM events WHERE company_id = (SELECT id FROM companies)" };
+
+export const READ_EVENTS = {
+  sql: `SELECT events.n AS n, projects.key AS project, events.kind AS kind, events.record_id AS record,
+    events.request AS request, events.story AS story, events.at AS at
+    FROM events JOIN projects ON projects.id = events.project_id
+    WHERE events.company_id = (SELECT id FROM companies) AND events.n > ? ORDER BY events.n LIMIT ?`,
+};
+
+function eventsAfter(database: DatabaseSync, path: string, { after, limit }: { readonly after: number; readonly limit: number }): EventsResult {
+  return reading(database, path, ({ epoch }) => {
+    const last = Number(database.prepare("SELECT last_event FROM copy WHERE id = 1").get()?.["last_event"]);
+    const oldest = database.prepare(READ_OLDEST_EVENT.sql).get()?.["n"];
+    // The schema holds these types.
+    const events = database
+      .prepare(READ_EVENTS.sql)
+      .all(after, limit)
+      .map((row) => ({ ...row }) as unknown as NumberedEvent);
+    return { epoch, last, floor: typeof oldest === "number" ? oldest - 1 : last, events };
+  });
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -402,8 +615,10 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     recordFailure: (failure) => recordFailure(database, path, failure),
     copyState: () => copyState(database, path),
     exportedLines: () => exportedLines(database, path),
+    ...readOperations(database, path),
     liveRows: () => liveRows(database, path),
     applyLive: (change) => applyLive(database, path, change),
+    eventsAfter: (query) => eventsAfter(database, path, query),
     close: () => {
       try {
         if (database.isOpen) database.close();
@@ -430,8 +645,8 @@ function connect(path: string): OpenResult {
   }
 }
 
-/** Creates the database file if it is absent; an existing one is not opened, which would drop its locks on close. */
-function createDatabaseFile(path: string): void {
+/** Creates the file if it is absent; an existing one is not opened, which would drop its locks on close. */
+function createPrivateFile(path: string): void {
   try {
     closeSync(openSync(path, "wx", 0o600));
   } catch (error) {
@@ -450,7 +665,7 @@ export function openDatabase({ folder, home, create }: OpenOptions): OpenResult 
     let checked = checkedFacts(folder, home);
     if (create && checked.problems.length === 0) {
       createPrivate(folder);
-      createDatabaseFile(path);
+      createPrivateFile(path);
       checked = checkedFacts(folder, home);
     }
     if (checked.problems.length > 0) return { ok: false, problems: checked.problems };
@@ -479,5 +694,47 @@ export function openCopy({ folder, home }: Omit<OpenOptions, "create">): OpenRes
     return { ok: false, problems: [failureOf(error, path)] };
   } finally {
     if (!kept) result.database.close();
+  }
+}
+
+export type LockResult =
+  | { readonly ok: true; readonly release: () => void }
+  | { readonly ok: false; readonly problems: readonly Problem[] };
+
+/** Keeps a lock from being collected, and so closed, when its caller drops it. */
+const heldLocks = new Set<DatabaseSync>();
+
+/** Held until `release` or the death of the process; the file stays. */
+export function takeLock(folder: string): LockResult {
+  const path = `${folder}/serve.lock`;
+  let database: DatabaseSync | undefined;
+  let kept = false;
+  try {
+    let problems = lockProblems(readEntry(path));
+    if (problems.length === 0) {
+      createPrivateFile(path);
+      // Another start may have made the entry meanwhile.
+      problems = lockProblems(readEntry(path));
+    }
+    if (problems.length > 0) return { ok: false, problems };
+    const held = new DatabaseSync(path, { allowExtension: false, defensive: true, timeout: 0 });
+    database = held;
+    // Not EXCLUSIVE: two starts would each block the other and both be refused. The reserved lock has one winner.
+    held.exec("BEGIN IMMEDIATE");
+    kept = true;
+    heldLocks.add(held);
+    return {
+      ok: true,
+      release: () => {
+        heldLocks.delete(held);
+        if (held.isOpen) held.close();
+      },
+    };
+  } catch (error) {
+    const sqliteCode = sqliteCodeOf(error);
+    const running = sqliteCode === undefined ? null : serverRunning(sqliteCode, path);
+    return { ok: false, problems: [running ?? failureOf(error, path)] };
+  } finally {
+    if (!kept) database?.close();
   }
 }

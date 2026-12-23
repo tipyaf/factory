@@ -132,6 +132,14 @@ describe("REQ-059/S-3 parseStateFile and scanProblems", () => {
     expect(scan(allowFile(token, TODAY))).toEqual([]);
     expect(scan(allowFile(token, YESTERDAY))).toEqual(found);
 
+    // REQ-060, verify-pr-207 L-1: the copy stores these two fields decoded, so an escape must not hide a secret in them.
+    const escaped = (text: string): string => text.replaceAll(token, `\\u0067${token.slice(1)}`);
+    const hidden = [step({ target: token }), step({ level: token })].map(escaped);
+    expect(hidden.join()).not.toContain(token);
+    const decoded = scan(undefined, {}, parseStateFile({ kind: "steps", path: STEPS, bytes: bytesOf(...hidden) }).lines);
+    expect(places(decoded)).toEqual([["RECORD_SECRET", STEPS, 1], ["RECORD_SECRET", STEPS, 2]]);
+    expect(places(scan(undefined, {}, parseStateFile({ kind: "steps", path: STEPS, bytes: bytesOf(step({ target: token })) }).lines))).toHaveLength(1);
+
     const held = parseStateFile({ kind: "steps", path: STEPS, bytes: bytesOf(step({ note: `see ${value}` })) }).lines;
     expect(scan(undefined, {}, held), "a value that is not in the environment").toEqual([]);
     for (const allow of [undefined, allowFile(value, TODAY)]) {

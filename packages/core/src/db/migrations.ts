@@ -87,7 +87,26 @@ CREATE TABLE live_runs (
 PRAGMA user_version = 2;
 `;
 
+const EVENTS = `
+ALTER TABLE copy ADD COLUMN last_event INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE events (
+  company_id TEXT NOT NULL REFERENCES companies (id),
+  project_id INTEGER NOT NULL REFERENCES projects (id),
+  n INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  record_id INTEGER REFERENCES records (id),
+  request TEXT,
+  story TEXT,
+  at TEXT NOT NULL,
+  PRIMARY KEY (company_id, project_id, n),
+  CHECK ((record_id IS NULL) = (kind = 'copy'))
+) STRICT, WITHOUT ROWID;
+CREATE INDEX events_company_n ON events (company_id, n);
+PRAGMA user_version = 3;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { number: 1, sql: FIRST_SCHEMA },
   { number: 2, sql: LIVE_RUNS },
+  { number: 3, sql: EVENTS },
 ];

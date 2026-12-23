@@ -3,7 +3,7 @@ import { join, sep } from "node:path";
 import { SECRET_ALLOW_FILE } from "@factory/kernel/src/check/secrets.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { parseCheckoutList, parseProject, RECORD_KINDS, refState, type RecordKind } from "../rules/boundary.ts";
-import { mainPath, type Checkout, type Origin } from "../rules/copy.ts";
+import { holdsSecret, mainPath, type Checkout, type Origin } from "../rules/copy.ts";
 import { checkoutProblems, treeEntryKind, type CheckoutFacts, type StateEntry } from "../rules/sources.ts";
 import { readGit } from "./git.ts";
 
@@ -229,20 +229,35 @@ function diskEntries(root: string): StateEntry[] {
   }
 }
 
-function committedShape(root: string, main: Main, mainBranch: string): { links: string[]; entries: StateEntry[] } {
+interface Shape {
+  readonly links: readonly string[];
+  readonly entries: readonly StateEntry[];
+  /** A listing that fails is not an empty one. */
+  readonly problems: readonly Problem[];
+}
+
+const NO_SHAPE: Shape = { links: [], entries: [], problems: [] };
+
+function committedShape(root: string, main: Main, mainBranch: string): Shape {
   const { commit } = main;
-  if (commit === undefined) return { links: [], entries: [] };
+  if (commit === undefined) return NO_SHAPE;
+  const listings: unknown[] = [];
+  const list = (path: string) => {
+    const listed = listCommit(root, commit, path);
+    listings.push(listed);
+    return listed;
+  };
   const links = [".factory", STATE_FOLDER]
     .filter((file) => {
-      const entry = listCommit(root, commit, file)?.get(file);
+      const entry = list(file)?.get(file);
       return entry !== undefined && treeEntryKind(entry.mode, entry.type) === "link";
     })
     .map((file) => mainPath(root, mainBranch, file));
   const prefix = `${STATE_FOLDER}/`;
-  const entries = [...(listCommit(root, commit, prefix) ?? [])].map(
+  const entries = [...(list(prefix) ?? [])].map(
     ([path, { mode, type }]): StateEntry => ({ origin: "main", name: path.slice(prefix.length), kind: treeEntryKind(mode, type) }),
   );
-  return { links, entries };
+  return { links, entries, problems: listings.includes(undefined) ? [unreadable(mainPath(root, mainBranch, STATE_FOLDER))] : [] };
 }
 
 function gitPlace(root: string): Pick<CheckoutFacts, "topLevel" | "gitDir" | "commonDir"> {
@@ -251,8 +266,7 @@ function gitPlace(root: string): Pick<CheckoutFacts, "topLevel" | "gitDir" | "co
   return { topLevel, gitDir, commonDir };
 }
 
-function readFacts(root: string, main: Main | undefined, mainBranch: string | undefined): CheckoutFacts {
-  const committed = main === undefined || mainBranch === undefined ? { links: [], entries: [] } : committedShape(root, main, mainBranch);
+function readFacts(root: string, committed: Shape): CheckoutFacts {
   return {
     path: root,
     exists: isDirectory(root),
@@ -268,14 +282,19 @@ function workingMainBranch(root: string): { readonly mainBranch: string } | { re
   if (found.state === "unreadable") return { problems: [unreadable(found.path)] };
   if (found.state === "absent") return { problems: [problem("PROJECT_ID_INVALID", `there is no ${path}`, path)] };
   const project = parseProject(found.bytes.toString());
-  return project.ok ? { mainBranch: project.mainBranch } : { problems: project.problems.map((item) => ({ ...item, path })) };
+  if (!project.ok) return { problems: project.problems.map((item) => ({ ...item, path })) };
+  if (holdsSecret(project.mainBranch, process.env)) {
+    return { problems: [problem("MAIN_UNREADABLE", `${root}: the name of the main branch holds a secret`, path)] };
+  }
+  return { mainBranch: project.mainBranch };
 }
 
 export function readCheckout(root: string): ReadCheckout {
   const named = workingMainBranch(root);
   const mainBranch = "problems" in named ? undefined : named.mainBranch;
   const main = mainBranch === undefined ? undefined : resolveMain(root, mainBranch);
-  const refused = checkoutProblems(readFacts(root, main, mainBranch), existsSync(join(root, ".git")));
+  const shape = main === undefined || mainBranch === undefined ? NO_SHAPE : committedShape(root, main, mainBranch);
+  const refused = [...checkoutProblems(readFacts(root, shape), existsSync(join(root, ".git"))), ...shape.problems];
   const read = { path: root, checkout: main?.checkout, mainCommit: main?.commit, mainBranch, allow: undefined, files: [], problems: refused };
   if (refused.length > 0) return read;
   const working = workingFiles(root);

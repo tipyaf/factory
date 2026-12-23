@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { RunStatus, Tokens } from "@factory/kernel/src/measure/claude-code-output.ts";
+import type { RunRecord } from "@factory/kernel/src/measure/record.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { readLoopConfig } from "@factory/kernel/src/story/config.ts";
 import { parse } from "yaml";
@@ -73,9 +75,14 @@ export function internalProblem(errorCode: unknown): Problem {
   return { code: "INTERNAL", message: `unexpected error, code ${code}`, line: 1 };
 }
 
+/** Text from outside, such as a file name, as one line that cannot drive a terminal. */
+function printable(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`);
+}
+
 function problemLine({ path, line, code, message }: Problem): string {
   const place = path === undefined ? "" : `${path}:${String(line)} `;
-  return `${place}${code} ${message}\n`;
+  return `${printable(`${place}${code} ${message}`)}\n`;
 }
 
 export function outputOf(json: boolean, { values, text, problems }: Outcome): Output {
@@ -249,4 +256,160 @@ export function parseStateFile({ kind, path, bytes }: { readonly kind: RecordKin
     else lines.push({ sha256: createHash("sha256").update(raw).digest("hex"), line, ...fields });
   });
   return { lines, problems };
+}
+
+/** A record of the copy; `text` is its line. */
+export interface RecordRow {
+  readonly id: number;
+  readonly at: string;
+  readonly target: string | null;
+  readonly text: string;
+  readonly onMain: boolean;
+}
+
+export interface GateDetail {
+  readonly stage: string;
+  readonly result: string;
+  readonly overridden: boolean;
+  readonly problem_codes: readonly string[];
+  readonly verifier: readonly { readonly id: string; readonly verdict: string }[] | null;
+}
+
+export interface StepDetail {
+  readonly step: string;
+  readonly kind: string | null;
+  readonly stage: string | null;
+  readonly result: string | null;
+  readonly verdict: string | null;
+  readonly n: number | null;
+  readonly attempt: number | null;
+  readonly run_id: string | null;
+}
+
+const WORD = /^[a-z][a-z0-9_-]{0,63}$/;
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const RUN_ID = /^run-\d{8}T\d{9}Z-\d{4}$/;
+const ENGINE_VERSION = /^\d+(\.\d+){0,3}$/;
+
+type Json = Readonly<Record<string, unknown>>;
+
+function fieldsOfRow({ text }: RecordRow): Json {
+  try {
+    const value: unknown = JSON.parse(text);
+    return isMap(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function shaped(value: unknown, shape: RegExp): string | null {
+  return typeof value === "string" && shape.test(value) ? value : null;
+}
+
+function word(value: unknown): string | null {
+  return shaped(value, WORD);
+}
+
+function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function amount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** An amount or an explicit null; undefined when the field is missing or has another form. */
+function neededAmount(value: unknown): number | null | undefined {
+  return value === null ? null : (amount(value) ?? undefined);
+}
+
+function tokensOf(value: unknown): Tokens | null {
+  if (!isMap(value)) return null;
+  const input = count(value["input"]);
+  const cache_write_5m = count(value["cache_write_5m"]);
+  const cache_write_1h = count(value["cache_write_1h"]);
+  const cache_read = count(value["cache_read"]);
+  const output = count(value["output"]);
+  if (input === null || cache_write_5m === null || cache_write_1h === null || cache_read === null || output === null) return null;
+  return { input, cache_write_5m, cache_write_1h, cache_read, output };
+}
+
+/** The fields of a run that the report and the views read; no free text. */
+export function parseRun(row: RecordRow): RunRecord | null {
+  const fields = fieldsOfRow(row);
+  const { at, target } = row;
+  const run_id = shaped(fields["run_id"], RUN_ID);
+  const step = word(fields["step"]);
+  const agent = word(fields["agent"]);
+  const attempt = count(fields["attempt"]);
+  const tokens = tokensOf(fields["tokens"]);
+  const status = word(fields["status"]);
+  const cost_computed = neededAmount(fields["cost_computed"]);
+  const cost_reported = neededAmount(fields["cost_reported"]);
+  const duration_ms = neededAmount(fields["duration_ms"]);
+  if (target === null || run_id === null || step === null || agent === null || attempt === null || tokens === null || status === null) return null;
+  if (cost_computed === undefined || cost_reported === undefined || duration_ms === undefined) return null;
+  const reason = fields["reason"];
+  const code = isMap(reason) ? word(reason["code"]) : null;
+  return {
+    run_id,
+    at,
+    level: "",
+    target,
+    step,
+    agent,
+    attempt,
+    engine: "claude-code",
+    engine_version: shaped(fields["engine_version"], ENGINE_VERSION),
+    models: {},
+    requested_model: word(fields["requested_model"]),
+    effort: word(fields["effort"]),
+    tokens,
+    duration_ms,
+    turns: count(fields["turns"]),
+    cost_reported,
+    cost_computed,
+    status: status as RunStatus,
+    raw_ref: "",
+    ...(code === null ? {} : { reason: { code, message: "" } }),
+  };
+}
+
+function verdictsOf(verifier: unknown): GateDetail["verifier"] {
+  const items: unknown = isMap(verifier) ? verifier["items"] : undefined;
+  if (!Array.isArray(items)) return null;
+  return items.flatMap((item: unknown) => {
+    const id = isMap(item) ? word(item["id"]) : null;
+    const verdict = isMap(item) ? word(item["verdict"]) : null;
+    return id === null || verdict === null ? [] : [{ id, verdict }];
+  });
+}
+
+export function parseGate(row: RecordRow): GateDetail | null {
+  const fields = fieldsOfRow(row);
+  const stage = word(fields["stage"]);
+  const result = word(fields["result"]);
+  const { overridden, problems } = fields;
+  if (stage === null || result === null || typeof overridden !== "boolean" || !Array.isArray(problems)) return null;
+  const problem_codes = problems.flatMap((item: unknown) => {
+    const code = isMap(item) ? shaped(item["code"], CODE) : null;
+    return code === null ? [] : [code];
+  });
+  return { stage, result, overridden, problem_codes, verifier: verdictsOf(fields["verifier"]) };
+}
+
+export function parseStep(row: RecordRow): StepDetail | null {
+  const fields = fieldsOfRow(row);
+  const step = word(fields["step"]);
+  if (step === null) return null;
+  return {
+    step,
+    kind: word(fields["kind"]),
+    stage: word(fields["stage"]),
+    result: word(fields["result"]),
+    verdict: word(fields["verdict"]),
+    n: count(fields["n"]),
+    attempt: count(fields["attempt"]),
+    run_id: shaped(fields["run_id"], RUN_ID),
+  };
 }

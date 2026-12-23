@@ -15,6 +15,7 @@ import {
   makeHome,
   record,
   statePath,
+  withDatabase,
   write,
   writeList,
   writeState,
@@ -143,6 +144,22 @@ describe("REQ-059/S-5 core export", () => {
       expect(exportOf(run).problems.map((problem) => problem.code), code).toEqual([code]);
       expect(run.status, code).toBe(1);
       expect({ home: treeOf(home), outside: treeOf(outside), copy: copyOf(home) }, code).toEqual(before);
+    }
+  });
+
+  it("REQ-060, verify-pr-207 L-4: a project key or a kind of the database that leads out of the target is refused", async () => {
+    const { home } = await importedCopy();
+    const file = join(dataFolder(home), "factory.db");
+    for (const [change, undo] of [
+      ["UPDATE projects SET key = '../../evil' WHERE key = 'beta'", "UPDATE projects SET key = 'beta' WHERE key = '../../evil'"],
+      ["UPDATE records SET kind = '../evil' WHERE kind = 'runs'", "UPDATE records SET kind = 'runs' WHERE kind = '../evil'"],
+    ] as const) {
+      withDatabase(file, (database) => { database.exec(change); });
+      const before = treeOf(home);
+      const run = await core(home, ["--json", "export", join(home, "out")]);
+      expect(exportOf(run).problems.map((problem) => problem.code), change).toEqual(["PROJECT_ID_INVALID"]);
+      expect([run.status, treeOf(home)], change).toEqual([1, before]);
+      withDatabase(file, (database) => { database.exec(undo); });
     }
   });
 

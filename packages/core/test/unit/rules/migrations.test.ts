@@ -31,7 +31,7 @@ describe("REQ-059/S-2 migrationProblems", () => {
       withSecond("ALTER TABLE t ADD COLUMN end TEXT;\nCREATE TRIGGER g AFTER INSERT ON t BEGIN UPDATE t SET end = c WHERE id = NEW.id; END;"),
     ];
     for (const list of good) expect(migrationProblems(list), list[1]?.sql).toEqual([]);
-    expect(MIGRATIONS.map((migration: Migration) => migration.number)).toEqual([1, 2]);
+    expect(MIGRATIONS.map((migration: Migration) => migration.number)).toEqual([1, 2, 3]);
     expect(migrationProblems(MIGRATIONS)).toEqual([]);
   });
 
