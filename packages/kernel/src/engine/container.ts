@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { graceMs } from "../measure/context-live.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { containerArgs, endLimit, entryProblems, loginCopy, placeTurn, PODMAN, readOnlyMounts, type ContainerInput } from "../story/container.ts";
+import { containerArgs, endLimit, entryProblems, loginCopy, ownEnded, placeTurn, PODMAN, readOnlyMounts, type ContainerInput } from "../story/container.ts";
 import { liveState, type LiveState } from "../story/live-run.ts";
 import { awakeTime } from "../story/run-limits.ts";
 import { bwrapBaseArgs } from "../story/sandbox.ts";
@@ -85,7 +85,7 @@ export async function listContainers(bin: string, label: string, conf?: string):
   const output = await podmanCall(bin, ["ps", "--all", "--filter", `label=${label}`, "--format", "json"], conf);
   if (output === null) return null;
   try {
-    return (JSON.parse(output || "[]") as Record<string, unknown>[]).map(listed);
+    return (JSON.parse(output) as Record<string, unknown>[]).map(listed);
   } catch {
     return null;
   }
@@ -115,9 +115,10 @@ async function stopContainer(bin: string, name: string, conf: string): Promise<b
   return found !== null && found.every((item) => !["running", "paused", "stopping"].includes(item.state));
 }
 
-async function turnOf(bin: string, own: string | null, max: number, conf?: string): Promise<"go" | "wait" | Problem> {
+async function turnOf(bin: string, own: string | null, max: number, conf?: string): Promise<"go" | "wait" | "ended" | Problem> {
   const list = await listContainers(bin, "factory.run", conf);
   if (list === null) return problem("CONTAINER_START", "the list of containers cannot be read", 1);
+  if (own !== null && ownEnded(list, own)) return "ended";
   const state = await kernelStates();
   return placeTurn(list.map((item) => ({ ...item, kernel: state(item.pid, item.processStart) })), own, max);
 }
@@ -183,12 +184,10 @@ async function containerInput({ call, runtime }: Attempt, home: string): Promise
   };
 }
 
-/** Runs the container once, in the run folder already made and with the proxy already open. */
-async function runInFolder(attempt: Attempt, input: ContainerInput, login: string, close: () => Promise<void>): Promise<Outcome> {
-  const { call, bin } = attempt;
-  const { settings, invocation, run } = call;
+/** Fills the run folder; returns the nonce the probe of the container has to print. */
+async function fillFolder({ call }: Attempt, input: ContainerInput, login: string): Promise<string> {
+  const { invocation } = call;
   const nonce = randomBytes(8).toString("hex");
-  const conf = join(input.folder, "containers.conf");
   const env = Object.fromEntries(Object.entries(invocation.env).flatMap(([key, value]) => (value === undefined || key === "CLAUDE_CONFIG_DIR" ? [] : [[key, value]])));
   await fillRunFolder({
     folder: input.folder,
@@ -205,8 +204,15 @@ async function runInFolder(attempt: Attempt, input: ContainerInput, login: strin
     },
     user: input,
   });
+  return nonce;
+}
 
-  const place = { waiting: false };
+/** Runs the container once, with its run folder filled and its proxy open. */
+async function runInFolder(attempt: Attempt, input: ContainerInput, nonce: string, close: () => Promise<void>): Promise<Outcome> {
+  const { call, bin } = attempt;
+  const { settings, invocation, run } = call;
+  const conf = join(input.folder, "containers.conf");
+  const place = { waiting: false, ended: false };
   let stopped = false;
   const failures: unknown[] = [];
   const firstLine = async (line: string): Promise<Problem[]> => {
@@ -217,6 +223,10 @@ async function runInFolder(attempt: Attempt, input: ContainerInput, login: strin
     if (turn === "wait") {
       place.waiting = true;
       return [problem("CONTAINER_BUSY", "every place is taken", 1)];
+    }
+    if (turn === "ended") {
+      place.ended = true;
+      return [problem("CONTAINER_START", "the container ended before its prompt", 1)];
     }
     if (turn !== "go") return [turn];
     try {
@@ -256,7 +266,8 @@ async function runInFolder(attempt: Attempt, input: ContainerInput, login: strin
   if (place.waiting) return removed ? { ok: "wait" } : { ok: false, problems: [leftover(run.name)] };
   if (end.refused !== undefined) {
     const stderr = call.mask(end.stderr).slice(0, 300).trim();
-    const problems = end.refused.length > 0 ? [...end.refused] : [problem("CONTAINER_START", `the container gave no report${stderr === "" ? "" : `: ${stderr}`}`, 1)];
+    const reason = place.ended ? `the container ended before its prompt, with code ${String(end.code)}` : "the container gave no report";
+    const problems = !place.ended && end.refused.length > 0 ? [...end.refused] : [problem("CONTAINER_START", `${reason}${stderr === "" ? "" : `: ${stderr}`}`, 1)];
     return { ok: false, problems: removed ? problems : [...problems, leftover(run.name)] };
   }
   const limit = endLimit({ code: end.code, limit: end.limit, stopped });
@@ -276,7 +287,8 @@ async function attemptRun(attempt: Attempt): Promise<Outcome> {
     return { ok: false, problems: [problem("CONTAINER_START", `the run folder cannot be made (${(error as NodeJS.ErrnoException).code ?? "unknown error"})`, 1)] };
   }
   try {
-    const proxy = await attempt.egress({ folder: input.folder, run: call.run, root: call.root, allow: [], mask: call.mask });
+    const nonce = await fillFolder(attempt, input, login.text);
+    const proxy = await attempt.egress({ folder: join(input.folder, "egress"), run: call.run, root: call.root, allow: [], mask: call.mask });
     if (!proxy.ok) return { ok: false, problems: [proxy.problem] };
     let open = true;
     const close = async (): Promise<void> => {
@@ -285,7 +297,7 @@ async function attemptRun(attempt: Attempt): Promise<Outcome> {
       await proxy.close();
     };
     try {
-      return await runInFolder(attempt, input, login.text, close);
+      return await runInFolder(attempt, input, nonce, close);
     } finally {
       await close();
     }
@@ -294,23 +306,33 @@ async function attemptRun(attempt: Attempt): Promise<Outcome> {
   }
 }
 
-/** Waits for a free place with nothing of the run left; `waited` is the time awake already spent. */
-async function awaitPlace(attempt: Attempt, place: { readonly retryMs: number; readonly maxMs: number }, waited: number): Promise<{ readonly waited: number } | Problem> {
-  const max = attempt.call.settings.container.maxRuns;
-  let total = waited;
+/** The time awake since now, until `end`. */
+function stopwatch(): { readonly elapsed: () => number; readonly end: () => void } {
+  let total = 0;
   let last = performance.now();
+  const elapsed = (): number => {
+    const at = performance.now();
+    total = awakeTime(total, at - last);
+    last = at;
+    return total;
+  };
+  // short steps: `awakeTime` counts a long gap as a sleep of the machine
+  const timer = setInterval(elapsed, WAIT_STEP_MS);
+  const end = (): void => {
+    clearInterval(timer);
+  };
+  return { elapsed, end };
+}
+
+/** Waits for a free place with nothing of the run left; null on `go`. */
+async function awaitPlace(attempt: Attempt, place: { readonly retryMs: number; readonly maxMs: number }, elapsed: () => number): Promise<Problem | null> {
+  const max = attempt.call.settings.container.maxRuns;
   for (;;) {
-    // short steps: `awakeTime` counts a long gap as a sleep of the machine
-    for (let left = place.retryMs; left > 0; left -= WAIT_STEP_MS) {
-      await sleep(Math.min(WAIT_STEP_MS, left));
-      const at = performance.now();
-      total = awakeTime(total, at - last);
-      last = at;
-    }
-    if (total >= place.maxMs) return problem("CONTAINER_BUSY", `no place for a container within ${String(place.maxMs / 1000)} seconds`, 1);
+    await sleep(place.retryMs);
+    if (elapsed() >= place.maxMs) return problem("CONTAINER_BUSY", `no place for a container within ${String(place.maxMs / 1000)} seconds`, 1);
     const turn = await turnOf(attempt.bin, null, max);
-    if (turn === "go") return { waited: total };
-    if (turn !== "wait") return turn;
+    if (turn === "go") return null;
+    if (typeof turn !== "string") return turn;
   }
 }
 
@@ -320,12 +342,17 @@ export async function runContainer(call: EngineCall, ports: ContainerPorts = {})
   if (egress === null) return { ok: false, problems: [problem("CONTAINER_PROXY", "no proxy listens for this run", 1)] };
   const place = ports.place ?? { settleMs: 3000, retryMs: 10_000, maxMs: call.settings.timeMs };
   const attempt: Attempt = { call, egress, bin: ports.podman ?? PODMAN, runtime: ports.runtimeFolder ?? userRuntimeFolder(), settleMs: place.settleMs };
-  let waited = 0;
-  for (;;) {
-    const outcome = await attemptRun(attempt);
-    if (outcome.ok !== "wait") return outcome;
-    const turn = await awaitPlace(attempt, place, waited);
-    if (!("waited" in turn)) return { ok: false, problems: [turn] };
-    waited = turn.waited;
+  // from the first lost place on, the starts count in the wait as much as the pauses
+  let wait: ReturnType<typeof stopwatch> | undefined;
+  try {
+    for (;;) {
+      const outcome = await attemptRun(attempt);
+      if (outcome.ok !== "wait") return outcome;
+      wait ??= stopwatch();
+      const refusal = await awaitPlace(attempt, place, wait.elapsed);
+      if (refusal !== null) return { ok: false, problems: [refusal] };
+    }
+  } finally {
+    wait?.end();
   }
 }

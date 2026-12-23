@@ -226,6 +226,11 @@ export function entryProblems(line: string, expected: { readonly nonce: string; 
 const ENDED = ["exited", "stopped", "dead"];
 const NOT_STARTED = ["created", "initialized"];
 
+/** True when the container `own` is no longer there to get its prompt: its end is no lack of a place. Pure. */
+export function ownEnded(containers: readonly { readonly name: string; readonly state: string }[], own: string): boolean {
+  return !containers.some((item) => item.name === own && !ENDED.includes(item.state));
+}
+
 /** Whether the container `own`, or a new one when null, has one of the `max` places. Pure. */
 export function placeTurn(
   containers: readonly { readonly name: string; readonly createdAt: number; readonly state: string; readonly kernel: LiveState }[],
