@@ -1,6 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { repoRoot } from "../../support/temp-workspace.ts";
 
 const GOOD: FakeRun = { write: { [MATH_FILE]: MATH_GOOD } };
 const HALF = "export function half(n: number): number { return n / 2; }";
@@ -31,6 +33,16 @@ const STRICT_CONFIGS = {
   "vitest.integration.config.ts":
     'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["packages/*/test/integration/**/*.test.ts"] } });\n',
 };
+
+const PROFILE = ".factory/profiles/node-ts.yaml";
+
+/** The stack profile of the project, whose unit runner turns coverage on with its own flag. */
+async function coverageFlagProfile(): Promise<string> {
+  const own = withoutTestChecks(await readFile(join(repoRoot, PROFILE), "utf8"));
+  const profile = own.replace('"pnpm vitest run {files}"', '"pnpm vitest run --coverage.enabled=true {files}"');
+  expect(profile).not.toBe(own);
+  return profile;
+}
 
 interface Green {
   readonly code: number;
@@ -86,5 +98,11 @@ describe("REQ-064/S-1 the green step and the verdict on a test run", () => {
     await withStoryRepo(async (repo) => {
       await expectGreen(repo, await green(repo, [GOOD]), 1);
     }, STRICT_CONFIGS);
+  });
+
+  it("REQ-064/S-1/AC-5 a unit runner that turns coverage on with --coverage.enabled=true leaves the story green at the first run", async () => {
+    await withStoryRepo(async (repo) => {
+      await expectGreen(repo, await green(repo, [GOOD]), 1);
+    }, { [PROFILE]: await coverageFlagProfile() });
   });
 });
