@@ -1,6 +1,7 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ACTOR_MISSING, appendLine, fx, jsonLines, stateFiles, STEPS, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { ACTOR_MISSING, appendLine, fx, jsonLines, stateFiles, STEPS, STORY, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const OVERRIDES = ".factory/state/overrides.jsonl";
@@ -121,6 +122,31 @@ describe("REQ-056/S-3 a decision without a declared actor is refused", () => {
       const json = await fx([...correctArgs, "--json"], repo.root, NO_ACTOR);
       expect(json.code, json.stdout + json.stderr).toBe(1);
       expect(JSON.parse(json.stdout)).toEqual({ problems: [ACTOR_MISSING] });
+
+      expect(await stateFiles(repo.root)).toEqual(before);
+    });
+  });
+});
+
+describe("REQ-056/S-5 a decision command is refused inside an agent run", () => {
+  it("REQ-056/S-5/AC-3 an override and an amendment by user are refused under FX_AGENT_RUN and write no state", async () => {
+    await withStoryRepo(async (repo) => {
+      await failingBuild(repo);
+      const story = await readFile(join(repo.root, STORY), "utf8");
+      const amended = story.replace("Double and half.\n", "Double and half. Halving rounds down.\n");
+      expect(amended).not.toBe(story);
+      await writeFile(join(repo.root, STORY), amended);
+      const before = await stateFiles(repo.root);
+
+      for (const args of [
+        ["gate", "override", "build", TARGET, "--reason", REASON, "--cause", "test"],
+        ["spec", "amend", TARGET, "--reason", "AC-1 held before any code"],
+      ]) {
+        const result = await fx(args, repo.root, { FX_ACTOR: "user", FX_AGENT_RUN: "1" });
+        const label = `${args.join(" ")}\n${result.stdout}${result.stderr}`;
+        expect.soft(result.code, label).toBe(1);
+        expect.soft(result.stdout + result.stderr, label).toContain("ACTOR_AGENT_RUN");
+      }
 
       expect(await stateFiles(repo.root)).toEqual(before);
     });

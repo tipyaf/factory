@@ -151,10 +151,14 @@ export interface SessionOutcome {
   readonly problems: readonly Problem[];
 }
 
-/** Runs `call` with the fake `claude` as the engine's binary and `user` as the declared actor, then restores the environment. */
+/**
+ * Runs `call` with the fake `claude` as the engine's binary and `user` as the declared actor, then restores the environment.
+ * `FX_AGENT_RUN` is removed around the call, so that a test behaves the same inside an agent run.
+ */
 export async function withFake<T>(fake: FakeClaude, call: () => Promise<T>): Promise<T> {
   const env = { FX_ACTOR: "user", ...fake.env };
-  const saved = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  const saved = Object.fromEntries(["FX_AGENT_RUN", ...Object.keys(env)].map((name) => [name, process.env[name]]));
+  Reflect.deleteProperty(process.env, "FX_AGENT_RUN");
   Object.assign(process.env, env);
   try {
     return await call();

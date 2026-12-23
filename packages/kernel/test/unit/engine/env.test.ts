@@ -81,6 +81,13 @@ describe("REQ-015/S-6 agents receive an allowlisted environment", () => {
   });
 });
 
+describe("REQ-056/S-5 an agent run has no actor", () => {
+  it("REQ-056/S-5/AC-1 drops FX_ACTOR and keeps PATH and the other FX_ variables", () => {
+    const env = { PATH: "/usr/bin", FX_ACTOR: "user", FX_CLAUDE_BIN: "/opt/claude", FX_ACTOR_NOTE: "kept" };
+    expect(agentEnv(env)).toStrictEqual({ PATH: "/usr/bin", FX_CLAUDE_BIN: "/opt/claude", FX_ACTOR_NOTE: "kept", ...REGISTRY });
+  });
+});
+
 describe("REQ-026/S-1 proof commands keep the sandbox's variables", () => {
   it("REQ-026/S-1/AC-11 keeps GIT_CONFIG_GLOBAL and XDG_CONFIG_HOME, and still drops a token", () => {
     const env = { PATH: "/usr/bin", GIT_CONFIG_GLOBAL: "/dev/null", XDG_CONFIG_HOME: "/t", GH_TOKEN: "x" };

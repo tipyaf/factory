@@ -36,3 +36,18 @@ describe("REQ-056/S-3 the actor the environment declares", () => {
     expect(invalid).not.toHaveProperty("actor");
   });
 });
+
+describe("REQ-056/S-5 an agent run declares no actor", () => {
+  it("REQ-056/S-5/AC-2 the agent run marker refuses any actor, whatever its value", () => {
+    const refused = {
+      problem: {
+        code: "ACTOR_AGENT_RUN",
+        message: "this command records a decision and cannot run inside an agent run (FX_AGENT_RUN is set)",
+        line: 1,
+      },
+    };
+    expect(declaredActor({ FX_AGENT_RUN: "1", FX_ACTOR: "user" })).toEqual(refused);
+    expect(declaredActor({ FX_AGENT_RUN: "", FX_ACTOR: "orchestrator" })).toEqual(refused);
+    expect(declaredActor({ FX_AGENT_RUN: "1" })).toEqual(refused);
+  });
+});
