@@ -1,9 +1,10 @@
 /** A temporary home with a data folder, git checkouts that hold state files, and the core command run in it. */
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
 import { secretFingerprint } from "@factory/kernel/src/check/secrets.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
@@ -67,18 +68,19 @@ export function dataFolder(home: string): string {
 
 /** Runs the command entry with this home. */
 export async function core(home: string, args: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<Run> {
-  return await runOf(process.execPath, [MAIN, ...args], { ...process.env, ...env, HOME: home });
+  return await finished(spawn(process.execPath, [MAIN, ...args], { env: { ...process.env, ...env, HOME: home }, stdio: ["ignore", "pipe", "pipe"] }));
 }
 
 /** Runs the command entry as on a disk that fills up: a write that takes a file past `blocks` of 1024 bytes fails. */
 export async function coreOnFullDisk(home: string, args: readonly string[], blocks: number): Promise<Run> {
-  // The two paths go through the environment, so that no path is part of the shell's command.
-  const script = `ulimit -f ${String(blocks)} && exec "$NODE_UNDER_TEST" "$ENTRY_UNDER_TEST" "$@"`;
-  return await runOf("bash", ["-c", script, "bash", ...args], { ...process.env, HOME: home, NODE_UNDER_TEST: process.execPath, ENTRY_UNDER_TEST: MAIN });
+  // The command line holds only names made here: the paths and arguments go through the environment, so the shell reads none of them.
+  const passed = Object.fromEntries([process.execPath, MAIN, ...args].map((value, index) => [`PASSED_${String(index)}`, value]));
+  const words = Array.from({ length: args.length + 2 }, (_, index) => `"$PASSED_${String(index)}"`);
+  const script = `ulimit -f ${String(blocks)} && exec ${words.join(" ")}`;
+  return await finished(spawn("bash", ["-c", script], { env: { ...process.env, ...passed, HOME: home }, stdio: ["ignore", "pipe", "pipe"] }));
 }
 
-async function runOf(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<Run> {
-  const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+async function finished(child: ChildProcessByStdio<null, Readable, Readable>): Promise<Run> {
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
   child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));

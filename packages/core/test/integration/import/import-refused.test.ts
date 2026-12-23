@@ -221,6 +221,16 @@ const PLACES: readonly Refusal[] = [
     },
   },
   {
+    name: "a main branch name that is a secret (REQ-060, verify-pr-207 L-2)",
+    change: ({ one }) => {
+      writeProject(one, "alpha", TOKEN);
+      return [`MAIN_UNREADABLE ${join(one, ".factory/project.yaml")}:1`];
+    },
+    also: ({ home }) => {
+      expect(JSON.stringify([rowsOf(home, "SELECT * FROM imports"), rowsOf(home, "SELECT * FROM checkouts")])).not.toContain(TOKEN);
+    },
+  },
+  {
     name: "a main branch name that holds a NUL character, and a malformed line in another checkout",
     change: ({ one, two }) => {
       write(one, ".factory/project.yaml", 'project:\n  id: alpha\n  repositories:\n    - { main_branch: "a\\0b" }\n');

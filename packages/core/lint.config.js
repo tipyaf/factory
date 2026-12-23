@@ -1,10 +1,11 @@
 // @ts-check
-/** The refusals of packages/core (REQ-059). The patterns are relative to the root config, which spreads this list last. */
+/** The refusals of packages/core (REQ-059, REQ-060). The patterns are relative to the root config, which spreads this list last. */
 
 const HOST = "packages/*/test/integration/host/**";
 const DATABASE = "packages/core/src/db/database.ts";
 const BOUNDARY = "packages/core/src/rules/boundary.ts";
 const CORE_TESTS = "packages/core/test/**";
+const SERVER = "packages/core/src/api/server.ts";
 const CORE_SRC = "packages/core/src/**";
 const KERNEL = "packages/kernel/**";
 
@@ -18,10 +19,23 @@ const YAML_MESSAGE = "Only src/rules/boundary.ts parses.";
 const PARSE_MESSAGE = "Only src/rules/boundary.ts calls JSON.parse; JSON is used as JSON.stringify only.";
 const SQL_MESSAGE = "SQL is a fixed text or a member named sql.";
 
+const NETWORK_MESSAGE = "packages/core sends no request and opens no connection.";
+const SERVER_MESSAGE = "Only src/api/server.ts imports node:http, for createServer and types.";
+const NETWORK_GLOBALS = ["fetch", "WebSocket", "EventSource"];
+// The global object is refused as a whole: a copy, a cast or a chain of it would hide the name of a network global.
+const GLOBAL_OBJECT_MESSAGE = "packages/core does not use the global object, which reaches the network globals.";
+const GLOBAL_OBJECTS = ["globalThis", "global"];
+const NETWORK_MODULE = "^(node:)?(http|https|http2|net|tls|dgram)(/|$)|^undici(/|$)";
+// In the server file, `node:http` is left to `serverHttp`.
+const NOT_SERVER_HTTP = "^http(/|$)|^node:http/|^(node:)?(https|http2|net|tls|dgram)(/|$)|^undici(/|$)";
+
 const sqliteImport = { name: "node:sqlite", message: SQLITE_MESSAGE };
 const moduleImports = ["node:module", "module"].map((name) => ({ name, message: MODULE_MESSAGE }));
 const yamlImport = { regex: "^yaml(/|$)", message: YAML_MESSAGE };
 const coreImport = { regex: CORE_MODULE, message: CORE_MESSAGE };
+const networkImport = { regex: NETWORK_MODULE, message: NETWORK_MESSAGE };
+const serverNetworkImport = { regex: NOT_SERVER_HTTP, message: NETWORK_MESSAGE };
+const serverHttp = { name: "node:http", allowImportNames: ["createServer"], allowTypeImports: true, message: SERVER_MESSAGE };
 
 /** A selector of `import()` of a module whose name matches `pattern`; esquery cannot hold a bare slash. */
 function dynamicImport(pattern, message) {
@@ -59,6 +73,7 @@ const parseCalls = [
   ...text("JSON", PARSE_MESSAGE),
 ];
 const yamlCalls = dynamicImport("^yaml(/|$)", YAML_MESSAGE);
+const networkCalls = dynamicImport(NETWORK_MODULE, NETWORK_MESSAGE);
 const FIXED_SQL = "Literal, TemplateLiteral[expressions.length=0], MemberExpression[computed=false][property.name='sql']";
 const builtSql = [
   "[callee.property.name=/^(prepare|exec)$/]",
@@ -75,18 +90,29 @@ function syntax(files, selectors, ignores = []) {
   return { files, ignores: [HOST, ...ignores], rules: { "no-restricted-syntax": ["error", ...selectors] } };
 }
 
+function globals(files) {
+  const refused = [
+    ...NETWORK_GLOBALS.map((name) => ({ name, message: NETWORK_MESSAGE })),
+    ...GLOBAL_OBJECTS.map((name) => ({ name, message: GLOBAL_OBJECT_MESSAGE })),
+  ];
+  return { files, rules: { "no-restricted-globals": ["error", ...refused] } };
+}
+
 export default [
   imports(["packages/**/*.ts", "scripts/**/*.ts"], [sqliteImport], [], [DATABASE, CORE_TESTS]),
   imports([KERNEL], [], [coreImport]),
   imports([`${KERNEL}/*.ts`], [sqliteImport], [coreImport]),
-  imports([CORE_SRC], [sqliteImport, ...moduleImports], [yamlImport]),
-  imports([BOUNDARY], [sqliteImport, ...moduleImports]),
-  imports([DATABASE], moduleImports, [yamlImport]),
+  imports([CORE_SRC], [sqliteImport, ...moduleImports], [yamlImport, networkImport]),
+  imports([SERVER], [sqliteImport, ...moduleImports, serverHttp], [yamlImport, serverNetworkImport]),
+  imports([BOUNDARY], [sqliteImport, ...moduleImports], [networkImport]),
+  imports([DATABASE], moduleImports, [yamlImport, networkImport]),
+
+  globals([CORE_SRC]),
 
   syntax(["packages/**/*.ts"], sqliteCalls, [DATABASE, CORE_TESTS]),
   syntax([KERNEL], coreCalls),
   syntax([`${KERNEL}/*.ts`], [...sqliteCalls, ...coreCalls]),
-  syntax([CORE_SRC], [...sqliteCalls, ...loaderCalls, ...parseCalls, ...yamlCalls]),
-  syntax([BOUNDARY], [...sqliteCalls, ...loaderCalls]),
-  syntax([DATABASE], [...loaderCalls, ...parseCalls, ...yamlCalls, ...builtSql]),
+  syntax([CORE_SRC], [...sqliteCalls, ...loaderCalls, ...parseCalls, ...yamlCalls, ...networkCalls]),
+  syntax([BOUNDARY], [...sqliteCalls, ...loaderCalls, ...networkCalls]),
+  syntax([DATABASE], [...loaderCalls, ...parseCalls, ...yamlCalls, ...networkCalls, ...builtSql]),
 ];

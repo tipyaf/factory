@@ -18,8 +18,19 @@ export function scanProblems({ path, lines, allow, env, today }: {
 }): Problem[] {
   const made = secretRules({ env, allowText: allow, today });
   if ("problems" in made) return [...made.problems];
-  const inputs = lines.map(({ line, text }) => ({ name: path, file: true, line, text }));
+  const input = (line: number, text: string) => ({ name: path, file: true, line, text });
+  // A JSON escape can hide a value from the scan of the raw line: a decoded field that the line does not show is scanned too.
+  const inputs = lines.flatMap(({ line, text, level, target }) => {
+    const hidden = [level, target ?? ""].filter((value) => !text.includes(value));
+    return [input(line, text), ...hidden.map((value) => input(line, value))];
+  });
   return secretProblems(findSecrets(inputs, made.rules)).map((problem) => ({ ...problem, code: "RECORD_SECRET" }));
+}
+
+/** Whether a name that a message or the copy would hold is a secret; an allow file does not count. */
+export function holdsSecret(text: string, env: Readonly<Record<string, string | undefined>>): boolean {
+  const made = secretRules({ env, allowText: undefined, today: "" });
+  return "problems" in made || findSecrets([{ name: "name", file: false, line: 1, text }], made.rules).length > 0;
 }
 
 /** The problems of an allow file, naming its checkout: a recorded failure keeps no path. */

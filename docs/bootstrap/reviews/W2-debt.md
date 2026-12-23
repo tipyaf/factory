@@ -106,6 +106,16 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | N-35 | LOW | Readers that hide a broken project.yaml: gates.verify, loop config, budget, context config; unreadable file read as absent | `story/config.ts` | W3 debt-kernel |
 | N-42 | MEDIUM | Nested `fx` inside bwrap refuses its toolchain check. Raised from LOW on 2026-12-23 (REQ-063): on Linux, a kernel story whose own tests or impacted tests start `fx` cannot go green, in a container or not. Measured in the box: `integration/story/red.test.ts` fails 13 of 13 in the agent's sandbox and in the kernel's own test command, because `bwrap` and `socat` are not owned by root in a user namespace. Such a story is built on the Mac. Projects whose tests do not start `fx` are not touched | `host/command-sandbox-own-tests.test.ts:32-35` | W3 debt-tests |
 
+## Rows added during W3
+
+| id | severity | defect | file:line | decision |
+|---|---|---|---|---|
+| C-1 | LOW | The data folder check reads mode bits only: an access list that opens a `0700` folder is not seen, and a parent folder that others can write is not judged. The database and the API socket share the hole (REQ-060, step 1) | `packages/core/src/rules/data-path.ts` | W3 debt-security |
+| C-2 | LOW | A linked worktree is accepted as a source once its `.git` file is rewritten to `gitdir: <repository>/.git` (verify-pr-207 L-3). It takes an operator who lists the worktree. A story's run cannot do it, by reading: its file tools hold `.git` read-only (`engine/claude-code-run.ts:299`) and its commands may not write the worktree's `.git` (`loop/sandboxed.ts:255`) | `packages/core/src/rules/sources.ts:60` | W3 debt-security |
+| C-3 | MEDIUM | The red gate drops the unsafe-type lint messages of a test file that imports a module not written yet, so a real one, with no link to that module, is seen only at green. The developer cannot correct a test file: the story stops (REQ-060/S-4, one run lost, 1.62 USD) | `packages/kernel/src/loop/red.ts` (`redLint`) | open; not in REQ-064 (once C-4 is corrected it costs a dispute, not a story) |
+| C-4 | MEDIUM | At green, the factory opens a dispute by itself for a failed check in the story's test files only, not for one in a support file under `test/support` that the same red wrote. The story stops with `CHECK_OUT_OF_REACH` instead of going back to the test author (REQ-060/S-4) | `packages/kernel/src/loop/green.ts` (`lintDisputeOf`, `reachStop`) | REQ-064/S-2, W3 |
+| C-5 | LOW | The architecture of REQ-060 still says that the server's lock is "an exclusive transaction". S-5 and the code say `BEGIN IMMEDIATE`, for a proven reason: with an exclusive one, two starts at the same moment can both be refused with no server running. Not corrected here: the gate of each of the 5 stories depends on that file (about 2 USD) | `.factory/requests/REQ-060/architecture.md:102` | with the next amend of REQ-060, if there is one |
+
 ## Other W3 work from the close-out
 
 | id | severity | defect | file:line | decision |

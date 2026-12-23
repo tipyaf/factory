@@ -35,6 +35,15 @@ export interface CopyStatus {
   readonly reasons: readonly Problem[];
 }
 
+/** The JSON of `core status`. */
+export interface StatusReport {
+  readonly state: CopyStatus["state"];
+  readonly epoch: string | null;
+  readonly lastImport: LastImport | null;
+  readonly checkouts: readonly ReportedCheckout[];
+  readonly problems: readonly Problem[];
+}
+
 /** What a checkout of the list shows now; `null` for what is not known. */
 export interface ObservedCheckout {
   readonly path: string;
