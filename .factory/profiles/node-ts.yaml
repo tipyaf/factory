@@ -7,6 +7,7 @@ runners:
 mutation: { tool: stryker, command: "pnpm mutation" }
 rules:
   - { id: CODE-001, check: "pnpm typecheck && pnpm lint" }
+  - { id: SEC-001, check: "node packages/kernel/src/cli/main.ts check secrets --files {changed}" }
 forbidden_patterns: ["eslint-disable", "@ts-ignore", "@ts-expect-error", "\\.skip\\(", "\\.only\\(", "\\.todo\\("]
 test_checks:
   - { id: TST-003, check: "node scripts/check-tests.ts" }
