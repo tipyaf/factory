@@ -2853,3 +2853,5 @@
 {"at":"2026-12-23T10:43:10.323Z","level":"L1","target":"REQ-059/S-4","step":"verify","run_id":"run-20261223T104310183Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-23T10:44:04.672Z","level":"L1","target":"REQ-059/S-5","step":"verify","run_id":"run-20261223T104404597Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-23T10:44:22.045Z","level":"L1","target":"REQ-059","step":"verify","run_id":"run-20261223T104421972Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-23T11:21:43.393Z","level":"L1","target":"REQ-060","step":"breakdown_written","result":"pass","files":[".factory/requests/REQ-060/breakdown.md",".factory/requests/REQ-060/checklists/breakdown.yaml"]}
+{"at":"2026-12-23T11:21:58.431Z","level":"L1","target":"REQ-060","step":"verify","run_id":"run-20261223T112158355Z-0000","stage":"breakdown","result":"pass"}
