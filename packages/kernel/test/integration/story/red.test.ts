@@ -5,6 +5,7 @@ import { openStory } from "../../../src/loop/story-context.ts";
 import { runStoryTests } from "../../../src/loop/story-tests.ts";
 import { fakeClaude, fx, git, jsonLines, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
+import { commitHostTest, expectHostTestAt, expectTestsRecord, testFilesAt } from "../../support/tests-record.ts";
 
 const TEST_FILE = "packages/kernel/test/unit/math.test.ts";
 
@@ -41,7 +42,9 @@ describe("REQ-004/S-3 red step and red gate", () => {
       expect(await git(["status", "--porcelain"], result.worktree)).toBe("");
       const steps = await jsonLines(repo.root, STEPS);
       expect(steps.map((record) => record["step"])).toEqual(["started", "red"]);
-      expect(Object.keys(steps[1]?.["fingerprints"] as Record<string, string>).sort()).toEqual(["packages/kernel/test/support/helper.ts", TEST_FILE]);
+      const tip = await git(["rev-parse", "fx/REQ-010/S-1"], repo.root);
+      expect(Object.keys(await testFilesAt(repo.root, tip)).sort()).toEqual(["packages/kernel/test/support/helper.ts", TEST_FILE]);
+      await expectTestsRecord(repo.root, steps[1], tip);
       expect(result.prompts).toHaveLength(1);
       expect(result.prompts[0]).toContain("### AC-2 — Halves");
       expect(result.prompts[0]).toContain("Every test names the full ID of the AC it proves.");
@@ -103,6 +106,28 @@ describe("REQ-004/S-3 red step and red gate", () => {
       const result = await red(repo, [{ write: { [TEST_FILE]: other } }]);
       expect(result.code).toBe(1);
       expect(result.stdout).toContain(`RED_LOAD_ERROR ${TEST_FILE}`);
+    });
+  });
+});
+
+describe("REQ-056/S-2 the red record", () => {
+  it("REQ-056/S-2/AC-1 holds one fingerprint of the test files without the host test, and the red commit", async () => {
+    await withStoryRepo(async (repo) => {
+      const support = "packages/kernel/test/support/numbers.ts";
+      const start = await fx(["story", "start", TARGET], repo.root);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      await commitHostTest(join(repo.worktrees, "REQ-010-S-1"));
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { ...GOOD.write, [support]: "export const two = 2;\n" } }]);
+      const result = await fx(["story", "red", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+
+      const tip = await git(["rev-parse", "fx/REQ-010/S-1"], repo.root);
+      expect(await git(["log", "-1", "--format=%s", tip], repo.root)).toBe(`test(${TARGET}): red`);
+      await expectHostTestAt(repo.root, tip);
+      expect(Object.keys(await testFilesAt(repo.root, tip))).toEqual(expect.arrayContaining([support, TEST_FILE]));
+      const record = (await jsonLines(repo.root, STEPS)).find((row) => row["target"] === TARGET && row["step"] === "red");
+      expect(record?.["story"]).toMatch(/^sha256:[0-9a-f]{64}$/);
+      await expectTestsRecord(repo.root, record, tip);
     });
   });
 });

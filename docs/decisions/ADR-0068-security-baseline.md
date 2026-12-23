@@ -4,6 +4,7 @@
 - Date: 2026-12-13
 - Builds on: ADR-0008, ADR-0009, ADR-0010, ADR-0022, ADR-0025, ADR-0027, ADR-0031, ADR-0036, ADR-0061, ADR-0062, ADR-0065
 - Amends: ADR-0058 and ADR-0040 (authentication: no local accounts, no passwords, no two-factor plugin, no SSO plugin in the MVP; section 3), ADR-0028 (security alerts are immediate, not in the daily digest; section 7), design section 10 (authentication paragraph) and design section 11 (secrets paragraph) for the MVP
+- Amended: 2026-12-23 (section 4, network exposure before and after the login; see Amendments)
 - Checklist: [security-checklist-w3-w5.md](../analyses/security-checklist-w3-w5.md) — every rule below has a `SEC-nnn` id there, which lot specs cite
 
 ## Context
@@ -43,7 +44,7 @@ Rationale: outside the repository a `.env` cannot be added by `git add -A`, copi
 - **fails closed at start**: missing or malformed variable, a value equal to the `.env.example` placeholder or to a known default (`postgres`, `password`, `changeme`…), an unknown variable in the file (typo), the file's mode wider than `0600` or its directory wider than `0700`, the file inside a git working tree → the process exits with a message naming the variable and the rule, **never the value**;
 - reads the file into memory and **does not copy secrets into `process.env`**, so no child process inherits them;
 - returns secrets wrapped in a `Secret` type whose `toString`, `toJSON` and `util.inspect` print `[redacted:<NAME>]`; only an explicit `reveal()` gives the value, and a lint rule limits `reveal()` to an allowlisted set of modules (the database client, the auth setup, the push sender, the GitHub client);
-- **no secret variable name starts with `FX_`**: `agentEnv` passes every `FX_*` variable to agents, so the loader refuses a schema that declares one.
+- **no secret variable name starts with `FX_`**: `agentEnv` passes every `FX_*` variable except `FX_ACTOR` (REQ-056) to agents, so the loader refuses a schema that declares one.
 
 **1.3 Where a secret must never appear.** Git history (any branch), PR titles and bodies, issues and comments, state records (`.factory/state/*.jsonl` while they exist, then the database tables that replace them), operational logs, the security audit log, agent prompts, agent environments, agent output files (`.fx/`), engine raw outputs (`.factory/state/raw/`), SSE events, push payloads, error responses, CI logs and CI configuration.
 
@@ -168,7 +169,7 @@ Its acceptance test runs a real agent invocation and proves that reading `~/.ssh
 - **Lockfile frozen** (`--frozen-lockfile`, as today) in CI and in every factory install; exact versions in `package.json` (no ranges), as today.
 - **Dependency audit** in CI: `pnpm audit --audit-level high` fails the build; an exception lives in `.factory/security/audit-allow.yaml` with the advisory id, reason and expiry date (at most 30 days).
 - **Update policy**: Dependabot for npm and GitHub Actions, weekly, grouped, **never auto-merged**; security updates reviewed within 7 days (48 hours for critical); `minimumReleaseAge` in `pnpm-workspace.yaml` (3 days) so a freshly published, possibly compromised version is not taken at once.
-- **GitHub Actions pinned by full commit SHA** (as today), with the version in a comment; a check refuses an unpinned `uses:`. A workflow linter (zizmor or actionlint, pinned) runs in CI.
+- **GitHub Actions pinned by full commit SHA** (as today), with the version in a comment; a check refuses an unpinned `uses:`. A workflow linter (zizmor or actionlint, pinned) runs in CI. Lot 3.0 takes zizmor (need: SEC-114, it flags an unpinned `uses:`, which actionlint does not; maintenance: active, MIT; exit: remove one CI step).
 - **Minimal workflow permissions**: `permissions: contents: read` at the top of every workflow, raised per job only when needed; `persist-credentials: false` on checkout; no `pull_request_target` that checks out PR code; no self-hosted runner for this public repository; `timeout-minutes` on every job.
 - **No secret in CI beyond `GITHUB_TOKEN`.** In particular never a model API key: the engine runs on the user's subscription login, never on an API key (ADR-0065), and CI never runs agents. A deployment workflow (W5) uses a GitHub environment with a required reviewer and its own scoped secrets, added by an amendment of this ADR.
 - **Code scanning**: GitHub CodeQL default setup for JavaScript/TypeScript (free on a public repository), set by the user.
@@ -224,6 +225,12 @@ Its acceptance test runs a real agent invocation and proves that reading `~/.ssh
 - Design section 10's "local accounts with strong password policy and MFA, plus OIDC SSO" and design section 11's "secrets stored encrypted at rest" are amended for the MVP by sections 3 and 1.1.
 - Costs: a few more stories (one for the engine sandbox, six for the foundations lot, the container work in the Runner lot, the passkey step-up in W5), a slower first sign-in setup (allowlist command), sensitive actions only from the local CLI during W4, and a passkey prompt for sensitive actions from W5.
 - Each section is re-checked at every wave review; library facts (Better Auth, Postgres, Claude Code) are re-checked when their version is pinned.
+
+## Amendments
+- Amendment 2026-12-23 (orchestrator ruling R-A1-2, checkpoint A1, under the user's mandate of 2026-12-22), section 4, network exposure. Loopback alone does not stop another local process, nor a web page through DNS rebinding.
+  - **Until W4's login lot lands**, the core listens only on a Unix socket in a `0700` folder, with no TCP port, and no route changes state. A browser cannot open the socket.
+  - **From the login lot on**, the core may open TCP on `127.0.0.1` as section 4 says, with the login required on every route and every request refused unless its `Host` is on an exact allowlist.
+  - The items are SEC-052 and SEC-060. When the other items are built is in the checklist's "Lots" column.
 
 ## Options not taken
 - **Network exposure (W5)**: a public internet exposure behind a reverse proxy (more attack surface for a one-user tool; would need its own ADR with stricter limits and lockout). Chosen: private network only (section 4).

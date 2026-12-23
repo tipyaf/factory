@@ -12,7 +12,7 @@ import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { reviewClosed } from "../story/review.ts";
-import { redFingerprints } from "../story/integrity.ts";
+import { redBaseline } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
@@ -57,7 +57,8 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
   const checks = await runChecks(context);
   const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
   const steps = await readSteps(root);
-  const red = redFingerprints(steps, target) === undefined ? [problem("RED_MISSING", `${target} has no red step record`, 1)] : [];
+  const baseline = redBaseline(steps, target);
+  const red = baseline === undefined ? [problem("RED_MISSING", `${target} has no red step record`, 1)] : baseline.kind === "invalid" ? [baseline.problem] : [];
   const items = [
     item("red-gate-passed", red),
     item("tests-intact", integrity),

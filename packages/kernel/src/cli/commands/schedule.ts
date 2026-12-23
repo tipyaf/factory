@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { declaredActor } from "../../gate/override.ts";
 import { projectLevel, gitUser } from "./gate.ts";
 import { readLease, requestStop } from "../../loop/schedule-lock.ts";
 import { appendStep, readSteps } from "../../state/steps.ts";
@@ -165,7 +166,14 @@ export const scheduleCommand: Command = {
       context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
       return EXIT.usage;
     }
-    if (running !== undefined) return run(root, running, context);
+    if (running !== undefined) {
+      const declared = declaredActor(process.env);
+      if ("problem" in declared) {
+        const { code, message } = declared.problem;
+        return refuse(context, [{ path: "", line: 1, code, message }]);
+      }
+      return run(root, running, context);
+    }
     if (planned) return plan(root, named === "--open-pr", context.json, context);
     if (named !== undefined && !(await stat(join(root, ".factory", "requests", named)).then((info) => info.isDirectory(), () => false))) {
       context.stderr(USAGE);

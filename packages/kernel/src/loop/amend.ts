@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { declaredActor } from "../gate/override.ts";
 import { REQUEST_TARGET } from "../gate/required-items.ts";
 import { gateStatus } from "../gate/run.ts";
 import { projectLevel, recordGate } from "../cli/commands/gate.ts";
@@ -127,6 +128,8 @@ async function requestSteps(root: string, request: string, stories: readonly Ame
 
 /** `fx spec amend`: re-gates the target and its dependents, commits the amendment on the integration branch and records it (REQ-016/S-3). */
 export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
+  const declared = declaredActor(process.env);
+  if ("problem" in declared) return { ok: false, problems: [declared.problem], gates: [], files: [], regated: [], design: false, architecture: false, breakdown: false, superseded: [], verifierSkipped: [] };
   const { root, target, reason } = input;
   const [request = "", story = ""] = target.split("/");
   const destination = input.on ?? request;
@@ -198,7 +201,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const stepsPath = join(root, STEPS_FILE);
   const stepsBefore = await nodeFs.readText(stepsPath);
   const level = await projectLevel(root);
-  await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets, ...(design ? { design: true } : {}), ...(architecture ? { architecture: true } : {}), ...(breakdown ? { breakdown: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) });
+  await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, actor: declared.actor, reason: reason.trim(), files, regated: targets, ...(design ? { design: true } : {}), ...(architecture ? { architecture: true } : {}), ...(breakdown ? { breakdown: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) });
   const records = supersededReviews({ steps: await readSteps(root), targets, reason, at, level });
   const restore = async (): Promise<void> => {
     if (before === undefined) await rm(recordsPath, { force: true });

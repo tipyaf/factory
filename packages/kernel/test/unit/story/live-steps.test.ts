@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redFingerprints } from "../../../src/story/integrity.ts";
+import { redBaseline } from "../../../src/story/integrity.ts";
 import { reviewClosed } from "../../../src/story/review.ts";
 import { nextAfterGreen, openDefect } from "../../../src/story/run.ts";
 import { hasStep, liveSteps, type StepRecord } from "../../../src/story/steps.ts";
@@ -54,9 +54,9 @@ describe("REQ-034/S-2 the live view of the steps", () => {
   });
 
   it("REQ-034/S-2/AC-2 the loop's readers find no red, review or defect of the old attempt", () => {
-    expect(redFingerprints(RECORDS, S1)).toEqual({ a: "1" });
+    expect(redBaseline(RECORDS, S1)).toEqual({ kind: "files", fingerprints: { a: "1" } });
     const result = live(RECORDS);
-    expect(redFingerprints(result, S1)).toBeUndefined();
+    expect(redBaseline(result, S1)).toBeUndefined();
     expect(hasStep(result, S1, "review")).toBe(false);
     expect(openDefect(result, [], S1)).toBeUndefined();
   });
@@ -76,6 +76,6 @@ describe("REQ-034/S-2 the live view of the steps", () => {
     const result = live(records);
     expect(nextAfterGreen(result, S1)).toBe("review");
     expect(reviewClosed(result, S1)).toBe(false);
-    expect(redFingerprints(result, S1)).toEqual({ a: "3" });
+    expect(redBaseline(result, S1)).toEqual({ kind: "files", fingerprints: { a: "3" } });
   });
 });

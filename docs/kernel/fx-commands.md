@@ -20,6 +20,30 @@ Global flags must appear before the command name (`run.ts:23-33`). Exit codes sh
 
 Commands (from `fx help` output): `help`, `check`, `gate`, `inbox`, `level`, `question`, `runs`, `spec`, `state`, `story` — registered in `packages/kernel/src/cli/commands.ts:12-24`. Commands added since that capture each have their own section below, with their own date.
 
+## Commands that need a declared actor
+
+A command that records a decision says who made it (REQ-056). Write the actor in front of the command: `FX_ACTOR=user fx ...` when you type it yourself, `FX_ACTOR=orchestrator fx ...` in a Claude session that pilots the work. **Never set it in a shell profile**: a Claude session started from that shell would inherit it and its decisions would be recorded as yours.
+
+| Command | When the actor is checked | Record that names it |
+|---|---|---|
+| `fx gate override` | after the usage check, before any state file is read | `overrides.jsonl` |
+| `fx story correct` | before the story is opened | `corrections.jsonl` |
+| `fx story retry`, `fx story restart` | before the story is opened | `overrides.jsonl` |
+| `fx spec amend` | before any write or agent run | `amendments.jsonl` |
+| `fx spec breakdown`, `architect`, `write` (not with `--no-gate`) | before any agent run | `amendments.jsonl` |
+| `fx design <REQ-nnn>` (not with `--no-gate`, not `validate`) | before the terminal check and any agent run | `amendments.jsonl` |
+| `fx schedule run` | before the lease; its children inherit the value | none of its own |
+
+Every other command needs no actor, `fx story run` and `fx request run` included. A refusal exits 1 and writes nothing:
+
+| Code | Cause |
+|---|---|
+| `ACTOR_MISSING` | `FX_ACTOR` is unset or empty. |
+| `ACTOR_INVALID` | `FX_ACTOR` is neither `user` nor `orchestrator`. |
+| `ACTOR_AGENT_RUN` | `FX_AGENT_RUN` is set: the command runs inside an agent run, where no decision is made. An agent run never receives `FX_ACTOR`. |
+
+The actor is a declaration, not a proof, and the refusal inside an agent run stops a mistake, not an attack: the sandbox of the run is what denies the write to the main checkout.
+
 ## `fx help`
 
 - Usage: `fx help` (a bare `fx` with no arguments prints the same list, `run.ts:34-37`).
@@ -91,7 +115,7 @@ usage:
   fx design validate <REQ-nnn>
 ```
 
-- Purpose: design a request (REQ-032).
+- Purpose: design a request (REQ-032). The session needs [a declared actor](#commands-that-need-a-declared-actor), unless `--no-gate` is given.
 
 | Subcommand or option | Effect |
 |---|---|
@@ -117,7 +141,7 @@ Stages: `specs` and `build` (`packages/kernel/src/gate/required-items.ts:2`, lis
 | `status <REQ-nnn/S-n>` | Shows, per stage, "pass <time>", "(overridden)" or "no valid gate" (`gate.ts:50-53`) | `gate.ts:43-57` |
 | `override <stage> <REQ-nnn/S-n> ...` | Records an override of a stage gate (REQ-003/S-5) | `gate.ts:72-101`, `gate.ts:181` |
 
-Options for `override`: `--reason "<text>"` and `--cause code|test|spec|environment|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `gate.ts:74`). `--json` is global only (`gate.ts:47`, `gate.ts:92`, `gate.ts:98` read `context.json`).
+Options for `override`: `--reason "<text>"` and `--cause code|test|spec|environment|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `gate.ts:74`). It needs [a declared actor](#commands-that-need-a-declared-actor). `--json` is global only (`gate.ts:47`, `gate.ts:92`, `gate.ts:98` read `context.json`).
 
 ## `fx inbox`
 
@@ -238,7 +262,7 @@ usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule
        fx schedule hold REQ-nnn [--reason <text>] | fx schedule resume REQ-nnn | fx schedule stop
 ```
 
-- Purpose: start requests in an order the kernel computes, and show where each stands (REQ-033).
+- Purpose: start requests in an order the kernel computes, and show where each stands (REQ-033). `run` needs [a declared actor](#commands-that-need-a-declared-actor); the other subcommands do not.
 
 | Subcommand or option | Effect |
 |---|---|
@@ -263,7 +287,7 @@ usage: fx spec check [request-folder]
 | `check` | `[request-folder]` — optional path; must be an existing directory (`spec-check.ts:59-63`) | "checks rules and one request folder, or every request (REQ-002/S-6)" | `spec-check.ts:42` |
 | `amend` | `<REQ-nnn/S-n>`, `--reason "<text>"` (both required, `spec-check.ts:16`) | Amends a story spec and re-gates (`amendSpec`, `spec-check.ts:25`; prints "amended ... re-gated ...", `spec-check.ts:36`) | `spec-check.ts:11-40` |
 
-Options: `--reason "<text>"` for `amend`; `--json` is accepted globally and as a trailing argument of `amend` (`spec-check.ts:12-14`).
+Options: `--reason "<text>"` for `amend`; `--json` is accepted globally and as a trailing argument of `amend` (`spec-check.ts:12-14`). `amend` needs [a declared actor](#commands-that-need-a-declared-actor), and so do `fx spec breakdown`, `architect` and `write` without `--no-gate`.
 
 ## `fx state`
 
@@ -329,3 +353,20 @@ usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-
 Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).
 
 Options: `--json` is global only (`story.ts:37` reads `context.json`).
+
+`correct`, `retry` and `restart` need [a declared actor](#commands-that-need-a-declared-actor).
+
+### The check of the tests after red
+
+The latest `red`, `review_red` or accepted `ruling` record of the story decides alone, and never an earlier one. It holds one sha256 fingerprint of the files under the component's `test/` folder (host tests left out) and the commit that holds them (REQ-056). A record written before REQ-056 holds one hash per file and is still read.
+
+| Code | Cause |
+|---|---|
+| `TEST_CHANGED`, `TEST_DELETED`, `TEST_ADDED` | The fingerprint differs; the comparison with the recorded commit names the files. |
+| `RED_COMMIT_UNREADABLE` | The fingerprint differs and the recorded commit cannot be read, so no file is named. |
+| `RED_COMMIT_MISMATCH` | The fingerprint differs, but the files do not differ from the recorded commit: the record does not describe its commit. |
+| `RED_RECORD_INVALID` | The latest record has no fingerprint, or a malformed fingerprint or commit. There is no fallback to an earlier record. |
+| `RED_MISSING` | The story has no such record. |
+
+- **The fingerprint alone decides; the commit only names the files.** When the fingerprint matches, the check passes even if the recorded commit cannot be read. An unreadable commit is therefore refused only when the fingerprint differs.
+- **A clone on a kernel older than REQ-056** cannot read a new record: it reports `RED_MISSING` although the red step was done. It refuses, so nothing passes unseen. Update the clone; do not run the red step again.

@@ -45,11 +45,11 @@ export function withBlockedRegistry(env: Readonly<Record<string, string | undefi
   return { ...kept, npm_config_registry: REGISTRY_BLOCKED, NPM_CONFIG_REGISTRY: REGISTRY_BLOCKED, pnpm_config_registry: REGISTRY_BLOCKED };
 }
 
-/** The environment the Claude Code process of an agent runs with: only the allowlisted variables of `env`, and the blocked registry. Pure. */
+/** The environment the Claude Code process of an agent runs with: only the allowlisted variables of `env`, and the blocked registry, never `FX_ACTOR`. Pure. */
 export function agentEnv(env: Readonly<Record<string, string | undefined>> | undefined): Record<string, string> {
   const kept: Record<string, string> = {};
   for (const [name, value] of Object.entries(env ?? {})) {
-    if (value === undefined) continue;
+    if (value === undefined || name === "FX_ACTOR") continue;
     if (PROOF_VARIABLES.includes(name) || AGENT_VARIABLES.includes(name) || name.startsWith(LOCALE_PREFIX) || name.startsWith(FACTORY_PREFIX)) kept[name] = value;
   }
   return withBlockedRegistry(kept) as Record<string, string>;

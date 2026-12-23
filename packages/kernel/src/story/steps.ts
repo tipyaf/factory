@@ -7,6 +7,12 @@ export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" 
 
 export type RulingVerdict = "accepted" | "rejected";
 
+/** The test files of a red record: their one fingerprint, and the full name of the commit that holds them (REQ-056/S-1). */
+export interface TestsRecord {
+  readonly fingerprint: string;
+  readonly commit: string;
+}
+
 /** One line of `steps.jsonl` (REQ-004 notes). */
 export interface StepRecord {
   readonly at: string;
@@ -15,8 +21,10 @@ export interface StepRecord {
   readonly step: StepName;
   /** `design_validated`: the person who validated, `git config user.name`. */
   readonly by?: string;
-  /** `red`: fingerprint of every file under the component's `test/` folder, by path. */
+  /** `design_validated`: the validated gate's fingerprints; older red records: each test file's, by path. */
   readonly fingerprints?: Readonly<Record<string, string>>;
+  /** `red`, `review_red`, accepted `ruling`: the test files and their commit. */
+  readonly tests?: TestsRecord;
   /** `red`: fingerprint of the story body the red tests were written for (REQ-049/S-5). */
   readonly story?: string;
   /** `discard`: the paths thrown away. */
@@ -41,7 +49,7 @@ export interface StepRecord {
   readonly criterion?: string;
   readonly claim?: string;
   readonly evidence?: string;
-  /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `fingerprints`. */
+  /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `tests`. */
   readonly verdict?: RulingVerdict;
   readonly reason?: string;
   /** `review_superseded`: the command that wrote the record, and the `at` of the `review` record it withdraws; its `reason` is the command's. */
