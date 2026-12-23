@@ -119,6 +119,7 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | F-41 | LOW | The diagnosis's recommendation is printed but not given to the rerun (second half of the W2 finding of PR #65) | `loop/run.ts:119` | W3 debt-kernel |
 | C-LOT24 | LOW | Advisory findings of lot 2.4: `CHECKLIST_MISSING` has an empty path; kind decisions in the io layer were not checked | `loop/amend.ts:176` | W3 debt-kernel |
 | C-EFFORT | n/r | The reviewer's effort trial says "then decide" and no decision is recorded | `.factory/project.yaml:24` | lot 2.20, `reviews/W2.md` |
+| D-86 | LOW | The scheduler accepts an empty or shorter `steps.jsonl` without a problem, so a `git stash` or `checkout` by a person during a run could unblock a request [read, not tested]; proposed: stop the run with a problem when the file holds fewer records than at the previous read | `loop/schedule-state.ts:64` | W3 debt-kernel |
 
 ## Not re-checked
 
