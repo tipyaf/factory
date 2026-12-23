@@ -144,7 +144,8 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   if (early.length > 0) return { ok: false, problems: early, gates: [], files, regated: [], design: false, architecture: false, breakdown: false, superseded: [], verifierSkipped: [] };
 
   const specs = await checkProjectSpecs(root, join(root, ".factory", "requests", request), nodeFs);
-  const problems: Problem[] = [...specs.problems];
+  if (specs.problems.length > 0) return { ok: false, problems: specs.problems, gates: [], files, regated: [], design: false, architecture: false, breakdown: false, superseded: [], verifierSkipped: [] };
+  const problems: Problem[] = [];
   const stories = await requestStories(root, request);
   const forRequest = REQUEST_TARGET.test(target);
   const steps: AmendStep[] = forRequest
@@ -170,7 +171,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     if ((stage === "breakdown" || stage === "architecture") && designStopped) break;
     if (stage === "architecture" && breakdownStopped) break;
     if (stage === "specs" && (planStopped || breakdownStopped || designStopped)) break;
-    if (item === request && stage === "specs" && (problems.length > specs.problems.length || failed)) break;
+    if (item === request && stage === "specs" && (problems.length > 0 || failed)) break;
     const outcome = await recordGate(root, stage, item, { verify: stage !== "specs" || verified.includes(item) });
     if ("missing" in outcome) {
       problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));

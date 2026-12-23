@@ -316,3 +316,10 @@ lots:
     depends_on: []
     estimate: { build_usd: 6, gates_usd: 0.5 }
     summary: "Kernel hotfix (hotfix lane ADR-0067, merge condition 2(iii) of PR #186): a command of the story loop that ends with 126 (sandbox refusal) fails its step: story tests, linter, type check and review proofs; nothing is committed, and a refused run is never read as a test result"
+  - id: "hotfix-REQ-055"
+    wave: W2
+    lane: hotfix
+    requests: [REQ-055]
+    depends_on: []
+    estimate: { build_usd: 10, gates_usd: 2 }
+    summary: "Kernel hotfix (hotfix lane ADR-0067, findings N-1 and D-28 of the W2 close-out audit, and its demonstration request): a red step whose test run gives no result is refused, and `fx spec amend` stops on specs problems before any gate, so no agent is paid"
