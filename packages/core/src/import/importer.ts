@@ -3,6 +3,8 @@ import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { openCopy, type CoreDatabase } from "../db/database.ts";
 import { parseStateFile, type Outcome } from "../rules/boundary.ts";
 import { allowProblems, buildCopy, scanProblems, type Checkout, type Content, type SourceLines } from "../rules/copy.ts";
+import { emptyProblems } from "../rules/sources.ts";
+import { withUnrecorded, type ObservedCheckout } from "../rules/status.ts";
 import { readCheckout, readList, type ReadCheckout } from "./sources.ts";
 
 const READINGS = 3;
@@ -32,19 +34,29 @@ function checkFiles(source: ReadCheckout, today: string): Checked {
   return { files, problems };
 }
 
-function readSources(folder: string): { readonly content: Content } | { readonly problems: readonly Problem[] } {
+export type Sources = { readonly observed: readonly ObservedCheckout[] } & (
+  | { readonly content: Content }
+  | { readonly problems: readonly Problem[] }
+);
+
+export function readSources(folder: string): Sources {
   const list = readList(folder);
-  if ("problems" in list) return list;
+  if ("problems" in list) return { observed: [], problems: list.problems };
   const today = new Date().toISOString().slice(0, 10);
   const checkouts: Checkout[] = [];
+  const observed: ObservedCheckout[] = [];
   const checked = list.paths.map((path) => {
     const source = readCheckout(path);
-    if (source.checkout !== undefined) checkouts.push(source.checkout);
-    return checkFiles(source, today);
+    const { checkout } = source;
+    if (checkout !== undefined) checkouts.push(checkout);
+    observed.push({ path, project: checkout?.project ?? null, mainCommit: source.mainCommit ?? null });
+    const { files, problems } = checkFiles(source, today);
+    const records = files.reduce((count, file) => count + file.lines.length, 0);
+    return { files, problems: [...problems, ...emptyProblems(path, records, problems.length)] };
   });
   const problems = checked.flatMap((item) => item.problems);
-  if (problems.length > 0) return { problems };
-  return { content: buildCopy({ checkouts, files: checked.flatMap((item) => item.files) }) };
+  if (problems.length > 0) return { observed, problems };
+  return { observed, content: buildCopy({ checkouts, files: checked.flatMap((item) => item.files) }) };
 }
 
 function refused(problems: readonly Problem[]): Outcome {
@@ -76,6 +88,10 @@ export function runImport({ folder, home }: { readonly folder: string; readonly 
   let closing: Problem[];
   try {
     outcome = importInto(opened.database, folder);
+    if (outcome.problems.length > 0) {
+      const unrecorded = opened.database.recordFailure({ at: new Date().toISOString(), problems: outcome.problems });
+      outcome = { ...outcome, problems: withUnrecorded(outcome.problems, unrecorded) };
+    }
   } finally {
     closing = opened.database.close();
   }

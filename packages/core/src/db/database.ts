@@ -13,6 +13,7 @@ import {
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
+import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
 import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
 import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -37,12 +38,20 @@ export type ReplaceResult =
   | { readonly superseded: true }
   | { readonly problems: readonly Problem[] };
 
+export interface Failure {
+  readonly at: string;
+  readonly problems: readonly Problem[];
+}
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
   migrate(): MigrateResult;
   lastDone(): number | null | { readonly problems: readonly Problem[] };
   replaceCopy(replacement: Replacement): ReplaceResult;
+  /** Remembers a refused import; gives the problems of the writing itself. */
+  recordFailure(failure: Failure): Problem[];
+  copyState(): CopyState | { readonly problems: readonly Problem[] };
   close(): Problem[];
 }
 
@@ -236,6 +245,59 @@ function replaceCopy(database: DatabaseSync, path: string, { content, lastDone, 
   }
 }
 
+function recordFailure(database: DatabaseSync, path: string, { at, problems }: Failure): Problem[] {
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    database
+      .prepare(
+        `INSERT INTO imports (company_id, at, result, added, removed, problem_count, problem_code, problem_message)
+          SELECT id, ?, 'failed', 0, 0, ?, ?, ? FROM companies`,
+      )
+      .run(at, problems.length, problems[0]?.code ?? null, problems[0]?.message ?? null);
+    database.exec("COMMIT");
+    return [];
+  } catch (error) {
+    return [failureOf(error, path)];
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function readLastImport(database: DatabaseSync): LastImport | null {
+  const row = database.prepare("SELECT at, result, problem_code AS code, problem_message AS message FROM imports ORDER BY id DESC LIMIT 1").get();
+  // The schema holds these types.
+  return row === undefined ? null : ({ ...row } as unknown as LastImport);
+}
+
+function readCopied(database: DatabaseSync): ComparedCheckout[] {
+  const files = database.prepare("SELECT origin, kind, size, sha256 FROM sources WHERE checkout_id = ? ORDER BY id");
+  return database
+    .prepare(
+      `SELECT checkouts.id AS id, path, projects.key AS project, main_commit FROM checkouts
+        JOIN projects ON projects.id = checkouts.project_id ORDER BY checkouts.id`,
+    )
+    .all()
+    .map((row) => ({
+      path: String(row["path"]),
+      project: String(row["project"]),
+      mainCommit: String(row["main_commit"]),
+      files: files.all(Number(row["id"])).map((file) => ({ ...file }) as unknown as ComparedFile),
+    }));
+}
+
+/** One transaction, so that an import of another process cannot fall between two reads. */
+function copyState(database: DatabaseSync, path: string): ReturnType<CoreDatabase["copyState"]> {
+  try {
+    database.exec("BEGIN");
+    const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
+    return { epoch, lastImport: readLastImport(database), checkouts: readCopied(database) };
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -243,6 +305,8 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     migrate: () => runMigrations(database, path),
     lastDone: () => lastDone(database, path),
     replaceCopy: (replacement) => replaceCopy(database, path, replacement),
+    recordFailure: (failure) => recordFailure(database, path, failure),
+    copyState: () => copyState(database, path),
     close: () => {
       try {
         if (database.isOpen) database.close();
