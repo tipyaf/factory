@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { greenPrompt, problemLines, readProfileChecks, ruleCommand, type GreenPromptInput } from "../../../src/story/green.ts";
@@ -53,8 +54,11 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
 
   it("REQ-018/S-1/AC-2 replaces each {changed} with the changed files", () => {
     expect(ruleCommand("eslint {changed} && tsc {changed}", ["a.ts", "b.ts"])).toBe("eslint a.ts b.ts && tsc a.ts b.ts");
-    // The command goes to a shell, so a name with another character is quoted, and none can be read as an option.
-    expect(ruleCommand("eslint {changed}", ["src/da ta.ts", "z;true", "it's $(x).ts", "-c.ts", "@a/b_c+1.ts"])).toBe("eslint 'src/da ta.ts' 'z;true' 'it'\\''s $(x).ts' ./-c.ts @a/b_c+1.ts");
+    // The command goes to a shell: each name reaches the tool as one argument, runs nothing and is never read as an option.
+    const names = ["two words.ts", "it's \"$(touch RAN)\" `touch RAN`.ts", "x; touch RAN; true #.ts", "-c.ts", "line\nbreak.ts", "clé.ts", "*.ts", "@a/b_c+1.ts"];
+    const command = ruleCommand(`"${process.execPath}" -p "JSON.stringify(process.argv.slice(1))" -- {changed}`, names);
+    const read: unknown = JSON.parse(execFileSync("sh", ["-c", command], { encoding: "utf8" }));
+    expect(read).toEqual(names.map((name) => (name === "-c.ts" ? "./-c.ts" : name)));
   });
 
   it("REQ-018/S-1/AC-3 prints one line per problem with its place", () => {
