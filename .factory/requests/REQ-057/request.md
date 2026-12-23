@@ -10,6 +10,8 @@ rules: [CODE-002, CODE-004, TST-004, TST-005]
 ## Need
 Lot 3.0 of [ADR-0068](../../../docs/decisions/ADR-0068-security-baseline.md), before any database code, cut to what `main` lacks (facts read at `ac2d9d54`). Item ids are those of the [security checklist](../../../docs/analyses/security-checklist-w3-w5.md).
 
+Exposed today: the owner of the factory, whose GitHub and engine tokens can reach a commit, a public pull request or the model provider with nothing to stop them, and everyone who installs or builds this public repository, who can receive a compromised dependency or action. From W3 on, the database adds credentials to that list.
+
 **Already in place, not rebuilt**
 - SEC-002: `.gitignore` lines 10-31 ignore the `.env` files. No Dockerfile exists.
 - SEC-009, part: the CI job `secrets` runs gitleaks, pinned by checksum, over the full history (`.github/workflows/ci.yml` lines 29-69). SEC-010: that scan covers the history (`docs/kernel/secret-guard.md` line 3).
@@ -26,14 +28,11 @@ Lot 3.0 of [ADR-0068](../../../docs/decisions/ADR-0068-security-baseline.md), be
 - SEC-150: nothing refuses a W3 to W5 request that cites no security item.
 
 ## Scope
-- `fx check secrets` scans a given input (the staged changes, a story's diff, the tracked tree, a text) with high-confidence patterns and exact matches of known secret values. A finding names the pattern or the variable and a SHA-256 fingerprint, never the value. Accepted false positives live in `.factory/security/secret-scan-allow.yaml` with a reason and an expiry date. No `fx gate override` accepts a finding. The stack profile declares it as rule `SEC-001`, so the build gate scans a story's diff.
-- The kernel runs that scan on the state records before it commits them, on the pull request title and body before `fx request pr` posts them, and on the prompt and playbook before an agent run. A secret in a prompt is masked and recorded as a security finding. The pre-commit hook runs it next to gitleaks.
-- Supply chain: `minimumReleaseAge` of 4320 minutes and an explicit build script list in `pnpm-workspace.yaml`; a check that refuses a version range, an unpinned `uses:`, or either setting removed; a dependency audit that fails on a high or critical advisory, with exceptions of at most 30 days; a flag for every dependency the lockfile diff adds, shown in the pull request body.
-- The specs gate refuses a request of a W3 to W5 lot that cites no item of the project's checklist outside the process items (section 9, SEC-150 to SEC-152) and gives no written reason, or cites an item the checklist does not have; it warns above five stories.
-- The secrets runbook and the incident template; the security section of the reviewer playbook; the raw output folder in mode `0700`, pruned after 30 days.
-
-A story may only write under `packages/kernel`. These results of the Scope are therefore committed by hand, outside the stories, on the request's build branch after the last landing and before `fx request check`, and reviewed in its pull request:
-The files: `.factory/profiles/node-ts.yaml` and `.factory/rules/SEC-001.md` (profile rule `SEC-001`); `.githooks/pre-commit` and `scripts/secret-guard-canaries.sh` (the scan next to gitleaks); `pnpm-workspace.yaml` (`minimumReleaseAge` and the build script list); `.factory/project.yaml` (path of the security checklist); `docs/security/secrets-runbook.md` and `docs/security/incidents/TEMPLATE.md` (SEC-014); `docs/kernel/secret-guard.md`, `docs/kernel/fx-commands.md` and `docs/bootstrap/02-spec-format.md` (the new commands, files and fields).
+- `fx check secrets` scans a given input (the staged changes, a story's diff, the tracked tree, a text) with high-confidence patterns and exact matches of known secret values. A finding names the pattern or the variable and a SHA-256 fingerprint, never the value. Accepted false positives live in `.factory/security/secret-scan-allow.yaml` with a reason and an expiry date. No `fx gate override` accepts a finding.
+- The kernel runs that scan on the state records before it commits them, on the pull request title and body before `fx request pr` posts them, and on the prompt and playbook before an agent run. A secret in a prompt is masked and recorded as a security finding.
+- Supply chain: a check that refuses a version range, an unpinned `uses:`, or a `pnpm-workspace.yaml` without a `minimumReleaseAge` of at least 4320 minutes and an explicit build script list; a dependency audit that fails on a high or critical advisory, with exceptions of at most 30 days; a flag for every dependency the lockfile diff adds, shown in the pull request body.
+- The specs gate refuses a request of a W3 to W5 lot that cites no item of the project's checklist outside the process items (section 9, SEC-150 to SEC-152) and gives no written reason, or cites an item the checklist does not have; it warns above five stories. The security section of the reviewer playbook makes the reviewer check the cited items.
+- The raw output folder in mode `0700`, pruned after 30 days.
 
 ## Out of scope
 - The configuration loader, the `Secret` type, `.env.example` and the default secret files (SEC-003 to SEC-007): they move to the first lot that brings a secret (orchestrator ruling R-A1-4).
@@ -44,11 +43,17 @@ The files: `.factory/profiles/node-ts.yaml` and `.factory/rules/SEC-001.md` (pro
 - The inbox entry and the audit event of SEC-012, and the database part of SEC-011: they come with the W3 lots that build them. Here a secret in a prompt is masked and recorded as an alert step.
 
 ## Stories
+- S-1 — fx check secrets scans what leaves the machine
+- S-2 — Supply-chain checks refuse what the baseline forbids
+- S-3 — A W3 to W5 request names a security item and the reviewer checks it
+- S-4 — Raw engine outputs are private and pruned after 30 days
 
 ## Notes
 **Design step skipped**: this request changes no screen.
 
-**Four stories, no more**: (1) `fx check secrets` scans what leaves the machine; (2) supply-chain checks refuse what the baseline forbids; (3) the specs gate requires a security item on a W3 to W5 request; (4) reviewer security section and raw output retention. What does not fit goes in a note, not in a fifth story.
+**Four stories, no more**: (1) `fx check secrets` scans what leaves the machine; (2) supply-chain checks refuse what the baseline forbids; (3) a W3 to W5 request names a security item and the reviewer checks it; (4) raw engine outputs are private and pruned after 30 days. What does not fit goes in a note, not in a fifth story.
+
+**Committed by hand, outside the stories.** A story may only write under `packages/kernel`, and these results belong to this request. They are committed by hand on the request's build branch after the last landing and before `fx request check`, and reviewed in its pull request. `.factory/profiles/node-ts.yaml` and `.factory/rules/SEC-001.md`: the profile rule `SEC-001`, so the build gate scans a story's diff (SEC-001). `.githooks/pre-commit` and `scripts/secret-guard-canaries.sh`: the scan next to gitleaks (SEC-008). `pnpm-workspace.yaml`: `minimumReleaseAge: 4320` and the build script list (SEC-113, SEC-097). `.factory/project.yaml`: the path of the security checklist. `docs/security/secrets-runbook.md` and `docs/security/incidents/TEMPLATE.md` (SEC-014). `docs/kernel/secret-guard.md`, `docs/kernel/fx-commands.md` and `docs/bootstrap/02-spec-format.md`: the new commands, files and fields.
 
 **Changes under `.github/`.** `fx request pr` and the box CI refuse a branch that changes `.github/` (`packages/kernel/src/check/box-ci.ts`, `workflowProblems`). No story predicts such a file. The stories deliver commands with tests; the workflow steps are committed by hand on the pull request branch after it is opened:
 1. job `secrets`: `fx check secrets` over the tree (SEC-009);
@@ -57,7 +62,7 @@ The files: `.factory/profiles/node-ts.yaml` and `.factory/rules/SEC-001.md` (pro
 
 **Known values.** Without the loader, the exact-match values are those of a fixed list of environment variables that hold a secret on this machine today (GitHub and engine tokens or keys). The lot that brings the loader adds its secrets to the same list.
 
-**Which request a lot holds** comes from `.factory/plan.yaml`; which ids exist comes from the checklist file the project names. A request that is in no W3 to W5 lot is not checked. SEC-150 to SEC-152 are process items: citing only them does not pass the gate. A request that touches no other security area says why, in one written line of its Notes.
+**Which request a lot holds** comes from `.factory/plan.yaml`; which ids exist comes from the checklist file the project names. A request is checked when the plan or its front matter puts it in W3 to W5. SEC-150 to SEC-152 are process items: citing only them does not pass the gate. A request that touches no other security area says why, in one written line of its Notes.
 
 **Files shared with REQ-056** (being built), under `packages/kernel/src`: `loop/land.ts`, `loop/amend.ts`, `cli/commands/gate.ts`, `cli/commands/spec-check.ts`. The build of this request starts after REQ-056 is merged.
 
@@ -76,7 +81,11 @@ They do not guard against these; the layer that covers each one is named:
 - a change to the allow files or to the checks themselves: human review of the pull request and the rules on `main`;
 - a frozen install: `minimumReleaseAge` acts only when the lockfile is resolved, never under `--frozen-lockfile` (https://github.com/pnpm/pnpm/issues/10438);
 - a malicious release older than three days with no advisory: review of the flagged dependency only;
-- a written reason that is false: the specs review.
+- a written reason that is false: the specs review;
+- a build started with `fx story start` while the request's own specs gate fails: the scheduler requires that gate, the command does not;
+- a lockfile entry changed under the same name and version, or a dependency added by a pull request that `fx request pr` did not open (Dependabot, by hand): human review;
+- a secret in a file name: not scanned, and printed as a path;
+- guessing a short password from a published fingerprint: the runbook says to rotate, never only to allow.
 
 **Prior art** (searched 2026-12-23):
 - Scanning a text before it leaves: gitleaks reads standard input (https://github.com/gitleaks/gitleaks); ggshield scans prompts of coding tools (https://docs.gitguardian.com/ggshield-docs/integrations/ai-coding-tools/secret-scanning-for-ai-coding-tools); LiteLLM masks secrets in prompts (https://docs.litellm.ai/docs/proxy/guardrails/secret_detection). GitHub scans pull request text only after it is posted (https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning).
