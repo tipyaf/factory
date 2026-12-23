@@ -2,6 +2,7 @@
 
 - What this file is: the per-item checklist of [ADR-0068](../decisions/ADR-0068-security-baseline.md). Every W3, W4 and W5 lot that touches an area below lists the item ids in its request, and turns each one into an **acceptance criterion with a test** or a **review item**, as the item's "How" column says. Lot specs cite the ids (`SEC-023`), not the text.
 - Written 2026-12-13, on `main` at `d842ec4`. W3 to W5 are outlines ([03-waves.md](../bootstrap/03-waves.md)): the lot names in the "Lots" column are the outline's areas, not specified lots. The plan of each wave maps them to its real lots.
+- Amended 2026-12-23 (user need UN-34): SEC-031 extended and SEC-070 added for installs on another machine, from [ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md) (proposed).
 - Amended 2026-12-23 (checkpoint A1; rulings in [03-waves.md](../bootstrap/03-waves.md#w3--core)): SEC-021, SEC-052 and SEC-060, and the lots of the items that leave W3. "Switch lot" is the switch of authority to the database.
 - If an item becomes an executable rule (ADR-0022), the rule file keeps the same id (for example `.factory/rules/SEC-001.md`).
 - Ids are grouped by section (secrets 001–019, database 020–039, authentication 040–059, API and web 060–074, SSE and push 075–088, Runner and agents 089–109, supply chain 110–129, logging and audit 130–149, process 150–); gaps are reserved for later items of the same section. An id is never reused for another requirement.
@@ -48,7 +49,7 @@ How an item is proved:
 | SEC-028 | Development container image pinned by digest; the init script generates every password (32 random bytes) into the secret files with mode `0600`; no default or example password works | AC | W5 deployment (Postgres) |
 | SEC-029 | Superuser and migration passwords only in `db-admin.env`, read only by the database scripts; the core's schema does not contain them | AC | W5 deployment (Postgres) |
 | SEC-030 | Dedicated schema; `REVOKE ALL ON DATABASE … FROM PUBLIC`; no `CREATE` for `PUBLIC` on any schema; extensions from an allowlist | AC | W5 deployment (Postgres) |
-| SEC-031 | Row-level security (`ENABLE` and `FORCE`) on every tenant-scoped table as soon as a second tenant exists | REVIEW | any lot introducing a second tenant (W6) |
+| SEC-031 | Row-level security (`ENABLE` and `FORCE`) on every tenant-scoped table as soon as a second tenant exists; and, for an install on another machine (UN-34, ADR-0072, proposed), on every table that holds project or company data, with a role without `BYPASSRLS`, the scope set per transaction and a test that tries to read across it | REVIEW | any lot introducing a second tenant (W6); W5 deployment |
 | SEC-032 | Daily backups encrypted with `age` to a recipient public key (private key offline), stored off the database host's disk, 7 daily and 4 weekly | AC | switch lot (or W4 login, if first); W5 deployment |
 | SEC-033 | Restore test: automated in CI on a fixture database with a test key; a real restore by the user every quarter, recorded as an audit event | AC + USER | same as SEC-032 |
 | SEC-034 | The SQLite to Postgres migration writes no dump in clear, or deletes it when it ends | AC | W5 deployment (Postgres) |
@@ -92,6 +93,7 @@ How an item is proved:
 | SEC-067 | One error format (`application/problem+json`, stable code, opaque error id); no stack trace, query, disk path, secret or library message in a response (test forcing an internal error) | AC | W3 API |
 | SEC-068 | Outbound hosts from an allowlist; the server never fetches a client-supplied URL (except push endpoints, SEC-078) | AC + REVIEW | W3 API; W3 Runner; W4 PWA |
 | SEC-069 | No file upload in the MVP; a lot that adds one amends ADR-0068 first | REVIEW | any |
+| SEC-070 | Install on another machine (UN-34, ADR-0072, proposed): a gateway is the only entry (TLS, authentication before the core, request rate and size limits, access log without credentials); the core has no address reachable from outside the host; a test from outside the host reaches only the gateway | AC | W5 deployment |
 
 ## 5. SSE and PWA push (section 4)
 
@@ -173,7 +175,7 @@ How an item is proved:
 | W5 design session | SEC-063 (mockup route), SEC-066 |
 | W5 sensitive actions in the UI | SEC-058 |
 | W5 switch | SEC-096, SEC-098 |
-| W5 deployment, Postgres included | SEC-016, SEC-024 to SEC-030, SEC-032 to SEC-034, SEC-058, SEC-060, SEC-116, SEC-132 |
+| W5 deployment, Postgres included | SEC-016, SEC-024 to SEC-034, SEC-058, SEC-060, SEC-070, SEC-116, SEC-132 |
 | Every lot | SEC-023, SEC-061, SEC-069, SEC-115, SEC-150 |
 | Any lot introducing a second tenant (W6) | SEC-031 |
 | Wave reviews (W3, W4, W5) | SEC-152 |

@@ -77,4 +77,6 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0071](ADR-0071-factory-box-linux-sandbox.md) | The factory box: a Linux sandbox machine, local or remote | Accepted with amendments (design agreed with the user on 2026-12-15; the spike of the same day confirmed it on a Mac and amended it, see "Amendments from the spike") |
 
 ## Open (proposed, not decided)
-None.
+| ADR | Subject | Status |
+|---|---|---|
+| [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
