@@ -1,8 +1,8 @@
 import { appendFile, chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lockfileProblems } from "../../../src/check/box-ci.ts";
+import { fetchEnv, lockfileProblems } from "../../../src/check/box-ci.ts";
 import { runBoxCi } from "../../../src/loop/box-ci.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { git } from "../../support/story-repo.ts";
@@ -859,5 +859,133 @@ describe("REQ-048/S-5 a failed install", () => {
       expect(record((await cloneRecords(world)).at(-1))["result"], name).toBe("fail");
     }
     expect(record((await cloneRecords(world))[0])["install"]).toEqual({ tunnels: 2, refused: 1 });
+  });
+});
+
+const BASIC = Buffer.from(`x-access-token:${TOKEN}`).toString("base64");
+const HEADER = `Authorization: Basic ${BASIC}`;
+
+interface GitCall {
+  readonly args: string[];
+  readonly env: string;
+}
+
+/** Runs the flow with a `git` first in `PATH` that records each call, prints `address` as origin's and is the real one for any other call. */
+async function recordedFlow(world: World, sha: string, address: string, ports: ReturnType<typeof fakePorts>["ports"]): Promise<{ result: FlowRun; calls: GitCall[] }> {
+  const dir = await mkdtemp(join(world.root, "git-"));
+  const callsDir = join(dir, "calls");
+  await mkdir(callsDir);
+  const real = (await run("sh", ["-c", "command -v git"], dir)).stdout.trim();
+  const script = [
+    "#!/bin/sh",
+    `printf '%s\\n' "$@" > "${callsDir}/$$.args"`,
+    `/usr/bin/env > "${callsDir}/$$.env"`,
+    `case "$*" in *"remote get-url origin") printf '%s\\n' "${address}"; exit 0;; esac`,
+    `exec "${real}" "$@"`,
+    "",
+  ].join("\n");
+  await writeFile(join(dir, "git"), script, { mode: 0o755 });
+  vi.stubEnv("PATH", `${dir}${delimiter}${process.env["PATH"] ?? ""}`);
+  let result: FlowRun;
+  try {
+    result = await runFlow(world, sha, ports);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const calls: GitCall[] = [];
+  for (const name of await readdir(callsDir)) {
+    if (!name.endsWith(".args")) continue;
+    calls.push({ args: await lines(join(callsDir, name)), env: await readFile(join(callsDir, name.replace(/args$/, "env")), "utf8") });
+  }
+  return { result, calls };
+}
+
+/** The settings a recorded call got through `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`. */
+function settings(call: GitCall | undefined): Map<string, string> {
+  const vars = new Map((call?.env ?? "").split("\n").map((line): [string, string] => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+  const pairs = [...vars].filter(([name]) => name.startsWith("GIT_CONFIG_KEY_"));
+  return new Map(pairs.map(([name, key]): [string, string] => [key, vars.get(name.replace("_KEY_", "_VALUE_")) ?? ""]));
+}
+
+const isFetch = (call: GitCall): boolean => call.args.includes("fetch");
+const holdsToken = (text: string): boolean => text.includes(TOKEN) || text.includes(BASIC);
+
+/** The files under `dir` that hold the token or its base64 form. */
+async function filesWithToken(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile() && holdsToken(await readFile(path, "latin1"))) found.push(path);
+  }
+  return found;
+}
+
+describe("REQ-062/S-4 the token of the fetch", () => {
+  it("REQ-062/S-4/AC-2 git sends the header to the repository of the URL, and to no other repository or host", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "fx-box-ci-")));
+    roots.push(root);
+    const env = fetchEnv("https://github.com/o/r", TOKEN);
+    // The computer's own git config stays out of the answer.
+    const isolated = ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "git"];
+    const headerFor = (url: string) => run("env", [...isolated, "config", "--get-urlmatch", "http.extraHeader", url], root, env);
+
+    const own = await headerFor("https://github.com/o/r");
+    expect(own.code, own.stderr).toBe(0);
+    expect(own.stdout).toBe(`${HEADER}\n`);
+    for (const url of ["https://github.com/o/r2", "https://github.com.evil.example/o/r"]) {
+      const other = await headerFor(url);
+      expect(other.code, url).toBe(1);
+      expect(other.stdout, url).toBe("");
+    }
+  });
+
+  it("REQ-062/S-4/AC-3 only the fetch gets the header, and the token is in no argument, file, record or status", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const address = "https://github.com/tipyaf/factory.git";
+    const { ports, log } = fakePorts();
+    const { result, calls } = await recordedFlow(world, sha, address, ports);
+    expect(result.exit, JSON.stringify(result.problems)).toBe(0);
+
+    const fetches = calls.filter(isFetch);
+    expect(fetches).toHaveLength(1);
+    expect(fetches[0]?.args.slice(-5)).toEqual(["fetch", "--no-tags", "--prune", "--no-auto-maintenance", "origin"]);
+    expect(settings(fetches[0]).get(`http.${address}.extraHeader`)).toBe(HEADER);
+
+    const others = calls.filter((call) => !isFetch(call));
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter((call) => holdsToken(call.env) || /extraheader/i.test(call.env)).map((call) => call.args)).toEqual([]);
+    expect(calls.filter((call) => holdsToken(call.args.join("\n")))).toEqual([]);
+    expect(await cloneRecords(world)).toHaveLength(1);
+    expect(await resultRecords(world, sha)).toHaveLength(1);
+    expect(await filesWithToken(world.clone)).toEqual([]);
+    expect(await filesWithToken(world.results)).toEqual([]);
+    expect(posted(log).length).toBeGreaterThan(0);
+    expect(holdsToken(JSON.stringify(posted(log)))).toBe(false);
+  });
+
+  it("REQ-062/S-4/AC-3 an origin that is not the run's repository is fetched without the header", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    for (const address of ["https://github.com/tipyaf/other.git", "https://github.com.evil.example/tipyaf/factory"]) {
+      const { calls } = await recordedFlow(world, sha, address, fakePorts().ports);
+      const fetches = calls.filter(isFetch);
+      expect(fetches, address).toHaveLength(1);
+      expect(settings(fetches[0]).get("http.followRedirects"), address).toBe("false");
+      expect(calls.filter((call) => holdsToken(call.env) || /extraheader|authorization/i.test(call.env)), address).toEqual([]);
+    }
+  });
+
+  it("REQ-062/S-4/AC-4 a failed fetch exits 2 with the missing right in its message, posting nothing", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    await rm(world.origin, { recursive: true });
+    const { ports, log } = fakePorts();
+    const result = await runFlow(world, sha, ports);
+    expect(result.exit).toBe(2);
+    expect(plain(result.problems)).toEqual([
+      { code: "BOX_CI_FETCH", message: 'git fetch origin failed; a private repository needs a token with "Contents: Read-only"' },
+    ]);
+    expect(log.posts).toEqual([]);
   });
 });

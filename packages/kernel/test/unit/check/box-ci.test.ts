@@ -4,6 +4,7 @@ import {
   boxCiProblems,
   boxCloneProblems,
   boxRepo,
+  fetchEnv,
   installConfigProblems,
   lockfileProblems,
   lockOwner,
@@ -417,5 +418,40 @@ describe("REQ-048/S-5 the box's toolchain check", () => {
         message: "agents need bubblewrap >= 0.12.0 on Linux (CVE-2026-87766); found bubblewrap 0.9.0; commands still run",
       },
     ]);
+  });
+});
+
+/** The `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` pairs of an environment, sorted by key. */
+function configPairs(vars: Readonly<Record<string, string | undefined>>): [string, string | undefined][] {
+  return Object.keys(vars)
+    .filter((name) => name.startsWith("GIT_CONFIG_KEY_"))
+    .map((name): [string, string | undefined] => [vars[name] ?? "", vars[name.replace("_KEY_", "_VALUE_")]])
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+describe("REQ-062/S-4 the environment of the fetch", () => {
+  const url = "https://github.com/o/r";
+  const token = `github_pat_${"T".repeat(82)}`;
+  const withoutToken: [string, string][] = [
+    ["credential.helper", ""],
+    ["http.followRedirects", "false"],
+    [`http.${url}.followRedirects`, "false"],
+  ];
+
+  it("REQ-062/S-4/AC-1 with a token gives the four settings, the header holding the base64 of x-access-token:<token>", () => {
+    const vars = fetchEnv(url, token);
+    const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+    expect(vars["GIT_TERMINAL_PROMPT"]).toBe("0");
+    expect(vars["GIT_CONFIG_COUNT"]).toBe("4");
+    expect(configPairs(vars)).toEqual([...withoutToken.slice(0, 2), [`http.${url}.extraHeader`, header], ...withoutToken.slice(2)]);
+    for (const n of [0, 1, 2, 3]) expect(vars[`GIT_CONFIG_KEY_${String(n)}`], String(n)).toBeDefined();
+  });
+
+  it("REQ-062/S-4/AC-1 with null gives three settings and no header", () => {
+    const vars = fetchEnv(url, null);
+    expect(vars["GIT_TERMINAL_PROMPT"]).toBe("0");
+    expect(vars["GIT_CONFIG_COUNT"]).toBe("3");
+    expect(configPairs(vars)).toEqual(withoutToken);
+    expect(JSON.stringify(vars)).not.toMatch(/authorization|extraheader/i);
   });
 });
