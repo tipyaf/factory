@@ -1,6 +1,8 @@
 import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import type { CopyView, ProjectRow, TargetRow } from "../rules/answers.ts";
+import type { RecordKind, RecordRow } from "../rules/boundary.ts";
 import { copyChange, recordKey, type Content } from "../rules/copy.ts";
 import { dataPathProblems, type DataPathFacts } from "../rules/data-path.ts";
 import {
@@ -49,6 +51,21 @@ export interface ExportedLine {
   readonly text: string;
 }
 
+type Refused = { readonly problems: readonly Problem[] };
+
+/** A read with the view of its own transaction. */
+export type Read<T> = ({ readonly view: CopyView } & T) | Refused;
+
+export interface RecordQuery {
+  readonly project: string;
+  readonly kind: RecordKind;
+  /** A request also gives its stories. */
+  readonly target: string | null;
+  readonly before: { readonly at: string; readonly id: number } | null;
+  /** Every record when null. */
+  readonly limit: number | null;
+}
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
@@ -60,6 +77,11 @@ export interface CoreDatabase {
   copyState(): CopyState | { readonly problems: readonly Problem[] };
   /** Every record, ordered by project, kind, time, then first import. */
   exportedLines(): readonly ExportedLine[] | { readonly problems: readonly Problem[] };
+  copyView(): CopyView | Refused;
+  projectRows(): Read<{ readonly projects: readonly ProjectRow[] }>;
+  targetRows(query: { readonly project: string }): Read<{ readonly targets: readonly TargetRow[] | null }>;
+  recordRows(query: RecordQuery): Read<{ readonly records: readonly RecordRow[] | null }>;
+  recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
   close(): Problem[];
 }
 
@@ -320,6 +342,108 @@ function exportedLines(database: DatabaseSync, path: string): ReturnType<CoreDat
   }
 }
 
+// A project of the copy is one that a checkout refers to.
+const IN_COPY = "EXISTS (SELECT 1 FROM checkouts WHERE checkouts.project_id = projects.id)";
+
+const FIND_PROJECT = { sql: `SELECT id FROM projects WHERE key = ? AND ${IN_COPY}` };
+
+const READ_PROJECTS = {
+  sql: `SELECT projects.key AS key, count(records.id) AS records, max(records.at) AS last_at
+    FROM projects LEFT JOIN records ON records.project_id = projects.id
+    WHERE ${IN_COPY} GROUP BY projects.id ORDER BY projects.key`,
+};
+
+const RECORD_COLUMNS = `records.id AS id, records.at AS at, records.target AS target, records.line AS line,
+  EXISTS (SELECT 1 FROM sightings JOIN sources ON sources.id = sightings.source_id
+    WHERE sightings.record_id = records.id AND sources.origin = 'main') AS on_main`;
+
+const READ_RECORDS = {
+  sql: `SELECT ${RECORD_COLUMNS} FROM records WHERE project_id = :project AND kind = :kind
+    AND (:target IS NULL OR target = :target OR substr(target, 1, length(:target) + 1) = :target || '/')
+    AND (:at IS NULL OR at < :at OR (at = :at AND id < :id))
+    ORDER BY at DESC, id DESC LIMIT :limit`,
+};
+
+const READ_RECORD = { sql: `SELECT ${RECORD_COLUMNS} FROM records WHERE id = ? AND project_id = ? AND kind = ?` };
+
+function readView(database: DatabaseSync): CopyView {
+  const last = database.prepare("SELECT id, at FROM imports ORDER BY id DESC LIMIT 1").get();
+  const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
+  return { importId: last === undefined ? null : Number(last["id"]), importAt: last === undefined ? null : String(last["at"]), epoch };
+}
+
+function reading<T>(database: DatabaseSync, path: string, read: (view: CopyView) => T): T | Refused {
+  try {
+    database.exec("BEGIN");
+    return read(readView(database));
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function projectId(database: DatabaseSync, project: string): number | null {
+  const row = database.prepare(FIND_PROJECT.sql).get(project);
+  return row === undefined ? null : Number(row["id"]);
+}
+
+function readProjects(database: DatabaseSync): ProjectRow[] {
+  return database
+    .prepare(READ_PROJECTS.sql)
+    .all()
+    .map((row) => ({ key: String(row["key"]), records: Number(row["records"]), lastAt: row["last_at"] === null ? null : String(row["last_at"]) }));
+}
+
+function readTargets(database: DatabaseSync, project: string): TargetRow[] | null {
+  const id = projectId(database, project);
+  if (id === null) return null;
+  return database
+    .prepare(
+      `SELECT target, count(*) AS records, min(at) AS first_at, max(at) AS last_at
+        FROM records WHERE project_id = ? AND target IS NOT NULL GROUP BY target`,
+    )
+    .all(id)
+    .map((row) => ({ target: String(row["target"]), records: Number(row["records"]), firstAt: String(row["first_at"]), lastAt: String(row["last_at"]) }));
+}
+
+function recordOf(row: Readonly<Record<string, unknown>>): RecordRow {
+  const target = row["target"];
+  return {
+    id: Number(row["id"]),
+    at: String(row["at"]),
+    target: typeof target === "string" ? target : null,
+    text: String(row["line"]),
+    onMain: row["on_main"] === 1,
+  };
+}
+
+function readRecords(database: DatabaseSync, { project, kind, target, before, limit }: RecordQuery): RecordRow[] | null {
+  const id = projectId(database, project);
+  if (id === null) return null;
+  return database
+    .prepare(READ_RECORDS.sql)
+    .all({ project: id, kind, target, at: before?.at ?? null, id: before?.id ?? null, limit: limit ?? -1 })
+    .map(recordOf);
+}
+
+function readRecord(database: DatabaseSync, project: string, kind: RecordKind, record: number): RecordRow | null {
+  const id = projectId(database, project);
+  if (id === null) return null;
+  const row = database.prepare(READ_RECORD.sql).get(record, id, kind);
+  return row === undefined ? null : recordOf(row);
+}
+
+function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow"> {
+  return {
+    copyView: () => reading(database, path, (view) => view),
+    projectRows: () => reading(database, path, (view) => ({ view, projects: readProjects(database) })),
+    targetRows: ({ project }) => reading(database, path, (view) => ({ view, targets: readTargets(database, project) })),
+    recordRows: (query) => reading(database, path, (view) => ({ view, records: readRecords(database, query) })),
+    recordRow: ({ project, kind, id }) => reading(database, path, (view) => ({ view, record: readRecord(database, project, kind, id) })),
+  };
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -330,6 +454,7 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     recordFailure: (failure) => recordFailure(database, path, failure),
     copyState: () => copyState(database, path),
     exportedLines: () => exportedLines(database, path),
+    ...readOperations(database, path),
     close: () => {
       try {
         if (database.isOpen) database.close();
