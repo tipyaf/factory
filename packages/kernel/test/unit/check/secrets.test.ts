@@ -70,7 +70,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       ["aws-access-key", AWS_SECRET, [AWS_SECRET]],
       ["npm-token", NPM_SECRET, [NPM_SECRET]],
       ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$")), slashUrl, ...quotedUrls, ...defaults, databaseUrl("app", "hunter22").replace("://", "ql+asyncpg://")].map(
-        (url) => ["database-url", url, [url, url.replace("localhost", "")]] as const,
+        (url) => ["database-url", url, [url.replace("localhost", ""), url]] as const,
       ),
     ];
     expect(new Set(cases.map(([id]) => id))).toEqual(new Set(SECRET_PATTERNS.map((pattern: { readonly id: string }) => pattern.id)));
@@ -83,7 +83,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       cases.map(([id], index) => ({ detector: id, kind: "pattern", name: `src/${id}-${String(index)}.txt`, file: true, line: 6 })),
     );
     for (const [index, [id, , matched]] of cases.entries()) {
-      expect(matched.map(secretFingerprint), id).toContain(findings[index]?.fingerprint);
+      expect(matched.some((text) => secretFingerprint(text) === findings[index]?.fingerprint), id).toBe(true);
     }
 
     const problems = secretProblems(findings);
@@ -103,7 +103,8 @@ describe("REQ-057/S-1 what a secret is", () => {
       expect(masked).toContain("[masked:database-url]");
       for (const password of [quotedPassword, "hunter22"]) expect(masked).not.toContain(password);
     }
-  });
+    // Each fingerprint is slow on purpose, and this test needs about 30 of them.
+  }, 30_000);
 
   it("REQ-057/S-1/AC-1 finds a known value once, as its variable, and in its JSON-escaped form", () => {
     const quoted = ["quoted", "value-of-a-token"].join('"');

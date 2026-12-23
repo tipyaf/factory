@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { hookProblems, installSettingProblems, supplyKind, usesProblems, versionProblems } from "../../../src/check/supply-chain.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
-import { repoRoot } from "../../support/temp-workspace.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const DIGEST = "0123456789abcdef".repeat(4);
@@ -152,9 +149,8 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
 
     // A pnpm hook changes any setting at install time, so only the hook file known by its content is accepted.
     for (const path of [".pnpmfile.cjs", ".pnpmfile.mjs", "packages/a/.pnpmfile.cjs"]) expect(supplyKind(path), path).toBe("hook");
-    const known = readFileSync(join(repoRoot, ".pnpmfile.cjs"), "utf8");
-    expect(hookProblems([{ path: ".pnpmfile.cjs", text: known }])).toEqual([]);
-    for (const text of [`${known}\n`, "module.exports = { hooks: { updateConfig: (c) => ({ ...c, minimumReleaseAge: 0 }) } };\n", ""]) {
+    // The accepted one is tested in check-supply-chain.test.ts: Stryker adds a comment to the scripts it copies for a unit run.
+    for (const text of ["module.exports = { hooks: { updateConfig: (c) => ({ ...c, minimumReleaseAge: 0 }) } };\n", ""]) {
       expect(hookProblems([{ path: ".pnpmfile.cjs", text }]).map(({ code, path }) => ({ code, path })), text).toEqual([{ code: "SUPPLY_SETTING", path: ".pnpmfile.cjs" }]);
     }
   });

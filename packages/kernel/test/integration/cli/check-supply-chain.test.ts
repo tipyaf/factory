@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fx, git } from "../../support/story-repo.ts";
+import { repoRoot } from "../../support/temp-workspace.ts";
 
 const HIGH = "GHSA-dddd-eeee-ffff";
 const RANGED = "packages/a/package.json";
@@ -105,6 +106,17 @@ describe("REQ-057/S-2 fx check supply-chain and fx check audit", () => {
       expect.soft(code, stdout + stderr).toBe(1);
       expect.soft(stdout).toMatch(/^\.pnpmfile\.cjs:\d+ SUPPLY_SETTING ./m);
       for (const name of ["a/package.yaml", "b/package.json5"]) expect.soft(stdout).toContain(`packages/${name}:1 SUPPLY_FILE_INVALID `);
+    });
+
+    // The hook file of this repository is known by its content: one more line and it is refused.
+    const hook = await readFile(join(repoRoot, ".pnpmfile.cjs"), "utf8");
+    await withRepo({ ...COMPLIANT, ".pnpmfile.cjs": hook }, async (root) => {
+      const known = await fx(["check", "supply-chain"], root);
+      expect.soft(known.code, known.stdout + known.stderr).toBe(0);
+      await writeAll(root, { ".pnpmfile.cjs": `${hook}\n` });
+      const changed = await fx(["check", "supply-chain"], root);
+      expect.soft(changed.code, changed.stdout + changed.stderr).toBe(1);
+      expect.soft(changed.stdout).toMatch(/^\.pnpmfile\.cjs:\d+ SUPPLY_SETTING ./m);
     });
 
     // A package name with line breaks cannot forge a line of the output.
