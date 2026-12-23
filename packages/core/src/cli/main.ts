@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../db/database.ts";
+import { NO_IMPORT, runImport } from "../import/importer.ts";
 import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
 
 interface Folders {
@@ -32,7 +33,10 @@ function migrate({ folder, home }: Folders): Outcome {
   return { values: { from, to }, text: `schema version ${String(from)} -> ${String(to)}`, problems: closing };
 }
 
-const COMMANDS: readonly CoreCommand[] = [{ name: "migrate", arguments: [], unknown: NO_VERSIONS, run: migrate }];
+const COMMANDS: readonly CoreCommand[] = [
+  { name: "migrate", arguments: [], unknown: NO_VERSIONS, run: migrate },
+  { name: "import", arguments: [], unknown: NO_IMPORT, run: runImport },
+];
 
 function run(argv: readonly string[]): Output {
   const line = parseCommandLine(argv, COMMANDS);

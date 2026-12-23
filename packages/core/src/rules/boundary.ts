@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import { readLoopConfig } from "@factory/kernel/src/story/config.ts";
+import { parse } from "yaml";
+import { isNormalizedAbsolute } from "./data-path.ts";
 
 export interface Command {
   readonly name: string;
@@ -82,4 +86,167 @@ export function outputOf(json: boolean, { values, text, problems }: Outcome): Ou
     stderr: problems.map(problemLine).join(""),
     status: problems.some(({ code }) => STATUS_TWO.has(code)) ? 2 : problems.length > 0 ? 1 : 0,
   };
+}
+
+const MAXIMUM_BYTES = 1024 * 1024;
+const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+type Parsed<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly problems: readonly Problem[] };
+
+function refused(code: string, message: string): { readonly ok: false; readonly problems: readonly Problem[] } {
+  return { ok: false, problems: [{ code, message, line: 1 }] };
+}
+
+function isMap(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOnly(map: Readonly<Record<string, unknown>>, keys: readonly string[]): boolean {
+  return Object.keys(map).every((key) => keys.includes(key));
+}
+
+/** The document of a YAML text, or undefined when the text is too long or not YAML. */
+function yamlOf(text: string): unknown {
+  if (Buffer.byteLength(text) > MAXIMUM_BYTES) return undefined;
+  try {
+    return parse(text, { logLevel: "error" });
+  } catch {
+    return undefined;
+  }
+}
+
+function pathOfItem(item: unknown): string | undefined {
+  if (!isMap(item) || !hasOnly(item, ["path"])) return undefined;
+  const path = item["path"];
+  return typeof path === "string" && isNormalizedAbsolute(path) ? path : undefined;
+}
+
+export function parseCheckoutList(text: string): Parsed<{ readonly paths: readonly string[] }> {
+  const invalid = () => refused("LIST_INVALID", "the list must hold `format: 1` and `checkouts`, a list of `{ path }` with absolute normalized paths");
+  const document = yamlOf(text);
+  if (!isMap(document) || !hasOnly(document, ["format", "checkouts"]) || document["format"] !== 1) return invalid();
+  const items = document["checkouts"];
+  if (!Array.isArray(items)) return invalid();
+  const paths = items.map(pathOfItem).filter((path) => path !== undefined);
+  if (paths.length !== items.length) return invalid();
+  if (paths.length === 0) return refused("LIST_EMPTY", "the list names no checkout");
+  if (new Set(paths).size !== paths.length) return refused("LIST_DUPLICATE", "the list names a checkout twice");
+  return { ok: true, paths };
+}
+
+export function parseProject(text: string): Parsed<{ readonly id: string; readonly mainBranch: string }> {
+  const document = yamlOf(text);
+  const project = isMap(document) ? document["project"] : undefined;
+  const id = isMap(project) ? project["id"] : undefined;
+  if (typeof id !== "string" || !PROJECT_ID.test(id)) {
+    return refused("PROJECT_ID_INVALID", `\`project.id\` must match ${PROJECT_ID.source}, in a YAML file of 1 MiB at most`);
+  }
+  return { ok: true, id, mainBranch: mainBranchOf(project) };
+}
+
+/** `readLoopConfig` gets the branch alone: its parser would print a warning that quotes the file. */
+function mainBranchOf(project: unknown): string {
+  const repositories = isMap(project) ? project["repositories"] : undefined;
+  const first: unknown = Array.isArray(repositories) ? repositories[0] : undefined;
+  const branch = isMap(first) ? first["main_branch"] : undefined;
+  const alone = typeof branch === "string" ? { project: { repositories: [{ main_branch: branch }] } } : {};
+  return readLoopConfig(JSON.stringify(alone)).mainBranch;
+}
+
+/** The exit status of a `show-ref --verify --quiet` that failed: 1 is the only one for a missing ref. */
+export function refState(status: number | null): "absent" | "failed" {
+  return status === 1 ? "absent" : "failed";
+}
+
+export const RECORD_KINDS = ["amendments", "corrections", "gates", "overrides", "questions", "runs", "steps"] as const;
+
+export type RecordKind = (typeof RECORD_KINDS)[number];
+
+export interface RecordLine {
+  readonly sha256: string;
+  readonly text: string;
+  readonly line: number;
+  readonly at: string;
+  readonly level: string;
+  readonly target: string | null;
+}
+
+const MALFORMED = {
+  size: "the line is over 1 MiB",
+  encoding: "the line is not UTF-8",
+  json: "the line is not JSON",
+  object: "the line is not a JSON object",
+  at: "`at` is not a time as toISOString() writes it",
+  level: "`level` is not a non-empty text",
+  target: "`target` is not a non-empty text",
+  record: "`record` is not `question` or `answer`",
+} as const;
+
+type Fields = Pick<RecordLine, "text" | "at" | "level" | "target">;
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+function isTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const time = new Date(value);
+  return !Number.isNaN(time.getTime()) && time.toISOString() === value;
+}
+
+function fieldsOf(kind: RecordKind, bytes: Uint8Array): Fields | keyof typeof MALFORMED {
+  if (bytes.length > MAXIMUM_BYTES) return "size";
+  let text: string;
+  try {
+    // A byte order mark is kept, so that JSON.parse refuses it.
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return "encoding";
+  }
+  if (text.endsWith("\r")) return "json";
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return "json";
+  }
+  if (!isMap(value)) return "object";
+  const { at, level, record } = value;
+  if (!isTime(at)) return "at";
+  if (!isText(level)) return "level";
+  if (kind === "questions" && record !== "question" && record !== "answer") return "record";
+  const target = value["target"] ?? null;
+  if (isText(target)) return { text, at, level, target };
+  return target === null && kind === "questions" && record === "answer" ? { text, at, level, target } : "target";
+}
+
+function linesOf(bytes: Uint8Array): Uint8Array[] {
+  const lines: Uint8Array[] = [];
+  let start = 0;
+  for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+    lines.push(bytes.subarray(start, end));
+    start = end + 1;
+  }
+  lines.push(bytes.subarray(start));
+  return lines;
+}
+
+function isBlank(line: Uint8Array): boolean {
+  return line.every((byte) => byte === 32 || byte === 9);
+}
+
+export function parseStateFile({ kind, path, bytes }: { readonly kind: RecordKind; readonly path: string; readonly bytes: Uint8Array }): {
+  readonly lines: RecordLine[];
+  readonly problems: Problem[];
+} {
+  const lines: RecordLine[] = [];
+  const problems: Problem[] = [];
+  linesOf(bytes).forEach((raw, index) => {
+    if (isBlank(raw)) return;
+    const line = index + 1;
+    const fields = fieldsOf(kind, raw);
+    if (typeof fields === "string") problems.push({ code: "RECORD_MALFORMED", message: MALFORMED[fields], line, path });
+    else lines.push({ sha256: createHash("sha256").update(raw).digest("hex"), line, ...fields });
+  });
+  return { lines, problems };
 }
