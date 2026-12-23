@@ -1,10 +1,10 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync, type Stats } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { openCopy, type ExportedLine } from "../db/database.ts";
-import { createPrivate, readDataPath } from "../db/data-folder.ts";
+import { createPrivate, lstat, readDataPath } from "../db/data-folder.ts";
 import { parseStateFile, type Outcome, type RecordKind, type RecordLine } from "../rules/boundary.ts";
-import { compareLines, exportFile, lineSets, projectEntryProblems, recordEntry, unknownEntry } from "../rules/compare.ts";
+import { compareLines, entryPath, exportFile, lineSets, projectEntryProblems, recordEntry, unknownEntry } from "../rules/compare.ts";
 import { exportTargetProblems } from "../rules/data-path.ts";
 import type { EntryKind } from "../rules/sources.ts";
 import { readSources } from "./importer.ts";
@@ -16,10 +16,6 @@ interface Call {
   readonly folder: string;
   readonly home: string;
   readonly args: readonly string[];
-}
-
-function statsOf(path: string): Stats | undefined {
-  return lstatSync(path, { throwIfNoEntry: false });
 }
 
 function readLines({ folder, home }: Call): { readonly lines: readonly ExportedLine[] } | { readonly problems: readonly Problem[] } {
@@ -39,16 +35,23 @@ function readLines({ folder, home }: Call): { readonly lines: readonly ExportedL
 function writeExport(target: string, lines: readonly ExportedLine[]): number {
   const files = new Map<string, string[]>();
   for (const { project, kind, text } of lines) {
-    const file = join(target, exportFile(project, kind));
+    const file = exportFile(project, kind);
     const held = files.get(file) ?? [];
     held.push(`${text}\n`);
     files.set(file, held);
   }
   createPrivate(dirname(target));
-  mkdirSync(target, { mode: 0o700 });
-  for (const [file, held] of files) {
-    createPrivate(dirname(file));
-    writeFileSync(file, held.join(""), { flag: "wx", mode: 0o600 });
+  // The export takes its name only when complete: a write that fails leaves no records behind.
+  const partial = mkdtempSync(`${target}.partial-`);
+  try {
+    for (const [file, held] of files) {
+      const path = join(partial, file);
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, held.join(""), { flag: "wx", mode: 0o600 });
+    }
+    renameSync(partial, target);
+  } finally {
+    rmSync(partial, { recursive: true, force: true });
   }
   return files.size;
 }
@@ -58,7 +61,7 @@ export function runExport(call: Call): Outcome {
   const read = readLines(call);
   if ("problems" in read) return refused(read.problems);
   const target = call.args[0] ?? "";
-  const unsafe = exportTargetProblems(readDataPath(target, call.home), statsOf(target) !== undefined, process.versions["sqlite"] ?? "0");
+  const unsafe = exportTargetProblems(readDataPath(target, call.home), lstat(target) !== undefined, process.versions["sqlite"] ?? "0");
   if (unsafe.length > 0) return refused(unsafe);
   if (read.lines.length === 0) return refused([{ code: "EXPORT_EMPTY", message: "the copy has no record", line: 1 }]);
   const files = writeExport(target, read.lines);
@@ -92,7 +95,7 @@ function readExportFile(path: string, project: string, name: string, { records, 
 
 function readExport(folder: string): Exported {
   const exported: Exported = { records: [], problems: [] };
-  const stats = statsOf(folder);
+  const stats = lstat(folder);
   if (stats === undefined) return exported;
   if (!stats.isDirectory()) {
     exported.problems.push(...projectEntryProblems(folder, "", kindOf(stats), 0));
@@ -110,7 +113,7 @@ function readExport(folder: string): Exported {
 }
 
 export function runCompare({ folder, args }: Call): Outcome {
-  const exported = readExport(args[0] ?? "");
+  const exported = readExport(entryPath(args[0] ?? ""));
   const sources = readSources(folder);
   if ("problems" in sources) return { values: NOT_COMPARED, text: "", problems: [...exported.problems, ...sources.problems] };
   const { records } = sources.content;

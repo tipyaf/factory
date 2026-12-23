@@ -10,6 +10,11 @@ export function exportFile(project: string, kind: string): string {
   return `${project}/${kind}.jsonl`;
 }
 
+/** The path of the entry itself: with a final `/` or `/.`, a symbolic link would be followed. */
+export function entryPath(path: string): string {
+  return path.replace(/(?<=.)(?:\/\.?)+$/, "");
+}
+
 export function lineSets(records: readonly Pick<CopyRecord, "project" | "kind" | "sha256">[]): LineSets {
   const sets = new Map<string, Set<string>>();
   for (const { project, kind, sha256 } of records) {

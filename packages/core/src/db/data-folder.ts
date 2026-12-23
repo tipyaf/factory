@@ -4,7 +4,7 @@ import type { DataPathEntry, DataPathFacts } from "../rules/data-path.ts";
 
 export const DATABASE_FILE = "factory.db";
 
-function lstat(path: string): Stats | undefined {
+export function lstat(path: string): Stats | undefined {
   try {
     return lstatSync(path, { throwIfNoEntry: false });
   } catch (error) {
