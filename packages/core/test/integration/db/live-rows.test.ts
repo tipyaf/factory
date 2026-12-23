@@ -94,6 +94,11 @@ describe("REQ-061/S-5 the live rows of the database", () => {
     const remove = added.rows.filter((stored) => stored.projectId === 8).map((stored) => stored.id);
     expect(withCopy(home, (database) => database.applyLive({ put: [], remove, at: LATER_AT }))).toEqual({ live: 1, removed: 1 });
     expect(storedOf(home).rows).toEqual([{ ...green, id: one, seenAt: LATER_AT }]);
+
+    // A slower pass still removes the id it read: the row added since then must not have taken it.
+    withCopy(home, (database) => database.applyLive({ put: [TWO], remove: [], at: LATER_AT }));
+    expect(withCopy(home, (database) => database.applyLive({ put: [], remove, at: LATER_AT }))).toEqual({ live: 2, removed: 0 });
+    expect(storedOf(home).rows.map((stored) => stored.projectId)).toEqual([7, 8]);
     expect(otherTablesOf(home)).toEqual(before);
   });
 

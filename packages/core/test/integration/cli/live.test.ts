@@ -4,7 +4,7 @@ import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { MIGRATIONS } from "../../../src/db/migrations.ts";
 import type { LiveRow } from "../../../src/rules/live.ts";
-import { core, dataFolder, importPair, type ImportedPair, makeCheckout, makeHome, rowsOf, withDatabase, writeList } from "../../support/import-home.ts";
+import { commitToMain, core, dataFolder, importPair, type ImportedPair, makeCheckout, makeHome, rowsOf, withDatabase, writeList, writeProject } from "../../support/import-home.ts";
 import { endedPid, liveOf, liveRun, OLD_START, otherTablesOf, ownStart, withCopy, writeLive } from "../../support/live-home.ts";
 
 const homes: string[] = [];
@@ -72,6 +72,18 @@ describe("REQ-061/S-5 core live", () => {
     expect([second.live, second.removed]).toEqual([0, 1]);
     expect(namesOf(home)).toEqual([]);
     expect(otherTablesOf(home)).toEqual(before);
+
+    // An import gives the checkout another project during a run: the one live file still has one row.
+    writeList(dataFolder(home), [one]);
+    await writeLive(one, own);
+    expect(liveOf(await core(home, ["live", "--json"])).live).toBe(1);
+    writeProject(one, "delta");
+    commitToMain(one);
+    const imported = await core(home, ["import", "--json"]);
+    expect(imported.status, imported.stdout + imported.stderr).toBe(0);
+    const third = liveOf(await core(home, ["live", "--json"]));
+    expect(rowsOf(home, "SELECT name, key FROM live_runs JOIN projects ON projects.id = project_id ORDER BY key")).toEqual([{ name: "fx-own", key: "delta" }]);
+    expect([third.live, third.problems]).toEqual([1, []]);
   });
 
   it("REQ-061/S-5/AC-3 refuses an absent and an outdated database, and creates or migrates nothing", async () => {
@@ -95,6 +107,26 @@ describe("REQ-061/S-5 core live", () => {
     expect(readdirSync(absent)).toEqual(["checkouts.yaml"]);
     expect(withDatabase(file, (database) => database.prepare("PRAGMA user_version").get()?.["user_version"])).toBe(1);
     expect(existsSync(dataFolder(home))).toBe(false);
+  });
+
+  it("REQ-061/S-5/AC-3 copies the other checkouts when a live file has a time limit no integer column gives back, and works again once it is gone", async () => {
+    const { home, one, two } = await importedPair();
+    await writeLive(one, liveRun("fx-good"));
+    const file = join(two, ".fx", "live", "fx-limit.json");
+    mkdirSync(join(two, ".fx", "live"), { recursive: true, mode: 0o700 });
+    const passes: unknown[] = [];
+    for (const limit of [1.5, 1e18]) {
+      writeFileSync(file, JSON.stringify(liveRun("fx-limit", { time_limit_ms: limit })), { mode: 0o600 });
+      const { problems } = liveOf(await core(home, ["live", "--json"]));
+      const names = namesOf(home);
+      const copied = names.includes("fx-good");
+      // The run is copied too, or a problem names its checkout.
+      const told = names.includes("fx-limit") || problems.some((problem) => JSON.stringify(problem).includes(two));
+      rmSync(file);
+      const next = liveOf(await core(home, ["live", "--json"]));
+      passes.push({ limit, copied, told, next: [next.live, next.problems] });
+    }
+    expect(passes).toEqual([1.5, 1e18].map((limit) => ({ limit, copied: true, told: true, next: [1, []] })));
   });
 
   it("REQ-061/S-5/AC-4 keeps the rows that may be alive when their files cannot be read, and removes the dead ones", async () => {

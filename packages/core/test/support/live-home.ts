@@ -73,8 +73,9 @@ export function withCopy<T>(home: string, work: (database: CoreDatabase) => T): 
   }
 }
 
-/** The rows of every table but `live_runs`, the epoch of the copy with them. */
+/** The rows of every table but `live_runs`, the epoch of the copy with them; without the last id SQLite may note for `live_runs`. */
 export function otherTablesOf(home: string): Readonly<Record<string, unknown>> {
   const tables = rowsOf(home, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'live_runs' ORDER BY name").map((row) => String(row["name"]));
-  return Object.fromEntries(tables.map((table) => [table, rowsOf(home, `SELECT * FROM "${table}" ORDER BY rowid`)]));
+  const rows = (table: string) => rowsOf(home, `SELECT * FROM "${table}" ORDER BY rowid`);
+  return Object.fromEntries(tables.map((table) => [table, table === "sqlite_sequence" ? rows(table).filter((row) => row["name"] !== "live_runs") : rows(table)]));
 }
