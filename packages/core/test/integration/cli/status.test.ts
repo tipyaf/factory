@@ -18,6 +18,7 @@ import {
   type StatusDocument,
   statusOf,
   write,
+  writeProject,
 } from "../../support/import-home.ts";
 
 interface Outcome {
@@ -112,6 +113,17 @@ describe("REQ-059/S-4 core status", () => {
     const missing = await status(removed.home);
     expect([missing.status, missing.document.state, missing.codes]).toEqual([1, "failed", ["SOURCE_MISSING"]]);
     expect(missing.document.checkouts[1]).toEqual({ path: removed.two, project: "beta", importedCommit: commit, currentCommit: null });
+
+    const refused = await importedPair();
+    const imported = mainOf(refused.one);
+    write(refused.one, ".factory/project.yaml", "project: 3\n");
+    const now = commitToMain(refused.one);
+    writeProject(refused.one, "alpha");
+    const invalid = await status(refused.home);
+    expect([invalid.status, invalid.document.state, invalid.codes]).toEqual([1, "failed", ["PROJECT_ID_INVALID"]]);
+    // The project file at main is refused, but the commit of main is known.
+    const [shown] = invalid.document.checkouts;
+    expect([shown?.path, shown?.importedCommit, shown?.currentCommit]).toEqual([refused.one, imported, now]);
   });
 
   it("REQ-059/S-4/AC-5 a data folder with no database is failed, and none is created", async () => {

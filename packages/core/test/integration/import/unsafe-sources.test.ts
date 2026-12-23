@@ -1,4 +1,4 @@
-import { appendFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { appendFileSync, existsSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -228,5 +228,22 @@ describe("REQ-059/S-4 an import refuses and remembers", () => {
     });
     const write = await expectRemembered(home, "a failing insert");
     expect(write.problems.map((problem) => problem.code)).toEqual(["DATABASE_FAILED"]);
+  });
+
+  it("REQ-059/S-4/AC-3 a state folder whose name on disk has another case is taken whole or refused", async () => {
+    const { home, one } = await importedPair();
+    const folder = join(one, ".factory");
+    // Two moves: a file system that ignores case can take a direct one for no change.
+    renameSync(join(folder, "state"), join(folder, "moving"));
+    renameSync(join(folder, "moving"), join(folder, "State"));
+    appendFileSync(join(folder, "State", "steps.jsonl"), `${record("only-on-disk")}\n`);
+    // Where case counts, `State` is another folder, which no import reads.
+    const isStateFolder = existsSync(join(one, statePath("steps")));
+
+    const run = await core(home, ["import"]);
+    const { state } = statusOf(await core(home, ["--json", "status"]));
+    const held = rowsOf(home, "SELECT line FROM records").some((row) => String(row["line"]).includes("only-on-disk"));
+    const without = { imported: run.status === 0 && !held, current: state === "current" && !held };
+    expect(without, run.stderr).toEqual({ imported: !isStateFolder, current: !isStateFolder });
   });
 });
