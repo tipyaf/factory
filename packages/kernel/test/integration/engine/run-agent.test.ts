@@ -115,6 +115,9 @@ describe("REQ-057/S-1 no secret reaches the engine", () => {
   });
 });
 
+/** Git arguments with which an agent removes the git-ignored raw folder during its run. */
+const CLEAN_RAW = ["clean", "-fdxq", ".factory/state/raw"];
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The raw output name of a run made `days` days ago. */
@@ -163,6 +166,15 @@ describe("REQ-057/S-4 raw engine outputs are private and pruned", () => {
       expect(await modeOf(state)).toBe(0o755);
       expect((await readdir(raw)).sort()).toEqual([recent, "notes.txt", `${result.runId}.jsonl`].sort());
       expect(await readFile(join(raw, `${result.runId}.jsonl`), "utf8")).toBe(await readFile(SUCCESS_OUTPUT, "utf8"));
+
+      const linked = join(root, "..", "linked");
+      await openFolder(linked, []);
+      const linking = await fakeClaude(join(root, "..", "fake-link"), [{ git: [CLEAN_RAW], symlinks: { ".factory/state/raw": linked } }]);
+      Object.assign(process.env, linking.env);
+      const diverted = await runAgent({ ...INPUT, root, workdir: root });
+      expect(await linking.prompts()).toHaveLength(1);
+      expect(await readdir(linked)).toEqual([]);
+      expect(diverted.ok ? [] : diverted.problems.map((item) => item.code)).toEqual(["RAW_DIR_UNSAFE"]);
     });
   });
 
@@ -170,11 +182,15 @@ describe("REQ-057/S-4 raw engine outputs are private and pruned", () => {
     await withStoryRepo(async ({ root }) => {
       const raw = join(root, ".factory", "state", "raw");
       await rm(raw, { recursive: true, force: true });
-      const fake = await fakeClaude(join(root, "..", "fake"), [{ inspect: raw }]);
+      const fake = await fakeClaude(join(root, "..", "fake"), [{ inspect: raw, git: [CLEAN_RAW] }]);
       Object.assign(process.env, fake.env);
-      expect(await runAgent({ ...INPUT, root, workdir: root })).toMatchObject({ ok: true, status: "success" });
+      const result = await runAgent({ ...INPUT, root, workdir: root });
+      expect(result).toMatchObject({ ok: true, status: "success" });
+      if (!result.ok) return;
       const seen = (await fake.calls()).find((call) => "inspected" in call);
       expect(seen?.["mode"]).toBe(0o700);
+      expect(await readdir(raw)).toEqual([`${result.runId}.jsonl`]);
+      expect(await modeOf(raw)).toBe(0o700);
     });
   });
 
