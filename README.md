@@ -116,6 +116,7 @@ A pull request runs a fast Linux job (`Lint, typecheck, test`: lint, typecheck, 
 | `docs/bootstrap/` | How Factoria is built: autonomy ladder, spec format, waves, wave reviews. |
 | `docs/analyses/` | Analyses that feed decisions. See the [index](docs/analyses/README.md). |
 | `docs/kernel/` | Reference of the kernel: the [`fx` commands](docs/kernel/fx-commands.md) and the [configuration files](docs/kernel/configuration.md), the [secret guard](docs/kernel/secret-guard.md). |
+| `docs/core/` | Reference of the core: the [`core` commands](docs/core/core-commands.md). |
 | `docs/design-system/` | Design system for the future UI. |
 | `scripts/` | Repository tooling (test budget check, mutation runner). |
 

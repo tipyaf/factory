@@ -11,7 +11,6 @@ import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
 export const QUESTION_FILE = ".fx/question.yaml";
-const DISPUTE_FILE = ".fx/dispute.yaml";
 const QUESTIONS_FILE = ".factory/state/questions.jsonl";
 
 /** The answered questions of the target, oldest first (ADR-0020). */
@@ -39,7 +38,6 @@ export async function handleQuestion(context: StoryContext, clock: Clock, agent:
   const id = nextQuestionId(parseJsonLines<{ record?: string }>((await nodeFs.readText(path)) ?? ""));
   await appendRecord(path, { record: "question", at: clock(), level: context.config.level, id, target: context.target, agent, ...read.question });
   await discardLeftovers(context, clock);
-  await rm(join(context.names.worktree, DISPUTE_FILE), { force: true });
   const open = [problem("QUESTION_OPEN", `question ${id} is open: ${read.question.question}`, 1)];
   return { stop: await appendDefect(context, clock, "question", open) };
 }

@@ -1,0 +1,47 @@
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
+import { problem } from "../../../src/spec/common.ts";
+import type { RunLimitCode } from "../../../src/story/run-limits.ts";
+import { fakeClaude, jsonLines, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+
+const change: { limit: RunLimitCode | null } = { limit: null };
+
+// No container can start here: the engine runs directly, and its result gets what a container run adds to it.
+vi.mock("../../../src/engine/start.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../src/engine/start.ts")>();
+  const startEngine: typeof real.startEngine = async (kind, call) => {
+    const result = await real.startEngine(kind, call);
+    if (!result.ok) return result;
+    return { ...result, end: { ...result.end, limit: change.limit }, cleanup: [problem("CONTAINER_PROXY", "the proxy cannot be closed", 1)] };
+  };
+  return { ...real, startEngine };
+});
+
+const saved = { ...process.env };
+
+afterEach(() => {
+  for (const key of ["FX_CLAUDE_BIN", "FX_FAKE_CLAUDE"]) {
+    if (saved[key] === undefined) Reflect.deleteProperty(process.env, key);
+    else process.env[key] = saved[key];
+  }
+});
+
+describe("REQ-061/S-3 an agent run whose clean-up fails", () => {
+  it("REQ-061/S-3 canary: the run is recorded with its cost, then the clean-up is a problem of its own", async () => {
+    for (const [limit, expected] of [[null, ["CONTAINER_PROXY"]], ["RUN_MEMORY_LIMIT", ["RUN_MEMORY_LIMIT", "CONTAINER_PROXY"]]] as const) {
+      change.limit = limit;
+      await withStoryRepo(async ({ root }) => {
+        const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
+        Object.assign(process.env, fake.env);
+        const input = { agent: "developer", playbook: "You write code.", prompt: "Write the code.", writablePaths: ["packages/kernel/src/**"], readOnlyPaths: [], target: TARGET, step: "green", attempt: 1 };
+        const result = await runAgentOnce({ ...input, root, workdir: root });
+        expect(result.ok ? [] : result.problems.map((item) => item.code)).toEqual(expected);
+        const runs = await jsonLines(root, ".factory/state/runs.jsonl");
+        expect(runs).toHaveLength(1);
+        expect(runs[0]).toMatchObject({ agent: "developer", target: TARGET });
+        expect(runs[0]?.["cost_reported"]).toBeGreaterThan(0);
+      });
+    }
+  });
+});
