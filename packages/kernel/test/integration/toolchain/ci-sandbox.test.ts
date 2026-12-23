@@ -60,6 +60,13 @@ describe("REQ-026/S-2 CI proves the sandbox", () => {
   });
 });
 
+describe("the macOS workflow is run by hand", () => {
+  it("macos.yml has no trigger but workflow_dispatch: the macOS proof is run locally before a merge of code", async () => {
+    const source = await readFile(join(repoRoot, ".github", "workflows", "macos.yml"), "utf8");
+    expect(Object.keys((parse(source) as { readonly on: Readonly<Record<string, unknown>> }).on)).toEqual(["workflow_dispatch"]);
+  });
+});
+
 describe("REQ-045/S-2 each workflow reads the Claude Code pin of its own platform", () => {
   it("REQ-045/S-2/AC-2 the macOS job reads the darwin-arm64 key for the darwin-arm64 binary and no step of ci.yml reads the pin", async () => {
     const job = await jobRunning("macos.yml", "pnpm test:macos");
