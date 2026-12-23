@@ -4,6 +4,8 @@ import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, un
 import { isAbsolute, join } from "node:path";
 import {
   checkStatus,
+  fetchEnv,
+  fetchToken,
   gateStatus,
   installConfigProblems,
   lockfileProblems,
@@ -53,10 +55,10 @@ const RECORD_NAME = "factory-box-ci.jsonl";
 const MAX_LOCKFILE = 4194304;
 const CONFIG_TREE_MODES = ["100644", "100755"];
 
-/** Runs git in `cwd` with the kernel's safety arguments; never throws on a non-zero exit. */
-export function boxGit(args: readonly string[], cwd: string): Promise<{ code: number; stdout: string }> {
+/** Runs git in `cwd` with the kernel's safety arguments, `env` added for this call; never throws on a non-zero exit. */
+export function boxGit(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>): Promise<{ code: number; stdout: string }> {
   return new Promise((resolve) => {
-    execFile("git", [...gitSafetyArgs("/dev/null"), ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+    execFile("git", [...gitSafetyArgs("/dev/null"), ...args], { cwd, maxBuffer: 64 * 1024 * 1024, ...(env === undefined ? {} : { env: { ...process.env, ...env } }) }, (error, stdout) => {
       resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout });
     });
   });
@@ -269,8 +271,10 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   const unsafe = await checkResults(results, ctx);
   if (unsafe.length > 0) return { exit: 2, problems: unsafe };
 
-  if ((await boxGit(["fetch", "--no-tags", "--prune", "origin"], clone)).code !== 0) {
-    return { exit: 2, problems: [problem("BOX_CI_FETCH", "git fetch origin failed", 1)] };
+  const url = (await readOut(["remote", "get-url", "origin"], clone))?.trim() ?? "";
+  const env = fetchEnv(url, fetchToken(url, input.repo, token.token));
+  if ((await boxGit(["fetch", "--no-tags", "--prune", "--no-auto-maintenance", "origin"], clone, env)).code !== 0) {
+    return { exit: 2, problems: [problem("BOX_CI_FETCH", 'git fetch origin failed; a private repository needs a token with "Contents: Read-only"', 1)] };
   }
   const mainOut = await readOut(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"], clone);
   if (mainOut === null) return { exit: 2, problems: [problem("BOX_CI_NO_MAIN", "origin has no main branch", 1)] };
