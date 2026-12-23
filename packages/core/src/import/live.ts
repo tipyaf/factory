@@ -4,7 +4,7 @@ import { liveState } from "@factory/kernel/src/story/live-run.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { openCopy, type CoreDatabase } from "../db/database.ts";
 import type { Outcome } from "../rules/boundary.ts";
-import { checkoutLiveProblems, liveChange, type LiveCheckout, type LiveProject } from "../rules/live.ts";
+import { checkoutLive, liveChange, type LiveCheckout, type LiveProject } from "../rules/live.ts";
 import { readList } from "./sources.ts";
 
 export const NO_LIVE = { live: null, removed: null };
@@ -20,10 +20,7 @@ function isDirectory(path: string): boolean {
 async function readOne(path: string, project: LiveProject | null): Promise<{ checkout: LiveCheckout; problems: Problem[] }> {
   const exists = isDirectory(path);
   const { runs, problems } = exists ? await readLiveRuns(path) : { runs: [], problems: [] };
-  return {
-    checkout: { path, project, runs, readable: exists && problems.length === 0 },
-    problems: checkoutLiveProblems({ path, exists, imported: project !== null, read: problems }),
-  };
+  return checkoutLive({ path, project, exists, runs, problems });
 }
 
 function refused(problems: readonly Problem[]): Outcome {

@@ -67,7 +67,7 @@ PRAGMA user_version = 1;
 const LIVE_RUNS = `
 CREATE UNIQUE INDEX projects_company_id ON projects (company_id, id);
 CREATE TABLE live_runs (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   company_id TEXT NOT NULL,
   project_id INTEGER NOT NULL,
   name TEXT NOT NULL,

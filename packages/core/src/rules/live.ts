@@ -68,27 +68,46 @@ export function liveChange({
     const found = byPath.get(checkout);
     return found?.readable === true && !found.runs.some(({ run }) => run.name === name);
   };
-  const remove = rows.filter((row) => rowState(row) === "dead" || fileGone(row)).map(({ id }) => id);
+  // An import may give a checkout another project during a run.
+  const moved = (row: StoredLiveRow): boolean =>
+    put.some(
+      ({ checkout, name, companyId, projectId }) =>
+        checkout === row.checkout && name === row.name && (companyId !== row.companyId || projectId !== row.projectId),
+    );
+  const remove = rows.filter((row) => rowState(row) === "dead" || fileGone(row) || moved(row)).map(({ id }) => id);
   return { put, remove };
 }
 
-/** The problems of one declared checkout; each carries its path. */
-export function checkoutLiveProblems({
+/** What one declared checkout gives to the pass; each problem carries its path. */
+export function checkoutLive({
   path,
+  project,
   exists,
-  imported,
-  read,
+  runs,
+  problems,
 }: {
   readonly path: string;
+  readonly project: LiveProject | null;
   readonly exists: boolean;
-  readonly imported: boolean;
+  readonly runs: LiveCheckout["runs"];
   /** The problems of reading its live files. */
-  readonly read: readonly Problem[];
-}): Problem[] {
+  readonly problems: readonly Problem[];
+}): { readonly checkout: LiveCheckout; readonly problems: Problem[] } {
   const problem = (code: string, message: string): Problem => ({ code, message, line: 1, path });
-  return [
-    ...(imported ? [] : [problem("LIVE_NOT_IMPORTED", `${path} is not in the copy yet: run core import`)]),
-    ...(exists ? [] : [problem("LIVE_CHECKOUT_ABSENT", `there is no folder at ${path}`)]),
-    ...read.map((found) => ({ ...found, path })),
+  // The kernel takes any finite number; the integer column only gives a safe integer back.
+  const storable = ({ run }: LiveCheckout["runs"][number]): boolean => Number.isSafeInteger(run.time_limit_ms);
+  const invalid = [
+    ...problems.map((found) => ({ ...found, path })),
+    ...runs
+      .filter((read) => !storable(read))
+      .map(({ run }) => problem("LIVE_RUN_INVALID", `the time limit of the run ${run.name} cannot be stored`)),
   ];
+  return {
+    checkout: { path, project, runs: runs.filter(storable), readable: exists && invalid.length === 0 },
+    problems: [
+      ...(project === null ? [problem("LIVE_NOT_IMPORTED", `${path} is not in the copy yet: run core import`)] : []),
+      ...(exists ? [] : [problem("LIVE_CHECKOUT_ABSENT", `there is no folder at ${path}`)]),
+      ...invalid,
+    ],
+  };
 }
