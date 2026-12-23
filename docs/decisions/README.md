@@ -79,4 +79,4 @@ One short file per decision. An accepted decision is not reopened unless a new A
 ## Open (proposed, not decided)
 | ADR | Subject | Status |
 |---|---|---|
-| [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Proposed (2026-12-23): the need is the user's decision, the design below it is not decided |
+| [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
