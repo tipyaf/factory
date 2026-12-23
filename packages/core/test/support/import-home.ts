@@ -67,7 +67,17 @@ export function dataFolder(home: string): string {
 
 /** Runs the command entry with this home. */
 export async function core(home: string, args: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<Run> {
-  const child = spawn(process.execPath, [MAIN, ...args], { env: { ...process.env, ...env, HOME: home }, stdio: ["ignore", "pipe", "pipe"] });
+  return await runOf(process.execPath, [MAIN, ...args], { ...process.env, ...env, HOME: home });
+}
+
+/** Runs the command entry as on a disk that fills up: a write that takes a file past `blocks` of 1024 bytes fails. */
+export async function coreOnFullDisk(home: string, args: readonly string[], blocks: number): Promise<Run> {
+  const script = `ulimit -f ${String(blocks)} && exec "$0" "$@"`;
+  return await runOf("bash", ["-c", script, process.execPath, MAIN, ...args], { ...process.env, HOME: home });
+}
+
+async function runOf(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<Run> {
+  const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
   child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));

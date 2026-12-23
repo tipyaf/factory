@@ -7,6 +7,7 @@ import {
   compareOf,
   copyOf,
   core,
+  coreOnFullDisk,
   dataFolder,
   exportOf,
   type ImportedPair,
@@ -154,6 +155,34 @@ describe("REQ-059/S-5 core export", () => {
     expect(run.status).toBe(1);
     expect(treeOf(home)).toEqual(before);
   });
+
+  it("REQ-059/S-5/AC-3 an export below a looping link is refused, and one cut by a full disk leaves nothing and can run again", async () => {
+    const home = newHome();
+    const checkout = makeCheckout(home, "one", "alpha");
+    writeState(checkout, "runs", [record("small")]);
+    writeState(checkout, "steps", Array.from({ length: 3000 }, (_, index) => record(`${String(index)} ${"x".repeat(300)}`)));
+    commitToMain(checkout);
+    await succeed(home, ["migrate"]);
+    writeList(dataFolder(home), [checkout]);
+    await succeed(home, ["import"]);
+    symlinkSync(join(home, "loop"), join(home, "loop"));
+    const before = Object.keys(treeOf(home));
+
+    // Soft assertions: each of the two failures shows even when the other is there.
+    const looped = await core(home, ["--json", "export", join(home, "loop", "out")]);
+    expect.soft(exportOf(looped).problems.map((problem) => problem.code)).toContain("DATA_PATH_LINK");
+    expect.soft(looped.status).toBe(1);
+    expect.soft(Object.keys(treeOf(home))).toEqual(before);
+
+    // The file of `runs` fits below the limit, the one of `steps` is cut.
+    const out = join(home, "out");
+    const cut = await coreOnFullDisk(home, ["--json", "export", out], 200);
+    expect(cut.status, cut.stdout + cut.stderr).not.toBe(0);
+    expect.soft(Object.keys(treeOf(home))).toEqual(before);
+    const again = await core(home, ["--json", "export", out]);
+    expect.soft(exportOf(again)).toEqual({ files: 2, lines: 3001, problems: [] });
+    expect.soft(again.status).toBe(0);
+  });
 });
 
 describe("REQ-059/S-5 core compare", () => {
@@ -194,6 +223,19 @@ describe("REQ-059/S-5 core compare", () => {
     const absent = await compare(home, join(home, "absent"));
     expect([absent.status, absent.document.equal]).toEqual([1, false]);
     expect(absent.codes).toContain("EXPORT_EMPTY");
+
+    // Soft assertions: each of the two failures shows even when the other is there.
+    writeFileSync(join(home, "notes.txt"), "notes\n");
+    const belowFile = await compare(home, join(home, "notes.txt", "out"));
+    expect.soft([belowFile.status, belowFile.document.equal]).toEqual([1, false]);
+    expect.soft(belowFile.codes).toContain("EXPORT_EMPTY");
+
+    symlinkSync(out, join(home, "link"));
+    for (const folder of [join(home, "link"), `${join(home, "link")}/`]) {
+      const followed = await compare(home, folder);
+      expect.soft([followed.status, followed.document.equal], folder).toEqual([1, false]);
+      expect.soft(followed.codes, folder).toContain("SOURCE_LINK");
+    }
 
     write(one, ".factory/state/notes.txt", "notes\n");
     const refused = await compare(home, out);
