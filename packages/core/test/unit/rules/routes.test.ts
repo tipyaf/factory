@@ -36,7 +36,9 @@ const EXTRA: Route = {
 };
 
 function without(key: keyof Route): Partial<Route> {
-  return Object.fromEntries(Object.entries(EXTRA).filter(([name]) => name !== key)) as Partial<Route>;
+  const rest: Partial<Route> = { ...EXTRA };
+  Reflect.deleteProperty(rest, key);
+  return rest;
 }
 
 /** The distinct codes of `ROUTES` with these routes added. */
