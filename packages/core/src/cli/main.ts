@@ -1,0 +1,57 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { openDatabase } from "../db/database.ts";
+import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
+
+interface Folders {
+  readonly folder: string;
+  readonly home: string;
+}
+
+interface CoreCommand extends Command {
+  /** The values of the JSON document when they are not known after a refusal. */
+  readonly unknown: Outcome["values"];
+  run(folders: Folders): Outcome;
+}
+
+const NO_VERSIONS = { from: null, to: null };
+
+function migrate({ folder, home }: Folders): Outcome {
+  const refused = (problems: Outcome["problems"]): Outcome => ({ values: NO_VERSIONS, text: "", problems });
+  const opened = openDatabase({ folder, home, create: true });
+  if (!opened.ok) return refused(opened.problems);
+  let migrated;
+  let closing;
+  try {
+    migrated = opened.database.migrate();
+  } finally {
+    closing = opened.database.close();
+  }
+  if ("problems" in migrated) return refused([...migrated.problems, ...closing]);
+  const { from, to } = migrated;
+  return { values: { from, to }, text: `schema version ${String(from)} -> ${String(to)}`, problems: closing };
+}
+
+const COMMANDS: readonly CoreCommand[] = [{ name: "migrate", arguments: [], unknown: NO_VERSIONS, run: migrate }];
+
+function run(argv: readonly string[]): Output {
+  const line = parseCommandLine(argv, COMMANDS);
+  const command = namedCommand(argv, COMMANDS);
+  const values = command?.unknown ?? {};
+  if (!line.ok) return outputOf(line.json, { values, text: "", problems: [line.problem] });
+  try {
+    process.umask(0o077);
+    const home = homedir();
+    const folder = line.data ?? join(home, ".local", "share", "factory");
+    if (command === undefined) throw new Error(`no code for ${line.name}`);
+    return outputOf(line.json, command.run({ folder, home }));
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    return outputOf(line.json, { values, text: "", problems: [internalProblem(code)] });
+  }
+}
+
+const output = run(process.argv.slice(2));
+process.stdout.write(output.stdout);
+process.stderr.write(output.stderr);
+process.exitCode = output.status;
