@@ -2,8 +2,10 @@ import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { normalize } from "node:path/posix";
 import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../../check/secrets.ts";
+import { oneLine } from "../../check/supply-chain.ts";
 import { git } from "../../git/git.ts";
 import { scannedDiff } from "../../loop/state-commit.ts";
+import { checkAudit, checkSupplyChain } from "../../loop/supply-chain.ts";
 import { loadSecretRules } from "../../state/secret-rules.ts";
 import type { Problem } from "../../spec/read.ts";
 import { advisoryFindings, unreviewedStories } from "../../check/debt.ts";
@@ -18,7 +20,7 @@ import { nodeFs } from "../node-fs.ts";
 import { impactedTestFiles } from "../../loop/story-tests.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]]\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit\n";
 const SECRETS_USAGE = "usage: fx check secrets [--staged | --stdin | --files [<path> ...]] [--json]\n";
 const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
 
@@ -174,6 +176,37 @@ async function secrets(context: CommandContext, json: boolean, args: readonly st
   return findings.length === 0 ? EXIT.ok : EXIT.problems;
 }
 
+/** `fx check supply-chain` and `fx check audit`: what the security baseline forbids (REQ-057/S-2). */
+async function supply(context: CommandContext, json: boolean, action: "supply-chain" | "audit", args: readonly string[]): Promise<number> {
+  if (args.length > 0) {
+    context.stderr(`usage: fx check ${action} [--json]\n`);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const line = (item: Problem): string => oneLine(`${item.path === undefined ? "" : `${item.path}:${String(item.line)} `}${item.code} ${item.message}`);
+  const print = (value: object, lines: readonly string[]): void => {
+    context.stdout(json ? JSON.stringify(value) + "\n" : lines.map((text) => `${text}\n`).join(""));
+  };
+  if (action === "audit") {
+    const { problems, excepted } = await checkAudit(root);
+    print({ problems, excepted }, [...problems.map(line), ...excepted.map((id) => `excepted ${id}`), `${String(problems.length)} problems`]);
+    return problems.length === 0 ? EXIT.ok : EXIT.problems;
+  }
+  const checked = await checkSupplyChain(root);
+  if (!checked.ok) {
+    context.stderr(`${checked.message}\n`);
+    return EXIT.usage;
+  }
+  const { problems, files } = checked;
+  print({ problems, files }, [...problems.map(line), `${String(problems.length)} problems in ${String(files)} files`]);
+  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
 export const checkCommand: Command = {
   name: "check",
@@ -184,6 +217,7 @@ export const checkCommand: Command = {
     if (action === "impacted") return impacted(context, json, requested);
     if (action === "debt") return debt(context, json, requested);
     if (action === "secrets") return secrets(context, json, requested);
+    if (action === "supply-chain" || action === "audit") return supply(context, json, action, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

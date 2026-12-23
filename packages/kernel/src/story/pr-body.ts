@@ -1,3 +1,4 @@
+import type { AddedDependency } from "../check/added-dependencies.ts";
 import type { RunRecord } from "../measure/record.ts";
 import type { GateRecord } from "../state/records.ts";
 import { problem } from "../spec/common.ts";
@@ -19,6 +20,8 @@ export interface PrBodyInput {
   readonly checks: readonly { readonly name: string; readonly ok: boolean }[];
   /** The request's step records: the `review_red` ones list what fix rounds changed in the tests. */
   readonly steps?: readonly StepRecord[];
+  /** The packages the branch adds to the lockfile. */
+  readonly dependencies?: readonly AddedDependency[];
 }
 
 interface Tally {
@@ -38,6 +41,17 @@ function row(name: string, tally: Tally): string {
   return `| ${name} | ${String(tally.runs)} | ${tally.usd.toFixed(2)} |`;
 }
 
+const PLAIN_VERSION = /^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/;
+
+/** A code span, where GitHub reads no Markdown, mention or issue keyword; no real name or version has whitespace. */
+function code(text: string): string {
+  return `\`${text.replaceAll("`", "").replace(/\s/g, "%20")}\``;
+}
+
+function dependencyLine({ name, version, isNew }: AddedDependency): string {
+  return `- ${code(name)} ${PLAIN_VERSION.test(version) ? version : code(version)} (${isNew ? "new" : "new version"})`;
+}
+
 /** The body of a request's pull request, from its records. Pure. */
 export function prBody(input: PrBodyInput): string {
   const steps = new Map<string, Tally>();
@@ -53,6 +67,7 @@ export function prBody(input: PrBodyInput): string {
   const reviewed = (input.steps ?? []).filter((record) => record.step === "review_red");
   const tests = reviewed.flatMap((record) => (record.changedTests ?? []).map((item) => `- ${record.target}: ${item.file} "${item.title}"`));
   const support = reviewed.flatMap((record) => (record.supportChanged ?? []).map((file) => `- ${record.target}: ${file}`));
+  const added = (input.dependencies ?? []).map(dependencyLine);
   const stories = [...input.stories].sort((a, b) => storyNumber(a.target) - storyNumber(b.target));
   return [
     `## ${input.request} ${input.title}`,
@@ -73,6 +88,7 @@ export function prBody(input: PrBodyInput): string {
     "",
     ...(tests.length > 0 ? ["### Existing tests changed by fix rounds", "", ...tests, ""] : []),
     ...(support.length > 0 ? ["### Test support changed in fix rounds", "", ...support, ""] : []),
+    ...(added.length > 0 ? ["### Dependencies added to the lockfile", "", ...added, ""] : []),
     "### Checks",
     "",
     ...input.checks.map((check) => `- ${check.name}: ${check.ok ? "pass" : "fail"}`),
