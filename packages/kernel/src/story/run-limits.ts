@@ -3,7 +3,7 @@ import { withPartialUsage } from "../measure/context-live.ts";
 import type { Problem } from "../spec/read.ts";
 import type { RunnerSettings } from "./runner-settings.ts";
 
-export const RUN_LIMIT_CODES = ["RUN_TIME_LIMIT", "RUN_OUTPUT_LIMIT", "RUN_WORKTREE_LIMIT", "RUN_MEMORY_LIMIT"] as const;
+export const RUN_LIMIT_CODES = ["RUN_TIME_LIMIT", "RUN_OUTPUT_LIMIT", "RUN_WORKTREE_LIMIT", "RUN_MEMORY_LIMIT", "RUN_CONTAINER_KILLED"] as const;
 
 export type RunLimitCode = (typeof RUN_LIMIT_CODES)[number];
 
@@ -21,8 +21,15 @@ export function limitStop(problems: readonly Problem[]): boolean {
 
 /** Why a run was ended at a limit. Pure. */
 export function limitReason(code: RunLimitCode, settings: RunnerSettings): RunReason {
-  const reached = code === "RUN_TIME_LIMIT" ? `time limit of ${String(settings.timeMs / 1000)} seconds` : `output limit of ${String(settings.outputBytes)} bytes`;
-  return { code, message: `the run was ended at its ${reached}` };
+  const memory = `${String(settings.container.memoryBytes)} bytes`;
+  const messages: Readonly<Record<RunLimitCode, string>> = {
+    RUN_TIME_LIMIT: `the run was ended at its time limit of ${String(settings.timeMs / 1000)} seconds`,
+    RUN_OUTPUT_LIMIT: `the run was ended at its output limit of ${String(settings.outputBytes)} bytes`,
+    RUN_WORKTREE_LIMIT: `the worktree is above its limit of ${String(settings.container.worktreeBytes)} bytes, or its size could not be read`,
+    RUN_MEMORY_LIMIT: `a process of the run was killed for memory (memory limit of ${memory})`,
+    RUN_CONTAINER_KILLED: `the container was killed before its program could give a reason; its memory limit of ${memory} is a possible cause`,
+  };
+  return { code, message: messages[code] };
 }
 
 function events(lines: readonly string[]): Record<string, unknown>[] {

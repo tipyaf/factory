@@ -5,7 +5,17 @@ import type { Problem } from "../spec/read.ts";
 /** How an agent is started. */
 export type RunnerKind = "direct" | "container";
 
+export interface ContainerSettings {
+  /** Null when `memory_mb` is not set: it has no default. */
+  readonly memoryBytes: number | null;
+  readonly cpus: number;
+  readonly processes: number;
+  readonly worktreeBytes: number;
+  readonly maxRuns: number;
+}
+
 export interface RunnerSettings {
+  readonly container: ContainerSettings;
   readonly timeMs: number;
   readonly outputBytes: number;
   /** The way of the agents that name one; absent means `direct`. */
@@ -22,6 +32,36 @@ const KEYS = {
 
 type Key = keyof typeof KEYS;
 
+const CONTAINER_KEYS = {
+  memory_mb: { fallback: null, integer: true, min: 0, max: Infinity },
+  cpus: { fallback: 2, integer: false, min: 0.01, max: Infinity },
+  processes: { fallback: 512, integer: true, min: 0, max: Infinity },
+  worktree_mb: { fallback: 1024, integer: false, min: 0, max: Infinity },
+  max_containers: { fallback: 2, integer: true, min: 0, max: 16 },
+} as const;
+
+type ContainerKey = keyof typeof CONTAINER_KEYS;
+
+const MB = 1_048_576;
+
+function containerSettings(value: (key: ContainerKey) => number | null): ContainerSettings {
+  const memory = value("memory_mb");
+  return {
+    memoryBytes: memory === null ? null : memory * MB,
+    cpus: value("cpus") ?? CONTAINER_KEYS.cpus.fallback,
+    processes: value("processes") ?? CONTAINER_KEYS.processes.fallback,
+    worktreeBytes: Math.max(1, Math.floor((value("worktree_mb") ?? CONTAINER_KEYS.worktree_mb.fallback) * MB)),
+    maxRuns: value("max_containers") ?? CONTAINER_KEYS.max_containers.fallback,
+  };
+}
+
+function containerRule(key: ContainerKey): string {
+  const { integer, min, max } = CONTAINER_KEYS[key];
+  const kind = integer ? "an integer" : "a number";
+  const least = min > 0 ? `at least ${String(min)}` : "above 0";
+  return `runner.${key} must be ${kind} ${least}${max === Infinity ? "" : ` and at most ${String(max)}`}`;
+}
+
 function isMap(value: unknown): value is Record<string, unknown> {
   // A tagged collection (!!omap, !!set) is a Map or a Set, with no own key to read.
   return typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
@@ -31,7 +71,7 @@ function whole(value: number, key: Key): number {
   return Math.max(1, Math.floor(value * KEYS[key].unit));
 }
 
-const DEFAULTS: RunnerSettings = { runners: {}, timeMs: whole(KEYS.time_minutes.fallback, "time_minutes"), outputBytes: whole(KEYS.output_mb.fallback, "output_mb") };
+const DEFAULTS: RunnerSettings = { container: containerSettings((key) => CONTAINER_KEYS[key].fallback), runners: {}, timeMs: whole(KEYS.time_minutes.fallback, "time_minutes"), outputBytes: whole(KEYS.output_mb.fallback, "output_mb") };
 
 function invalid(message: string): Problem {
   return problem("RUNNER_CONFIG_INVALID", message, 1);
@@ -85,7 +125,7 @@ export function readRunnerSettings(text: string): { settings: RunnerSettings; pr
   if (!isMap(runner)) return { settings: { ...DEFAULTS, runners: agents.runners }, problems: [invalid("runner must be a map"), ...agents.problems] };
 
   const problems = Object.keys(runner)
-    .filter((key) => !Object.hasOwn(KEYS, key))
+    .filter((key) => !Object.hasOwn(KEYS, key) && !Object.hasOwn(CONTAINER_KEYS, key))
     .map((key) => invalid(`runner.${key} is not a known key`));
   const read = (key: Key): number => {
     const { fallback, max } = KEYS[key];
@@ -95,6 +135,15 @@ export function readRunnerSettings(text: string): { settings: RunnerSettings; pr
     problems.push(invalid(`runner.${key} must be a number above 0 and at most ${String(max)}`));
     return whole(fallback, key);
   };
-  const settings = { timeMs: read("time_minutes"), outputBytes: read("output_mb"), runners: agents.runners };
+  const readContainer = (key: ContainerKey): number | null => {
+    const { fallback, integer, min, max } = CONTAINER_KEYS[key];
+    if (!Object.hasOwn(runner, key)) return fallback;
+    const value = runner[key];
+    const fits = integer ? Number.isSafeInteger(value) : Number.isFinite(value);
+    if (fits && (value as number) > 0 && (value as number) >= min && (value as number) <= max) return value as number;
+    problems.push(invalid(containerRule(key)));
+    return fallback;
+  };
+  const settings = { timeMs: read("time_minutes"), outputBytes: read("output_mb"), runners: agents.runners, container: containerSettings(readContainer) };
   return { settings, problems: [...problems, ...agents.problems] };
 }

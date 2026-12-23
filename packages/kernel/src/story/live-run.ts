@@ -77,7 +77,7 @@ export function parseLiveRun(text: string, name: string): ParsedLiveRun {
 }
 
 /** Dead or alive only when the facts prove it; the time of day is not read. Pure. */
-export function liveState(run: LiveRun, fact: ProcessFact): LiveState {
+export function liveState(run: Pick<LiveRun, "process_start">, fact: ProcessFact): LiveState {
   if (!fact.exists) return "dead";
   if (run.process_start === null || fact.start === null) return "unknown";
   return run.process_start === fact.start ? "alive" : "dead";
