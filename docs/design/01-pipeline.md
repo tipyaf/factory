@@ -55,6 +55,8 @@ When all stories have landed (ADR-0016): full suite once, E2E journeys, UI accep
 ### 7. PR & CI
 One PR per request, project CI, merge queue (ADR-0024), automatic merge when green. No CI → PR waits for a human (ADR-0030).
 
+> Amended 2026-12-22 (user): the merge is automatic only at autonomy level L4 ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md)).
+
 ### 8. Deployment
 Project's own deployment commands: staging → smoke → production → smoke; rollback and bug request on failure (ADR-0032). Optional production approver (ADR-0025).
 

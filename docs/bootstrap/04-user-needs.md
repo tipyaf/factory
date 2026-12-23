@@ -31,7 +31,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-12 | W3 | Cleanup of coordination files | to specify |
 | P-4 | W3 | Structured, event-filtered coordination | to specify |
 | P-5 | W3 | CI resilience owned by the factory | to specify |
-| P-6 | W3 | Merge queue; the dependents of a parked PR stay parked | to specify |
+| P-6 | W3 | Merge queue; the dependents of a parked PR stay parked. Automatic merge built switched off, on only at level L4 (user, 2026-12-22; ADR-0016) | to specify |
 | P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | to specify |
 | P-47 | W2 now (user OK 2026-12-20) | Lean resume of a session, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
 | P-48 | W2 now (user OK 2026-12-20) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
@@ -53,7 +53,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-17, P-18, P-21, P-22 | Later, with a trigger | P-17 once run data sets thresholds (P-12, P-3); P-18 when `loop/fix.ts` is next specified; P-21 after reading ADR-0070; P-22 as each stack profile is written | to specify |
 | P-23, P-25, P-26 | Rejected | See the user's answers | rejected (2026-12-15, reasons in the user's answers) |
 | UN-17 + P-34 | W2, lots 2.15 to 2.17 (ADR-0071 requests R-A, R-B, R-C: REQ-045, REQ-048, REQ-051; order decided by the user 2026-12-16) | Linux sandbox backend, CI in the box, `fx box` commands; the signed one-line installer in R-C (user, 2026-12-16) | specified (REQ-051) |
-| P-35 | After lot 2.16 | Private repository, decided by the user 2026-12-16; before the switch, measure the Actions minutes a private repository would cost and tell the user | to specify |
+| P-35 | W3 | Private repository, decided by the user 2026-12-16; on 2026-12-22: the switch waits until the sandbox and the box let most CI run in the box and locally (no date). The lot: box gate as required check, macOS proof local, CI minutes measured, CodeQL and branch protection checked; the user makes the switch | to specify |
 | UN-26 + P-40 | W2, lot 2.19, before lots 2.15 to 2.17; then every new piece of work | Computed status: plan as data, `fx status`, exit-check invariants | specified (REQ-044) |
 | UN-27 | W4 (with UN-3; an idea to refine, not a decision) | Tracking view in the factory UI, at least in the dev section | to specify |
 | UN-28 | README and banner show Factoria (2026-12-19); repository rename pending, after the W2 close-out | Product name "Factoria" | to specify |
@@ -64,8 +64,9 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
-| P-45 | W3, first kernel request (or earlier as hotfixes, if one blocks a build) | Kernel follow-ups left out of REQ-043 | to discuss |
+| P-45 | W3, after the state records request (W2 review, R1), or earlier as hotfixes if one blocks a build | Kernel follow-ups left out of REQ-043 | to discuss |
 | UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
+| UN-33 | W3 | Minimal command that creates a request; a bug with no screen change skips the design step | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -107,6 +108,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-30 | **Efficiency.** Orchestration goes in circles and spends an unreasonable volume of tokens; it must cost far less (user, 2026-12-20; coordination log 02:19Z and 11:16Z). Measured on 2026-12-20: the W2 pilot cost 639 USD against 634 USD of kernel builds, the orchestrator 518, unattributed work 313, the REQ-048 specs 66. Approved measures, 1 to 4: (1) a lean orchestrator: fewer turns, no turn on an empty event, children end a turn only on READY, BLOCKED, PARKED, HANDOFF-READY or a question; (2) kernel defects fixed before the next chain builds, as REQ-049 (one hotfix request of seven stories, each removing a measured cost of W2: person host files, a refused predicted support file, the person route of a stop, proof replay, a stale red, the platform marker, equivalent mutants); (3) specs: at most 2 red-team rounds, a Sonnet writer; (4) session titles name their REQ or lot, so cost is attributed. It builds on UN-25 (token cost in line with output, whose root causes stay in the W2 close-out) and UN-26 (status computed, never declared). | Fix | W2 (REQ-049 before lot 2.16), then all |
 | UN-31 | **Staged technical audit.** Finish the complete product, architecture, security, performance, code-quality, AI-factory and infrastructure audit on the W3 core vertical slice, while treating token use and latency as an immediate A0 efficiency concern. W4 audits UI/authentication deltas and W5 verifies production readiness; waiting until W4 or W5 for the first full audit would make corrections too late (user, 2026-12-20). Investigations are bounded and sequential by default, evidence and uncertainty are explicit, and every `audit/` working file stays local and uncommitted. **A0 outcome (2026-12-20, figures measured in W2, the working report stays local):** no P0, 4 P1 and 6 P2 findings; the largest costs were the orchestrator thread (683 USD), the specs phase (about 590 USD) and the kernel (751 USD), of which about 8 % on refused red tests and about 9 % on invalidated restarts. Follow-up: REQ-050 (P1-1, P1-3), P-47 and P-48. | Fix | A0 in W2; full audit A2 in W3; A3 in W4; A4 in W5 |
 | UN-32 | **Always the latest model.** "Move the models to version 5.6. This system must be centralised and always take the latest version of the model when the config says `<model name>@latest`." Stated 2026-12-22 (translated from French). | Add | W2 (lot 2.17b) |
+| UN-33 | **Intake command, and design only when it is needed.** A minimal command creates a request. A bug that changes no screen skips the design step automatically, with the reason recorded; if a screen changes, design stays mandatory with the user's validation; in doubt, the user is asked. The bug itself is always fixed. The full intake agent stays in W4. Stated 2026-12-22. | Add | W3 |
 
 ## Proposals (to discuss, not decided)
 
@@ -206,7 +208,7 @@ P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../a
 | P-38 | Agreed (2026-12-16) | |
 | P-39 | Agreed (2026-12-16) | Token cost is a point to work on, with a target set in the W2 close-out. On 2026-12-17: add DORA's change-approval measures. |
 | P-34 | Agreed (2026-12-16) | In R-C, lot 2.17. |
-| P-35 | Agreed (2026-12-16) | Make the repository private, but first measure what Actions minutes would cost in a private repository (macOS minutes count ten times) and tell the user; the switch likely comes once R-B moves CI into the box. |
+| P-35 | Agreed (2026-12-16) | Make the repository private, but first measure what Actions minutes would cost in a private repository (macOS minutes count ten times) and tell the user; the switch likely comes once R-B moves CI into the box. On 2026-12-22: private once most CI runs in the box and locally, because a private repository has fewer or slower hosted runners; a condition, with no date; the user makes the switch. |
 | P-41 | Not planned until W4 (2026-12-16) | |
 | P-46 | Agreed (2026-12-20) | Conflicts must be avoided whenever they are predictable; this one recurs on every merge. Until it is built, the orchestrator names the open pull requests a merge will put in conflict and has their state union-merged in the same step. |
 | P-47 | Agreed (2026-12-20) | User OK, relayed by the orchestrator. |

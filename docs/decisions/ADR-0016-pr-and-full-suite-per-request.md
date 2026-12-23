@@ -16,3 +16,7 @@ Running the full suite on every story was abandoned by the reference framework (
 ## Consequences
 - One full suite per deliverable unit; a failure only blocks its own request.
 - Merge order between parallel requests is handled by the scheduler (ADR-0024).
+
+## Amendments
+
+- Amendment 2026-12-22 (user decision): the merge is automatic only at autonomy level L4 (20 merged pull requests with no change requested, [ADR-0052](ADR-0052-autonomy-ladder.md)). Below L4 a person merges. W3 builds the merge queue and the automatic merge function, switched off. The project is at L1 on this date.

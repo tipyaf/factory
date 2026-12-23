@@ -10,6 +10,8 @@ Same eight stages; each adapts to the type.
 | Bug | Light: reproduction, expected behavior, scope | Expected behavior | First test reproduces the bug and fails |
 | Improvement (UX, performance, debt, refactoring) | Measurable objective and how it is verified | Objective + strict non-regression | Characterization tests where missing (ADR-0030); objective measured before and after |
 
+> Amended 2026-12-22 (user): a bug that changes no screen skips the design step automatically, with the reason recorded. If a screen changes, design is mandatory, with the user's validation. In doubt, the user is asked. The bug itself is always fixed.
+
 For feature, bug and improvement: codebase analysis, impact analysis and conflict detection with in-flight requests run during design.
 
 ## B. Consultation requests (read-only)
