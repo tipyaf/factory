@@ -54,3 +54,17 @@ describe("REQ-007/S-7 the reviewer playbook", () => {
     }
   });
 });
+
+describe("REQ-057/S-3 the reviewer checks the cited security items", () => {
+  it("REQ-057/S-3/AC-5 a Security section follows Never, says how to report an item and keeps the playbook valid", async () => {
+    const text = await readFile(PLAYBOOK, "utf8");
+    expect(checkPlaybook({ fileName: FILE_NAME, text })).toEqual([]);
+    const headings = text.split("\n").filter((line) => line.startsWith("## "));
+    expect(headings).toEqual(["## Mission", "## Inputs", "## Steps", "## Outputs", "## Never", "## Security"]);
+    const security = section(text, "Security").replace(/\s+/g, " ");
+    for (const term of ["SEC-nnn", "paths.security_checklist", ".factory/project.yaml", "criterion", "rule: SEC-nnn", "proof"]) {
+      expect(security, term).toContain(term);
+    }
+    expect(security).toMatch(/title[^.]*starts with[^.]*\bid\b/i);
+  });
+});

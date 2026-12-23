@@ -267,6 +267,13 @@ export function reuseLines(record: GateRecord, again = "--fresh"): string[] {
   return from === undefined ? [] : [`verdict reused from ${from}; ${again} runs the verifier again`];
 }
 
+/** One stderr line per warning of a gate record; warnings never change the exit code. */
+export function printWarnings(context: CommandContext, records: readonly GateRecord[]): void {
+  for (const item of records.flatMap((record) => record.warnings ?? [])) {
+    context.stderr(`warning: ${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
+  }
+}
+
 async function gate(context: CommandContext, stage: string, target: string, fresh: boolean): Promise<number> {
   if (!isStage(stage)) {
     context.stderr(`unknown stage: ${stage}; use ${STAGES.join(" or ")}\n${USAGE}`);
@@ -285,6 +292,7 @@ async function gate(context: CommandContext, stage: string, target: string, fres
     return EXIT.usage;
   }
   const { record } = outcome;
+  printWarnings(context, [record]);
   if (context.json) {
     context.stdout(JSON.stringify(record) + "\n");
   } else {
