@@ -39,7 +39,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-48 | W2 now (user OK 2026-12-20) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
 | P-49 | W3, lot 3.3 | A wall-clock limit on an agent run, in the kernel | to specify |
 | P-50 | W4 or later (orchestrator ruling 2026-12-23) | In the box, the kernel runs the registry-window install itself | to discuss |
-| P-51 | W3 (user decision 2026-12-22) | WSL2 recipe of the factory box | to specify |
+| P-51 | after W3 (user decision 2026-12-23; it was W3 by the decision of 2026-12-22): it cannot be tested on the user's Mac | WSL2 recipe of the factory box | to specify |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
@@ -168,7 +168,7 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-48 | **Tiered pull request verification.** Opus at effort xhigh only for the kernel core and security changes; other code is checked by scripts, plus Sonnet when the change is over 300 lines or a script fails; specs by `specs-pr-check` and their own red team; documentation and plan changes by CI. | A0 finding P2-3 (2026-12-20). | UN-30, UN-31 |
 | P-49 | **A wall-clock limit on an agent run.** The kernel stops a `claude -p` run only when the context watch says so (`packages/kernel/src/engine/claude-code-run.ts:83-130`, `execute`, on `main` at `78409bc4`); there is no time limit. | `claude -p` hung twice for hours in REQ-048 S-5 (coordination log 2026-12-21T01:30 and 03:53). | UN-5 |
 | P-50 | **The kernel runs the box's install window itself.** In a box, on `INSTALL_NEEDS_NETWORK`, the kernel runs REQ-048 S-4's window after the lockfile and configuration checks of the CI path, instead of printing the line for the orchestrator. W3, orchestrator ruling 2026-12-22: it changes Q-6 and drops the typosquat review. | Red team of REQ-051 (2026-12-22): REQ-051 S-5 makes a skipped window fail the check, but a person or the orchestrator still runs the line. | UN-17 |
-| P-51 | **WSL2 recipe of the factory box.** The recipe and its test on a Windows machine. | Row 2.17 named it; it cannot be tested on the user's Mac (user decision 2026-12-22: VPS documentation in W2, WSL2 in W3). | UN-17 |
+| P-51 | **WSL2 recipe of the factory box.** The recipe and its test on a Windows machine. | Row 2.17 named it; it cannot be tested on the user's Mac (user decision 2026-12-22: VPS documentation in W2, WSL2 in W3; user decision 2026-12-23: WSL2 deferred until after W3). | UN-17 |
 
 P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../analyses/autonomy-settings-study.md)), 2026-12-15.
 
