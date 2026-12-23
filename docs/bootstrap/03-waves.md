@@ -160,6 +160,8 @@ The exit-check script (`fx status check`, lot 2.19) checks these on demand (work
 
 **Exit**: requests flow from validated design to PR with the human only at design and PR review; the close-out review `reviews/W2.md` signed GO by the user.
 
+**Review**: [reviews/W2.md](reviews/W2.md) — every request merged, close-out lot 2.20 done; exit criterion not met (a person is still needed outside design and pull request review); W3 starts at L1, GO of 2026-12-23 by delegation of the user.
+
 ## Staged technical audit (UN-31)
 
 The full technical audit is finalized in **W3, checkpoint A2**, after the first API + SQLite + Runner + SSE vertical slice and before W3's close-out. W4 and W5 then audit deltas and production readiness; they are not the first full audit, because architectural corrections become more expensive once the UI, authentication and self-switch are built. Efficiency work does not wait for W3: A0 reuses the approved UN-30 measures and the W2 close-out retrospective.
@@ -176,8 +178,6 @@ Every checkpoint records the exact baseline commit and tool versions, coverage, 
 
 The `audit/` reports, dashboard, scripts and raw evidence are **local working files, excluded from Git and never committed**. Only the resulting decisions, requests, ADRs and ordinary project documents enter version control. The coordination log receives each checkpoint's start, result and blocker so the super-orchestrator can schedule the next one.
 
-**Review**: [reviews/W2.md](reviews/W2.md) — every request merged, close-out lot 2.20 done; exit criterion not met (a person is still needed outside design and pull request review); W3 starts at L1, GO of 2026-12-23 by delegation of the user.
-
 ## W3 — Core
 Headless core in TypeScript (ADR-0038): API, SQLite database and migration path to Postgres, state records moved from files to the database, typed SSE events, Runner wrapping the official engine ([ADR-0046](../decisions/ADR-0046-multi-provider-library-spike.md), ADR-0065) with the A/B harness (ADR-0057), measurement and comparability groups (ADR-0047), alerts (ADR-0028).
 Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-security-baseline.md) and cites the items of the [security checklist](../analyses/security-checklist-w3-w5.md) it touches; the first W3 request is the one on state records below; then lot 3.0, security foundations, before any database code. The OS sandbox for every agent run (SEC-089) is REQ-026.
@@ -188,6 +188,12 @@ Decided for W3 (2026-12-22, [W2 review](reviews/W2.md#7-rulings-and-decisions)):
 - **Merge queue and automatic merge, switched off** (user): automatic merge is turned on only at level L4 ([01-autonomy-ladder.md](01-autonomy-ladder.md), ADR-0016).
 - **Intake command and design step of a bug** (user; UN-33): a minimal command creates a request; a bug that changes no screen skips design, with the reason recorded. If a screen changes, design stays mandatory with the user's validation; in doubt, the user is asked. The full intake agent stays in W4.
 - **Private repository** (user; P-35): the box gate as the required check, the macOS proof local, the remaining CI minutes measured, CodeQL and branch protection checked on a private repository, then the switch, which is the user's own action. The switch waits for the condition that the sandbox and the box let most CI run in the box and locally; it has no date.
+
+<!-- plan-table: W3 -->
+| Lot | Request | Stories | Depends on | Estimate (USD) |
+|---|---|---|---|---|
+| 3.0a | REQ-056 Small state records and a named actor for each decision (first W3 request, before lot 3.0; ruling R1 of the [W2 review](reviews/W2.md#7-rulings-and-decisions), before 2027-01-05): a `red`, `review_red` or accepted `ruling` record holds one fingerprint of the test folder and its commit in place of one hash per file, old records stay readable; an override, correction, retry, restart or amendment without a declared `FX_ACTOR` is refused before any write or paid run, and an agent run never inherits it | 5 | — | 16 + 2 |
+<!-- /plan-table -->
 
 **Maximum duration** (proposed in the [W2 review](reviews/W2.md#5-maximum-duration-of-w3-proposal)): 14 calendar days. At 14 days, scope is cut, not extended.
 
