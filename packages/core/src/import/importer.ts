@@ -49,7 +49,7 @@ export function readSources(folder: string): Sources {
     const source = readCheckout(path);
     const { checkout } = source;
     if (checkout !== undefined) checkouts.push(checkout);
-    observed.push({ path, project: checkout?.project ?? null, mainCommit: checkout?.mainCommit ?? null });
+    observed.push({ path, project: checkout?.project ?? null, mainCommit: source.mainCommit ?? null });
     const { files, problems } = checkFiles(source, today);
     const records = files.reduce((count, file) => count + file.lines.length, 0);
     return { files, problems: [...problems, ...emptyProblems(path, records, problems.length)] };

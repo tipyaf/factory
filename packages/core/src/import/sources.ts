@@ -22,6 +22,8 @@ export interface ReadCheckout {
   readonly path: string;
   /** Undefined when the main commit or its project file cannot be read. */
   readonly checkout: Checkout | undefined;
+  /** Known also when the project file at main is refused. */
+  readonly mainCommit: string | undefined;
   readonly mainBranch: string | undefined;
   readonly allow: string | undefined;
   readonly files: readonly ReadFile[];
@@ -58,12 +60,12 @@ export function readList(folder: string): { readonly paths: readonly string[] } 
   return parsed.ok ? { paths: parsed.paths } : { problems: parsed.problems.map((found) => ({ ...found, path })) };
 }
 
-/** A file of the working folder. Only a name missing from its folder's listing is absent. */
+/** A file of the working folder, found by the file system: it can ignore the case that a listing shows. */
 function readWorking(root: string, file: string): Found {
   let path = root;
   try {
     for (const name of file.split("/")) {
-      if (!readdirSync(path).includes(name)) return { state: "absent" };
+      if (!readdirSync(path).includes(name) && !existsSync(join(path, name))) return { state: "absent" };
       path = join(path, name);
     }
     if (!statSync(path).isFile()) return { state: "unreadable", path };
@@ -274,7 +276,7 @@ export function readCheckout(root: string): ReadCheckout {
   const mainBranch = "problems" in named ? undefined : named.mainBranch;
   const main = mainBranch === undefined ? undefined : resolveMain(root, mainBranch);
   const refused = checkoutProblems(readFacts(root, main, mainBranch), existsSync(join(root, ".git")));
-  const read = { path: root, checkout: main?.checkout, mainBranch, allow: undefined, files: [], problems: refused };
+  const read = { path: root, checkout: main?.checkout, mainCommit: main?.commit, mainBranch, allow: undefined, files: [], problems: refused };
   if (refused.length > 0) return read;
   const working = workingFiles(root);
   if ("problems" in named) return { ...read, files: working.files, problems: [...named.problems, ...working.problems] };
