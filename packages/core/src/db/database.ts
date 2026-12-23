@@ -43,6 +43,12 @@ export interface Failure {
   readonly problems: readonly Problem[];
 }
 
+export interface ExportedLine {
+  readonly project: string;
+  readonly kind: string;
+  readonly text: string;
+}
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
@@ -52,6 +58,8 @@ export interface CoreDatabase {
   /** Remembers a refused import; gives the problems of the writing itself. */
   recordFailure(failure: Failure): Problem[];
   copyState(): CopyState | { readonly problems: readonly Problem[] };
+  /** Every record, ordered by project, kind, time, then first import. */
+  exportedLines(): readonly ExportedLine[] | { readonly problems: readonly Problem[] };
   close(): Problem[];
 }
 
@@ -298,6 +306,20 @@ function copyState(database: DatabaseSync, path: string): ReturnType<CoreDatabas
   }
 }
 
+function exportedLines(database: DatabaseSync, path: string): ReturnType<CoreDatabase["exportedLines"]> {
+  try {
+    return database
+      .prepare(
+        `SELECT projects.key AS project, kind, line FROM records JOIN projects ON projects.id = records.project_id
+          ORDER BY projects.key, kind, at, records.id`,
+      )
+      .all()
+      .map((row) => ({ project: String(row["project"]), kind: String(row["kind"]), text: String(row["line"]) }));
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  }
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -307,6 +329,7 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     replaceCopy: (replacement) => replaceCopy(database, path, replacement),
     recordFailure: (failure) => recordFailure(database, path, failure),
     copyState: () => copyState(database, path),
+    exportedLines: () => exportedLines(database, path),
     close: () => {
       try {
         if (database.isOpen) database.close();

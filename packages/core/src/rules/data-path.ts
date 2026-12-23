@@ -69,3 +69,9 @@ export function dataPathProblems(facts: DataPathFacts, sqliteVersion: string): P
   }
   return problems;
 }
+
+/** An export folder is new and lies where a data folder may; the entries of a data folder do not apply to it. */
+export function exportTargetProblems(facts: DataPathFacts, exists: boolean, sqliteVersion: string): Problem[] {
+  const taken = exists ? [problem("EXPORT_EXISTS", `${facts.folder} exists already`, facts.folder)] : [];
+  return [...taken, ...dataPathProblems({ ...facts, entries: [] }, sqliteVersion)];
+}

@@ -89,7 +89,7 @@ export function outputOf(json: boolean, { values, text, problems }: Outcome): Ou
 }
 
 const MAXIMUM_BYTES = 1024 * 1024;
-const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 type Parsed<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly problems: readonly Problem[] };
 
