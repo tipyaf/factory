@@ -30,6 +30,18 @@ export interface StatusDocument {
   readonly problems: readonly Problem[];
 }
 
+export interface ExportDocument {
+  readonly files: number | null;
+  readonly lines: number | null;
+  readonly problems: readonly Problem[];
+}
+
+export interface CompareDocument {
+  readonly equal: boolean;
+  readonly lines: number | null;
+  readonly problems: readonly Problem[];
+}
+
 /** Two checkouts of two projects, `alpha` and `beta`, already imported. */
 export interface ImportedPair {
   readonly home: string;
@@ -78,6 +90,14 @@ export function documentOf(run: Run): ImportDocument {
 
 export function statusOf(run: Run): StatusDocument {
   return parsed(run) as StatusDocument;
+}
+
+export function exportOf(run: Run): ExportDocument {
+  return parsed(run) as ExportDocument;
+}
+
+export function compareOf(run: Run): CompareDocument {
+  return parsed(run) as CompareDocument;
 }
 
 /** Runs git without the settings of the user nor the `GIT_` variables of the caller. */
