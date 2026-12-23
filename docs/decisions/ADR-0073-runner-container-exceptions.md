@@ -1,6 +1,7 @@
 # ADR-0073 — Runner container: no image, a root made from the machine's own folders, and one exception on `/proc`
 
-- Status: Accepted (user, 2026-12-23), after the box proof of lot 3.3 ([MEASUREMENTS.md](../../box/MEASUREMENTS.md), A7) and one real story landed in a container
+- Status: Accepted (user, 2026-12-23)
+- Accepted after: the box proof of lot 3.3 ([MEASUREMENTS.md](../../box/MEASUREMENTS.md), A7) and one real story landed in a container
 - Date: 2026-12-23
 - Need: REQ-061 (lot 3.3), ruling R-A1-5 of the [W3 plan](../bootstrap/03-waves.md#w3--core)
 - Builds on: ADR-0008, ADR-0066, ADR-0068, ADR-0071
