@@ -1,6 +1,7 @@
 // @ts-check
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
+import core from "./packages/core/lint.config.js";
 
 export default tseslint.config(
   {
@@ -67,4 +68,5 @@ export default tseslint.config(
     files: ["**/*.js", "**/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
   },
+  ...core,
 );
