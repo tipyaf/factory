@@ -76,6 +76,12 @@ describe("REQ-061/S-3 the machine facts of a container", () => {
       ["CONTAINER_RUNTIME_FOLDER", { runtimeFolder: { uid: 1000, mode: 0o40701, folder: true } }],
       ["CONTAINER_WORKDIR", { protectedPaths: [same(`${WORKTREE}/.git`), { path: `${WORKTREE}/.claude`, real: "/home/u/.claude" }] }],
       ["CONTAINER_WORKDIR", { protectedPaths: [{ path: `${WORKTREE}/.git`, real: null }] }],
+      // a component path with `..`: outside the worktree, there or not, normalized or not
+      ["CONTAINER_WORKDIR", { protectedPaths: [same("/home/u/victim/test/integration/host")] }],
+      ["CONTAINER_WORKDIR", { protectedPaths: [{ path: "/home/u/victim/test/integration/host", real: null }] }],
+      ["CONTAINER_WORKDIR", { protectedPaths: [same(`${WORKTREE}/../../victim/test/integration/host`)] }],
+      ["CONTAINER_WORKDIR", { protectedPaths: [same(`${WORKTREE}-2/test/integration/host`)] }],
+      ["CONTAINER_WORKDIR", { protectedPaths: [same(WORKTREE)] }],
     ];
     for (const [code, change] of variants) expect(codes({ ...COMPLETE, ...change }), JSON.stringify(change)).toEqual([code]);
   });

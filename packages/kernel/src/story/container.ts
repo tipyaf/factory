@@ -45,6 +45,8 @@ function workdirProblem(facts: ContainerFacts): string | null {
   if (path === facts.checkout || real === facts.checkout) return `${path} is the main checkout; a container run works in a worktree`;
   if (path !== real) return `${path} is not its own real path (a link, or missing)`;
   for (const item of facts.protectedPaths ?? []) {
+    // a component path with `..` would mount a folder of the machine
+    if (!under(posix.normalize(item.path), path)) return `${item.path} is a protected path outside the worktree`;
     if (item.real !== null && item.real !== item.path) return `${item.path} is reached through a link`;
     if (item.real === null && item.path === `${path}/.git`) return `${item.path} does not exist`;
   }
