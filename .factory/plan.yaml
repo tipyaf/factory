@@ -323,3 +323,9 @@ lots:
     depends_on: []
     estimate: { build_usd: 10, gates_usd: 2 }
     summary: "Kernel hotfix (hotfix lane ADR-0067, findings N-1 and D-28 of the W2 close-out audit, and its demonstration request): a red step whose test run gives no result is refused, and `fx spec amend` stops on specs problems before any gate, so no agent is paid"
+  - id: "3.0a"
+    wave: W3
+    requests: [REQ-056]
+    depends_on: []
+    estimate: { build_usd: 16, gates_usd: 2 }
+    summary: "Small state records and a named actor for each decision (first W3 request, before lot 3.0; ruling R1 of the [W2 review](reviews/W2.md#7-rulings-and-decisions), before 2027-01-05): a `red`, `review_red` or accepted `ruling` record holds one fingerprint of the test folder and its commit in place of one hash per file, old records stay readable; an override, correction, retry, restart or amendment without a declared `FX_ACTOR` is refused before any write or paid run, and an agent run never inherits it"
