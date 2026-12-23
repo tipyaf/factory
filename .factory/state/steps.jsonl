@@ -2679,3 +2679,7 @@
 {"at":"2026-12-23T06:45:39.448Z","level":"L1","target":"REQ-055","step":"pr_opened","head":"5752c750d03a2e2781bae13359045d3afa84a535","url":"https://github.com/tipyaf/factory/pull/191"}
 {"at":"2026-12-23T07:25:22.241Z","level":"L1","target":"REQ-056","step":"breakdown_written","result":"pass","files":[".factory/requests/REQ-056/breakdown.md",".factory/requests/REQ-056/checklists/breakdown.yaml"]}
 {"at":"2026-12-23T07:25:36.273Z","level":"L1","target":"REQ-056","step":"verify","run_id":"run-20261223T072536190Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-23T07:25:36.790Z","level":"L1","target":"REQ-056","step":"breakdown_gated","result":"pass"}
+{"at":"2026-12-23T07:30:46.325Z","level":"L1","step":"context_alert","target":"REQ-056","agent":"architect","agent_step":"architect_write","alert":"hard_band","detail":"run run-20261223T073046249Z-0000, turn 4, size 128859"}
+{"at":"2026-12-23T07:30:46.790Z","level":"L1","target":"REQ-056","step":"architect_written","result":"pass","files":[".factory/requests/REQ-056/architecture.md",".factory/requests/REQ-056/checklists/architecture.yaml"]}
+{"at":"2026-12-23T07:31:13.041Z","level":"L1","target":"REQ-056","step":"verify","run_id":"run-20261223T073112956Z-0000","stage":"architecture","result":"pass"}
