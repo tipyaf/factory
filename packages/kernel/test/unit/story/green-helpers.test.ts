@@ -53,6 +53,8 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
 
   it("REQ-018/S-1/AC-2 replaces each {changed} with the changed files", () => {
     expect(ruleCommand("eslint {changed} && tsc {changed}", ["a.ts", "b.ts"])).toBe("eslint a.ts b.ts && tsc a.ts b.ts");
+    // The command goes to a shell, so a name with another character is quoted, and none can be read as an option.
+    expect(ruleCommand("eslint {changed}", ["src/da ta.ts", "z;true", "it's $(x).ts", "-c.ts", "@a/b_c+1.ts"])).toBe("eslint 'src/da ta.ts' 'z;true' 'it'\\''s $(x).ts' ./-c.ts @a/b_c+1.ts");
   });
 
   it("REQ-018/S-1/AC-3 prints one line per problem with its place", () => {

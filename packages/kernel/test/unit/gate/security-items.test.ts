@@ -146,6 +146,7 @@ describe("REQ-057/S-3 the security items of a request", () => {
       ["wave w3", { requestText: requestText({ wave: "w3" }) }, "SECURITY_WAVE_UNKNOWN", /request\.md$/],
       ["wave W7, no plan", { requestText: requestText({ wave: "W7" }), planText: undefined, ...none }, "SECURITY_WAVE_UNKNOWN", /request\.md$/],
       ["no front matter", { requestText: "## Need\nWhy.\n" }, "SECURITY_WAVE_UNKNOWN", /request\.md$/],
+      ["wave is an alias without its anchor", { requestText: requestText({ wave: "*w" }) }, "SECURITY_WAVE_UNKNOWN", /request\.md$/],
       ["W3 in no lot", { planText: plan("W3", "REQ-011") }, "SECURITY_ITEM_MISSING", /request\.md$/],
       ["W2 in a W5 lot", { requestText: early, planText: plan("W5") }, "SECURITY_ITEM_MISSING", /request\.md$/],
     ];

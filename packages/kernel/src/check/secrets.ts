@@ -5,8 +5,12 @@ import type { Problem } from "../spec/read.ts";
 
 export const SECRET_ALLOW_FILE = ".factory/security/secret-scan-allow.yaml";
 
+/** `PRIVATE KEY` header, then its header lines (`Proc-Type:`, `Version:`), then its body; each line break may be escaped, once or more. */
+const PRIVATE_KEY =
+  /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:(?:\s|\\+[nr])+[A-Za-z][A-Za-z0-9-]{0,40}:[^\r\n\\]{0,200}(?=[\r\n\\])){0,10}(?:[A-Za-z0-9+/=\s]|\\+[nr]){40,}(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?/g;
+
 export const SECRET_PATTERNS: readonly { readonly id: string; readonly regex: RegExp }[] = [
-  { id: "private-key", regex: /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:[A-Za-z0-9+/=\s]|\\n){40,}(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?/g },
+  { id: "private-key", regex: PRIVATE_KEY },
   { id: "github-token", regex: /gh[pousr]_[A-Za-z0-9]{36,255}/g },
   { id: "github-fine-grained-token", regex: /github_pat_[A-Za-z0-9_]{22,255}/g },
   { id: "anthropic-key", regex: /sk-ant-[A-Za-z0-9]+-[A-Za-z0-9_-]{32,}/g },
@@ -15,7 +19,7 @@ export const SECRET_PATTERNS: readonly { readonly id: string; readonly regex: Re
   { id: "aws-access-key", regex: /(?:AKIA|ASIA)[A-Z2-7]{16}/g },
   { id: "npm-token", regex: /npm_[A-Za-z0-9]{36}/g },
   // Group 1 is the password.
-  { id: "database-url", regex: /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"]*:([^\s/"]{3,})@/g },
+  { id: "database-url", regex: /(?:(?:postgres(?:ql)?|mysql|mariadb)(?:\+\w+)?|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"]*:([^\s/"]{3,})@/g },
 ];
 
 export const SECRET_VARIABLES: readonly string[] = [
@@ -28,7 +32,8 @@ export const SECRET_VARIABLES: readonly string[] = [
   "CLAUDE_CODE_OAUTH_TOKEN",
 ];
 
-const PLACEHOLDER = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}|<[^>]*>|\{[^}]*\})$/;
+/** A `${...}` is a name, a path or a call, with an error message at most: a default value (`:-`, `-`, `=`) is a password. */
+const PLACEHOLDER = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][\w.()[\]]*(?::?\?[^}]*)?\}|<[^>]*>|\{[^}]*\})$/;
 const KNOWN_MINIMUM = 16;
 
 const FINGERPRINT_SALT = "factory:secret-scan-allow:1";
@@ -174,7 +179,7 @@ function matches(text: string, rules: SecretRules): Match[] {
     for (const found of text.matchAll(regex)) {
       if (id === "database-url" && PLACEHOLDER.test(found[1] ?? "")) continue;
       // A key body without its footer may end in white space, which is not part of the key.
-      const secret = id === "private-key" ? found[0].replace(/(?:\s|\\n)+$/, "") : found[0];
+      const secret = id === "private-key" ? found[0].replace(/(?:\s|\\+[nr])+$/, "") : found[0];
       patterns.push(matchOf(found.index, secret, id, "pattern"));
     }
   }

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { exists } from "../../../src/loop/util.ts";
 import { readProfileChecks } from "../../../src/story/green.ts";
+import { databaseUrl } from "../../support/fake-secrets.ts";
 import { changedPaths, commitOnto, setBranch, tipOf } from "../../support/state-branch.ts";
 import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, withoutTestChecks, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
@@ -99,6 +100,15 @@ describe("REQ-022/S-2 fx request check", () => {
       const checked = (await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "request_checked");
       expect(checked.at(-1)).toMatchObject({ target: "REQ-010", result: "fail" });
     }, files);
+  });
+
+  it("REQ-022/S-2/AC-3 a secret in a file with a name outside ASCII fails rule SEC-001", async () => {
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { ...PASSING, "packages/kernel/src/clé.txt": `${databaseUrl("app", "hunter22")}\n` }, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(lines(result.stdout)).toContain("rule SEC-001: fail");
+    }, { ".factory/profiles/node-ts.yaml": await fixtureProfile() });
   });
 
   it("REQ-022/S-2/AC-3 a request with a story not landed is refused and nothing is recorded", async () => {

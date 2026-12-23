@@ -97,6 +97,16 @@ describe("REQ-057/S-2 fx check supply-chain and fx check audit", () => {
       expect.soft(unread.stdout).toMatch(/^packages\/a\/\.npmrc:\d+ SUPPLY_SETTING ./m);
     });
 
+    // pnpm also reads a manifest in YAML or JSON5, and runs a hook file: both are refused, a hook that is a dangling link too.
+    await withRepo({ ...COMPLIANT, "packages/a/package.yaml": "dependencies:\n  evil: ^1.0.0\n", "packages/b/package.json5": "{}\n" }, async (root) => {
+      await symlink("made-at-install-time", join(root, ".pnpmfile.cjs"));
+      await git(["add", "-A"], root);
+      const { code, stdout, stderr } = await fx(["check", "supply-chain"], root);
+      expect.soft(code, stdout + stderr).toBe(1);
+      expect.soft(stdout).toMatch(/^\.pnpmfile\.cjs:\d+ SUPPLY_SETTING ./m);
+      for (const name of ["a/package.yaml", "b/package.json5"]) expect.soft(stdout).toContain(`packages/${name}:1 SUPPLY_FILE_INVALID `);
+    });
+
     // A package name with line breaks cannot forge a line of the output.
     const forged = "x\n0 problems in 2 files\r\n::stop-commands::t\ny";
     await withRepo({ ...COMPLIANT, [RANGED]: JSON.stringify({ name: "a", dependencies: { [forged]: "^1.0.0" } }) }, async (root) => {

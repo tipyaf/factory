@@ -88,6 +88,12 @@ describe("REQ-002/S-1 read front matter and body with line numbers", () => {
     expect(codesAndLines(result)).toEqual([["YAML_INVALID", 4]]);
   });
 
+  it("REQ-002/S-1/AC-5 an alias without its anchor, or one that expands too much, is invalid YAML", () => {
+    expect(codesAndLines(parseSpecText(["---", "id: S-1", "wave: *w", "---"].join("\n")))).toEqual([["YAML_INVALID", 3]]);
+    const bomb = ["a: &a [x, x, x, x, x, x, x, x, x, x]", ...["b", "c", "d"].map((key, index) => `${key}: &${key} [${Array.from({ length: 10 }, () => `*${"abc"[index] ?? ""}`).join(", ")}]`)];
+    expect(codesAndLines(parseSpecText(["---", ...bomb, "---"].join("\n")))).toEqual([["YAML_INVALID", 2]]);
+  });
+
   it("REQ-002/S-1/AC-6 front matter must be a mapping", () => {
     expect(problems(parseSpecText(["---", "- a", "- b", "---", "## Behaviour"].join("\n")))).toEqual([
       { code: "FRONT_MATTER_NOT_MAP", message: "the front matter must be a mapping of keys to values", line: 2 },

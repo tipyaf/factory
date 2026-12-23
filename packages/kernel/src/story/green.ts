@@ -154,9 +154,15 @@ export function readProfileChecks(data: unknown): ProfileChecks {
   };
 }
 
-/** A rule check command with `{changed}` replaced by the changed files, space-separated. Pure. */
+/** A file name as one word of a shell command, never read as an option. */
+function shellWord(name: string): string {
+  const path = name.startsWith("-") ? `./${name}` : name;
+  return /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/** A rule check command with `{changed}` replaced by the changed files, space-separated and quoted for the shell. Pure. */
 export function ruleCommand(check: string, changed: readonly string[]): string {
-  return check.split("{changed}").join(changed.join(" "));
+  return check.split("{changed}").join(changed.map(shellWord).join(" "));
 }
 
 /** One line per problem, `path:line CODE message`. Pure. */

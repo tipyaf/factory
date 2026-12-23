@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { databaseUrl } from "../../support/fake-secrets.ts";
+import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const STORY_BRANCH = "fx/REQ-010/S-1";
@@ -62,6 +63,18 @@ describe("REQ-008/S-6 build checks at green", () => {
       expect(result.prompts[1]).toContain("rule TST-999");
       expect(await subject(repo)).toBe("test(REQ-010/S-1): red");
     }, files);
+  });
+
+  it("REQ-008/S-6/AC-3 rule SEC-001 finds a secret in a file with a space beside a name with `;`, and the record of the stuck story does not help to guess it", async () => {
+    const leaked: FakeRun = { write: { [MATH_FILE]: MATH_GOOD, "packages/kernel/src/da ta.txt": `${databaseUrl("app", "hunter22")}\n`, "packages/kernel/src/z;true": "text\n" } };
+    await withStoryRepo(async (repo) => {
+      const result = await green(repo, [leaked]);
+      expect(result.code, result.stdout).toBe(1);
+      const defect = (await jsonLines(repo.root, STEPS)).at(-1);
+      expect(defect).toMatchObject({ step: "defect", kind: "stuck", target: TARGET });
+      expect(defect?.["output"]).toContain("packages/kernel/src/da ta.txt holds a secret: pattern database-url");
+      expect(JSON.stringify(defect)).not.toMatch(/hunter22|scrypt:|sha256:/);
+    });
   });
 
   it("REQ-008/S-6/AC-4 a file outside business_logic and io blocks green", async () => {

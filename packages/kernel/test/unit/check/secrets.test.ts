@@ -47,8 +47,18 @@ describe("REQ-057/S-1 what a secret is", () => {
     // A single quote is legal in the user information of a URL.
     const quotedPassword = ["pa", "sswordOf14"].join("'");
     const quotedUrls = [databaseUrl("app", quotedPassword), databaseUrl(["o", "neil"].join("'"), "hunter22")];
+    const body = "A".repeat(64);
+    const keys = [
+      [KEY_HEADER, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0123456789ABCDEF", "", body].join("\n"),
+      [KEY_HEADER, "Version: GnuPG v2", "Comment: ", "", body].join("\r\n"),
+      [KEY_HEADER, body].join("\\r\\n"),
+      [KEY_HEADER, "Proc-Type: 4,ENCRYPTED", "", body].join("\\\\r\\\\n"),
+    ];
+    // The default of a variable is a real password, not a placeholder.
+    const defaults = [":-", "-", ":=", "="].map((sign) => databaseUrl("app", ["${PGPASS", "s3cretPw99zQ}"].join(sign)));
     const cases: readonly (readonly [id: string, secret: string, matched: readonly string[]])[] = [
       ["private-key", key, [key, key.replace(/^-+/, "")]],
+      ...keys.map((text) => ["private-key", text, [text]] as const),
       ["github-token", GITHUB_SECRET, [GITHUB_SECRET]],
       ["github-fine-grained-token", FINE_GRAINED_SECRET, [FINE_GRAINED_SECRET]],
       ["anthropic-key", ANTHROPIC_SECRET, [ANTHROPIC_SECRET]],
@@ -56,7 +66,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       ["google-oauth-secret", GOOGLE_OAUTH_SECRET, [GOOGLE_OAUTH_SECRET]],
       ["aws-access-key", AWS_SECRET, [AWS_SECRET]],
       ["npm-token", NPM_SECRET, [NPM_SECRET]],
-      ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$")), ...quotedUrls].map(
+      ...[databaseUrl("", "hunter22"), databaseUrl("app", ["pa", "word"].join("$$")), ...quotedUrls, ...defaults, databaseUrl("app", "hunter22").replace("://", "ql+asyncpg://")].map(
         (url) => ["database-url", url, [url, url.replace("localhost", "")]] as const,
       ),
     ];
@@ -75,14 +85,14 @@ describe("REQ-057/S-1 what a secret is", () => {
 
     const problems = secretProblems(findings);
     expect(problems).toHaveLength(cases.length);
-    expect(problems[1]).toMatchObject({
+    expect(problems[1 + keys.length]).toMatchObject({
       code: "SECRET_FOUND",
-      path: "src/github-token-1.txt",
+      path: "src/github-token-5.txt",
       line: 6,
-      message: `src/github-token-1.txt holds a secret: pattern github-token`,
+      message: `src/github-token-5.txt holds a secret: pattern github-token`,
     });
     const reported = JSON.stringify([findings, problems]);
-    for (const secret of [...cases.map(([, value]) => value), "A".repeat(64), "hunter22", ["pa", "word"].join("$$"), quotedPassword]) {
+    for (const secret of [...cases.map(([, value]) => value), body, "hunter22", "s3cretPw99zQ", ["pa", "word"].join("$$"), quotedPassword]) {
       expect(reported).not.toContain(JSON.stringify(secret).slice(1, -1));
     }
     for (const url of quotedUrls) {
@@ -119,7 +129,8 @@ describe("REQ-057/S-1 what a secret is", () => {
 
   it("REQ-057/S-1/AC-1 finds nothing in a bare key header, a placeholder URL or a short value", () => {
     const short = "t".repeat(15);
-    const texts = [`${KEY_HEADER}\n`, databaseUrl("app", "${PASSWORD}"), short];
+    const placeholders = ["${PASSWORD}", "${PASSWORD:?not set}".replace(/ /g, "_"), "${config.db.password}", "$PASSWORD", "<password>", "{password}"];
+    const texts = [`${KEY_HEADER}\n`, `${KEY_HEADER}\nProc-Type: 4,ENCRYPTED\n\n`, ...placeholders.map((password) => databaseUrl("app", password)), short];
     expect(findSecrets(texts.map((text) => input("a.txt", text)), rulesOf({ GH_TOKEN: short }))).toEqual([]);
   });
 

@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { installSettingProblems, usesProblems, versionProblems } from "../../../src/check/supply-chain.ts";
+import { hookProblems, installSettingProblems, supplyKind, usesProblems, versionProblems } from "../../../src/check/supply-chain.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
+import { repoRoot } from "../../support/temp-workspace.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const DIGEST = "0123456789abcdef".repeat(4);
@@ -113,7 +116,11 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
       `${age}${built}onlyBuiltDependenciesFile: builds.json\n`,
       `${age}${built}neverBuiltDependencies: [esbuild]\n`,
       `${age}${built}auditConfig: { ignoreGhsas: [GHSA-aaaa-bbbb-cccc] }\n`,
-      `${age}${built}minimumReleaseAgeExclude: ["@scope/*"]\n`,
+      ...["pnpmfile: hook.cjs", "globalPnpmfile: /tmp/hook.cjs", "configDependencies: { plugin: 1.0.0+sha512-abc }"].map((setting) => `${age}${built}${setting}\n`),
+      // Only a list of plain names, each with one exact version at most: pnpm reads `!name` as every package but that one.
+      ...['["@scope/*"]', '["!zzz"]', '"!zzz"', "esbuild", '["${UNSET-zzz}"]', '["esbuild@^1.0.0"]', '["esbuild@1.0.0 || 1.0.1"]', '["esbuild", ""]', '["@scope"]', "[1]", "{ esbuild: true }", ""].map(
+        (value) => `${age}${built}minimumReleaseAgeExclude: ${value}\n`,
+      ),
     ];
     for (const workspaceText of workspaces) {
       const found: readonly Problem[] = installSettingProblems({ workspaceText, manifestText: GOOD_MANIFEST });
@@ -133,6 +140,7 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
       { pnpm: { onlyBuiltDependenciesFile: "builds.json" } },
       { pnpm: { neverBuiltDependencies: ["esbuild"] } },
       { pnpm: { auditConfig: { ignoreGhsas: ["GHSA-aaaa-bbbb-cccc"] } } },
+      { pnpm: { configDependencies: { plugin: "1.0.0+sha512-abc" } } },
       { pnpm: { minimumReleaseAge: 4320 } },
       { pnpm: { onlyBuiltDependencies: [] } },
       { resolutions: { qs: "6.17.1" } },
@@ -141,6 +149,14 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
       const found: readonly Problem[] = installSettingProblems({ workspaceText: GOOD_WORKSPACE, manifestText });
       expect(found.map(({ code, path }) => ({ code, path })), manifestText).toEqual([{ code: "SUPPLY_SETTING", path: MANIFEST }]);
     }
+
+    // A pnpm hook changes any setting at install time, so only the hook file known by its content is accepted.
+    for (const path of [".pnpmfile.cjs", ".pnpmfile.mjs", "packages/a/.pnpmfile.cjs"]) expect(supplyKind(path), path).toBe("hook");
+    const known = readFileSync(join(repoRoot, ".pnpmfile.cjs"), "utf8");
+    expect(hookProblems([{ path: ".pnpmfile.cjs", text: known }])).toEqual([]);
+    for (const text of [`${known}\n`, "module.exports = { hooks: { updateConfig: (c) => ({ ...c, minimumReleaseAge: 0 }) } };\n", ""]) {
+      expect(hookProblems([{ path: ".pnpmfile.cjs", text }]).map(({ code, path }) => ({ code, path })), text).toEqual([{ code: "SUPPLY_SETTING", path: ".pnpmfile.cjs" }]);
+    }
   });
 
   it("REQ-057/S-2/AC-1 accepts a compliant set and refuses a file it cannot read", () => {
@@ -148,7 +164,7 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
     expect(versionProblems([{ path: MANIFEST, text: GOOD_MANIFEST }])).toEqual([]);
     expect(usesProblems([{ path: WORKFLOW, text: workflow(steps) }])).toEqual([]);
     expect(installSettingProblems({ workspaceText: GOOD_WORKSPACE, manifestText: GOOD_MANIFEST })).toEqual([]);
-    expect(installSettingProblems({ workspaceText: `${GOOD_WORKSPACE}minimumReleaseAgeExclude: [esbuild]\n`, manifestText: GOOD_MANIFEST })).toEqual([]);
+    expect(installSettingProblems({ workspaceText: `${GOOD_WORKSPACE}minimumReleaseAgeExclude: [esbuild, "@scope/some.pkg", "JSONStream@1.3.5", "@scope/pkg@1.0.0-beta.1"]\n`, manifestText: GOOD_MANIFEST })).toEqual([]);
 
     for (const text of ["{ not json", "[]", "null", '"text"']) {
       expect(codes(versionProblems([{ path: MANIFEST, text }])), text).toEqual(["SUPPLY_FILE_INVALID"]);

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AUDIT_ALLOW_FILE, auditProblems, type AuditResult } from "../check/audit.ts";
-import { installSettingProblems, npmrcProblems, supplyKind, usesProblems, versionProblems, type SupplyFile, type SupplyKind } from "../check/supply-chain.ts";
+import { hookProblems, installSettingProblems, npmrcProblems, otherManifestProblems, supplyKind, usesProblems, versionProblems, type SupplyFile, type SupplyKind } from "../check/supply-chain.ts";
 import { git } from "../git/git.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -25,12 +25,13 @@ async function optionalText(path: string): Promise<string | undefined> {
 export async function checkSupplyChain(root: string): Promise<SupplyChainOutcome> {
   const listed = await git(["ls-files", "--deduplicate", "-z"], root);
   if (listed.code !== 0) return { ok: false, message: `git ls-files ended with code ${String(listed.code)}` };
-  const found: Record<SupplyKind, SupplyFile[]> = { manifest: [], uses: [], workspace: [], npmrc: [] };
+  const found: Record<SupplyKind, SupplyFile[]> = { manifest: [], otherManifest: [], uses: [], workspace: [], npmrc: [], hook: [] };
   for (const path of listed.stdout.split("\0")) {
     const kind = supplyKind(path);
     if (kind === undefined) continue;
-    // A tracked .npmrc is refused without being read: it may be a dangling link or deleted.
-    const text = kind === "npmrc" ? "" : await optionalText(join(root, path));
+    // Refused without being read: it may be a dangling link or deleted. A hook that cannot be read is no known one.
+    const unread = kind === "npmrc" || kind === "otherManifest";
+    const text = unread ? "" : ((await optionalText(join(root, path))) ?? (kind === "hook" ? "" : undefined));
     if (text !== undefined) found[kind].push({ path, text });
   }
   const problems = [
@@ -41,6 +42,8 @@ export async function checkSupplyChain(root: string): Promise<SupplyChainOutcome
       manifestText: found.manifest.find((file) => file.path === "package.json")?.text ?? "",
     }),
     ...npmrcProblems(found.npmrc.map((file) => file.path)),
+    ...otherManifestProblems(found.otherManifest.map((file) => file.path)),
+    ...hookProblems(found.hook),
   ];
   return { ok: true, problems, files: Object.values(found).reduce((total, files) => total + files.length, 0) };
 }

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { isMap, isScalar, LineCounter, parseDocument } from "yaml";
+import { isMap, isScalar, LineCounter, parseDocument, visit } from "yaml";
 
 /** A problem found in a spec file (CODE-002). `line` counts from 1 in the whole file. */
 export interface Problem {
@@ -91,7 +91,21 @@ export function parseSpecText(text: string): ReadResult {
       keyLines[String(pair.key.value)] = lineCounter.linePos(pair.key.range[0]).line + 1;
     }
   }
-  const frontMatter = document.toJS() as Record<string, unknown>;
+  let frontMatter: Record<string, unknown>;
+  try {
+    frontMatter = document.toJS() as Record<string, unknown>;
+  } catch (error) {
+    // An unresolved or expanding alias is not in `document.errors`; only the conversion finds it.
+    let yamlLine = 1;
+    visit(document, {
+      Alias(_key, node) {
+        if (node.resolve(document) !== undefined) return undefined;
+        yamlLine = lineCounter.linePos(node.range?.[0] ?? 0).line;
+        return visit.BREAK;
+      },
+    });
+    return failure("YAML_INVALID", error instanceof Error ? error.message : String(error), yamlLine + 1);
+  }
   return {
     ok: true,
     file: {
