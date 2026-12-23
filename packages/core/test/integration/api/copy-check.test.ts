@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -7,6 +8,7 @@ import { createCopyCheck } from "../../../src/api/copy-check.ts";
 import { GIT_TIMEOUT_MS, readGit } from "../../../src/import/git.ts";
 import type { statusReport } from "../../../src/import/status.ts";
 import { type FakeClock, fakeClock } from "../../support/fake-clock.ts";
+import { commitToMain, core, dataFolder, documentOf, makeCheckout, makeHome, record, write, writeList, writeState } from "../../support/import-home.ts";
 
 type Report = ReturnType<typeof statusReport>;
 
@@ -54,6 +56,17 @@ function bench(): Bench {
 /** The start of a check, whatever form of time it has. */
 function startOf(result: { readonly checkedAt: string | number | Date }): string {
   return new Date(result.checkedAt).toISOString();
+}
+
+/** A folder with a git that is killed once, in the listing of the committed state folder, and is sound otherwise. */
+function gitKilledInListing(home: string): string {
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const killed = `case "$*" in *"ls-tree"*" -- .factory/state/") if mkdir "${join(home, "killed")}" 2>/dev/null; then kill -9 $$; fi;; esac`;
+  writeFileSync(join(bin, "git"), `#!/bin/sh\n${killed}\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, "git"), 0o700);
+  return bin;
 }
 
 afterEach(() => {
@@ -132,9 +145,18 @@ describe("REQ-060/S-2 the copy check", () => {
     expect((await next).report).toEqual(reportOf("next"));
     expect((await check.get()).report).toEqual(reportOf("next"));
     expect(calls).toHaveLength(4);
+
+    // Synchronous work holds the timer of the limit back: the check ends before the timer can run.
+    clock.advance(5001);
+    const blocked = check.get();
+    await setImmediate();
+    expect(calls).toHaveLength(5);
+    clock.block(40_000);
+    calls[4]?.end("blocked");
+    expect((await blocked).report).toBeNull();
   });
 
-  it("REQ-060/S-2/AC-2 a git that ignores SIGTERM and never ends is killed at the limit", () => {
+  it("REQ-060/S-2/AC-2 a git that ignores SIGTERM and never ends is killed at the limit", async () => {
     expect(GIT_TIMEOUT_MS).toBe(30_000);
     const folder = mkdtempSync(join(tmpdir(), "core-git-"));
     folders.push(folder);
@@ -148,5 +170,22 @@ describe("REQ-060/S-2 the copy check", () => {
     expect(run.status).toBeNull();
     expect(elapsed).toBeGreaterThanOrEqual(150);
     expect(elapsed).toBeLessThan(5000);
+
+    // An import whose git is killed refuses the checkout: it does not read the listing as empty.
+    vi.unstubAllEnvs();
+    const home = makeHome();
+    folders.push(home);
+    const one = makeCheckout(home, "one", "alpha");
+    writeState(one, "steps", [record("a")]);
+    write(one, ".factory/state/notes.txt", "x\n");
+    commitToMain(one);
+    // Only the main commit holds the unknown file, so only the killed listing can show it.
+    rmSync(join(one, ".factory/state/notes.txt"));
+    expect((await core(home, ["migrate"])).status).toBe(0);
+    writeList(dataFolder(home), [one]);
+    const imported = await core(home, ["import", "--json"], { PATH: `${gitKilledInListing(home)}${delimiter}${process.env["PATH"] ?? ""}` });
+    expect(existsSync(join(home, "killed"))).toBe(true);
+    expect(documentOf(imported).problems.map(({ code }) => code)).toEqual(["SOURCE_UNREADABLE"]);
+    expect(imported.status).toBe(1);
   });
 });

@@ -3,6 +3,8 @@ import type { Clock } from "../../src/api/api.ts";
 
 export interface FakeClock extends Clock {
   readonly advance: (ms: number) => void;
+  /** Moves the time as synchronous work does: it blocks the thread, so no timer runs. */
+  readonly block: (ms: number) => void;
 }
 
 export function fakeClock(start: string): FakeClock {
@@ -24,6 +26,9 @@ export function fakeClock(start: string): FakeClock {
         timers.delete(timer);
         timer.run();
       }
+    },
+    block: (ms) => {
+      elapsed += ms;
     },
   };
 }
