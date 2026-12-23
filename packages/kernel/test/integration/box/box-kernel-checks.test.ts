@@ -155,6 +155,13 @@ describe("REQ-062/S-3 the checks that read git objects", () => {
     });
   });
 
+  it("REQ-062 a git that cannot start is a problem of the check, not an exception", async () => {
+    await withKernelRepo({ "README.md": "demo\n" }, async (repo) => {
+      const tree = (await readTree(ABSENT, join(repo.clone, "no-such-folder"), LIMIT_MS)) as { readonly problems?: readonly { readonly code: string }[] };
+      expect(tree.problems?.map((problem) => problem.code)).toEqual(["BOX_KERNEL_GIT"]);
+    });
+  });
+
   it("REQ-062/S-3/AC-3 a file cannot shift or hide the next one, nor forge a line of the output", async () => {
     await withKernelRepo({ "README.md": "demo\n" }, async (repo) => {
       const files = { "a.txt": "é€𝄞\n", "b.txt": `${ABSENT} blob 3\nabc\n${ABSENT} missing`, "c.txt": "", "d\nsecrets passed": `${GITHUB_SECRET}\n` };

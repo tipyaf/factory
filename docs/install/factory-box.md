@@ -111,6 +111,8 @@ limactl copy box/tests/ci-timing.sh factory:/home/dev/ci-timing.sh
 limactl shell factory bash /home/dev/ci-timing.sh
 ```
 
+Once the repository is private, `dev` cannot clone it from GitHub: it has no token, on purpose. Push your branch from the Mac into a repository of the box over SSH instead (not tried yet).
+
 It prints one line per step (install, lint, typecheck, check-tests, unit, integration, mutation dry run) with its time. On 2026-12-15 the whole run took about 2 minutes. Until the kernel accepts the Linux sandbox, most integration files fail in the box: see the [gap list](../analyses/factory-box-spike.md#gap-list-for-the-kernel). Logs: `/tmp/box-ci/` in the box.
 
 ## Connect Claude desktop to the box
@@ -150,6 +152,10 @@ Options of the same install; without them nothing changes. Run `box/host/box-up.
 ## CI in the box
 
 The box checks each pushed branch commit and posts the commit status `factory-box/gate` on GitHub (REQ-048, lot 2.16). A system user `ci` runs `fx box ci <sha>` from the unit `factory-ci.service`, started by a file named after the sha in the spool `/var/spool/factory-ci`. The GitHub token it posts with sits in `/etc/factory-box/secrets/status-token` (`root:factory-ci` 0440): `dev`, and so every agent, cannot read it. These are your steps; no agent or session does any of them for you.
+
+**What it runs** (`box/checks.yaml`, read from `main` only). `checks` are commands run on the commit, `fx check sast` (Opengrep) among them. `kernel_checks` (REQ-062) are `secrets`, `supply-chain`, `audit` and `gitleaks`: the kernel of `main` runs them on the git objects of the commit, and no command of the commit runs. `secrets` and `gitleaks` take their exceptions and configuration from `main`; `audit` sees the lockfile of the commit and nothing else of it. Each one posts `factory-box/<id>`, and all count in `factory-box/gate`.
+
+**Recipe version 5** installs the pinned Opengrep as `/usr/local/bin/opengrep` (checked by SHA-256; Linux arm64 only). Run `box/host/box-up.sh` once after the pull request of REQ-062 is merged: until then `factory-box/sast` fails. The runner clones and fetches through `/usr/local/libexec/factory-ci-git`, which gives git the token through its environment, for this repository only, with redirects off.
 
 **Never paste the token in a chat, a prompt, a coord line, or anything an agent or its logs can read.** Type it only at the hidden prompt of `box-up.sh` in your own terminal, or put it in a 0600 file that you delete right after.
 

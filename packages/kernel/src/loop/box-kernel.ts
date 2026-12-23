@@ -121,6 +121,8 @@ async function objectGit(args: readonly string[], clone: string, timeoutMs: numb
     capture: "stdout",
     maxBytes,
     ...(input === undefined ? {} : { input }),
+  }).catch(() => {
+    throw new GitFailure(args[0] ?? "", false);
   });
   if (ran.code !== 0) throw new GitFailure(args[0] ?? "", ran.timedOut);
   return ran.output;
