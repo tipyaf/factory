@@ -18,8 +18,8 @@ export const SECRET_PATTERNS: readonly { readonly id: string; readonly regex: Re
   { id: "google-oauth-secret", regex: /GOCSPX-[A-Za-z0-9_-]{28}/g },
   { id: "aws-access-key", regex: /(?:AKIA|ASIA)[A-Z2-7]{16}/g },
   { id: "npm-token", regex: /npm_[A-Za-z0-9]{36}/g },
-  // Group 1 is the password.
-  { id: "database-url", regex: /(?:(?:postgres(?:ql)?|mysql|mariadb)(?:\+\w+)?|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"]*:([^\s/"]{3,})@/g },
+  // Group 1 is the password. It may hold a raw `/`, unless the text before it is a port: then an `@` further on is in the path.
+  { id: "database-url", regex: /(?:(?:postgres(?:ql)?|mysql|mariadb)(?:\+\w+)?|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"]*:([^\s/"]{3,}|(?!\d{1,5}[/,])[^\s"@]{3,256})@/g },
 ];
 
 export const SECRET_VARIABLES: readonly string[] = [
