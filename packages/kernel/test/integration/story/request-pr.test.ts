@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { GITHUB_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 import { run } from "../../support/temp-workspace.ts";
 import { changedPaths, commitOnto, setBranch, stateFiles, tipOf, type TreeEdit } from "../../support/state-branch.ts";
-import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, REQ, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, REQ, STEPS, STORY, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
 const URL = "https://example.test/pr/1";
@@ -470,6 +471,64 @@ describe("REQ-048/S-5 fx request pr pushes no branch that changes a file under .
       await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "workflow on main"], other);
       await git(["push", "-q", "origin", "HEAD:refs/heads/main"], other);
       await expectNoPr(repo, bare, workflowsMessage(".github/workflows/y.yml"));
+    }, ACCEPTANCE);
+  });
+});
+
+const DATA_FILE = "packages/kernel/src/data.txt";
+
+/** `readyBranch` with two commits after the landings: one writes `text` in `DATA_FILE`, the later one removes it. */
+async function removedLater(repo: StoryRepo, text: string): Promise<string> {
+  const bare = await bareOrigin(repo);
+  await landBoth(repo);
+  await branchCommit(repo, { [DATA_FILE]: text });
+  const head = await branchCommit(repo, { [DATA_FILE]: "a\0b\n" });
+  await checked(repo, head, "pass");
+  await accepted(repo);
+  return bare;
+}
+
+/** `fx request pr` exits 1 with `code` and `place`, prints no secret, pushes nothing, calls no `gh` and records no `pr_opened`. */
+async function expectScanned(repo: StoryRepo, bare: string, code: string, place: string): Promise<void> {
+  const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
+  const result = await fx(["request", "pr", "REQ-010"], repo.root, { ...gh.env, GH_TOKEN: PLAIN_VALUE });
+  const output = result.stdout + result.stderr;
+  expect(result.code, output).toBe(1);
+  expect(output).toContain(code);
+  expect(output).toContain(place);
+  for (const secret of [GITHUB_SECRET, PLAIN_VALUE]) expect(output).not.toContain(secret);
+  expect(await originBranch(bare)).toBeNull();
+  expect(await gh.calls()).toEqual([]);
+  expect(prOpened(await jsonLines(repo.root, STEPS))).toEqual([]);
+}
+
+describe("REQ-057/S-1 fx request pr publishes no secret", () => {
+  it("REQ-057/S-1/AC-5 refuses a secret in the title or in the body before the push", async () => {
+    const request = `${REQ}/request.md`;
+    const cases = [
+      { place: "pull request title", path: request, text: (PROJECT_FILES[request] ?? "").replace("title: Arithmetic", `title: Arithmetic ${GITHUB_SECRET}`) },
+      { place: "pull request body", path: STORY, text: (PROJECT_FILES[STORY] ?? "").replace("title: Double and half", `title: Double ${PLAIN_VALUE}`) },
+    ];
+    for (const { place, path, text } of cases) {
+      expect(text).not.toBe(PROJECT_FILES[path]);
+      await withStoryRepo(async (repo) => {
+        const { bare } = await readyBranch(repo, { "NOTES.md": "notes\n" });
+        await expectScanned(repo, bare, "SECRET_FOUND", place);
+      }, { ...ACCEPTANCE, [path]: text });
+    }
+  });
+
+  it("REQ-057/S-1/AC-5 refuses a branch whose history holds a secret removed later, or a commit git cannot diff", async () => {
+    await withStoryRepo(async (repo) => {
+      const bare = await removedLater(repo, `a\0b\n${PLAIN_VALUE}\n`);
+      await expectScanned(repo, bare, "SECRET_FOUND", DATA_FILE);
+    }, ACCEPTANCE);
+
+    await withStoryRepo(async (repo) => {
+      const bare = await removedLater(repo, "a\0b\nno secret here\n");
+      const blob = await git(["rev-parse", `refs/heads/${INTEGRATION}~1:${DATA_FILE}`], repo.root);
+      await rm(join(repo.root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+      await expectScanned(repo, bare, "SECRET_SCAN_FAILED", "");
     }, ACCEPTANCE);
   });
 });
