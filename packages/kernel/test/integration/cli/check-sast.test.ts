@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -220,6 +220,21 @@ describe("REQ-062/S-1 runSast scans a copy of the tracked files", () => {
       expect(await world.calls()).toHaveLength(2);
     });
   });
+
+  it("REQ-062/S-1/AC-3 uses the list file alone in a worktree whose repository cannot be reached", async () => {
+    await withWorld(async (world) => {
+      await world.install(answers(CANARY_FOUND, answer(TARGETS)));
+      await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "commit", "-q", "-m", "x"], world.root);
+      const tree = join(world.parent, "demo.worktrees", "REQ-010");
+      await git(["worktree", "add", "-q", "--detach", tree], world.root);
+      const trackedFile = join(world.parent, "tracked");
+      await writeFile(trackedFile, (await run("git", ["ls-files", "--deduplicate", "-z"], tree)).stdout);
+      // As in the sandbox of a request check: the `.git` of the main checkout is out of reach, the worktree and the list are not.
+      await rename(join(world.root, ".git"), join(world.root, "hidden"));
+      expect(await world.scan({ root: tree, trackedFile })).toEqual({ problems: [], files: TARGETS.length, accepted: 0 });
+      expect(await world.calls()).toHaveLength(2);
+    });
+  });
 });
 
 describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
@@ -259,6 +274,24 @@ describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
         await expect.poll(async () => Promise.all(group.map(alive)), { timeout: 5_000 }).toEqual([false, false]);
       } finally {
         for (const pid of group) if (await alive(pid)) process.kill(pid, "SIGKILL");
+      }
+    });
+
+    // The limit covers the listing of the files too: this git answers only after it.
+    await withWorld(async (world) => {
+      await world.install(answers(CANARY_FOUND, answer(TARGETS)));
+      const slow = join(world.parent, "slow");
+      await mkdir(slow);
+      await writeFile(join(slow, "git"), "#!/bin/sh\nsleep 10\nexit 1\n", { mode: 0o755 });
+      const path = process.env["PATH"] ?? "";
+      process.env["PATH"] = `${slow}:${path}`;
+      try {
+        const started = Date.now();
+        const { problems } = await world.scan({ timeLimitMs: 1_000 });
+        expect(codes(problems)).toEqual(["SAST_TIMEOUT"]);
+        expect(Date.now() - started).toBeLessThan(8_000);
+      } finally {
+        process.env["PATH"] = path;
       }
     });
   });
@@ -301,6 +334,15 @@ describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
       await refused("a file reached through a linked folder");
 
       expect(await world.calls()).toEqual([]);
+    });
+
+    // A target that cannot be read is a problem of the run, not an error thrown out of it.
+    await withWorld(async (world) => {
+      await world.install(answers(CANARY_FOUND, answer(TARGETS)));
+      await chmod(join(world.root, "src", "a.js"), 0o000);
+      const { problems } = await world.scan();
+      expect(problems).toHaveLength(1);
+      expect(codes(problems)).not.toContain("SAST_FINDING");
     });
   });
 

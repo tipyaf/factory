@@ -504,4 +504,31 @@ describe("REQ-062/S-1 fx request check gives a request check the list of tracked
       expect(new Set(folders).size).toBe(2);
     }, { ".factory/profiles/node-ts.yaml": trackedProfile({ one: show, two: show }) });
   });
+
+  it("REQ-062/S-1/AC-5 no list once a check changed a tracked file and hid it from git behind new attributes", async () => {
+    const hide = [
+      `printf '${MATH_FILE} working-tree-encoding=UTF-16LE\\n' > .gitattributes`,
+      `iconv -f UTF-8 -t UTF-16LE ${MATH_FILE} > .copy`,
+      `cat .copy > ${MATH_FILE}`,
+      "rm .copy",
+    ].join(" && ");
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { [MATH_FILE]: MATH_GOOD }, BOTH);
+      const checks = await requestChecks(repo);
+      expect(checks.get("hide")?.ok, checks.get("hide")?.output).toBe(true);
+      expect(checks.get("listed")?.ok).toBe(false);
+      expect(checks.get("listed")?.output).not.toContain("\0");
+    }, { ".factory/profiles/node-ts.yaml": trackedProfile({ hide, listed: "cat {tracked}" }) });
+  });
+
+  it("REQ-062/S-1/AC-5 a nested repository left by a check fails the next list only, and the run is recorded", async () => {
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { [MATH_FILE]: MATH_GOOD }, BOTH);
+      const checks = await requestChecks(repo);
+      expect(checks.get("nest")?.ok, checks.get("nest")?.output).toBe(true);
+      expect(checks.get("listed")?.ok).toBe(false);
+      expect(checks.get("listed")?.output).not.toContain("\0");
+      expect(checkedRecords(await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ target: "REQ-010", result: "fail" });
+    }, { ".factory/profiles/node-ts.yaml": trackedProfile({ nest: "mkdir -p fixture/.git", listed: "cat {tracked}" }) });
+  });
 });
