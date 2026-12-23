@@ -31,13 +31,15 @@ async function writeAll(root: string, files: Readonly<Record<string, string>>): 
 interface Hit {
   readonly path: string;
   readonly line: number;
+  /** The last line of the finding, when it is not the first one. */
+  readonly endLine?: number;
 }
 
 /** What the scanner prints for a whole scan of `scanned` that found `hits`. */
 function answer(scanned: readonly string[], hits: readonly Hit[] = []): string {
   return JSON.stringify({
     version: "2.2.0",
-    results: hits.map(({ path, line }) => ({ check_id: `tmp.x.${RULE}`, path, start: { line, col: 1 }, end: { line, col: 9 } })),
+    results: hits.map(({ path, line, endLine = line }) => ({ check_id: `tmp.x.${RULE}`, path, start: { line, col: 1 }, end: { line: endLine, col: 9 } })),
     errors: [],
     paths: { scanned },
     skipped_rules: [],
@@ -372,5 +374,58 @@ describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
       expect((await fx(["check", "sast"], world.parent, env)).code).toBe(2);
       expect((await fx(["check"], world.root, env)).stderr).toContain("fx check sast");
     });
+  });
+});
+
+describe("REQ-062/S-2 runSast reads the baseline of the project", () => {
+  const BASELINE_FILE = ".factory/security/sast-baseline.yaml";
+  const ENTRY = { rule: RULE, path: "src/a.js", text: "start(one, two);", count: 1, reason: "Both values are constants." };
+  const BASELINE = JSON.stringify({ format: 1, accept: [ENTRY] });
+  // The same call twice, each on two indented lines.
+  const SOURCE = "export function go(start, one, two) {\n  start(one,\n    two);\n  start(one,\n    two);\n}\n";
+  const [FIRST, SECOND] = [{ path: "src/a.js", line: 2, endLine: 3 }, { path: "src/a.js", line: 4, endLine: 5 }];
+
+  /** Scans, in a world of its own, `source` as `src/a.js`, for which the fake reports `hits`; `after` are more shell lines of the fake. */
+  async function scanned(source: string, hits: readonly Hit[], options: { baseline?: string; canary?: string; after?: (root: string) => string[] } = {}): Promise<Awaited<ReturnType<typeof runSast>>> {
+    let result: Awaited<ReturnType<typeof runSast>> | undefined;
+    await withWorld(async (world) => {
+      await writeAll(world.root, { "src/a.js": source, [BASELINE_FILE]: options.baseline ?? BASELINE });
+      await git(["add", "src/a.js", BASELINE_FILE], world.root);
+      await world.install([...answers(options.canary ?? CANARY_FOUND, answer(TARGETS, hits)), ...(options.after?.(world.root) ?? [])]);
+      result = await world.scan();
+    });
+    if (result === undefined) throw new Error("the scan gave no result");
+    return result;
+  }
+
+  it("REQ-062/S-2/AC-4 accepts a finding of two lines whose text the baseline holds", async () => {
+    expect(await scanned(SOURCE, [FIRST])).toEqual({ problems: [], files: TARGETS.length, accepted: 1 });
+  });
+
+  it("REQ-062/S-2/AC-4 takes the text from the copy it scanned, not from a file changed during the scan", async () => {
+    const after = (root: string): string[] => [`[ "$n" = 1 ] || echo 'export {};' > '${root}/src/a.js'`];
+    expect(await scanned(SOURCE, [FIRST], { after })).toEqual({ problems: [], files: TARGETS.length, accepted: 1 });
+  });
+
+  it("REQ-062/S-2/AC-4 refuses a second place with the same text and a change of the second line", async () => {
+    const twice = await scanned(SOURCE, [FIRST, SECOND]);
+    expect(codes(twice.problems)).toEqual(["SAST_BASELINE_COUNT"]);
+    expect(twice.accepted).toBe(0);
+
+    const changed = await scanned(SOURCE.replace("two);", "one);"), [FIRST]);
+    expect(codes(changed.problems).sort()).toEqual(["SAST_BASELINE_STALE", "SAST_FINDING"]);
+    expect(changed.problems.find((problem) => problem.code === "SAST_FINDING")).toMatchObject({ path: "src/a.js", line: 2 });
+    expect(changed.accepted).toBe(0);
+  });
+
+  it("REQ-062/S-2/AC-4 keeps a refusal of the scan alone, whatever the baseline holds", async () => {
+    // Control: the malformed file is refused by a scan that is whole.
+    const malformed = JSON.stringify({ format: 2, accept: [ENTRY] });
+    expect(codes((await scanned(SOURCE, [FIRST], { baseline: malformed })).problems).sort()).toEqual(["SAST_BASELINE_INVALID", "SAST_FINDING"]);
+    for (const baseline of [BASELINE, malformed]) {
+      const { problems, accepted } = await scanned(SOURCE, [FIRST], { baseline, canary: answer([CANARY]) });
+      expect(codes(problems)).toEqual(["SAST_CANARY_MISSED"]);
+      expect(accepted).toBe(0);
+    }
   });
 });
