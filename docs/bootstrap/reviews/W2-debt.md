@@ -106,6 +106,13 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | N-35 | LOW | Readers that hide a broken project.yaml: gates.verify, loop config, budget, context config; unreadable file read as absent | `story/config.ts` | W3 debt-kernel |
 | N-42 | LOW | Nested `fx` inside bwrap refuses its toolchain check | `host/command-sandbox-own-tests.test.ts:32-35` | W3 debt-tests |
 
+## Rows added during W3
+
+| id | severity | defect | file:line | decision |
+|---|---|---|---|---|
+| C-1 | LOW | The data folder check reads mode bits only: an access list that opens a `0700` folder is not seen, and a parent folder that others can write is not judged. The database and the API socket share the hole (REQ-060, step 1) | `packages/core/src/rules/data-path.ts` | W3 debt-security |
+| C-2 | LOW | A linked worktree is accepted as a source once its `.git` file is rewritten to `gitdir: <repository>/.git` (verify-pr-207 L-3). It takes an operator who lists the worktree. A story's run cannot do it, by reading: its file tools hold `.git` read-only (`engine/claude-code-run.ts:299`) and its commands may not write the worktree's `.git` (`loop/sandboxed.ts:255`) | `packages/core/src/rules/sources.ts:60` | W3 debt-security |
+
 ## Other W3 work from the close-out
 
 | id | severity | defect | file:line | decision |

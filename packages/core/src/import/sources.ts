@@ -3,7 +3,7 @@ import { join, sep } from "node:path";
 import { SECRET_ALLOW_FILE } from "@factory/kernel/src/check/secrets.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { parseCheckoutList, parseProject, RECORD_KINDS, refState, type RecordKind } from "../rules/boundary.ts";
-import { mainPath, type Checkout, type Origin } from "../rules/copy.ts";
+import { holdsSecret, mainPath, type Checkout, type Origin } from "../rules/copy.ts";
 import { checkoutProblems, treeEntryKind, type CheckoutFacts, type StateEntry } from "../rules/sources.ts";
 import { readGit } from "./git.ts";
 
@@ -268,7 +268,11 @@ function workingMainBranch(root: string): { readonly mainBranch: string } | { re
   if (found.state === "unreadable") return { problems: [unreadable(found.path)] };
   if (found.state === "absent") return { problems: [problem("PROJECT_ID_INVALID", `there is no ${path}`, path)] };
   const project = parseProject(found.bytes.toString());
-  return project.ok ? { mainBranch: project.mainBranch } : { problems: project.problems.map((item) => ({ ...item, path })) };
+  if (!project.ok) return { problems: project.problems.map((item) => ({ ...item, path })) };
+  if (holdsSecret(project.mainBranch, process.env)) {
+    return { problems: [problem("MAIN_UNREADABLE", `${root}: the name of the main branch holds a secret`, path)] };
+  }
+  return { mainBranch: project.mainBranch };
 }
 
 export function readCheckout(root: string): ReadCheckout {

@@ -73,9 +73,14 @@ export function internalProblem(errorCode: unknown): Problem {
   return { code: "INTERNAL", message: `unexpected error, code ${code}`, line: 1 };
 }
 
+/** Text from outside, such as a file name, as one line that cannot drive a terminal. */
+function printable(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`);
+}
+
 function problemLine({ path, line, code, message }: Problem): string {
   const place = path === undefined ? "" : `${path}:${String(line)} `;
-  return `${place}${code} ${message}\n`;
+  return `${printable(`${place}${code} ${message}`)}\n`;
 }
 
 export function outputOf(json: boolean, { values, text, problems }: Outcome): Output {

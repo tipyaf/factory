@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCommandLine } from "../../../src/rules/boundary.ts";
+import { outputOf, parseCommandLine } from "../../../src/rules/boundary.ts";
 
 const COMMANDS = [{ name: "migrate", arguments: [] }];
 const WITH_ARGUMENT = [...COMMANDS, { name: "send", arguments: ["folder"] }];
@@ -30,5 +30,15 @@ describe("REQ-059/S-2 parseCommandLine", () => {
     }
     expect(parseCommandLine(["frobnicate"], COMMANDS)).toMatchObject({ ok: false, json: false });
     expect(parseCommandLine(["--json", "frobnicate"], COMMANDS)).toMatchObject({ ok: false, json: true });
+  });
+});
+
+describe("REQ-060 outputOf", () => {
+  it("verify-pr-207 L-2: a file name with control characters gives one line that cannot drive a terminal", () => {
+    const path = "/w/\u001b[2Jx\nOK /all is well\u202e";
+    const problems = [{ code: "SOURCE_LINK", message: `${path} is a symbolic link`, line: 1, path }];
+    const { stderr } = outputOf(false, { values: {}, text: "", problems });
+    const shown = "/w/\\u{1b}[2Jx\\u{a}OK /all is well\\u{202e}";
+    expect(stderr).toBe(`${shown}:1 SOURCE_LINK ${shown} is a symbolic link\n`);
   });
 });
