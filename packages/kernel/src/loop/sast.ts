@@ -8,7 +8,6 @@ import {
   readSastReport,
   sastArgs,
   sastCanaryProblems,
-  sastFindingProblems,
   sastList,
   sastListFailed,
   sastPin,
@@ -17,6 +16,7 @@ import {
   type SastReport,
   type SastRuleSet,
 } from "../check/sast.ts";
+import { applySastBaseline, SAST_BASELINE_FILE, sastFindingText, type SastBaselineResult } from "../check/sast-baseline.ts";
 import { git } from "../git/git.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -191,8 +191,10 @@ export async function runSast(input: SastInput): Promise<SastRun> {
   );
   if (canaryProblems.length > 0) return ended(canaryProblems, targets.length);
 
+  const baselineText = await textOf(join(input.root, SAST_BASELINE_FILE));
+  const refusal = (problems: readonly Problem[]): SastBaselineResult => ({ problems, accepted: 0 });
   const uncopied: Problem[] = [];
-  const problems = await withScanFolder(
+  const result = await withScanFolder(
     async (folder) => {
       for (const path of targets) {
         await mkdir(dirname(join(folder, path)), { recursive: true });
@@ -200,12 +202,16 @@ export async function runSast(input: SastInput): Promise<SastRun> {
       }
     },
     async (folder) => {
-      if (uncopied.length > 0) return uncopied;
+      if (uncopied.length > 0) return refusal(uncopied);
       const scan = await scanFolder(program, input.rulesFile, folder, deadline);
-      if ("problems" in scan) return scan.problems;
+      if ("problems" in scan) return refusal(scan.problems);
       const incomplete = sastScanProblems(targets, scan.report, ruleIds);
-      return incomplete.length > 0 ? incomplete : sastFindingProblems(scan.report.findings);
+      if (incomplete.length > 0) return refusal(incomplete);
+      const findings = await Promise.all(
+        scan.report.findings.map(async (finding) => ({ ...finding, text: sastFindingText(await readFile(join(folder, finding.path), "utf8"), finding.line, finding.endLine) })),
+      );
+      return applySastBaseline({ findings, baselineText, ruleIds });
     },
   );
-  return ended(problems, targets.length);
+  return { ...result, files: targets.length };
 }
