@@ -18,7 +18,7 @@ Component: kernel
 Depends on: none
 Needs: N-4
 
-### S-4 — Secrets runbook, reviewer security section and raw output retention
+### S-4 — Reviewer security section and raw output retention
 Component: kernel
 Depends on: none
 Needs: N-5

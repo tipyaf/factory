@@ -32,19 +32,23 @@ Lot 3.0 of [ADR-0068](../../../docs/decisions/ADR-0068-security-baseline.md), be
 - The specs gate refuses a request of a W3 to W5 lot that cites no item of the project's checklist outside the process items (section 9, SEC-150 to SEC-152) and gives no written reason, or cites an item the checklist does not have; it warns above five stories.
 - The secrets runbook and the incident template; the security section of the reviewer playbook; the raw output folder in mode `0700`, pruned after 30 days.
 
+A story may only write under `packages/kernel`. These results of the Scope are therefore committed by hand, outside the stories, on the request's build branch after the last landing and before `fx request check`, and reviewed in its pull request:
+The files: `.factory/profiles/node-ts.yaml` and `.factory/rules/SEC-001.md` (profile rule `SEC-001`); `.githooks/pre-commit` and `scripts/secret-guard-canaries.sh` (the scan next to gitleaks); `pnpm-workspace.yaml` (`minimumReleaseAge` and the build script list); `.factory/project.yaml` (path of the security checklist); `docs/security/secrets-runbook.md` and `docs/security/incidents/TEMPLATE.md` (SEC-014); `docs/kernel/secret-guard.md`, `docs/kernel/fx-commands.md` and `docs/bootstrap/02-spec-format.md` (the new commands, files and fields).
+
 ## Out of scope
 - The configuration loader, the `Secret` type, `.env.example` and the default secret files (SEC-003 to SEC-007): they move to the first lot that brings a secret (orchestrator ruling R-A1-4).
 - Any database code.
 - Changing a repository setting.
 - The other SEC items of the checklist, SEC-089 (done by REQ-026) included.
 - A new secret scanner: gitleaks stays the second, independent one.
+- The inbox entry and the audit event of SEC-012, and the database part of SEC-011: they come with the W3 lots that build them. Here a secret in a prompt is masked and recorded as an alert step.
 
 ## Stories
 
 ## Notes
 **Design step skipped**: this request changes no screen.
 
-**Four stories, no more**: (1) `fx check secrets` scans what leaves the machine; (2) supply-chain checks refuse what the baseline forbids; (3) the specs gate requires a security item on a W3 to W5 request; (4) runbook, reviewer security section and raw output retention. What does not fit goes in a note, not in a fifth story.
+**Four stories, no more**: (1) `fx check secrets` scans what leaves the machine; (2) supply-chain checks refuse what the baseline forbids; (3) the specs gate requires a security item on a W3 to W5 request; (4) reviewer security section and raw output retention. What does not fit goes in a note, not in a fifth story.
 
 **Changes under `.github/`.** `fx request pr` and the box CI refuse a branch that changes `.github/` (`packages/kernel/src/check/box-ci.ts`, `workflowProblems`). No story predicts such a file. The stories deliver commands with tests; the workflow steps are committed by hand on the pull request branch after it is opened:
 1. job `secrets`: `fx check secrets` over the tree (SEC-009);
@@ -55,7 +59,7 @@ Lot 3.0 of [ADR-0068](../../../docs/decisions/ADR-0068-security-baseline.md), be
 
 **Which request a lot holds** comes from `.factory/plan.yaml`; which ids exist comes from the checklist file the project names. A request that is in no W3 to W5 lot is not checked. SEC-150 to SEC-152 are process items: citing only them does not pass the gate. A request that touches no other security area says why, in one written line of its Notes.
 
-**Files shared with REQ-056** (being built): `packages/kernel/src/loop/land.ts`. The build of this request starts after REQ-056 is merged.
+**Files shared with REQ-056** (being built), under `packages/kernel/src`: `loop/land.ts`, `loop/amend.ts`, `cli/commands/gate.ts`, `cli/commands/spec-check.ts`. The build of this request starts after REQ-056 is merged.
 
 **Items this request cites**: SEC-001, SEC-008, SEC-009, SEC-011, SEC-012, SEC-013, SEC-014, SEC-097, SEC-099, SEC-110, SEC-111, SEC-113, SEC-114, SEC-135, SEC-150, SEC-151. SEC-150 is a review item of this specs review.
 
