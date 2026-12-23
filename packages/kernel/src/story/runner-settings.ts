@@ -7,8 +7,7 @@ import { egressPair, type EgressPair } from "./egress.ts";
 export type RunnerKind = "direct" | "container";
 
 export interface ContainerSettings {
-  /** Null when `memory_mb` is not set: it has no default. */
-  readonly memoryBytes: number | null;
+  readonly memoryBytes: number;
   readonly cpus: number;
   readonly processes: number;
   readonly worktreeBytes: number;
@@ -36,7 +35,8 @@ const KEYS = {
 type Key = keyof typeof KEYS;
 
 const CONTAINER_KEYS = {
-  memory_mb: { fallback: null, integer: true, min: 0, max: Infinity },
+  // measured on 2026-12-23 (box/MEASUREMENTS.md, A7): peak 3970 MB of `pnpm test:linux`, about 170 for the engine, 11 % margin
+  memory_mb: { fallback: 4608, integer: true, min: 0, max: Infinity },
   cpus: { fallback: 2, integer: false, min: 0.01, max: Infinity },
   processes: { fallback: 512, integer: true, min: 0, max: Infinity },
   worktree_mb: { fallback: 1024, integer: false, min: 0, max: Infinity },
@@ -47,14 +47,13 @@ type ContainerKey = keyof typeof CONTAINER_KEYS;
 
 const MB = 1_048_576;
 
-function containerSettings(value: (key: ContainerKey) => number | null): ContainerSettings {
-  const memory = value("memory_mb");
+function containerSettings(value: (key: ContainerKey) => number): ContainerSettings {
   return {
-    memoryBytes: memory === null ? null : memory * MB,
-    cpus: value("cpus") ?? CONTAINER_KEYS.cpus.fallback,
-    processes: value("processes") ?? CONTAINER_KEYS.processes.fallback,
-    worktreeBytes: Math.max(1, Math.floor((value("worktree_mb") ?? CONTAINER_KEYS.worktree_mb.fallback) * MB)),
-    maxRuns: value("max_containers") ?? CONTAINER_KEYS.max_containers.fallback,
+    memoryBytes: value("memory_mb") * MB,
+    cpus: value("cpus"),
+    processes: value("processes"),
+    worktreeBytes: Math.max(1, Math.floor(value("worktree_mb") * MB)),
+    maxRuns: value("max_containers"),
   };
 }
 
@@ -145,7 +144,7 @@ export function readRunnerSettings(text: string): { settings: RunnerSettings; pr
     problems.push(invalid(`runner.${key} must be a number above 0 and at most ${String(max)}`));
     return whole(fallback, key);
   };
-  const readContainer = (key: ContainerKey): number | null => {
+  const readContainer = (key: ContainerKey): number => {
     const { fallback, integer, min, max } = CONTAINER_KEYS[key];
     if (!Object.hasOwn(runner, key)) return fallback;
     const value = runner[key];
