@@ -77,6 +77,9 @@ jobs:
       - name: Scan the tree with fx check secrets
         run: node packages/kernel/src/cli/main.ts check secrets
 
+      - run: node packages/kernel/src/cli/main.ts check supply-chain
+      - run: node packages/kernel/src/cli/main.ts check audit
+
       - name: Canary tests of the rules and the git hooks
         run: PATH="$RUNNER_TEMP:$PATH" scripts/secret-guard-canaries.sh
 
@@ -112,8 +115,6 @@ jobs:
           "$folder/zizmor" --offline .
 
       - run: pnpm install --frozen-lockfile
-      - run: node packages/kernel/src/cli/main.ts check supply-chain
-      - run: node packages/kernel/src/cli/main.ts check audit
       - run: node scripts/check-toolchain-pins.ts
       - run: node scripts/gate-canaries.ts
       - run: pnpm lint
