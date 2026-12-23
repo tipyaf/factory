@@ -1,17 +1,18 @@
 # ADR-0073 — Runner container: no image, a root made from the machine's own folders, and one exception on `/proc`
 
-- Status: Proposed (2026-12-23), to accept when lot 3.3 is built and its box proof is recorded
+- Status: Accepted (user, 2026-12-23)
+- Accepted after: the box proof of lot 3.3 ([MEASUREMENTS.md](../../box/MEASUREMENTS.md), A7) and one real story landed in a container
 - Date: 2026-12-23
 - Need: REQ-061 (lot 3.3), ruling R-A1-5 of the [W3 plan](../bootstrap/03-waves.md#w3--core)
 - Builds on: ADR-0008, ADR-0066, ADR-0068, ADR-0071
 - Carries the two proposals of the architecture of REQ-061: P-1 (the exception on `/proc`, section 1) and P-2 (no image, section 2)
-- Changes, once accepted: section 5.2 of [ADR-0068](ADR-0068-security-baseline.md), on the points below. ADR-0068 is **not edited now**: requests in progress cite it and their gates would become stale. A pointer to this ADR is written there once REQ-057 and REQ-059 are built.
+- Changes: section 5.2 of [ADR-0068](ADR-0068-security-baseline.md), on the points below. ADR-0068 is **not edited now**: requests in progress cite it and their gates would become stale. A pointer to this ADR is written there once REQ-060 and REQ-062 are built.
 - Checklist: SEC-090 to SEC-095 of [security-checklist-w3-w5.md](../analyses/security-checklist-w3-w5.md)
 
 ## Context
 ADR-0068 section 5.2 asks for one hardened container per agent run, with the engine's own strict sandbox still on inside it. A measure of 2026-12-23 in the box (Ubuntu 24.04, rootless Podman 4.9.3, crun, bubblewrap 0.9.0, Claude Code 2.1.307) shows that both do not work together with the flags of section 5.2 alone: the strict sandbox fails with `Can't mount proc on /newroot/proc: Operation not permitted`. The engine does not refuse to start in that case: it ends with exit code 0 and every command of the agent fails.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Exception: Podman's masks on `/proc` are lifted
 A container run gets `--security-opt unmask=/proc/*`. The other flags of section 5.2 do not change.
