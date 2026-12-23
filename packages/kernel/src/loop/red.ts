@@ -16,11 +16,12 @@ import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { redEnvironment } from "../engine/toolchain.ts";
 import { redEnvironmentProblems } from "../story/toolchain.ts";
 import { discardLeftovers } from "./discard.ts";
+import { testsRecord } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, readStoryRun, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { makeCommandTempDir, runSandboxed } from "./sandboxed.ts";
-import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
+import { changedFiles, commitAll, discardChanges, filesUnder } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
 import { promptTemplates } from "./prompt-templates.ts";
@@ -207,8 +208,8 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
       await commitAll(worktree, `test(${target}): red`);
-      const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
-      await appendStep(root, { at: clock(), level: config.level, target, step: "red", fingerprints, story: storyBodyFingerprint(context.storyText) });
+      const tests = await testsRecord(context);
+      await appendStep(root, { at: clock(), level: config.level, target, step: "red", tests, story: storyBodyFingerprint(context.storyText) });
       return { ok: true, detail: `red committed after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}` };
     }
   }

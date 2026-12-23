@@ -1,6 +1,8 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dossierFiles } from "../../support/design-dossier.ts";
-import { fx, jsonLines, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { AGENT_FILES, exists, withDesignerRepo } from "../../support/designer-repo.ts";
+import { ACTOR_MISSING, fakeClaude, fx, jsonLines, STEPS, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const NOT_INTERACTIVE = "DESIGN_VALIDATE_NOT_INTERACTIVE fx design validate needs a terminal on stdin and stdout";
 const USAGE_LINE = /^\s*fx design validate <REQ-nnn>\s*$/m;
@@ -55,5 +57,38 @@ describe("REQ-032/S-4 fx design validate", () => {
       const help = await fx(["help"], repo.root);
       expect(help.stdout + help.stderr).toMatch(/^ {2}design /m);
     }, dossierFiles());
+  });
+});
+
+describe("REQ-056/S-4 fx design needs an actor for its gate", () => {
+  it("REQ-056/S-4/AC-4 the session is refused without an actor before the terminal check; --no-gate and validate are not", async () => {
+    await withDesignerRepo(async (repo) => {
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }]);
+      const env = { ...fake.env, FX_ACTOR: "" };
+
+      const plain = await fx(["design", "REQ-010"], repo.root, env);
+      expect(plain.code, plain.stdout + plain.stderr).toBe(1);
+      expect(plain.stdout.split("\n").filter((line) => line !== "")).toEqual([`${ACTOR_MISSING.code} ${ACTOR_MISSING.message}`]);
+      expect(plain.stdout + plain.stderr).not.toContain("DESIGN_NOT_INTERACTIVE");
+
+      for (const args of [["design", "REQ-010", "--json"], ["--json", "design", "REQ-010"]]) {
+        const json = await fx(args, repo.root, env);
+        expect(json.code, json.stdout + json.stderr).toBe(1);
+        expect(JSON.parse(json.stdout), args.join(" ")).toEqual({ problems: [ACTOR_MISSING] });
+      }
+
+      const ungated = await fx(["design", "REQ-010", "--no-gate"], repo.root, env);
+      expect(ungated.code, ungated.stdout + ungated.stderr).toBe(1);
+      expect(ungated.stdout).toContain("DESIGN_NOT_INTERACTIVE");
+      expect(ungated.stdout + ungated.stderr).not.toContain("ACTOR_MISSING");
+
+      const validate = await fx(["design", "validate", "REQ-010"], repo.root, env);
+      expect(validate.stdout).toContain("DESIGN_VALIDATE_NOT_INTERACTIVE");
+      expect(validate.stdout + validate.stderr).not.toContain("ACTOR_MISSING");
+
+      expect(await fake.calls()).toEqual([]);
+      expect(await exists(repo.worktree)).toBe(false);
+      expect(await jsonLines(repo.root, STEPS)).toEqual([]);
+    });
   });
 });

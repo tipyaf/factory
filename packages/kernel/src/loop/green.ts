@@ -13,7 +13,7 @@ import { lintDispute, planDispute, readDispute, reachDispute, type Dispute } fro
 import { isUnder } from "../story/red.ts";
 import { locateFailures, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
-import { redFingerprints } from "../story/integrity.ts";
+import { redBaseline } from "../story/integrity.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
@@ -78,9 +78,11 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [problem("STORY_NOT_STARTED", `${target} has no worktree; run fx story start`, 1)] };
-  if (redFingerprints(await readSteps(root), target) === undefined) {
+  const baseline = redBaseline(await readSteps(root), target);
+  if (baseline === undefined) {
     return { ok: false, problems: [problem("RED_MISSING", `${target} has no red step record; run fx story red`, 1)] };
   }
+  if (baseline.kind === "invalid") return { ok: false, problems: [baseline.problem] };
   await discardLeftovers(context, clock);
   const srcDir = `${context.componentPath}/src`;
   const testDir = `${context.componentPath}/test`;

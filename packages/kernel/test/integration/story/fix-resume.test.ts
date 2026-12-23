@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -58,6 +59,26 @@ describe("fix round resume (hotfix after REQ-012/S-7)", () => {
       expect(log.filter((subject) => subject === `test(${TARGET}): review`)).toHaveLength(1);
       expect(log).toContain(`land(${TARGET})`);
     }, REVIEW_ON);
+  });
+
+  it("REQ-056/S-1/AC-5 refuses a resumed round whose latest record cannot be checked, before any agent run", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      const finding = { title: "Negative numbers are not tested", severity: "low", criterion: `${TARGET}/AC-1`, proof: { command: "false", output: "" }, class: "fix" };
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review", findings: [finding] });
+      await writeFile(join(worktree, GAP_TEST_FILE), GAP_TEST);
+      await git(["add", "--", GAP_TEST_FILE], worktree);
+      await git(["commit", "-q", "-m", `test(${TARGET}): review`], worktree);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review_red", tests: { fingerprint: "", commit: "HEAD" } });
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [{ write: { [MATH_FILE]: MATH_FIXED } }]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout).toContain("RED_RECORD_INVALID");
+      expect(await fake.prompts()).toEqual([]);
+      const last = (await jsonLines(repo.root, STEPS)).at(-1);
+      expect(last).toMatchObject({ step: "defect", kind: "test_tampering" });
+      expect(JSON.stringify(last)).toContain("RED_RECORD_INVALID");
+    });
   });
 
   it("REQ-017/S-3/AC-4 takes back a review commit that was never recorded, then runs a fresh round", async () => {
