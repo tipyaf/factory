@@ -17,6 +17,7 @@ import {
 } from "../rules/database-open.ts";
 import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
+import type { StreamState } from "../rules/stream.ts";
 import {
   importEvents,
   numberEvents,
@@ -25,6 +26,7 @@ import {
   type ImportChange,
   type MarkedCheckout,
   type MarkedSighting,
+  type NumberedEvent,
 } from "../rules/events.ts";
 import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
 import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
@@ -88,6 +90,8 @@ export interface LiveChange {
 
 export type ApplyLiveResult = { readonly live: number; readonly removed: number } | { readonly problems: readonly Problem[] };
 
+export type EventsResult = (StreamState & { readonly events: readonly NumberedEvent[] }) | Refused;
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
@@ -107,6 +111,8 @@ export interface CoreDatabase {
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
   applyLive(change: LiveChange): ApplyLiveResult;
+  /** The events above a number, with the state they were read in. */
+  eventsAfter(query: { readonly after: number; readonly limit: number }): EventsResult;
   close(): Problem[];
 }
 
@@ -574,6 +580,25 @@ function applyLive(database: DatabaseSync, path: string, { put, remove, at }: Li
   }
 }
 
+const READ_EVENTS = {
+  sql: `SELECT events.n AS n, projects.key AS project, events.kind AS kind, events.record_id AS record,
+    events.request AS request, events.story AS story, events.at AS at
+    FROM events JOIN projects ON projects.id = events.project_id WHERE events.n > ? ORDER BY events.n LIMIT ?`,
+};
+
+function eventsAfter(database: DatabaseSync, path: string, { after, limit }: { readonly after: number; readonly limit: number }): EventsResult {
+  return reading(database, path, ({ epoch }) => {
+    const last = Number(database.prepare("SELECT last_event FROM copy WHERE id = 1").get()?.["last_event"]);
+    const oldest = database.prepare("SELECT min(n) AS n FROM events").get()?.["n"];
+    // The schema holds these types.
+    const events = database
+      .prepare(READ_EVENTS.sql)
+      .all(after, limit)
+      .map((row) => ({ ...row }) as unknown as NumberedEvent);
+    return { epoch, last, floor: typeof oldest === "number" ? oldest - 1 : last, events };
+  });
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -587,6 +612,7 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     ...readOperations(database, path),
     liveRows: () => liveRows(database, path),
     applyLive: (change) => applyLive(database, path, change),
+    eventsAfter: (query) => eventsAfter(database, path, query),
     close: () => {
       try {
         if (database.isOpen) database.close();
