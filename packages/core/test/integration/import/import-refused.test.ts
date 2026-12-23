@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { afterEach, describe, expect, it } from "vitest";
@@ -34,13 +34,17 @@ interface World {
 
 interface Refusal {
   readonly name: string;
-  /** Changes the world after its first import and gives the expected problems, as `<code> <path>:<line>` or `<code>`. */
+  /** Changes the world after its first import and gives the expected problems, as `<code> <path>:<line>`, `<code>` or `ANY_CODE`. */
   readonly change: (world: World) => readonly string[];
   readonly also?: (world: World, problems: readonly Problem[]) => void;
 }
 
 const TOKEN = ["ghp", "c3D4".repeat(9)].join("_");
 const STEPS = statePath("steps");
+/** Stands for one problem whose code the story leaves open. */
+const ANY_CODE = "any code";
+/** More problems than a call can take as arguments. */
+const MANY = 150_000;
 const homes: string[] = [];
 
 function newHome(): string {
@@ -75,12 +79,18 @@ async function expectRefused({ name, change, also }: Refusal): Promise<void> {
   const expected = change(world);
   const json = await core(world.home, ["--json", "import"]);
   const { problems, ...values } = documentOf(json);
-  const shown = problems.map(({ code, path, line }) => (expected.some((item) => item.startsWith(`${code} `)) ? `${code} ${String(path)}:${String(line)}` : code));
+  const shown = problems.map(({ code, path, line }) => {
+    if (expected.some((item) => item.startsWith(`${code} `))) return `${code} ${String(path)}:${String(line)}`;
+    return expected.includes(ANY_CODE) && !expected.includes(code) ? ANY_CODE : code;
+  });
+  // Compared first, so that a failure on a long list stays readable.
+  const codes = [...new Set(problems.map(({ code }) => code))];
+  expect({ status: json.status, problems: shown.length }, `${name}: ${codes.join(" ")}`).toEqual({ status: 1, problems: expected.length });
   expect(shown.sort(), name).toEqual([...expected].sort());
   expect(values, name).toEqual({ added: null, removed: null, records: null, epoch: null });
   const text = await core(world.home, ["import"]);
   expect([json.status, text.status], name).toEqual([1, 1]);
-  for (const problem of problems) expect(text.stderr, name).toContain(problem.code);
+  for (const code of codes) expect(text.stderr, name).toContain(code);
   const output = json.stdout + json.stderr + text.stdout + text.stderr;
   expect(output, name).not.toContain(TOKEN);
   expect(output, name).not.toContain(MARKER);
@@ -108,6 +118,18 @@ function loseBlob(checkout: string, marker: string): void {
   expect(() => git(checkout, "cat-file", "blob", blob)).toThrow();
   expect(existsSync(marker), "plain git runs the command").toBe(true);
   rmSync(marker);
+}
+
+/** Overwrites the first page of the table `imports`, so that SQLite cannot read it. */
+function damageImports(file: string): void {
+  const [root, size] = withDatabase(file, (database) => {
+    database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const page = database.prepare("SELECT rootpage FROM sqlite_schema WHERE name = 'imports'").get()?.["rootpage"];
+    return [Number(page), Number(database.prepare("PRAGMA page_size").get()?.["page_size"])] as const;
+  });
+  const bytes = readFileSync(file);
+  bytes.fill(0xee, (root - 1) * size, root * size);
+  writeFileSync(file, bytes);
 }
 
 const SOURCES: readonly Refusal[] = [
@@ -157,6 +179,29 @@ const SOURCES: readonly Refusal[] = [
       expect(problems[0]?.message.startsWith(`${one}: `), problems[0]?.message).toBe(true);
     },
   },
+  {
+    name: "a secret under an unknown tag of the working project.yaml",
+    change: ({ one, two }) => {
+      appendFileSync(join(one, ".factory/project.yaml"), `other: !custom ${TOKEN}\n`);
+      append(two, "not json\n");
+      return [`RECORD_MALFORMED ${join(two, STEPS)}:2`];
+    },
+  },
+  {
+    name: "a file with very many malformed lines",
+    change: ({ one }) => {
+      // Every line ends with a carriage return.
+      writeFileSync(join(one, STEPS), `${record("a")}\r\n`.repeat(MANY));
+      return Array.from({ length: MANY }, (_, index) => `RECORD_MALFORMED ${join(one, STEPS)}:${String(index + 1)}`);
+    },
+  },
+  {
+    name: "a file with very many secrets",
+    change: ({ one }) => {
+      writeFileSync(join(one, STEPS), `${record(TOKEN)}\n`.repeat(MANY));
+      return Array.from({ length: MANY }, (_, index) => `RECORD_SECRET ${join(one, STEPS)}:${String(index + 1)}`);
+    },
+  },
 ];
 
 const PLACES: readonly Refusal[] = [
@@ -173,6 +218,25 @@ const PLACES: readonly Refusal[] = [
       git(one, "update-ref", "refs/remotes/origin/develop", "refs/remotes/origin/main");
       writeProject(one, "alpha", "develop");
       return ["MAIN_BRANCH_MISMATCH"];
+    },
+  },
+  {
+    name: "a main branch name that holds a NUL character, and a malformed line in another checkout",
+    change: ({ one, two }) => {
+      write(one, ".factory/project.yaml", 'project:\n  id: alpha\n  repositories:\n    - { main_branch: "a\\0b" }\n');
+      append(two, "not json\n");
+      return [ANY_CODE, `RECORD_MALFORMED ${join(two, STEPS)}:2`];
+    },
+    also: ({ one }, problems) => {
+      const other = problems.find(({ code }) => code !== "RECORD_MALFORMED");
+      expect(`${String(other?.path)} ${String(other?.message)}`).toContain(one);
+    },
+  },
+  {
+    name: "a git configuration that git cannot parse",
+    change: ({ one }) => {
+      appendFileSync(join(one, ".git", "config"), "[broken\n");
+      return ["SOURCE_UNREADABLE"];
     },
   },
   {
@@ -214,6 +278,13 @@ describe("REQ-059/S-3 core import refused", () => {
           database.exec(`CREATE TRIGGER stop BEFORE INSERT ON sightings BEGIN SELECT RAISE(ABORT, '${MARKER}'); END;`);
         });
         writeState(one, "steps", [record("a"), record("b"), record("added")]);
+        return ["DATABASE_FAILED"];
+      },
+    });
+    await expectRefused({
+      name: "a damaged imports table",
+      change: ({ home }) => {
+        damageImports(join(dataFolder(home), "factory.db"));
         return ["DATABASE_FAILED"];
       },
     });
