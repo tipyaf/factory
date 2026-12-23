@@ -216,6 +216,7 @@ const OPTIONS: readonly string[] = [
   `--volume ${FOLDER}/entry.ts:/run/factory/entry.ts:ro`,
   `--volume ${FOLDER}/call.json:/run/factory/call.json:ro`,
   `--volume ${FOLDER}/login.json:/home/u/.claude/.credentials.json:ro`,
+  `--volume ${FOLDER}/egress:/run/factory/egress:ro`,
   `--volume ${WORKTREE}:${WORKTREE}:rw`,
   "--tmpfs /tmp:rw,nosuid,nodev,mode=1777",
   "--tmpfs /home/u:rw,nosuid,nodev",
@@ -232,6 +233,15 @@ describe("REQ-061/S-3 the arguments of podman run", () => {
   it("REQ-061/S-3/AC-3 labels a start that is not known with an empty text", () => {
     const args = containerArgs({ ...INPUT, run: { ...RUN, process_start: null } });
     expect(options(args)).toEqual(OPTIONS.map((item) => (item.startsWith("--label factory.process-start=") ? "--label factory.process-start=" : item)).sort());
+  });
+});
+
+describe("REQ-061/S-4 the way out of the container", () => {
+  it("REQ-061/S-4/AC-4 canary: mounts the socket folder once, read only, and opens no network and no port", () => {
+    const found = options(containerArgs(INPUT));
+    expect(found.filter((item) => item.includes("egress"))).toEqual([`--volume ${FOLDER}/egress:/run/factory/egress:ro`]);
+    expect(found.filter((item) => item.startsWith("--network"))).toEqual(["--network none"]);
+    expect(found.filter((item) => item.startsWith("--publish") || item.startsWith("-p"))).toEqual([]);
   });
 });
 
