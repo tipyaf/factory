@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
@@ -188,16 +188,19 @@ async function openDisputeStep(context: StoryContext, clock: Clock, dispute: Dis
   return { ok: false, problems: [open] };
 }
 
-/** The test file of each support file of the story, by path (REQ-064/S-2). */
-async function storySupport(context: StoryContext, worktree: string): Promise<Record<string, string>> {
+/** The test file of each support file of the story, by path, and the text of those test files (REQ-064/S-2). */
+async function storySupport(context: StoryContext, worktree: string): Promise<{ supportOf: Record<string, string>; supportSources: Record<string, string> }> {
   const changed: string[] = [];
   for (const path of await storyChangedFiles(context, worktree)) if (await exists(join(worktree, path))) changed.push(path);
-  return supportTests({
+  const supportOf = supportTests({
     componentPath: context.componentPath,
     changed,
     storyTests: await storyTestPaths(context, worktree),
     imports: await componentImports(context.componentPath, worktree),
   });
+  const supportSources: Record<string, string> = {};
+  for (const path of new Set(Object.values(supportOf))) supportSources[path] = await readFile(join(worktree, path), "utf8");
+  return { supportOf, supportSources };
 }
 
 /**
@@ -210,8 +213,8 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
-  const supportOf = await storySupport(context, worktree);
-  const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(supportOf)];
+  const support = await storySupport(context, worktree);
+  const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(support.supportOf)];
   const testLint = (await lintFiles(worktree, await lintable(worktree, testFiles), context.root))?.messages;
   if (testLint === undefined || testLint.length === 0) return undefined;
   const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
@@ -226,7 +229,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
     testLint,
     sourceLint,
     sources: await storyTestSources(context, worktree),
-    supportOf,
+    ...support,
     records: await readSteps(context.root),
     max: MAX_DISPUTES,
   });
@@ -248,8 +251,8 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
   const worktreeRoot = context.names.worktree;
   const withPlaces = failures.map((check) => ({ check, places: check.name.startsWith("rule ") ? locateFailures(check.output, worktreeRoot) : [] }));
   const storyTests = await storyTestPaths(context, worktreeRoot);
-  const supportOf = await storySupport(context, worktreeRoot);
-  const decision = reach({ failures: withPlaces.map((item) => ({ name: item.check.name, places: item.places })), writable, testDir: `${context.componentPath}/test`, storyTests: [...storyTests, ...Object.keys(supportOf)] });
+  const support = await storySupport(context, worktreeRoot);
+  const decision = reach({ failures: withPlaces.map((item) => ({ name: item.check.name, places: item.places })), writable, testDir: `${context.componentPath}/test`, storyTests: [...storyTests, ...Object.keys(support.supportOf)] });
   if (decision === "continue") return undefined;
   if (decision === "dispute") {
     const evidence: Record<string, string> = {};
@@ -265,7 +268,7 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
       name: withPlaces[0]?.check.name ?? "",
       places,
       sources: await storyTestSources(context, worktreeRoot),
-      supportOf,
+      ...support,
       evidence,
       records: await readSteps(context.root),
       max: MAX_DISPUTES,

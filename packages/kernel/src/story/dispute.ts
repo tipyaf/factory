@@ -222,13 +222,13 @@ export function supportTests(input: SupportInput): Record<string, string> {
 
 /** The test a dispute on a place names, and the sentence its claim ends with when the place is in a support file. Pure. */
 function disputedTest(
-  input: { readonly sources: Readonly<Record<string, string>>; readonly supportOf?: Readonly<Record<string, string>> },
+  input: Pick<LintDisputeInput, "sources" | "supportOf" | "supportSources">,
   place: { readonly file: string; readonly line: number },
   strict = false,
 ): (TitleAt & { readonly file: string; readonly sentence: string }) | undefined {
   const importer = input.supportOf?.[place.file];
   const file = importer ?? place.file;
-  const source = input.sources[file] ?? "";
+  const source = (importer === undefined ? undefined : input.supportSources?.[file]) ?? input.sources[file] ?? "";
   const test = importer === undefined ? testAt(source, place.line, strict) : titleLines(source)[0];
   if (test === undefined) return undefined;
   const sentence = importer === undefined ? "" : ` The fault is in ${place.file}, a support file that this story's red wrote.`;
@@ -243,6 +243,8 @@ export interface ReachDisputeInput {
   readonly sources: Readonly<Record<string, string>>;
   /** The test file of each support file of the story, by path. */
   readonly supportOf?: Readonly<Record<string, string>>;
+  /** Text of each test file of `supportOf`, which may not name the story, by path. */
+  readonly supportSources?: Readonly<Record<string, string>>;
   /** The lines of the check output that name a place, by `file:line`. */
   readonly evidence: Readonly<Record<string, string>>;
   readonly records: readonly StepRecord[];
@@ -292,6 +294,8 @@ export interface LintDisputeInput {
   readonly sources: Readonly<Record<string, string>>;
   /** The test file of each support file of the story, by path. */
   readonly supportOf?: Readonly<Record<string, string>>;
+  /** Text of each test file of `supportOf`, which may not name the story, by path. */
+  readonly supportSources?: Readonly<Record<string, string>>;
   readonly records: readonly StepRecord[];
   /** Most disputes a story may have (ADR-0011). */
   readonly max: number;
