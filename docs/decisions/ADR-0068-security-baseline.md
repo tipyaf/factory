@@ -43,7 +43,7 @@ Rationale: outside the repository a `.env` cannot be added by `git add -A`, copi
 - **fails closed at start**: missing or malformed variable, a value equal to the `.env.example` placeholder or to a known default (`postgres`, `password`, `changeme`…), an unknown variable in the file (typo), the file's mode wider than `0600` or its directory wider than `0700`, the file inside a git working tree → the process exits with a message naming the variable and the rule, **never the value**;
 - reads the file into memory and **does not copy secrets into `process.env`**, so no child process inherits them;
 - returns secrets wrapped in a `Secret` type whose `toString`, `toJSON` and `util.inspect` print `[redacted:<NAME>]`; only an explicit `reveal()` gives the value, and a lint rule limits `reveal()` to an allowlisted set of modules (the database client, the auth setup, the push sender, the GitHub client);
-- **no secret variable name starts with `FX_`**: `agentEnv` passes every `FX_*` variable to agents, so the loader refuses a schema that declares one.
+- **no secret variable name starts with `FX_`**: `agentEnv` passes every `FX_*` variable except `FX_ACTOR` (REQ-056) to agents, so the loader refuses a schema that declares one.
 
 **1.3 Where a secret must never appear.** Git history (any branch), PR titles and bodies, issues and comments, state records (`.factory/state/*.jsonl` while they exist, then the database tables that replace them), operational logs, the security audit log, agent prompts, agent environments, agent output files (`.fx/`), engine raw outputs (`.factory/state/raw/`), SSE events, push payloads, error responses, CI logs and CI configuration.
 
