@@ -120,6 +120,7 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | C-LOT24 | LOW | Advisory findings of lot 2.4: `CHECKLIST_MISSING` has an empty path; kind decisions in the io layer were not checked | `loop/amend.ts:176` | W3 debt-kernel |
 | C-EFFORT | n/r | The reviewer's effort trial says "then decide" and no decision is recorded | `.factory/project.yaml:24` | lot 2.20, `reviews/W2.md` |
 | D-86 | LOW | The scheduler accepts an empty or shorter `steps.jsonl` without a problem, so a `git stash` or `checkout` by a person during a run could unblock a request [read, not tested]; proposed: stop the run with a problem when the file holds fewer records than at the previous read | `loop/schedule-state.ts:64` | W3 debt-kernel |
+| D-87 | LOW | On macOS `sandboxProblems` checks only that `/usr/bin/sandbox-exec` exists, while Linux runs a real probe (`packages/kernel/src/engine/sandbox-paths.ts`, `gather`). The engine exits 0 with a broken sandbox despite `failIfUnavailable` (container spike of 2026-12-23, trap 1): commands fail closed, but silently. Lot 3.3 checks the sandbox before each run in the container; the macOS probe joins that lot if it stays small | `packages/kernel/src/story/sandbox.ts:88` | W3 debt-security |
 
 ## Not re-checked
 
