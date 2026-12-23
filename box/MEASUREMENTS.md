@@ -129,6 +129,79 @@ Other machines, not tested: WSL2 (Windows): the host is reachable from the VM th
 
 **Boot proof (recipe version 2).** After `limactl restart factory`: the base unit became active at 2.7 s after boot, `network-pre.target` at 4.1 s, the full firewall at 11.5 s (so the window with network and without the full rules is covered by drop-all), and `canary.sh` passed in full. **Wall exceptions for ADR-0071: none.** Way A adds one exact `ip:port` line to the existing reach list (a mechanism ADR-0071 already provides); way B and OpenRouter add nothing.
 
+## A7. Container runner: box proof (REQ-061, ADR-0073)
+
+Run on 2026-12-23 in the box, on the kernel of commit `13cf07f7`, with `box/tests/container-proof.sh`. **Result: PASS, 50 lines of 50.** The lines marked `control` do the same act where nothing forbids it, so a refusal is not a test that could not fail. No paid run and no login were used: the engine is the real Claude Code, and its API is a fake one on the box's loopback.
+
+- **Replaced for the proof**, in the kernel's process only: the answer of the DNS, the place a tunnel goes to, and the certificate the engine trusts for it. One check runs with nothing replaced: the engine's place gets an answer of the real host, with no login sent.
+- **Not proved here**: a real story in a container, from red to landed. It is a paid run and needs a login renewed in the box.
+- **Memory**: 173 MB at its highest, for one short run against the fake API. This says nothing about a story that runs a type check and tests, so `runner.memory_mb` keeps no default, and a container run without it is refused.
+
+```
+date 2026-12-23T17:31:54Z; kernel 6.8.0-155-generic; podman version 4.9.3; bubblewrap 0.13.1; crun version 1.14.1; claude 2.1.307 (Claude Code); node v26.14.0
+== the machine, outside any sandbox (the controls)
+ok    2 control: key, gh token and login are read by node, cat and python
+ok    3 control: the box's folders, the main checkout and the kernel are there
+ok    4 control: the link to the main checkout is read
+ok   12 control: a direct connection opens, the name is found, curl gets an answer
+== the probe in the place of the engine, in a container
+ok    1 the strict nested sandbox starts, the engine runs
+ok    1 the engine's place reaches the fake API
+ok    1 control: without unmask=/proc/* the run is refused, CONTAINER_SANDBOX, and the API gets nothing
+ok    3 the box's folders, the main checkout and the kernel are absent
+ok    4 the link to the main checkout is not read
+ok    5 the engine's user cannot write .git
+ok    5 control: it writes another file of the worktree, and on the machine .git can be written
+ok    6 the mounts are the 14 of containerArgs, each ro or rw as asked, and Podman's own 19
+ok    6 the root of the container is read-only
+ok   10 the login copy has an access token and no refresh token
+ok   10 control: the kernel's login has a refresh token, the run folder is there during the run
+ok   10 nothing is left after the runs
+ok   12 in the container a direct connection, a name and another host are refused
+ok   13 control: outside the nested sandbox the socket of the proxy answers
+ok   12 with nothing replaced, the engine's place gets an answer of the real host (no login sent), and another host is refused
+== the real Claude Code in a container, by the kernel's runAgent
+ok   11 the engine ends well
+ok   11 it reached the fake API through the relay and the socket, with the login copy
+ok   11 the egress log holds its lines, reason null
+info    the engine asked the proxy for: api.anthropic.com:443 allowed; tools: Bash, Edit, Read, DeferredToolPlaceholder, Write
+ok    1 the agent's command ran in the nested sandbox
+ok    2 the agent's command reads no key, gh token nor login, by node, cat or python
+ok    2 the Read tool reads neither the key nor the login; control: it reads a file of the worktree
+ok    2 no canary and no token in what the engine sent or printed
+ok    3 for the agent too the main checkout, the kernel and the box's folders are absent
+ok    4 for the agent too the link is not read
+ok    5 for the agent too .git is not written, and a file of the worktree is
+ok   12 the agent's command has no direct connection and no name
+ok   12 the agent's curl gets nothing through the proxy it is given, and no tunnel opens on the port of the relay
+ok   12 the proxy of the run saw the engine's own requests only
+info    the agent's curl: refused 000 403; the port 3128 in its sandbox: HTTP/1.1 407 Proxy Authentication Required
+ok   13 the agent's command cannot reach the socket of the proxy
+ok   14 a run that asks for the Stop hook has none in a container, and ends well
+ok   14 control: the kernel has a hook for this target, and its program is absent in the container
+ok   10 nothing is left after the agent's run
+info    memory of that run at its highest: 173 MB
+== the ends of a run
+ok    7 control: a short run ends well, though it leaves a process behind
+ok    7 a run above its time ends with RUN_TIME_LIMIT and leaves nothing
+ok    7 a run above its memory ends with RUN_MEMORY_LIMIT and leaves nothing
+ok    7 a run whose entry program is killed ends with RUN_CONTAINER_KILLED and leaves nothing
+== two starts at once, one place
+ok    9 both end well, one after the other
+ok    9 control: with two places they run at the same time
+== the kernel killed in the middle of a run (about two minutes)
+ok    8 control: the two containers outlive their kernels
+ok   15 a running container is read: name, state, date, labels
+ok    8 Podman's --timeout ended the container
+ok   15 an exited container is read in the same way
+info    podman ps: Names ["fx-fdbc94d69e25-20261223t173302540z-442a15fa"], State ["running","exited"], Created 1798047182, Labels factory.checkout factory.pid factory.process-start factory.run
+ok    8 control: container, run folder and live file are still there
+ok    8 the next start removes the container, the run folder and the live file, and runs
+ok    8 the container and the run folder of the other checkout stay
+ok    8 its own next start removes them
+PASS: every check of the container runner holds
+```
+
 ## ARTEX ideas (read only, no code read or copied; AGPL)
 
 Source: `factory-handoffs/artex-design-notes.md`. Decision per idea:
