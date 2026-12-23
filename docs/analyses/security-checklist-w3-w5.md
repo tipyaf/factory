@@ -177,7 +177,7 @@ How an item is proved:
 | W5 switch | SEC-096, SEC-098 |
 | W5 deployment, Postgres included | SEC-016, SEC-024 to SEC-034, SEC-058, SEC-060, SEC-070, SEC-116, SEC-132 |
 | Every lot | SEC-023, SEC-061, SEC-069, SEC-115, SEC-150 |
-| Any lot introducing a second tenant (W6) | SEC-031 | Row-level security (`ENABLE` and `FORCE`) on every tenant-scoped table as soon as a second tenant exists; and, for an install on another machine (UN-34, ADR-0072, proposed), on every table that holds project or company data, with a role without `BYPASSRLS`, the scope set per transaction and a test that tries to read across it | REVIEW | any lot introducing a second tenant (W6); W5 deployment |
+| Any lot introducing a second tenant (W6) | SEC-031 |
 | Wave reviews (W3, W4, W5) | SEC-152 |
 | The user | SEC-022, SEC-033 (quarterly restore), SEC-054, SEC-112 (review), SEC-117 |
 
