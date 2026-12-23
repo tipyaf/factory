@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { appendLine, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, STEPS, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { commitHostTest, commitWithSubject, expectHostTestAt, expectTestsRecord, testFilesAt } from "../../support/tests-record.ts";
 
 const FIX_TEST_FILE = "packages/kernel/test/unit/math-fix.test.ts";
 
@@ -59,9 +60,11 @@ describe("REQ-011/S-4 fx story fix", () => {
       const names = steps.map((record) => record["step"]);
       expect(names.slice(-2)).toEqual(["review_red", "review_fixed"]);
       const reviewRed = steps.find((record) => record["step"] === "review_red");
-      expect(Object.keys((reviewRed?.["fingerprints"] ?? {}))).toEqual(
+      const roundCommit = await git(["rev-parse", "HEAD~1"], worktree);
+      expect(Object.keys(await testFilesAt(repo.root, roundCommit))).toEqual(
         expect.arrayContaining([FIX_TEST_FILE, "packages/kernel/test/unit/math.test.ts"]),
       );
+      await expectTestsRecord(repo.root, reviewRed, roundCommit);
     });
   });
 
@@ -91,6 +94,26 @@ describe("REQ-011/S-4 fx story fix", () => {
       expect(steps.at(-1)).toMatchObject({ step: "defect", kind: "review_red_failed", target: TARGET });
       expect(steps.some((record) => record["step"] === "review_red")).toBe(false);
       expect(await git(["rev-parse", "HEAD"], worktree)).toBe(before);
+    });
+  });
+});
+
+describe("REQ-056/S-2 the fix round record", () => {
+  it("REQ-056/S-2/AC-2 holds one fingerprint of the test files without the host test, and the round's test commit", async () => {
+    await withStoryRepo(async (repo) => {
+      await commitHostTest(await reviewed(repo));
+      const fake = await fakeClaude(join(repo.root, "..", "fake-fix"), [
+        { write: { [FIX_TEST_FILE]: FAILING_FIX_TEST } },
+        { write: { [MATH_FILE]: MATH_FIXED } },
+      ]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+
+      const commit = await commitWithSubject(repo.root, "fx/REQ-010/S-1", `test(${TARGET}): review`);
+      await expectHostTestAt(repo.root, commit);
+      const records = (await jsonLines(repo.root, STEPS)).filter((row) => row["target"] === TARGET && row["step"] === "review_red");
+      expect(records).toHaveLength(1);
+      await expectTestsRecord(repo.root, records[0], commit);
     });
   });
 });
