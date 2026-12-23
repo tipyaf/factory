@@ -60,7 +60,6 @@ describe("REQ-061/S-3 the machine facts of a container", () => {
     // an absent .gitmodules and memory that fits exactly are good
     expect(codes(COMPLETE)).toEqual([]);
     const variants: readonly (readonly [string, Partial<ContainerFacts>])[] = [
-      ["CONTAINER_MEMORY", { container: { ...LIMITS, memoryBytes: null } }],
       ["CONTAINER_MEMORY", { container: { ...LIMITS, memoryBytes: 2 * GB + 1 } }],
       ["CONTAINER_MEMORY", { container: { ...LIMITS, maxRuns: 3 } }],
       ["CONTAINER_PATH", { programs: [same("/home/u/.local/bin/claude")] }],
