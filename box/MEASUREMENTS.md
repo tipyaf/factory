@@ -131,14 +131,14 @@ Other machines, not tested: WSL2 (Windows): the host is reachable from the VM th
 
 ## A7. Container runner: box proof (REQ-061, ADR-0073)
 
-Run on 2026-12-23 in the box, on the kernel of commit `13cf07f7`, with `box/tests/container-proof.sh`. **Result: PASS, 50 lines of 50.** The lines marked `control` do the same act where nothing forbids it, so a refusal is not a test that could not fail. No paid run and no login were used: the engine is the real Claude Code, and its API is a fake one on the box's loopback.
+Run on 2026-12-23 in the box, on the kernel of commit `2e2ff941`, with `box/tests/container-proof.sh`. **Result: PASS, 50 lines of 50.** The lines marked `control` do the same act where nothing forbids it, so a refusal is not a test that could not fail. No paid run and no login were used: the engine is the real Claude Code, and its API is a fake one on the box's loopback.
 
 - **Replaced for the proof**, in the kernel's process only: the answer of the DNS, the place a tunnel goes to, and the certificate the engine trusts for it. One check runs with nothing replaced: the engine's place gets an answer of the real host, with no login sent.
 - **Not proved here**: a real story in a container, from red to landed. It is a paid run and needs a login renewed in the box.
-- **Memory**: 173 MB at its highest, for one short run against the fake API. This says nothing about a story that runs a type check and tests, so `runner.memory_mb` keeps no default, and a container run without it is refused.
+- **Memory**: 168 MB at its highest, for one short run against the fake API. This says nothing about a story that runs a type check and tests, so `runner.memory_mb` keeps no default, and a container run without it is refused.
 
 ```
-date 2026-12-23T17:31:54Z; kernel 6.8.0-155-generic; podman version 4.9.3; bubblewrap 0.13.1; crun version 1.14.1; claude 2.1.307 (Claude Code); node v26.14.0
+date 2026-12-23T18:24:28Z; kernel 6.8.0-155-generic; podman version 4.9.3; bubblewrap 0.13.1; crun version 1.14.1; claude 2.1.307 (Claude Code); node v26.14.0
 == the machine, outside any sandbox (the controls)
 ok    2 control: key, gh token and login are read by node, cat and python
 ok    3 control: the box's folders, the main checkout and the kernel are there
@@ -180,7 +180,7 @@ ok   13 the agent's command cannot reach the socket of the proxy
 ok   14 a run that asks for the Stop hook has none in a container, and ends well
 ok   14 control: the kernel has a hook for this target, and its program is absent in the container
 ok   10 nothing is left after the agent's run
-info    memory of that run at its highest: 173 MB
+info    memory of that run at its highest: 168 MB
 == the ends of a run
 ok    7 control: a short run ends well, though it leaves a process behind
 ok    7 a run above its time ends with RUN_TIME_LIMIT and leaves nothing
@@ -194,7 +194,7 @@ ok    8 control: the two containers outlive their kernels
 ok   15 a running container is read: name, state, date, labels
 ok    8 Podman's --timeout ended the container
 ok   15 an exited container is read in the same way
-info    podman ps: Names ["fx-fdbc94d69e25-20261223t173302540z-442a15fa"], State ["running","exited"], Created 1798047182, Labels factory.checkout factory.pid factory.process-start factory.run
+info    podman ps: Names ["fx-e96f27ccf6c6-20261223t182538582z-b2c3aa70"], State ["running","exited"], Created 1798050338, Labels factory.checkout factory.pid factory.process-start factory.run
 ok    8 control: container, run folder and live file are still there
 ok    8 the next start removes the container, the run folder and the live file, and runs
 ok    8 the container and the run folder of the other checkout stay
