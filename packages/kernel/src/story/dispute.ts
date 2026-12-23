@@ -1,5 +1,7 @@
 import { parse, YAMLParseError } from "yaml";
 import { testTitles } from "../check/coverage.ts";
+import { isHostTest } from "./host-tests.ts";
+import { impactedTests } from "./impacted.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { isUnder, type LintMessage } from "./red.ts";
@@ -195,12 +197,52 @@ function testAt(source: string, line: number, strict = false): TitleAt | undefin
   return line <= end ? found : undefined;
 }
 
+export interface SupportInput {
+  readonly componentPath: string;
+  /** Files the story changed since its integration branch that still exist. */
+  readonly changed: readonly string[];
+  /** The story's test files. */
+  readonly storyTests: readonly string[];
+  /** Each file of the component with the files its relative imports name. */
+  readonly imports: Readonly<Record<string, readonly string[]>>;
+}
+
+/** The first story test file, in sorted order, that imports each support file of the story, directly or not. Pure. */
+export function supportTests(input: SupportInput): Record<string, string> {
+  const { componentPath, storyTests } = input;
+  const found: Record<string, string> = {};
+  for (const file of input.changed) {
+    if (!isUnder(file, `${componentPath}/test`) || !/\.[cm]?[jt]sx?$/.test(file)) continue;
+    if (storyTests.includes(file) || isHostTest(file, componentPath)) continue;
+    const test = impactedTests({ imports: input.imports, changed: [file], testFiles: storyTests })[0];
+    if (test !== undefined) found[file] = test;
+  }
+  return found;
+}
+
+/** The test a dispute on a place names, and the sentence its claim ends with when the place is in a support file. Pure. */
+function disputedTest(
+  input: { readonly sources: Readonly<Record<string, string>>; readonly supportOf?: Readonly<Record<string, string>> },
+  place: { readonly file: string; readonly line: number },
+  strict = false,
+): (TitleAt & { readonly file: string; readonly sentence: string }) | undefined {
+  const importer = input.supportOf?.[place.file];
+  const file = importer ?? place.file;
+  const source = input.sources[file] ?? "";
+  const test = importer === undefined ? testAt(source, place.line, strict) : titleLines(source)[0];
+  if (test === undefined) return undefined;
+  const sentence = importer === undefined ? "" : ` The fault is in ${place.file}, a support file that this story's red wrote.`;
+  return { ...test, file, sentence };
+}
+
 export interface ReachDisputeInput {
   readonly target: string;
   readonly name: string;
   readonly places: readonly { readonly file: string; readonly line: number }[];
   /** Text of each story test file, by path. */
   readonly sources: Readonly<Record<string, string>>;
+  /** The test file of each support file of the story, by path. */
+  readonly supportOf?: Readonly<Record<string, string>>;
   /** The lines of the check output that name a place, by `file:line`. */
   readonly evidence: Readonly<Record<string, string>>;
   readonly records: readonly StepRecord[];
@@ -217,17 +259,17 @@ export function reachDispute(input: ReachDisputeInput): Dispute | undefined {
   if (first === undefined) return undefined;
   if (records.filter((record) => record.target === target && record.step === "dispute").length >= input.max) return undefined;
   if (records.findLast((record) => record.target === target && record.step === "ruling")?.verdict === "rejected") return undefined;
-  const test = testAt(input.sources[first.file] ?? "", first.line, true);
+  const test = disputedTest(input, first, true);
   if (test === undefined) return undefined;
   const lines = input.places.map((place) => {
     const key = `${place.file}:${String(place.line)}`;
     return `${key} ${input.evidence[key] ?? ""}`.trimEnd();
   });
   return {
-    test: first.file,
+    test: test.file,
     title: test.title,
     criterion: test.criterion,
-    claim: `Opened by the factory: the check ${input.name} fails only in the story's tests, which the developer may not edit. Fix the tests without changing what they prove.`,
+    claim: `Opened by the factory: the check ${input.name} fails only in the story's tests, which the developer may not edit. Fix the tests without changing what they prove.${test.sentence}`,
     evidence: lines.join("\n"),
   };
 }
@@ -242,12 +284,14 @@ export interface LintDisputeInput {
   readonly testDir: string;
   /** The checks that failed after the developer run. */
   readonly failures: readonly { readonly name: string }[];
-  /** Linter messages on the story's test files, with the code in place. */
+  /** Linter messages on the story's test and support files, with the code in place. */
   readonly testLint: readonly LintMessage[];
   /** Linter messages on the source files the story changed. */
   readonly sourceLint: readonly LintMessage[];
   /** Text of each story test file, by path. */
   readonly sources: Readonly<Record<string, string>>;
+  /** The test file of each support file of the story, by path. */
+  readonly supportOf?: Readonly<Record<string, string>>;
   readonly records: readonly StepRecord[];
   /** Most disputes a story may have (ADR-0011). */
   readonly max: number;
@@ -269,16 +313,16 @@ export function lintDispute(input: LintDisputeInput): Dispute | undefined {
   if (first === undefined) return undefined;
   if (records.filter((record) => record.target === target && record.step === "dispute").length >= input.max) return undefined;
   if (records.findLast((record) => record.target === target && record.step === "ruling")?.verdict === "rejected") return undefined;
-  const test = testAt(input.sources[first.file] ?? "", first.line);
+  const test = disputedTest(input, first);
   if (test === undefined) return undefined;
   const lines = messages.map((item) => `${item.file}:${String(item.line)} ${item.rule}: ${item.message}`);
   return {
-    test: first.file,
+    test: test.file,
     title: test.title,
     criterion: test.criterion,
     claim:
       "Opened by the factory: with the code in place, the linter rejects this story's tests, and the developer may not edit tests. " +
-      "Fix the tests so that they lint clean without changing what they prove.",
+      `Fix the tests so that they lint clean without changing what they prove.${test.sentence}`,
     evidence: lines.join("\n"),
   };
 }
