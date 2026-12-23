@@ -3166,3 +3166,11 @@
 {"at":"2026-12-23T21:17:29.970Z","level":"L1","target":"REQ-062/S-2","step":"alert","run_id":"run-20261223T211729970Z-0000","run_step":"review_fixed","metric":"duration_ms","value":279730,"threshold":171741.5}
 {"at":"2026-12-23T21:21:30.786Z","level":"L1","target":"REQ-062/S-2","step":"review_fixed"}
 {"at":"2026-12-23T21:22:49.117Z","level":"L1","target":"REQ-062/S-2","step":"landed"}
+{"at":"2026-12-23T21:40:56.986Z","level":"L1","target":"REQ-062/S-3","step":"started"}
+{"at":"2026-12-23T21:45:36.946Z","level":"L1","step":"context_alert","target":"REQ-062/S-3","agent":"test-author","agent_step":"red","alert":"hard_band","detail":"run run-20261223T214536743Z-0000, turn 6, size 103919"}
+{"at":"2026-12-23T21:46:00.153Z","level":"L1","target":"REQ-062/S-3","step":"red","tests":{"fingerprint":"sha256:56b71096082fed2b6668aa2e1a4158b6159f3e9f402db51f5eba3b7a031e1dde","commit":"b5ddb895988254fdc87dd1f2e395b5866e198290"},"story":"sha256:78613a4db22557670ca75178589172e76351de8e5150ef0398b9067044e088ee"}
+{"at":"2026-12-23T21:52:32.172Z","level":"L1","step":"context_alert","target":"REQ-062/S-3","agent":"developer","agent_step":"green","alert":"hard_band","detail":"run run-20261223T215231931Z-0000, turn 4, size 93694"}
+{"at":"2026-12-23T21:53:34.366Z","level":"L1","target":"REQ-062/S-3","step":"green"}
+{"at":"2026-12-23T21:57:24.293Z","level":"L1","step":"context_alert","target":"REQ-062/S-3","agent":"reviewer","agent_step":"review","alert":"hard_band","detail":"run run-20261223T215724201Z-0000, turn 5, size 97405"}
+{"at":"2026-12-23T21:57:24.464Z","level":"L1","target":"REQ-062/S-3","step":"review","findings":[{"title":"readTree throws instead of returning BOX_KERNEL_GIT when git cannot be started (the clone folder is missing, or git is not found)","severity":"low","rule":"CODE-002","proof":{"command":"node --input-type=module -e 'import { readTree } from \"./packages/kernel/src/loop/box-kernel.ts\"; const r = await readTree(\"0\".repeat(40), process.env.TMPDIR + \"/no-such-clone\", 5000).catch((e) => ({ thrown: e.message })); console.log(JSON.stringify(r)); process.exit(r.problems?.[0]?.code === \"BOX_KERNEL_GIT\" ? 0 : 1);'\n","output":"{\"thrown\":\"spawn git ENOENT\"}\n"},"class":"advisory"}]}
+{"at":"2026-12-23T21:58:11.816Z","level":"L1","target":"REQ-062/S-3","step":"landed"}
