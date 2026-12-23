@@ -1,13 +1,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { checkRequest } from "../../../src/loop/request-check.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { readProfileChecks } from "../../../src/story/green.ts";
 import { databaseUrl } from "../../support/fake-secrets.ts";
 import { changedPaths, commitOnto, setBranch, tipOf } from "../../support/state-branch.ts";
 import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, withoutTestChecks, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
-import { repoRoot } from "../../support/temp-workspace.ts";
+import { repoRoot, run } from "../../support/temp-workspace.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
 const PROFILE = join(repoRoot, ".factory", "profiles", "node-ts.yaml");
@@ -434,5 +435,73 @@ describe("REQ-034/S-1 fx request check commits its record on the integration bra
       expect(JSON.parse(r ?? "{}")).toMatchObject({ step: "request_checked", target: "REQ-010", head: t });
       expect(await committedSteps(repo.root, tip)).toEqual([l1, l2, r]);
     }, files);
+  });
+});
+
+/** A profile that runs only these request checks. */
+function trackedProfile(checks: Readonly<Record<string, string>>): string {
+  return [
+    "format: 1",
+    "runners:",
+    '  unit: { command: "pnpm vitest run {files}" }',
+    '  integration: { command: "pnpm vitest run {files}" }',
+    "rules: []",
+    "request_checks:",
+    ...Object.entries(checks).map(([id, check]) => `  - { id: ${id}, check: ${JSON.stringify(check)} }`),
+    "",
+  ].join("\n");
+}
+
+/** The result of each request check of REQ-010, by the id of the check. */
+async function requestChecks(repo: StoryRepo): Promise<Map<string, { readonly ok: boolean; readonly output: string }>> {
+  const outcome = await checkRequest(repo.root, "REQ-010", () => "2026-12-23T10:00:00.000Z");
+  if (!outcome.ok) throw new Error(JSON.stringify(outcome.problems));
+  return new Map(outcome.run.checks.map((check) => [check.name.replace(/^request check /, ""), check]));
+}
+
+describe("REQ-062/S-1 fx request check gives a request check the list of tracked files", () => {
+  it("REQ-062/S-1/AC-5 each check gets git's own list, and none once a check changed a tracked file", async () => {
+    const changed = "docs/changed.md";
+    const profile = trackedProfile({
+      spoil: "chmod u+w {tracked}; echo x >> {tracked}; true",
+      first: "cat {tracked}",
+      change: `echo x >> ${changed}`,
+      second: "cat {tracked}",
+    });
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { [MATH_FILE]: MATH_GOOD, [changed]: "# Changed\n", "docs/two words é.md": "# Two\n" }, BOTH);
+      const copy = join(repo.root, "..", "copy");
+      await git(["worktree", "add", "-q", "--detach", copy, INTEGRATION], repo.root);
+      const listed = (await run("git", ["ls-files", "--deduplicate", "-z"], copy)).stdout;
+      await git(["worktree", "remove", "--force", copy], repo.root);
+      expect(listed.split("\0")).toContain("docs/two words é.md");
+
+      const checks = await requestChecks(repo);
+      expect(checks.get("first")?.output).toBe(listed);
+      expect(checks.get("first")?.ok).toBe(true);
+      expect(checks.get("change")?.ok, checks.get("change")?.output).toBe(true);
+      const second = checks.get("second");
+      expect(second?.ok).toBe(false);
+      expect(second?.output).toMatch(/chang|modif/i);
+      expect(second?.output).not.toContain("\0");
+      expect(second?.output).not.toContain(MATH_FILE);
+    }, { ".factory/profiles/node-ts.yaml": profile });
+  });
+
+  it("REQ-062/S-1/AC-5 each list lies alone in a folder of its own, removed after the command", async () => {
+    const show = "echo {tracked}; ls -A \"$(dirname {tracked})\"";
+    await withStoryRepo(async (repo) => {
+      await integrate(repo, { [MATH_FILE]: MATH_GOOD }, BOTH);
+      const checks = await requestChecks(repo);
+      const shown = ["one", "two"].map((id) => lines((checks.get(id)?.output ?? "").trimEnd()));
+      const folders: string[] = [];
+      for (const [path = "", ...names] of shown) {
+        expect(isAbsolute(path), path).toBe(true);
+        expect(names).toEqual([basename(path)]);
+        expect(await exists(dirname(path)), path).toBe(false);
+        folders.push(dirname(path));
+      }
+      expect(new Set(folders).size).toBe(2);
+    }, { ".factory/profiles/node-ts.yaml": trackedProfile({ one: show, two: show }) });
   });
 });
