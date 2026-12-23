@@ -58,6 +58,12 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
   return { ok: true, name, json, data, values };
 }
 
+/** The command an argument list names, also when the list is refused. */
+export function namedCommand<C extends Command>(argv: readonly string[], commands: readonly C[]): C | undefined {
+  const name = argv.find((argument, index) => !argument.startsWith("-") && argv[index - 1] !== "--data");
+  return commands.find((command) => command.name === name);
+}
+
 export function internalProblem(errorCode: unknown): Problem {
   const code = typeof errorCode === "string" || typeof errorCode === "number" ? String(errorCode) : "unknown";
   return { code: "INTERNAL", message: `unexpected error, code ${code}`, line: 1 };

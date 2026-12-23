@@ -17,7 +17,7 @@ interface Statement {
 }
 
 // Comments and quoted texts come first: what they hold is no SQL word.
-const TOKEN = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[\w$]+|\S/g;
+const TOKEN = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[\w$\u0080-﻾＀-￿]+|\S/g;
 
 const TRANSACTION_WORDS = new Set(["BEGIN", "COMMIT", "END", "ROLLBACK", "SAVEPOINT", "RELEASE"]);
 
@@ -30,23 +30,17 @@ function isTrigger([first, second, third]: readonly string[]): boolean {
 function statementsOf(sql: string): Statement[] {
   const statements: Statement[] = [];
   let words: string[] = [];
-  let cases = 0;
-  let inBody = false;
   for (const [token] of sql.matchAll(TOKEN)) {
     if (token.startsWith("--") || token.startsWith("/*")) continue;
-    const word = token.toUpperCase();
-    if (word === ";" && !inBody) {
+    // ASCII only, as SQLite reads keywords: a dotless i is no I.
+    const word = token.replace(/[a-z]+/g, (letters) => letters.toUpperCase());
+    // `end` may name a column: only the END that follows a statement of the body closes a trigger.
+    if (word === ";" && (!isTrigger(words) || (words.at(-2) === ";" && words.at(-1) === "END"))) {
       if (words.length > 0) statements.push({ words, closed: true });
       words = [];
-      cases = 0;
       continue;
     }
     words.push(word);
-    if (!isTrigger(words)) continue;
-    if (word === "CASE") cases += 1;
-    else if (word === "BEGIN" && cases === 0) inBody = true;
-    else if (word === "END" && cases > 0) cases -= 1;
-    else if (word === "END") inBody = false;
   }
   if (words.length > 0) statements.push({ words, closed: false });
   return statements;
@@ -91,7 +85,7 @@ export function latestVersion(migrations: readonly Migration[]): number {
 
 export function schemaProblems({ version, tables, expected }: Schema & { readonly expected: number }): Problem[] {
   const found = `the schema has version ${String(version)}`;
-  if (version === 0 && tables > 0) return [problem("SCHEMA_FOREIGN", "the database holds tables of another program")];
+  if (version < 0 || (version === 0 && tables > 0)) return [problem("SCHEMA_FOREIGN", "the database belongs to another program")];
   if (version < expected) return [problem("SCHEMA_OUTDATED", `${found}, not ${String(expected)}: run core migrate`)];
   if (version > expected) return [problem("SCHEMA_NEWER", `${found}, newer than ${String(expected)}`)];
   return [];
