@@ -3138,3 +3138,4 @@
 {"at":"2026-12-23T19:55:06.555Z","level":"L1","target":"REQ-063/S-1","step":"green"}
 {"at":"2026-12-23T19:55:41.481Z","level":"L1","target":"REQ-063/S-1","step":"review","findings":[]}
 {"at":"2026-12-23T19:56:41.967Z","level":"L1","target":"REQ-063/S-1","step":"landed"}
+{"at":"2026-12-23T20:14:27.455Z","level":"L1","target":"REQ-063","step":"request_checked","head":"fb26f8be3804f863f7e4bcda404a9cb6eabe33f3","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"rule SEC-001","ok":true},{"name":"coverage","ok":true}]}
