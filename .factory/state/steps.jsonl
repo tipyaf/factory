@@ -2925,3 +2925,8 @@
 {"at":"2026-12-23T12:11:54.929Z","level":"L1","target":"REQ-057/S-4","step":"landed"}
 {"at":"2026-12-23T12:45:26.633Z","level":"L1","target":"REQ-057","step":"request_checked","head":"b132835481b004e5591f21a47928efa9ea0da70e","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"coverage","ok":true}]}
 {"at":"2026-12-23T12:45:51.947Z","level":"L1","target":"REQ-057","step":"pr_opened","head":"9b829f2b9ece1bff7ed1bdef5b258c8d1ed4ac25","url":"https://github.com/tipyaf/factory/pull/204"}
+{"at":"2026-12-23T13:14:41.143Z","level":"L1","target":"REQ-057","step":"verify","run_id":"run-20261223T131441057Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-23T13:15:08.408Z","level":"L1","target":"REQ-057","step":"verify","run_id":"run-20261223T131508320Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-23T13:16:26.349Z","level":"L1","target":"REQ-057/S-1","step":"verify","run_id":"run-20261223T131626263Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-23T13:17:06.427Z","level":"L1","target":"REQ-057/S-2","step":"verify","run_id":"run-20261223T131706344Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-23T13:17:19.602Z","level":"L1","target":"REQ-057","step":"verify","run_id":"run-20261223T131719515Z-0000","stage":"specs","result":"pass"}
