@@ -1,6 +1,9 @@
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { duplexPair, type Duplex } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { egressServer } from "../../../src/engine/egress-proxy.ts";
+import { egressServer, openEgress } from "../../../src/engine/egress-proxy.ts";
 
 const HOST = "api.anthropic.com";
 const RUN = "fx-0123456789ab-20261223t101112345z-89abcdef";
@@ -171,5 +174,22 @@ describe("REQ-061/S-4 the proxy over in-memory streams", () => {
       expect(logged(lines)).toEqual([entry(null), entry("connect")]);
     }, WAIT);
     expect(events).toEqual([`lookup ${HOST}`, "line", `connect ${PUBLIC} 443`, "line"]);
+  });
+});
+
+describe("REQ-061/S-4 the log folder of the main checkout", () => {
+  it("REQ-061/S-4 canary: a log folder that is a link refuses the run, with no socket and nothing written behind the link", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "fx-egress-log-")));
+    try {
+      const [behind, folder] = [join(root, "behind"), join(root, "run")];
+      for (const path of [behind, folder, join(root, ".fx")]) await mkdir(path, { mode: 0o700 });
+      await symlink(behind, join(root, ".fx/egress"));
+      const run = { name: RUN } as Parameters<typeof openEgress>[0]["run"];
+      const opened = await openEgress({ folder, run, root, allow: [{ host: HOST, port: 443 }], mask: (text) => text });
+      expect(opened).toMatchObject({ ok: false, problem: { code: "CONTAINER_PROXY" } });
+      expect([await readdir(behind), await readdir(folder)]).toEqual([[], []]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

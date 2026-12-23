@@ -135,6 +135,7 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | V204-15 | LOW | `PNPM-WORKSPACE.yaml` tracked beside the good file is not seen. On a Mac a `git merge` that brings it replaces the good file on disk; a fresh clone keeps the good one (recheck of PR #204, R3-2). Proposed: refuse the name whatever its case | `packages/kernel/src/check/supply-chain.ts`, `supplyKind` | W3 debt-security |
 | V204-16 | LOW | A `pnpm-workspace.yaml` in a package folder is not read by the check. It has no effect on an install at the root; an install inside that folder uses it (recheck of PR #204, R3-3) | `packages/kernel/src/check/supply-chain.ts`, `supplyKind` | W3 debt-security |
 | V204-17 | LOW | `packageManager` of the root `package.json` may name an older pnpm that knows none of the install settings; by reading only, and the change is visible in the diff (recheck of PR #204, R3-4) | `packages/kernel/src/check/supply-chain.ts` | W3 debt-security |
+| R061-1 | MEDIUM | A run that ends with a process still running (`AGENT_PROCESS_LEFT`), or whose container cannot be removed, is refused before it is recorded: the paid run and its cost are missing from `runs.jsonl` and from the cost caps. Specified so in REQ-028, for `direct` runs too (found while REQ-061 was built, by reading). Proposed: record the run first, then refuse, as for a lost raw file | `packages/kernel/src/engine/claude-code-run.ts`, `leftProcess` | W3 debt-kernel |
 
 ## Not re-checked
 

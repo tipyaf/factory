@@ -58,6 +58,8 @@ export function egressServer(input: EgressServerInput): Server {
   let lines = 0;
   /** The sockets that had their one request. */
   const answered = new WeakSet<Duplex>();
+  /** The open connections to a host. */
+  const hosts = new Set<Duplex>();
 
   const record = async (host: string | null, port: number | null, reason: EgressReason | null): Promise<boolean> => {
     const { allowed, line } = egressLine({ at: new Date().toISOString(), run: input.run, host, port, reason, lines }, input.mask);
@@ -99,6 +101,8 @@ export function egressServer(input: EgressServerInput): Server {
     }
     if (socket.destroyed) return;
     const far = input.connect(found.address, port);
+    hosts.add(far);
+    far.once("close", () => hosts.delete(far));
     const connected = opened(far);
     closeWith(socket, far);
     if (!(await connected)) {
@@ -114,6 +118,10 @@ export function egressServer(input: EgressServerInput): Server {
 
   const server = createServer({ headersTimeout: REQUEST_MS, requestTimeout: REQUEST_MS, connectionsCheckingInterval: CHECK_MS, requireHostHeader: false });
   server.maxConnections = MAX_CONNECTIONS;
+  // a host that does not answer or read must not outlive the proxy
+  server.once("close", () => {
+    for (const far of hosts) far.destroy();
+  });
   server.on("connection", (socket: Duplex) => {
     socket.on("error", () => socket.destroy());
   });

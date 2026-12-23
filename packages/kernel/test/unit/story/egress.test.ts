@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { egressLine, judgeConnect, oldEgressLogs, publicAddress } from "../../../src/story/egress.ts";
+import { egressFolderProblem, egressLine, judgeConnect, oldEgressLogs, publicAddress } from "../../../src/story/egress.ts";
 
 const HOST = "api.anthropic.com";
 const ALLOW = [{ host: HOST, port: 443 }];
@@ -168,5 +168,19 @@ describe("REQ-061/S-4 the addresses and the log of the proxy", () => {
       `my-${log("20200101t101112345z")}`,
     ];
     expect(oldEgressLogs([...kept, ...old], AT)).toEqual(old);
+  });
+});
+
+describe("REQ-061/S-4 the folder of the log", () => {
+  it("REQ-061/S-4 canary: a link, another kind of file, another user's folder and one that others can write are refused", () => {
+    const own = { kind: "directory", uid: 501, mode: 0o40700 } as const;
+    const unsafe = [{ ...own, kind: "link" }, { ...own, kind: "other" }, { ...own, uid: 502 }, { ...own, mode: 0o40702 }] as const;
+    for (const folder of [".fx", ".fx/egress"] as const) {
+      expect(egressFolderProblem(folder, own, 501), folder).toBeNull();
+      for (const entry of unsafe) expect(egressFolderProblem(folder, entry, 501)?.code, JSON.stringify([folder, entry])).toBe("CONTAINER_PROXY");
+    }
+    // only the log's own folder refuses the group: a umask of 002 leaves `.fx` group-writable
+    const group = { ...own, mode: 0o40770 };
+    expect([egressFolderProblem(".fx", group, 501), egressFolderProblem(".fx/egress", group, 501)?.code]).toEqual([null, "CONTAINER_PROXY"]);
   });
 });
