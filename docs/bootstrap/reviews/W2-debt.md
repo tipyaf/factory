@@ -27,7 +27,7 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | D-24 | LOW | `storyCommits` uses `diff-tree` without `-z` (quoted paths escape COMMIT_ORDER) and `rev-list --no-merges` (merge commits invisible) | `packages/kernel/src/loop/land.ts:25` | W3 debt-kernel |
 | D-25 | LOW | Check-then-merge gap at landing: a commit added during the gate is merged unchecked (pre-existing) | `packages/kernel/src/loop/land.ts:120-143` | W3 debt-kernel |
 | D-27 | LOW | `host-tests.ts` hardening: symlink/gitlink/mode-only changes exempt by name; coverage reads host test titles; test-file regex defined twice | `packages/kernel/src/loop/request-check.ts:63` | W3 debt-gates |
-| D-28 | MEDIUM | `fx spec breakdown` on a request without a `## Stories` section runs planner and verifier, then fails in `amendSpec` (SECTION_MISSING not filtered) | `packages/kernel/src/loop/amend.ts:145-147` | REQ-055 (in build) |
+| D-28 | MEDIUM | `fx spec breakdown` on a request without a `## Stories` section runs planner and verifier, then fails in `amendSpec` (SECTION_MISSING not filtered) | `packages/kernel/src/loop/amend.ts:145-147` | the paid verifier run is fixed by REQ-055 (PR #191); the rest is row F-1 |
 | D-29 | n/r | Merge-conflict on union-type additions (e.g. `StepName`) between parallel integrations: no retry cause fits; land could auto-resolve | `loop/land.ts:136-139` | W3 debt-kernel |
 | D-33 | n/r | fx runs started as session background tasks die; always detach (nohup setsid) | — | lot 2.20, `reviews/W2.md` |
 | D-38 | LOW | REQ-033 advisories: `parseBacklog` YAML warning on stderr; `readWorld` decides started/baseMoved in the io layer instead of pure functions | `packages/kernel/src/story/schedule-world.ts:78-81` | W3 debt-kernel |
@@ -47,7 +47,7 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | D-67 | LOW | verify-148 (REQ-041): S-2/AC-3 `rm .fx/proofs` untested on run-failure, pause, invalid-review exits | `loop/review.ts` | W3 debt-tests |
 | D-72 | LOW | verify-131/132 (box) LOW: ADR amendment 14 wording; `template-check.sh` not run by CI; `box-status.sh` reports only the full firewall unit; … | `box/host/box-up.sh:53` | W3 debt-box |
 | D-82 | LOW | REQ-034 specs verify residuals: restart append order; `fx request pr` push needed for `pr_opened` on main; unguarded `fx story run` between restart … | — | W3 debt-kernel |
-| N-1 | MEDIUM | A test command that writes no report still gives a committed red (verify-pr-188 f1) | `packages/kernel/src/story/red.ts:113` | REQ-055 (in build) |
+| N-1 | MEDIUM | A test command that writes no report still gives a committed red (verify-pr-188 f1) | `packages/kernel/src/story/red.ts:113` | fixed by REQ-055 (PR #191) |
 | N-2 | MEDIUM | A failed provision hides the recipe version: BOX_AHEAD refusal lost (verify-pr-186 round 2 f1); MUST be fixed before recipe 5 Must be fixed before any recipe 5. | `box/install.sh:19` | W3 debt-box |
 | N-16 | LOW | Replay writes outside the replay tree if `scripts/` is a committed symlink (175 L-3) | `packages/kernel/src/loop/review.ts:83-90` | W3 debt-security |
 | N-17 | LOW | Predicted-file test-folder check void for a component path ending `/` or `.` (175 L-4) | `packages/kernel/src/gate/decisions.ts:36` | W3 debt-gates |
@@ -111,8 +111,10 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | id | severity | defect | file:line | decision |
 |---|---|---|---|---|
 | C-MUT | MEDIUM | Full mutation score 79.36 % on `a493f1cb`, under the 80 % of ADR-0014 (not blocking); 40 of 122 files under 80 %. Test-only stories, the four files near 0 % first: `schedule-lines.ts`, `schedule-format.ts`, `pricing-probe.ts`, `status-format.ts`; also `check/test-rules.ts`, `story/amend.ts`, `story/correct.ts`, `story/green.ts`, `story/prompts.ts` | `packages/kernel/src/story/schedule-lines.ts` | W3 debt-tests |
-| F-1 | LOW | A request.md without `## Stories` is accepted by the breakdown, architect and specs stages, then refused by the amendment that follows (demonstration request REQ-055) | `packages/kernel/src/story/planner.ts` | W3 debt-kernel |
+| F-1 | LOW | A request.md without `## Stories` is accepted by the breakdown, architect and specs stages, then refused by the amendment that follows (demonstration request REQ-055). The planner is still paid, and since PR #191 no breakdown gate record is left, so `fx spec architect` is refused until the section is added or `fx gate breakdown` is run | `packages/kernel/src/story/planner.ts` | W3 debt-kernel |
 | F-3 | LOW | No intake command, and no recorded "design not applicable" for a bug: both happen outside the kernel's records (demonstration request REQ-055) | — | W3 debt-kernel |
+| F-4 | LOW | `fx` commits with the git identity of the clone and nothing checks it: a private e-mail address is found only when GitHub refuses the push, after the records cite the commits (demonstration request REQ-055) | — | W3 debt-kernel |
+| V191-3 | LOW | A test report that is JSON of a wrong shape (`{"testResults": {}}`) stops `fx story red` with a raw TypeError, exit 2, in place of a stable problem; nothing is committed (verification of PR #191) | `loop/story-tests.ts` | W3 debt-kernel |
 | F-41 | LOW | The diagnosis's recommendation is printed but not given to the rerun (second half of the W2 finding of PR #65) | `loop/run.ts:119` | W3 debt-kernel |
 | C-LOT24 | LOW | Advisory findings of lot 2.4: `CHECKLIST_MISSING` has an empty path; kind decisions in the io layer were not checked | `loop/amend.ts:176` | W3 debt-kernel |
 | C-EFFORT | n/r | The reviewer's effort trial says "then decide" and no decision is recorded | `.factory/project.yaml:24` | lot 2.20, `reviews/W2.md` |
