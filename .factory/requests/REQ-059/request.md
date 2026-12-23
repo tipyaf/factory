@@ -31,6 +31,11 @@ Read on `main` at `a291e497`: 6,954 records in seven files, 25.3 MB, no duplicat
 - SEC-022 (full-disk encryption): the user's confirmation, asked by the orchestrator. No story.
 
 ## Stories
+- S-1 — Set up packages/core and open its database safely through one data-access module
+- S-2 — Create the first schema with a forward-only migration command
+- S-3 — Import the declared checkouts with project keys, on-main marks, secret scan and epoch
+- S-4 — Refuse unsafe or unknown sources and report whether the copy is current, stale or failed
+- S-5 — Rehearse the switch by exporting the copy and comparing it with the sources
 
 ## Notes
 **Design step skipped**: this request changes no screen.
