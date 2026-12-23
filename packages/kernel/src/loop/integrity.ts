@@ -5,7 +5,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readSteps } from "../state/steps.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
-import { compareHostTests, compareTests, redFingerprints } from "../story/integrity.ts";
+import { compareHostTests, compareTests, digestProblems, redBaseline, testsFingerprint } from "../story/integrity.ts";
 import { hostFolder, isHostTest } from "../story/host-tests.ts";
 import { branchProblems } from "../story/land.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -26,16 +26,37 @@ function testDir(context: StoryContext): string {
 
 /** Compares the files under the component's `test/` folder with those of the red commit (REQ-004/S-4). */
 export async function checkIntegrity(context: StoryContext): Promise<Problem[]> {
-  const recorded = redFingerprints(await readSteps(context.root), context.target);
-  if (recorded === undefined) return [problem("RED_MISSING", `${context.target} has no red step record`, 1)];
+  const baseline = redBaseline(await readSteps(context.root), context.target);
+  if (baseline === undefined) return [problem("RED_MISSING", `${context.target} has no red step record`, 1)];
+  if (baseline.kind === "invalid") return [baseline.problem];
   const worktree = context.names.worktree;
   const component = context.componentPath;
   const current = await fingerprintFiles(worktree, await filesUnder(worktree, testDir(context)));
   const hostCurrent = await fingerprintFiles(worktree, await filesUnder(worktree, hostFolder(component)));
+  const tests = withoutHost(current, component);
+  let testProblems: Problem[];
+  if (baseline.kind === "files") testProblems = compareTests(withoutHost(baseline.fingerprints, component), tests);
+  else {
+    const committed = testsFingerprint(tests) === baseline.tests.fingerprint ? undefined : await committedTests(context, baseline.tests.commit);
+    testProblems = digestProblems({ target: context.target, tests: baseline.tests, current: tests, committed });
+  }
   return [
-    ...compareTests(withoutHost(recorded, component), withoutHost(current, component)),
+    ...testProblems,
     ...compareHostTests(await headHostFingerprints(context), hostCurrent),
   ];
+}
+
+/** Fingerprints of the test files at `commit`, host tests left out; undefined when the commit or one of them cannot be read. */
+export async function committedTests(context: StoryContext, commit: string): Promise<Record<string, string> | undefined> {
+  const listed = await git(["ls-tree", "-r", "--name-only", "-z", commit, "--", testDir(context)], context.root);
+  if (listed.code !== 0) return undefined;
+  const fingerprints: Record<string, string> = {};
+  for (const path of listed.stdout.split("\0").filter((line) => line !== "" && !isHostTest(line, context.componentPath))) {
+    const shown = await git(["show", `${commit}:${path}`], context.root);
+    if (shown.code !== 0) return undefined;
+    fingerprints[path] = fingerprintText(shown.stdout);
+  }
+  return fingerprints;
 }
 
 function withoutHost(map: Readonly<Record<string, string>>, component: string): Record<string, string> {

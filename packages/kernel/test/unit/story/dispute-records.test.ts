@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openDispute, planDispute } from "../../../src/story/dispute.ts";
-import { redFingerprints } from "../../../src/story/integrity.ts";
+import { redBaseline } from "../../../src/story/integrity.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
 const T = "REQ-010/S-1";
@@ -70,6 +70,6 @@ describe("REQ-009/S-2 dispute records and their limit", () => {
       ruling(OTHER, 1, "accepted", { a: "C" }),
       ruling(T, 2, "rejected"),
     ];
-    expect(redFingerprints(records, T)).toEqual({ a: "B" });
+    expect(redBaseline(records, T)).toEqual({ kind: "files", fingerprints: { a: "B" } });
   });
 });
