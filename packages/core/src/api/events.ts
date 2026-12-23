@@ -51,10 +51,20 @@ export function createEventStream({ database, clock }: EventStreamOptions): Even
       cancelIdle = clock.after(STREAM_LIMITS.idleMs, end);
     }
 
+    /** Null when the read fails, reported or thrown: a throw would keep the place for ever. */
+    function readEvents() {
+      try {
+        const read = database.eventsAfter({ after: position?.n ?? 0, limit: STREAM_LIMITS.page });
+        return "problems" in read ? null : read;
+      } catch {
+        return null;
+      }
+    }
+
     /** Reads until there is a block to send or the stream ends. */
     function poll(controller: ReadableStreamDefaultController<Uint8Array>, done: () => void): void {
-      const read = database.eventsAfter({ after: position?.n ?? 0, limit: STREAM_LIMITS.page });
-      if ("problems" in read) {
+      const read = readEvents();
+      if (read === null) {
         end();
         done();
         return;
