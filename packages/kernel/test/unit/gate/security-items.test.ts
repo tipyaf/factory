@@ -154,6 +154,13 @@ describe("REQ-057/S-3 the security items of a request", () => {
       expect(codes(problems), name).toEqual([code]);
       expect(problems[0]?.path, name).toMatch(path);
     }
+
+    const unresolved = { planText: plan("W3").replace('"A lot"', "*missing") };
+    expect(unresolved.planText).toContain("summary: *missing");
+    expect(() => check(unresolved), "an unresolved alias in the plan").not.toThrow();
+    const { problems } = check(unresolved);
+    expect(codes(problems)).toEqual(["SECURITY_PLAN_INVALID"]);
+    expect(problems[0]?.path).toBe(".factory/plan.yaml");
   });
 
   it("REQ-057/S-3/AC-2 the checklist path is trimmed, and undefined when absent, empty or not a text", () => {
