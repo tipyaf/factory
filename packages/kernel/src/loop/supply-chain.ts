@@ -25,13 +25,21 @@ async function optionalText(path: string): Promise<string | undefined> {
 export async function checkSupplyChain(root: string): Promise<SupplyChainOutcome> {
   const listed = await git(["ls-files", "--deduplicate", "-z"], root);
   if (listed.code !== 0) return { ok: false, message: `git ls-files ended with code ${String(listed.code)}` };
+  return { ok: true, ...(await supplyChainOf(listed.stdout.split("\0"), (path) => optionalText(join(root, path)))) };
+}
+
+/** The supply-chain checks on the files at `paths`, each read with `textOf`; `undefined` is a file that cannot be read. */
+export async function supplyChainOf(
+  paths: readonly string[],
+  textOf: (path: string) => Promise<string | undefined>,
+): Promise<{ problems: Problem[]; files: number }> {
   const found: Record<SupplyKind, SupplyFile[]> = { manifest: [], otherManifest: [], uses: [], workspace: [], npmrc: [], hook: [] };
-  for (const path of listed.stdout.split("\0")) {
+  for (const path of paths) {
     const kind = supplyKind(path);
     if (kind === undefined) continue;
     // Refused without being read: it may be a dangling link or deleted. A hook that cannot be read is no known one.
     const unread = kind === "npmrc" || kind === "otherManifest";
-    const text = unread ? "" : ((await optionalText(join(root, path))) ?? (kind === "hook" ? "" : undefined));
+    const text = unread ? "" : ((await textOf(path)) ?? (kind === "hook" ? "" : undefined));
     if (text !== undefined) found[kind].push({ path, text });
   }
   const problems = [
@@ -45,7 +53,7 @@ export async function checkSupplyChain(root: string): Promise<SupplyChainOutcome
     ...otherManifestProblems(found.otherManifest.map((file) => file.path)),
     ...hookProblems(found.hook),
   ];
-  return { ok: true, problems, files: Object.values(found).reduce((total, files) => total + files.length, 0) };
+  return { problems, files: Object.values(found).reduce((total, files) => total + files.length, 0) };
 }
 
 /** The standard output of `pnpm audit`, or `undefined` when pnpm is missing, too slow or failed. */
