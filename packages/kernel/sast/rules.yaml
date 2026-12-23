@@ -1,0 +1,187 @@
+rules:
+  - id: shell-from-value
+    severity: ERROR
+    languages: [javascript, typescript]
+    message: A shell command is built from a value. Pass the value as an argument, not as shell text.
+    mode: taint
+    options: { taint_interfile: true }
+    pattern-sources: &value-sources
+      - patterns:
+          - pattern: "`...${$X}...`"
+      - patterns:
+          - pattern: $A + $B
+          - pattern-not: '"..." + "..."'
+          - pattern-either:
+              - pattern: '"..." + $B'
+              - pattern: $A + "..."
+              - pattern: "`...` + $B"
+      - pattern: "[...].join(...)"
+      - pattern: process.env
+      - pattern: process.argv
+      - pattern: process.cwd()
+      - pattern: import.meta.dirname
+      - pattern: __dirname
+      - pattern: tmpdir()
+      - pattern: os.tmpdir()
+      - pattern: mkdtempSync(...)
+      - pattern: mkdtemp(...)
+      - pattern: readFileSync(...)
+      - pattern: readFile(...)
+      - pattern: readdirSync(...)
+      - pattern: readdir(...)
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(shell)?(quote|escape)(shell|arg|sh)?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($S, ...)
+              - pattern: execSync($S, ...)
+              - pattern: child_process.exec($S, ...)
+              - pattern: child_process.execSync($S, ...)
+              - pattern: "$RUN($S, {..., shell: true, ...})"
+              - pattern: "$RUN($S, $ARGS, {..., shell: true, ...})"
+              - pattern: "$RUN($CMD, $S, {..., shell: true, ...})"
+              - pattern: '$RUN($S, {..., shell: "...", ...})'
+              - pattern: '$RUN($S, $ARGS, {..., shell: "...", ...})'
+              - pattern: '$RUN($CMD, $S, {..., shell: "...", ...})'
+          - focus-metavariable: $S
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import * as $CP from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import $CP from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import * as $CP from "child_process";
+                          ...
+                      - pattern-inside: |
+                          import $CP from "child_process";
+                          ...
+                  - pattern-either:
+                      - pattern: $CP.exec($S, ...)
+                      - pattern: $CP.execSync($S, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import { exec as $R } from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import { execSync as $R } from "node:child_process";
+                          ...
+                      - pattern-inside: |
+                          import { exec as $R } from "child_process";
+                          ...
+                      - pattern-inside: |
+                          import { execSync as $R } from "child_process";
+                          ...
+                  - pattern: $R($S, ...)
+          - focus-metavariable: $S
+
+  - id: code-from-value
+    severity: ERROR
+    languages: [javascript, typescript]
+    message: Program code is built from a value and run.
+    mode: taint
+    options: { taint_interfile: true }
+    pattern-sources: *value-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($S)
+              - pattern: new Function(..., $S)
+              - pattern: Function(..., $S)
+              - pattern: vm.$M($S, ...)
+              - pattern: runInNewContext($S, ...)
+              - pattern: runInThisContext($S, ...)
+              - pattern: new Script($S, ...)
+              - patterns:
+                  - pattern: $RUN($NODE, [..., $E, $S, ...], ...)
+                  - metavariable-regex:
+                      metavariable: $NODE
+                      regex: ^(process\.execPath|["']node["'])$
+                  - metavariable-regex:
+                      metavariable: $E
+                      regex: ^["']?(-e|-p|-pe|--eval|--print)["']?$
+              - patterns:
+                  - pattern: $RUN($SH, [..., $C, $S, ...], ...)
+                  - metavariable-regex:
+                      metavariable: $SH
+                      regex: ^["']?(/bin/|/usr/bin/)?(sh|bash|zsh|dash)["']?$
+                  - metavariable-regex:
+                      metavariable: $C
+                      regex: ^["']?-[a-z]*c["']?$
+          - focus-metavariable: $S
+
+  - id: secret-to-fast-hash
+    severity: WARNING
+    languages: [javascript, typescript]
+    message: A secret is hashed with a fast hash. A short or guessable secret can be found again from the hash.
+    mode: taint
+    options: { taint_interfile: true }
+    pattern-sources:
+      - patterns:
+          - pattern: $V
+          - metavariable-regex:
+              metavariable: $V
+              regex: (?i)^(\w*_)?(secret|password|passwd|passphrase|api_?key|token)$
+      - patterns:
+          - pattern: $O.$K
+          - metavariable-regex:
+              metavariable: $K
+              regex: (?i)^(secret|password|passwd|passphrase|api_?key|token)$
+      - patterns:
+          - pattern: process.env[$K]
+          - metavariable-regex:
+              metavariable: $K
+              regex: (?i).*(secret|password|token|api_?key).*
+    pattern-sinks:
+      - patterns:
+          - pattern: createHash($ALG).update($S, ...)
+          - metavariable-regex:
+              metavariable: $ALG
+              regex: (?i).*(md5|sha-?1|sha-?224|sha-?256|sha-?384|sha-?512).*
+          - focus-metavariable: $S
+
+  - id: shell-through-helper
+    severity: WARNING
+    languages: [javascript, typescript]
+    message: A general helper that starts a program is called with a shell somewhere. Start the shell at the call site, or refuse it in the helper.
+    mode: taint
+    options: { taint_interfile: true }
+    pattern-sources:
+      - patterns:
+          - pattern: '"$SH"'
+          - metavariable-regex:
+              metavariable: $SH
+              regex: ^(/usr)?(/bin/)?(sh|bash|zsh|dash)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: spawn($CMD, ...)
+              - pattern: spawnSync($CMD, ...)
+              - pattern: execFile($CMD, ...)
+              - pattern: execFileSync($CMD, ...)
+          - pattern-not: spawn("...", ...)
+          - pattern-not: spawnSync("...", ...)
+          - pattern-not: execFile("...", ...)
+          - pattern-not: execFileSync("...", ...)
+          - focus-metavariable: $CMD
+
+  - id: promisified-exec
+    severity: ERROR
+    languages: [javascript, typescript]
+    message: exec behind promisify starts a shell; promisify execFile instead.
+    pattern-either:
+      - pattern: promisify(exec)
+      - pattern: promisify($CP.exec)
+      - pattern: $U.promisify(exec)
+      - pattern: $U.promisify($CP.exec)
+      - pattern: $P(child_process.exec)
