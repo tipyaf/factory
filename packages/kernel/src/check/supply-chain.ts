@@ -1,0 +1,173 @@
+import { isAlias, isScalar, LineCounter, parse, parseDocument, visit } from "yaml";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+
+export interface SupplyFile {
+  readonly path: string;
+  readonly text: string;
+}
+
+const ROOT_MANIFEST = "package.json";
+const WORKSPACE = "pnpm-workspace.yaml";
+const DEPENDENCY_KEYS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+const VERSION = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
+const EXACT = new RegExp(`^${VERSION}$`);
+const ALIAS = new RegExp(String.raw`^npm:(?:@[^/@\s]+/)?[^/@\s]+@${VERSION}$`);
+const PRINTED_LENGTH = 32;
+const PINNED_ACTION = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-fA-F]{40}$/;
+const PINNED_IMAGE = /^docker:\/\/\S+@sha256:[0-9a-fA-F]{64}$/;
+const VERSION_COMMENT = /(?:^|\s)#.*v\d/;
+const MINIMUM_AGE = 4320;
+const REFUSED_SETTINGS = ["dangerouslyAllowAllBuilds", "allowBuilds", "onlyBuiltDependenciesFile", "neverBuiltDependencies", "auditConfig"];
+const WORKSPACE_ONLY = ["minimumReleaseAge", "onlyBuiltDependencies"];
+
+type Values = Readonly<Record<string, unknown>>;
+
+function asObject(value: unknown): Values | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Values) : undefined;
+}
+
+function jsonObject(text: string): Values | undefined {
+  try {
+    return asObject(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+}
+
+function at(path: string, code: string, message: string, line = 1): Problem {
+  return { ...problem(code, message, line), path };
+}
+
+function exact(specifier: string): boolean {
+  return EXACT.test(specifier) || ALIAS.test(specifier) || specifier.startsWith("workspace:");
+}
+
+/** A specifier that is long or holds `:`, `/` or `@` can carry a credential, so it is never printed. */
+function rangeMessage(name: string, specifier: unknown): string {
+  const printed = typeof specifier === "string" && specifier.length <= PRINTED_LENGTH && !/[:/@]/.test(specifier);
+  return `${name} ${printed ? `has ${JSON.stringify(specifier)}, which` : "has a specifier that"} is not an exact version`;
+}
+
+/** Every dependency and override of the manifests that is not an exact version. */
+export function versionProblems(manifests: readonly SupplyFile[]): Problem[] {
+  const problems: Problem[] = [];
+  if (!manifests.some((manifest) => manifest.path === ROOT_MANIFEST)) {
+    problems.push(at(ROOT_MANIFEST, "SUPPLY_FILE_INVALID", `the root ${ROOT_MANIFEST} is missing`));
+  }
+  for (const { path, text } of manifests) {
+    const manifest = jsonObject(text);
+    if (manifest === undefined) {
+      problems.push(at(path, "SUPPLY_FILE_INVALID", "the file is not a JSON object"));
+      continue;
+    }
+    const groups = [...DEPENDENCY_KEYS.map((key) => manifest[key]), asObject(manifest["pnpm"])?.["overrides"]];
+    for (const group of groups) {
+      for (const [name, specifier] of Object.entries(asObject(group) ?? {})) {
+        if (typeof specifier !== "string" || !exact(specifier)) problems.push(at(path, "SUPPLY_VERSION_RANGE", rangeMessage(name, specifier)));
+      }
+    }
+  }
+  return problems;
+}
+
+function unpinnedActions({ path, text }: SupplyFile): Problem[] {
+  const invalid = [at(path, "SUPPLY_FILE_INVALID", "the file is not YAML")];
+  const lineCounter = new LineCounter();
+  const document = parseDocument(text, { lineCounter });
+  if (document.errors.length > 0) return invalid;
+  const resolved = (node: unknown): unknown => (isAlias(node) ? node.resolve(document) : node);
+  const problems: Problem[] = [];
+  visit(document, {
+    Pair(_key, pair) {
+      const key = resolved(pair.key);
+      if (!isScalar(key) || key.value !== "uses") return;
+      const written = (pair.value ?? pair.key) as { range?: readonly [number, number, number] };
+      const [start, end] = written.range ?? [0, 0];
+      const line = lineCounter.linePos(start).line;
+      const node = resolved(pair.value);
+      const value = isScalar(node) && typeof node.value === "string" ? node.value : "";
+      if (value.startsWith("./") || PINNED_IMAGE.test(value)) return;
+      const rest = text.slice(end).split("\n")[0] ?? "";
+      if (PINNED_ACTION.test(value) && lineCounter.linePos(end).line === line && VERSION_COMMENT.test(rest)) return;
+      problems.push(at(path, "SUPPLY_USES_UNPINNED", "`uses:` is not pinned to a full commit sha with its version comment, or to an image digest", line));
+    },
+  });
+  return problems;
+}
+
+/** Every `uses:` of the workflows and actions that is not pinned. */
+export function usesProblems(files: readonly SupplyFile[]): Problem[] {
+  return files.flatMap(unpinnedActions);
+}
+
+function keyLine(text: string, key: string): number {
+  const found = text.split("\n").findIndex((line) => line.trimStart().replace(/^["']/, "").startsWith(key));
+  return found < 0 ? 1 : found + 1;
+}
+
+function workspaceSettings(text: string): Values | undefined {
+  try {
+    // pnpm applies merge keys, so they are applied here too.
+    const value: unknown = parse(text, { merge: true });
+    return value === null ? {} : asObject(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function builtProblem(built: unknown): string | undefined {
+  if (!Array.isArray(built) || !built.every((item) => typeof item === "string")) return "onlyBuiltDependencies must be a list of package names";
+  return built.some((item) => item.includes("*")) ? "onlyBuiltDependencies must name each package, without `*`" : undefined;
+}
+
+/** The install settings of the workspace file and the root manifest that weaken or move the baseline. */
+export function installSettingProblems(input: { readonly workspaceText: string; readonly manifestText: string }): Problem[] {
+  const problems: Problem[] = [];
+  const refuse = (path: string, text: string, key: string, message: string): void => {
+    problems.push(at(path, "SUPPLY_SETTING", message, keyLine(text, key)));
+  };
+  const workspace = workspaceSettings(input.workspaceText);
+  if (workspace === undefined) problems.push(at(WORKSPACE, "SUPPLY_FILE_INVALID", "the file is not a YAML mapping"));
+  else {
+    const inWorkspace = (key: string, message: string): void => {
+      refuse(WORKSPACE, input.workspaceText, key, message);
+    };
+    const age = workspace["minimumReleaseAge"];
+    if (typeof age !== "number" || !Number.isInteger(age) || age < MINIMUM_AGE) {
+      inWorkspace("minimumReleaseAge", `minimumReleaseAge must be a whole number of at least ${String(MINIMUM_AGE)}`);
+    }
+    const built = builtProblem(workspace["onlyBuiltDependencies"]);
+    if (built !== undefined) inWorkspace("onlyBuiltDependencies", built);
+    for (const key of REFUSED_SETTINGS.filter((name) => Object.hasOwn(workspace, name))) inWorkspace(key, `${key} is not allowed`);
+    if (Object.hasOwn(workspace, "overrides")) inWorkspace("overrides", "overrides belong in pnpm.overrides of the root package.json");
+    if ([workspace["minimumReleaseAgeExclude"]].flat().some((item) => typeof item === "string" && item.includes("*"))) {
+      inWorkspace("minimumReleaseAgeExclude", "minimumReleaseAgeExclude must name each package, without `*`");
+    }
+  }
+  const manifest = jsonObject(input.manifestText) ?? {};
+  const pnpm = asObject(manifest["pnpm"]) ?? {};
+  const inManifest = (key: string, message: string): void => {
+    refuse(ROOT_MANIFEST, input.manifestText, key, message);
+  };
+  for (const key of [...REFUSED_SETTINGS, ...WORKSPACE_ONLY].filter((name) => Object.hasOwn(pnpm, name))) inManifest(key, `pnpm.${key} is not allowed`);
+  if (Object.hasOwn(manifest, "resolutions")) inManifest("resolutions", "resolutions is not allowed: overrides belong in pnpm.overrides");
+  return problems;
+}
+
+/** A tracked `.npmrc` is refused as a whole: its settings are not read. */
+export function npmrcProblems(paths: readonly string[]): Problem[] {
+  return paths.map((path) => at(path, "SUPPLY_SETTING", "a tracked .npmrc is refused: put install settings in pnpm-workspace.yaml"));
+}
+
+export type SupplyKind = "manifest" | "uses" | "workspace" | "npmrc";
+
+/** Which of the checks reads the tracked file at `path`, if any. */
+export function supplyKind(path: string): SupplyKind | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  if (path === WORKSPACE) return "workspace";
+  if (name === ROOT_MANIFEST) return "manifest";
+  if (name === ".npmrc") return "npmrc";
+  if (name === "action.yml" || name === "action.yaml" || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) return "uses";
+  return undefined;
+}

@@ -13,10 +13,13 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { readRunRecords } from "../state/runs.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { prBody, prDecision, type PrStory } from "../story/pr-body.ts";
+import { addedDependencies, type AddedResult } from "../check/added-dependencies.ts";
 import { workflowProblems } from "../check/box-ci.ts";
 import { requestStories } from "./amend.ts";
 import { commitStateRecords, sameHeads, scannedDiff, type StateCommitOutcome } from "./state-commit.ts";
 import { runCommand } from "./story-tests.ts";
+
+const LOCKFILE = "pnpm-lock.yaml";
 
 export type RequestPrOutcome =
   | { readonly ok: true; readonly url: string; readonly head: string; readonly already: boolean; readonly state?: StateCommitOutcome }
@@ -58,6 +61,23 @@ async function historySecrets(root: string, base: string, head: string, rules: S
   return problems;
 }
 
+/** The lockfile text at `ref`, `undefined` when it has none; `null` when git cannot tell. */
+async function lockfileAt(root: string, ref: string): Promise<string | undefined | null> {
+  const listed = await git(["ls-tree", "--name-only", ref, "--", LOCKFILE], root);
+  if (listed.code !== 0) return null;
+  if (listed.stdout.trim() === "") return undefined;
+  const read = await git(["cat-file", "blob", `${ref}:${LOCKFILE}`], root);
+  return read.code === 0 ? read.stdout : null;
+}
+
+async function branchDependencies(root: string, main: string, head: string): Promise<AddedResult> {
+  const merged = await git(["merge-base", main, head], root);
+  const before = merged.code === 0 ? await lockfileAt(root, merged.stdout.trim()) : null;
+  const after = await lockfileAt(root, head);
+  if (before === null || after === null) return { problem: problem("PR_LOCKFILE", `cannot read ${LOCKFILE} at the merge base of ${main} and ${head}`, 1) };
+  return addedDependencies(before, after);
+}
+
 /** Pushes the request's integration branch and opens its pull request from the records (REQ-022/S-4). */
 export async function openRequestPr(root: string, request: string, clock: () => string): Promise<RequestPrOutcome> {
   const config = readLoopConfig(await readText(join(root, ".factory", "project.yaml")));
@@ -76,8 +96,10 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   if (diff.code !== 0) return { ok: false, problems: [problem("PR_WORKFLOWS", `cannot compare ${head} with ${compared}; needs the user`, 1)] };
   const workflows = workflowProblems(diff.stdout.split("\0").filter((path) => path !== ""), "PR_WORKFLOWS");
   if (workflows.length > 0) return { ok: false, problems: workflows };
+  const dependencies = await branchDependencies(root, compared, head);
+  if ("problem" in dependencies) return { ok: false, problems: [dependencies.problem] };
   const title = parseTitle(await readText(join(root, ".factory", "requests", request, "request.md")));
-  const body = prBody({ request, title, stories: await prStories(root, request, head), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks, steps: steps.filter((record) => record.target.startsWith(`${request}/`)) });
+  const body = prBody({ request, title, stories: await prStories(root, request, head), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks, steps: steps.filter((record) => record.target.startsWith(`${request}/`)), dependencies: dependencies.added });
   const prTitle = `${request} ${title}`;
   const loaded = await loadSecretRules(root);
   if ("problems" in loaded) return { ok: false, problems: loaded.problems };
