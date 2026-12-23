@@ -2853,3 +2853,6 @@
 {"at":"2026-12-23T10:43:10.323Z","level":"L1","target":"REQ-059/S-4","step":"verify","run_id":"run-20261223T104310183Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-23T10:44:04.672Z","level":"L1","target":"REQ-059/S-5","step":"verify","run_id":"run-20261223T104404597Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-23T10:44:22.045Z","level":"L1","target":"REQ-059","step":"verify","run_id":"run-20261223T104421972Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-23T11:42:14.798Z","level":"L1","target":"REQ-061","step":"breakdown_written","result":"pass","files":[".factory/requests/REQ-061/breakdown.md",".factory/requests/REQ-061/checklists/breakdown.yaml"]}
+{"at":"2026-12-23T11:42:15.112Z","level":"L1","target":"REQ-061","step":"breakdown_gated","result":"fail","problems":[{"path":".factory/requests/REQ-061/checklists/breakdown.yaml","line":11,"code":"ANCHOR_TARGET_MISSING","message":"`S-3` not found in .factory/requests/REQ-061/breakdown.md"}]}
+{"at":"2026-12-23T11:42:59.098Z","level":"L1","target":"REQ-061","step":"verify","run_id":"run-20261223T114258958Z-0000","stage":"breakdown","result":"pass"}
