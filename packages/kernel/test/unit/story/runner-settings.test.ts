@@ -120,7 +120,7 @@ describe("REQ-061/S-3 the limits of a container", () => {
 
     const empty = container();
     expect(empty.codes).toEqual([]);
-    expect(empty.container).toEqual({ memoryBytes: null, cpus: 2, processes: 512, worktreeBytes: 1_073_741_824, maxRuns: 2 });
+    expect(empty.container).toEqual({ memoryBytes: 4_831_838_208, cpus: 2, processes: 512, worktreeBytes: 1_073_741_824, maxRuns: 2 });
 
     expect(container("  cpus: 0.01", "  max_containers: 16").codes).toEqual([]);
     const wrong: readonly (readonly [string, string])[] = [

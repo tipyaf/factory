@@ -189,7 +189,7 @@ async function containerInput({ call, runtime }: Attempt, home: string): Promise
     modules: await existing(call.readablePaths.filter(inModules)),
     protectedPaths: await existing(call.protectedPaths),
     timeMs: settings.timeMs,
-    memoryBytes: settings.container.memoryBytes ?? 0,
+    memoryBytes: settings.container.memoryBytes,
     cpus: settings.container.cpus,
     processes: settings.container.processes,
     worktreeBytes: settings.container.worktreeBytes,

@@ -245,3 +245,37 @@ describe("REQ-055/S-1 red step and a run that gives no result", () => {
     }, await withRunners({ unit: locked, integration: folder }));
   });
 });
+
+describe("REQ-063 a report of a wrong shape, by hand after S-1", () => {
+  const WRONG = '{"testResults": {}}';
+
+  it("REQ-063 the red step refuses it with its stable problem although another runner gave results", async () => {
+    const wrong = [OUT, `printf '%s' '${WRONG}' > "$out"`, "exit 1", ""].join("\n");
+    await withStoryRepo(async (repo) => {
+      const result = await red(repo, [GOOD]);
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.stdout).toContain("RED_NO_RESULT the report of the test command cannot be read: unit");
+      const steps = await jsonLines(repo.root, STEPS);
+      const refused = steps.filter((record) => record["step"] === "red_refused");
+      const codes = refused.map((record) => (record["problems"] as { readonly code: string }[]).map((problem) => problem.code));
+      expect(codes).toEqual([["RED_NO_RESULT"], ["RED_NO_RESULT"]]);
+      expect(steps.map((record) => record["step"])).not.toContain("red");
+    }, await withRunners({ unit: wrong, integration: FAILED_RUNNER }));
+  });
+
+  it("REQ-063 the other callers name the runner that wrote it", async () => {
+    const copy = [OUT, 'cat report.txt > "$out"', "exit 1", ""].join("\n");
+    await withStoryRepo(async (repo) => {
+      const start = await fx(["story", "start", TARGET], repo.root);
+      expect(start.code, start.stdout + start.stderr).toBe(0);
+      const worktree = await realpath(join(repo.worktrees, "REQ-010-S-1"));
+      const context = await openStory(repo.root, TARGET);
+      if (Array.isArray(context)) throw new Error(JSON.stringify(context));
+      const entry = JSON.stringify({ testResults: [{ name: join(worktree, TEST_FILE), status: "failed", assertionResults: {} }] });
+      for (const text of [WRONG, entry]) {
+        await writeFile(join(worktree, "report.txt"), text);
+        await expect(runStoryTests(context, worktree, [TEST_FILE]), `report: ${text}`).rejects.toThrow("the report of the test command cannot be read: unit");
+      }
+    }, await withRunners({ unit: copy }));
+  });
+});

@@ -9,6 +9,7 @@ import { readMutationSetting, type MutationSetting } from "../story/review.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
+import { readTestReport } from "../story/test-report.ts";
 import type { StoryContext } from "./story-context.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
@@ -110,29 +111,10 @@ export async function storyTestPaths(context: StoryContext, worktree: string): P
   return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path) && !isHostTest(path, context.componentPath));
 }
 
-interface JsonReport {
-  readonly testResults?: readonly {
-    readonly name: string;
-    readonly status: string;
-    readonly message?: string;
-    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[];
-  }[];
-}
-
-/** The report of a runner's text; undefined when the text is not a JSON object. */
-function parseReport(text: string): JsonReport | undefined {
-  try {
-    const report: unknown = JSON.parse(text);
-    return typeof report === "object" && report !== null && !Array.isArray(report) ? report : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Runs the given test files with every runner and returns one result per file; `output` is the runners' text.
  * A refused runner gives a problem in `refused` and no result: its report is not read. A runner whose report
- * cannot be read or is not a JSON object is named in `unreadable`; a runner that wrote no report only gives no result.
+ * cannot be read or has a wrong shape is named in `unreadable`; a runner that wrote no report only gives no result.
  */
 export async function readStoryRun(
   context: StoryContext,
@@ -157,7 +139,7 @@ export async function readStoryRun(
         continue;
       }
       const text = await readFile(report, "utf8").catch((error: unknown) => ((error as NodeJS.ErrnoException).code === "ENOENT" ? "{}" : undefined));
-      const parsed = text === undefined ? undefined : parseReport(text);
+      const parsed = text === undefined ? undefined : readTestReport(text);
       if (parsed === undefined) {
         unreadable.push(name);
         continue;
