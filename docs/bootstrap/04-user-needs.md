@@ -21,7 +21,9 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-24 + P-37 | W2, lots 2.19 and 2.20 | Lots in flight and the weekly drift check, both computed by lot 2.19 (computed status) and run by the exit-check script | to specify |
 | UN-25 + P-39 | W2 close-out (lot 2.20) | Metrics and token cost root causes in the W2 retrospective (P-12) | to specify |
 | P-38 | every wave | One "Toward the goal" line per wave in 03-waves.md | applied (docs/bootstrap/03-waves.md) |
-| P-11 + P-19 + P-24 | W3 (candidate; due at lot 2.11, not assessed there) | Lot 2.11 (REQ-033) built one scheduler lease and the footprint overlap; its request names none of these items, and the local-first rules of P-24 have no rule (corrected 2026-12-22). Evidence: three builds ran in parallel in one checkout, and PR #116 carried 104 record lines of other requests | to specify |
+| P-11 + P-24 | W3 lot 3.5 (ruling of the orchestrator, 2026-12-23) | The scheduler service owns concurrency in one checkout, and refuses to start when the checkout is behind. Lot 2.11 (REQ-033) built one scheduler lease and the footprint overlap; its request names neither item. Evidence: three builds ran in parallel in one checkout, and PR #116 carried 104 record lines of other requests | to specify |
+| P-19 | W3 lot 3.9 (ruling of the orchestrator, 2026-12-23) | Only what the lease does not do yet (checked 2026-12-23): it records pid, host and a random token, no session (`packages/kernel/src/loop/schedule-lock.ts:362-368`); a lease older than two minutes is taken over even when its process is alive (`packages/kernel/src/story/schedule-lease.ts:80-89`); a left-over `takeover` file is deleted by hand (`schedule-lock.ts:390-417`). Already done: reread under a second file, and removal only of the same file (`schedule-lock.ts:329-341`, `425-445`) | to specify |
+| W2 review improvement 7 | W3 lot 3.6 (ruling of the orchestrator, 2026-12-23) | A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite | to specify |
 | P-7 | W2 now | Applied by script; no request | applied (factory-tools/specs-pr-check.sh, outside the repository) |
 | P-3 | W2 now | Measured by `pilot-cost.mjs` (`factory-tools`, outside the repository); the user's answer (2026-12-15): "Agreed, not convinced. Test it; decide from use"; budget and alert not built; tokens per lot in lot 2.19 | to specify |
 | UN-5 + P-1 | W3 | Error ledger | to specify |
@@ -37,7 +39,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-48 | W2 now (user OK 2026-12-20) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
 | P-49 | W3, lot 3.3 | A wall-clock limit on an agent run, in the kernel | to specify |
 | P-50 | W4 or later (orchestrator ruling 2026-12-23) | In the box, the kernel runs the registry-window install itself | to discuss |
-| P-51 | W3 (user decision 2026-12-22) | WSL2 recipe of the factory box | to specify |
+| P-51 | after W3 (user decision 2026-12-23; it was W3 by the decision of 2026-12-22): it cannot be tested on the user's Mac | WSL2 recipe of the factory box | to specify |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
@@ -166,7 +168,7 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-48 | **Tiered pull request verification.** Opus at effort xhigh only for the kernel core and security changes; other code is checked by scripts, plus Sonnet when the change is over 300 lines or a script fails; specs by `specs-pr-check` and their own red team; documentation and plan changes by CI. | A0 finding P2-3 (2026-12-20). | UN-30, UN-31 |
 | P-49 | **A wall-clock limit on an agent run.** The kernel stops a `claude -p` run only when the context watch says so (`packages/kernel/src/engine/claude-code-run.ts:83-130`, `execute`, on `main` at `78409bc4`); there is no time limit. | `claude -p` hung twice for hours in REQ-048 S-5 (coordination log 2026-12-21T01:30 and 03:53). | UN-5 |
 | P-50 | **The kernel runs the box's install window itself.** In a box, on `INSTALL_NEEDS_NETWORK`, the kernel runs REQ-048 S-4's window after the lockfile and configuration checks of the CI path, instead of printing the line for the orchestrator. W3, orchestrator ruling 2026-12-22: it changes Q-6 and drops the typosquat review. | Red team of REQ-051 (2026-12-22): REQ-051 S-5 makes a skipped window fail the check, but a person or the orchestrator still runs the line. | UN-17 |
-| P-51 | **WSL2 recipe of the factory box.** The recipe and its test on a Windows machine. | Row 2.17 named it; it cannot be tested on the user's Mac (user decision 2026-12-22: VPS documentation in W2, WSL2 in W3). | UN-17 |
+| P-51 | **WSL2 recipe of the factory box.** The recipe and its test on a Windows machine. | Row 2.17 named it; it cannot be tested on the user's Mac (user decision 2026-12-22: VPS documentation in W2, WSL2 in W3; user decision 2026-12-23: WSL2 deferred until after W3). | UN-17 |
 
 P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../analyses/autonomy-settings-study.md)), 2026-12-15.
 
