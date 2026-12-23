@@ -222,6 +222,7 @@ describe("REQ-057/S-1 fx spec amend commits no secret", () => {
       await fx(["spec", "amend", TARGET, "--reason", REASON], root, { FX_ACTOR: "user", PATH: `${bin}:${process.env["PATH"] ?? ""}` });
       expect(await readFile(join(bin, "done"), "utf8")).toBe("");
       const committed = await git(["show", `${BRANCH}:${STEPS}`], root).catch(() => "");
+      expect(committed, "the amendment was not committed").toContain("nothing to hide");
       expect(committed.includes(NPM_SECRET), "the committed steps.jsonl holds the secret").toBe(false);
     });
   });

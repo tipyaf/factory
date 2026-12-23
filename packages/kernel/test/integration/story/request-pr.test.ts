@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { failingGit } from "../../support/failing-git.ts";
 import { GITHUB_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 import { run } from "../../support/temp-workspace.ts";
 import { changedPaths, commitOnto, setBranch, stateFiles, tipOf, type TreeEdit } from "../../support/state-branch.ts";
@@ -494,9 +495,9 @@ async function removedLater(repo: StoryRepo, text: string): Promise<string> {
 }
 
 /** `fx request pr` exits 1 with `code` and `place`, prints no secret, pushes nothing, calls no `gh` and records no `pr_opened`. */
-async function expectScanned(repo: StoryRepo, bare: string, code: string, place: string): Promise<void> {
+async function expectScanned(repo: StoryRepo, bare: string, code: string, place: string, env: Readonly<Record<string, string>> = {}): Promise<void> {
   const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
-  const result = await fx(["request", "pr", "REQ-010"], repo.root, { ...gh.env, GH_TOKEN: PLAIN_VALUE });
+  const result = await fx(["request", "pr", "REQ-010"], repo.root, { ...gh.env, GH_TOKEN: PLAIN_VALUE, ...env });
   const output = result.stdout + result.stderr;
   expect(result.code, output).toBe(1);
   expect(output).toContain(code);
@@ -534,6 +535,11 @@ describe("REQ-057/S-1 fx request pr publishes no secret", () => {
       const blob = await git(["rev-parse", `refs/heads/${INTEGRATION}~1:${DATA_FILE}`], repo.root);
       await rm(join(repo.root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
       await expectScanned(repo, bare, "SECRET_SCAN_FAILED", "");
+    }, ACCEPTANCE);
+
+    await withStoryRepo(async (repo) => {
+      const { bare } = await readyBranch(repo, { "NOTES.md": "notes\n" });
+      await expectScanned(repo, bare, "SECRET_SCAN_FAILED", "the commits to push could not be listed", await failingGit(join(repo.root, "..", "fake-git"), "rev-list"));
     }, ACCEPTANCE);
   });
 });

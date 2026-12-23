@@ -1,10 +1,11 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { commitStateRecords } from "../../../src/loop/state-commit.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
+import { failingGit } from "../../support/failing-git.ts";
 import { commitOnBranch } from "../../support/integration-commit.ts";
 import { appendLine, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, redDone, RED_TEST, RED_TEST_FILE, REQ, STEPS, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
@@ -105,9 +106,9 @@ async function greenWithValue(repo: StoryRepo): Promise<void> {
 }
 
 /** `fx story land` exits 1 with `code` and `place`: nothing merged, no `landed` record, the worktree kept, no secret printed. */
-async function expectNotLanded(repo: StoryRepo, code: string, place: string): Promise<void> {
+async function expectNotLanded(repo: StoryRepo, code: string, place: string, env: Readonly<Record<string, string>> = {}): Promise<void> {
   const before = await git(["rev-parse", INTEGRATION], repo.root);
-  const result = await fx(["story", "land", TARGET], repo.root, { GH_TOKEN: PLAIN_VALUE });
+  const result = await fx(["story", "land", TARGET], repo.root, { GH_TOKEN: PLAIN_VALUE, ...env });
   const output = result.stdout + result.stderr;
   expect(result.code, output).toBe(1);
   expect(output).toContain(code);
@@ -170,7 +171,7 @@ describe("REQ-057/S-1 a secret is never committed with the records", () => {
     }
   });
 
-  it("REQ-057/S-1/AC-4 a malformed allow file stops the state commit and the landing", async () => {
+  it("REQ-057/S-1/AC-4 a malformed allow file stops the state commit and the landing, and a failed diff the landing", async () => {
     await withStoryRepo(async (repo) => {
       await greenDone(repo);
       // In the main checkout only: the story's worktree has no such file.
@@ -183,6 +184,10 @@ describe("REQ-057/S-1 a secret is never committed with the records", () => {
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(before);
 
       await expectNotLanded(repo, "SECRET_ALLOW_INVALID", ALLOW_FILE);
+
+      // Without the allow file, a diff that git cannot make is refused too, never read as an empty one.
+      await rm(join(repo.root, ALLOW_FILE));
+      await expectNotLanded(repo, "SECRET_SCAN_FAILED", "the diff to scan could not be made", await failingGit(join(repo.root, "..", "fake-git"), "--no-textconv"));
     });
   });
 });
