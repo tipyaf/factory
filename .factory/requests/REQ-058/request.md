@@ -18,16 +18,16 @@ Lot 3.4: improvement 9 of the [W2 review](../../../docs/bootstrap/reviews/W2.md#
 - Row D-67: `loop/review.ts` removes `.fx/proofs` on four exits; a test checks one.
 - Row D-67: the exits of `loop/review.ts` on a failed run (lines 135-136) and on a usage pause (lines 140-141) are run by no integration test of the review and the fix round.
 
-**Run by no test** (V8 coverage of the `fx` processes of the related integration tests, 2026-12-23):
+**Run by no `fx` process of the related integration tests** (V8 coverage, 2026-12-23; some are run inside the test process, see the Risks of the architecture):
 - scheduler lines: the output of a blocked unit, `parseCommandEntry`, the waits `failed` and `merge`, the `deviations` block of `fx schedule plan`;
-- fix round: the refusal for changed tests in `loop/fix.ts` (lines 164-165) and the two closings `review closed on resume` (lines 175-178) and `review closed by tests` (line 254);
+- fix round: the refusal for changed tests in `loop/fix.ts` (lines 164-165) and the closing `review closed on resume` (lines 175-178);
 - box guard: a risk record that is not JSON.
 
 ## Scope
 Three stories of kind tests, chosen by the risk for lot 3.5. No source file changes.
 - S-1: the lines the scheduler prints and reads (`story/schedule-lines.ts`, `story/schedule-format.ts`).
 - S-2: the exits of the review and of the fix round (`loop/review.ts`, `loop/fix.ts`).
-- S-3: which commands the box guard stops, which risk record it accepts, and when the red stop hook runs the pre-check (`check/box-guard.ts`, `story/red-check.ts`).
+- S-3: which risk record the box guard reads and accepts, what `fx red-check` accepts and when its stop hook runs the pre-check (`check/box-guard.ts`, `story/red-check.ts`). Which commands the guard stops is already proved by REQ-051/S-4/AC-1: no story adds a test for it.
 
 Target for each mutated file taken: 80 % of its mutants killed (ADR-0014), reached through criteria that name a behaviour, at most 3 tests per criterion (ADR-0012). No test is added only to raise a score.
 
@@ -38,9 +38,9 @@ Target for each mutated file taken: 80 % of its mutants killed (ADR-0014), reach
 - The test configuration of Stryker: integration tests stay outside it.
 
 ## Stories
-- S-1 — The lines of the scheduler are proved by unit tests
-- S-2 — Every exit of the review and of the fix round is proved
-- S-3 — The box guard and the red stop hook decisions are proved
+- S-1 — Tests on the lines the scheduler prints and reads
+- S-2 — Tests on the exits of the review and of the fix round
+- S-3 — Tests on the decisions of the box guard and of the red stop hook
 
 ## Notes
 **Design step skipped**: this request changes no screen.
