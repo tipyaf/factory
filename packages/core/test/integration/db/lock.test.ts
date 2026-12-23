@@ -9,6 +9,9 @@ import { takeLock } from "../../../src/db/database.ts";
 import { makeHome } from "../../support/import-home.ts";
 
 const CHILD = join(import.meta.dirname, "..", "..", "support", "hold-lock.ts");
+const RACER = join(import.meta.dirname, "..", "..", "support", "race-lock.ts");
+// Few pairs of starts meet at the exact moment: enough rounds make one certain to.
+const RACES = 500;
 
 const homes: string[] = [];
 const children: ChildProcess[] = [];
@@ -31,6 +34,27 @@ async function holderOf(folder: string): Promise<ChildProcess> {
   ]);
   if (said !== "held") throw new Error(String(said));
   return child;
+}
+
+/** The next message of each child; a child that ends instead is an error. */
+async function answersOf(racers: readonly ChildProcess[]): Promise<unknown[]> {
+  return Promise.all(
+    racers.map((racer) =>
+      Promise.race([
+        once(racer, "message").then(([message]: unknown[]) => message),
+        once(racer, "exit").then(([code]: unknown[]) => {
+          throw new Error(`the child ended with ${String(code)}`);
+        }),
+      ]),
+    ),
+  );
+}
+
+/** Sends the same order to each child and gives their answers. */
+async function tell(racers: readonly ChildProcess[], order: number | "release"): Promise<unknown[]> {
+  const answers = answersOf(racers);
+  for (const racer of racers) racer.send(order);
+  return answers;
 }
 
 function codesOf(problems: readonly Problem[]): string[] {
@@ -79,5 +103,17 @@ describe("REQ-060/S-5 takeLock", () => {
     expect(readEntry(target)).toBeNull();
     expect(readEntry(path)).toMatchObject({ path, kind: "link" });
     expect(readlinkSync(path)).toBe(target);
+  });
+
+  it("REQ-060/S-5/AC-2 of two starts at the same moment, one always gets the lock and the other is refused", async () => {
+    const folder = privateFolder();
+    const racers = [0, 1].map(() => fork(RACER, [folder], { execArgv: [], stdio: ["ignore", "ignore", "inherit", "ipc"] }));
+    children.push(...racers);
+    expect(await answersOf(racers)).toEqual(["ready", "ready"]);
+    for (let race = 1; race <= RACES; race += 1) {
+      const answers = await tell(racers, Date.now() + 5);
+      expect(answers.map(String).sort(), `race ${String(race)}`).toEqual(["SERVER_RUNNING", "held"]);
+      await tell(racers, "release");
+    }
   });
 });

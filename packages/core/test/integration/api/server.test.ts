@@ -134,10 +134,12 @@ describe("REQ-060/S-5 apiServer", () => {
     const refused = [
       { line: "GET http://other.invalid/api/runs", code: "INPUT_INVALID", method: "GET" },
       { line: "TRACE /api/runs", code: "METHOD_NOT_ALLOWED", method: "TRACE" },
+      { line: "CONNECT /api/runs", code: "METHOD_NOT_ALLOWED", method: "CONNECT" },
     ];
     for (const { line, code, method } of refused) {
       const connection = open(server, requestOf(line));
       await until(`an answer to ${line}`, () => connection.endedByServer());
+      expect(connection.text(), line).not.toBe("");
       const answer = answerOf(connection);
       expect([answer.status, answer.headers.get("X-Refused"), answer.body], line).toEqual([418, method, code]);
     }
@@ -157,6 +159,17 @@ describe("REQ-060/S-5 apiServer", () => {
     expect(left.cancelled()).toBe(false);
     leaving.destroy();
     await until("the cancel of the body", left.cancelled);
+
+    // An event stream with no news: its client must know that it is open before the first block.
+    const silent = new ReadableStream<Uint8Array>();
+    const waiting = open(
+      openBench(() => Promise.resolve(new Response(silent, { headers: { "Content-Type": EVENT_STREAM } }))).server,
+      requestOf("GET /api/events"),
+    );
+    await until("the headers of a stream with no block", () => waiting.text().includes("\r\n\r\n"));
+    expect(waiting.text()).toMatch(/^HTTP\/1\.1 200 /);
+    expect(waiting.text().toLowerCase()).toContain(`content-type: ${EVENT_STREAM}`);
+    expect(waiting.endedByServer()).toBe(false);
 
     const ended = fakeBody();
     const stuck = open(openBench(streaming(ended)).server, requestOf("GET /api/events"), true);
