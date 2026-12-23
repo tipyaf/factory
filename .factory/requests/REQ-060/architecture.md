@@ -15,7 +15,7 @@ request: REQ-060
   - `events.ts`: which events an import makes, and their numbers.
   - `stream.ts`: what a stream sends next, and the text of a block.
   - `socket.ts`: the judgement of the socket path, of the entry found there and of the lock file.
-- **Database** (`src/db/**`, io): new named operations in `database.ts`, the only file with SQL; migration 2 in `migrations.ts`; the facts of one entry in `data-folder.ts`.
+- **Database** (`src/db/**`, io): new named operations in `database.ts`, the only file with SQL; migration 3 in `migrations.ts`; the facts of one entry in `data-folder.ts`.
 - **API** (`src/api/**`, io, new folder).
   - `api.ts`: the one path every request takes.
   - `copy-check.ts`: one check of the copy at a time.
@@ -87,7 +87,7 @@ From the kernel, by file path: `buildReport` and `isIsoDate` (`src/measure/repor
 - `projectMarks` — `(input: { checkouts: readonly { project: string; path: string; mainCommit: string }[]; sightings: readonly { project: string; kind: RecordKind; sha256: string; checkout: string; origin: "checkout" | "main"; line: number }[] }) => ReadonlyMap<string, string>`, pure: one fingerprint per project of its main commits and of the given sightings, whatever the order of the input. The import gives it the sightings of the records held before it, before and after.
 - `importEvents` — `(input: { first: boolean; newEpoch: boolean; at: string; added: readonly { project: string; kind: RecordKind; record: number; target: string | null }[]; before: ReadonlyMap<string, string>; after: ReadonlyMap<string, string> }) => { reset: boolean; events: readonly CopyEvent[] }`, pure. `reset`, with no event, for the first successful import or a new epoch. Else one event per added record, in the order of the record ids, then one `copy` event for each project whose mark changed, whether or not it has added records.
 - `numberEvents` — `(last: number, change: { reset: boolean; events: readonly CopyEvent[] }) => { last: number; dropThrough: number; rows: readonly (CopyEvent & { n: number })[] }`, pure. The numbers follow `last` without a gap. A reset raises `last` by one, with no row, and drops every row held. Otherwise `dropThrough` leaves the newest 10,000, and `rows` holds no row that would be dropped at once.
-- `events migration` — migration 2 of `MIGRATIONS`: the table `events` and the column `copy.last_event`, as `Data changes` describes them.
+- `events migration` — migration 3 of `MIGRATIONS` (number 2 is the table `live_runs` of REQ-061): the table `events` and the column `copy.last_event`, as `Data changes` describes them.
 - `replaceCopy events` — `replaceCopy` of REQ-059, same signature: in its one transaction it also writes the rows of `numberEvents`, deletes the dropped ones and stores `last_event`. A superseded, refused or failed import writes no event and leaves the counter.
 - `StreamState` — `{ epoch: string; last: number; floor: number }`; `floor` is the number before the oldest event held, or `last` when none is held.
 - `eventsAfter` — `(input: { after: number; limit: number }) => StreamState & { events: readonly (CopyEvent & { n: number })[] } | { problems: Problem[] }`, operation of `CoreDatabase`, one read transaction, ordered by `n`.
@@ -105,7 +105,7 @@ From the kernel, by file path: `buildReport` and `isIsoDate` (`src/measure/repor
 - `core serve` — `core serve [--data <folder>] [--json]`, socket `<data folder>/api.sock`. Once it listens, it prints the socket's path on stdout, or with `--json` the one document `{ socket, problems }`; log lines go to stderr. `SIGINT` or `SIGTERM`: `stop`, exit 0. It refuses to start with exit 1 and its problems, `socket` being null. It never migrates or imports.
 
 ## Data changes
-Migration 2, forward only, with no `DROP`. After this version is installed, every core command answers `SCHEMA_OUTDATED` until `core migrate` runs. No record, sighting or epoch changes.
+Migration 3, forward only, with no `DROP`. After this version is installed, every core command answers `SCHEMA_OUTDATED` until `core migrate` runs. No record, sighting or epoch changes.
 
 - `copy` gains `last_event INTEGER NOT NULL DEFAULT 0`: the counter behind `n`.
 - `events`, `STRICT`, `WITHOUT ROWID`:
@@ -212,7 +212,7 @@ Predicted files:
 - **REQ-059 is merged.** These specs were compared on 2026-12-23 with its code.
 - **The new folder needs a hand edit.** Without `"src/api/**"` in `.factory/project.yaml`, S-1 cannot pass its checks. The request does not list this edit.
 - **Lint blocks replace each other.** In the flat configuration, a later block with the same rule id replaces the options of an earlier one for the same files. S-1 must merge its refusals into REQ-059's options; a test keeps one refusal of each earlier rule.
-- **Tests of REQ-059 that name schema version 1**, list the tables or refuse every nullable reference change with S-3, which names them.
+- **Tests of REQ-059 and REQ-061 that name schema version 2**, list the tables or refuse every nullable reference change with S-3, which names them.
 - **S-2 and S-3 both change `database.ts`** and do not depend on each other. They run one after the other.
 - **Host tests are not run by the loop.** Until a person writes and runs them, only the in-memory tests cover S-5: that `listen` works, the socket's mode, a kill and a real reconnection are not proved.
 - **A check blocks the server.** REQ-059 reads, runs git, parses and scans in synchronous calls: 0.42 s for one checkout of this repository, measured on 2026-12-23, at most once in 5 seconds unless imports land. The cost grows with the checkouts and the records; a heartbeat may be late by that much. No timer runs meanwhile, so the 30 second limit of a check cannot end it. Each git call has its own limit of 30 seconds (S-2): a git that hangs stops the server, its heartbeats and its stop included, for 30 seconds at most for each call. The limit is long because the import uses it too, on a busy machine.
