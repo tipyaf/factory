@@ -31,7 +31,7 @@ function isTooOld(version: string): boolean {
   return false;
 }
 
-function isNormalizedAbsolute(path: string): boolean {
+export function isNormalizedAbsolute(path: string): boolean {
   const [root, ...parts] = path.split("/");
   return root === "" && parts.every((part) => part !== "" && part !== "." && part !== "..");
 }

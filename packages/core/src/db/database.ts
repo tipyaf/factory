@@ -1,6 +1,7 @@
 import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import { copyChange, recordKey, type Content } from "../rules/copy.ts";
 import { dataPathProblems, type DataPathFacts } from "../rules/data-path.ts";
 import {
   defensiveProblems,
@@ -24,10 +25,24 @@ export interface OpenOptions {
 
 export type MigrateResult = { readonly from: number; readonly to: number } | { readonly problems: readonly Problem[] };
 
+export interface Replacement {
+  readonly content: Content;
+  /** The last successful import when the sources of the content were read. */
+  readonly lastDone: number | null;
+  readonly at: string;
+}
+
+export type ReplaceResult =
+  | { readonly added: number; readonly removed: number; readonly epoch: string }
+  | { readonly superseded: true }
+  | { readonly problems: readonly Problem[] };
+
 export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
   migrate(): MigrateResult;
+  lastDone(): number | null;
+  replaceCopy(replacement: Replacement): ReplaceResult;
   close(): Problem[];
 }
 
@@ -135,11 +150,91 @@ function runMigrations(database: DatabaseSync, path: string): MigrateResult {
   }
 }
 
+function readLastDone(database: DatabaseSync): number | null {
+  const id = database.prepare("SELECT max(id) AS id FROM imports WHERE result = 'done'").get()?.["id"];
+  return typeof id === "number" ? id : null;
+}
+
+/** The ids of the records held, by their keys. */
+function heldRecords(database: DatabaseSync): Map<string, number> {
+  const rows = database
+    .prepare("SELECT records.id AS id, projects.key AS project, kind, sha256 FROM records JOIN projects ON projects.id = records.project_id")
+    .all();
+  return new Map(
+    rows.map((row) => [recordKey({ project: String(row["project"]), kind: String(row["kind"]), sha256: String(row["sha256"]) }), Number(row["id"])]),
+  );
+}
+
+function idOf(ids: ReadonlyMap<string, number>, key: string): number {
+  const id = ids.get(key);
+  if (id === undefined) throw new Error("a row of the copy has no id");
+  return id;
+}
+
+/** Replaces checkouts, sources and sightings; a record still held keeps its row. */
+function writeCopy(database: DatabaseSync, content: Content, at: string): ReplaceResult {
+  const company = String(database.prepare("SELECT id FROM companies").get()?.["id"]);
+  const held = heldRecords(database);
+  const { added, removed, newEpoch } = copyChange([...held.keys()], content);
+  database.exec("DELETE FROM sightings; DELETE FROM sources; DELETE FROM checkouts");
+  const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
+  for (const key of removed) deleteRecord.run(idOf(held, key));
+
+  const addProject = database.prepare("INSERT INTO projects (company_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING");
+  const findProject = database.prepare("SELECT id FROM projects WHERE company_id = ? AND key = ?");
+  const projects = new Map<string, number>();
+  const addCheckout = database.prepare("INSERT INTO checkouts (project_id, path, main_branch, main_commit) VALUES (?, ?, ?, ?)");
+  const addSource = database.prepare("INSERT INTO sources (checkout_id, origin, kind, size, sha256) VALUES (?, ?, ?, ?, ?)");
+  const sources = new Map<string, number>();
+  for (const { path, project, mainBranch, mainCommit, files } of content.checkouts) {
+    addProject.run(company, project);
+    projects.set(project, Number(findProject.get(company, project)?.["id"]));
+    const checkout = addCheckout.run(idOf(projects, project), path, mainBranch, mainCommit).lastInsertRowid;
+    for (const { origin, kind, size, sha256 } of files) {
+      const source = addSource.run(checkout, origin, kind, size, sha256).lastInsertRowid;
+      sources.set(`${origin}/${kind}/${path}`, Number(source));
+    }
+  }
+
+  const addRecord = database.prepare("INSERT INTO records (project_id, kind, sha256, line, at, level, target) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const addSighting = database.prepare("INSERT INTO sightings (record_id, source_id, line_number) VALUES (?, ?, ?)");
+  for (const record of content.records) {
+    const { project, kind, sha256, text, level, target } = record;
+    const id =
+      held.get(recordKey(record)) ??
+      Number(addRecord.run(idOf(projects, project), kind, sha256, text, record.at, level, target).lastInsertRowid);
+    for (const { checkout, origin, line } of record.sightings) addSighting.run(id, idOf(sources, `${origin}/${kind}/${checkout}`), line);
+  }
+
+  if (newEpoch) database.exec("UPDATE copy SET epoch = lower(hex(randomblob(16))) WHERE id = 1");
+  database
+    .prepare("INSERT INTO imports (company_id, at, result, added, removed, problem_count) VALUES (?, ?, 'done', ?, ?, 0)")
+    .run(company, at, added, removed.length);
+  const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
+  return { added, removed: removed.length, epoch };
+}
+
+function replaceCopy(database: DatabaseSync, path: string, { content, lastDone, at }: Replacement): ReplaceResult {
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    if (readLastDone(database) !== lastDone) return { superseded: true };
+    const written = writeCopy(database, content, at);
+    database.exec("COMMIT");
+    return written;
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
     schemaVersion: () => readSchema(database),
     migrate: () => runMigrations(database, path),
+    lastDone: () => readLastDone(database),
+    replaceCopy: (replacement) => replaceCopy(database, path, replacement),
     close: () => {
       try {
         if (database.isOpen) database.close();
