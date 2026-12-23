@@ -297,6 +297,9 @@ describe("REQ-048/S-5 the lockfile's links between workspace packages", () => {
     expect(plain(lockfileProblems(workspace("link:../core")))).toEqual(refusedAt(place));
     expect(plain(lockfileProblems(workspace("link:../constructor")))).toEqual(refusedAt(place));
     expect(plain(lockfileProblems(workspace("link:../..", { others: ["."] })))).toEqual(refusedAt(place));
+    // Only the `version` of an accepted entry is let through, not its other texts.
+    const climbingSpecifier = workspace(KERNEL).replace("specifier: workspace:*", "specifier: link:../../../x");
+    expect(plain(lockfileProblems(climbingSpecifier))).toEqual(refusedAt("importers.packages/core.dependencies.k.specifier"));
     // An empty key is no folder pnpm writes: reaching the root does not make it an importer.
     expect(plain(lockfileProblems(workspace("link:..", { importer: "x", others: ["''"] })))).toEqual(refusedAt("importers.x.dependencies.k.version"));
   });
@@ -319,6 +322,15 @@ describe("REQ-048/S-5 the lockfile's links between workspace packages", () => {
     ]) {
       expect(plain(lockfileProblems(workspace(version, { others }))), version).toEqual(refusedAt("importers.packages/core.dependencies.k.version"));
     }
+    // Here the target is an importer: only one condition of the rule refuses each of these.
+    for (const [version, target] of [
+      ["link:../../../x", "packages/x"],
+      ["link:../../packages/../../x", "packages/../../x"],
+      ["link:../kernel(r@1)", "packages/kernel(r@1)"],
+    ] as const) {
+      expect(plain(lockfileProblems(workspace(version, { others: [target] }))), version).toEqual(refusedAt("importers.packages/core.dependencies.k.version"));
+    }
+    expect(plain(lockfileProblems(workspace("file:../kernel")))).toEqual([lockfile("importers.packages/core.dependencies.k.version: file: is refused")]);
   });
 
   it("REQ-048/S-5/AC-8 refuses a climbing link from an importer whose key is not plain folders", () => {

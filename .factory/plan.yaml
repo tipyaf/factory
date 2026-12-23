@@ -340,7 +340,7 @@ lots:
     requests: [REQ-059]
     depends_on: ["3.0"]
     estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Database as a copy of the state files ([ADR-0062](../decisions/ADR-0062-state-records-committed-with-landing.md), amendment of 2026-12-23; 5 stories): the package `packages/core`, which depends on the kernel and never the reverse, with one module that opens the database; the migration command and the first schema, company id on the root tables; the importer (declared checkouts, never a story's worktree; key = record kind + SHA-256 of the line; full rescan); the rehearsal of the switch: the export equals the files"
+    summary: "Database as a copy of the state files ([ADR-0062](../decisions/ADR-0062-state-records-committed-with-landing.md), amendment of 2026-12-23; 5 stories): the package `packages/core`, which depends on the kernel and never the reverse, with one module that opens the database; the migration command and the first schema, company id on the root tables; the importer (declared checkouts, never a story's worktree; key = project + record kind + SHA-256 of the line; full rescan); the rehearsal of the switch: the export equals the files"
   - id: "3.2"
     wave: W3
     requests: [REQ-060]
@@ -394,3 +394,9 @@ lots:
     depends_on: ["3.6", "3.7", "3.9", "3.10"]
     estimate: { build_usd: 8, gates_usd: 1 }
     summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). A lot that is cut leaves its dependencies"
+  - id: "3.12"
+    wave: W3
+    requests: [REQ-062]
+    depends_on: ["3.0"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "Going private, prepared (user; P-35; 4 stories): `fx check sast`, which runs Opengrep with our own rules in place of CodeQL, the secret, supply-chain, audit and gitleaks checks in the box, and a box that can read a private repository. The user makes the switch. This lot blocks no other lot and is cut first; if W3 runs short, story 4 and stories 1 and 2 come before story 3"
