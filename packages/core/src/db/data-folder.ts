@@ -8,8 +8,8 @@ function lstat(path: string): Stats | undefined {
   try {
     return lstatSync(path, { throwIfNoEntry: false });
   } catch (error) {
-    // A parent that is a file: the entry does not exist.
-    if (error instanceof Error && "code" in error && error.code === "ENOTDIR") return undefined;
+    // A parent that is a file or a looping link: there is no entry to read, and the link itself is reported.
+    if (error instanceof Error && "code" in error && (error.code === "ENOTDIR" || error.code === "ELOOP")) return undefined;
     throw error;
   }
 }
@@ -45,6 +45,10 @@ export function readDataPath(folder: string, home: string): DataPathFacts {
     ...entryOf("database", database),
   ];
   return { folder, home, links: linksDownTo(database), gitAbove: gitFolderAbove(folder), entries };
+}
+
+export function sizeOf(path: string): number {
+  return lstat(path)?.size ?? 0;
 }
 
 export function createPrivate(folder: string): void {

@@ -27,12 +27,22 @@ export const REQUIRED_SETTINGS: Settings = {
 export function settingProblems(readBack: Readonly<Record<keyof Settings, unknown>>, path: string): Problem[] {
   return Object.entries(REQUIRED_SETTINGS)
     .filter(([name, required]) => readBack[name as keyof Settings] !== required)
-    .map(([name, required]) => ({
-      code: "DATABASE_SETTING",
-      message: `the setting ${name} is not ${String(required)}`,
-      line: 1,
-      path,
-    }));
+    .map(([name, required]) => settingProblem(name, String(required), path));
+}
+
+function settingProblem(name: string, required: string, path: string): Problem {
+  return { code: "DATABASE_SETTING", message: `the setting ${name} is not ${required}`, line: 1, path };
+}
+
+/** `defensive` cannot be read; in defensive mode `writable_schema` stays 0 when it is set. */
+export function defensiveProblems(writableSchema: unknown, path: string): Problem[] {
+  return writableSchema === 0 ? [] : [settingProblem("defensive", "on", path)];
+}
+
+/** SQLite takes a file of one byte for an empty database and would overwrite it. */
+export function oneByteProblems(size: number, path: string): Problem[] {
+  const SQLITE_NOTADB = 26;
+  return size === 1 ? [sqliteProblem(SQLITE_NOTADB, path)] : [];
 }
 
 export function missingDatabase(path: string): Problem {

@@ -3,14 +3,16 @@ import { DatabaseSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { dataPathProblems, type DataPathFacts } from "../rules/data-path.ts";
 import {
+  defensiveProblems,
   fileSystemProblem,
   missingDatabase,
+  oneByteProblems,
   retriesLock,
   settingProblems,
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
-import { createPrivate, DATABASE_FILE, readDataPath } from "./data-folder.ts";
+import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
 
 export interface OpenOptions {
   readonly folder: string;
@@ -87,6 +89,11 @@ function readSettings(database: DatabaseSync): Settings {
   return Object.fromEntries(values) as Settings;
 }
 
+function readWritableSchema(database: DatabaseSync): unknown {
+  database.prepare("PRAGMA writable_schema = 1").get();
+  return database.prepare("PRAGMA writable_schema").get()?.["writable_schema"];
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
@@ -107,7 +114,7 @@ function connect(path: string): OpenResult {
   try {
     for (const statement of SET_SETTINGS) runWaiting(database, statement);
     const settings = readSettings(database);
-    const problems = settingProblems(settings, path);
+    const problems = [...settingProblems(settings, path), ...defensiveProblems(readWritableSchema(database), path)];
     if (problems.length > 0) return { ok: false, problems };
     kept = true;
     return { ok: true, database: coreDatabase(database, settings, path) };
@@ -143,7 +150,8 @@ export function openDatabase({ folder, home, create }: OpenOptions): OpenResult 
     if (!checked.facts.entries.some((entry) => entry.name === "database")) {
       return { ok: false, problems: [missingDatabase(path)] };
     }
-    return connect(path);
+    const oneByte = oneByteProblems(sizeOf(path), path);
+    return oneByte.length > 0 ? { ok: false, problems: oneByte } : connect(path);
   } catch (error) {
     return { ok: false, problems: [failureOf(error, path)] };
   }
