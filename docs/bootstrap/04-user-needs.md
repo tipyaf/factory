@@ -69,6 +69,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-45 | W4 or later, or earlier for an item that blocks a build (orchestrator ruling 2026-12-23) | Kernel follow-ups left out of REQ-043 | to discuss |
 | UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
 | UN-33 | W3 | Minimal command that creates a request; a bug with no screen change skips the design step | to specify |
+| UN-34 | W5 (deployment, with Postgres); W3 and W4 keep their schemas ready | Gateway and row-level security for an install on another machine ([ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md), proposed) | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -111,6 +112,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-31 | **Staged technical audit.** Finish the complete product, architecture, security, performance, code-quality, AI-factory and infrastructure audit on the W3 core vertical slice, while treating token use and latency as an immediate A0 efficiency concern. W4 audits UI/authentication deltas and W5 verifies production readiness; waiting until W4 or W5 for the first full audit would make corrections too late (user, 2026-12-20). Investigations are bounded and sequential by default, evidence and uncertainty are explicit, and every `audit/` working file stays local and uncommitted. **A0 outcome (2026-12-20, figures measured in W2, the working report stays local):** no P0, 4 P1 and 6 P2 findings; the largest costs were the orchestrator thread (683 USD), the specs phase (about 590 USD) and the kernel (751 USD), of which about 8 % on refused red tests and about 9 % on invalidated restarts. Follow-up: REQ-050 (P1-1, P1-3), P-47 and P-48. | Fix | A0 in W2; full audit A2 in W3; A3 in W4; A4 in W5 |
 | UN-32 | **Always the latest model.** "Move the models to version 5.6. This system must be centralised and always take the latest version of the model when the config says `<model name>@latest`." Stated 2026-12-22 (translated from French). | Add | W2 (lot 2.17b) |
 | UN-33 | **Intake command, and design only when it is needed.** A minimal command creates a request. A bug that changes no screen skips the design step automatically, with the reason recorded; if a screen changes, design stays mandatory with the user's validation; in doubt, the user is asked. The bug itself is always fixed. The full intake agent stays in W4. Stated 2026-12-22. | Add | W3 |
+| UN-34 | **Installs on another machine need a gateway and row-level security at least.** "3. Yes. However, the project can be installed elsewhere, so it will need a gateway and RLS at a minimum." (translated from French). Said on 2026-12-23 about full-disk encryption: FileVault stays on for this Mac (SEC-022 confirmed). It is a decision; what the row-level security separates, and from where an install is reached, are open ([ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md)). | Add | W5 |
 
 ## Proposals (to discuss, not decided)
 
