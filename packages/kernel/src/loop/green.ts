@@ -14,6 +14,7 @@ import { isUnder } from "../story/red.ts";
 import { locateFailures, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
 import { redBaseline } from "../story/integrity.ts";
+import { testRunProblems } from "../story/test-run.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
@@ -34,16 +35,24 @@ import { promptTemplates } from "./prompt-templates.ts";
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
 
+/** The check of one test run: refused commands and what the run hides fail it; the latter's lines end the output. */
+function testsCheck(name: string, passed: boolean, files: readonly string[], run: Awaited<ReturnType<typeof runStoryTests>>, impacted: boolean): CheckResult {
+  const hidden = testRunProblems({ files, results: run.results, runs: run.runs, impacted });
+  const output = hidden.length === 0 ? run.output : `${run.output.trimEnd()}\n${problemLines(hidden)}`;
+  return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden] };
+}
+
 /** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
-  const tests = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  const checks: CheckResult[] = [{ name: "story tests", ok: tests.refused.length === 0 && storyTestsPass(tests.results), output: tests.output, problems: tests.refused }];
+  const testPaths = await storyTestPaths(context, worktree);
+  const tests = await runStoryTests(context, worktree, testPaths);
+  const checks: CheckResult[] = [testsCheck("story tests", storyTestsPass(tests.results), testPaths, tests, false)];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
   const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
   const impactedRun = await runStoryTests(context, worktree, impacted);
-  checks.push({ name: "impacted tests", ok: impactedRun.refused.length === 0 && (impacted.length === 0 || storyTestsPass(impactedRun.results)), output: impactedRun.output, problems: impactedRun.refused });
+  checks.push(testsCheck("impacted tests", impacted.length === 0 || storyTestsPass(impactedRun.results), impacted, impactedRun, true));
   const profile = await profileChecks(context);
   for (const rule of profile.rules) {
     const run = await runSandboxed("sh", ["-c", ruleCommand(rule.check, changed)], worktree, { root: context.root });
