@@ -1,0 +1,409 @@
+import { closeSync, openSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import { copyChange, recordKey, type Content } from "../rules/copy.ts";
+import { dataPathProblems, type DataPathFacts } from "../rules/data-path.ts";
+import {
+  defensiveProblems,
+  fileSystemProblem,
+  missingDatabase,
+  oneByteProblems,
+  retriesLock,
+  settingProblems,
+  sqliteProblem,
+  type Settings,
+} from "../rules/database-open.ts";
+import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
+import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
+import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
+import { MIGRATIONS } from "./migrations.ts";
+
+export interface OpenOptions {
+  readonly folder: string;
+  readonly home: string;
+  readonly create: boolean;
+}
+
+export type MigrateResult = { readonly from: number; readonly to: number } | { readonly problems: readonly Problem[] };
+
+export interface Replacement {
+  readonly content: Content;
+  /** The last successful import when the sources of the content were read. */
+  readonly lastDone: number | null;
+  readonly at: string;
+}
+
+export type ReplaceResult =
+  | { readonly added: number; readonly removed: number; readonly epoch: string }
+  | { readonly superseded: true }
+  | { readonly problems: readonly Problem[] };
+
+export interface Failure {
+  readonly at: string;
+  readonly problems: readonly Problem[];
+}
+
+export interface ExportedLine {
+  readonly project: string;
+  readonly kind: string;
+  readonly text: string;
+}
+
+export interface CoreDatabase {
+  settings(): Settings;
+  schemaVersion(): Schema;
+  migrate(): MigrateResult;
+  lastDone(): number | null | { readonly problems: readonly Problem[] };
+  replaceCopy(replacement: Replacement): ReplaceResult;
+  /** Remembers a refused import; gives the problems of the writing itself. */
+  recordFailure(failure: Failure): Problem[];
+  copyState(): CopyState | { readonly problems: readonly Problem[] };
+  /** Every record, ordered by project, kind, time, then first import. */
+  exportedLines(): readonly ExportedLine[] | { readonly problems: readonly Problem[] };
+  close(): Problem[];
+}
+
+export type OpenResult =
+  | { readonly ok: true; readonly database: CoreDatabase }
+  | { readonly ok: false; readonly problems: readonly Problem[] };
+
+const RETRY_PAUSE_MS = 20;
+
+// journal_mode comes right after the wait is set: it is the first statement that needs a lock.
+const SET_SETTINGS = [
+  { sql: "PRAGMA busy_timeout = 5000" },
+  { sql: "PRAGMA journal_mode = wal" },
+  { sql: "PRAGMA trusted_schema = 0" },
+  { sql: "PRAGMA cell_size_check = 1" },
+  { sql: "PRAGMA mmap_size = 0" },
+  { sql: "PRAGMA synchronous = 2" },
+  { sql: "PRAGMA secure_delete = 1" },
+  { sql: "PRAGMA foreign_keys = 1" },
+];
+
+const READ_SETTINGS = {
+  foreign_keys: { sql: "PRAGMA foreign_keys" },
+  trusted_schema: { sql: "PRAGMA trusted_schema" },
+  journal_mode: { sql: "PRAGMA journal_mode" },
+  secure_delete: { sql: "PRAGMA secure_delete" },
+  busy_timeout: { sql: "PRAGMA busy_timeout" },
+  synchronous: { sql: "PRAGMA synchronous" },
+  cell_size_check: { sql: "PRAGMA cell_size_check" },
+  mmap_size: { sql: "PRAGMA mmap_size" },
+};
+
+function sqliteCodeOf(error: unknown): number | undefined {
+  return error instanceof Error && "errcode" in error && typeof error.errcode === "number" ? error.errcode : undefined;
+}
+
+function failureOf(error: unknown, path: string): Problem {
+  const sqliteCode = sqliteCodeOf(error);
+  if (sqliteCode !== undefined) return sqliteProblem(sqliteCode, path);
+  if (error instanceof Error && "code" in error && typeof error.code === "string") return fileSystemProblem(error.code, path);
+  throw error;
+}
+
+/** Runs a statement, again while another connection holds the lock and the wait is not over. */
+function runWaiting(database: DatabaseSync, statement: { readonly sql: string }): void {
+  const start = performance.now();
+  for (;;) {
+    try {
+      database.prepare(statement.sql).get();
+      return;
+    } catch (error) {
+      const sqliteCode = sqliteCodeOf(error);
+      if (sqliteCode === undefined || !retriesLock(sqliteCode, performance.now() - start)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_PAUSE_MS);
+    }
+  }
+}
+
+function readSettings(database: DatabaseSync): Settings {
+  const values = Object.entries(READ_SETTINGS).map(([name, statement]) => {
+    const row = database.prepare(statement.sql).get();
+    return [name, row === undefined ? undefined : Object.values(row)[0]];
+  });
+  // settingProblems refuses any value that is not the required one, so a database that opens holds these types.
+  return Object.fromEntries(values) as Settings;
+}
+
+function readWritableSchema(database: DatabaseSync): unknown {
+  database.prepare("PRAGMA writable_schema = 1").get();
+  return database.prepare("PRAGMA writable_schema").get()?.["writable_schema"];
+}
+
+// One statement, so that a migration of another process cannot fall between the two values.
+const READ_SCHEMA = {
+  sql: `SELECT user_version AS version,
+    (SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!') AS tables
+    FROM pragma_user_version`,
+};
+
+function readSchema(database: DatabaseSync): Schema {
+  const row = database.prepare(READ_SCHEMA.sql).get();
+  return { version: Number(row?.["version"]), tables: Number(row?.["tables"]) };
+}
+
+/** Each missing migration in its own transaction, which reads the version again before it writes. */
+function runMigrations(database: DatabaseSync, path: string): MigrateResult {
+  const listProblems = migrationProblems(MIGRATIONS);
+  if (listProblems.length > 0) return { problems: listProblems };
+  try {
+    let from: number | undefined;
+    for (;;) {
+      database.exec("BEGIN IMMEDIATE");
+      const schema = readSchema(database);
+      from ??= schema.version;
+      const step = migrationStep(schema, MIGRATIONS);
+      if (!step.ok) return { problems: step.problems.map((problem) => ({ ...problem, path })) };
+      if (step.next === undefined) return { from, to: schema.version };
+      database.exec(step.next.sql);
+      database.exec("COMMIT");
+    }
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function readLastDone(database: DatabaseSync): number | null {
+  const id = database.prepare("SELECT max(id) AS id FROM imports WHERE result = 'done'").get()?.["id"];
+  return typeof id === "number" ? id : null;
+}
+
+function lastDone(database: DatabaseSync, path: string): ReturnType<CoreDatabase["lastDone"]> {
+  try {
+    return readLastDone(database);
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  }
+}
+
+/** The ids of the records held, by their keys. */
+function heldRecords(database: DatabaseSync): Map<string, number> {
+  const rows = database
+    .prepare("SELECT records.id AS id, projects.key AS project, kind, sha256 FROM records JOIN projects ON projects.id = records.project_id")
+    .all();
+  return new Map(
+    rows.map((row) => [recordKey({ project: String(row["project"]), kind: String(row["kind"]), sha256: String(row["sha256"]) }), Number(row["id"])]),
+  );
+}
+
+function idOf(ids: ReadonlyMap<string, number>, key: string): number {
+  const id = ids.get(key);
+  if (id === undefined) throw new Error("a row of the copy has no id");
+  return id;
+}
+
+/** Replaces checkouts, sources and sightings; a record still held keeps its row. */
+function writeCopy(database: DatabaseSync, content: Content, at: string): ReplaceResult {
+  const company = String(database.prepare("SELECT id FROM companies").get()?.["id"]);
+  const held = heldRecords(database);
+  const { added, removed, newEpoch } = copyChange([...held.keys()], content);
+  database.exec("DELETE FROM sightings; DELETE FROM sources; DELETE FROM checkouts");
+  const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
+  for (const key of removed) deleteRecord.run(idOf(held, key));
+
+  const addProject = database.prepare("INSERT INTO projects (company_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING");
+  const findProject = database.prepare("SELECT id FROM projects WHERE company_id = ? AND key = ?");
+  const projects = new Map<string, number>();
+  const addCheckout = database.prepare("INSERT INTO checkouts (project_id, path, main_branch, main_commit) VALUES (?, ?, ?, ?)");
+  const addSource = database.prepare("INSERT INTO sources (checkout_id, origin, kind, size, sha256) VALUES (?, ?, ?, ?, ?)");
+  const sources = new Map<string, number>();
+  for (const { path, project, mainBranch, mainCommit, files } of content.checkouts) {
+    addProject.run(company, project);
+    projects.set(project, Number(findProject.get(company, project)?.["id"]));
+    const checkout = addCheckout.run(idOf(projects, project), path, mainBranch, mainCommit).lastInsertRowid;
+    for (const { origin, kind, size, sha256 } of files) {
+      const source = addSource.run(checkout, origin, kind, size, sha256).lastInsertRowid;
+      sources.set(`${origin}/${kind}/${path}`, Number(source));
+    }
+  }
+
+  const addRecord = database.prepare("INSERT INTO records (project_id, kind, sha256, line, at, level, target) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const addSighting = database.prepare("INSERT INTO sightings (record_id, source_id, line_number) VALUES (?, ?, ?)");
+  for (const record of content.records) {
+    const { project, kind, sha256, text, level, target } = record;
+    const id =
+      held.get(recordKey(record)) ??
+      Number(addRecord.run(idOf(projects, project), kind, sha256, text, record.at, level, target).lastInsertRowid);
+    for (const { checkout, origin, line } of record.sightings) addSighting.run(id, idOf(sources, `${origin}/${kind}/${checkout}`), line);
+  }
+
+  if (newEpoch) database.exec("UPDATE copy SET epoch = lower(hex(randomblob(16))) WHERE id = 1");
+  database
+    .prepare("INSERT INTO imports (company_id, at, result, added, removed, problem_count) VALUES (?, ?, 'done', ?, ?, 0)")
+    .run(company, at, added, removed.length);
+  const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
+  return { added, removed: removed.length, epoch };
+}
+
+function replaceCopy(database: DatabaseSync, path: string, { content, lastDone, at }: Replacement): ReplaceResult {
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    if (readLastDone(database) !== lastDone) return { superseded: true };
+    const written = writeCopy(database, content, at);
+    database.exec("COMMIT");
+    return written;
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function recordFailure(database: DatabaseSync, path: string, { at, problems }: Failure): Problem[] {
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    database
+      .prepare(
+        `INSERT INTO imports (company_id, at, result, added, removed, problem_count, problem_code, problem_message)
+          SELECT id, ?, 'failed', 0, 0, ?, ?, ? FROM companies`,
+      )
+      .run(at, problems.length, problems[0]?.code ?? null, problems[0]?.message ?? null);
+    database.exec("COMMIT");
+    return [];
+  } catch (error) {
+    return [failureOf(error, path)];
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function readLastImport(database: DatabaseSync): LastImport | null {
+  const row = database.prepare("SELECT at, result, problem_code AS code, problem_message AS message FROM imports ORDER BY id DESC LIMIT 1").get();
+  // The schema holds these types.
+  return row === undefined ? null : ({ ...row } as unknown as LastImport);
+}
+
+function readCopied(database: DatabaseSync): ComparedCheckout[] {
+  const files = database.prepare("SELECT origin, kind, size, sha256 FROM sources WHERE checkout_id = ? ORDER BY id");
+  return database
+    .prepare(
+      `SELECT checkouts.id AS id, path, projects.key AS project, main_commit FROM checkouts
+        JOIN projects ON projects.id = checkouts.project_id ORDER BY checkouts.id`,
+    )
+    .all()
+    .map((row) => ({
+      path: String(row["path"]),
+      project: String(row["project"]),
+      mainCommit: String(row["main_commit"]),
+      files: files.all(Number(row["id"])).map((file) => ({ ...file }) as unknown as ComparedFile),
+    }));
+}
+
+/** One transaction, so that an import of another process cannot fall between two reads. */
+function copyState(database: DatabaseSync, path: string): ReturnType<CoreDatabase["copyState"]> {
+  try {
+    database.exec("BEGIN");
+    const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
+    return { epoch, lastImport: readLastImport(database), checkouts: readCopied(database) };
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
+function exportedLines(database: DatabaseSync, path: string): ReturnType<CoreDatabase["exportedLines"]> {
+  try {
+    return database
+      .prepare(
+        `SELECT projects.key AS project, kind, line FROM records JOIN projects ON projects.id = records.project_id
+          ORDER BY projects.key, kind, at, records.id`,
+      )
+      .all()
+      .map((row) => ({ project: String(row["project"]), kind: String(row["kind"]), text: String(row["line"]) }));
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  }
+}
+
+function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
+  return {
+    settings: () => ({ ...settings }),
+    schemaVersion: () => readSchema(database),
+    migrate: () => runMigrations(database, path),
+    lastDone: () => lastDone(database, path),
+    replaceCopy: (replacement) => replaceCopy(database, path, replacement),
+    recordFailure: (failure) => recordFailure(database, path, failure),
+    copyState: () => copyState(database, path),
+    exportedLines: () => exportedLines(database, path),
+    close: () => {
+      try {
+        if (database.isOpen) database.close();
+        return [];
+      } catch (error) {
+        return [failureOf(error, path)];
+      }
+    },
+  };
+}
+
+function connect(path: string): OpenResult {
+  const database = new DatabaseSync(path, { allowExtension: false, defensive: true });
+  let kept = false;
+  try {
+    for (const statement of SET_SETTINGS) runWaiting(database, statement);
+    const settings = readSettings(database);
+    const problems = [...settingProblems(settings, path), ...defensiveProblems(readWritableSchema(database), path)];
+    if (problems.length > 0) return { ok: false, problems };
+    kept = true;
+    return { ok: true, database: coreDatabase(database, settings, path) };
+  } finally {
+    if (!kept) database.close();
+  }
+}
+
+/** Creates the database file if it is absent; an existing one is not opened, which would drop its locks on close. */
+function createDatabaseFile(path: string): void {
+  try {
+    closeSync(openSync(path, "wx", 0o600));
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+  }
+}
+
+function checkedFacts(folder: string, home: string): { facts: DataPathFacts; problems: Problem[] } {
+  const facts = readDataPath(folder, home);
+  return { facts, problems: dataPathProblems(facts, process.versions["sqlite"] ?? "0") };
+}
+
+export function openDatabase({ folder, home, create }: OpenOptions): OpenResult {
+  const path = `${folder}/${DATABASE_FILE}`;
+  try {
+    let checked = checkedFacts(folder, home);
+    if (create && checked.problems.length === 0) {
+      createPrivate(folder);
+      createDatabaseFile(path);
+      checked = checkedFacts(folder, home);
+    }
+    if (checked.problems.length > 0) return { ok: false, problems: checked.problems };
+    if (!checked.facts.entries.some((entry) => entry.name === "database")) {
+      return { ok: false, problems: [missingDatabase(path)] };
+    }
+    const oneByte = oneByteProblems(sizeOf(path), path);
+    return oneByte.length > 0 ? { ok: false, problems: oneByte } : connect(path);
+  } catch (error) {
+    return { ok: false, problems: [failureOf(error, path)] };
+  }
+}
+
+/** Opens an existing database whose schema is the one of this program; it creates nothing. */
+export function openCopy({ folder, home }: Omit<OpenOptions, "create">): OpenResult {
+  const result = openDatabase({ folder, home, create: false });
+  if (!result.ok) return result;
+  const path = `${folder}/${DATABASE_FILE}`;
+  let kept = false;
+  try {
+    const problems = schemaProblems({ ...result.database.schemaVersion(), expected: latestVersion(MIGRATIONS) });
+    if (problems.length > 0) return { ok: false, problems: problems.map((problem) => ({ ...problem, path })) };
+    kept = true;
+    return result;
+  } catch (error) {
+    return { ok: false, problems: [failureOf(error, path)] };
+  } finally {
+    if (!kept) result.database.close();
+  }
+}
