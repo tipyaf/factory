@@ -234,13 +234,20 @@ async function pathKind(path: string): Promise<PathKind> {
   }
 }
 
-/** Makes the raw folder private and deletes the expired outputs; a refusal touches nothing. */
-async function prepareRawDir(root: string): Promise<Problem[]> {
+/** Makes the raw folder, when missing, and closes it to other users; a refusal touches nothing. */
+async function closeRawDir(root: string): Promise<Problem[]> {
   const raw = join(root, ".factory", "state", "raw");
   const problems = rawDirProblems(await pathKind(join(root, ".factory", "state")), await pathKind(raw));
   if (problems.length > 0) return problems;
   await mkdir(raw, { recursive: true });
   await chmod(raw, 0o700);
+  return [];
+}
+
+async function prepareRawDir(root: string): Promise<Problem[]> {
+  const problems = await closeRawDir(root);
+  if (problems.length > 0) return problems;
+  const raw = join(root, RAW_DIR);
   const files = (await readdir(raw, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
   for (const name of expiredRawFiles(files, new Date().toISOString())) await rm(join(raw, name), { force: true });
   return [];
@@ -294,8 +301,9 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const history = await readRunRecords(input.root);
   const runId = nextRunId(at, history.at(-1)?.run_id);
   const rawRef = `${RAW_DIR}${runId}.jsonl`;
-  await mkdir(join(input.root, RAW_DIR), { recursive: true });
-  await writeFile(join(input.root, rawRef), result.stdout);
+  // the agent may have removed or replaced the folder during its run
+  const rawLost = await closeRawDir(input.root);
+  if (rawLost.length === 0) await writeFile(join(input.root, rawRef), result.stdout);
   const stop = live?.stop ?? null;
   const parsed = parseRunOutput(stop === null ? result.stdout : withoutResult(result.stdout));
   const output = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };
@@ -318,6 +326,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   for (const alert of runAlerts({ history, run, steps: await readSteps(input.root) })) {
     await appendStep(input.root, { at: run.at, level: run.level, target: run.target, step: "alert", run_id: run.run_id, run_step: run.step, ...alert });
   }
+  // returned only now: a run whose output is lost still counts in the cost caps
+  if (rawLost.length > 0) return { ok: false, problems: rawLost };
   return {
     ok: true,
     runId,
