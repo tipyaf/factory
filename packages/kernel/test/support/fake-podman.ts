@@ -9,6 +9,10 @@ export interface PodmanPlay {
   readonly probeFails?: boolean;
   /** The exit code once the prompt is read, 0 by default. */
   readonly exit?: number;
+  /** The container is killed (137) once its report is out, before it reads its stdin. */
+  readonly killed?: boolean;
+  /** Another container that is there as soon as this one starts. */
+  readonly rival?: FakeContainer;
 }
 
 /** A container as the fake keeps it, one JSON file each. */
@@ -30,6 +34,8 @@ export interface PodmanPlan {
   readonly plays: readonly PodmanPlay[];
   /** A removal answers that all is well, and the container stays in the list. */
   readonly stuck: boolean;
+  /** What every list call prints and its exit code, instead of the containers. */
+  readonly list?: { readonly output: string; readonly code: number };
   /** The parent of the run folders, whose entries are noted at each call. */
   readonly runtimeFolder: string;
 }

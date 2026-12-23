@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { statSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,6 +47,8 @@ interface World {
   readonly runtime: string;
   readonly config: string;
   readonly podman: FakePodman;
+  /** The folder each proxy was opened with, and its mode at that time, null when it was no folder. */
+  readonly proxies: { readonly folder: string; readonly mode: number | null }[];
 }
 
 /** A main checkout with a worktree beside it, a private runtime folder and a fake Podman; `list` gives the containers already there. */
@@ -56,7 +59,7 @@ async function world(plan: Partial<PodmanPlan> = {}, list: (root: string) => rea
   for (const path of [join(root, "node_modules"), worktree, config]) await mkdir(path, { recursive: true });
   await mkdir(runtime, { mode: 0o700 });
   await writeFile(join(worktree, ".git"), `gitdir: ${root}/.git/worktrees/REQ-010-S-1\n`);
-  return { root, worktree, runtime, config, podman: await fakePodman(join(parent, "podman"), { runtimeFolder: runtime, ...plan }, list(root)) };
+  return { root, worktree, runtime, config, podman: await fakePodman(join(parent, "podman"), { runtimeFolder: runtime, ...plan }, list(root)), proxies: [] };
 }
 
 /** Writes the login file of the user, ending `lastsMs` from now, and points `CLAUDE_CONFIG_DIR` to it. */
@@ -90,13 +93,15 @@ function engineCall({ root, worktree, config, podman }: World, maxContainers: nu
 }
 
 /** Runs the container with short waits and a proxy that marks its opening and its closing. */
-function start(place: World, maxContainers = 2): ReturnType<typeof runContainer> {
+function start(place: World, maxContainers = 2, wait = { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS }): ReturnType<typeof runContainer> {
   const { podman, runtime } = place;
   return runContainer(engineCall(place, maxContainers), {
     podman: podman.bin,
     runtimeFolder: runtime,
-    place: { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS },
-    egress: () => {
+    place: wait,
+    egress: ({ folder }) => {
+      const found = statSync(folder, { throwIfNoEntry: false });
+      place.proxies.push({ folder, mode: found?.isDirectory() === true ? found.mode & 0o777 : null });
       podman.mark("proxy open");
       const close = (): Promise<void> => {
         podman.mark("proxy close");
@@ -157,6 +162,8 @@ describe("REQ-061/S-3 a container run over a fake Podman", () => {
     const events = await expectClean(broken);
     expect(count(events, "ready")).toBe(0);
     expectPrivateCopy(calls(events, "run")[0]);
+    // The proxy gets the folder the container will mount, already made and private.
+    expect(broken.proxies).toEqual([{ folder: join(broken.runtime, `fx-agent-${OWN}`, "egress"), mode: 0o700 }]);
 
     const short = await world();
     // The need is the time limit plus ten minutes.
@@ -199,6 +206,16 @@ describe("REQ-061/S-3 a container run over a fake Podman", () => {
     // The turn is judged on the list before the run is told to be ready.
     const after = events.slice(events.indexOf(second as PodmanEvent)).filter((item) => item.event === "ready" || ["ps", "ls", "list"].includes(item.args[0] ?? ""));
     expect(after.findIndex((item) => item.event === "ready")).toBeGreaterThan(0);
+
+    // A run that loses its place at every start: the starts count in the wait, not only the pauses between them.
+    const crowded = await world({ plays: [{ rival }] });
+    await writeLogin(crowded.config, 60 * MINUTE_MS);
+    const busy = await start(crowded, 1, { settleMs: 1000, retryMs: 200, maxMs: 2000 });
+    expect(busy.ok ? [] : codes(busy.problems)).toEqual(["CONTAINER_BUSY"]);
+    // A start takes a second at least, so two seconds hold two more after the first; one that is under way may end.
+    const starts = calls(await expectClean(crowded), "run").length;
+    expect(starts).toBeGreaterThan(0);
+    expect(starts).toBeLessThanOrEqual(4);
   });
 
   it("REQ-061/S-3/AC-6 names a kill for memory and a killed container, after one start each", async () => {
@@ -209,6 +226,13 @@ describe("REQ-061/S-3 a container run over a fake Podman", () => {
       expect(await place.podman.prompts()).toEqual([PROMPT]);
       expect(calls(await expectClean(place), "run")).toHaveLength(1);
     }
+
+    // Killed between its report and the prompt, with every place free: that is no full house, so no second start.
+    const early = await world({ plays: [{ killed: true }] });
+    await writeLogin(early.config, 60 * MINUTE_MS);
+    const ended = await start(early, 2, { settleMs: 100, retryMs: 100, maxMs: 1000 });
+    expect(ended.ok ? [] : codes(ended.problems)).not.toContain("CONTAINER_BUSY");
+    expect(calls(await expectClean(early), "run")).toHaveLength(1);
   });
 });
 
@@ -273,5 +297,17 @@ describe("REQ-061/S-3 what a dead kernel left", () => {
     const refused = await start(place);
     expect(refused.ok ? [] : codes(refused.problems)).toEqual(["CONTAINER_SANDBOX", "CONTAINER_LEFTOVER"]);
     expect(await place.podman.prompts()).toEqual([""]);
+  });
+
+  it("REQ-061/S-3/AC-7 canary: a container list that cannot be read, an empty answer included, refuses the run and keeps the live file", async () => {
+    for (const list of [{ output: "", code: 0 }, { output: '[{"', code: 0 }, { output: "[]", code: 125 }]) {
+      const label = JSON.stringify(list);
+      const place = await deadWorld({ list });
+      const problems = await sweep(place);
+      expect(codes(problems), label).toEqual(["CONTAINER_LEFTOVER"]);
+      // The live file is what the message can name.
+      expect(problems[0]?.message, label).toContain(DEAD);
+      expect(await readdir(join(place.root, ".fx", "live")), label).toEqual([`${DEAD}.json`]);
+    }
   });
 });

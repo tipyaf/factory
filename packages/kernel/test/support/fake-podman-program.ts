@@ -117,6 +117,11 @@ function inspected(container: FakeContainer): Record<string, unknown> {
 }
 
 function ps(parsed: Parsed): void {
+  if (plan.list !== undefined) {
+    process.stdout.write(plan.list.output);
+    process.exitCode = plan.list.code;
+    return;
+  }
   const found = containers()
     .filter((item) => parsed.flags.has("--all") || parsed.flags.has("-a") || item.state === "running")
     .filter((item) => parsed.values("--filter", "-f").every((filter) => matches(item, filter)));
@@ -217,7 +222,8 @@ function run(): void {
   if (named(name) !== undefined) fail(`the container name "${name}" is already in use`);
   const labels = Object.fromEntries(runValues("--label").map((item) => [item.slice(0, item.indexOf("=")), item.slice(item.indexOf("=") + 1)]));
   const container: FakeContainer = { name, state: "running", created: Date.now(), labels, pid: process.pid, exitCode: 0 };
-  save(container);
+  if (play.rival !== undefined) save(play.rival);
+  save(play.killed === true ? { ...container, state: "exited", exitCode: 137 } : container);
 
   const nonce = nonceOf(JSON.parse(readFileSync(mounted("/run/factory/call.json"), "utf8"))) ?? fail("call.json has no key `nonce`");
   const cpu = `${String(Math.round(Number(runValues("--cpus")[0]) * 100_000))} 100000`;
@@ -225,6 +231,10 @@ function run(): void {
   const limits = { memory: runValues("--memory")[0], pids: runValues("--pids-limit")[0], cpu };
   print(JSON.stringify({ factory: "container-check", sandbox, limits, uid: Number(runValues("--user")[0]?.split(":")[0]) }));
 
+  if (play.killed === true) {
+    process.exitCode = 137;
+    return;
+  }
   let bytes = 0;
   process.stdin.on("data", (chunk: Buffer) => {
     bytes += chunk.length;
