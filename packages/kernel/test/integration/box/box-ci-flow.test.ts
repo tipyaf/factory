@@ -867,7 +867,19 @@ const HEADER = `Authorization: Basic ${BASIC}`;
 
 interface GitCall {
   readonly args: string[];
+  /** The `GIT_CONFIG_*` lines of the call, and those the test process does not already have. */
   readonly env: string;
+}
+
+/** The lines of the current environment, as `env` prints them. */
+const inheritedLines = (): Set<string> => new Set(Object.entries(process.env).flatMap(([name, value]) => `${name}=${value ?? ""}`.split("\n")));
+
+/** What a call got of its own: a variable the computer sets for every process says nothing about the call. */
+function ownEnv(text: string, inherited: ReadonlySet<string>): string {
+  return text
+    .split("\n")
+    .filter((line) => line.startsWith("GIT_CONFIG_") || !inherited.has(line))
+    .join("\n");
 }
 
 /** Runs the flow with a `git` first in `PATH` that records each call, prints `address` as origin's and is the real one for any other call. */
@@ -886,6 +898,7 @@ async function recordedFlow(world: World, sha: string, address: string, ports: R
   ].join("\n");
   await writeFile(join(dir, "git"), script, { mode: 0o755 });
   vi.stubEnv("PATH", `${dir}${delimiter}${process.env["PATH"] ?? ""}`);
+  const inherited = inheritedLines();
   let result: FlowRun;
   try {
     result = await runFlow(world, sha, ports);
@@ -895,7 +908,7 @@ async function recordedFlow(world: World, sha: string, address: string, ports: R
   const calls: GitCall[] = [];
   for (const name of await readdir(callsDir)) {
     if (!name.endsWith(".args")) continue;
-    calls.push({ args: await lines(join(callsDir, name)), env: await readFile(join(callsDir, name.replace(/args$/, "env")), "utf8") });
+    calls.push({ args: await lines(join(callsDir, name)), env: ownEnv(await readFile(join(callsDir, name.replace(/args$/, "env")), "utf8"), inherited) });
   }
   return { result, calls };
 }
