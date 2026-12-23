@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SECRET_ALLOW_FILE } from "@factory/kernel/src/check/secrets.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
-import { parseCheckoutList, parseProject, RECORD_KINDS, type RecordKind } from "../rules/boundary.ts";
+import { parseCheckoutList, parseProject, RECORD_KINDS, refState, type RecordKind } from "../rules/boundary.ts";
 import { mainPath, type Checkout, type Origin } from "../rules/copy.ts";
 import { readGit } from "./git.ts";
 
@@ -80,9 +80,9 @@ interface Entry {
 /** What `ls-tree` lists for a path of a commit, or undefined when git fails. */
 function listCommit(root: string, commit: string, path: string): Map<string, Entry> | undefined {
   const output = readGit(root, ["ls-tree", "-z", commit, "--", path]);
-  if (output === undefined) return undefined;
+  if (output.status !== 0) return undefined;
   return new Map(
-    output
+    output.stdout
       .toString()
       .split("\0")
       .filter((row) => row !== "")
@@ -95,8 +95,8 @@ function listCommit(root: string, commit: string, path: string): Map<string, Ent
 }
 
 function readBlob(root: string, entry: Entry, path: string): Found {
-  const bytes = entry.type === "blob" ? readGit(root, ["cat-file", "blob", entry.object]) : undefined;
-  return bytes === undefined ? { state: "unreadable", path } : { state: "read", bytes };
+  const run = entry.type === "blob" ? readGit(root, ["cat-file", "blob", entry.object]) : undefined;
+  return run?.status === 0 ? { state: "read", bytes: run.stdout } : { state: "unreadable", path };
 }
 
 function readCommitted(root: string, commit: string, mainBranch: string, file: string): Found {
@@ -153,8 +153,13 @@ function readMain(root: string, mainBranch: string): Main {
   const failed = (problems: readonly Problem[]): Main => ({ checkout: undefined, allow: undefined, files: [], problems });
   const missing = (what: string): Main => failed([problem("MAIN_UNREADABLE", `${root}: ${what} origin/${mainBranch}`, root)]);
   const ref = `refs/remotes/origin/${mainBranch}`;
-  const commit = readGit(root, ["show-ref", "--verify", "--hash", ref])?.toString().trim();
-  if (commit === undefined) return missing("there is no commit at");
+  const shown = readGit(root, ["show-ref", "--verify", "--hash", ref]);
+  if (shown.status !== 0) {
+    // Only `--quiet` tells a missing ref from an error of git, by its exit status.
+    const state = refState(readGit(root, ["show-ref", "--verify", "--quiet", ref]).status);
+    return state === "absent" ? missing("there is no commit at") : failed([unreadable(root)]);
+  }
+  const commit = shown.stdout.toString().trim();
 
   const projectPath = mainPath(root, mainBranch, PROJECT_FILE);
   const projectFile = readCommitted(root, commit, mainBranch, PROJECT_FILE);

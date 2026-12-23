@@ -22,8 +22,9 @@ function checkFiles(source: ReadCheckout, today: string): Checked {
   const problems = [...source.problems, ...allowProblems(faults, path, mainBranch ?? "main")];
   const files = source.files.map(({ origin, kind, path: filePath, bytes }): SourceLines => {
     const parsed = parseStateFile({ kind, path: filePath, bytes });
-    problems.push(...parsed.problems);
-    if (faults.length === 0) problems.push(...scanProblems({ ...scan, path: filePath, lines: parsed.lines }));
+    // One by one: a spread of a long list into `push` overflows the stack.
+    const found = faults.length === 0 ? scanProblems({ ...scan, path: filePath, lines: parsed.lines }) : [];
+    for (const list of [parsed.problems, found]) for (const item of list) problems.push(item);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const file = { checkout: path, project: checkout?.project ?? "", origin, kind, path: filePath, size: bytes.length, sha256 };
     return { file, lines: parsed.lines };
@@ -54,6 +55,7 @@ function importInto(database: CoreDatabase, folder: string): Outcome {
   for (let reading = 0; reading < READINGS; reading += 1) {
     // Read before the sources: an import that ends during the reading supersedes this one.
     const lastDone = database.lastDone();
+    if (typeof lastDone === "object" && lastDone !== null) return refused(lastDone.problems);
     const sources = readSources(folder);
     if ("problems" in sources) return refused(sources.problems);
     const written = database.replaceCopy({ content: sources.content, lastDone, at: new Date().toISOString() });

@@ -141,7 +141,21 @@ export function parseProject(text: string): Parsed<{ readonly id: string; readon
   if (typeof id !== "string" || !PROJECT_ID.test(id)) {
     return refused("PROJECT_ID_INVALID", `\`project.id\` must match ${PROJECT_ID.source}, in a YAML file of 1 MiB at most`);
   }
-  return { ok: true, id, mainBranch: readLoopConfig(text).mainBranch };
+  return { ok: true, id, mainBranch: mainBranchOf(project) };
+}
+
+/** `readLoopConfig` gets the branch alone: its parser would print a warning that quotes the file. */
+function mainBranchOf(project: unknown): string {
+  const repositories = isMap(project) ? project["repositories"] : undefined;
+  const first: unknown = Array.isArray(repositories) ? repositories[0] : undefined;
+  const branch = isMap(first) ? first["main_branch"] : undefined;
+  const alone = typeof branch === "string" ? { project: { repositories: [{ main_branch: branch }] } } : {};
+  return readLoopConfig(JSON.stringify(alone)).mainBranch;
+}
+
+/** The exit status of a `show-ref --verify --quiet` that failed: 1 is the only one for a missing ref. */
+export function refState(status: number | null): "absent" | "failed" {
+  return status === 1 ? "absent" : "failed";
 }
 
 export const RECORD_KINDS = ["amendments", "corrections", "gates", "overrides", "questions", "runs", "steps"] as const;

@@ -41,7 +41,7 @@ export interface CoreDatabase {
   settings(): Settings;
   schemaVersion(): Schema;
   migrate(): MigrateResult;
-  lastDone(): number | null;
+  lastDone(): number | null | { readonly problems: readonly Problem[] };
   replaceCopy(replacement: Replacement): ReplaceResult;
   close(): Problem[];
 }
@@ -155,6 +155,14 @@ function readLastDone(database: DatabaseSync): number | null {
   return typeof id === "number" ? id : null;
 }
 
+function lastDone(database: DatabaseSync, path: string): ReturnType<CoreDatabase["lastDone"]> {
+  try {
+    return readLastDone(database);
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  }
+}
+
 /** The ids of the records held, by their keys. */
 function heldRecords(database: DatabaseSync): Map<string, number> {
   const rows = database
@@ -233,7 +241,7 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     settings: () => ({ ...settings }),
     schemaVersion: () => readSchema(database),
     migrate: () => runMigrations(database, path),
-    lastDone: () => readLastDone(database),
+    lastDone: () => lastDone(database, path),
     replaceCopy: (replacement) => replaceCopy(database, path, replacement),
     close: () => {
       try {
