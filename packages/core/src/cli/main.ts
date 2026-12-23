@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { serve } from "../api/serve.ts";
 import { openDatabase } from "../db/database.ts";
 import { NO_IMPORT, runImport } from "../import/importer.ts";
 import { NO_LIVE, runLive } from "../import/live.ts";
@@ -21,6 +22,7 @@ interface CoreCommand extends Command {
 }
 
 const NO_VERSIONS = { from: null, to: null };
+const NO_SOCKET = { socket: null };
 
 function migrate({ folder, home }: Folders): Outcome {
   const refused = (problems: Outcome["problems"]): Outcome => ({ values: NO_VERSIONS, text: "", problems });
@@ -38,6 +40,35 @@ function migrate({ folder, home }: Folders): Outcome {
   return { values: { from, to }, text: `schema version ${String(from)} -> ${String(to)}`, problems: closing };
 }
 
+const clock = {
+  now: () => new Date(),
+  steady: () => performance.now(),
+  after: (ms: number, run: () => void) => {
+    const timer = setTimeout(run, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  },
+};
+
+/** Returns once the server listens; a signal, also one of the start, then stops it. */
+async function runServe({ folder, home }: Folders): Promise<Outcome> {
+  const signalled = new Promise<void>((resolve) => {
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+      process.on(signal, () => {
+        resolve();
+      });
+    }
+  });
+  const started = await serve({ folder, home, clock, log: (line) => process.stderr.write(`${line}\n`) });
+  if (!started.ok) return { values: NO_SOCKET, text: "", problems: started.problems };
+  void signalled.then(started.stop).then(
+    () => process.exit(0),
+    () => process.exit(2),
+  );
+  return { values: { socket: started.socket }, text: started.socket, problems: [] };
+}
+
 const COMMANDS: readonly CoreCommand[] = [
   { name: "migrate", arguments: [], unknown: NO_VERSIONS, run: migrate },
   { name: "import", arguments: [], unknown: NO_IMPORT, run: runImport },
@@ -45,6 +76,7 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "export", arguments: ["folder"], unknown: NO_EXPORT, run: runExport },
   { name: "compare", arguments: ["folder"], unknown: NOT_COMPARED, run: runCompare },
   { name: "live", arguments: [], unknown: NO_LIVE, run: runLive },
+  { name: "serve", arguments: [], unknown: NO_SOCKET, run: runServe },
 ];
 
 async function run(argv: readonly string[]): Promise<Output> {
