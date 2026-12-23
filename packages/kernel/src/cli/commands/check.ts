@@ -1,10 +1,14 @@
 import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { normalize } from "node:path/posix";
+import { fileURLToPath } from "node:url";
+import { SAST_TIME_LIMIT_MS } from "../../check/sast.ts";
+import { SAST_RULE_SET } from "../../check/sast-rules.ts";
 import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../../check/secrets.ts";
 import { oneLine } from "../../check/supply-chain.ts";
 import { git } from "../../git/git.ts";
 import { scannedDiff } from "../../loop/state-commit.ts";
+import { runSast } from "../../loop/sast.ts";
 import { checkAudit, checkSupplyChain } from "../../loop/supply-chain.ts";
 import { loadSecretRules } from "../../state/secret-rules.ts";
 import type { Problem } from "../../spec/read.ts";
@@ -20,8 +24,9 @@ import { nodeFs } from "../node-fs.ts";
 import { impactedTestFiles } from "../../loop/story-tests.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] [--json]\n";
 const SECRETS_USAGE = "usage: fx check secrets [--staged | --stdin | --files [<path> ...]] [--json]\n";
+const SAST_USAGE = "usage: fx check sast [--tracked <file>] [--json]\n";
 const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
 
 async function testFiles(dir: string): Promise<string[]> {
@@ -207,6 +212,37 @@ async function supply(context: CommandContext, json: boolean, action: "supply-ch
   return problems.length === 0 ? EXIT.ok : EXIT.problems;
 }
 
+/** `fx check sast`: what the pinned Opengrep finds in the tracked files (REQ-062/S-1). */
+async function sastCheck(context: CommandContext, json: boolean, args: readonly string[]): Promise<number> {
+  const [option, tracked] = args;
+  if (args.length > 0 && !(args.length === 2 && option === "--tracked")) {
+    context.stderr(SAST_USAGE);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const kernel = (path: string): string => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
+  const { problems, files, accepted } = await runSast({
+    root,
+    ...(tracked === undefined ? {} : { trackedFile: resolve(cwd, tracked) }),
+    platform: process.platform,
+    arch: process.arch,
+    pathVariable: process.env["PATH"] ?? "",
+    manifestText: await readFile(kernel("package.json"), "utf8"),
+    rulesFile: kernel("sast/rules.yaml"),
+    rules: SAST_RULE_SET,
+    timeLimitMs: SAST_TIME_LIMIT_MS,
+  });
+  const line = (item: Problem): string => oneLine(`${item.path === undefined ? "" : `${item.path}:${String(item.line)} `}${item.code} ${item.message}`);
+  const summary = `${String(problems.length)} problems in ${String(files)} files, ${String(accepted)} accepted`;
+  context.stdout(json ? JSON.stringify({ problems, files, accepted }) + "\n" : [...problems.map(line), summary].map((text) => `${text}\n`).join(""));
+  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
 export const checkCommand: Command = {
   name: "check",
@@ -218,6 +254,7 @@ export const checkCommand: Command = {
     if (action === "debt") return debt(context, json, requested);
     if (action === "secrets") return secrets(context, json, requested);
     if (action === "supply-chain" || action === "audit") return supply(context, json, action, requested);
+    if (action === "sast") return sastCheck(context, json, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

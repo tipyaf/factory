@@ -95,6 +95,26 @@ async function runnerChecks(root: string, worktree: string, config: LoopConfig, 
   return { checks, failed };
 }
 
+const TRACKED = "{tracked}";
+
+const shellWord = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
+
+/** Runs a request check that asks for `{tracked}`, with a list of the tracked files that no check before it could write (REQ-062/S-1). */
+async function trackedCommand(root: string, worktree: string, command: string): Promise<{ code: number; output: string }> {
+  const diff = await git(["diff", "--quiet", "HEAD"], worktree);
+  if (diff.code === 1) return { code: 1, output: "TRACKED_FILES_CHANGED: a check before this one changed a tracked file of the worktree; the command was not run" };
+  const listed = diff.code === 0 ? await git(["ls-files", "--deduplicate", "-z"], worktree) : diff;
+  if (listed.code !== 0) return { code: listed.code, output: `TRACKED_LIST_FAILED: git ended with code ${String(listed.code)}; the command was not run` };
+  const folder = await makeCommandTempDir("fx-tracked-");
+  try {
+    const list = join(folder, "tracked");
+    await writeFile(list, listed.stdout);
+    return await runSandboxed("sh", ["-c", command.replaceAll(TRACKED, () => shellWord(list))], worktree, { root, readable: [folder] });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
 /** The profile's test checks, rules and request checks, once per distinct profile. */
 async function profileCommandChecks(root: string, worktree: string, config: LoopConfig, changed: readonly string[]): Promise<RequestCheckReport[]> {
   const profiles = new Set(Object.values(config.components).flatMap((component) => (component.profile === undefined ? [] : [component.profile])));
@@ -110,10 +130,10 @@ async function profileCommandChecks(root: string, worktree: string, config: Loop
     const groups = [
       ...testChecks.map((item) => ({ name: `test check ${item.id}`, command: item.check })),
       ...rules.map((item) => ({ name: `rule ${item.id}`, command: ruleCommand(item.check, changed) })),
-      ...requestChecks.map((item) => ({ name: `request check ${item.id}`, command: item.check })),
+      ...requestChecks.map((item) => ({ name: `request check ${item.id}`, command: item.check, listed: item.check.includes(TRACKED) })),
     ];
     for (const group of groups) {
-      const run = await runSandboxed("sh", ["-c", group.command], worktree, { root });
+      const run = "listed" in group && group.listed ? await trackedCommand(root, worktree, group.command) : await runSandboxed("sh", ["-c", group.command], worktree, { root });
       checks.push({ name: group.name, ok: run.code === 0, output: run.output });
     }
   }
