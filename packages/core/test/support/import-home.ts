@@ -22,6 +22,21 @@ export interface ImportDocument {
   readonly problems: readonly Problem[];
 }
 
+export interface StatusDocument {
+  readonly state: string;
+  readonly epoch: string | null;
+  readonly lastImport: { readonly at: string; readonly result: string; readonly code: string | null; readonly message: string | null } | null;
+  readonly checkouts: readonly { readonly path: string; readonly project: string | null; readonly importedCommit: string | null; readonly currentCommit: string | null }[];
+  readonly problems: readonly Problem[];
+}
+
+/** Two checkouts of two projects, `alpha` and `beta`, already imported. */
+export interface ImportedPair {
+  readonly home: string;
+  readonly one: string;
+  readonly two: string;
+}
+
 type Row = Readonly<Record<string, unknown>>;
 
 const MAIN = join(import.meta.dirname, "..", "..", "src", "cli", "main.ts");
@@ -49,12 +64,20 @@ export async function core(home: string, args: readonly string[], env: Readonly<
   return { status: child.exitCode, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() };
 }
 
-export function documentOf(run: Run): ImportDocument {
+function parsed(run: Run): unknown {
   try {
-    return JSON.parse(run.stdout) as ImportDocument;
+    return JSON.parse(run.stdout);
   } catch {
     throw new Error(`stdout is not one JSON document: ${run.stdout}\n${run.stderr}`);
   }
+}
+
+export function documentOf(run: Run): ImportDocument {
+  return parsed(run) as ImportDocument;
+}
+
+export function statusOf(run: Run): StatusDocument {
+  return parsed(run) as StatusDocument;
 }
 
 /** Runs git without the settings of the user nor the `GIT_` variables of the caller. */
@@ -137,4 +160,23 @@ export function rowsOf(home: string, sql: string): Row[] {
 export function copyOf(home: string): Readonly<Record<string, Row[]>> {
   const tables = ["projects", "checkouts", "sources", "sightings", "records", "copy"];
   return Object.fromEntries(tables.map((table) => [table, rowsOf(home, `SELECT * FROM ${table} ORDER BY rowid`)]));
+}
+
+export function importsOf(home: string): Row[] {
+  return rowsOf(home, "SELECT * FROM imports ORDER BY id");
+}
+
+/** Fills a fresh home with two sound checkouts, whose records are all at main, and imports them once. */
+export async function importPair(home: string): Promise<ImportedPair> {
+  const [one, two] = [makeCheckout(home, "one", "alpha"), makeCheckout(home, "two", "beta")];
+  for (const checkout of [one, two]) {
+    writeState(checkout, "steps", [record("a"), record("b")]);
+    commitToMain(checkout);
+  }
+  for (const command of ["migrate", "import"]) {
+    if (command === "import") writeList(dataFolder(home), [one, two]);
+    const run = await core(home, [command]);
+    if (run.status !== 0) throw new Error(`core ${command} failed: ${run.stdout}${run.stderr}`);
+  }
+  return { home, one, two };
 }
