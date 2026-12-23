@@ -79,4 +79,23 @@ describe("REQ-060/S-1 lint of outgoing requests", () => {
       ]),
     ).toEqual([]);
   });
+
+  it("REQ-060/S-1/AC-5 globalThis destructured, aliased, cast or chained does not reach the network globals", async () => {
+    const escapes = [
+      'const { fetch } = globalThis;\nexport const answer = await fetch("https://example.invalid");\n',
+      'const { WebSocket: Socket } = globalThis;\nexport const socket = new Socket("wss://example.invalid");\n',
+      'const { EventSource: Source } = globalThis;\nexport const source = new Source("https://example.invalid");\n',
+      'const scope = globalThis;\nexport const answer = await scope.fetch("https://example.invalid");\n',
+      "export const send = (globalThis as { fetch: unknown }).fetch;\n",
+      "export const send = globalThis.globalThis.fetch;\n",
+    ];
+    const accepted: string[] = [];
+    for (const path of [API, SERVER, DATABASE, BOUNDARY]) {
+      for (const text of escapes) {
+        // Any rule may refuse these: the criterion asks for an error, not for a given rule.
+        if ((await errors(path, text)).length === 0) accepted.push(`${path}: ${text}`);
+      }
+    }
+    expect(accepted).toEqual([]);
+  });
 });
