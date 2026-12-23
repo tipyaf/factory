@@ -1,10 +1,13 @@
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
+import { totalmem } from "node:os";
 import { resolve } from "node:path";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { containerProblems, PODMAN } from "../story/container.ts";
+import { containerProblems, leftovers, PODMAN, type ContainerFacts, type PathFacts } from "../story/container.ts";
 import type { LiveRun } from "../story/live-run.ts";
 import type { RunnerKind, RunnerSettings } from "../story/runner-settings.ts";
+import { kernelStates, listContainers, programPath, removeContainer, runContainer, userRuntimeFolder } from "./container.ts";
+import { removeRunFolder } from "./container-root.ts";
 import type { Invocation } from "./invocation.ts";
 import { readLiveRuns, removeLiveRun, writeLiveRun } from "./live-files.ts";
 import { execute, type ExecEnd } from "./process.ts";
@@ -44,40 +47,93 @@ export const directStart: EngineStart = {
   },
 };
 
+async function pathFacts(path: string): Promise<PathFacts> {
+  return { path, real: await realpath(path).catch(() => null) };
+}
+
+async function runtimeFacts(): Promise<NonNullable<ContainerFacts["runtimeFolder"]> | null> {
+  const info = await lstat(userRuntimeFolder()).catch(() => null);
+  return info === null ? null : { uid: info.uid, mode: info.mode, folder: info.isDirectory() };
+}
+
 async function containerRefusals(call: EngineCall): Promise<Problem[]> {
-  const path = resolve(call.workdir);
-  const problems = containerProblems({
+  return containerProblems({
     platform: process.platform,
     podman: await toolFacts(PODMAN),
     checkout: await realpath(call.root),
-    workdir: { path, real: await realpath(path).catch(() => null) },
+    workdir: await pathFacts(resolve(call.workdir)),
+    uid: process.getuid?.() ?? 0,
+    runtimeFolder: await runtimeFacts(),
+    programs: await Promise.all([await programPath(call.invocation), process.execPath].map(pathFacts)),
+    readablePaths: await Promise.all(call.readablePaths.map(pathFacts)),
+    protectedPaths: await Promise.all(call.protectedPaths.map(pathFacts)),
+    machineMemory: totalmem(),
+    container: call.settings.container,
   });
-  return problems.length > 0 ? problems : [problem("CONTAINER_PROXY", "no proxy listens for this run", 1)];
 }
 
 export const containerStart: EngineStart = {
   kind: "container",
-  start: async (call) => ({ ok: false, problems: await containerRefusals(call) }),
+  start: (call) => runContainer(call),
 };
 
-/** Deletes the live files of dead runs; returns only what refuses a run. */
-export async function sweepRuns(root: string): Promise<Problem[]> {
+export interface SweepPorts {
+  readonly podman?: string;
+  readonly runtimeFolder?: string;
+}
+
+/** Removes what dead runs of this checkout left, then their live files; returns only what refuses a run. */
+export async function sweepRuns(root: string, kind: RunnerKind, ports: SweepPorts = {}): Promise<Problem[]> {
   const { runs, problems } = await readLiveRuns(root);
-  for (const { run, state } of runs) if (state === "dead") await removeLiveRun(root, run.name);
-  return problems.filter((item) => item.code === "LIVE_FOLDER_UNSAFE");
+  const unsafe = problems.filter((item) => item.code === "LIVE_FOLDER_UNSAFE");
+  if (unsafe.length > 0) return unsafe;
+  const dead = runs.filter((item) => item.state === "dead").map((item) => item.run);
+  const containerRuns = dead.filter((run) => run.runner === "container").map((run) => run.name);
+  for (const run of dead) if (run.runner !== "container") await removeLiveRun(root, run.name);
+  if (kind !== "container" && containerRuns.length === 0) return [];
+
+  const bin = ports.podman ?? PODMAN;
+  const checkout = await realpath(root);
+  const label = `factory.checkout=${checkout}`;
+  const unreadable = (): Problem[] => {
+    const files = containerRuns.map((name) => `.fx/live/${name}.json`).join(", ");
+    return [problem("CONTAINER_LEFTOVER", `the list of containers cannot be read${files === "" ? "" : `; left for the next run: ${files}`}`, 1)];
+  };
+  const before = await listContainers(bin, label);
+  if (before === null) return unreadable();
+  const gone = leftovers(before, checkout, await kernelStates());
+  for (const name of gone) await removeContainer(bin, name);
+  const after = gone.length === 0 ? before : await listContainers(bin, label);
+  if (after === null) return unreadable();
+  const stuck = gone.filter((name) => after.some((item) => item.name === name));
+  const runtime = ports.runtimeFolder ?? userRuntimeFolder();
+  for (const name of new Set([...gone, ...containerRuns])) {
+    if (stuck.includes(name)) continue;
+    await removeRunFolder(runtime, name);
+    await removeLiveRun(root, name);
+  }
+  return stuck.map((name) => problem("CONTAINER_LEFTOVER", `the container ${name} is still there after its removal`, 1));
+}
+
+/** True when a container may be left: the live file then makes the next run ask Podman. */
+function mayBeLeft(result: EngineResult): boolean {
+  return result.ok ? result.end.left : result.problems.some((item) => item.code === "CONTAINER_LEFTOVER");
 }
 
 /** Starts the engine the one way asked for, with a live file while it runs; never tries the other way. */
 export async function startEngine(kind: RunnerKind, call: EngineCall): Promise<EngineResult> {
   const refusals = kind === "container" ? await containerRefusals(call) : [];
   if (refusals.length > 0) return { ok: false, problems: refusals };
-  const swept = await sweepRuns(call.root);
+  const swept = await sweepRuns(call.root, kind);
   if (swept.length > 0) return { ok: false, problems: swept };
   const unwritten = await writeLiveRun(call.root, call.run);
   if (unwritten.length > 0) return { ok: false, problems: unwritten };
+  let keep = false;
   try {
-    return await (kind === "container" ? containerStart : directStart).start(call);
+    const result = await (kind === "container" ? containerStart : directStart).start(call);
+    keep = kind === "container" && mayBeLeft(result);
+    return result;
   } finally {
-    await removeLiveRun(call.root, call.run.name);
+    if (!keep) await removeLiveRun(call.root, call.run.name);
   }
 }

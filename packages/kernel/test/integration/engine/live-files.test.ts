@@ -80,7 +80,7 @@ describe("REQ-061/S-2 the live files of a checkout", () => {
     const half = `.${NEW}.tmp`;
     await writeFile(join(live, "notes.json"), "{}\n");
     await writeFile(join(live, half), '{ "format": 1, "na');
-    expect(await sweepRuns(root)).toEqual([]);
+    expect(await sweepRuns(root, "direct")).toEqual([]);
     expect((await readdir(live)).sort()).toEqual([half, `${OWN}.json`, "notes.json"].sort());
 
     const { runs, problems } = await readLiveRuns(root);
@@ -98,7 +98,7 @@ describe("REQ-061/S-2 the live files of a checkout", () => {
     await writeFile(join(outside, `${DEAD}.json`), text, { mode: 0o600 });
     await mkdir(join(root, ".fx"), { mode: 0o700 });
     await symlink(outside, join(root, ".fx", "live"), "dir");
-    expect(codes(await sweepRuns(root))).toEqual(["LIVE_FOLDER_UNSAFE"]);
+    expect(codes(await sweepRuns(root, "direct"))).toEqual(["LIVE_FOLDER_UNSAFE"]);
     expect(codes(await writeLiveRun(root, liveRun(NEW, process.pid, null)))).toEqual(["LIVE_FOLDER_UNSAFE"]);
     const read = await readLiveRuns(root);
     expect(read.runs).toEqual([]);
@@ -116,14 +116,14 @@ describe("REQ-061/S-2 the live files of a checkout", () => {
       await chmod(join(root, ".fx"), fxMode);
       await chmod(live, liveMode);
       expect(codes(await writeLiveRun(root, liveRun(NEW, process.pid, null)))).toEqual(["LIVE_FOLDER_UNSAFE"]);
-      expect(codes(await sweepRuns(root))).toEqual(["LIVE_FOLDER_UNSAFE"]);
+      expect(codes(await sweepRuns(root, "direct"))).toEqual(["LIVE_FOLDER_UNSAFE"]);
       expect(await readdir(live)).toEqual([]);
     }
 
     await chmod(live, 0o700);
     await writeFile(join(outside, "target.json"), JSON.stringify(liveRun(DEAD, await endedPid(), null)), { mode: 0o600 });
     await symlink(join(outside, "target.json"), join(live, `${DEAD}.json`));
-    expect(await sweepRuns(root)).toEqual([]);
+    expect(await sweepRuns(root, "direct")).toEqual([]);
     const { runs, problems } = await readLiveRuns(root);
     expect(runs).toEqual([]);
     expect(codes(problems)).toEqual(["LIVE_RUN_INVALID"]);

@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
+import type { Problem } from "../spec/read.ts";
 import { graceMs, splitLines } from "../measure/context-live.ts";
 import { parseProcStat, parsePs, runTree, type ProcessRow } from "../story/process-tree.ts";
 import { awakeTime, type RunLimitCode } from "../story/run-limits.ts";
@@ -12,6 +13,8 @@ const TABLE_MS = 10_000;
 const SWEEP_MS = 5000;
 /** How long after the grace a call resolves, even when the output is still held open. */
 const AFTER_GRACE_MS = 10_000;
+const FIRST_LINE_MS = 30_000;
+const CHECK_MS = 10_000;
 
 export interface ExecInput {
   readonly command: string;
@@ -27,6 +30,12 @@ export interface ExecInput {
   readonly onLine?: (line: string) => boolean;
   /** A monotonic clock in milliseconds. */
   readonly now?: () => number;
+  /** Stdin is held until the first stdout line has passed it; that line is not in `stdout`. */
+  readonly firstLine?: (line: string) => Promise<readonly Problem[]>;
+  /** Asked every 10 seconds; a code stops the run as a limit does. */
+  readonly check?: () => Promise<RunLimitCode | null>;
+  /** Replaces every signal sent to end the run; true when nothing is left. */
+  readonly stop?: () => Promise<boolean>;
 }
 
 export interface ExecEnd {
@@ -35,6 +44,8 @@ export interface ExecEnd {
   readonly stderr: string;
   readonly left: boolean;
   readonly limit: RunLimitCode | null;
+  /** Set when the first line did not pass and no stdin was sent; empty when no line came. */
+  readonly refused?: readonly Problem[];
 }
 
 async function readProc(): Promise<ProcessRow[]> {
@@ -108,6 +119,14 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
     let killTimer: NodeJS.Timeout | undefined;
     let sweepTimer: NodeJS.Timeout | undefined;
     let lastTimer: NodeJS.Timeout | undefined;
+    let firstTimer: NodeJS.Timeout | undefined;
+    let checkTimer: NodeJS.Timeout | undefined;
+    let awaited = input.firstLine !== undefined;
+    let first = "";
+    let accepted = input.firstLine === undefined;
+    let refused: readonly Problem[] = [];
+    let judged: Promise<void> = Promise.resolve();
+    let stopping: Promise<boolean> | undefined;
 
     const running = (): boolean => !exited && child.pid !== undefined;
 
@@ -157,14 +176,20 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
       clearTimeout(killTimer);
       clearTimeout(sweepTimer);
       clearTimeout(lastTimer);
-      void Promise.all([reaped, sweep ?? false]).then(([gone, left]) => {
-        resolve({ code, stdout: text.stdout, stderr: text.stderr, left: !gone || left, limit });
+      clearTimeout(firstTimer);
+      clearTimeout(checkTimer);
+      void Promise.all([reaped, sweep ?? false, stopping ?? true, judged]).then(([gone, left, stopped]) => {
+        resolve({ code, stdout: text.stdout, stderr: text.stderr, left: !gone || left || !stopped, limit, ...(accepted ? {} : { refused }) });
       });
     };
 
     const read = (line: string): void => {
       if (silent || input.onLine?.(line) !== true || stopped || expired) return;
       stopped = true;
+      if (input.stop !== undefined) {
+        void stopRun(input.stop);
+        return;
+      }
       if (child.pid !== undefined) signal(-child.pid, "SIGTERM");
       killTimer = setTimeout(() => {
         if (child.pid !== undefined) signal(-child.pid, "SIGKILL");
@@ -176,24 +201,36 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
       rest = "";
     };
 
-    const reach = (code: RunLimitCode): void => {
-      if (expired || done) return;
-      clearTimeout(tickTimer);
-      // a run the context watch has stopped keeps that reason
-      if (!stopped) {
-        flush();
-        limit = code;
-        silent = true;
-      }
+    const forceFinish = (): void => {
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+      if (input.stop === undefined) startSweep();
+      else child.kill("SIGKILL");
+      finish(child.exitCode ?? 1);
+    };
+
+    const stopRun = (stop: () => Promise<boolean>): Promise<boolean> =>
+      (stopping ??= stop()
+        .catch(() => false)
+        .then((gone) => {
+          if (running()) child.kill("SIGKILL");
+          return gone;
+        }));
+
+    const endRun = (): void => {
       expired = true;
-      lastTimer = setTimeout(() => {
-        child.stdin.destroy();
-        child.stdout.destroy();
-        child.stderr.destroy();
-        child.unref();
-        startSweep();
-        finish(child.exitCode ?? 1);
-      }, grace + AFTER_GRACE_MS);
+      clearTimeout(tickTimer);
+      clearTimeout(firstTimer);
+      clearTimeout(checkTimer);
+      if (input.stop !== undefined) {
+        void stopRun(input.stop).then(() => {
+          if (!done) lastTimer = setTimeout(forceFinish, AFTER_GRACE_MS);
+        });
+        return;
+      }
+      lastTimer = setTimeout(forceFinish, grace + AFTER_GRACE_MS);
       if (!running()) {
         startSweep();
         return;
@@ -204,6 +241,53 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
         child.kill("SIGTERM");
         sweepTimer = setTimeout(startSweep, grace);
       });
+    };
+
+    const reach = (code: RunLimitCode): void => {
+      if (expired || done) return;
+      // a run the context watch has stopped keeps that reason
+      if (!stopped) {
+        flush();
+        limit = code;
+        silent = true;
+      }
+      endRun();
+    };
+
+    const refuse = (problems: readonly Problem[]): void => {
+      refused = problems;
+      if (expired || done) return;
+      silent = true;
+      endRun();
+    };
+
+    const judge = (line: string, firstLine: (line: string) => Promise<readonly Problem[]>): void => {
+      clearTimeout(firstTimer);
+      judged = firstLine(line).then(
+        (problems) => {
+          if (problems.length > 0 || expired || !running()) {
+            refuse(problems);
+            return;
+          }
+          accepted = true;
+          child.stdin.end(input.stdin);
+        },
+        () => {
+          refuse([]);
+        },
+      );
+    };
+
+    const askCheck = (check: () => Promise<RunLimitCode | null>): void => {
+      checkTimer = setTimeout(() => {
+        void check()
+          .catch((): RunLimitCode => "RUN_WORKTREE_LIMIT")
+          .then((code) => {
+            if (done || expired) return;
+            if (code === null) askCheck(check);
+            else reach(code);
+          });
+      }, CHECK_MS);
     };
 
     let time = 0;
@@ -223,7 +307,16 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
       const room = input.limits.outputBytes - bytes;
       const kept = chunk.length > room ? chunk.subarray(0, room) : chunk;
       bytes += kept.length;
-      const added = decoders[stream].write(kept);
+      let added = decoders[stream].write(kept);
+      if (stream === "stdout" && awaited && input.firstLine !== undefined) {
+        first += added;
+        const at = first.indexOf("\n");
+        added = at < 0 ? "" : first.slice(at + 1);
+        if (at >= 0) {
+          awaited = false;
+          if (!expired) judge(first.slice(0, at), input.firstLine);
+        }
+      }
       text[stream] += added;
       if (stream === "stdout") {
         const cut = splitLines(rest, added);
@@ -254,6 +347,10 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
     });
     child.on("exit", () => {
       exited = true;
+      if (input.stop !== undefined) {
+        if (input.reap) reaped = stopRun(input.stop);
+        return;
+      }
       if (stopped && child.pid !== undefined) signal(-child.pid, "SIGKILL");
       if (input.reap) reaped = endProcessGroup(child.pid ?? 0);
       if (expired) startSweep();
@@ -269,6 +366,10 @@ export function execute(input: ExecInput): Promise<ExecEnd> {
     schedule();
     // an agent that exits before reading its prompt closes the pipe: the exit code tells the story
     child.stdin.on("error", () => undefined);
-    child.stdin.end(input.stdin);
+    if (input.firstLine === undefined) child.stdin.end(input.stdin);
+    else firstTimer = setTimeout(() => {
+      refuse([]);
+    }, FIRST_LINE_MS);
+    if (input.check !== undefined) askCheck(input.check);
   });
 }
