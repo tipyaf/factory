@@ -1,10 +1,12 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { findSecrets, newLineInputs, secretProblems, type SecretRules } from "../check/secrets.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { loadSecretRules } from "../state/secret-rules.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { stateCommitFiles } from "../story/land.ts";
 import { stateCommitPlan, stateOnlyCommit, type FileChange, type StateFileTexts } from "../story/state-commit.ts";
@@ -14,6 +16,51 @@ export type StateCommitOutcome =
   | { readonly state: "unchanged" }
   | { readonly state: "no-branch" }
   | { readonly problems: readonly Problem[] };
+
+/** The added lines of `git diff <range>`, whatever the user's git settings; a failed diff is a problem, never an empty one. */
+export async function scannedDiff(cwd: string, range: readonly string[]): Promise<{ readonly diff: string } | { readonly problems: readonly Problem[] }> {
+  const result = await git(["-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", ...range, "--"], cwd);
+  if (result.code === 0) return { diff: result.stdout };
+  return { problems: [problem("SECRET_SCAN_FAILED", `the diff to scan could not be made: git ended with code ${String(result.code)}`, 1)] };
+}
+
+/** The bytes of each file of `root`, `undefined` for a missing one: what is scanned is what gets committed. */
+export async function readContents(root: string, paths: readonly string[]): Promise<Map<string, Buffer | undefined>> {
+  const contents = new Map<string, Buffer | undefined>();
+  for (const path of paths) {
+    const content = await readFile(join(root, path)).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    });
+    contents.set(path, content);
+  }
+  return contents;
+}
+
+/** The secrets in the lines of `contents` that the file at `tip` lacks. */
+export async function scanContents(root: string, tip: string, contents: ReadonlyMap<string, Buffer | undefined>, rules: SecretRules): Promise<Problem[]> {
+  const problems: Problem[] = [];
+  for (const [path, content] of contents) {
+    if (content === undefined) continue;
+    const there = await git(["show", `${tip}:${path}`], root);
+    const inputs = newLineInputs(path, content.toString("utf8"), there.code === 0 ? there.stdout : undefined);
+    problems.push(...secretProblems(findSecrets(inputs, rules)));
+  }
+  return problems;
+}
+
+export async function stateSecrets(root: string, tip: string, paths: readonly string[]): Promise<readonly Problem[]> {
+  const loaded = await loadSecretRules(root);
+  if ("problems" in loaded) return loaded.problems;
+  return scanContents(root, tip, await readContents(root, paths), loaded.rules);
+}
+
+/** Writes `content` to the object store as it is, through a file of `scratch`; its id. */
+export async function writeBlob(root: string, scratch: string, content: string | Buffer): Promise<string> {
+  const file = join(scratch, "blob");
+  await writeFile(file, content);
+  return gitOk(["hash-object", "-w", "--no-filters", "--", file], root);
+}
 
 /** The path of the worktree that has `ref` checked out, when one does. */
 async function checkedOutAt(root: string, ref: string): Promise<string | undefined> {
@@ -29,7 +76,7 @@ async function stateFiles(root: string, request: string): Promise<string[]> {
 
 type Attempt = { readonly state: "committed"; readonly commit: string } | { readonly state: "unchanged" } | { readonly state: "moved" } | { readonly problems: readonly Problem[] };
 
-async function attempt(root: string, ref: string, tip: string, paths: readonly string[], subject: string): Promise<Attempt> {
+async function attempt(root: string, ref: string, tip: string, paths: readonly string[], subject: string, rules: SecretRules): Promise<Attempt> {
   const files: Record<string, StateFileTexts> = {};
   for (const path of paths) {
     const shown = await git(["show", `${tip}:${path}`], root);
@@ -39,14 +86,14 @@ async function attempt(root: string, ref: string, tip: string, paths: readonly s
   if (plan.problems.length > 0) return { problems: plan.problems };
   const written = Object.entries(plan.writes);
   if (written.length === 0) return { state: "unchanged" };
+  const secrets = written.flatMap(([path]) => secretProblems(findSecrets(newLineInputs(path, files[path]?.work ?? "", files[path]?.tip), rules)));
+  if (secrets.length > 0) return { problems: secrets };
   const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
   try {
     const env = { GIT_INDEX_FILE: join(scratch, "index") };
     await gitOk(["read-tree", tip], root, env);
     for (const [path, text] of written) {
-      const file = join(scratch, "blob");
-      await writeFile(file, text);
-      const blob = await gitOk(["hash-object", "-w", "--no-filters", "--", file], root);
+      const blob = await writeBlob(root, scratch, text);
       await gitOk(["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`], root, env);
     }
     const tree = await gitOk(["write-tree"], root, env);
@@ -90,15 +137,22 @@ export async function commitStateRecords(root: string, request: string, subject:
   const ref = `refs/heads/fx/${request}/integration`;
   const mainBranch = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
   const exists = await git(["rev-parse", "--verify", "--quiet", ref], root);
-  if (exists.code !== 0 || (await git(["merge-base", "--is-ancestor", ref, mainBranch], root)).code === 0) return { state: "no-branch" };
+  if (exists.code !== 0) return { state: "no-branch" };
+  const loaded = await loadSecretRules(root);
+  if ("problems" in loaded) return { problems: loaded.problems };
+  const paths = await stateFiles(root, request);
+  if ((await git(["merge-base", "--is-ancestor", ref, mainBranch], root)).code === 0) {
+    // A branch at the main branch's tip takes no commit, but a secret among its new records is still reported.
+    const secrets = await scanContents(root, ref, await readContents(root, paths), loaded.rules);
+    return secrets.length > 0 ? { problems: secrets } : { state: "no-branch" };
+  }
   const where = await checkedOutAt(root, ref);
   if (where !== undefined) {
     return { problems: [problem("STATE_COMMIT_CHECKED_OUT", `fx/${request}/integration is checked out in ${where}; commit the records there`, 1)] };
   }
-  const paths = await stateFiles(root, request);
-  let result = await attempt(root, ref, exists.stdout.trim(), paths, subject);
+  let result = await attempt(root, ref, exists.stdout.trim(), paths, subject, loaded.rules);
   if ("state" in result && result.state === "moved") {
-    result = await attempt(root, ref, await gitOk(["rev-parse", ref], root), paths, subject);
+    result = await attempt(root, ref, await gitOk(["rev-parse", ref], root), paths, subject, loaded.rules);
   }
   if ("state" in result && result.state === "moved") {
     return { problems: [problem("STATE_COMMIT_MOVED", `fx/${request}/integration moved while the records were committed; run the command again`, 1)] };

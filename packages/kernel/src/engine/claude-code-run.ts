@@ -3,11 +3,13 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { maskSecrets, type SecretRules } from "../check/secrets.ts";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { feedEvent, graceMs, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
 import { nextRunId, RAW_DIR } from "../measure/record.ts";
 import { runAlerts } from "../measure/thresholds.ts";
+import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -210,6 +212,18 @@ class LiveRun {
   }
 }
 
+/** The input with its texts masked, after one `alert` step per distinct secret they held. */
+async function maskedInput(input: AgentInput, rules: SecretRules, level: string): Promise<AgentInput> {
+  const prompt = maskSecrets(input.prompt, rules);
+  const playbook = maskSecrets(input.playbook, rules);
+  for (const [name, { findings }] of [["prompt", prompt], ["playbook", playbook]] as const) {
+    for (const detail of new Set(findings.map((finding) => `${name}: ${finding.detector} ${finding.fingerprint}`))) {
+      await appendStep(input.root, { at: new Date().toISOString(), level, target: input.target, step: "alert", alert: "secret_in_prompt", agent: input.agent, run_step: input.step, detail });
+    }
+  }
+  return { ...input, prompt: prompt.text, playbook: playbook.text };
+}
+
 /** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
@@ -243,7 +257,10 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
   const stopHook = input.stopCheck === undefined ? undefined : stopHookCommand({ node: process.execPath, main: fileURLToPath(new URL("../cli/main.ts", import.meta.url)), target: input.stopCheck.target, root: input.root });
   if (input.stopCheck !== undefined && stopHook === undefined) return { ok: false, problems: [problem("AGENT_STOP_CHECK_TARGET", `${input.stopCheck.target} is not a story target; no stop hook`, 1)] };
-  const invocation = buildInvocation({ ...input, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
+  const secrets = await loadSecretRules(input.root);
+  if ("problems" in secrets) return { ok: false, problems: secrets.problems };
+  const masked = await maskedInput(input, secrets.rules, readLoopConfig(projectText).level);
+  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
   const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
   const watch = live === null || input.context === undefined ? undefined : { detached: input.context.mode === "enforce", onLine: live.onLine };
   await hooks.onStart?.();

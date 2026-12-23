@@ -14,6 +14,7 @@ import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../st
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
 import { amendAccepted, amendBranchMerged, type AmendStep, amendedFiles, amendTargets, checkAmendInput, notesOnly, amendSteps, supersededReviews, verifierTargets, type AmendStory } from "../story/amend.ts";
 import { readLoopConfig } from "../story/config.ts";
+import { readContents, stateSecrets, writeBlob } from "./state-commit.ts";
 import { changedFiles } from "./worktree.ts";
 
 export const AMENDMENTS_FILE = ".factory/state/amendments.jsonl";
@@ -83,22 +84,20 @@ async function branchState(root: string, request: string, mainBranch: string): P
 }
 
 /** Commits the amended files and the state records on the integration branch through a temporary index, leaving the main checkout alone. */
-async function commitAmendment(root: string, request: string, target: string, mainBranch: string, files: readonly string[]): Promise<void> {
+async function commitAmendment(root: string, request: string, target: string, mainBranch: string, contents: ReadonlyMap<string, Buffer | undefined>): Promise<void> {
   const ref = `refs/heads/fx/${request}/integration`;
   const existing = await git(["rev-parse", "--verify", "--quiet", ref], root);
   const parent = await branchTip(root, request, mainBranch);
-  const state = await readdir(join(root, ".factory", "state")).catch(() => []);
-  const paths = [...files, ...state.filter((name) => name.endsWith(".jsonl")).map((name) => `.factory/state/${name}`)];
   const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
   try {
     const env = { GIT_INDEX_FILE: join(scratch, "index") };
     await gitOk(["read-tree", parent], root, env);
-    for (const path of paths) {
-      if (await nodeFs.readText(join(root, path)) === undefined) {
+    for (const [path, content] of contents) {
+      if (content === undefined) {
         await gitOk(["update-index", "--force-remove", "--", path], root, env);
         continue;
       }
-      const blob = await gitOk(["hash-object", "-w", "--", path], root);
+      const blob = await writeBlob(root, scratch, content);
       await gitOk(["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`], root, env);
     }
     const tree = await gitOk(["write-tree"], root, env);
@@ -201,14 +200,24 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const level = await projectLevel(root);
   await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, reason: reason.trim(), files, regated: targets, ...(design ? { design: true } : {}), ...(architecture ? { architecture: true } : {}), ...(breakdown ? { breakdown: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) });
   const records = supersededReviews({ steps: await readSteps(root), targets, reason, at, level });
-  try {
-    for (const record of records) await appendStep(root, record);
-    await commitAmendment(root, destination, target, mainBranch, files);
-  } catch (error) {
+  const restore = async (): Promise<void> => {
     if (before === undefined) await rm(recordsPath, { force: true });
     else await writeFile(recordsPath, before);
     if (stepsBefore === undefined) await rm(stepsPath, { force: true });
     else await writeFile(stepsPath, stepsBefore);
+  };
+  try {
+    for (const record of records) await appendStep(root, record);
+    const state = await readdir(join(root, ".factory", "state")).catch(() => []);
+    const paths = [...files, ...state.filter((name) => name.endsWith(".jsonl")).map((name) => `.factory/state/${name}`)];
+    const secrets = await stateSecrets(root, await branchTip(root, destination, mainBranch), paths);
+    if (secrets.length > 0) {
+      await restore();
+      return { ok: false, problems: secrets, gates, files, regated: targets, design, architecture, breakdown, superseded: [], verifierSkipped: [] };
+    }
+    await commitAmendment(root, destination, target, mainBranch, await readContents(root, paths));
+  } catch (error) {
+    await restore();
     throw error;
   }
   return { ok: true, problems, gates, files, regated: targets, design, architecture, breakdown, superseded: records.map((record) => record.target), verifierSkipped };

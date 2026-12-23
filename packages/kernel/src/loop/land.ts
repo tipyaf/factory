@@ -1,18 +1,22 @@
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { diffInputs, findSecrets, secretProblems } from "../check/secrets.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runGate } from "../gate/run.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
-import { appendStep, readSteps } from "../state/steps.ts";
+import { loadSecretRules } from "../state/secret-rules.ts";
+import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
+import type { StepRecord } from "../story/steps.ts";
 import { reviewClosed } from "../story/review.ts";
 import { redFingerprints } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
+import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { exists, recorded } from "./util.ts";
@@ -97,16 +101,28 @@ async function candidateFiles(root: string, target: string): Promise<string[]> {
   return (await exists(join(root, checklist))) ? [...records, checklist] : records;
 }
 
-/** Commits the state records on top of the merge commit through a temporary index, then moves the integration branch (REQ-006/S-6). */
-async function commitState(context: StoryContext, merged: string): Promise<void> {
+/** The secrets of the story's diff and of the records to commit, with the contents that were scanned. */
+async function scanLanding(context: StoryContext): Promise<{ problems: readonly Problem[]; contents: Map<string, Buffer | undefined> }> {
   const { root, target, names } = context;
-  const files = stateCommitFiles(target, await candidateFiles(root, target));
+  const contents = await readContents(root, stateCommitFiles(target, await candidateFiles(root, target)));
+  const loaded = await loadSecretRules(root);
+  if ("problems" in loaded) return { problems: loaded.problems, contents };
+  const records = await scanContents(root, names.integrationBranch, contents, loaded.rules);
+  const made = await scannedDiff(root, [`${names.integrationBranch}...${names.storyBranch}`]);
+  const story = "problems" in made ? made.problems : secretProblems(findSecrets(diffInputs(made.diff), loaded.rules));
+  return { problems: [...records, ...story], contents };
+}
+
+/** Commits the state records on top of the merge commit through a temporary index, then moves the integration branch (REQ-006/S-6). */
+async function commitState(context: StoryContext, merged: string, contents: ReadonlyMap<string, Buffer | undefined>): Promise<void> {
+  const { root, target, names } = context;
   const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
   try {
     const env = { GIT_INDEX_FILE: join(scratch, "index") };
     await gitOk(["read-tree", merged], root, env);
-    for (const file of files) {
-      const blob = await gitOk(["hash-object", "-w", "--", file], root);
+    for (const [file, content] of contents) {
+      if (content === undefined) continue;
+      const blob = await writeBlob(root, scratch, content);
       await gitOk(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], root, env);
     }
     const tree = await gitOk(["write-tree"], root, env);
@@ -133,14 +149,19 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   const integrity = await checkIntegrity(context);
   const gate = await buildGate(context, clock, order, integrity);
   if (gate.length > 0) return { ok: false, problems: [...order, ...integrity, ...gate] };
+  const scanned = await scanLanding(context);
+  if (scanned.problems.length > 0) return { ok: false, problems: [...scanned.problems] };
   const merged = await merge(context);
   if (!merged.ok) {
     const problems = merged.files.map((file) => ({ ...problem("MERGE_CONFLICT", `${file} conflicts with ${names.integrationBranch}`, 1), path: file }));
     await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "conflict", problems: problems.map((entry) => recorded(entry)) });
     return { ok: false, problems };
   }
-  await appendStep(root, { at: clock(), level: config.level, target, step: "landed" });
-  await commitState(context, merged.commit);
+  const landed: StepRecord = { at: clock(), level: config.level, target, step: "landed" };
+  await appendStep(root, landed);
+  const steps = scanned.contents.get(STEPS_FILE) ?? Buffer.alloc(0);
+  scanned.contents.set(STEPS_FILE, Buffer.concat([steps, Buffer.from(`${JSON.stringify(landed)}\n`)]));
+  await commitState(context, merged.commit, scanned.contents);
   await restoreTests(context);
   await gitOk(["worktree", "remove", "--force", worktree], root);
   return { ok: true, detail: `landed on ${names.integrationBranch}` };
