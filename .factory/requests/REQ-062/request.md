@@ -21,7 +21,7 @@ What stops or changes on the day of the switch:
 Exposed: the owner, whose code would change with no analysis and with fewer checks than today, and with no message saying so.
 
 ## Scope
-- `fx check sast` runs Opengrep 2.2.0 with our rules on every tracked JavaScript and TypeScript file, tests included, offline. A missing or different binary, an incomplete scan or a report that cannot be read is a refusal, never a pass.
+- `fx check sast` runs Opengrep 2.2.0 with our rules on every tracked JavaScript and TypeScript file, tests included, offline. A missing or different binary, a platform with no measured run, a scan that is incomplete or too long, or a report that cannot be read is a refusal, never a pass.
 - Our rules: `shell-from-value`, `code-from-value`, `shell-through-helper`, `secret-to-fast-hash`, and the hole of `promisify(exec)` closed. One canary per rule. The findings that exist today are in a reviewed baseline.
 - `fx box ci` runs the secret scan, the supply-chain check and the dependency audit on the commit, outside the sandbox of the other checks, without running any code of the commit.
 - `fx box ci` reads a private repository with the token that only its runner can read.
@@ -36,13 +36,15 @@ Exposed: the owner, whose code would change with no analysis and with fewer chec
 - Dependabot: it stays free on a private repository and is kept as it is.
 
 ## Stories
-- S-1 — fx check sast runs the pinned Opengrep and refuses an incomplete scan
-- S-2 — Our rules, one canary each, and a reviewed baseline
-- S-3 — The box runs the secret, supply-chain and audit checks outside the sandbox
-- S-4 — The box checks a private repository
 
 ## Notes
 **Design step skipped**: this request changes no screen.
+
+**Stories in mind** (the planner writes the list, with these four and this numbering, which the text below uses; all of component `kernel`):
+- S-1: `fx check sast` runs the pinned Opengrep and refuses an incomplete scan. Depends on none.
+- S-2: our rules, one canary each, and a reviewed baseline. Depends on S-1.
+- S-3: the box runs the secret, supply-chain, audit and gitleaks checks outside the sandbox. Depends on S-4 (same file, no other reason).
+- S-4: the box checks a private repository. Depends on none.
 
 **User decisions**, 2026-12-23, closed: going private is prepared first and the user makes the switch; the replacement of CodeQL must be free on a private repository; Opengrep with our own rules, as one layer beside the typed lint and the independent security review; CodeQL stays while the repository is public; the macOS tests run locally before a merge and no longer on hosted runners (P-27).
 
@@ -61,12 +63,14 @@ Exposed: the owner, whose code would change with no analysis and with fewer chec
 - `promisify(exec)` hides the shell from `shell-from-value`: confirmed. A plain rule on `promisify` of `exec`, with no data flow, finds the five forms tried (renamed imports included) and does not report `promisify(execFile)`. This repository has none today.
 
 **Decisions for the stories**
-- *The binary.* The kernel never downloads it. The version and one SHA-256 per platform sit in `packages/kernel/package.json`, beside the pin of Claude Code. The command finds `opengrep` in `PATH`, compares its digest with the pin, then runs it. The digests published by the release `v2.2.0` are `d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618` (macOS arm64), `135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca` (Linux arm64) and `c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74` (Linux x64).
-- *A complete scan.* The command gives the list of files itself, from `git ls-files`. It refuses when the scanned files are not exactly that list, when a rule was skipped, and on any error or warning other than the depth warning above (a list of what is allowed, not of what is forbidden). Before the tree, it scans the canaries with the same options and refuses when one is not found.
-- *The baseline*, `.factory/security/sast-baseline.yaml`: rule, path, the text of the line, and a reason. A new finding fails. An entry that matches nothing fails too, so the list can only shrink or be reviewed. No inline comment and no `fx gate override` accepts a finding.
+- *The binary.* The kernel never downloads it. The version and one SHA-256 per platform sit in `packages/kernel/package.json`, beside the pin of Claude Code. The command finds `opengrep` in `PATH`, compares its digest with the pin, then runs it. A platform is pinned only once a run on it was measured and recorded; any other one is refused with its own code, and nothing says that it works. Today that is macOS arm64 alone. Linux waits for the user's answer on the downloads (question 1), so the box and hosted CI run no `check sast` before that. The digests published by the release `v2.2.0` are `d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618` (macOS arm64), `135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca` (Linux arm64) and `c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74` (Linux x64).
+- *A complete scan.* The command gives the list of files itself, from `git ls-files`. It refuses when the scanned files are not exactly that list, when a rule was skipped, and on any error or warning other than the depth warning above (a list of what is allowed, not of what is forbidden). Before the tree, it scans the canaries with the same binary, the same options and the same rule files, and refuses when one is not found. One time limit covers the whole command, canaries included; reaching it is a refusal, whatever was found before.
+- *The baseline*, `.factory/security/sast-baseline.yaml`: rule, path, the text of the line, how many times that line is found in that file, and a reason. A new finding fails, and so does a second copy of an accepted line: the number must be exactly the one found. An entry that matches nothing fails too, so the list can only shrink or be reviewed. No inline comment and no `fx gate override` accepts a finding.
 - *The rules ship with the kernel*, with the canaries. The text of a canary is assembled when the test or the command runs, so no file of the repository holds a vulnerable sample.
-- *S-3 reads git objects, not the checked-out folder.* The runner's clone holds the commit: the manifests, workflows and texts are read with `git ls-tree` and `git cat-file`, by the kernel of `main`. No file of the tested folder is opened, no command of the commit runs. The audit needs `registry.npmjs.org` only: it runs in the install sandbox that exists, behind its registry proxy. A closed list of kernel checks is declared in `box/checks.yaml`. gitleaks, already pinned in the box, scans the commits that `main` does not have, with the configuration of `main`.
-- *S-4 uses the token the runner already has*, with one more right, "Contents: Read-only". git receives it through its environment, for the address of this repository only, never in an argument, a remote URL, a file of the clone or a log. A second token would mean a second rotation for no smaller exposure: the runner holds the code anyway.
+- *S-3 reads git objects, not the checked-out folder.* The runner's clone holds the commit: the manifests, workflows and texts are read with `git ls-tree` and `git cat-file`, by the kernel of `main`. No file of the tested folder is opened, no command of the commit runs. A closed list of kernel checks is declared in `box/checks.yaml`.
+- *The audit runs in an empty folder made by the kernel*, which holds one file: the lockfile of the commit. Measured on pnpm 10.32.1 with a control project: this file alone gives the same advisories as the whole project. The other files of a commit are not neutral: a `.pnpmfile.cjs` runs its code during `pnpm audit`, an `.npmrc` sends the request to another registry, `auditConfig` (in `package.json` or `pnpm-workspace.yaml`) hides an advisory, `packageManager` downloads and starts another pnpm. The exceptions come from `.factory/security/audit-allow.yaml` of `main`. The registry is given on the command line. The audit needs `registry.npmjs.org` only: it runs in the install sandbox that exists, behind its registry proxy. When the registry does not answer, pnpm gives a JSON error, which is a refusal.
+- *gitleaks*, already pinned in the box (8.30.1), scans the commits that `main` does not have (`main..sha`, merges included), with the configuration of `main` written in a file outside the clone. Measured: an inline comment `gitleaks:allow` hides a finding unless `--ignore-gitleaks-allow` is given; a `.gitleaksignore` in the scanned folder or in the current folder hides one too, and `--gitleaks-ignore-path` does not prevent it; a `.gitattributes` in the scanned folder hides the text of a file. So the scan names the git folder of the clone, not its checked-out files, and starts from an empty folder. A line `ERR` in its log is a refusal, because it ends with code 0 when its own `git` call fails.
+- *S-4 uses the token the runner already has*, with one more right, "Contents: Read-only". git receives it through its environment, for the address of this repository only, never in an argument, a remote URL, a file of the clone or a log. Only the fetch receives it, not the other git commands. git follows a redirect by default, and measured here it then asks the other host (curl 8.7.1 did not send it the token): redirects are switched off for this call, so a redirect is a failed fetch and no other host is asked. A second token would mean a second rotation for no smaller exposure: the runner holds the code anyway.
 
 **Committed by hand, outside the stories** (a story writes only under `packages/kernel`), reviewed in the pull request of the build: `box/versions.env` and `box/install.sh` (Opengrep in the box, checked by digest as gitleaks is; the authenticated clone and fetch; new recipe version), `box/checks.yaml` (`sast` and the kernel checks), `.factory/profiles/node-ts.yaml` (`fx check sast` as a request check), `.factory/security/sast-baseline.yaml`, `docs/install/factory-box.md` (the new right of the token), `docs/kernel/fx-commands.md`. Under `.github/`, after the user's yes only: one step in the job `secrets` of `ci.yml` while the repository is public.
 
@@ -76,7 +80,7 @@ Exposed: the owner, whose code would change with no analysis and with fewer chec
 |---|---|---|---|
 | Lint, types, unit and integration tests, mutation dry run, canaries of the gates | yes (today) | yes (`fx request check`) | yes |
 | macOS sandbox tests | no | yes (P-27) | no |
-| `check sast` | yes (S-1) | yes | no |
+| `check sast` | yes (S-1), once Linux is measured | yes | no |
 | `check secrets`, `check supply-chain`, `check audit`, gitleaks | yes (S-3) | gitleaks and secrets, in the git hooks | yes |
 | zizmor | no: the box refuses a commit that changes `.github/` | by hand, when `.github/` changes | yes |
 | CodeQL | no | no | stops |
@@ -94,10 +98,11 @@ Hosted CI on `main` only is about 50 merges a week of 6 minutes, so about 8 USD 
 
 **Threat model.** Guarded against, as mistakes by a person or an agent:
 - shell or program text built from a value, a shell started through a helper or `promisify`, a secret hashed with a fast hash, in a tracked JavaScript or TypeScript file, in the flows our rules can follow;
-- a scan that did not happen or was partial and looks green: missing, older or replaced binary, skipped folder, large or unparsable file, rule that did not load, inline ignore comment, ignore file in the repository, time limit;
+- a scan that did not happen or was partial and looks green: missing, older or replaced binary, skipped folder, large or unparsable file, rule that did not load, inline ignore comment, ignore file in the repository, time limit, platform never measured, second copy of an accepted line;
 - a commit in the box that carries a known secret, a version range, an unpinned action, or a dependency with a high advisory, once hosted CI no longer runs on it;
-- a commit that tries to use a kernel check of the box to run its code or read the token: the checks read git objects, run nothing of the commit, and the token folder stays hidden from every sandbox;
-- the token in an argument, a URL, a log, a record or a status.
+- a commit that tries to use a kernel check of the box to run its code or read the token: the checks read git objects, the audit sees the lockfile of the commit and nothing else of it, and the token folder stays hidden from every sandbox;
+- a commit that brings its own gitleaks configuration, ignore file or inline comment to hide a secret: none of them is read;
+- the token in an argument, a URL, a log, a record or a status, or sent to another host after a redirect.
 
 Not guarded against; the layer that covers each one is named:
 - the defects our rules do not describe (path traversal, SQL injection, SSRF, link following, unchecked input, flows deeper than 3 calls): the independent security review of each pull request, and new rules with lots 3.1 and 3.2;
@@ -110,16 +115,18 @@ Not guarded against; the layer that covers each one is named:
 - a push to `main` that skips every check: on the Free plan, no rule of GitHub. Today's rules do not stop it either for the owner's account, which may always bypass them, and every session pushes with that account. Agent runs cannot read its token (SEC-089);
 - a forged `factory-box/gate` status: anyone who can write statuses with the owner's account. Same limit as today;
 - a theft of the runner's token: it reads the code and writes statuses of this one repository, for 90 days at most;
+- a secret in a binary file or in a file name: gitleaks reads the text of the changes only. `check secrets` reads the tracked files whole; nothing covers a binary file removed before the last commit;
+- what the audit tells the npm registry: the names and versions of our dependencies, and the names of our package folders (`packages/core` and the like), measured on the lockfile of this repository. No code, no repository name and no package name of ours is in it. This is accepted: hosted CI sends the same today;
 - a new advisory published after the merge: Dependabot alerts.
 
-**To be checked in the build** (not verified today): Opengrep on Linux, in the box and under the command sandbox (`PATH` folders readable, enough memory with other checks); how a rule that hits its time limit is reported; `pnpm audit` through the registry proxy of the install sandbox; that "Contents: Read-only" is enough for `git fetch` (the official page read does not say it in words); how `dev` and the sessions in the box fetch a private repository.
+**To be checked in the build** (not verified today): Opengrep on Linux, in the box and under the command sandbox (`PATH` folders readable, enough memory with other checks), which decides whether Linux is pinned; how a rule that hits its time limit is reported; `pnpm audit` through the registry proxy of the install sandbox; that "Contents: Read-only" is enough for `git fetch` (the official page read does not say it in words); how `dev` and the sessions in the box fetch a private repository.
 
 **Questions for the user**, none blocks the specs:
 1. *Downloads.* Opengrep 2.2.0 from its official GitHub release: 176 MB on the Mac, 166 MB in the box, 162 MB for each hosted run while the repository is public. Recommended: yes for the Mac and the box, no for hosted CI, where CodeQL still runs.
 2. *Protection of `main` once private.* A: stay on Free, and the local merge script is the only gate (recommended now). B: GitHub Pro, which keeps the rules and gives 18 USD of Actions in place of 12; its price is shown in the account's billing settings and was not found on the official pages read. B adds little while every push uses the owner's account, which bypasses the rules. It becomes worth it with the machine account (SEC-096).
 3. *Hosted CI once private.* A: on `main` only, after the merge (recommended, about 8 USD a month, inside the included amount). B: on every pull request too, about 30 USD a month. C: none.
 
-**Order in the wave.** This lot blocks no other lot, and is cut first if W3 runs out of time. S-1 comes before S-2. S-3 and S-4 change the same file (`packages/kernel/src/loop/box-ci.ts`), so they are built one after the other.
+**Order in the wave.** This lot blocks no other lot, and is cut first if W3 runs out of time. S-4 is the only story the switch cannot do without: with no fetch, the box checks nothing. If W3 runs short, S-4, S-1 and S-2 are built before S-3. S-1 comes before S-2. S-3 and S-4 change the same file (`packages/kernel/src/loop/box-ci.ts`), so they are built one after the other, S-4 first.
 
 **Prior art** (read 2026-12-23):
 - Opengrep: release and digests (https://github.com/opengrep/opengrep/releases/tag/v2.2.0); cross-file rules need both `--enable-interfile` and `taint_interfile` (https://github.com/opengrep/opengrep/blob/main/docs/interfile/05-cli-and-tools.md); an ignore file could read outside the repository before 2.2.0 (https://github.com/opengrep/opengrep/security/advisories/GHSA-6m8v-5hp8-q8qm).
