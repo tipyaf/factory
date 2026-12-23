@@ -20,4 +20,4 @@ One level down, automatically, when either happens:
 The promotion counter for the lost level restarts at zero.
 
 ## Engine switch (ADR-0057)
-From W3 the Runner and headless Claude Code coexist behind one interface. Per agent: replay the same 10 stories on both, switch when the gate pass rate is at least equal and cost at most 1.2×. Recorded as a comparability group (ADR-0047).
+From W3 the Runner and headless Claude Code coexist behind one interface. Per agent: replay the same 10 stories on both, switch when the gate pass rate is at least equal and cost at most 1.2×. Recorded as a comparability group (ADR-0047). The comparison waits for a second engine ([ADR-0057](../decisions/ADR-0057-runner-switch-per-agent.md), amendment).

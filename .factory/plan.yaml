@@ -329,3 +329,63 @@ lots:
     depends_on: []
     estimate: { build_usd: 16, gates_usd: 2 }
     summary: "Small state records and a named actor for each decision (first W3 request, before lot 3.0; ruling R1 of the [W2 review](reviews/W2.md#7-rulings-and-decisions), before 2027-01-05): a `red`, `review_red` or accepted `ruling` record holds one fingerprint of the test folder and its commit in place of one hash per file, old records stay readable; an override, correction, retry, restart or amendment without a declared `FX_ACTOR` is refused before any write or paid run, and an agent run never inherits it"
+  - id: "3.0"
+    wave: W3
+    depends_on: ["3.0a"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "Security foundations, trimmed (about 4 stories): `fx check secrets` wired to the state records, the pull request text and the prompts; the supply-chain checks still missing; the specs gate refuses a W3 to W5 lot that cites no security item and warns above five stories; runbook, reviewer's security section, raw output folder mode and 30-day pruning. The secret loader is not in it"
+  - id: "3.1"
+    wave: W3
+    depends_on: ["3.0"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "Database as a copy of the state files ([ADR-0062](../decisions/ADR-0062-state-records-committed-with-landing.md), amendment of 2026-12-23; about 4 stories): the package `packages/core`, which depends on the kernel and never the reverse, with one module that opens the database; the migration command and the first schema, company id on the root tables; the importer (declared checkouts, never a story's worktree; key = record kind + SHA-256 of the line; full rescan); the rehearsal of the switch: the export equals the files"
+  - id: "3.2"
+    wave: W3
+    depends_on: ["3.1"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "Read-only API and event stream on a Unix socket ([ADR-0068](../decisions/ADR-0068-security-baseline.md), amendment of 2026-12-23; about 4 stories): route table, error format and input schemas; read routes for requests, stories, runs, gates and cost; the event stream (increasing ids, an epoch that changes when the copy is rebuilt, an explicit reset, bounded replay, a closed schema of ids with no free text); the socket. Criteria are tested in process; only the socket, its modes and a real client's reconnection are host tests, in one story"
+  - id: "3.3"
+    wave: W3
+    depends_on: ["3.0", "3.1"]
+    estimate: { build_usd: 22, gates_usd: 2 }
+    summary: "Runner: a second way to start the engine, in a container, set per agent and off by default (about 5 stories; stories 2 and 3 only if the container spike passes; only story 5 needs lot 3.1): 1 the start of the engine as an interface, 2 the container, 3 outgoing network through a logging proxy, 4 limits, with a wall-clock limit for both ways of starting (P-49), 5 the live state of a run in the database, and cleanup of dead rows at start"
+  - id: "3.4"
+    wave: W3
+    depends_on: []
+    estimate: { build_usd: 12, gates_usd: 2 }
+    summary: "Tests only, on the fragile loop files, before any new feature there (improvement 9 of the [W2 review](reviews/W2.md#7-rulings-and-decisions); about 3 stories). It may start as soon as a slot is free"
+  - id: "3.5"
+    wave: W3
+    depends_on: ["3.2", "3.3", "3.4"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "The core runs the chain (after checkpoint A2; improvement 5; about 4 stories): the scheduler as a service on real requests, and `fx` opens the pull request"
+  - id: "3.6"
+    wave: W3
+    depends_on: ["3.2", "3.3"]
+    estimate: { build_usd: 12, gates_usd: 2 }
+    summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; about 3 stories)"
+  - id: "3.7"
+    wave: W3
+    depends_on: ["3.2"]
+    estimate: { build_usd: 22, gates_usd: 2 }
+    summary: "Error ledger with flaky-test detection (UN-5, P-1; ADR-0043), alerts (ADR-0028), measurement and comparability groups (ADR-0047), usage limits and usage-aware scheduling (UN-11, P-13), read from the copy (after checkpoint A2; user; about 5 stories)"
+  - id: "3.8"
+    wave: W3
+    depends_on: ["3.5"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "One state folder per request, one reader, and a `landed` record that names its commit (P-46, agreed by the user; improvement 6; about 4 stories)"
+  - id: "3.9"
+    wave: W3
+    depends_on: ["3.5"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 4 stories)"
+  - id: "3.10"
+    wave: W3
+    depends_on: ["3.8"]
+    estimate: { build_usd: 17, gates_usd: 2 }
+    summary: "Merge queue and automatic merge, built switched off (user; P-6, ADR-0016; about 4 stories)"
+  - id: "3.11"
+    wave: W3
+    depends_on: ["3.6", "3.7", "3.9", "3.10"]
+    estimate: { build_usd: 8, gates_usd: 1 }
+    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). A lot that is cut leaves its dependencies"
