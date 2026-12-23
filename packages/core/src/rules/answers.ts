@@ -35,9 +35,15 @@ export interface TargetRow {
 }
 
 const CHECK_LIFE_MS = 5000;
+export const CHECK_TIMEOUT_MS = 30_000;
 
 export function checkUsable({ startedAt, importId }: Pick<CopyCheck, "startedAt" | "importId">, now: number, wanted: number | null): boolean {
   return now - startedAt <= CHECK_LIFE_MS && importId === wanted;
+}
+
+/** The timer of the limit cannot run during synchronous work, so the time is compared too. */
+export function checkLate(startedAt: number, now: number): boolean {
+  return now - startedAt >= CHECK_TIMEOUT_MS;
 }
 
 export function copyHeader({ report, checkedAt }: CopyCheck, view: CopyView) {

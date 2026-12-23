@@ -1,8 +1,6 @@
-import { type CopyCheck, checkUsable } from "../rules/answers.ts";
+import { CHECK_TIMEOUT_MS, type CopyCheck, checkLate, checkUsable } from "../rules/answers.ts";
 import type { StatusReport } from "../rules/status.ts";
 import type { Clock } from "./api.ts";
-
-const CHECK_TIMEOUT_MS = 30_000;
 
 export interface CopyCheckOptions {
   readonly status: () => Promise<StatusReport>;
@@ -24,7 +22,7 @@ export function createCopyCheck({ status, lastImport, clock }: CopyCheckOptions)
         ended = true;
         cancel();
         running = undefined;
-        last = { ...started, report };
+        last = { ...started, report: checkLate(started.startedAt, clock.steady()) ? null : report };
         resolve(last);
       };
       const cancel = clock.after(CHECK_TIMEOUT_MS, () => {
