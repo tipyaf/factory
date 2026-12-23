@@ -7,7 +7,7 @@ import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { nextRunId } from "../../../src/measure/record.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
-import { FIXTURES, fakeClaude, jsonLines, STEPS, SUCCESS_OUTPUT, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { FIXTURES, fakeClaude, git, jsonLines, PROJECT_FILES, STEPS, SUCCESS_OUTPUT, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const INPUT = {
   agent: "test-author",
@@ -23,7 +23,7 @@ const INPUT = {
 const saved = { ...process.env };
 
 afterEach(() => {
-  for (const key of ["FX_CLAUDE_BIN", "FX_FAKE_CLAUDE", "GH_TOKEN"]) {
+  for (const key of ["FX_CLAUDE_BIN", "FX_FAKE_CLAUDE", "FX_CONTEXT_KILL_GRACE_MS", "GH_TOKEN"]) {
     if (saved[key] === undefined) Reflect.deleteProperty(process.env, key);
     else process.env[key] = saved[key];
   }
@@ -254,6 +254,104 @@ describe("REQ-057/S-4 raw engine outputs are private and pruned", () => {
       await expectRawDirRefused(root);
       expect(await readdir(join(linked, "raw"))).toEqual([old]);
       expect(await modeOf(join(linked, "raw"))).toBe(0o755);
+    });
+  });
+});
+
+const PROJECT_FILE = ".factory/project.yaml";
+const RUNS = ".factory/state/runs.jsonl";
+
+const INIT = JSON.stringify({ type: "system", subtype: "init", session_id: "s-1", model: "claude-opus-5-5", claude_code_version: "2.1.307", tools: [] });
+const TURN = JSON.stringify({
+  type: "assistant",
+  message: { id: "m1", model: "claude-opus-5-5", role: "assistant", content: [{ type: "text", text: "OK" }], usage: { input_tokens: 2, output_tokens: 10 }, stop_reason: null },
+  parent_tool_use_id: null,
+  session_id: "s-1",
+});
+const RESULT = JSON.stringify({
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  duration_ms: 1500,
+  num_turns: 1,
+  total_cost_usd: 0.5,
+  session_id: "s-1",
+  modelUsage: { "claude-opus-5-5": { inputTokens: 2, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } },
+});
+
+/** Writes `runner` in the project file of the main checkout, and the widest limits in the one of a story worktree, which is returned. */
+async function limitedWorktree(repo: StoryRepo, runner: string): Promise<string> {
+  const worktree = join(repo.worktrees, "REQ-010-S-1");
+  await git(["worktree", "add", "-q", "-b", "fx/REQ-010/S-1", worktree], repo.root);
+  const project = PROJECT_FILES[PROJECT_FILE] ?? "";
+  await writeFile(join(repo.root, PROJECT_FILE), `${project}runner: ${runner}\n`);
+  await writeFile(join(worktree, PROJECT_FILE), `${project}runner: { time_minutes: 1440, output_mb: 100 }\n`);
+  return worktree;
+}
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Runs one fake engine to its limit and expects the refusal `code`; returns the line of the run, its raw output and the fake's log. */
+async function expectStopped(runner: string, run: FakeRun, code: string): Promise<{ record: Record<string, unknown>; raw: string; log: Record<string, unknown>[] }> {
+  return withStoryRepo(async (repo) => {
+    const workdir = await limitedWorktree(repo, runner);
+    const fake = await fakeClaude(join(repo.root, "..", "fake"), [run]);
+    Object.assign(process.env, fake.env);
+    const result = await runAgentOnce({ ...INPUT, root: repo.root, workdir });
+    const log = await fake.calls();
+    const pid = Number(log.find((call) => "prompt" in call)?.["pid"]);
+    expect(pid).toBeGreaterThan(0);
+    expect(running(pid)).toBe(false);
+    expect(result.ok ? [] : result.problems.map((item) => item.code)).toEqual([code]);
+    expect(await fake.prompts()).toHaveLength(1);
+    const records = await jsonLines(repo.root, RUNS);
+    expect(records).toHaveLength(1);
+    const record = records[0] ?? {};
+    expect(record["status"]).toBe("incomplete");
+    expect(record["reason"]).toMatchObject({ code });
+    return { record, raw: await readFile(join(repo.root, String(record["raw_ref"])), "utf8"), log };
+  });
+}
+
+describe("REQ-061/S-1 a run over a limit", () => {
+  it("REQ-061/S-1/AC-4 ends, records and refuses a run over the time or the output limit of the main checkout", async () => {
+    process.env["FX_CONTEXT_KILL_GRACE_MS"] = "300";
+    const late = await expectStopped("{ time_minutes: 0.05 }", { stream: [{ line: INIT }, { line: TURN }], ignoreTerm: true, linger: 15_000 }, "RUN_TIME_LIMIT");
+    expect(late.log.some((call) => call["signal"] === "SIGTERM")).toBe(true);
+    expect(late.raw).toBe(`${INIT}\n${TURN}\n`);
+    expect(late.record["cost_reported"]).toBeNull();
+    expect(late.record["tokens"]).toMatchObject({ input: 2, output: 10 });
+
+    const loud = await expectStopped("{ output_mb: 0.001 }", { stream: [{ line: INIT }, { line: RESULT }, { line: "x".repeat(5000), delayMs: 300 }], linger: 15_000 }, "RUN_OUTPUT_LIMIT");
+    expect(loud.raw.startsWith(`${INIT}\n${RESULT}\n`)).toBe(true);
+    expect(Buffer.byteLength(loud.raw)).toBeLessThanOrEqual(1048);
+    expect(loud.record["cost_reported"]).toBe(0.5);
+  });
+
+  it("REQ-061/S-1/AC-4 starts no run when the version never comes or the runner block is wrong", async () => {
+    await withStoryRepo(async (repo) => {
+      const workdir = await limitedWorktree(repo, "{ time_minutes: 0.02 }");
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{}]);
+      const silent = join(repo.root, "..", "silent-claude");
+      await writeFile(silent, `#!/bin/sh\ncase "$*" in *--version*) exec sleep 10 ;; esac\nexec "${String(fake.env["FX_CLAUDE_BIN"])}" "$@"\n`, { mode: 0o755 });
+      Object.assign(process.env, fake.env, { FX_CLAUDE_BIN: silent });
+      const mute = await runAgentOnce({ ...INPUT, root: repo.root, workdir });
+      expect(mute.ok ? [] : mute.problems.map((item) => item.code)).toEqual(["ENGINE_VERSION_TIMEOUT"]);
+
+      await writeFile(join(repo.root, PROJECT_FILE), `${PROJECT_FILES[PROJECT_FILE] ?? ""}runner: { time_minute: 1 }\n`);
+      Object.assign(process.env, fake.env);
+      const wrong = await runAgentOnce({ ...INPUT, root: repo.root, workdir });
+      expect(wrong.ok ? [] : wrong.problems.map((item) => item.code)).toEqual(["RUNNER_CONFIG_INVALID"]);
+
+      expect(await fake.prompts()).toEqual([]);
+      expect(await jsonLines(repo.root, RUNS)).toEqual([]);
     });
   });
 });
