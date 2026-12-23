@@ -1,11 +1,12 @@
 import { chmod, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { git } from "../git/git.ts";
+import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readSteps } from "../state/steps.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
 import { compareHostTests, compareTests, digestProblems, redBaseline, testsFingerprint } from "../story/integrity.ts";
+import type { TestsRecord } from "../story/steps.ts";
 import { hostFolder, isHostTest } from "../story/host-tests.ts";
 import { branchProblems } from "../story/land.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -22,6 +23,14 @@ export async function checkStoryBranch(context: StoryContext, before?: string): 
 
 function testDir(context: StoryContext): string {
   return `${context.componentPath}/test`;
+}
+
+/** What a red, fix round or ruling record holds of the test files; to call after the step's commit, on a clean worktree. */
+export async function testsRecord(context: StoryContext): Promise<TestsRecord> {
+  const worktree = context.names.worktree;
+  const files = await fingerprintFiles(worktree, await filesUnder(worktree, testDir(context)));
+  const commit = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
+  return { fingerprint: testsFingerprint(withoutHost(files, context.componentPath)), commit };
 }
 
 /** Compares the files under the component's `test/` folder with those of the red commit (REQ-004/S-4). */
