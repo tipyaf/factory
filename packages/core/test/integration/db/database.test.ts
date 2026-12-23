@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../../src/db/database.ts";
 import type { OpenOrder, OpenReport } from "../../support/open-when-told.ts";
 
@@ -94,6 +94,30 @@ function refused(result: OpenResult): readonly Problem[] {
   return result.problems;
 }
 
+/** Opens with a node:sqlite that ignores `defensive`, as it does an unknown option; gives the connections made. */
+async function openWithoutDefensive(options: Parameters<typeof openDatabase>[0]): Promise<{ result: OpenResult; connections: readonly DatabaseSync[] }> {
+  const connections: DatabaseSync[] = [];
+  class Undefended extends DatabaseSync {
+    constructor(...[path, settings]: ConstructorParameters<typeof DatabaseSync>) {
+      super(path, { ...settings, defensive: false });
+      connections.push(this);
+    }
+
+    override enableDefensive(): void {
+      // Ignored, like the option.
+    }
+  }
+  vi.resetModules();
+  vi.doMock("node:sqlite", async (original) => ({ ...(await original<typeof import("node:sqlite")>()), DatabaseSync: Undefended }));
+  try {
+    const fresh = await import("../../../src/db/database.ts");
+    return { result: fresh.openDatabase(options), connections };
+  } finally {
+    vi.doUnmock("node:sqlite");
+    vi.resetModules();
+  }
+}
+
 /** The next message of the child; an exit before it is an error that holds what the child wrote. */
 async function nextMessage(child: ChildProcess, stderr: () => string): Promise<unknown> {
   const stop = new AbortController();
@@ -139,7 +163,7 @@ afterEach(() => {
 });
 
 describe("REQ-059/S-1 openDatabase", () => {
-  it("REQ-059/S-1/AC-2 a new database is private, has the required settings and opens again", () => {
+  it("REQ-059/S-1/AC-2 a new database is private, has the required settings and opens again", async () => {
     const home = newHome();
     const folder = join(home, ".local", "share", "factory");
     const file = join(folder, "factory.db");
@@ -160,6 +184,12 @@ describe("REQ-059/S-1 openDatabase", () => {
         database.close();
       }
       opened(openDatabase({ folder, home, create: false })).close();
+
+      const { result, connections } = await openWithoutDefensive({ folder, home, create: false });
+      expect(connections.length).toBeGreaterThan(0);
+      if (result.ok) result.database.close();
+      expect(result.ok ? [] : codesOf(result.problems)).toEqual(["DATABASE_SETTING"]);
+      expect(connections.filter((connection) => connection.isOpen)).toEqual([]);
     } finally {
       process.umask(umask);
     }
@@ -266,6 +296,26 @@ describe("REQ-059/S-1 openDatabase", () => {
     expect(problems[0]?.message).toMatch(/\b26\b/);
     expect(problems[0]?.message).not.toMatch(/not a database/i);
     expect(snapshot(home)).toEqual(before);
+  });
+
+  it("REQ-059/S-1/AC-3 a factory.db of one byte and a data folder below a link that loops are refused and left as they are", () => {
+    const byteHome = newHome();
+    const byteFolder = privateFolder(join(byteHome, "factory"));
+    writeWithMode(join(byteFolder, "factory.db"), "x", 0o600);
+    const loopHome = newHome();
+    symlinkSync("loop", join(loopHome, "loop"));
+
+    const before = [snapshot(byteHome), snapshot(loopHome)];
+    const byte = openDatabase({ folder: byteFolder, home: byteHome, create: true });
+    if (byte.ok) byte.database.close();
+    const loop = openDatabase({ folder: join(loopHome, "loop", "factory"), home: loopHome, create: true });
+    if (loop.ok) loop.database.close();
+
+    // Soft, so that one refusal that is missing does not hide the other.
+    expect.soft(byte.ok ? [] : codesOf(byte.problems), "one byte").toEqual(["DATABASE_FAILED"]);
+    expect.soft(byte.ok ? "" : byte.problems[0]?.message, "one byte").toMatch(/\b26\b/);
+    expect.soft(loop.ok ? [] : codesOf(loop.problems), "a link that loops").toContain("DATA_PATH_LINK");
+    expect.soft([snapshot(byteHome), snapshot(loopHome)]).toEqual(before);
   });
 
   it("REQ-059/S-1/AC-4 three processes that open each of 20 new databases at once all succeed in WAL mode", async () => {

@@ -70,6 +70,21 @@ describe("REQ-059/S-1 lint of packages/core", () => {
       [DATABASE, call("prepare", '"SELECT * FROM " + name')],
       [DATABASE, call("prepare", "build()")],
       [DATABASE, call("exec", "name")],
+      [DATABASE, call("prepare", "name as string")],
+      [DATABASE, call("prepare", "name!")],
+      [DATABASE, call("prepare", "`SELECT * FROM ${name}` as string")],
+      [DATABASE, call("prepare", "name").replace("database.prepare(", 'database["prepare"](')],
+      [CORE_IMPORT, "export const read = (text: string): unknown => (JSON as { parse(text: string): unknown }).parse(text);\n"],
+      [CORE_IMPORT, 'export const value: unknown = JSON!.parse("1");\n'],
+      [CORE_IMPORT, 'export const value: unknown = JSON[`parse`]("1");\n'],
+      [CORE_IMPORT, 'export const value: unknown = globalThis["JSON"].parse("1");\n'],
+      [CORE_IMPORT, 'export const yaml = await import("yaml");\n'],
+      [CORE_DB, 'export const yaml = await import("yaml");\n'],
+      [KERNEL, 'export { openDatabase } from "../../../kernel/../core/src/db/database.ts";\n'],
+      [KERNEL, 'export { openDatabase } from "../../src/../../core/src/db/database.ts";\n'],
+      [KERNEL, 'export const core = await import("../../../kernel/../core/src/db/database.ts");\n'],
+      [CORE_IMPORT, 'const { "getBuiltinModule": load } = process;\nexport const sqlite = load("node:sqlite");\n'],
+      [CORE_IMPORT, 'export const sqlite = process[`getBuiltinModule`]("node:sqlite");\n'],
     ];
     const missed: string[] = [];
     for (const [path, text] of refused) {
