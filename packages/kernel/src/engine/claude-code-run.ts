@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,9 +25,12 @@ import { hostFolder } from "../story/host-tests.ts";
 import { stopHookCommand } from "../story/red-check.ts";
 import { pathProblems, sandboxProblems } from "../story/sandbox.ts";
 import { limitedOutput, limitReason } from "../story/run-limits.ts";
+import { runName, type LiveRun } from "../story/live-run.ts";
 import { readRunnerSettings, type RunnerSettings } from "../story/runner-settings.ts";
 import { buildInvocation } from "./invocation.ts";
+import { processFacts } from "./live-files.ts";
 import { execute } from "./process.ts";
+import { startEngine } from "./start.ts";
 import { agentPathOf, agentSandboxInput, hiddenPaths, makeTempDir, readablePaths, removeTempDir, withRealPaths } from "./sandbox-paths.ts";
 
 export { endProcessGroup } from "./process.ts";
@@ -34,6 +38,8 @@ export { endProcessGroup } from "./process.ts";
 type Json = Readonly<Record<string, unknown>>;
 
 const VERSION_TIME_MS = 30_000;
+/** The folder of the kernel's files in a container: the agent's commands see nothing of it. */
+const CONTAINER_KERNEL_FOLDER = "/run/factory";
 
 function leftProcess(): Problem {
   return problem("AGENT_PROCESS_LEFT", "a process of the agent is still running after its run; nothing was read", 1);
@@ -83,7 +89,7 @@ function withoutResult(stdout: string): string {
 }
 
 /** The events of a run as they are read, and what the context asks of the engine (REQ-035/S-4). */
-class LiveRun {
+class ContextWatch {
   readonly events: Json[] = [];
   readonly given: string[] = [];
   stop: ContextStop | null = null;
@@ -174,6 +180,14 @@ async function prepareRawDir(root: string): Promise<Problem[]> {
   return [];
 }
 
+/** What the live file says of this run. */
+async function liveRunOf(input: AgentInput, runner: LiveRun["runner"], timeMs: number): Promise<LiveRun> {
+  const at = new Date().toISOString();
+  const name = runName({ checkout: await realpath(input.root), at, random: randomBytes(4).toString("hex") });
+  const facts = await processFacts();
+  return { format: 1, name, target: input.target, step: input.step, agent: input.agent, runner, started_at: at, time_limit_ms: timeMs, pid: process.pid, process_start: facts(process.pid).start };
+}
+
 /** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
@@ -191,7 +205,9 @@ export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Pro
 }
 
 async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readonly string[], tempDir: string, hidden: readonly string[]): Promise<AgentResult> {
-  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => "");
+  // the main checkout's file alone: the worktree's is the agent's to change
+  const projectText = await readFile(join(input.root, ".factory", "project.yaml"), "utf8").catch(() => null);
+  if (projectText === null) return { ok: false, problems: [problem("PROJECT_UNREADABLE", ".factory/project.yaml of the main checkout is absent or cannot be read", 1)] };
   const caps = readCostCaps(projectText);
   const unparsed = caps.problems.filter((item) => item.code === "PROJECT_INVALID");
   if (unparsed.length > 0) return { ok: false, problems: unparsed };
@@ -207,23 +223,42 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const hooksDir = worktreeRun ? await hooksDirOf(input.root) : "/dev/null";
   const extra = worktreeRun ? worktreeProtectedPaths({ root: input.root, worktree: input.workdir, hooksDir }) : [];
   const extraReadOnly = extra.map((path) => (path.endsWith("/.gitmodules") ? ".gitmodules" : `${path.slice(input.workdir.length + 1)}/**`));
-  const stopHook = input.stopCheck === undefined ? undefined : stopHookCommand({ node: process.execPath, main: fileURLToPath(new URL("../cli/main.ts", import.meta.url)), target: input.stopCheck.target, root: input.root });
-  if (input.stopCheck !== undefined && stopHook === undefined) return { ok: false, problems: [problem("AGENT_STOP_CHECK_TARGET", `${input.stopCheck.target} is not a story target; no stop hook`, 1)] };
+  const kind = runner.settings.runners[input.agent] ?? "direct";
+  // no Stop hook in a container: the main checkout it would call is absent there
+  const stopCheck = kind === "container" ? undefined : input.stopCheck;
+  const stopHook = stopCheck === undefined ? undefined : stopHookCommand({ node: process.execPath, main: fileURLToPath(new URL("../cli/main.ts", import.meta.url)), target: stopCheck.target, root: input.root });
+  if (stopCheck !== undefined && stopHook === undefined) return { ok: false, problems: [problem("AGENT_STOP_CHECK_TARGET", `${stopCheck.target} is not a story target; no stop hook`, 1)] };
   const secrets = await loadSecretRules(input.root);
   if ("problems" in secrets) return { ok: false, problems: secrets.problems };
   const rawProblems = await prepareRawDir(input.root);
   if (rawProblems.length > 0) return { ok: false, problems: rawProblems };
   const masked = await maskedInput(input, secrets.rules, readLoopConfig(projectText).level);
-  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
-  const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);
+  const protectedPaths = worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [];
+  const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths, bin, readablePaths: readable, hiddenPaths: kind === "container" ? [CONTAINER_KERNEL_FOLDER] : hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
+  const live = input.context === undefined ? null : new ContextWatch(input.context, input.restarts ?? 0);
   const lines: string[] = [];
   const onLine = (line: string): boolean => {
     lines.push(line);
     return live?.onLine(line) ?? false;
   };
-  await hooks.onStart?.();
-  const { command, args, cwd, stdin, env } = invocation;
-  const result = await execute({ command, args, cwd, stdin, env, detached: input.context?.mode === "enforce", reap: input.reapProcesses === true, limits: runner.settings, onLine });
+  const started = await startEngine(kind, {
+    run: await liveRunOf(input, kind, runner.settings.timeMs),
+    root: input.root,
+    workdir: input.workdir,
+    invocation,
+    readablePaths: readable,
+    protectedPaths,
+    settings: runner.settings,
+    detached: input.context?.mode === "enforce",
+    reap: input.reapProcesses === true,
+    onLine,
+    ready: async () => {
+      await hooks.onStart?.();
+    },
+    mask: (text) => maskSecrets(text, secrets.rules).text,
+  });
+  if (!started.ok) return { ok: false, problems: started.problems };
+  const result = started.end;
   const limit = result.limit === null ? null : limitReason(result.limit, runner.settings);
   if (result.left && limit === null) return { ok: false, problems: [leftProcess()] };
   const at = new Date().toISOString();

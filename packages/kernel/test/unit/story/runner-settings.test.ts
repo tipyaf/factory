@@ -50,3 +50,58 @@ describe("REQ-061/S-1 the runner block", () => {
     expect(read(project("runner:", "  time_minutes: 0.00001", "  output_mb: 0.0000001"))).toEqual({ timeMs: 1, outputBytes: 1, codes: [] });
   });
 });
+
+const readRunners = readRunnerSettings as unknown as (text: string) => {
+  readonly settings: { readonly runners: Readonly<Record<string, string>> };
+  readonly problems: readonly Problem[];
+};
+
+describe("REQ-061/S-2 the runner of an agent", () => {
+  it("REQ-061/S-2/AC-1 gives container to the agent that asks for it, and direct is the way of the others", () => {
+    const none: readonly string[] = [
+      project(),
+      project("agents:"),
+      project("agents:", "  developer:"),
+      project("agents:", "  developer: { model: opus@latest, effort: high, cache_ttl: 5m }"),
+      project("agents:", "  developer: { runner: direct }"),
+    ];
+    for (const text of none) {
+      const { settings, problems } = readRunners(text);
+      expect(problems, text).toEqual([]);
+      expect(settings.runners["developer"] ?? "direct", text).toBe("direct");
+    }
+    const { settings, problems } = readRunners(project("agents:", "  developer: { model: opus@latest, runner: container }"));
+    expect(problems).toEqual([]);
+    expect(settings.runners["developer"]).toBe("container");
+    expect(settings.runners["reviewer"] ?? "direct").toBe("direct");
+  });
+
+  it("REQ-061/S-2/AC-1 canary: refuses a misspelt value, key or agent by name, and a verifier in a container", () => {
+    const wrong: readonly (readonly [readonly string[], readonly string[]])[] = [
+      [["agents:", "  developer: { runner: podman }"], ["developer", "runner"]],
+      [["agents:", "  developer: { runer: container }"], ["developer", "runer"]],
+      [["agents:", "  develper: { runner: container }"], ["develper", "runner"]],
+      [["agents:", "  developer: container"], ["developer"]],
+      [["agents: container"], ["agents"]],
+    ];
+    for (const [lines, names] of wrong) {
+      const { problems } = readRunners(project(...lines));
+      expect(problems.map((item) => item.code), lines.join("\n")).toEqual(["AGENT_RUNNER_INVALID"]);
+      for (const name of names) expect(problems[0]?.message).toContain(name);
+    }
+    const { problems } = readRunners(project("agents:", "  verifier: { runner: container }"));
+    expect(problems.map((item) => item.code)).toEqual(["AGENT_RUNNER_VERIFIER"]);
+    expect(problems[0]?.message).toContain("main checkout");
+    // A tagged collection is refused or read as the map it holds: it never leaves the agent direct without a word.
+    const tagged: readonly string[] = [
+      project("agents:", "  developer: !!omap [ runner: container ]"),
+      project("agents: !!omap [ developer: { runner: container } ]"),
+      project("agents:", "  developer: !!set { runner, container }"),
+    ];
+    const silentlyDirect = tagged.filter((text) => {
+      const result = readRunners(text);
+      return result.problems.length === 0 && result.settings.runners["developer"] !== "container";
+    });
+    expect(silentlyDirect).toEqual([]);
+  });
+});
