@@ -1,6 +1,13 @@
-import { realpath } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { lstat, readFile, readlink, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { normalize } from "node:path/posix";
+import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../../check/secrets.ts";
+import { oneLine } from "../../check/supply-chain.ts";
+import { git } from "../../git/git.ts";
+import { scannedDiff } from "../../loop/state-commit.ts";
+import { checkAudit, checkSupplyChain } from "../../loop/supply-chain.ts";
+import { loadSecretRules } from "../../state/secret-rules.ts";
+import type { Problem } from "../../spec/read.ts";
 import { advisoryFindings, unreviewedStories } from "../../check/debt.ts";
 import { readSteps } from "../../state/steps.ts";
 import { checkCoverage, testTitles, type CoverageStory, type TestTitle } from "../../check/coverage.ts";
@@ -13,7 +20,8 @@ import { nodeFs } from "../node-fs.ts";
 import { impactedTestFiles } from "../../loop/story-tests.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn>\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit\n";
+const SECRETS_USAGE = "usage: fx check secrets [--staged | --stdin | --files [<path> ...]] [--json]\n";
 const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
 
 async function testFiles(dir: string): Promise<string[]> {
@@ -88,6 +96,117 @@ async function debt(context: CommandContext, json: boolean, requested: readonly 
   return EXIT.ok;
 }
 
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** The whole text of each file, a missing one skipped; throws when one exists and cannot be read. */
+async function fileInputs(base: string, paths: readonly string[], linksAsPaths: boolean): Promise<SecretInput[]> {
+  const inputs: SecretInput[] = [];
+  for (const name of paths) {
+    const path = resolve(base, name);
+    try {
+      const info = linksAsPaths ? await lstat(path) : undefined;
+      // A folder among the tracked files is a submodule: it has no text here.
+      if (info?.isDirectory() === true) continue;
+      const text = info?.isSymbolicLink() === true ? await readlink(path) : await readFile(path, "utf8");
+      inputs.push({ name, file: true, line: 1, text });
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+  }
+  return inputs;
+}
+
+async function standardInput(): Promise<SecretInput[]> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Buffer));
+  return [{ name: "standard input", file: false, line: 1, text: Buffer.concat(chunks).toString("utf8") }];
+}
+
+async function secretInputs(root: string, mode: string | undefined, paths: readonly string[]): Promise<{ inputs: SecretInput[] } | { problems: readonly Problem[] }> {
+  if (mode === "--stdin") return { inputs: await standardInput() };
+  if (mode === "--files") return { inputs: await fileInputs(process.cwd(), paths, false) };
+  if (mode === "--staged") {
+    const made = await scannedDiff(root, ["--cached"]);
+    return "problems" in made ? made : { inputs: diffInputs(made.diff) };
+  }
+  const listed = await git(["ls-files", "--deduplicate", "-z"], root);
+  if (listed.code !== 0) return { problems: [{ code: "SECRET_SCAN_FAILED", message: `git ls-files ended with code ${String(listed.code)}`, line: 1 }] };
+  return { inputs: await fileInputs(root, listed.stdout.split("\0").filter((path) => path !== ""), true) };
+}
+
+/** `fx check secrets`: the secrets of the tracked files, the index, some files or standard input (REQ-057/S-1). */
+async function secrets(context: CommandContext, json: boolean, args: readonly string[]): Promise<number> {
+  const [mode, ...paths] = args;
+  const known = mode === undefined || mode === "--staged" || mode === "--stdin" || mode === "--files";
+  if (!known || (mode === "--files" ? paths.some((path) => path.startsWith("--")) : paths.length > 0)) {
+    context.stderr(SECRETS_USAGE);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const report = (problems: readonly object[], inputs: number, lines: readonly string[]): void => {
+    context.stdout(json ? JSON.stringify({ problems, inputs }) + "\n" : lines.map((line) => `${line}\n`).join(""));
+  };
+  const line = (item: Problem, name: string): string => `${name}:${String(item.line)} ${item.code} ${item.message}`;
+  const loaded = await loadSecretRules(root);
+  if ("problems" in loaded) {
+    report(loaded.problems, 0, loaded.problems.map((item) => line(item, item.path ?? "")));
+    return EXIT.problems;
+  }
+  const read = await secretInputs(root, mode, paths);
+  if ("problems" in read) {
+    report(read.problems, 0, read.problems.map((item) => `${item.code} ${item.message}`));
+    return EXIT.usage;
+  }
+  const findings = findSecrets(read.inputs, loaded.rules);
+  const found = secretProblems(findings).map((item, index) => ({ item, finding: findings[index] }));
+  const count = read.inputs.length;
+  report(
+    found.map(({ item, finding }) => ({ ...item, detector: finding?.detector, fingerprint: finding?.fingerprint })),
+    count,
+    [...found.map(({ item, finding }) => line(item, finding?.name ?? "")), `${String(findings.length)} secrets in ${String(count)} inputs`],
+  );
+  return findings.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
+/** `fx check supply-chain` and `fx check audit`: what the security baseline forbids (REQ-057/S-2). */
+async function supply(context: CommandContext, json: boolean, action: "supply-chain" | "audit", args: readonly string[]): Promise<number> {
+  if (args.length > 0) {
+    context.stderr(`usage: fx check ${action} [--json]\n`);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const line = (item: Problem): string => oneLine(`${item.path === undefined ? "" : `${item.path}:${String(item.line)} `}${item.code} ${item.message}`);
+  const print = (value: object, lines: readonly string[]): void => {
+    context.stdout(json ? JSON.stringify(value) + "\n" : lines.map((text) => `${text}\n`).join(""));
+  };
+  if (action === "audit") {
+    const { problems, excepted } = await checkAudit(root);
+    print({ problems, excepted }, [...problems.map(line), ...excepted.map((id) => `excepted ${id}`), `${String(problems.length)} problems`]);
+    return problems.length === 0 ? EXIT.ok : EXIT.problems;
+  }
+  const checked = await checkSupplyChain(root);
+  if (!checked.ok) {
+    context.stderr(`${checked.message}\n`);
+    return EXIT.usage;
+  }
+  const { problems, files } = checked;
+  print({ problems, files }, [...problems.map(line), `${String(problems.length)} problems in ${String(files)} files`]);
+  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
 export const checkCommand: Command = {
   name: "check",
@@ -97,6 +216,8 @@ export const checkCommand: Command = {
     const [action, ...requested] = context.args.filter((arg) => arg !== "--json");
     if (action === "impacted") return impacted(context, json, requested);
     if (action === "debt") return debt(context, json, requested);
+    if (action === "secrets") return secrets(context, json, requested);
+    if (action === "supply-chain" || action === "audit") return supply(context, json, action, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

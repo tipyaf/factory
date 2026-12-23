@@ -1,2 +1,8 @@
 packages:
   - packages/*
+
+# A release younger than 3 days (4320 minutes) is refused when the lockfile is resolved (ADR-0068, SEC-113).
+minimumReleaseAge: 4320
+
+# No dependency may run a build script at install; a name is added here only after review (SEC-097).
+onlyBuiltDependencies: []

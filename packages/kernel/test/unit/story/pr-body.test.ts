@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addedDependencies } from "../../../src/check/added-dependencies.ts";
 import type { RunRecord } from "../../../src/measure/record.ts";
 import { prBody } from "../../../src/story/pr-body.ts";
 
@@ -90,5 +91,36 @@ describe("REQ-022/S-4 the body of a request's pull request", () => {
     expectInOrder(body, ["| green | 1 | 0.20 |", "| red | 1 | 0.10 |", "| total | 2 | 0.30 |"]);
     expect(body).not.toContain("specs gate (verify)");
     expect(lines(body).slice(-2)).toEqual(["- unit tests: pass", "- coverage: fail"]);
+  });
+});
+
+describe("REQ-057/S-2 the pull request body lists the added dependencies", () => {
+  it("REQ-057/S-2/AC-4 adds the section before the checks, and nothing for an empty list", () => {
+    const input = { request: "REQ-010", title: "Arithmetic", stories: STORIES, runs: [], checks: [{ name: "unit tests", ok: true }] };
+    const dependencies = [
+      { name: "@scope/fresh", version: "3.1.0", isNew: true },
+      { name: "alpha", version: "2.0.0", isNew: false },
+    ];
+    expectInOrder(prBody({ ...input, dependencies }), [
+      "### Dependencies added to the lockfile",
+      "- `@scope/fresh` 3.1.0 (new)",
+      "- `alpha` 2.0.0 (new version)",
+      "### Checks",
+    ]);
+
+    expect(prBody({ ...input, dependencies: [] })).toBe(prBody(input));
+  });
+
+  it("REQ-057/S-2/AC-4 a lockfile key writes no Markdown of its own in the body", () => {
+    const payload = "![x](https://evil.test/p.png) @someone fixes #1";
+    for (const key of [`evil@1.0.0 ${payload}`, `evil@1.0.0\` ${payload} \``]) {
+      const result = addedDependencies(undefined, `lockfileVersion: "9.0"\npackages:\n  ${JSON.stringify(key)}: {}\n`);
+      // Refusing the lockfile is safe too; dropping the package in silence is not.
+      if ("problem" in result) continue;
+      const body = prBody({ request: "REQ-010", title: "Arithmetic", stories: STORIES, runs: [], checks: [], dependencies: result.added });
+      expect(body, key).toContain("evil");
+      const outsideCode = body.replaceAll(/`[^`\n]*`/g, "");
+      for (const markdown of ["![x](", "@someone", "fixes #1"]) expect(outsideCode, key).not.toContain(markdown);
+    }
   });
 });

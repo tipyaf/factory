@@ -1,9 +1,9 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { readPlan } from "../spec/architecture.ts";
 import { problem } from "../spec/common.ts";
 import { openQuestions, readDossier } from "../spec/dossier.ts";
 import type { Dossier } from "../spec/dossier.ts";
-import { readDecisionsPath } from "../spec/project.ts";
+import { readDecisionsPath, readSecurityChecklistPath } from "../spec/project.ts";
 import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
@@ -13,6 +13,8 @@ import type { DesignReadiness } from "../story/design.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { checkGateRecord, fingerprintAll } from "./fingerprint.ts";
 import { storiesGated } from "./request-specs.ts";
+import { securityItems } from "./security-items.ts";
+import type { SecurityItemsResult } from "./security-items.ts";
 
 export const DOSSIER_FILES = ["domain.md", "decisions.md", "questions.md", "answers.md"] as const;
 
@@ -204,4 +206,26 @@ export async function missingStageFile(input: {
     return [recorded(problem("BREAKDOWN_MISSING", "breakdown.md not found", 1), `${folder}/breakdown.md`)];
   }
   return [];
+}
+
+/** The text of a file; `undefined` when it is absent or cannot be read, which the security check reports. */
+async function readable(fs: SpecFs, path: string): Promise<string | undefined> {
+  try {
+    return await fs.readText(path);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function requestSecurity(root: string, request: string, fs: SpecFs): Promise<SecurityItemsResult> {
+  const folder = join(root, ".factory/requests", request);
+  const checklistPath = readSecurityChecklistPath((await readable(fs, join(root, ".factory/project.yaml"))) ?? "");
+  return securityItems({
+    request,
+    requestText: (await readable(fs, join(folder, "request.md"))) ?? "",
+    stories: (await storyFiles(fs, folder)).length,
+    planText: await readable(fs, join(root, ".factory/plan.yaml")),
+    checklistPath,
+    checklistText: checklistPath === undefined ? undefined : await readable(fs, resolve(root, checklistPath)),
+  });
 }

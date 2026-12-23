@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Canary tests of the secret guard (docs/kernel/secret-guard.md): the rules of
 # .gitleaks.toml, then the git hooks in a throwaway repository with a bare remote.
-# Run from the repository: scripts/secret-guard-canaries.sh (needs gitleaks on PATH).
+# Run from the repository: scripts/secret-guard-canaries.sh (needs gitleaks and the Node of
+# .nvmrc on PATH, and `pnpm install` done: the pre-commit hook runs `fx check secrets` too).
 # CI runs it in the `secrets` job.
 #
 # Every fake secret is generated at run time. This file holds no secret-shaped
@@ -103,13 +104,21 @@ must_pass "loader secret file path in prose" ADR.md "the role ${pw}s: \`~/.confi
 must_pass "low-entropy test fixture" env.test.ts "const env = { ANTHROPIC_API_KEY: \"sk-ant-key\", GH_TOKEN: \"ghp_fake\" };"
 
 echo "== hooks (.githooks)"
+# The throwaway repository uses the kernel of this checkout through a link git ignores.
+link_kernel() { mkdir -p "$1/packages" && ln -s "$root/packages/kernel" "$1/packages/kernel"; }
+# No token of the caller's shell takes part: each canary sets the one it needs.
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
 G() { git -c user.email=canary@example.invalid -c user.name=canary "$@"; }
 git init -q --bare "$work/remote.git"
 git init -q -b main "$work/repo"
 cd "$work/repo" || exit 1
 cp -R "$root/.githooks" "$root/.gitleaks.toml" .
 G config core.hooksPath .githooks
+echo /packages >>.git/info/exclude
+link_kernel .
 G remote add origin ../remote.git
+# `fx check secrets` runs in a factory project: a tracked `.factory` folder, in the linked worktree too.
+mkdir .factory && echo "format: 1" >.factory/project.yaml
 echo base >README && G add -A && G commit -qm init && G push -q origin main 2>/dev/null \
   && ok "clean commit and push" || ko "clean commit and push"
 init=$(G rev-parse HEAD)
@@ -122,6 +131,30 @@ refused_commit() { # name, file, content
 refused_commit "private key" key.txt "$(fake_key)"
 refused_commit "AWS key" aws.cfg "$(fake_aws)"
 refused_commit "env line" app.env "DB_$PW=$(alnum 12)"
+
+# fx check secrets, next to gitleaks: the value of a known variable in plain prose, a form
+# gitleaks has no rule for. The same file is committed when the variable is not set, so the
+# refusal can only come from the kernel's scan.
+known="plain-$(printf 'known-%.0s' 1 2 3 4)value"
+printf 'a note about %s\n' "$known" >note.txt && G add note.txt
+if out=$(GH_TOKEN="$known" G commit -qm known 2>&1); then ko "pre-commit lets through: the value of GH_TOKEN"; G reset -q --hard HEAD~1
+else
+  case "$out" in
+    *"$known"*) ko "pre-commit prints the value of GH_TOKEN" ;;
+    *SECRET_FOUND*GH_TOKEN*) ok "pre-commit refuses: the value of GH_TOKEN (fx check secrets), value not printed" ;;
+    *) ko "pre-commit refuses the value of GH_TOKEN for another reason" ;;
+  esac
+fi
+# `commit -a` and `commit <path>` give the hook a temporary index: that one must be scanned.
+G reset -q && rm -f note.txt
+printf 'a note about %s\n' "$known" >>README
+if GH_TOKEN="$known" G commit -qam known >/dev/null 2>&1; then ko "pre-commit lets through: the value of GH_TOKEN with commit -a"; G reset -q --hard HEAD~1; else ok "pre-commit refuses: the value of GH_TOKEN with commit -a"; fi
+if GH_TOKEN="$known" G commit -qm known README >/dev/null 2>&1; then ko "pre-commit lets through: the value of GH_TOKEN with commit <path>"; G reset -q --hard HEAD~1; else ok "pre-commit refuses: the value of GH_TOKEN with commit <path>"; fi
+if G commit -qam note >/dev/null 2>&1; then ok "pre-commit passes the same text when no variable holds it"; G reset -q --hard HEAD~1; else ko "pre-commit refuses the same text when no variable holds it"; G reset -q --hard; fi
+# Fail closed without the kernel.
+rm packages/kernel && echo fine >fine.txt && G add fine.txt
+if G commit -qm fine >/dev/null 2>&1; then ko "commit without the kernel"; G reset -q --hard HEAD~1; else ok "commit refused without the kernel"; G reset -q; fi
+rm -f fine.txt && link_kernel .
 
 refused_push() { # name, refspec
   if G push -q origin "$2" >/dev/null 2>&1; then ko "pre-push lets through: $1"; else ok "pre-push refuses: $1"; fi
@@ -156,6 +189,7 @@ G reset -q --hard origin/main
 
 # The same hooks in a linked worktree.
 G worktree add -q -b wtb "$work/wt" "$init" 2>/dev/null
+link_kernel "$work/wt"
 (
   cd "$work/wt" || exit 1
   fake_key >key.txt && G add key.txt

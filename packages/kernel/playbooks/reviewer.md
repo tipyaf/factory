@@ -42,3 +42,9 @@ Once per story, after green, you try to break the delivered code and prove each 
 - Report more than 8 findings.
 - Run mutation testing (Stryker, `pnpm mutation`, or source files mutated by hand) to prove a finding.
 - Report a test gap (a surviving mutant, a missing test) as a finding: the request's mutation pass finds those.
+
+## Security
+- Read the `SEC-nnn` items the story cites, in the checklist that `paths.security_checklist` of `.factory/project.yaml` names.
+- Check that the code does what each cited item asks.
+- Report a missing or partial item as a finding whose title starts with the item id, whose `criterion` is the full ID of the story's AC that covers the item, and whose `proof` fails while the item is missing; the kernel makes a `fix` of that form only.
+- Report an item that no AC covers with `rule: SEC-nnn`.

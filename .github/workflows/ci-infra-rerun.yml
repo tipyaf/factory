@@ -8,7 +8,8 @@ name: CI infra rerun
 
 # The workflow that runs by itself on main: CI (Linux, secrets).
 on:
-  workflow_run:
+  # The job runs the script of main, never code of the run that ended, and only for runs of main.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
     branches: [main]

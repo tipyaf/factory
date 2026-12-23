@@ -227,3 +227,76 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
     });
   });
 });
+
+const SIX = ["S-1", "S-2", "S-3", "S-4", "S-5", "S-6"];
+const SECURITY_CHECKLIST = "docs/security-checklist.md";
+const PLAN = ".factory/plan.yaml";
+const CITED = "\n## Notes\n**Items this request cites**: SEC-001\n";
+const W3_REQUEST = (PROJECT[`${REQ}/request.md`] ?? "").replace("wave: W0", "wave: W3").replace("- S-1 — First", SIX.map((id) => `- ${id} — First`).join("\n"));
+
+/** A W3 request of six stories that cites no security item, with the plan, the security checklist and every specs checklist. */
+const SECURITY_FILES: Readonly<Record<string, string>> = {
+  ...PROJECT,
+  ".factory/project.yaml": `${PROJECT[".factory/project.yaml"] ?? ""}paths:\n  security_checklist: ${SECURITY_CHECKLIST}\n`,
+  [PLAN]: 'format: 1\nlots:\n  - id: "3.0"\n    wave: W3\n    requests: [REQ-010]\n    summary: "Security"\n',
+  [SECURITY_CHECKLIST]: "| Id | Requirement |\n|---|---|\n| SEC-001 | No secret |\n| SEC-150 | The gate |\n",
+  [`${REQ}/request.md`]: W3_REQUEST,
+  ...Object.fromEntries(
+    SIX.flatMap((id) => [
+      [`${REQ}/stories/${id}.md`, STORY_LINES.join("\n").replace("id: S-1", `id: ${id}`)],
+      [`${REQ}/checklists/specs-${id}.yaml`, (PROJECT[`${REQ}/checklists/specs-S-1.yaml`] ?? "").replaceAll("S-1", id)],
+    ]),
+  ),
+  [`${REQ}/checklists/specs.yaml`]: [
+    "format: 1",
+    "stage: specs",
+    "target: REQ-010",
+    "items:",
+    ...["need-described", "scope-covered", "stories-gated", "rules-listed"].flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${REQ}/request.md#stories`]),
+    "",
+  ].join("\n"),
+};
+
+/** Runs the specs gate of the six stories: each passes, whatever the request cites. */
+async function gateStories(dir: string): Promise<void> {
+  for (const id of SIX) {
+    const result = await fx(["gate", "specs", `REQ-010/${id}`], dir);
+    expect(result.code, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout + result.stderr).not.toMatch(/SECURITY_|warning:/);
+  }
+}
+
+describe("REQ-057/S-3 the specs gate of a request checks its security items", () => {
+  it("REQ-057/S-3/AC-3 a W3 request that cites no item fails, its stories do not", async () => {
+    await withWorkspace(SECURITY_FILES, async (dir) => {
+      await gateStories(dir);
+      const result = await fx(["gate", "specs", "REQ-010"], dir);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout).toContain("SECURITY_ITEM_MISSING");
+      const last = (await records(dir, GATES)).at(-1);
+      expect(last).toMatchObject({ target: "REQ-010", result: "fail", problems: [{ path: `${REQ}/request.md`, code: "SECURITY_ITEM_MISSING" }] });
+    });
+  });
+
+  it("REQ-057/S-3/AC-3 a W3 request that cites a known item passes and keeps its warning", async () => {
+    await withWorkspace({ ...SECURITY_FILES, [`${REQ}/request.md`]: `${W3_REQUEST}${CITED}` }, async (dir) => {
+      await gateStories(dir);
+      for (const flags of [[], ["--json"]]) {
+        const result = await fx([...flags, "gate", "specs", "REQ-010"], dir);
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        const printed = result.stderr.split("\n").filter((line) => line.startsWith("warning: "));
+        expect(printed, result.stderr).toHaveLength(1);
+        expect(printed[0]).toMatch(/^warning: \.factory\/requests\/REQ-010\/request\.md:\d+ REQUEST_STORIES_MANY .*\b6\b/);
+        const last = (await records(dir, GATES)).at(-1);
+        expect(last).toMatchObject({ target: "REQ-010", result: "pass", problems: [], warnings: [{ path: `${REQ}/request.md`, code: "REQUEST_STORIES_MANY" }] });
+        const fingerprints = Object.keys(last?.["fingerprints"] as Record<string, string>);
+        expect(fingerprints).not.toContain(PLAN);
+        expect(fingerprints).not.toContain(SECURITY_CHECKLIST);
+        if (flags.length > 0) expect(JSON.parse(result.stdout)).toEqual(last);
+      }
+      const stories = (await records(dir, GATES)).filter((record) => record["target"] !== "REQ-010");
+      expect(stories).toHaveLength(SIX.length);
+      for (const story of stories) expect(story).not.toHaveProperty("warnings");
+    });
+  });
+});

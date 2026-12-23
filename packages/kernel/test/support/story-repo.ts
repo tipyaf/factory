@@ -140,7 +140,8 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
 /**
  * Drops the `test_checks` and `install` keys, and their indented entries, from a stack profile: the
  * factory's own test checks need its `scripts/` folder, and its install needs a lockfile, which a
- * fixture project does not have.
+ * fixture project does not have. A rule that runs the kernel of the worktree (SEC-001) stays, and runs
+ * the kernel of this checkout.
  */
 export function withoutTestChecks(profile: string): string {
   const lines = profile.split("\n");
@@ -151,7 +152,7 @@ export function withoutTestChecks(profile: string): string {
     else if (dropping && !/^\s/.test(line)) dropping = false;
     if (!dropping) kept.push(line);
   }
-  return kept.join("\n");
+  return kept.join("\n").replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`);
 }
 
 /**
@@ -250,6 +251,8 @@ export interface FakeRun {
   readonly hardLinks?: Readonly<Record<string, string>>;
   /** Text appended to files by absolute path during the run. */
   readonly append?: Readonly<Record<string, string>>;
+  /** Absolute path of a folder whose `mode` and entry `names` are logged, with `inspected`, as soon as the run starts. */
+  readonly inspect?: string;
 }
 
 export interface StreamLine {

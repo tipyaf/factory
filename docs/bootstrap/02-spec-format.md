@@ -22,6 +22,9 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
       checklists/<stage>.yaml      request gate checklists (from W2)
       checklists/architecture.yaml the architecture gate checklist (from W2)
       checklists/breakdown.yaml    the breakdown gate checklist (from W2)
+  security/                  accepted exceptions, each with a reason and an expiry date (REQ-057)
+    secret-scan-allow.yaml   false positives of `fx check secrets`
+    audit-allow.yaml         advisories of `fx check audit`, 30 days at most
   plan.yaml                  the plan of the waves: lots, requests, dependencies, estimates (REQ-044)
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```
@@ -84,6 +87,13 @@ What is not.
 ```
 
 Required sections, in this order: `Need`, `Scope`, `Stories`. Optional: `Out of scope`, `Notes`. The `Stories` list must match the files in `stories/` exactly.
+
+A request of W3, W4 or W5 names its security items in `Notes` (REQ-057), with one of these two lines. The ids are those of the checklist that `paths.security_checklist` of `.factory/project.yaml` names; an id from `SEC-150` up is a process item and is not enough alone.
+
+```markdown
+**Items this request cites**: SEC-001, SEC-011
+No security item: it changes the text of one page only.
+```
 
 ## Story file
 
@@ -325,7 +335,9 @@ Two fields come from REQ-056:
 - `tests`, in the `red`, `review_red` and accepted `ruling` records of `steps.jsonl`: `{ "fingerprint": "sha256:<64 hex digits>", "commit": "<full object name>" }`. The fingerprint covers the files under the component's `test/` folder, host tests left out, and the commit holds these files. It replaces `fingerprints`, one hash per test file; older records keep that field and stay valid.
 - `actor`, `user` or `orchestrator`, in every new record of `overrides.jsonl`, `corrections.jsonl` and `amendments.jsonl`: who declared the decision with `FX_ACTOR`. It stands next to `by`, which is `git config user.name`. Older records may have none and stay valid.
 
-They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored.
+One field comes from REQ-057: `warnings`, in a record of `gates.jsonl`, present only when not empty. It has the form of `problems` and never changes `result`.
+
+They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored, has mode `0700`, and loses its files older than 30 days when an agent run starts.
 
 ## Scheduler files (from lot 2.11)
 

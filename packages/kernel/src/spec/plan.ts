@@ -211,7 +211,13 @@ export function parsePlan(text: string): PlanResult {
   const lots: PlanLot[] = [];
   const lines = new Map<string, number>();
   const invalidIds = new Set<string>();
-  const js: unknown = document.toJS();
+  let js: unknown;
+  try {
+    js = document.toJS();
+  } catch (error) {
+    // An unresolved or expanding alias is not in `document.errors`; only the conversion finds it.
+    return format(error instanceof Error ? error.message : String(error));
+  }
   const rawLots: unknown[] = isRecord(js) && Array.isArray((js as { lots?: unknown }).lots) ? (js as { lots: unknown[] }).lots : [];
   for (const [index, item] of lotsNode.items.entries()) {
     const line = nodeLine(item, lineCounter);

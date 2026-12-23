@@ -74,10 +74,10 @@ usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box up
 ## `fx check`
 
 - Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:83`).
-- Usage (captured, `check.ts:16-17`):
+- Usage (captured 2026-12-23, `check.ts:23`):
 
 ```
-usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn>
+usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit
 ```
 
 | Subcommand | Arguments | Purpose | Source |
@@ -87,6 +87,16 @@ usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx che
 | `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:56-59`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:53` |
 
 Options: `--json` is accepted in the command arguments (`check.ts:85`) as well as globally.
+
+Three more subcommands come from REQ-057 (added 2026-12-23):
+
+| Subcommand | Purpose | Exit codes |
+|---|---|---|
+| `secrets [--staged \| --stdin \| --files [<path> ...]]` | Looks for secrets ([secret-guard.md](secret-guard.md)): in the tracked files, in the added lines of the index, in one text, or in the whole text of the given files (a missing path is skipped). It prints the pattern or the variable, never the value. With `--json` each finding also has a `scrypt:` fingerprint, for the allow file. | 0; 1 on `SECRET_FOUND` or `SECRET_ALLOW_INVALID`; 2 on wrong usage, a git failure or an unreadable file |
+| `supply-chain` | Refuses a version range (`SUPPLY_VERSION_RANGE`), a `uses:` not pinned by commit with its version in a comment (`SUPPLY_USES_UNPINNED`), a weakened install setting, a key of `pnpm-workspace.yaml` or of `pnpm` in the root `package.json` that is not on the short list of accepted ones, a tracked `.npmrc`, and any pnpm hook file or folder but the root `.pnpmfile.cjs` with its known content (`SUPPLY_SETTING`), and a file it cannot read, `package.yaml` and `package.json5` included (`SUPPLY_FILE_INVALID`). `minimumReleaseAgeExclude` may only list plain package names, each with one exact version at most. No network. | 0; 1 on a problem; 2 on wrong usage or a git failure |
+| `audit` | Runs `pnpm audit` and refuses a high or critical advisory (`AUDIT_ADVISORY`), a report it cannot read (`AUDIT_UNREADABLE`) and a bad exception (`AUDIT_ALLOW_INVALID`). It needs the network. | 0; 1 on a problem; 2 on wrong usage |
+
+An exception to the audit is an entry of `.factory/security/audit-allow.yaml`: `format: 1` and `allow`, a list of `{ advisory: "GHSA-...", reason, expires }`, at most 30 days ahead.
 
 ## `fx context`
 
@@ -142,6 +152,14 @@ Stages: `specs` and `build` (`packages/kernel/src/gate/required-items.ts:2`, lis
 | `override <stage> <REQ-nnn/S-n> ...` | Records an override of a stage gate (REQ-003/S-5) | `gate.ts:72-101`, `gate.ts:181` |
 
 Options for `override`: `--reason "<text>"` and `--cause code|test|spec|environment|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `gate.ts:74`). It needs [a declared actor](#commands-that-need-a-declared-actor). `--json` is global only (`gate.ts:47`, `gate.ts:92`, `gate.ts:98` read `context.json`).
+
+The `specs` gate of a request of W3 to W5 also checks its security items (REQ-057): the `Notes` of `request.md` hold a line `Items this request cites: SEC-nnn, ...` or a line `No security item: <reason>`. Problems: `SECURITY_ITEM_MISSING`, `SECURITY_ITEM_UNKNOWN`, `SECURITY_WAVE_UNKNOWN`, `SECURITY_PLAN_MISSING`, `SECURITY_PLAN_INVALID`, `SECURITY_CHECKLIST_MISSING`. A request with more than five stories gets the warning `REQUEST_STORIES_MANY`; `fx gate specs`, `fx spec amend` and `fx spec write` print it on stderr as `warning: ...`, and it does not change the exit code.
+
+**Limits: a W3 to W5 request still passes with no security item in three cases.** Each needs a wrong label or an older record:
+
+- its front matter says another wave (`W0`, `W1`, `W2` or `W6`) by mistake and no lot of the plan holds it yet. When its row is added to the plan later, the old gate record stays valid, because the plan is not among the fingerprints. The next run of the gate refuses it;
+- its front matter has the same mistake, the plan file cannot be read, and the project names no checklist (`paths.security_checklist`);
+- its specs gate passed before this check existed.
 
 ## `fx inbox`
 
@@ -231,7 +249,7 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `check` | The request-level checks on the integration branch. |
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
-| `pr` | Opens the request's pull request and records it. |
+| `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
 
 ## `fx runs`
 

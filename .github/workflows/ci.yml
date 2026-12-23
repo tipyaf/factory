@@ -65,6 +65,21 @@ jobs:
           fi
           exit "$status"
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Scan the tree with fx check secrets
+        run: node packages/kernel/src/cli/main.ts check secrets
+
+      - run: node packages/kernel/src/cli/main.ts check supply-chain
+      - run: node packages/kernel/src/cli/main.ts check audit
+
       - name: Canary tests of the rules and the git hooks
         run: PATH="$RUNNER_TEMP:$PATH" scripts/secret-guard-canaries.sh
 
@@ -72,6 +87,9 @@ jobs:
     name: Lint, typecheck, test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      ZIZMOR_VERSION: 1.33.1
+      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43 # zizmor-x86_64-unknown-linux-gnu.tar.gz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,6 +101,18 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+
+      - name: Lint the workflows with zizmor (pinned by version and checksum)
+        # SEC-114. The checksum is the digest GitHub publishes for the release asset:
+        # https://github.com/zizmorcore/zizmor/releases/tag/v1.33.1. Settings: .github/zizmor.yml.
+        run: |
+          set -euo pipefail
+          folder="$RUNNER_TEMP/zizmor"
+          mkdir -p "$folder"
+          curl -fsSL -o "$folder.tar.gz" "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ZIZMOR_SHA256  $folder.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$folder.tar.gz" -C "$folder"
+          "$folder/zizmor" --offline .
 
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-toolchain-pins.ts

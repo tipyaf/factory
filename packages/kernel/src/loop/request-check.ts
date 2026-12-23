@@ -273,7 +273,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
     const installs = await installChecks(root, worktree, config);
     if (installs.length === 0) await linkDependencies(root, worktree);
     else await excludeDependencyFolders(root);
-    const changed = (await gitOk(["diff", "--name-only", `${config.mainBranch}...${branch}`], root)).split("\n").filter((path) => path !== "");
+    const changed = (await gitOk(["diff", "--name-only", "-z", `${config.mainBranch}...${branch}`], root)).split("\0").filter((path) => path !== "");
     if (installs.some((check) => !check.ok)) {
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
       await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));

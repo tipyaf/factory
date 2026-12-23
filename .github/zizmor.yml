@@ -1,0 +1,5 @@
+# Settings of the workflow linter (job `suite` of ci.yml; ADR-0068, SEC-114).
+rules:
+  dependabot-cooldown:
+    config:
+      days: 3 # the release age the project chose (4320 minutes, SEC-113)
