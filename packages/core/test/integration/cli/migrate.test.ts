@@ -27,7 +27,8 @@ const MAIN = join(import.meta.dirname, "..", "..", "..", "src", "cli", "main.ts"
 const TABLES: Readonly<Record<string, readonly string[]>> = {
   checkouts: ["id", "main_branch", "main_commit", "path", "project_id"],
   companies: ["id"],
-  copy: ["company_id", "epoch", "id"],
+  copy: ["company_id", "epoch", "id", "last_event"],
+  events: ["at", "company_id", "kind", "n", "project_id", "record_id", "request", "story"],
   imports: ["added", "at", "company_id", "id", "problem_code", "problem_count", "problem_message", "removed", "result"],
   live_runs: [
     "agent",
@@ -163,6 +164,13 @@ function referencesOf(database: DatabaseSync, table: string): { column: string; 
     .map((row) => ({ column: String(row["column"]), to: String(row["to"]), required: required.has(String(row["column"])) }));
 }
 
+/** The nullable references as `<table>.<column>`, but the only one accepted: an event of kind `copy` has no record. */
+function nullableReferencesOf(database: DatabaseSync): string[] {
+  return tablesOf(database)
+    .flatMap(({ name }) => referencesOf(database, name).filter((key) => !key.required).map((key) => `${name}.${key.column}`))
+    .filter((reference) => reference !== "events.record_id");
+}
+
 function insert(database: DatabaseSync, table: string, row: Readonly<Record<string, SQLInputValue>>): number {
   const names = Object.keys(row);
   const sql = `INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`;
@@ -209,9 +217,9 @@ describe("REQ-059/S-2 core migrate", () => {
     const file = databaseOf(home);
     const first = await core(home, "--json", "migrate");
     expect(first.status, first.stderr).toBe(0);
-    expect(first.stdout.trim()).toBe('{"from":0,"to":2,"problems":[]}');
+    expect(first.stdout.trim()).toBe('{"from":0,"to":3,"problems":[]}');
     withDatabase(file, (database) => {
-      expect(versionOf(database)).toBe(2);
+      expect(versionOf(database)).toBe(3);
       expect(tablesOf(database)).toEqual(Object.keys(TABLES).map((name) => ({ name, strict: true })));
       for (const [table, columns] of Object.entries(TABLES)) expect(columnsOf(database, table).map((column) => column.name), table).toEqual(columns);
       expect(database.prepare("SELECT id FROM companies").all().map((row) => row["id"])).toEqual(["local"]);
@@ -221,7 +229,7 @@ describe("REQ-059/S-2 core migrate", () => {
 
     const second = await core(home, "--json", "migrate");
     expect(second.status).toBe(0);
-    expect(documentOf(second)).toEqual({ from: 2, to: 2, problems: [] });
+    expect(documentOf(second)).toEqual({ from: 3, to: 3, problems: [] });
     expect(epochOf(file)).toBe(epoch);
 
     for (const path of [file, `${file}-wal`, `${file}-shm`]) rmSync(path, { force: true });
@@ -269,9 +277,9 @@ describe("REQ-059/S-2 core migrate", () => {
       const home = newHome();
       const runs = await Promise.all([core(home, "--json", "migrate"), core(home, "--json", "migrate")]);
       expect(runs.map((run) => run.status), runs.map((run) => run.stdout + run.stderr).join("\n")).toEqual([0, 0]);
-      expect(runs.map((run) => documentOf(run).to)).toEqual([2, 2]);
+      expect(runs.map((run) => documentOf(run).to)).toEqual([3, 3]);
       withDatabase(databaseOf(home), (database) => {
-        expect([versionOf(database), countOf(database, "companies"), countOf(database, "copy")]).toEqual([2, 1, 1]);
+        expect([versionOf(database), countOf(database, "companies"), countOf(database, "copy")]).toEqual([3, 1, 1]);
       });
     }
   });
@@ -289,7 +297,7 @@ describe("REQ-059/S-2 core migrate", () => {
       holder.exec("COMMIT");
       const runs = await Promise.all(started);
       expect(runs.map((run) => run.status), runs.map((run) => run.stdout + run.stderr).join("\n")).toEqual([0, 0]);
-      expect([versionOf(holder), countOf(holder, "companies"), countOf(holder, "copy")]).toEqual([2, 1, 1]);
+      expect([versionOf(holder), countOf(holder, "companies"), countOf(holder, "copy")]).toEqual([3, 1, 1]);
     } finally {
       holder.close();
     }
@@ -297,7 +305,7 @@ describe("REQ-059/S-2 core migrate", () => {
 
   it("REQ-059/S-2/AC-5 a newer, a foreign and a blocked database are refused and keep their version, objects and rows", async () => {
     const cases = [
-      { folder: "newer", code: "SCHEMA_NEWER", sql: "CREATE TABLE later (id INTEGER); INSERT INTO later VALUES (7); PRAGMA user_version = 3;" },
+      { folder: "newer", code: "SCHEMA_NEWER", sql: "CREATE TABLE later (id INTEGER); INSERT INTO later VALUES (7); PRAGMA user_version = 4;" },
       { folder: "foreign", code: "SCHEMA_FOREIGN", sql: "CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('kept');" },
       { folder: "blocked", code: "DATABASE_FAILED", sql: "CREATE VIEW companies AS SELECT 1 AS id;" },
     ];
@@ -405,7 +413,13 @@ describe("REQ-059/S-2 core migrate", () => {
         for (const [table, keys] of references) if (keys.some((key) => key.required && key.to === target)) reached.add(table);
       }
       expect(tables.filter((table) => !reached.has(table))).toEqual(["companies"]);
-      expect([...references.values()].flat().filter((key) => !key.required)).toEqual([]);
+      expect(references.get("events") ?? []).toContainEqual({ column: "record_id", to: "records", required: false });
+      expect(nullableReferencesOf(database)).toEqual([]);
+
+      // Another column of that table, and that column in another table, are still refused.
+      database.exec("ALTER TABLE events ADD COLUMN other_id INTEGER REFERENCES records (id)");
+      database.exec("CREATE TABLE later (record_id INTEGER REFERENCES records (id)) STRICT");
+      expect(nullableReferencesOf(database)).toEqual(["events.other_id", "later.record_id"]);
     });
   });
 

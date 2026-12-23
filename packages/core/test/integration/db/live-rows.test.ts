@@ -134,15 +134,16 @@ describe("REQ-061/S-5 the live rows of the database", () => {
       database.exec(`${MIGRATIONS[0]?.sql ?? ""}${PROJECTS}`);
     });
     const before = otherTablesOf(home);
+    const copy = rowsOf(home, "SELECT *, 0 AS last_event FROM copy");
 
     const opened = openDatabase({ folder, home, create: false });
     if (!opened.ok) throw new Error(`the open was refused: ${JSON.stringify(opened.problems)}`);
     try {
-      expect(opened.database.migrate()).toEqual({ from: 1, to: 2 });
+      expect(opened.database.migrate()).toEqual({ from: 1, to: 3 });
     } finally {
       opened.database.close();
     }
-    expect(otherTablesOf(home)).toEqual(before);
+    expect(otherTablesOf(home)).toEqual({ ...before, copy, events: [] });
     expect(rowsOf(home, "SELECT * FROM live_runs")).toEqual([]);
   });
 });
