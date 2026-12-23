@@ -2,6 +2,7 @@ import { lstat, readFile, readlink, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { normalize } from "node:path/posix";
 import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../../check/secrets.ts";
+import { oneLine } from "../../check/supply-chain.ts";
 import { git } from "../../git/git.ts";
 import { scannedDiff } from "../../loop/state-commit.ts";
 import { checkAudit, checkSupplyChain } from "../../loop/supply-chain.ts";
@@ -187,7 +188,7 @@ async function supply(context: CommandContext, json: boolean, action: "supply-ch
     context.stderr(`no .factory folder found in ${cwd} or above\n`);
     return EXIT.usage;
   }
-  const line = (item: Problem): string => `${item.path === undefined ? "" : `${item.path}:${String(item.line)} `}${item.code} ${item.message}`;
+  const line = (item: Problem): string => oneLine(`${item.path === undefined ? "" : `${item.path}:${String(item.line)} `}${item.code} ${item.message}`);
   const print = (value: object, lines: readonly string[]): void => {
     context.stdout(json ? JSON.stringify(value) + "\n" : lines.map((text) => `${text}\n`).join(""));
   };

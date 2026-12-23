@@ -1,4 +1,4 @@
-import { isAlias, isScalar, LineCounter, parse, parseDocument, visit } from "yaml";
+import { isAlias, isScalar, LineCounter, parse, parseDocument, Parser, visit } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -16,7 +16,7 @@ const ALIAS = new RegExp(String.raw`^npm:(?:@[^/@\s]+/)?[^/@\s]+@${VERSION}$`);
 const PRINTED_LENGTH = 32;
 const PINNED_ACTION = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-fA-F]{40}$/;
 const PINNED_IMAGE = /^docker:\/\/\S+@sha256:[0-9a-fA-F]{64}$/;
-const VERSION_COMMENT = /(?:^|\s)#.*v\d/;
+const VERSION_COMMENT = /^#.*v\d/;
 const MINIMUM_AGE = 4320;
 const REFUSED_SETTINGS = ["dangerouslyAllowAllBuilds", "allowBuilds", "onlyBuiltDependenciesFile", "neverBuiltDependencies", "auditConfig"];
 const WORKSPACE_ONLY = ["minimumReleaseAge", "onlyBuiltDependencies"];
@@ -37,6 +37,11 @@ function jsonObject(text: string): Values | undefined {
 
 function at(path: string, code: string, message: string, line = 1): Problem {
   return { ...problem(code, message, line), path };
+}
+
+/** A tracked name on one line, so that it cannot forge a line of a text output. */
+export function oneLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
 }
 
 function exact(specifier: string): boolean {
@@ -71,11 +76,24 @@ export function versionProblems(manifests: readonly SupplyFile[]): Problem[] {
   return problems;
 }
 
+interface Comment {
+  readonly offset: number;
+  readonly source: string;
+}
+
+/** The YAML comments of a token tree: a `#` inside a scalar is not one. */
+function comments(token: unknown): Comment[] {
+  if (typeof token !== "object" || token === null) return [];
+  if ((token as { type?: unknown }).type === "comment") return [token as Comment];
+  return Object.values(token).flatMap(comments);
+}
+
 function unpinnedActions({ path, text }: SupplyFile): Problem[] {
   const invalid = [at(path, "SUPPLY_FILE_INVALID", "the file is not YAML")];
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter });
   if (document.errors.length > 0) return invalid;
+  const found = comments([...new Parser().parse(text)]);
   const resolved = (node: unknown): unknown => (isAlias(node) ? node.resolve(document) : node);
   const problems: Problem[] = [];
   visit(document, {
@@ -88,8 +106,8 @@ function unpinnedActions({ path, text }: SupplyFile): Problem[] {
       const node = resolved(pair.value);
       const value = isScalar(node) && typeof node.value === "string" ? node.value : "";
       if (value.startsWith("./") || PINNED_IMAGE.test(value)) return;
-      const rest = text.slice(end).split("\n")[0] ?? "";
-      if (PINNED_ACTION.test(value) && lineCounter.linePos(end).line === line && VERSION_COMMENT.test(rest)) return;
+      const versioned = found.some((comment) => comment.offset >= end && lineCounter.linePos(comment.offset).line === line && VERSION_COMMENT.test(comment.source));
+      if (PINNED_ACTION.test(value) && versioned) return;
       problems.push(at(path, "SUPPLY_USES_UNPINNED", "`uses:` is not pinned to a full commit sha with its version comment, or to an image digest", line));
     },
   });
@@ -121,6 +139,11 @@ function builtProblem(built: unknown): string | undefined {
   return built.some((item) => item.includes("*")) ? "onlyBuiltDependencies must name each package, without `*`" : undefined;
 }
 
+/** pnpm expands `${VAR-default}` in a setting's key and text value, which hides what they give. */
+function expanded(text: string): boolean {
+  return text.includes("${");
+}
+
 /** The install settings of the workspace file and the root manifest that weaken or move the baseline. */
 export function installSettingProblems(input: { readonly workspaceText: string; readonly manifestText: string }): Problem[] {
   const problems: Problem[] = [];
@@ -141,9 +164,10 @@ export function installSettingProblems(input: { readonly workspaceText: string; 
     if (built !== undefined) inWorkspace("onlyBuiltDependencies", built);
     for (const key of REFUSED_SETTINGS.filter((name) => Object.hasOwn(workspace, name))) inWorkspace(key, `${key} is not allowed`);
     if (Object.hasOwn(workspace, "overrides")) inWorkspace("overrides", "overrides belong in pnpm.overrides of the root package.json");
-    if ([workspace["minimumReleaseAgeExclude"]].flat().some((item) => typeof item === "string" && item.includes("*"))) {
-      inWorkspace("minimumReleaseAgeExclude", "minimumReleaseAgeExclude must name each package, without `*`");
+    if ([workspace["minimumReleaseAgeExclude"]].flat().some((item) => typeof item === "string" && (item.includes("*") || expanded(item)))) {
+      inWorkspace("minimumReleaseAgeExclude", "minimumReleaseAgeExclude must name each package, without `*` or `${`");
     }
+    for (const key of Object.keys(workspace).filter(expanded)) inWorkspace(key, "a key with `${` is refused: write each setting by its name");
   }
   const manifest = jsonObject(input.manifestText) ?? {};
   const pnpm = asObject(manifest["pnpm"]) ?? {};
@@ -151,6 +175,7 @@ export function installSettingProblems(input: { readonly workspaceText: string; 
     refuse(ROOT_MANIFEST, input.manifestText, key, message);
   };
   for (const key of [...REFUSED_SETTINGS, ...WORKSPACE_ONLY].filter((name) => Object.hasOwn(pnpm, name))) inManifest(key, `pnpm.${key} is not allowed`);
+  for (const key of Object.keys(pnpm).filter(expanded)) inManifest(key, "a key of pnpm with `${` is refused: write each setting by its name");
   if (Object.hasOwn(manifest, "resolutions")) inManifest("resolutions", "resolutions is not allowed: overrides belong in pnpm.overrides");
   return problems;
 }

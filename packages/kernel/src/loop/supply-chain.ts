@@ -29,7 +29,8 @@ export async function checkSupplyChain(root: string): Promise<SupplyChainOutcome
   for (const path of listed.stdout.split("\0")) {
     const kind = supplyKind(path);
     if (kind === undefined) continue;
-    const text = await optionalText(join(root, path));
+    // A tracked .npmrc is refused without being read: it may be a dangling link or deleted.
+    const text = kind === "npmrc" ? "" : await optionalText(join(root, path));
     if (text !== undefined) found[kind].push({ path, text });
   }
   const problems = [
