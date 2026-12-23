@@ -223,10 +223,12 @@ REQ-063/S-1, run on 2026-12-23 in the box on `a51b8275`, real login, `runner: co
 |---|---|---|---|---|
 | verifier of the specs gate, `direct` | opus 5.6 | 23 s | 0.17 USD | not measured |
 | test author, container | opus 5.6 | 21 s | 0.16 USD | 326 MB |
-| developer, container | sonnet 5.6 | 65 s | 0.19 USD | 2155 MB |
+| developer, container | sonnet 5.6 | 65 s | 0.10 USD | 2155 MB |
 | reviewer, container | opus 5.6 | 29 s | 0.23 USD | 737 MB |
 
-- Total 0.75 USD. The containers had no network of their own; the proxy opened 9 tunnels, all to `api.anthropic.com:443`, and refused none.
+- Total 0.65 USD, computed by the kernel at list price; the cost caps use this figure. The engine reported 0.75: in a container it does not know the price of Sonnet 5.6 and counted the developer at twice its price (0.19).
+- In a container the engine gave these runs a window of 200,000 tokens and at most 32,000 of output, against 1,000,000 and 128,000 for a `direct` run of the same day (row N-44 of the debt register).
+- The containers had no network of their own; the proxy opened 9 tunnels, all to `api.anthropic.com:443`, and refused none.
 - **Not proved by this run**: a finding with its proof, a fix round, a second attempt, and a story whose tests start `fx`: on Linux such a story cannot go green, in a container or not (row N-42 of the debt register).
 
 ## ARTEX ideas (read only, no code read or copied; AGPL)
