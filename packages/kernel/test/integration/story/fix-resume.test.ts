@@ -1,9 +1,10 @@
-import { writeFile } from "node:fs/promises";
+import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   appendLine,
   fakeClaude,
+  FIXTURES,
   fx,
   git,
   greenDone,
@@ -16,6 +17,7 @@ import {
   STEPS,
   TARGET,
   withStoryRepo,
+  type StoryRepo,
 } from "../../support/story-repo.ts";
 
 const PROJECT = ".factory/project.yaml";
@@ -98,6 +100,65 @@ describe("fix round resume (hotfix after REQ-012/S-7)", () => {
       const steps = (await jsonLines(repo.root, STEPS)).filter((record) => record["target"] === TARGET);
       expect(steps.find((record) => record["step"] === "discard")).toMatchObject({ paths: ["packages/kernel/test/unit/stray.test.ts"] });
       expect(steps.slice(-2).map((record) => record["step"])).toEqual(["review_red", "review_fixed"]);
+    });
+  });
+});
+
+/** Fails on MATH_GOOD; when it passes, it leaves an untracked file in the worktree. */
+const LITTERING_PROOF = `${BUG_PROOF} && echo proved > proof-output.txt`;
+
+/** A fix round of one finding whose tests are committed and recorded, and whose developer run the usage limit paused; returns the worktree. */
+async function pausedRound(repo: StoryRepo): Promise<string> {
+  const worktree = await greenDone(repo);
+  const finding = { title: "Half is not a whole number", severity: "medium", criterion: `${TARGET}/AC-2`, proof: { command: LITTERING_PROOF, output: "" }, class: "fix" };
+  await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review", findings: [finding] });
+  const fake = await fakeClaude(join(repo.root, "..", "fake-paused"), [
+    { write: { [RED_TEST_FILE]: RED_TEST_PLUS } },
+    { output: join(FIXTURES, "usage-limit-2.1.307.jsonl"), exit: 1 },
+  ]);
+  const paused = await fx(["story", "fix", TARGET], repo.root, fake.env);
+  expect(paused.code, paused.stdout + paused.stderr).toBe(1);
+  expect(await fake.prompts()).toHaveLength(2);
+  expect((await jsonLines(repo.root, STEPS)).slice(-2).map((record) => record["step"])).toEqual(["review_red", "paused"]);
+  return worktree;
+}
+
+/** Commits `text` as `file` on the story branch, even when a developer run left the file read-only; returns the new tip. */
+async function commitOnBranch(worktree: string, file: string, text: string): Promise<string> {
+  await chmod(join(worktree, file), 0o644);
+  await writeFile(join(worktree, file), text);
+  await git(["add", "--", file], worktree);
+  await git(["commit", "-q", "-m", "chore: by hand"], worktree);
+  return git(["rev-parse", "HEAD"], worktree);
+}
+
+describe("REQ-058/S-2 a resumed fix round that starts no agent", () => {
+  it("REQ-058/S-2/AC-3 stops a resumed round whose test changed since it was recorded", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await pausedRound(repo);
+      const tip = await commitOnBranch(worktree, RED_TEST_FILE, RED_TEST_PLUS.replace("toBe(2); });\n", "toBe(2.5); });\n"));
+      const fake = await fakeClaude(join(repo.root, "..", "fake-resume"), [{ write: { [MATH_FILE]: MATH_FIXED } }]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout).toContain(`TEST_CHANGED ${RED_TEST_FILE}`);
+      expect(await fake.prompts()).toEqual([]);
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "defect", kind: "test_tampering", target: TARGET });
+      expect(await git(["rev-parse", "fx/REQ-010/S-1"], worktree)).toBe(tip);
+    });
+  });
+
+  it("REQ-058/S-2/AC-4 closes a resumed round whose proof and checks pass, and leaves the worktree clean", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await pausedRound(repo);
+      const tip = await commitOnBranch(worktree, MATH_FILE, MATH_FIXED);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-resume"), [{}]);
+      const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain("review closed on resume: 1 proof pass");
+      expect(await fake.prompts()).toEqual([]);
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "review_fixed", target: TARGET });
+      expect(await git(["rev-parse", "fx/REQ-010/S-1"], worktree)).toBe(tip);
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
   });
 });

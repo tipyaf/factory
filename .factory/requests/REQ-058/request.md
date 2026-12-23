@@ -20,7 +20,7 @@ Lot 3.4: improvement 9 of the [W2 review](../../../docs/bootstrap/reviews/W2.md#
 
 **Run by no `fx` process of the related integration tests** (V8 coverage, 2026-12-23; some are run inside the test process, see the Risks of the architecture):
 - scheduler lines: the output of a blocked unit, `parseCommandEntry`, the waits `failed` and `merge`, the `deviations` block of `fx schedule plan`;
-- fix round: the refusal for changed tests in `loop/fix.ts` (lines 164-165) and the closing `review closed on resume` (lines 175-178);
+- fix round: the refusal for changed tests in `loop/fix.ts` (lines 164-165; since REQ-056 one test runs these lines, with a record that cannot be checked, none with a changed test) and the closing `review closed on resume` (lines 175-178);
 - box guard: a risk record that is not JSON.
 
 ## Scope
@@ -46,5 +46,7 @@ Target for each mutated file taken: 80 % of its mutants killed (ADR-0014), reach
 **Design step skipped**: this request changes no screen.
 
 **Security** (SEC-150 of the [checklist](../../../docs/analyses/security-checklist-w3-w5.md)): this request touches SEC-150 only. It adds tests and changes no source file, so no protection changes. S-3 proves decisions of the box guard (ADR-0071); what that guard does not protect against stays as ADR-0071 states.
+
+No security item: this request adds tests only and changes no source file, so no protection changes.
 
 **Order**: the build starts after REQ-056 is merged. REQ-056 changes `loop/fix.ts`: no criterion here reads the form of a `red`, `review_red` or `ruling` record.
