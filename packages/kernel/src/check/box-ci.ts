@@ -189,7 +189,46 @@ function stringProblem(text: string): string | null {
   return null;
 }
 
-function walkLockfile(value: unknown, path: readonly string[], problems: Problem[]): void {
+const PLAIN_SEGMENT = /^[A-Za-z0-9@._-]+$/;
+const LINKED_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
+
+const isFolderName = (segment: string): boolean => segment !== "." && segment !== ".." && PLAIN_SEGMENT.test(segment);
+
+function isMap(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** True for `link:`, one or more `..`, then plain folders, reaching from `importer` another key of `importers` without leaving the root. */
+function linksImporter(version: string, importer: string, importers: Record<string, unknown>): boolean {
+  if (!version.startsWith("link:")) return false;
+  const folder = importer.split("/");
+  const rest = version.slice(5).split("/");
+  let ups = 0;
+  while (rest[ups] === "..") ups++;
+  const down = rest.slice(ups);
+  if (ups === 0 || ups > folder.length || !folder.every(isFolderName) || !down.every(isFolderName)) return false;
+  const target = [...folder.slice(0, folder.length - ups), ...down].join("/");
+  return target !== "" && target !== importer && Object.hasOwn(importers, target);
+}
+
+/** The `importers` > importer > section > package maps whose `version` links to another importer, as pnpm writes a workspace link. */
+function workspaceLinks(lockfile: unknown): ReadonlySet<unknown> {
+  const accepted = new Set<unknown>();
+  const importers = isMap(lockfile) ? lockfile["importers"] : undefined;
+  if (!isMap(importers)) return accepted;
+  for (const [importer, sections] of Object.entries(importers)) {
+    for (const section of LINKED_SECTIONS) {
+      const packages = isMap(sections) ? sections[section] : undefined;
+      for (const entry of isMap(packages) ? Object.values(packages) : []) {
+        const version = isMap(entry) ? entry["version"] : undefined;
+        if (typeof version === "string" && linksImporter(version, importer, importers)) accepted.add(entry);
+      }
+    }
+  }
+  return accepted;
+}
+
+function walkLockfile(value: unknown, path: readonly string[], links: ReadonlySet<unknown>, problems: Problem[]): void {
   const here = path.join(".");
   if (typeof value === "string") {
     const found = stringProblem(value);
@@ -198,14 +237,14 @@ function walkLockfile(value: unknown, path: readonly string[], problems: Problem
   }
   if (Array.isArray(value)) {
     (value as unknown[]).forEach((item, index) => {
-      walkLockfile(item, [...path, String(index)], problems);
+      walkLockfile(item, [...path, String(index)], links, problems);
     });
     return;
   }
   if (typeof value !== "object" || value === null) return;
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const entry = [...path, key];
-    const found = stringProblem(key) ?? (typeof item === "string" ?stringProblem(item) : null);
+    const found = stringProblem(key) ?? (typeof item === "string" && !(key === "version" && links.has(value)) ? stringProblem(item) : null);
     if (found !== null) {
       problems.push(problem("BOX_CI_LOCKFILE", `${entry.join(".")}: ${found}`, 1));
       continue;
@@ -216,11 +255,12 @@ function walkLockfile(value: unknown, path: readonly string[], problems: Problem
       if (typeof integrity !== "string") problems.push(problem("BOX_CI_LOCKFILE", `${entry.join(".")}: resolution is not one registry integrity`, 1));
       continue;
     }
-    if (typeof item !== "string") walkLockfile(item, entry, problems);
+    if (typeof item !== "string") walkLockfile(item, entry, links, problems);
   }
 }
 
-/** The problems of the lockfile text: anything but plain YAML maps, lists and strings, a `file:`, or a `link:` leaving the repository. */
+/** The problems of the lockfile text: anything but plain YAML maps, lists and strings, a `file:`, or a `link:` leaving the repository.
+ * A `link:` climbs with `..` only as an importer's dependency version that reaches another importer. */
 export function lockfileProblems(text: string): Problem[] {
   const refused = [problem("BOX_CI_LOCKFILE", NOT_PLAIN, 1)];
   let value: unknown;
@@ -242,7 +282,7 @@ export function lockfileProblems(text: string): Problem[] {
     return refused;
   }
   const problems: Problem[] = [];
-  walkLockfile(value, [], problems);
+  walkLockfile(value, [], workspaceLinks(value), problems);
   return problems;
 }
 

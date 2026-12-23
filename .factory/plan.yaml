@@ -337,9 +337,10 @@ lots:
     summary: "Security foundations, trimmed (about 4 stories): `fx check secrets` wired to the state records, the pull request text and the prompts; the supply-chain checks still missing; the specs gate refuses a W3 to W5 lot that cites no security item and warns above five stories; runbook, reviewer's security section, raw output folder mode and 30-day pruning. The secret loader is not in it"
   - id: "3.1"
     wave: W3
+    requests: [REQ-059]
     depends_on: ["3.0"]
     estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Database as a copy of the state files ([ADR-0062](../decisions/ADR-0062-state-records-committed-with-landing.md), amendment of 2026-12-23; about 4 stories): the package `packages/core`, which depends on the kernel and never the reverse, with one module that opens the database; the migration command and the first schema, company id on the root tables; the importer (declared checkouts, never a story's worktree; key = record kind + SHA-256 of the line; full rescan); the rehearsal of the switch: the export equals the files"
+    summary: "Database as a copy of the state files ([ADR-0062](../decisions/ADR-0062-state-records-committed-with-landing.md), amendment of 2026-12-23; 5 stories): the package `packages/core`, which depends on the kernel and never the reverse, with one module that opens the database; the migration command and the first schema, company id on the root tables; the importer (declared checkouts, never a story's worktree; key = record kind + SHA-256 of the line; full rescan); the rehearsal of the switch: the export equals the files"
   - id: "3.2"
     wave: W3
     depends_on: ["3.1"]
