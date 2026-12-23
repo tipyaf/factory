@@ -47,4 +47,6 @@ Target for each mutated file taken: 80 % of its mutants killed (ADR-0014), reach
 
 **Security** (SEC-150 of the [checklist](../../../docs/analyses/security-checklist-w3-w5.md)): this request touches SEC-150 only. It adds tests and changes no source file, so no protection changes. S-3 proves decisions of the box guard (ADR-0071); what that guard does not protect against stays as ADR-0071 states.
 
+No security item: this request adds tests only and changes no source file, so no protection changes.
+
 **Order**: the build starts after REQ-056 is merged. REQ-056 changes `loop/fix.ts`: no criterion here reads the form of a `red`, `review_red` or `ruling` record.
