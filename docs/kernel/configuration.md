@@ -66,6 +66,8 @@ Found by grepping `packages/kernel/src` and `scripts` for every key name at `a47
 ## Keys read by the code but absent from every file
 
 - `story_loop.infra_retry_delays_ms` — read at [story/config.ts:61,75](../../packages/kernel/src/story/config.ts) (an array of non-negative integers, else absent); absent from `project.yaml`, so the default `DEFAULT_INFRA_DELAYS = [1000, 4000, 16000]` ([story/config.ts:46](../../packages/kernel/src/story/config.ts)) applies (the wait before each retry of an infrastructure failure, ADR-0042).
+- `runner.time_minutes` and `runner.output_mb` — the time and output limits of one agent run (REQ-061/S-1), read by [story/runner-settings.ts](../../packages/kernel/src/story/runner-settings.ts) `readRunnerSettings` from the `project.yaml` of the main checkout only. Numbers above 0, at most 1440 and 100; defaults 45 and 20. The time counts only while the machine is awake; the output counts standard output and standard error together. Another key or value is `RUNNER_CONFIG_INVALID` and starts no agent. A run over a limit is ended with every process it started, is recorded with its cost, and gives `RUN_TIME_LIMIT` or `RUN_OUTPUT_LIMIT`; it is not started again.
+- `agents.<name>.runner` — `direct` (default) or `container` (REQ-061/S-2), read by the same function from the same file. Another value, an unknown key of an agent, or a `runner` under a name that is not an agent of the kernel is `AGENT_RUNNER_INVALID`; `verifier: container` is `AGENT_RUNNER_VERIFIER`. Any of them starts no agent. An agent set to `container` that cannot start in one is refused with a `CONTAINER_*` code: it is never started `direct` instead.
 
 ## Appendix — commands
 
