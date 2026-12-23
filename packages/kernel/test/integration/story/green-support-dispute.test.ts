@@ -20,6 +20,8 @@ import {
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const READER_FILE = "packages/kernel/test/support/reader.ts";
+/** A test of another story; it sorts before the story's own test file. */
+const OLDER_TEST_FILE = "packages/kernel/test/unit/area.test.ts";
 const HELPER_FILE = "packages/kernel/test/support/helper.ts";
 const MARKER = "// REFUSED_AFTER_GREEN";
 const READER = "export const four = 4;\n";
@@ -29,6 +31,11 @@ const GOOD: FakeRun = { write: { [MATH_FILE]: MATH_GOOD } };
 /** The red test, which also uses a value of a support file. */
 function redTestWith(name: string, file: string): string {
   return `import { ${name} } from "../support/${file}";\n${RED_TEST}it("REQ-010/S-1/AC-2 halves the support value", () => { expect(half(${name})).toBe(${name} / 2); });\n`;
+}
+
+/** The test of another story, whose criterion is REQ-009/S-1/AC-1. */
+function olderTest(head: string, value: string): string {
+  return `import { expect, it } from "vitest";\n${head}it("REQ-009/S-1/AC-1 area", () => { expect(${value} * 2).toBe(8); });\n`;
 }
 
 /** A lint rule that reports the marker line of a file under `test/` once `math.ts` exists, so never at red. */
@@ -145,5 +152,21 @@ describe("REQ-064/S-2 green on a fault in a support file", () => {
 
   it("REQ-064/S-2/AC-2 a place that a check other than the linter names in the story's own support file is settled by a dispute too", async () => {
     await withStoryRepo(expectSettledByDispute, await filesWithScriptRule());
+  });
+
+  it("REQ-064/S-2/AC-2 a fault in the story's own support file is a dispute when an older test that the red changed imports it first", async () => {
+    await withStoryRepo(async (repo) => {
+      const refused = await redThenGreen(repo, {
+        [RED_TEST_FILE]: redTestWith("four", "reader.ts"),
+        [OLDER_TEST_FILE]: olderTest('import { four } from "../support/reader.ts";\n', "four"),
+        [READER_FILE]: `${READER}${MARKER}\n`,
+      });
+      expect(refused.code, refused.output).toBe(1);
+      expect(ofStep(refused.steps, "defect"), refused.output).toEqual([]);
+      const disputes = ofStep(refused.steps, "dispute");
+      expect(disputes, refused.output).toHaveLength(1);
+      expect(String(disputes[0]?.["evidence"])).toContain(`${READER_FILE}:2`);
+      expect(String(disputes[0]?.["claim"])).toContain(`The fault is in ${READER_FILE}, a support file that this story's red wrote.`);
+    }, { ...(await filesWithScriptRule()), [OLDER_TEST_FILE]: olderTest("", "4") });
   });
 });
