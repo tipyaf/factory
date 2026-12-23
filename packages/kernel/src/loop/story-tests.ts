@@ -116,6 +116,7 @@ export async function storyTestPaths(context: StoryContext, worktree: string): P
  * Runs the given test files with every runner and returns one result per file; `output` is the runners' text.
  * A refused runner gives a problem in `refused` and no result: its report is not read. A runner whose report
  * cannot be read or has a wrong shape is named in `unreadable`; a runner that wrote no report only gives no result.
+ * `runs` holds each other runner with its exit code, its text and the files its report names (REQ-064/S-1).
  */
 export async function readStoryRun(
   context: StoryContext,

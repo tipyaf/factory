@@ -1,19 +1,13 @@
 format: 1
 mutants:
   - file: packages/kernel/src/story/dispute.ts
-    line: 272
-    text: "const test = testAt(input.sources[first.file] ?? \"\", first.line);"
+    line: 231
+    text: "const source = (importer === undefined ? undefined : input.supportSources?.[file]) ?? input.sources[file] ?? \"\";"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: >-
-      In lintDispute, the fallback text of a missing source holds no test title,
-      whether it is "" or "Stryker was here!", so testAt finds no test either way.
-  - file: packages/kernel/src/story/dispute.ts
-    line: 220
-    text: "const test = testAt(input.sources[first.file] ?? \"\", first.line, true);"
-    mutator: StringLiteral
-    replacement: '"Stryker was here!"'
-    reason: 'In reachDispute, neither fallback text holds a test title, so testAt finds no test either way (the same expression as the entry of line 252, in lintDispute).'
+      In disputedTest, which lintDispute and reachDispute use, the fallback text of a missing source holds no test
+      title, whether it is "" or "Stryker was here!", so no test is found either way.
   - file: packages/kernel/src/gate/run.ts
     line: 69
     text: "if (!read.ok || projectText === undefined || componentId === undefined) return undefined;"
