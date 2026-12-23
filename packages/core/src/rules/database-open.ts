@@ -58,6 +58,11 @@ export function retriesLock(sqliteCode: number, elapsedMs: number): boolean {
   return isLock(sqliteCode) && elapsedMs < BUSY_WAIT_MS;
 }
 
+/** A lock held on the file of the server is that of another server. */
+export function serverRunning(sqliteCode: number, path: string): Problem | null {
+  return isLock(sqliteCode) ? { code: "SERVER_RUNNING", message: `another server holds ${path}`, line: 1, path } : null;
+}
+
 /** Holds the numeric code only: SQLite's text may hold data or SQL. */
 export function sqliteProblem(sqliteCode: number, path: string): Problem {
   const code = isLock(sqliteCode) ? "DATABASE_BUSY" : "DATABASE_FAILED";

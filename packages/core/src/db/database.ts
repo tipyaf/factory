@@ -11,12 +11,14 @@ import {
   missingDatabase,
   oneByteProblems,
   retriesLock,
+  serverRunning,
   settingProblems,
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
 import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
+import { lockProblems } from "../rules/socket.ts";
 import type { StreamState } from "../rules/stream.ts";
 import {
   importEvents,
@@ -29,7 +31,7 @@ import {
   type NumberedEvent,
 } from "../rules/events.ts";
 import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
-import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
+import { createPrivate, DATABASE_FILE, readDataPath, readEntry, sizeOf } from "./data-folder.ts";
 import { MIGRATIONS } from "./migrations.ts";
 
 export interface OpenOptions {
@@ -643,8 +645,8 @@ function connect(path: string): OpenResult {
   }
 }
 
-/** Creates the database file if it is absent; an existing one is not opened, which would drop its locks on close. */
-function createDatabaseFile(path: string): void {
+/** Creates the file if it is absent; an existing one is not opened, which would drop its locks on close. */
+function createPrivateFile(path: string): void {
   try {
     closeSync(openSync(path, "wx", 0o600));
   } catch (error) {
@@ -663,7 +665,7 @@ export function openDatabase({ folder, home, create }: OpenOptions): OpenResult 
     let checked = checkedFacts(folder, home);
     if (create && checked.problems.length === 0) {
       createPrivate(folder);
-      createDatabaseFile(path);
+      createPrivateFile(path);
       checked = checkedFacts(folder, home);
     }
     if (checked.problems.length > 0) return { ok: false, problems: checked.problems };
@@ -692,5 +694,46 @@ export function openCopy({ folder, home }: Omit<OpenOptions, "create">): OpenRes
     return { ok: false, problems: [failureOf(error, path)] };
   } finally {
     if (!kept) result.database.close();
+  }
+}
+
+export type LockResult =
+  | { readonly ok: true; readonly release: () => void }
+  | { readonly ok: false; readonly problems: readonly Problem[] };
+
+/** Keeps a lock from being collected, and so closed, when its caller drops it. */
+const heldLocks = new Set<DatabaseSync>();
+
+/** Held until `release` or the death of the process; the file stays. */
+export function takeLock(folder: string): LockResult {
+  const path = `${folder}/serve.lock`;
+  let database: DatabaseSync | undefined;
+  let kept = false;
+  try {
+    let problems = lockProblems(readEntry(path));
+    if (problems.length === 0) {
+      createPrivateFile(path);
+      // Another start may have made the entry meanwhile.
+      problems = lockProblems(readEntry(path));
+    }
+    if (problems.length > 0) return { ok: false, problems };
+    const held = new DatabaseSync(path, { allowExtension: false, defensive: true, timeout: 0 });
+    database = held;
+    held.exec("BEGIN EXCLUSIVE");
+    kept = true;
+    heldLocks.add(held);
+    return {
+      ok: true,
+      release: () => {
+        heldLocks.delete(held);
+        if (held.isOpen) held.close();
+      },
+    };
+  } catch (error) {
+    const sqliteCode = sqliteCodeOf(error);
+    const running = sqliteCode === undefined ? null : serverRunning(sqliteCode, path);
+    return { ok: false, problems: [running ?? failureOf(error, path)] };
+  } finally {
+    if (!kept) database?.close();
   }
 }
