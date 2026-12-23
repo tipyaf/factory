@@ -17,6 +17,15 @@ import {
 } from "../rules/database-open.ts";
 import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
+import {
+  importEvents,
+  numberEvents,
+  projectMarks,
+  type AddedRecord,
+  type ImportChange,
+  type MarkedCheckout,
+  type MarkedSighting,
+} from "../rules/events.ts";
 import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
 import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -234,14 +243,54 @@ function idOf(ids: ReadonlyMap<string, number>, key: string): number {
   return id;
 }
 
+/** The marks of the copy as it is stored. */
+function heldMarks(database: DatabaseSync): ReadonlyMap<string, string> {
+  // The schema holds these types.
+  const checkouts = database
+    .prepare("SELECT projects.key AS project, path, main_commit AS mainCommit FROM checkouts JOIN projects ON projects.id = checkouts.project_id")
+    .all()
+    .map((row) => ({ ...row }) as unknown as MarkedCheckout);
+  const sightings = database
+    .prepare(
+      `SELECT projects.key AS project, records.kind AS kind, records.sha256 AS sha256, checkouts.path AS checkout,
+          sources.origin AS origin, sightings.line_number AS line
+        FROM sightings JOIN records ON records.id = sightings.record_id JOIN projects ON projects.id = records.project_id
+          JOIN sources ON sources.id = sightings.source_id JOIN checkouts ON checkouts.id = sources.checkout_id`,
+    )
+    .all()
+    .map((row) => ({ ...row }) as unknown as MarkedSighting);
+  return projectMarks({ checkouts, sightings });
+}
+
+/** The marks of the new content, with the sightings of the records held before only. */
+function contentMarks(content: Content, held: ReadonlyMap<string, number>): ReadonlyMap<string, string> {
+  const sightings = content.records
+    .filter((record) => held.has(recordKey(record)))
+    .flatMap(({ project, kind, sha256, sightings: seen }) => seen.map((sighting) => ({ ...sighting, project, kind, sha256 })));
+  return projectMarks({ checkouts: content.checkouts, sightings });
+}
+
+function writeEvents(database: DatabaseSync, company: string, change: ImportChange): void {
+  const counter = Number(database.prepare("SELECT last_event FROM copy WHERE id = 1").get()?.["last_event"]);
+  const { last, dropThrough, rows } = numberEvents(counter, change);
+  const findProject = database.prepare("SELECT id FROM projects WHERE company_id = ? AND key = ?");
+  const addEvent = database.prepare(
+    "INSERT INTO events (company_id, project_id, n, kind, record_id, request, story, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const { project, n, kind, record, request, story, at } of rows) {
+    addEvent.run(company, Number(findProject.get(company, project)?.["id"]), n, kind, record, request, story, at);
+  }
+  database.prepare("DELETE FROM events WHERE company_id = ? AND n <= ?").run(company, dropThrough);
+  database.prepare("UPDATE copy SET last_event = ? WHERE id = 1").run(last);
+}
+
 /** Replaces checkouts, sources and sightings; a record still held keeps its row. */
-function writeCopy(database: DatabaseSync, content: Content, at: string): ReplaceResult {
+function writeCopy(database: DatabaseSync, { content, lastDone, at }: Replacement): ReplaceResult {
   const company = String(database.prepare("SELECT id FROM companies").get()?.["id"]);
   const held = heldRecords(database);
   const { added, removed, newEpoch } = copyChange([...held.keys()], content);
+  const before = heldMarks(database);
   database.exec("DELETE FROM sightings; DELETE FROM sources; DELETE FROM checkouts");
-  const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
-  for (const key of removed) deleteRecord.run(idOf(held, key));
 
   const addProject = database.prepare("INSERT INTO projects (company_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING");
   const findProject = database.prepare("SELECT id FROM projects WHERE company_id = ? AND key = ?");
@@ -261,13 +310,22 @@ function writeCopy(database: DatabaseSync, content: Content, at: string): Replac
 
   const addRecord = database.prepare("INSERT INTO records (project_id, kind, sha256, line, at, level, target) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const addSighting = database.prepare("INSERT INTO sightings (record_id, source_id, line_number) VALUES (?, ?, ?)");
+  const addedRecords: AddedRecord[] = [];
   for (const record of content.records) {
     const { project, kind, sha256, text, level, target } = record;
-    const id =
-      held.get(recordKey(record)) ??
-      Number(addRecord.run(idOf(projects, project), kind, sha256, text, record.at, level, target).lastInsertRowid);
+    let id = held.get(recordKey(record));
+    if (id === undefined) {
+      id = Number(addRecord.run(idOf(projects, project), kind, sha256, text, record.at, level, target).lastInsertRowid);
+      addedRecords.push({ project, kind, record: id, target });
+    }
     for (const { checkout, origin, line } of record.sightings) addSighting.run(id, idOf(sources, `${origin}/${kind}/${checkout}`), line);
   }
+
+  const after = contentMarks(content, held);
+  writeEvents(database, company, importEvents({ first: lastDone === null, newEpoch, at, added: addedRecords, before, after }));
+  // After the events: those of an older epoch refer to these records.
+  const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
+  for (const key of removed) deleteRecord.run(idOf(held, key));
 
   if (newEpoch) database.exec("UPDATE copy SET epoch = lower(hex(randomblob(16))) WHERE id = 1");
   database
@@ -277,11 +335,11 @@ function writeCopy(database: DatabaseSync, content: Content, at: string): Replac
   return { added, removed: removed.length, epoch };
 }
 
-function replaceCopy(database: DatabaseSync, path: string, { content, lastDone, at }: Replacement): ReplaceResult {
+function replaceCopy(database: DatabaseSync, path: string, replacement: Replacement): ReplaceResult {
   try {
     database.exec("BEGIN IMMEDIATE");
-    if (readLastDone(database) !== lastDone) return { superseded: true };
-    const written = writeCopy(database, content, at);
+    if (readLastDone(database) !== replacement.lastDone) return { superseded: true };
+    const written = writeCopy(database, replacement);
     database.exec("COMMIT");
     return written;
   } catch (error) {
