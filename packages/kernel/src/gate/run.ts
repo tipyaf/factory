@@ -12,7 +12,7 @@ import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
 import { decisionWithoutUnit, predictedInTestFolder } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
-import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, storyFiles } from "./request-files.ts";
+import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, requestSecurity, storyFiles } from "./request-files.ts";
 import { stagesOf, targetKind } from "./required-items.ts";
 import type { Stage } from "./required-items.ts";
 
@@ -153,6 +153,9 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     dependsOn = summary?.dependsOn.map((cited) => cited.id) ?? [];
     rules = summary?.rules.map((cited) => cited.id) ?? [];
   }
+  const security = isRequest && stage === "specs" ? await requestSecurity(root, request, fs) : undefined;
+  problems.push(...(security?.problems ?? []));
+  const warnings = security?.warnings ?? [];
   const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors, extra });
   const record: GateRecord = {
     at: input.at,
@@ -161,6 +164,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     target,
     result: problems.length === 0 ? "pass" : "fail",
     problems,
+    ...(warnings.length === 0 ? {} : { warnings }),
     fingerprints: await fingerprintAll(root, upstream, fs),
     overridden: false,
   };

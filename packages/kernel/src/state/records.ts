@@ -21,6 +21,8 @@ export interface GateRecord {
   readonly target: string;
   readonly result: "pass" | "fail";
   readonly problems: readonly RecordedProblem[];
+  /** Present only when not empty; never changes `result`. */
+  readonly warnings?: readonly RecordedProblem[];
   readonly fingerprints: Readonly<Record<string, string>>;
   readonly overridden: boolean;
   /** The verifier's judgement of the semantic items (gate layer 3), when it ran. */

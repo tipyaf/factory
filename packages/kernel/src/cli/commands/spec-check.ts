@@ -10,7 +10,7 @@ import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import { commandActor } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
-import { reuseLines } from "./gate.ts";
+import { printWarnings, reuseLines } from "./gate.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn> [--no-gate]\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
@@ -32,6 +32,7 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     return EXIT.usage;
   }
   const outcome = await amendSpec({ root, target, reason, ...(on === undefined ? {} : { on }) });
+  printWarnings(context, outcome.gates);
   const problems = [
     ...outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message })),
     ...outcome.gates.flatMap((record) => record.problems),
@@ -68,6 +69,7 @@ async function write(base: CommandContext, all: readonly string[]): Promise<numb
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
   const clock = (): string => new Date().toISOString();
   const outcome = noGate ? { ...(await specWrite(root, request, clock)), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await specWriteGated(root, request, clock);
+  printWarnings(context, outcome.gates);
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
   const problems = [...copyProblems, ...outcome.gateProblems];
   if (context.json) {

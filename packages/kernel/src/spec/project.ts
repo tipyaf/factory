@@ -80,3 +80,11 @@ export function readDecisionsPath(text: string): string {
   const path = document.getIn(["paths", "decisions"]);
   return typeof path === "string" && path.trim() !== "" ? path.trim() : DEFAULT_DECISIONS_PATH;
 }
+
+/** `paths.security_checklist` from the text of `.factory/project.yaml`, trimmed; `undefined` when absent, empty, not a text or invalid. Pure. */
+export function readSecurityChecklistPath(projectText: string): string | undefined {
+  const document = parseDocument(projectText);
+  if (document.errors.length > 0) return undefined;
+  const path = document.getIn(["paths", "security_checklist"]);
+  return typeof path === "string" && path.trim() !== "" ? path.trim() : undefined;
+}
