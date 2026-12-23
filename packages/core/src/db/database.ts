@@ -719,7 +719,8 @@ export function takeLock(folder: string): LockResult {
     if (problems.length > 0) return { ok: false, problems };
     const held = new DatabaseSync(path, { allowExtension: false, defensive: true, timeout: 0 });
     database = held;
-    held.exec("BEGIN EXCLUSIVE");
+    // Not EXCLUSIVE: two starts would each block the other and both be refused. The reserved lock has one winner.
+    held.exec("BEGIN IMMEDIATE");
     kept = true;
     heldLocks.add(held);
     return {

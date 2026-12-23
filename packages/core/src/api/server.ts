@@ -97,6 +97,16 @@ async function writeBody(body: ReadableStream<Uint8Array>, eventStream: boolean,
   }
 }
 
+/** Writes a whole answer on a socket that has no response object, then closes it. */
+async function writeLast(answer: Response, socket: Duplex, written: () => void): Promise<void> {
+  const body = Buffer.from(await answer.arrayBuffer());
+  const headers = new Headers(answer.headers);
+  headers.set("Content-Length", String(body.length));
+  headers.set("Connection", "close");
+  const head = [`HTTP/1.1 ${String(answer.status)} `, ...[...headers].map(([name, value]) => `${name}: ${value}`), "", ""].join("\r\n");
+  socket.end(Buffer.concat([Buffer.from(head, "latin1"), body]), written);
+}
+
 export function apiServer(options: ApiServerOptions): Server {
   const onClose = closeWatcher();
 
@@ -111,6 +121,8 @@ export function apiServer(options: ApiServerOptions): Server {
       return;
     }
     const eventStream = answer.headers.get("Content-Type")?.startsWith("text/event-stream") === true;
+    // A stream may have no block for long: its client must know that it is open.
+    if (eventStream) response.flushHeaders();
     await writeBody(answer.body, eventStream, response, socket, onClose);
   }
 
@@ -127,6 +139,17 @@ export function apiServer(options: ApiServerOptions): Server {
   // Without these listeners Node writes answers of its own.
   server.on("checkContinue", listener);
   server.on("checkExpectation", listener);
+  // Node gives a CONNECT no response, and no longer looks after its socket.
+  server.on("connect", (request, socket) => {
+    const destroy = (): void => {
+      socket.destroy();
+    };
+    socket.on("error", destroy);
+    socket.on("timeout", destroy);
+    answerTo(options, request)
+      .then((answer) => writeLast(answer, socket, destroy))
+      .catch(destroy);
+  });
   server.on("clientError", (_error, socket) => {
     socket.destroy();
   });
