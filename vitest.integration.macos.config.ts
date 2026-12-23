@@ -7,5 +7,12 @@ import base from "./vitest.integration.config.ts";
  * host folders, which run on both platforms and keep their Seatbelt assertions in darwin blocks.
  */
 export default defineConfig({
-  test: { ...base.test, include: [...readMacosList(import.meta.dirname), "packages/{kernel,core}/test/integration/host/*.test.ts"] },
+  test: {
+    ...base.test,
+    include: [
+      ...readMacosList(import.meta.dirname),
+      "packages/kernel/test/integration/host/*.test.ts",
+      "packages/core/test/integration/host/*.test.ts",
+    ],
+  },
 });
