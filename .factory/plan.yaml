@@ -349,6 +349,7 @@ lots:
     summary: "Read-only API and event stream on a Unix socket ([ADR-0068](../decisions/ADR-0068-security-baseline.md), amendment of 2026-12-23; 5 stories): route table, error format and input schemas; read routes for requests, stories, runs, gates and cost; the event stream (increasing ids, an epoch that changes when the copy is rebuilt, an explicit reset, bounded replay, a closed schema of ids with no free text); the socket. Criteria are tested in process; only the socket, its modes and a real client's reconnection are host tests, in one story"
   - id: "3.3"
     wave: W3
+    requests: [REQ-061]
     depends_on: ["3.0", "3.1"]
     estimate: { build_usd: 22, gates_usd: 2 }
     summary: "Runner: a second way to start the engine, in a container, set per agent and off by default (ruling R-A1-5; about 5 stories; only story 5 needs lot 3.1): 1 the start of the engine as an interface, 2 the container, 3 no network in the container, and outgoing traffic through the mounted socket of a logging proxy, 4 limits, with a wall-clock limit for both ways of starting (P-49), 5 the live state of a run in the database, and cleanup of dead rows at start. Accepted when a real story runs in the container from red to landed"
