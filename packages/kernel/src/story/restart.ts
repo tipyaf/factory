@@ -1,7 +1,7 @@
 import { checkCause, MIN_REASON_LENGTH } from "../gate/override.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
+import type { Actor, GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
 import { openDefect } from "./run.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -27,6 +27,7 @@ export interface RestartInput {
   readonly tagAt: string | undefined;
   readonly spent: number;
   readonly cap: number | null;
+  readonly actor?: Actor;
 }
 
 export type RestartPlan =
@@ -58,7 +59,7 @@ export function changedPaths(porcelain: string): string[] {
 
 /** The tag and the three records of a restart, or why it is refused; a restart whose records exist resumes (REQ-034/S-2). Pure. */
 export function planRestart(input: RestartInput): RestartPlan {
-  const { at, level, target, by, storyTip, steps } = input;
+  const { at, level, target, by, storyTip, steps, actor } = input;
   const reason = input.reason.trim();
   const tag = storyTip === undefined ? undefined : backupTag(target, storyTip);
   const resume = storyTip !== undefined && steps.findLast((record) => record.target === target && record.step === "restarted")?.from === storyTip;
@@ -94,7 +95,7 @@ export function planRestart(input: RestartInput): RestartPlan {
     ok: true,
     tag,
     step: { at, level, target, step: "restarted", reason, cause, from: storyTip, integration: input.integrationTip, backup: tag },
-    override: { at, level, stage: "build", target, by, reason, previous_result: "fail", cause },
+    override: { at, level, stage: "build", target, by, reason, previous_result: "fail", cause, ...(actor === undefined ? {} : { actor }) },
     gate: { at, level, stage: "build", target, result: "fail", problems: openDefect(steps, input.overrides, target)?.problems ?? [], fingerprints: {}, overridden: true },
   };
 }

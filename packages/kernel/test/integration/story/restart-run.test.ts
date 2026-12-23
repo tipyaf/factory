@@ -22,6 +22,7 @@ import {
   type StoryRepo,
 } from "../../support/story-repo.ts";
 import { run } from "../../support/temp-workspace.ts";
+import { expectTestsRecord, testFilesAt } from "../../support/tests-record.ts";
 
 const OVERRIDES = ".factory/state/overrides.jsonl";
 const GATES = ".factory/state/gates.jsonl";
@@ -75,12 +76,12 @@ describe("REQ-034/S-2 a restarted story runs again", () => {
       expect(restartAt).toBeGreaterThanOrEqual(0);
       const after = mine.slice(restartAt + 1);
       expect(after.map((row) => row["step"]).slice(0, 2)).toEqual(["started", "red"]);
-      const fingerprints = after[1]?.["fingerprints"] as Record<string, unknown> | undefined;
-      expect(Object.keys(fingerprints ?? {})).toContain(OTHER_TEST_FILE);
 
       const log = (await git(["log", "--format=%H %s", INTEGRATION], repo.root)).split("\n");
       const red = log.find((row) => row.endsWith(` test(${TARGET}): red`))?.split(" ")[0] ?? "";
       expect(red).not.toBe("");
+      expect(Object.keys(await testFilesAt(repo.root, red))).toContain(OTHER_TEST_FILE);
+      await expectTestsRecord(repo.root, after[1], red);
       expect((await run("git", ["merge-base", "--is-ancestor", integrationTip, red], repo.root)).code).toBe(0);
     });
   });

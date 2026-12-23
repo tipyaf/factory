@@ -320,6 +320,11 @@ Every test names the full ID of the AC it proves at the start of its title.
 
 JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`) and `questions.jsonl` (the question inbox). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
 
+Two fields come from REQ-056:
+
+- `tests`, in the `red`, `review_red` and accepted `ruling` records of `steps.jsonl`: `{ "fingerprint": "sha256:<64 hex digits>", "commit": "<full object name>" }`. The fingerprint covers the files under the component's `test/` folder, host tests left out, and the commit holds these files. It replaces `fingerprints`, one hash per test file; older records keep that field and stay valid.
+- `actor`, `user` or `orchestrator`, in every new record of `overrides.jsonl`, `corrections.jsonl` and `amendments.jsonl`: who declared the decision with `FX_ACTOR`. It stands next to `by`, which is `git config user.name`. Older records may have none and stay valid.
+
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored.
 
 ## Scheduler files (from lot 2.11)

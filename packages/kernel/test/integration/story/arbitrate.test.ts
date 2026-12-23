@@ -16,6 +16,7 @@ import {
   type FakeRun,
   type StoryRepo,
 } from "../../support/story-repo.ts";
+import { commitHostTest, commitWithSubject, expectHostTestAt, expectTestsRecord } from "../../support/tests-record.ts";
 
 const STORY_BRANCH = "fx/REQ-010/S-1";
 const RULING_FILE = ".fx/ruling.yaml";
@@ -63,9 +64,8 @@ function ofStep(steps: readonly Record<string, unknown>[], step: string): Record
   return steps.filter((record) => record["target"] === TARGET && record["step"] === step);
 }
 
-function redFingerprint(steps: readonly Record<string, unknown>[]): unknown {
-  const red = ofStep(steps, "red").at(-1);
-  return (red?.["fingerprints"] as Record<string, unknown> | undefined)?.[RED_TEST_FILE];
+function fingerprintOf(record: Readonly<Record<string, unknown>> | undefined): unknown {
+  return (record?.["tests"] as Record<string, unknown> | undefined)?.["fingerprint"];
 }
 
 describe("REQ-009/S-5 fx story arbitrate", () => {
@@ -80,9 +80,8 @@ describe("REQ-009/S-5 fx story arbitrate", () => {
       const rulings = ofStep(result.steps, "ruling");
       expect(rulings).toHaveLength(1);
       expect(rulings[0]).toMatchObject({ n: 1, verdict: "accepted", reason: "The AC asks for a double." });
-      const fingerprints = (rulings[0]?.["fingerprints"] ?? {}) as Record<string, unknown>;
-      expect(typeof fingerprints[RED_TEST_FILE]).toBe("string");
-      expect(fingerprints[RED_TEST_FILE]).not.toEqual(redFingerprint(result.steps));
+      expect(typeof fingerprintOf(rulings[0])).toBe("string");
+      expect(fingerprintOf(rulings[0])).not.toEqual(fingerprintOf(ofStep(result.steps, "red").at(-1)));
       expect(await exists(join(result.worktree, RULING_FILE))).toBe(false);
     });
   });
@@ -106,6 +105,8 @@ describe("REQ-009/S-5 fx story arbitrate", () => {
       const rulings = ofStep(result.steps, "ruling");
       expect(rulings).toHaveLength(1);
       expect(rulings[0]).toMatchObject({ n: 1, verdict: "rejected", reason: "The test matches the AC." });
+      expect(rulings[0]).not.toHaveProperty("tests");
+      expect(rulings[0]).not.toHaveProperty("fingerprints");
       expect(await git(["rev-parse", STORY_BRANCH], repo.root)).toBe(result.before);
       expect(await git(["status", "--porcelain", "--untracked-files=all"], result.worktree)).toBe("");
     });
@@ -121,6 +122,31 @@ describe("REQ-009/S-5 fx story arbitrate", () => {
       expect(ofStep(result.steps, "ruling")).toEqual([]);
       expect(result.steps.at(-1)).toMatchObject({ step: "defect", kind: "ruling_failed", target: TARGET });
       expect(await git(["rev-parse", STORY_BRANCH], repo.root)).toBe(result.before);
+    });
+  });
+});
+
+describe("REQ-056/S-2 the accepted ruling record", () => {
+  it("REQ-056/S-2/AC-3 holds one new fingerprint of the test files without the host test, and the dispute's commit", async () => {
+    await withStoryRepo(async (repo) => {
+      await commitHostTest(await redDone(repo));
+      await appendLine(repo.root, STEPS, DISPUTE);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-arbitrate"), [
+        { write: { [RED_TEST_FILE]: EDITED_TEST, [RULING_FILE]: ruling("accepted", "The AC asks for a double.") } },
+      ]);
+      const result = await fx(["story", "arbitrate", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+
+      const commit = await commitWithSubject(repo.root, STORY_BRANCH, `test(${TARGET}): dispute 1`);
+      await expectHostTestAt(repo.root, commit);
+      const steps = await jsonLines(repo.root, STEPS);
+      const rulings = ofStep(steps, "ruling");
+      expect(rulings).toHaveLength(1);
+      expect(rulings[0]?.["verdict"]).toBe("accepted");
+      await expectTestsRecord(repo.root, rulings[0], commit);
+      const red = fingerprintOf(ofStep(steps, "red").at(-1));
+      expect(typeof red).toBe("string");
+      expect(fingerprintOf(rulings[0])).not.toBe(red);
     });
   });
 });

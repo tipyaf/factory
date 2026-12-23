@@ -17,7 +17,7 @@ import { isHostTest } from "../story/host-tests.ts";
 import { git, gitOk } from "../git/git.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
-import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
+import { checkIntegrity, checkStoryBranch, restoreTests, testsRecord } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
@@ -26,7 +26,7 @@ import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, runStoryTests, runTestChecks, storyTestSources } from "./story-tests.ts";
-import { changedFiles, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
+import { changedFiles, discardChanges, filesUnder } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 
@@ -244,10 +244,10 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
       problems = withFull(problems);
       continue;
     }
-    const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
+    const tests = await testsRecord(context);
     const changedTests = gate.edits?.changed ?? [];
     const supportChanged = gate.edits?.support ?? [];
-    await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", fingerprints, ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) });
+    await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", tests, ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) });
     if (plan.developer.length > 0) return developerStep(context, clock, { step: "review_fixed", subject: `feat(${target}): review fix`, findings: plan.developer, proofs: plan.developer });
     await discardChanges(worktree);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });

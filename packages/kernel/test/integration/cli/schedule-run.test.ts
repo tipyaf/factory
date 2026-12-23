@@ -9,7 +9,7 @@ import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, writeDated } fro
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { CHILDREN, GATES, STEPS } from "../../support/schedule-run.ts";
 import { put, text } from "../../support/schedule-state.ts";
-import { fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
+import { ACTOR_MISSING, fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
 
 /**
@@ -266,5 +266,36 @@ describe("fx schedule run", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("REQ-056/S-4 fx schedule run needs an actor", () => {
+  it("REQ-056/S-4/AC-5 is refused without an actor before the lease and any child, also when only story runs would start", async () => {
+    await withStoryRepo(async ({ root, worktrees }) => {
+      const env = { ...NO_CLAUDE, FX_ACTOR: "" };
+      const stepsBefore = await fileOrNone(root, STEPS);
+
+      const plan = await fx(["schedule", "plan"], root, env);
+      expect(plan.code, output(plan)).toBe(0);
+      expect(plan.stdout).toContain("fx request run REQ-010");
+      const usage = await fx(["schedule", "run", "--max-starts", "x"], root, env);
+      expect(usage.code, output(usage)).toBe(2);
+      const outside = await fx(["schedule", "run"], dirname(root), env);
+      expect(outside.code, output(outside)).toBe(2);
+
+      const json = await fx(["schedule", "run", "--max-starts", "1", "--json"], root, env);
+      expect(json.code, output(json)).toBe(1);
+      expect(JSON.parse(json.stdout)).toEqual({ problems: [{ path: "", ...ACTOR_MISSING }] });
+
+      const plain = await fx(["schedule", "run", "--max-starts", "1"], root, env);
+      expect(plain.code, output(plain)).toBe(1);
+      expect(lines(plain.stderr)).toContain(`${ACTOR_MISSING.code} ${ACTOR_MISSING.message}`);
+      expect(plain.stdout).toBe("");
+
+      expect(await exists(join(root, LEASE))).toBe(false);
+      expect(await exists(join(root, CHILDREN))).toBe(false);
+      expect(await exists(worktrees)).toBe(false);
+      expect(await fileOrNone(root, STEPS)).toBe(stepsBefore);
+    });
   });
 });

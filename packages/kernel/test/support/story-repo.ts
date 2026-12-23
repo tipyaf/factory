@@ -1,6 +1,6 @@
-import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
 
 export const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
@@ -190,6 +190,24 @@ export async function jsonLines(root: string, file: string): Promise<Record<stri
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
+
+/** The text of every file under `.factory/state`, by path in that folder. */
+export async function stateFiles(root: string): Promise<Record<string, string>> {
+  const folder = join(root, ".factory", "state");
+  const files: Record<string, string> = {};
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile()) files[relative(folder, path)] = await readFile(path, "utf8");
+  }
+  return files;
+}
+
+/** The problem of a deciding command run without a declared actor (REQ-056/S-3). */
+export const ACTOR_MISSING = {
+  code: "ACTOR_MISSING",
+  message: "no actor is declared: write FX_ACTOR=user or FX_ACTOR=orchestrator in front of the command, never in a shell profile",
+  line: 1,
+} as const;
 
 // A real append: a scheduler may read the file meanwhile, and a rewrite would show it an empty one.
 export async function appendLine(root: string, file: string, record: Readonly<Record<string, unknown>>): Promise<void> {

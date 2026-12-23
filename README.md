@@ -50,13 +50,15 @@ The kernel lives in [`packages/kernel`](packages/kernel) (TypeScript, Node, stri
 | `fx spec check [request-folder]` | Validate spec files (requests, stories, AC). |
 | `fx check coverage [REQ-nnn ...]` | Check that every AC is named by a test title, within the test budget. |
 | `fx check impacted <file> ...` | List the test files that import, directly or not, the given files. |
-| `fx gate <stage> <REQ-nnn/S-n>` | Run a stage gate (`specs` or `build`): checklist, anchors, fingerprints, gate record. Also `gate status <target>` and `gate override <stage> <target> --reason "<text>"`. |
-| `fx story start\|red\|green\|land\|arbitrate\|review\|fix\|run\|status <REQ-nnn/S-n>` | Run the story loop: worktree, red step, protected tests, green step, disputes (`arbitrate`), review and its fix round, integrity and commit-order checks, landing. Also `story retry <REQ-nnn/S-n> --reason "<text>"`. Resumable. Agents run through headless Claude Code. |
+| `fx gate <stage> <REQ-nnn/S-n>` | Run a stage gate (`specs` or `build`): checklist, anchors, fingerprints, gate record. Also `gate status <target>` and `gate override <stage> <target> --reason "<text>" --cause <cause>`, which needs an actor (below). |
+| `fx story start\|red\|green\|land\|arbitrate\|review\|fix\|run\|status <REQ-nnn/S-n>` | Run the story loop: worktree, red step, protected tests, green step, disputes (`arbitrate`), review and its fix round, integrity and commit-order checks, landing. Also `story retry <REQ-nnn/S-n> --reason "<text>" --cause <cause>`, which needs an actor (below). Resumable. Agents run through headless Claude Code. |
 | `fx runs report [--target <id>] [--by agent\|target]` | Report on recorded agent runs: tokens, duration, cost. |
 | `fx state sync` | Update the main checkout after a merged pull request, keeping the local records. |
 | `fx level check` | Check the promotion criterion of the autonomy level. |
 | `fx inbox` | List what waits for the human: questions, disputes, defects, overrides. |
 | `fx question answer <Q-id> --text "<answer>"` | Answer a blocking question of an agent. |
+
+A command that records a decision (`gate override`, `story correct`, `story retry`, `story restart`, `spec amend`, the `spec` and `design` stages that amend at their end, and `schedule run`) is refused without a declared actor. Write `FX_ACTOR=user` in front of the command when you type it yourself, never in a shell profile; see [the command reference](docs/kernel/fx-commands.md#commands-that-need-a-declared-actor).
 
 Project configuration is in [`.factory/project.yaml`](.factory/project.yaml); specs of the current wave are in [`.factory/requests`](.factory/requests).
 
