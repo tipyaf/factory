@@ -12,12 +12,12 @@ import { appendDefect } from "./diagnose.ts";
 import { rulingTestProblems } from "./fix.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
-import { restoreTests } from "./integrity.ts";
+import { restoreTests, testsRecord } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners } from "./story-tests.ts";
-import { changedFiles, commitAll, discardChanges, filesUnder, fingerprintFiles } from "./worktree.ts";
+import { changedFiles, commitAll, discardChanges } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 
@@ -81,8 +81,8 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
       return { ok: true, detail: `dispute ${String(n)} rejected` };
     }
     await commitAll(worktree, `test(${target}): dispute ${String(n)}`);
-    const fingerprints = await fingerprintFiles(worktree, await filesUnder(worktree, testDir));
-    await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, fingerprints });
+    const tests = await testsRecord(context);
+    await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, tests });
     return { ok: true, detail: `dispute ${String(n)} accepted` };
   }
   await discardChanges(worktree);

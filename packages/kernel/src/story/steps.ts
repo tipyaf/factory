@@ -21,8 +21,9 @@ export interface StepRecord {
   readonly step: StepName;
   /** `design_validated`: the person who validated, `git config user.name`. */
   readonly by?: string;
-  /** `red`: fingerprint of every file under the component's `test/` folder, by path. */
+  /** `design_validated`: the validated gate's fingerprints; older red records: each test file's, by path. */
   readonly fingerprints?: Readonly<Record<string, string>>;
+  /** `red`, `review_red`, accepted `ruling`: the test files and their commit. */
   readonly tests?: TestsRecord;
   /** `red`: fingerprint of the story body the red tests were written for (REQ-049/S-5). */
   readonly story?: string;
@@ -48,7 +49,7 @@ export interface StepRecord {
   readonly criterion?: string;
   readonly claim?: string;
   readonly evidence?: string;
-  /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `fingerprints`. */
+  /** `ruling`: the verdict and its reason; an accepted ruling also holds the new `tests`. */
   readonly verdict?: RulingVerdict;
   readonly reason?: string;
   /** `review_superseded`: the command that wrote the record, and the `at` of the `review` record it withdraws; its `reason` is the command's. */

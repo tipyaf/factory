@@ -99,9 +99,10 @@ describe("REQ-029/S-3 the story lands only from its own branch", () => {
   it("REQ-029/S-3/AC-5 refuses to land a reviewed story without the round's commit", async () => {
     await withStoryRepo(async (repo) => {
       await reviewed(repo);
-      // The round's record carries the test fingerprints, here those of the red commit: no test changed.
+      // The round's record carries the fingerprint of the tests, here that of the red commit: no test changed.
       const red = (await targetSteps(repo)).find((record) => record["step"] === "red");
-      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review_red", fingerprints: red?.["fingerprints"] });
+      expect(red?.["tests"]).toBeDefined();
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review_red", tests: red?.["tests"] });
       await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review_fixed" });
       const result = await fx(["story", "land", TARGET], repo.root);
       const output = result.stdout + result.stderr;
