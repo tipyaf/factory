@@ -2994,3 +2994,13 @@
 {"at":"2026-12-23T15:37:57.333Z","level":"L1","target":"REQ-061/S-2","step":"review_red","tests":{"fingerprint":"sha256:a2b4c84b896d317e807af60b6e311665cc251939f8c75cbc3158eb6178e99fdc","commit":"63aa8b8ad8ef20f0df528b7ebcace3e53b3804aa"},"changedTests":[{"file":"packages/kernel/test/unit/story/runner-settings.test.ts","title":"REQ-061/S-2/AC-1 canary: refuses a misspelt value, key or agent by name, and a verifier in a container"}]}
 {"at":"2026-12-23T15:41:18.381Z","level":"L1","target":"REQ-061/S-2","step":"review_fixed"}
 {"at":"2026-12-23T15:43:04.998Z","level":"L1","target":"REQ-061/S-2","step":"landed"}
+{"at":"2026-12-23T15:49:12.904Z","level":"L1","target":"REQ-061","step":"verify","run_id":"run-20261223T154912818Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-23T15:51:10.180Z","level":"L1","target":"REQ-061/S-3","step":"alert","run_id":"run-20261223T155110180Z-0000","run_step":"verify","metric":"turns","value":22,"threshold":10.5}
+{"at":"2026-12-23T15:51:10.263Z","level":"L1","step":"context_alert","target":"REQ-061/S-3","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261223T155110180Z-0000, turn 4, size 98080"}
+{"at":"2026-12-23T15:51:10.265Z","level":"L1","target":"REQ-061/S-3","step":"verify","run_id":"run-20261223T155110180Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-23T15:52:37.045Z","level":"L1","step":"context_alert","target":"REQ-061/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261223T155236969Z-0000, turn 8, size 90423"}
+{"at":"2026-12-23T15:52:37.048Z","level":"L1","target":"REQ-061/S-4","step":"verify","run_id":"run-20261223T155236969Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-23T16:00:55.583Z","level":"L1","target":"REQ-061","step":"verify","run_id":"run-20261223T160055430Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-23T16:02:12.591Z","level":"L1","step":"context_alert","target":"REQ-061/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261223T160212422Z-0000, turn 5, size 91593"}
+{"at":"2026-12-23T16:02:12.595Z","level":"L1","target":"REQ-061/S-4","step":"verify","run_id":"run-20261223T160212422Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-23T16:02:31.840Z","level":"L1","target":"REQ-061","step":"verify","run_id":"run-20261223T160231680Z-0000","stage":"specs","result":"pass"}
