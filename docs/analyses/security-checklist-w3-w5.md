@@ -133,7 +133,7 @@ How an item is proved:
 | SEC-114 | Every `uses:` pinned by full commit SHA with the version in a comment (a check refuses others); a pinned workflow linter (zizmor or actionlint) runs in CI | CHECK | 3.0 |
 | SEC-115 | Every workflow: top-level `permissions: contents: read`, raised per job only; `persist-credentials: false`; no `pull_request_target` checking out PR code; no self-hosted runner; `timeout-minutes` on every job | CHECK (linter) + REVIEW | every workflow change |
 | SEC-116 | No secret in CI beyond `GITHUB_TOKEN`, never a model API key (ADR-0065), CI never runs agents; a deployment workflow uses a GitHub environment with a required reviewer, added by an amendment of ADR-0068 | REVIEW | every workflow change; W5 deployment |
-| SEC-117 | Repository settings by the user: branch protection on `main` (PR required, required status checks, no force push, no deletion, conversation resolution), secret scanning with push protection, Dependabot alerts and security updates, CodeQL default setup, private vulnerability reporting | USER | before lot 3.0 merges |
+| SEC-117 | Repository settings by the user: branch protection on `main` (PR required, required status checks, no force push, no deletion, conversation resolution), secret scanning with push protection, Dependabot alerts and security updates, CodeQL default setup, private vulnerability reporting. These are the settings of a public repository; once it is private, the amendment of ADR-0068 section 6 of 2026-12-23 says which ones stop and what takes their place (REQ-062) | USER | before lot 3.0 merges |
 | SEC-118 | `SECURITY.md` says how to report a vulnerability privately | AC | 3.0 |
 
 ## 8. Logging and audit (section 7)
