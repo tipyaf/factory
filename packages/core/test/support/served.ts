@@ -5,7 +5,7 @@ import { type IncomingMessage, request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { importPair, makeHome, type ImportedPair } from "./import-home.ts";
 
-const MAIN = join(import.meta.dirname, "..", "..", "src", "cli", "main.ts");
+export const MAIN = join(import.meta.dirname, "..", "..", "src", "cli", "main.ts");
 
 export interface Reply {
   readonly status: number;

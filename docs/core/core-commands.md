@@ -43,8 +43,8 @@ curl --unix-socket ~/.local/share/factory/api.sock http://localhost/api/status
 ```
 
 - **Before it**: `core migrate`, then `core import`. The server never does either. An import made while it runs is seen by the next request and by the open streams.
-- **Output**: the path of the socket once it listens, or `{ socket, problems }` with `--json`. The log goes to stderr, one line per request, with no path, query or header.
-- **To stop it**: `Ctrl-C` or `SIGTERM`. It closes the open streams and connections, removes the socket and exits with 0.
+- **Output**: the path of the socket once it listens, or `{ socket, problems }` with `--json`. The log goes to stderr, one line per request, with no path, query or header. The server goes on when the reader of its output or its log is gone; the lines are then lost.
+- **To stop it**: `Ctrl-C` or `SIGTERM`. It closes the open streams and connections, removes the socket and exits with 0. Something else put at the socket's path meanwhile is left there.
 - **Before the database is deleted and made again**: stop the server first. It keeps the old file open, and would answer from it.
 - **One server per data folder**: a lock on `serve.lock` refuses a second one. The file stays after a stop: do not delete it. After a crash, the next start replaces the socket left behind.
 
@@ -52,7 +52,7 @@ curl --unix-socket ~/.local/share/factory/api.sock http://localhost/api/status
 |---|---|
 | `SERVER_RUNNING` | a server already uses this data folder: use it, or stop it |
 | `SOCKET_PATH_LONG` | the path of the socket is over 103 bytes, a limit of the system: choose a shorter data folder |
-| `SOCKET_PATH_OCCUPIED` | something that is not a socket is at the socket's path. It is left as it is: look at it, then remove it |
+| `SOCKET_PATH_OCCUPIED` | something that is not a socket is at the socket's path, or at `new.sock`, its name while the server starts. It is left as it is: look at it, then remove it |
 | `LOCK_UNSAFE` | `serve.lock` is a link, has a second name, or is open to other users: look at it, then remove it |
 | `SOCKET_LISTEN_FAILED` | the system refused the socket; the problem holds its error code |
 

@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, rmSync } from "node:fs";
+import { chmodSync, renameSync, rmSync } from "node:fs";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
-import { readEntry } from "../db/data-folder.ts";
+import { lstat, readEntry } from "../db/data-folder.ts";
 import { type CoreDatabase, openCopy, takeLock } from "../db/database.ts";
 import { statusReport } from "../import/status.ts";
 import { localOwner, ROUTES } from "../rules/routes.ts";
@@ -49,12 +49,14 @@ function apiOf(database: CoreDatabase, { folder, clock, log }: ServeOptions) {
   return { api, events };
 }
 
-async function listen(server: ReturnType<typeof apiServer>, socket: string): Promise<Problem[]> {
+/** Listens on `first`, then gives the socket its own name: Node removes whatever is at the path it listened on when it closes. */
+async function listen(server: ReturnType<typeof apiServer>, first: string, socket: string): Promise<Problem[]> {
   try {
     const listening = once(server, "listening");
-    server.listen(socket);
+    server.listen(first);
     await listening;
-    chmodSync(socket, 0o600);
+    chmodSync(first, 0o600);
+    renameSync(first, socket);
     return [];
   } catch (error) {
     const code = error instanceof Error && "code" in error ? String(error.code) : "unknown";
@@ -66,6 +68,8 @@ async function listen(server: ReturnType<typeof apiServer>, socket: string): Pro
 export async function serve(options: ServeOptions): Promise<ServeResult> {
   const { folder, home, log } = options;
   const socket = `${folder}/api.sock`;
+  // Not longer than the other: the limit of a socket's path holds for both.
+  const first = `${folder}/new.sock`;
   const long = socketPathProblems(socket);
   if (long.length > 0) return refused(long);
   const opened = openCopy({ folder, home });
@@ -82,16 +86,16 @@ export async function serve(options: ServeOptions): Promise<ServeResult> {
     if (!lock.ok) return refused(lock.problems);
     const { release: unlock } = lock;
     release = unlock;
-    const entry = readEntry(socket);
-    const occupied = socketEntryProblems(entry);
+    const occupied = [socket, first].flatMap((path) => socketEntryProblems(readEntry(path)));
     if (occupied.length > 0) return refused(occupied);
-    if (entry !== null) rmSync(socket, { force: true });
+    for (const path of [socket, first]) rmSync(path, { force: true });
     const { api, events } = apiOf(database, options);
     if (!api.ok) return refused(api.problems);
     const listener = apiServer(api);
     server = listener;
-    const failed = await listen(listener, socket);
+    const failed = await listen(listener, first, socket);
     if (failed.length > 0) return refused(failed);
+    const own = lstat(socket);
 
     async function end(): Promise<void> {
       events.close();
@@ -102,9 +106,14 @@ export async function serve(options: ServeOptions): Promise<ServeResult> {
       });
       listener.closeAllConnections();
       await closed;
-      rmSync(socket, { force: true });
-      closeDatabase();
-      unlock();
+      try {
+        // Someone else may have put another entry there meanwhile.
+        const entry = lstat(socket);
+        if (entry?.ino === own?.ino && entry?.dev === own?.dev) rmSync(socket, { force: true });
+      } finally {
+        closeDatabase();
+        unlock();
+      }
     }
 
     let stopping: Promise<void> | undefined;

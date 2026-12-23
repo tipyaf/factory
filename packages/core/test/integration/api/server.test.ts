@@ -119,20 +119,23 @@ describe("REQ-060/S-5 apiServer", () => {
     const host = "Host: core.invalid";
     const sent: readonly (readonly string[])[] = [[host, "Last-Event-ID: abc:1"], [], [host, "Expect: 100-continue"], [host, "Expect: a-miracle"]];
     for (const headers of sent) {
-      const connection = open(server, requestOf("GET /api/runs?project=alpha", headers));
+      const connection = open(server, requestOf("GET /api/runs?before=a%7E1\\", headers));
       await until(`an answer to ${JSON.stringify(headers)}`, () => connection.endedByServer());
       const answer = answerOf(connection);
       expect([answer.status, answer.body], headers.join()).toEqual([203, ANSWER_BODY]);
       expect([answer.headers.get("Content-Type"), answer.headers.get("X-Frame-Options")], headers.join()).toEqual(["application/json", "DENY"]);
     }
     expect(requests.map(({ method, url }) => [method, new URL(url).pathname, new URL(url).search])).toEqual(
-      sent.map(() => ["GET", "/api/runs", "?project=alpha"]),
+      sent.map(() => ["GET", "/api/runs", "?before=a%7E1\\"]),
     );
     expect(requests[0]?.headers.get("Last-Event-ID")).toBe("abc:1");
     expect(refusals).toEqual([]);
 
     const refused = [
       { line: "GET http://other.invalid/api/runs", code: "INPUT_INVALID", method: "GET" },
+      // The URL parser would fold these two into /api/runs.
+      { line: "GET /api/x/%2e%2e/runs", code: "NOT_FOUND", method: "GET" },
+      { line: "GET /api\\runs", code: "NOT_FOUND", method: "GET" },
       { line: "TRACE /api/runs", code: "METHOD_NOT_ALLOWED", method: "TRACE" },
       { line: "CONNECT /api/runs", code: "METHOD_NOT_ALLOWED", method: "CONNECT" },
     ];

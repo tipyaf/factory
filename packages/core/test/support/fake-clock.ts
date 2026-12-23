@@ -5,6 +5,8 @@ export interface FakeClock extends Clock {
   readonly advance: (ms: number) => void;
   /** Moves the time as synchronous work does: it blocks the thread, so no timer runs. */
   readonly block: (ms: number) => void;
+  /** The number of timers that wait. */
+  readonly pending: () => number;
 }
 
 export function fakeClock(start: string): FakeClock {
@@ -30,5 +32,6 @@ export function fakeClock(start: string): FakeClock {
     block: (ms) => {
       elapsed += ms;
     },
+    pending: () => timers.size,
   };
 }

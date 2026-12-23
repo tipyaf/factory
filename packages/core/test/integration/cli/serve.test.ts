@@ -1,7 +1,8 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { Server } from "node:net";
 import { join } from "node:path";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serve } from "../../../src/api/serve.ts";
 import { takeLock } from "../../../src/db/database.ts";
 import { fakeClock } from "../../support/fake-clock.ts";
@@ -54,6 +55,7 @@ async function refusedStart(home: string, folder: string): Promise<string[]> {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const release of releases.splice(0)) release();
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
@@ -102,6 +104,20 @@ describe("REQ-060/S-5 core serve", () => {
     const started = await serve({ folder, home, clock: fakeClock(NOW), log: () => undefined });
     if (started.ok) await started.stop();
     expect(started.ok ? [] : codesOf(started.problems)).toEqual(["SOCKET_PATH_OCCUPIED"]);
+    hold(folder);
+  });
+
+  it("REQ-060/S-5/AC-4 a listen that fails is SOCKET_LISTEN_FAILED with the system's code, and frees the lock", async () => {
+    const home = newHome();
+    const folder = await migrated(home, "a");
+    vi.spyOn(Server.prototype, "listen").mockImplementation(function (this: Server) {
+      process.nextTick(() => this.emit("error", Object.assign(new Error("a made-up failure"), { code: "EACCES" })));
+      return this;
+    });
+    const started = await serve({ folder, home, clock: fakeClock(NOW), log: () => undefined });
+    if (started.ok) await started.stop();
+    expect(started.ok ? [] : started.problems).toMatchObject([{ code: "SOCKET_LISTEN_FAILED", message: expect.stringContaining("EACCES") as string, path: join(folder, "api.sock") }]);
+    expect(readdirSync(folder).filter((name) => name.endsWith(".sock"))).toEqual([]);
     hold(folder);
   });
 });
