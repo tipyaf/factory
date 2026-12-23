@@ -92,7 +92,8 @@ async function expectRefused(client: End, status: number, label: string): Promis
   await vi.waitFor(() => {
     expect(client.closed(), label).toBe(true);
   }, WAIT);
-  expect(client.text(), label).toMatch(new RegExp(`^HTTP/1\\.1 ${String(status)} `));
+  const start = `HTTP/1.1 ${String(status)} `;
+  expect(client.text().slice(0, start.length), label).toBe(start);
   // One answer with no body, which Node may write as one empty chunk, and no second answer.
   const headersEnd = client.text().indexOf("\r\n\r\n");
   expect(headersEnd, label).toBeGreaterThan(0);

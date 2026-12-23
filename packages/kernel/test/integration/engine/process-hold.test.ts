@@ -40,11 +40,11 @@ async function fill(path: string, bytes: number): Promise<void> {
   await handle.close();
 }
 
-/** Writes its pid and the signals it gets in `dir`, prints a line, then records what it reads; it ends by itself only once it has read something. */
-function recorder(dir: string): string {
+/** Writes its pid and the signals it gets in its working folder, prints a line, then records what it reads; it ends by itself only once it has read something. */
+function recorder(): string {
   return [
     'const fs = require("node:fs");',
-    `const file = (name) => ${JSON.stringify(dir)} + "/" + name;`,
+    'const file = (name) => process.cwd() + "/" + name;',
     'fs.writeFileSync(file("pid"), String(process.pid));',
     'fs.writeFileSync(file("received"), "");',
     'fs.writeFileSync(file("signals"), "");',
@@ -68,7 +68,7 @@ async function pidIn(dir: string): Promise<number> {
 describe("REQ-061/S-3 a run held until its first line is judged", () => {
   it("REQ-061/S-3/AC-5 canary: a refused first line, or none, sends no byte and ends the child", async () => {
     const dir = await folder();
-    const end = await execute({ ...child(recorder(dir), dir), firstLine: () => Promise.resolve([REFUSAL]) });
+    const end = await execute({ ...child(recorder(), dir), firstLine: () => Promise.resolve([REFUSAL]) });
     expect(end.refused).toEqual([REFUSAL]);
     expect(end.left).toBe(false);
     expect(await readFile(join(dir, "received"), "utf8")).toBe("");
@@ -91,7 +91,7 @@ describe("REQ-061/S-3 a run held until its first line is judged", () => {
     const lines: string[] = [];
     let held = "not read";
     const end = await execute({
-      ...child(recorder(dir), dir),
+      ...child(recorder(), dir),
       firstLine: async (line: string) => {
         lines.push(line);
         await sleep(500);
@@ -119,7 +119,7 @@ describe("REQ-061/S-3 a run held until its first line is judged", () => {
 
     const atStop: { readonly up: boolean; readonly signals: string }[] = [];
     const end = await execute({
-      ...child(recorder(dir), dir),
+      ...child(recorder(), dir),
       stdin: "",
       check: async () => ((await folderSize(work)) > MB ? "RUN_WORKTREE_LIMIT" : null),
       stop: async () => {
