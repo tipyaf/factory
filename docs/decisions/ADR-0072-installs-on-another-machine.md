@@ -1,8 +1,8 @@
 # ADR-0072 — Installs on another machine: gateway and row-level security
 
-- Status: Proposed
+- Status: Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs
 - Date: 2026-12-23
-- Need: UN-34 ([04-user-needs.md](../bootstrap/04-user-needs.md)). Decided by the user: an install on another machine needs, at the least, a gateway and row-level security. Everything else here is a proposal.
+- Need: UN-34 ([04-user-needs.md](../bootstrap/04-user-needs.md)). Decided by the user on 2026-12-23: an install on another machine needs, at the least, a gateway and row-level security; the row-level security separates companies and projects; the install is reached through a private network only. Everything else here is a proposal, the gateway product included.
 - Builds on: ADR-0008, ADR-0009, ADR-0036, ADR-0068
 - Changes, once accepted: two points of [ADR-0068](ADR-0068-security-baseline.md), below. ADR-0068 is **not edited now**: requests in progress cite it and their gates would become stale. A pointer to this ADR is written in ADR-0068 once REQ-057 and REQ-059 are built.
 - Checklist: SEC-031 and SEC-070 of [security-checklist-w3-w5.md](../analyses/security-checklist-w3-w5.md)
@@ -32,7 +32,7 @@ Consequence, to accept or to change: **no install elsewhere is supported before 
 
 ### Gateway
 - The only published port of the install. TLS 1.2 or later, HTTP redirected or closed.
-- Authentication **before** the core: a request with no valid proof does not reach it. Which proof depends on the open question on reach (a session check by subrequest, or a client certificate). The application's own login and per-route authorization (ADR-0068 section 3) stay: the gateway adds a layer and replaces nothing.
+- Authentication **before** the core: a request with no valid proof does not reach it. Which proof is chosen at the W5 deployment specs (a session check by subrequest, or a client certificate); the private network alone is not one. The application's own login and per-route authorization (ADR-0068 section 3) stay: the gateway adds a layer and replaces nothing.
 - Limits: request rate per client, stricter on sign-in paths; body size at most the core's (1 MiB by default); time limits, with a long read timeout and no buffering for the event stream.
 - Access log, structured, naming fields one by one, so no `Cookie`, `Authorization` or query string is written.
 - It overwrites the client address header and passes a `Host` the core allows (SEC-060).
@@ -84,6 +84,6 @@ Exit for any of the three: the core knows nothing of the gateway but one client 
 - RLS on the local install, by moving it to Postgres: heavier setup for the machine already covered; not asked.
 - A hosted gateway service: a cloud dependency, against ADR-0008.
 
-## Open questions for the user
-1. What does RLS separate: projects (proposed), companies only, or users?
-2. From where is an install elsewhere reached: a private network only (the ADR-0068 position), or the public internet (a further ADR)?
+## Decided by the user (2026-12-23)
+1. **What the row-level security separates**: the company **and** the project. Companies only was the other choice: simpler, but it separates nothing while an install holds one company.
+2. **From where an install elsewhere is reached**: a private network (or VPN) only, as in ADR-0068. The public internet was the other choice; it would need stronger protections and its own ADR.
