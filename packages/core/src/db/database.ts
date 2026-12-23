@@ -12,7 +12,9 @@ import {
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
+import { latestVersion, migrationProblems, migrationStep, schemaProblems, type Schema } from "../rules/migrations.ts";
 import { createPrivate, DATABASE_FILE, readDataPath, sizeOf } from "./data-folder.ts";
+import { MIGRATIONS } from "./migrations.ts";
 
 export interface OpenOptions {
   readonly folder: string;
@@ -20,8 +22,12 @@ export interface OpenOptions {
   readonly create: boolean;
 }
 
+export type MigrateResult = { readonly from: number; readonly to: number } | { readonly problems: readonly Problem[] };
+
 export interface CoreDatabase {
   settings(): Settings;
+  schemaVersion(): Schema;
+  migrate(): MigrateResult;
   close(): Problem[];
 }
 
@@ -94,9 +100,46 @@ function readWritableSchema(database: DatabaseSync): unknown {
   return database.prepare("PRAGMA writable_schema").get()?.["writable_schema"];
 }
 
+// One statement, so that a migration of another process cannot fall between the two values.
+const READ_SCHEMA = {
+  sql: `SELECT user_version AS version,
+    (SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!') AS tables
+    FROM pragma_user_version`,
+};
+
+function readSchema(database: DatabaseSync): Schema {
+  const row = database.prepare(READ_SCHEMA.sql).get();
+  return { version: Number(row?.["version"]), tables: Number(row?.["tables"]) };
+}
+
+/** Each missing migration in its own transaction, which reads the version again before it writes. */
+function runMigrations(database: DatabaseSync, path: string): MigrateResult {
+  const listProblems = migrationProblems(MIGRATIONS);
+  if (listProblems.length > 0) return { problems: listProblems };
+  try {
+    let from: number | undefined;
+    for (;;) {
+      database.exec("BEGIN IMMEDIATE");
+      const schema = readSchema(database);
+      from ??= schema.version;
+      const step = migrationStep(schema, MIGRATIONS);
+      if (!step.ok) return { problems: step.problems.map((problem) => ({ ...problem, path })) };
+      if (step.next === undefined) return { from, to: schema.version };
+      database.exec(step.next.sql);
+      database.exec("COMMIT");
+    }
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
 function coreDatabase(database: DatabaseSync, settings: Settings, path: string): CoreDatabase {
   return {
     settings: () => ({ ...settings }),
+    schemaVersion: () => readSchema(database),
+    migrate: () => runMigrations(database, path),
     close: () => {
       try {
         if (database.isOpen) database.close();
@@ -154,5 +197,23 @@ export function openDatabase({ folder, home, create }: OpenOptions): OpenResult 
     return oneByte.length > 0 ? { ok: false, problems: oneByte } : connect(path);
   } catch (error) {
     return { ok: false, problems: [failureOf(error, path)] };
+  }
+}
+
+/** Opens an existing database whose schema is the one of this program; it creates nothing. */
+export function openCopy({ folder, home }: Omit<OpenOptions, "create">): OpenResult {
+  const result = openDatabase({ folder, home, create: false });
+  if (!result.ok) return result;
+  const path = `${folder}/${DATABASE_FILE}`;
+  let kept = false;
+  try {
+    const problems = schemaProblems({ ...result.database.schemaVersion(), expected: latestVersion(MIGRATIONS) });
+    if (problems.length > 0) return { ok: false, problems: problems.map((problem) => ({ ...problem, path })) };
+    kept = true;
+    return result;
+  } catch (error) {
+    return { ok: false, problems: [failureOf(error, path)] };
+  } finally {
+    if (!kept) result.database.close();
   }
 }
