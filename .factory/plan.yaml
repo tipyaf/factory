@@ -331,6 +331,7 @@ lots:
     summary: "Small state records and a named actor for each decision (first W3 request, before lot 3.0; ruling R1 of the [W2 review](reviews/W2.md#7-rulings-and-decisions), before 2027-01-05): a `red`, `review_red` or accepted `ruling` record holds one fingerprint of the test folder and its commit in place of one hash per file, old records stay readable; an override, correction, retry, restart or amendment without a declared `FX_ACTOR` is refused before any write or paid run, and an agent run never inherits it"
   - id: "3.0"
     wave: W3
+    requests: [REQ-057]
     depends_on: ["3.0a"]
     estimate: { build_usd: 17, gates_usd: 2 }
     summary: "Security foundations, trimmed (about 4 stories): `fx check secrets` wired to the state records, the pull request text and the prompts; the supply-chain checks still missing; the specs gate refuses a W3 to W5 lot that cites no security item and warns above five stories; runbook, reviewer's security section, raw output folder mode and 30-day pruning. The secret loader is not in it"
