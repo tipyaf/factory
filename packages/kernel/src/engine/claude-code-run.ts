@@ -258,9 +258,9 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     mask: (text) => maskSecrets(text, secrets.rules).text,
   });
   if (!started.ok) return { ok: false, problems: started.problems };
-  const result = started.end;
+  const { end: result, cleanup = [] } = started;
   const limit = result.limit === null ? null : limitReason(result.limit, runner.settings);
-  if (result.left && limit === null) return { ok: false, problems: [leftProcess()] };
+  if (result.left && limit === null) return { ok: false, problems: [leftProcess(), ...cleanup] };
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
   const runId = nextRunId(at, history.at(-1)?.run_id);
@@ -292,8 +292,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     await appendStep(input.root, { at: run.at, level: run.level, target: run.target, step: "alert", run_id: run.run_id, run_step: run.step, ...alert });
   }
   // returned only now: a run whose output is lost still counts in the cost caps
-  if (limit !== null) return { ok: false, problems: [problem(limit.code, limit.message, 1), ...(result.left ? [leftProcess()] : []), ...rawLost] };
-  if (rawLost.length > 0) return { ok: false, problems: rawLost };
+  if (limit !== null) return { ok: false, problems: [problem(limit.code, limit.message, 1), ...(result.left ? [leftProcess()] : []), ...rawLost, ...cleanup] };
+  if (rawLost.length > 0 || cleanup.length > 0) return { ok: false, problems: [...rawLost, ...cleanup] };
   return {
     ok: true,
     runId,

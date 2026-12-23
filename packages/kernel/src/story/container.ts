@@ -66,6 +66,10 @@ function pathProblem(facts: ContainerFacts): string | null {
   return null;
 }
 
+function userProblem({ uid }: ContainerFacts): string | null {
+  return uid === 0 ? "the user of the run is uid 0 (root); a container run needs a user with no rights over the machine" : null;
+}
+
 function runtimeProblem({ runtimeFolder, uid }: ContainerFacts): string | null {
   if (runtimeFolder === undefined) return null;
   const safe = runtimeFolder !== null && runtimeFolder.folder && (uid === undefined || runtimeFolder.uid === uid) && (runtimeFolder.mode & 0o077) === 0;
@@ -79,6 +83,7 @@ export function containerProblems(facts: ContainerFacts): Problem[] {
   const podman = toolProblem(PODMAN, facts.podman);
   if (podman !== null) problems.push(problem("CONTAINER_PODMAN", podman, 1));
   const checks = [
+    ["CONTAINER_START", userProblem(facts)],
     ["CONTAINER_WORKDIR", workdirProblem(facts)],
     ["CONTAINER_MEMORY", memoryProblem(facts)],
     ["CONTAINER_PATH", pathProblem(facts)],

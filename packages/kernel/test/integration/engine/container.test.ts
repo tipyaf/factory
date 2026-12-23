@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { statSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runContainer } from "../../../src/engine/container.ts";
 import { writeLiveRun } from "../../../src/engine/live-files.ts";
 import { readProcesses } from "../../../src/engine/process.ts";
-import { sweepRuns, type EngineCall } from "../../../src/engine/start.ts";
+import { mayBeLeft, sweepRuns, type EngineCall } from "../../../src/engine/start.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import type { LiveRun } from "../../../src/story/live-run.ts";
 import { readRunnerSettings } from "../../../src/story/runner-settings.ts";
@@ -31,11 +31,14 @@ const CLIENT_ENV = ["PATH", "HOME", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS
 const SHELL_ENV = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 const temps: string[] = [];
+/** Folders to open again before `temps` can be removed. */
+const stuck: string[] = [];
 const savedConfig = process.env["CLAUDE_CONFIG_DIR"];
 
 afterEach(async () => {
   if (savedConfig === undefined) Reflect.deleteProperty(process.env, "CLAUDE_CONFIG_DIR");
   else process.env["CLAUDE_CONFIG_DIR"] = savedConfig;
+  for (const path of stuck.splice(0)) await chmod(path, 0o700);
   for (const temp of temps.splice(0)) await rm(temp, { recursive: true, force: true });
 });
 
@@ -73,12 +76,12 @@ function liveRun(name: string, pid: number, start: string | null): LiveRun {
   return { format: 1, name, target: "REQ-010/S-1", step: "red", agent: "test-author", runner: "container", started_at: "2026-12-23T10:11:12.345Z", time_limit_ms: TIME_MINUTES * MINUTE_MS, pid, process_start: start };
 }
 
-function engineCall({ root, worktree, config, podman }: World, maxContainers: number): EngineCall {
+function engineCall({ root, worktree, config, podman }: World, maxContainers: number, home: string): EngineCall {
   return {
     run: liveRun(OWN, process.pid, null),
     root,
     workdir: worktree,
-    invocation: { command: process.execPath, args: ["-p"], cwd: worktree, stdin: PROMPT, env: { PATH: process.env["PATH"] ?? "", HOME: homedir(), CLAUDE_CONFIG_DIR: config, FX_ZZ: "zz" } },
+    invocation: { command: process.execPath, args: ["-p"], cwd: worktree, stdin: PROMPT, env: { PATH: process.env["PATH"] ?? "", HOME: home, CLAUDE_CONFIG_DIR: config, FX_ZZ: "zz" } },
     readablePaths: [join(root, "node_modules")],
     protectedPaths: [join(worktree, ".git"), join(worktree, ".gitmodules")],
     settings: readRunnerSettings(["runner:", `  time_minutes: ${String(TIME_MINUTES)}`, "  memory_mb: 512", `  max_containers: ${String(maxContainers)}`, ""].join("\n")).settings,
@@ -92,10 +95,16 @@ function engineCall({ root, worktree, config, podman }: World, maxContainers: nu
   };
 }
 
+interface Changes {
+  readonly home?: string;
+  /** Done at the end of each closing of the proxy, with the folder of its socket. */
+  readonly closing?: (folder: string) => Promise<void>;
+}
+
 /** Runs the container with short waits and a proxy that marks its opening and its closing. */
-function start(place: World, maxContainers = 2, wait = { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS }): ReturnType<typeof runContainer> {
+function start(place: World, maxContainers = 2, wait = { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS }, changes: Changes = {}): ReturnType<typeof runContainer> {
   const { podman, runtime } = place;
-  return runContainer(engineCall(place, maxContainers), {
+  return runContainer(engineCall(place, maxContainers, changes.home ?? homedir()), {
     podman: podman.bin,
     runtimeFolder: runtime,
     place: wait,
@@ -105,7 +114,7 @@ function start(place: World, maxContainers = 2, wait = { settleMs: 100, retryMs:
       podman.mark("proxy open");
       const close = (): Promise<void> => {
         podman.mark("proxy close");
-        return Promise.resolve();
+        return changes.closing?.(folder) ?? Promise.resolve();
       };
       return Promise.resolve({ ok: true, close });
     },
@@ -236,6 +245,70 @@ describe("REQ-061/S-3 a container run over a fake Podman", () => {
   });
 });
 
+/** Puts in `folder` a file that `rm` cannot remove. */
+async function makeStuck(folder: string): Promise<void> {
+  const closed = join(folder, "closed");
+  await mkdir(closed);
+  await writeFile(join(closed, "file"), "");
+  await chmod(closed, 0o500);
+  stuck.push(closed);
+}
+
+const WAIT = { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS };
+
+describe("REQ-061/S-3 a container run whose own folder or proxy fails", () => {
+  it("REQ-061/S-3/AC-6 canary: a proxy or a run folder that cannot be cleaned never hides the end of a run that got its prompt", async () => {
+    const broken = (): Promise<void> => Promise.reject(Object.assign(new Error(ACCESS), { code: "EIO" }));
+    const end = { code: 0, stdout: '{"type":"engine-line"}\n', left: false, limit: null };
+    const cases = [
+      [broken, ["CONTAINER_PROXY"]],
+      [makeStuck, ["CONTAINER_LEFTOVER"]],
+      [(folder: string): Promise<void> => makeStuck(folder).then(broken), ["CONTAINER_PROXY", "CONTAINER_LEFTOVER"]],
+    ] as const;
+    for (const [closing, expected] of cases) {
+      const place = await world();
+      await writeLogin(place.config, 60 * MINUTE_MS);
+      const result = await start(place, 2, WAIT, { closing });
+      const label = expected.join(", ");
+      expect(result, label).toMatchObject({ ok: true, end });
+      const cleanup = result.ok ? (result.cleanup ?? []) : [];
+      expect(codes(cleanup), label).toEqual(expected);
+      expect(JSON.stringify(cleanup)).not.toContain(ACCESS);
+      expect(await place.podman.prompts()).toEqual([PROMPT]);
+      // A run folder that is still there keeps the live file, so that the next start removes it.
+      const folderLeft = expected.some((code) => code === "CONTAINER_LEFTOVER");
+      expect(mayBeLeft(result), label).toBe(folderLeft);
+      expect(await readdir(place.runtime)).toEqual(folderLeft ? [`fx-agent-${OWN}`] : []);
+    }
+  });
+
+  it("REQ-061/S-3/AC-6 canary: a clean-up that fails is added to a refusal, and a lost place is not asked again after it", async () => {
+    const closing = (): Promise<void> => Promise.reject(new Error("closed twice"));
+    const refused = await world({ plays: [{ probeFails: true }] });
+    await writeLogin(refused.config, 60 * MINUTE_MS);
+    const result = await start(refused, 2, WAIT, { closing });
+    expect(result.ok ? [] : codes(result.problems)).toEqual(["CONTAINER_SANDBOX", "CONTAINER_PROXY"]);
+
+    const labels = { "factory.run": OTHER, "factory.checkout": "/home/u/other", "factory.pid": String(process.pid), "factory.process-start": "" };
+    const place = await world({}, () => [{ name: OTHER, state: "running", created: Date.now() - MINUTE_MS, labels, pid: null, exitCode: 0, leaves: true }]);
+    await writeLogin(place.config, 60 * MINUTE_MS);
+    const lost = await start(place, 1, WAIT, { closing });
+    expect(lost.ok ? [] : codes(lost.problems)).toEqual(["CONTAINER_PROXY"]);
+    expect(calls(await expectClean(place), "run")).toHaveLength(1);
+  });
+
+  it("REQ-061/S-3/AC-6 canary: a run folder that cannot be filled refuses the run and is removed", async () => {
+    const place = await world();
+    await writeLogin(place.config, 60 * MINUTE_MS);
+    // No file system takes a name of 300 characters.
+    const result = await start(place, 2, WAIT, { home: `/${"h".repeat(300)}` });
+    expect(result.ok ? [] : codes(result.problems)).toEqual(["CONTAINER_START"]);
+    expect(result.ok ? "" : result.problems[0]?.message).toContain("ENAMETOOLONG");
+    expect(place.proxies).toEqual([]);
+    expect(calls(await expectClean(place), "run")).toEqual([]);
+  });
+});
+
 /** The pid of a process that has ended. */
 async function endedPid(): Promise<number> {
   const child = spawn(process.execPath, ["--version"], { stdio: "ignore" });
@@ -297,6 +370,16 @@ describe("REQ-061/S-3 what a dead kernel left", () => {
     const refused = await start(place);
     expect(refused.ok ? [] : codes(refused.problems)).toEqual(["CONTAINER_SANDBOX", "CONTAINER_LEFTOVER"]);
     expect(await place.podman.prompts()).toEqual([""]);
+  });
+
+  it("REQ-061/S-3/AC-7 canary: a run folder that stays after its removal refuses the run and keeps the live file", async () => {
+    const place = await deadWorld();
+    await makeStuck(join(place.runtime, `fx-agent-${DEAD}`));
+    const problems = await sweep(place);
+    expect(codes(problems)).toEqual(["CONTAINER_LEFTOVER"]);
+    expect(problems[0]?.message).toContain(`fx-agent-${DEAD}`);
+    expect(await place.podman.containers()).not.toContain(DEAD);
+    expect(await readdir(join(place.root, ".fx", "live"))).toEqual([`${DEAD}.json`]);
   });
 
   it("REQ-061/S-3/AC-7 canary: a container list that cannot be read, an empty answer included, refuses the run and keeps the live file", async () => {

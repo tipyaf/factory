@@ -245,7 +245,7 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 
 | Subcommand or option | Effect |
 |---|---|
-| `run` | Runs the stories in dependency order. A story whose run was ended at a limit (`RUN_TIME_LIMIT`, `RUN_OUTPUT_LIMIT`) is stopped, not failed: the stories that do not depend on it still run, the others are listed as not started, and the command exits 1; with `--json`, `stopped` and `skipped` hold them (REQ-061). |
+| `run` | Runs the stories in dependency order. A story whose run was ended at a limit (`RUN_TIME_LIMIT`, `RUN_OUTPUT_LIMIT`, `RUN_WORKTREE_LIMIT`, `RUN_MEMORY_LIMIT`, `RUN_CONTAINER_KILLED`) is stopped, not failed: the stories that do not depend on it still run, the others are listed as not started, and the command exits 1; with `--json`, `stopped` and `skipped` hold them (REQ-061). |
 | `check` | The request-level checks on the integration branch. |
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |

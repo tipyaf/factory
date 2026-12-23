@@ -79,6 +79,12 @@ describe("REQ-061/S-3 the machine facts of a container", () => {
     ];
     for (const [code, change] of variants) expect(codes({ ...COMPLETE, ...change }), JSON.stringify(change)).toEqual([code]);
   });
+
+  it("REQ-061/S-3/AC-1 canary: refuses a run of uid 0, with every other fact good", () => {
+    const problems = containerProblems({ ...COMPLETE, uid: 0, runtimeFolder: { uid: 0, mode: 0o40700, folder: true } });
+    expect(problems.map((item: Problem) => item.code)).toEqual(["CONTAINER_START"]);
+    expect(problems[0]?.message).toContain("uid 0");
+  });
 });
 
 const NOW = 1_798_000_000_000;

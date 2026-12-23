@@ -123,6 +123,15 @@ async function turnOf(bin: string, own: string | null, max: number, conf?: strin
   return placeTurn(list.map((item) => ({ ...item, kernel: state(item.pid, item.processStart) })), own, max);
 }
 
+function errorCode(error: unknown): string {
+  return (error as NodeJS.ErrnoException | undefined)?.code ?? "unknown error";
+}
+
+/** The problem of a run folder that `error` kept from being removed: it may still hold the login copy. */
+export function folderLeft(runtime: string, name: string, error: unknown): Problem {
+  return problem("CONTAINER_LEFTOVER", `the run folder ${runFolderPath(runtime, name)} cannot be removed (${errorCode(error)})`, 1);
+}
+
 function leftover(name: string): Problem {
   return problem("CONTAINER_LEFTOVER", `the container ${name} is still there after its removal, or the list cannot be read`, 1);
 }
@@ -208,7 +217,7 @@ async function fillFolder({ call }: Attempt, input: ContainerInput, login: strin
 }
 
 /** Runs the container once, with its run folder filled and its proxy open. */
-async function runInFolder(attempt: Attempt, input: ContainerInput, nonce: string, close: () => Promise<void>): Promise<Outcome> {
+async function runInFolder(attempt: Attempt, input: ContainerInput, nonce: string): Promise<Outcome> {
   const { call, bin } = attempt;
   const { settings, invocation, run } = call;
   const conf = join(input.folder, "containers.conf");
@@ -260,7 +269,6 @@ async function runInFolder(attempt: Attempt, input: ContainerInput, nonce: strin
     });
   } finally {
     removed = await removeOwn(bin, run.name, conf);
-    await close();
   }
   if (failures.length > 0) throw failures[0];
   if (place.waiting) return removed ? { ok: "wait" } : { ok: false, problems: [leftover(run.name)] };
@@ -274,7 +282,34 @@ async function runInFolder(attempt: Attempt, input: ContainerInput, nonce: strin
   return { ok: true, end: { ...end, left: end.left || !removed, limit } };
 }
 
-/** The login copy, the run folder, the proxy and one `podman run`; nothing of them stays. */
+/** The outcome with what failed after it: an end stays and carries it, anything else is refused with it. */
+function withCleanup(outcome: Outcome, cleanup: readonly Problem[]): Outcome {
+  if (cleanup.length === 0) return outcome;
+  if (outcome.ok === true) return { ...outcome, cleanup };
+  return { ok: false, problems: [...(outcome.ok === false ? outcome.problems : []), ...cleanup] };
+}
+
+/** Fills the run folder, opens the proxy and runs the container; what fails to close goes to `cleanup`. */
+async function runWithProxy(attempt: Attempt, input: ContainerInput, login: string, cleanup: Problem[]): Promise<Outcome> {
+  const { call } = attempt;
+  let nonce: string;
+  try {
+    nonce = await fillFolder(attempt, input, login);
+  } catch (error) {
+    return { ok: false, problems: [problem("CONTAINER_START", `the run folder cannot be filled (${errorCode(error)})`, 1)] };
+  }
+  const proxy = await attempt.egress({ folder: join(input.folder, "egress"), run: call.run, root: call.root, allow: [], mask: call.mask });
+  if (!proxy.ok) return { ok: false, problems: [proxy.problem] };
+  try {
+    return await runInFolder(attempt, input, nonce);
+  } finally {
+    await proxy.close().catch((error: unknown) => {
+      cleanup.push(problem("CONTAINER_PROXY", `the proxy of the run cannot be closed (${errorCode(error)})`, 1));
+    });
+  }
+}
+
+/** The login copy, the run folder, the proxy and one `podman run`; nothing of them stays, or `cleanup` says what does. */
 async function attemptRun(attempt: Attempt): Promise<Outcome> {
   const { call, runtime } = attempt;
   const home = call.invocation.env["HOME"] || homedir();
@@ -284,26 +319,18 @@ async function attemptRun(attempt: Attempt): Promise<Outcome> {
   try {
     await makeRunFolder(input.folder);
   } catch (error) {
-    return { ok: false, problems: [problem("CONTAINER_START", `the run folder cannot be made (${(error as NodeJS.ErrnoException).code ?? "unknown error"})`, 1)] };
+    return { ok: false, problems: [problem("CONTAINER_START", `the run folder cannot be made (${errorCode(error)})`, 1)] };
   }
+  const cleanup: Problem[] = [];
+  let outcome: Outcome;
   try {
-    const nonce = await fillFolder(attempt, input, login.text);
-    const proxy = await attempt.egress({ folder: join(input.folder, "egress"), run: call.run, root: call.root, allow: [], mask: call.mask });
-    if (!proxy.ok) return { ok: false, problems: [proxy.problem] };
-    let open = true;
-    const close = async (): Promise<void> => {
-      if (!open) return;
-      open = false;
-      await proxy.close();
-    };
-    try {
-      return await runInFolder(attempt, input, nonce, close);
-    } finally {
-      await close();
-    }
+    outcome = await runWithProxy(attempt, input, login.text, cleanup);
   } finally {
-    await removeRunFolder(runtime, call.run.name);
+    await removeRunFolder(runtime, call.run.name).catch((error: unknown) => {
+      cleanup.push(folderLeft(runtime, call.run.name, error));
+    });
   }
+  return withCleanup(outcome, cleanup);
 }
 
 /** The time awake since now, until `end`. */

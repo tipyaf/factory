@@ -6,7 +6,7 @@ import type { Problem } from "../spec/read.ts";
 import { containerProblems, leftovers, PODMAN, type ContainerFacts, type PathFacts } from "../story/container.ts";
 import type { LiveRun } from "../story/live-run.ts";
 import type { RunnerKind, RunnerSettings } from "../story/runner-settings.ts";
-import { kernelStates, listContainers, programPath, removeContainer, runContainer, userRuntimeFolder } from "./container.ts";
+import { folderLeft, kernelStates, listContainers, programPath, removeContainer, runContainer, userRuntimeFolder } from "./container.ts";
 import { removeRunFolder } from "./container-root.ts";
 import type { Invocation } from "./invocation.ts";
 import { readLiveRuns, removeLiveRun, writeLiveRun } from "./live-files.ts";
@@ -30,7 +30,8 @@ export interface EngineCall {
   readonly mask: (text: string) => string;
 }
 
-export type EngineResult = { readonly ok: true; readonly end: ExecEnd } | { readonly ok: false; readonly problems: Problem[] };
+/** `cleanup`: what failed after the end of the run, which holds all the same. */
+export type EngineResult = { readonly ok: true; readonly end: ExecEnd; readonly cleanup?: readonly Problem[] } | { readonly ok: false; readonly problems: Problem[] };
 
 export interface EngineStart {
   readonly kind: RunnerKind;
@@ -106,18 +107,25 @@ export async function sweepRuns(root: string, kind: RunnerKind, ports: SweepPort
   const after = gone.length === 0 ? before : await listContainers(bin, label);
   if (after === null) return unreadable();
   const stuck = gone.filter((name) => after.some((item) => item.name === name));
+  const left = stuck.map((name) => problem("CONTAINER_LEFTOVER", `the container ${name} is still there after its removal`, 1));
   const runtime = ports.runtimeFolder ?? userRuntimeFolder();
   for (const name of new Set([...gone, ...containerRuns])) {
     if (stuck.includes(name)) continue;
-    await removeRunFolder(runtime, name);
+    try {
+      await removeRunFolder(runtime, name);
+    } catch (error) {
+      left.push(folderLeft(runtime, name, error));
+      continue;
+    }
     await removeLiveRun(root, name);
   }
-  return stuck.map((name) => problem("CONTAINER_LEFTOVER", `the container ${name} is still there after its removal`, 1));
+  return left;
 }
 
-/** True when a container may be left: the live file then makes the next run ask Podman. */
-function mayBeLeft(result: EngineResult): boolean {
-  return result.ok ? result.end.left : result.problems.some((item) => item.code === "CONTAINER_LEFTOVER");
+/** True when a container or its run folder may be left: the live file then makes the next run remove it. */
+export function mayBeLeft(result: EngineResult): boolean {
+  const problems = result.ok ? (result.cleanup ?? []) : result.problems;
+  return (result.ok && result.end.left) || problems.some((item) => item.code === "CONTAINER_LEFTOVER");
 }
 
 /** Starts the engine the one way asked for, with a live file while it runs; never tries the other way. */
