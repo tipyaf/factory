@@ -49,10 +49,11 @@ export async function scanContents(root: string, tip: string, contents: Readonly
   return problems;
 }
 
-export async function stateSecrets(root: string, tip: string, paths: readonly string[]): Promise<readonly Problem[]> {
+/** `contents` is what the caller will commit, when it has already read it. */
+export async function stateSecrets(root: string, tip: string, paths: readonly string[], contents?: ReadonlyMap<string, Buffer | undefined>): Promise<readonly Problem[]> {
   const loaded = await loadSecretRules(root);
   if ("problems" in loaded) return loaded.problems;
-  return scanContents(root, tip, await readContents(root, paths), loaded.rules);
+  return scanContents(root, tip, contents ?? (await readContents(root, paths)), loaded.rules);
 }
 
 /** Writes `content` to the object store as it is, through a file of `scratch`; its id. */

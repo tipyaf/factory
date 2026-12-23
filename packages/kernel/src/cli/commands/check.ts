@@ -130,7 +130,7 @@ async function secretInputs(root: string, mode: string | undefined, paths: reado
     const made = await scannedDiff(root, ["--cached"]);
     return "problems" in made ? made : { inputs: diffInputs(made.diff) };
   }
-  const listed = await git(["ls-files", "-z"], root);
+  const listed = await git(["ls-files", "--deduplicate", "-z"], root);
   if (listed.code !== 0) return { problems: [{ code: "SECRET_SCAN_FAILED", message: `git ls-files ended with code ${String(listed.code)}`, line: 1 }] };
   return { inputs: await fileInputs(root, listed.stdout.split("\0").filter((path) => path !== ""), true) };
 }

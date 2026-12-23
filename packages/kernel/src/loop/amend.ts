@@ -210,12 +210,13 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     for (const record of records) await appendStep(root, record);
     const state = await readdir(join(root, ".factory", "state")).catch(() => []);
     const paths = [...files, ...state.filter((name) => name.endsWith(".jsonl")).map((name) => `.factory/state/${name}`)];
-    const secrets = await stateSecrets(root, await branchTip(root, destination, mainBranch), paths);
+    const contents = await readContents(root, paths);
+    const secrets = await stateSecrets(root, await branchTip(root, destination, mainBranch), paths, contents);
     if (secrets.length > 0) {
       await restore();
       return { ok: false, problems: secrets, gates, files, regated: targets, design, architecture, breakdown, superseded: [], verifierSkipped: [] };
     }
-    await commitAmendment(root, destination, target, mainBranch, await readContents(root, paths));
+    await commitAmendment(root, destination, target, mainBranch, contents);
   } catch (error) {
     await restore();
     throw error;

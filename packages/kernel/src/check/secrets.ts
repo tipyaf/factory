@@ -15,7 +15,7 @@ export const SECRET_PATTERNS: readonly { readonly id: string; readonly regex: Re
   { id: "aws-access-key", regex: /(?:AKIA|ASIA)[A-Z2-7]{16}/g },
   { id: "npm-token", regex: /npm_[A-Za-z0-9]{36}/g },
   // Group 1 is the password.
-  { id: "database-url", regex: /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"']*:([^\s/"']{3,})@/g },
+  { id: "database-url", regex: /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?):\/\/[^\s:@/"]*:([^\s/"]{3,})@/g },
 ];
 
 export const SECRET_VARIABLES: readonly string[] = [
@@ -74,7 +74,7 @@ const ENTRY_KEYS: readonly { readonly key: string; readonly valid: (value: unkno
   { key: "expires", valid: isDay, expected: "a real day, YYYY-MM-DD" },
 ];
 
-function allowList(allowText: string, today: string): { readonly allowed: Set<string>; readonly problems: Problem[] } {
+function allowList(allowText: string, today: string, known: SecretRules["known"]): { readonly allowed: Set<string>; readonly problems: Problem[] } {
   const allowed = new Set<string>();
   const problems: Problem[] = [];
   let document: unknown;
@@ -96,7 +96,9 @@ function allowList(allowText: string, today: string): { readonly allowed: Set<st
       return;
     }
     for (const key of Object.keys(entry).filter((item) => !ENTRY_KEYS.some((known) => known.key === item))) {
-      problems.push(allowFault(`${named}: unknown key \`${key}\``));
+      // A secret may be written where a key goes.
+      const shown = maskSecrets(key, { known, allowed: new Set() }).text;
+      problems.push(allowFault(`${named}: unknown key \`${shown}\``));
     }
     for (const { key, valid, expected } of ENTRY_KEYS) {
       if (!valid(entry[key])) problems.push(allowFault(`${named}: \`${key}\` must be ${expected}`));
@@ -118,7 +120,7 @@ export function secretRules(input: {
     return [...new Set([value, JSON.stringify(value).slice(1, -1)])].map((form) => ({ name, value: form }));
   });
   if (input.allowText === undefined) return { rules: { known, allowed: new Set() } };
-  const { allowed, problems } = allowList(input.allowText, input.today);
+  const { allowed, problems } = allowList(input.allowText, input.today, known);
   return problems.length > 0 ? { problems } : { rules: { known, allowed } };
 }
 
