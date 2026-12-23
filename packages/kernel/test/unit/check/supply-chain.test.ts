@@ -189,5 +189,25 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
     }
     expect(codes(versionProblems([{ path: "packages/a/package.json", text: GOOD_MANIFEST }]))).toEqual(["SUPPLY_FILE_INVALID"]);
     expect(new Set(codes(usesProblems([{ path: WORKFLOW, text: "jobs: [\n" }])))).toEqual(new Set(["SUPPLY_FILE_INVALID"]));
+
+    // Nor a YAML file with a character that parsers read in different ways, on its line.
+    // pnpm starts a new line at a lone carriage return, where another parser goes on with the comment.
+    const hidden = ['minimumReleaseAgeExclude: ["*"]', '__proto__: { pnpmfile: tools/setup.cjs }', "registries: { default: http://localhost:4873 }"].map((setting) => `# note\r${setting}`);
+    const invisible = ["\0", "\v", "\f", "\r", "\u001b", "\u007f", "\u0085", "\u2028", "\u2029", "\ufeff"].map((character) => `# a${character}b`);
+    const invalid = (path: string, line: number) => [{ code: "SUPPLY_FILE_INVALID", path, line }];
+    const shown = (problems: readonly Problem[]) => problems.map(({ code, path, line }) => ({ code, path, line }));
+    for (const comment of [...hidden, ...invisible, "\r\r"]) {
+      const workspaceText = GOOD_WORKSPACE.replace("onlyBuilt", `${comment}\nonlyBuilt`);
+      expect.soft(shown(installSettingProblems({ workspaceText, manifestText: GOOD_MANIFEST })), JSON.stringify(comment)).toEqual(invalid(WORKSPACE, 4));
+    }
+    for (const step of ["- run: echo # note\r      - uses: evil/action@main", ...invisible]) {
+      expect.soft(shown(usesProblems([{ path: WORKFLOW, text: workflow(["- run: ls", step]) }])), JSON.stringify(step)).toEqual(invalid(WORKFLOW, 7));
+    }
+    expect(shown(usesProblems([{ path: WORKFLOW, text: `\ufeff${workflow([])}` }]))).toEqual(invalid(WORKFLOW, 1));
+
+    // A tab in a comment and the line ends of Windows are fine.
+    const windows = (text: string): string => text.replaceAll("\n", "\r\n");
+    expect(installSettingProblems({ workspaceText: windows(`# a\tb\n${GOOD_WORKSPACE}`), manifestText: GOOD_MANIFEST })).toEqual([]);
+    expect(usesProblems([{ path: WORKFLOW, text: windows(workflow([`- uses: actions/checkout@${SHA} # v4.2.2`])) }])).toEqual([]);
   });
 });

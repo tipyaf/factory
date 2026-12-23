@@ -94,7 +94,24 @@ function comments(token: unknown): Comment[] {
   return Object.values(token).flatMap(comments);
 }
 
+/**
+ * A character that is a line break, or invisible, for one YAML parser and not for another: pnpm starts a line at a lone `\r`,
+ * where the parser used here goes on with the comment. U+0085 is a control character too.
+ */
+const AMBIGUOUS = /[^\P{Cc}\n\t\r]|\r(?!\n)|[\u2028\u2029\uFEFF]/u;
+
+/** The refusal of a text that this check and another parser could read in two ways, before any parse. */
+function ambiguousText({ path, text }: SupplyFile): Problem | undefined {
+  const found = AMBIGUOUS.exec(text);
+  if (found === null) return undefined;
+  const code = found[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, "0");
+  const line = text.slice(0, found.index).split("\n").length;
+  return at(path, "SUPPLY_FILE_INVALID", `the line holds the character U+${code}, which YAML parsers read in different ways: remove it`, line);
+}
+
 function unpinnedActions({ path, text }: SupplyFile): Problem[] {
+  const ambiguous = ambiguousText({ path, text });
+  if (ambiguous !== undefined) return [ambiguous];
   const invalid = [at(path, "SUPPLY_FILE_INVALID", "the file is not YAML")];
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter });
@@ -157,8 +174,10 @@ export function installSettingProblems(input: { readonly workspaceText: string; 
   const refuse = (path: string, text: string, key: string, message: string): void => {
     problems.push(at(path, "SUPPLY_SETTING", message, keyLine(text, key)));
   };
+  const ambiguous = ambiguousText({ path: WORKSPACE, text: input.workspaceText });
   const workspace = workspaceSettings(input.workspaceText);
-  if (workspace === undefined) problems.push(at(WORKSPACE, "SUPPLY_FILE_INVALID", "the file is not a YAML mapping"));
+  if (ambiguous !== undefined) problems.push(ambiguous);
+  else if (workspace === undefined) problems.push(at(WORKSPACE, "SUPPLY_FILE_INVALID", "the file is not a YAML mapping"));
   else {
     const inWorkspace = (key: string, message: string): void => {
       refuse(WORKSPACE, input.workspaceText, key, message);

@@ -147,12 +147,11 @@ describe("REQ-057/S-1 what a secret is", () => {
     harmless.push(["postgres", '://localhost:${process.env.PGPORT ?? "5432"}/db?owner=a@b.example'].join(""));
     const texts = [`${KEY_HEADER}\n`, `${KEY_HEADER}\nProc-Type: 4,ENCRYPTED\n\n`, ...placeholders.map((password) => databaseUrl("app", password)), ...ports, ...harmless, short];
     expect(findSecrets(texts.map((text) => input("a.txt", text)), rulesOf({ GH_TOKEN: short }))).toEqual([]);
-  });
 
-  it("REQ-057/S-1/AC-1 a long hostile text is scanned in a short time", () => {
+    // A long hostile text is scanned in a short time.
     const body = `${KEY_HEADER}\n${"A".repeat(50)}`;
     const scheme = ["postgres", "://"].join("");
-    const texts = [
+    const hostile = [
       `${body}${" ".repeat(60_000)}A`,
       `${body}${"\\".repeat(60_000)}nA`,
       `${body}${"\\n".repeat(30_000)}A`,
@@ -163,7 +162,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       `${scheme}\${a}`.repeat(5_000),
       `${scheme}app:\${a||'bcd'} `.repeat(3_000),
     ];
-    for (const text of texts) {
+    for (const text of hostile) {
       const start = performance.now();
       findSecrets([input("a.txt", text)], rulesOf());
       expect.soft(performance.now() - start, text.slice(0, 120)).toBeLessThan(3_000);
