@@ -7,6 +7,7 @@ project:
     - { url: https://github.com/tipyaf/factory, main_branch: main }
 paths:
   decisions: docs/decisions     # the factory keeps its ADRs with its design (ADR-0055)
+  security_checklist: docs/analyses/security-checklist-w3-w5.md   # the SEC items a W3 to W5 request cites (REQ-057)
 components:
   kernel:
     path: packages/kernel
