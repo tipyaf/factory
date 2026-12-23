@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgent } from "../../../src/engine/claude-code.ts";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
+import { nextRunId } from "../../../src/measure/record.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 import { FIXTURES, fakeClaude, jsonLines, STEPS, SUCCESS_OUTPUT, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
@@ -110,6 +111,143 @@ describe("REQ-057/S-1 no secret reaches the engine", () => {
       const result = await runAgentOnce({ ...INPUT, root, workdir: root });
       expect(result.ok ? [] : result.problems.map((item) => item.code)).toEqual(["SECRET_ALLOW_INVALID"]);
       expect(await fake.prompts()).toEqual([]);
+    });
+  });
+});
+
+/** Git arguments with which an agent removes the git-ignored raw folder during its run. */
+const CLEAN_RAW = ["clean", "-fdxq", ".factory/state/raw"];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The raw output name of a run made `days` days ago. */
+function rawName(days: number): string {
+  return `${nextRunId(new Date(Date.now() - days * DAY_MS).toISOString(), undefined)}.jsonl`;
+}
+
+async function modeOf(path: string): Promise<number> {
+  return (await stat(path)).mode & 0o777;
+}
+
+/** Makes a folder of mode `0755` holding `names`, whatever the umask. */
+async function openFolder(path: string, names: readonly string[]): Promise<void> {
+  await mkdir(path, { recursive: true });
+  await chmod(path, 0o755);
+  for (const name of names) await writeFile(join(path, name), "kept\n");
+}
+
+/** Runs an agent and expects the refusal of the raw folder, with no engine started. */
+async function expectRawDirRefused(root: string): Promise<void> {
+  const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
+  Object.assign(process.env, fake.env);
+  const result = await runAgent({ ...INPUT, root, workdir: root });
+  expect(result.ok ? [] : result.problems.map((item) => item.code)).toEqual(["RAW_DIR_UNSAFE"]);
+  expect(await fake.prompts()).toEqual([]);
+}
+
+describe("REQ-057/S-4 raw engine outputs are private and pruned", () => {
+  it("REQ-057/S-4/AC-2 closes the raw folder and deletes the expired output before the engine starts", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const state = join(root, ".factory", "state");
+      const raw = join(state, "raw");
+      const [old, recent] = [rawName(31), rawName(1)];
+      await openFolder(raw, [old, recent, "notes.txt"]);
+      await chmod(state, 0o755);
+      const fake = await fakeClaude(join(root, "..", "fake"), [{ inspect: raw }]);
+      Object.assign(process.env, fake.env);
+      const result = await runAgent({ ...INPUT, root, workdir: root });
+      expect(result).toMatchObject({ ok: true, status: "success" });
+      if (!result.ok) return;
+
+      const seen = (await fake.calls()).find((call) => "inspected" in call);
+      expect(seen?.["mode"]).toBe(0o700);
+      expect(seen?.["names"]).not.toContain(old);
+      expect(await modeOf(raw)).toBe(0o700);
+      expect(await modeOf(state)).toBe(0o755);
+      expect((await readdir(raw)).sort()).toEqual([recent, "notes.txt", `${result.runId}.jsonl`].sort());
+      expect(await readFile(join(raw, `${result.runId}.jsonl`), "utf8")).toBe(await readFile(SUCCESS_OUTPUT, "utf8"));
+
+      const linked = join(root, "..", "linked");
+      await openFolder(linked, []);
+      const linking = await fakeClaude(join(root, "..", "fake-link"), [{ git: [CLEAN_RAW], symlinks: { ".factory/state/raw": linked } }]);
+      Object.assign(process.env, linking.env);
+      const diverted = await runAgent({ ...INPUT, root, workdir: root });
+      expect(await linking.prompts()).toHaveLength(1);
+      expect(await readdir(linked)).toEqual([]);
+      expect(diverted.ok ? [] : diverted.problems.map((item) => item.code)).toEqual(["RAW_DIR_UNSAFE"]);
+    });
+  });
+
+  it("REQ-057/S-4/AC-2 makes a missing raw folder with mode 0700 before the engine starts", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const raw = join(root, ".factory", "state", "raw");
+      await rm(raw, { recursive: true, force: true });
+      const fake = await fakeClaude(join(root, "..", "fake"), [{ inspect: raw, git: [CLEAN_RAW] }]);
+      Object.assign(process.env, fake.env);
+      const result = await runAgent({ ...INPUT, root, workdir: root });
+      expect(result).toMatchObject({ ok: true, status: "success" });
+      if (!result.ok) return;
+      const seen = (await fake.calls()).find((call) => "inspected" in call);
+      expect(seen?.["mode"]).toBe(0o700);
+      expect(await readdir(raw)).toEqual([`${result.runId}.jsonl`]);
+      expect(await modeOf(raw)).toBe(0o700);
+    });
+  });
+
+  it("REQ-057/S-4/AC-2 keeps a folder and a link that carry the name of an expired output", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const raw = join(root, ".factory", "state", "raw");
+      const outside = join(root, "..", "outside.jsonl");
+      const [old, folder, link] = [rawName(31), rawName(32), rawName(33)];
+      await openFolder(raw, [old]);
+      await mkdir(join(raw, folder));
+      await writeFile(outside, "kept\n");
+      await symlink(outside, join(raw, link));
+      const fake = await fakeClaude(join(root, "..", "fake"), [{}]);
+      Object.assign(process.env, fake.env);
+      const result = await runAgent({ ...INPUT, root, workdir: root });
+      expect(result).toMatchObject({ ok: true, status: "success" });
+      if (!result.ok) return;
+      expect((await readdir(raw)).sort()).toEqual([folder, link, `${result.runId}.jsonl`].sort());
+      expect(await readFile(outside, "utf8")).toBe("kept\n");
+    });
+  });
+
+  it("REQ-057/S-4/AC-3 a raw folder that is a link starts no engine and leaves the linked folder alone", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const raw = join(root, ".factory", "state", "raw");
+      const linked = join(root, "..", "linked");
+      const old = rawName(31);
+      await openFolder(linked, [old]);
+      await rm(raw, { recursive: true, force: true });
+      await symlink(linked, raw, "dir");
+      await expectRawDirRefused(root);
+      expect(await readdir(linked)).toEqual([old]);
+      expect(await modeOf(linked)).toBe(0o755);
+    });
+  });
+
+  it("REQ-057/S-4/AC-3 a raw path that is a plain file starts no engine", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const raw = join(root, ".factory", "state", "raw");
+      await rm(raw, { recursive: true, force: true });
+      await writeFile(raw, "kept\n");
+      await expectRawDirRefused(root);
+      expect(await readFile(raw, "utf8")).toBe("kept\n");
+    });
+  });
+
+  it("REQ-057/S-4/AC-3 a state folder that is a link starts no engine and leaves its raw folder alone", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const state = join(root, ".factory", "state");
+      const linked = join(root, "..", "linked-state");
+      const old = rawName(31);
+      await rename(state, linked);
+      await symlink(linked, state, "dir");
+      await openFolder(join(linked, "raw"), [old]);
+      await expectRawDirRefused(root);
+      expect(await readdir(join(linked, "raw"))).toEqual([old]);
+      expect(await modeOf(join(linked, "raw"))).toBe(0o755);
     });
   });
 });

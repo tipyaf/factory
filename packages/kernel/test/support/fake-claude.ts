@@ -9,7 +9,7 @@
  * logs each line written and every `SIGTERM` received with its time, and can ignore `SIGTERM`.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 interface FakeRun {
@@ -50,6 +50,8 @@ interface FakeRun {
   readonly hardLinks?: Readonly<Record<string, string>>;
   /** Text to append to files by absolute path, outside the working folder too, as a human editing during the run would. */
   readonly append?: Readonly<Record<string, string>>;
+  /** Absolute path of a folder whose mode and entry names are logged as soon as the run starts; nothing is logged when it is missing. */
+  readonly inspect?: string;
 }
 
 interface Scenario {
@@ -90,6 +92,7 @@ appendFileSync(
   }) + "\n",
 );
 const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
+if (run.inspect !== undefined && existsSync(run.inspect)) log({ inspected: run.inspect, mode: statSync(run.inspect).mode & 0o777, names: readdirSync(run.inspect) });
 for (const gitArgs of run.git ?? []) execFileSync("git", [...gitArgs], { stdio: "ignore" });
 for (const [path, text] of Object.entries(run.write ?? {})) {
   const full = join(process.cwd(), path);

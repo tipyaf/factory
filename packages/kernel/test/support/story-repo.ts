@@ -250,6 +250,8 @@ export interface FakeRun {
   readonly hardLinks?: Readonly<Record<string, string>>;
   /** Text appended to files by absolute path during the run. */
   readonly append?: Readonly<Record<string, string>>;
+  /** Absolute path of a folder whose `mode` and entry `names` are logged, with `inspected`, as soon as the run starts. */
+  readonly inspect?: string;
 }
 
 export interface StreamLine {
