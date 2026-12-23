@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addedDependencies } from "../../../src/check/added-dependencies.ts";
 import type { RunRecord } from "../../../src/measure/record.ts";
 import { prBody } from "../../../src/story/pr-body.ts";
 
@@ -108,5 +109,18 @@ describe("REQ-057/S-2 the pull request body lists the added dependencies", () =>
     ]);
 
     expect(prBody({ ...input, dependencies: [] })).toBe(prBody(input));
+  });
+
+  it("REQ-057/S-2/AC-4 a lockfile key writes no Markdown of its own in the body", () => {
+    const payload = "![x](https://evil.test/p.png) @someone fixes #1";
+    for (const key of [`evil@1.0.0 ${payload}`, `evil@1.0.0\` ${payload} \``]) {
+      const result = addedDependencies(undefined, `lockfileVersion: "9.0"\npackages:\n  ${JSON.stringify(key)}: {}\n`);
+      // Refusing the lockfile is safe too; dropping the package in silence is not.
+      if ("problem" in result) continue;
+      const body = prBody({ request: "REQ-010", title: "Arithmetic", stories: STORIES, runs: [], checks: [], dependencies: result.added });
+      expect(body, key).toContain("evil");
+      const outsideCode = body.replaceAll(/`[^`\n]*`/g, "");
+      for (const markdown of ["![x](", "@someone", "fixes #1"]) expect(outsideCode, key).not.toContain(markdown);
+    }
   });
 });

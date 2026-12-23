@@ -89,6 +89,10 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
     // A value written as an alias is still the value of the key.
     const aliased = `env:\n  REF: &ref actions/cache@v4\n${workflow(["- uses: *ref"])}`;
     expect(codes(usesProblems([{ path: WORKFLOW, text: aliased }]))).toEqual(["SUPPLY_USES_UNPINNED"]);
+
+    // A `#` inside a text of the line is no comment.
+    const quoted = workflow([`- { uses: actions/cache@${SHA}, name: "see # v4" }`]);
+    expect(codes(usesProblems([{ path: WORKFLOW, text: quoted }]))).toEqual(["SUPPLY_USES_UNPINNED"]);
   });
 
   it("REQ-057/S-2/AC-1 refuses each weakened or misplaced install setting on the file that holds it", () => {
@@ -114,6 +118,13 @@ describe("REQ-057/S-2 what the supply-chain check refuses", () => {
     for (const workspaceText of workspaces) {
       const found: readonly Problem[] = installSettingProblems({ workspaceText, manifestText: GOOD_MANIFEST });
       expect(found.map(({ code, path }) => ({ code, path })), workspaceText).toEqual([{ code: "SUPPLY_SETTING", path: WORKSPACE }]);
+    }
+
+    // pnpm expands `${VAR-default}` in a key, so a key written that way hides the setting it gives.
+    for (const setting of ['"${UNSET-dangerouslyAllowAllBuilds}": true', '"${UNSET-minimumReleaseAge}": 1']) {
+      const found: readonly Problem[] = installSettingProblems({ workspaceText: `${age}${built}${setting}\n`, manifestText: GOOD_MANIFEST });
+      expect.soft(new Set(codes(found)), setting).toEqual(new Set(["SUPPLY_SETTING"]));
+      expect.soft(new Set(found.map(({ path }) => path)), setting).toEqual(new Set([WORKSPACE]));
     }
 
     const manifests = [

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -84,6 +84,28 @@ describe("REQ-057/S-2 fx check supply-chain and fx check audit", () => {
       const parsed = JSON.parse(json.stdout) as { readonly problems: readonly { readonly path: string; readonly code: string }[]; readonly files: number };
       expect(new Set(parsed.problems.map(({ path, code }) => `${path} ${code}`))).toEqual(new Set([`${RANGED} SUPPLY_VERSION_RANGE`, ".npmrc SUPPLY_SETTING"]));
       expect(rows.at(-1)).toBe(`2 problems in ${String(parsed.files)} files`);
+    });
+
+    // A tracked .npmrc is refused even when it cannot be read: a link to a file made later, or a deleted file.
+    await withRepo({ ...COMPLIANT, "packages/a/.npmrc": "" }, async (root) => {
+      await symlink("../made-at-install-time", join(root, ".npmrc"));
+      await git(["add", "-A"], root);
+      await rm(join(root, "packages/a/.npmrc"));
+      const unread = await fx(["check", "supply-chain"], root);
+      expect.soft(unread.code, unread.stdout + unread.stderr).toBe(1);
+      expect.soft(unread.stdout).toMatch(/^\.npmrc:\d+ SUPPLY_SETTING ./m);
+      expect.soft(unread.stdout).toMatch(/^packages\/a\/\.npmrc:\d+ SUPPLY_SETTING ./m);
+    });
+
+    // A package name with line breaks cannot forge a line of the output.
+    const forged = "x\n0 problems in 2 files\r\n::stop-commands::t\ny";
+    await withRepo({ ...COMPLIANT, [RANGED]: JSON.stringify({ name: "a", dependencies: { [forged]: "^1.0.0" } }) }, async (root) => {
+      const { code, stdout, stderr } = await fx(["check", "supply-chain"], root);
+      expect(code, stdout + stderr).toBe(1);
+      const printed = stdout.trimEnd().split(/[\r\n]+/);
+      expect(printed, stdout).toHaveLength(2);
+      expect(printed[0]).toMatch(/^packages\/a\/package\.json:\d+ SUPPLY_VERSION_RANGE /);
+      expect(printed[1]).toMatch(/^1 problems in \d+ files$/);
     });
   });
 
