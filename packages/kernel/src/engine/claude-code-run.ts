@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { maskSecrets, type SecretRules } from "../check/secrets.ts";
 import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { feedEvent, graceMs, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
-import { nextRunId, RAW_DIR } from "../measure/record.ts";
+import { expiredRawFiles, nextRunId, rawDirProblems, RAW_DIR, type PathKind } from "../measure/record.ts";
 import { runAlerts } from "../measure/thresholds.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -224,6 +224,28 @@ async function maskedInput(input: AgentInput, rules: SecretRules, level: string)
   return { ...input, prompt: prompt.text, playbook: playbook.text };
 }
 
+async function pathKind(path: string): Promise<PathKind> {
+  try {
+    const found = await lstat(path);
+    if (found.isSymbolicLink()) return "link";
+    return found.isDirectory() ? "folder" : "other";
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "other";
+  }
+}
+
+/** Makes the raw folder private and deletes the expired outputs; a refusal touches nothing. */
+async function prepareRawDir(root: string): Promise<Problem[]> {
+  const raw = join(root, ".factory", "state", "raw");
+  const problems = rawDirProblems(await pathKind(join(root, ".factory", "state")), await pathKind(raw));
+  if (problems.length > 0) return problems;
+  await mkdir(raw, { recursive: true });
+  await chmod(raw, 0o700);
+  const files = (await readdir(raw, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  for (const name of expiredRawFiles(files, new Date().toISOString())) await rm(join(raw, name), { force: true });
+  return [];
+}
+
 /** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
@@ -259,6 +281,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   if (input.stopCheck !== undefined && stopHook === undefined) return { ok: false, problems: [problem("AGENT_STOP_CHECK_TARGET", `${input.stopCheck.target} is not a story target; no stop hook`, 1)] };
   const secrets = await loadSecretRules(input.root);
   if ("problems" in secrets) return { ok: false, problems: secrets.problems };
+  const rawProblems = await prepareRawDir(input.root);
+  if (rawProblems.length > 0) return { ok: false, problems: rawProblems };
   const masked = await maskedInput(input, secrets.rules, readLoopConfig(projectText).level);
   const invocation = buildInvocation({ ...masked, stopHook, readOnlyPaths: worktreeRun ? [...input.readOnlyPaths, ".git", ...hosts.map((host) => `${host}/**`), ...extraReadOnly] : input.readOnlyPaths, protectedPaths: worktreeRun ? [join(input.workdir, ".git"), ...hosts.map((host) => join(input.workdir, host)), ...extra] : [], bin, readablePaths: readable, hiddenPaths: hidden, tempDir, env: process.env, platform: process.platform, ...(process.getuid === undefined ? {} : { uid: process.getuid() }) });
   const live = input.context === undefined ? null : new LiveRun(input.context, input.restarts ?? 0);

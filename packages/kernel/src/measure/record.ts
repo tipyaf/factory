@@ -5,6 +5,8 @@ import { sampleSeries, type ContextMeasure } from "./context.ts";
 
 export const RAW_DIR = ".factory/state/raw/";
 
+export const RAW_RETENTION_DAYS = 30;
+
 /** What the caller knows about a run; the rest comes from the project and the clock. */
 export interface RunRecordInput {
   readonly target: string;
@@ -82,6 +84,25 @@ export function nextRunId(at: string, last: string | undefined): string {
   const [, lastStamp = "", lastCount = "0"] = previous;
   if (stamp > lastStamp) return `run-${stamp}-0000`;
   return `run-${lastStamp}-${String(Number(lastCount) + 1).padStart(4, "0")}`;
+}
+
+/** The raw output files among `names` whose run started more than the retention before `at`. Pure. */
+export function expiredRawFiles(names: readonly string[], at: string): string[] {
+  const limit = Date.parse(at) - RAW_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  return names.filter((name) => {
+    if (!name.endsWith(".jsonl")) return false;
+    const stamp = RUN_ID.exec(name.slice(0, -".jsonl".length))?.[1] ?? "";
+    return Date.parse(stamp.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(\d{3})Z$/, "$1-$2-$3T$4:$5:$6.$7Z")) < limit;
+  });
+}
+
+/** What a path is, its last link not followed. */
+export type PathKind = "missing" | "folder" | "link" | "other";
+
+/** Refuses a raw folder that could lead the outputs, or their pruning, elsewhere. Pure. */
+export function rawDirProblems(state: PathKind, raw: PathKind): Problem[] {
+  if (state !== "link" && (raw === "missing" || raw === "folder")) return [];
+  return [problem("RAW_DIR_UNSAFE", `${RAW_DIR} must be a folder, and neither it nor .factory/state may be a link`, 1)];
 }
 
 function required(value: string, key: string): Problem[] {
