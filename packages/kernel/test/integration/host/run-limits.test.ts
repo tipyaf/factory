@@ -37,7 +37,7 @@ function engine(dir: string): string {
 }
 
 describe("REQ-061/S-1 the end of a process tree on the machine", () => {
-  it("REQ-061/S-1/AC-4 a direct run at its time limit leaves no child in another group and no orphan, and spares the group of fx", async () => {
+  it("REQ-061/S-1 a direct run at its time limit leaves no child in another group and no orphan, and spares the group of fx", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "fx-run-limits-")));
     const bystander = spawn("/bin/sleep", ["120"], { stdio: "ignore" });
     const pidOf = async (name: string): Promise<number> => Number((await readFile(join(dir, name), "utf8")).trim());

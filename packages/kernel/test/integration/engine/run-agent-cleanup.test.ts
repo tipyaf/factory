@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("REQ-061/S-3 an agent run whose clean-up fails", () => {
-  it("REQ-061/S-3/AC-6 canary: the run is recorded with its cost, then the clean-up is a problem of its own", async () => {
+  it("REQ-061/S-3 canary: the run is recorded with its cost, then the clean-up is a problem of its own", async () => {
     for (const [limit, expected] of [[null, ["CONTAINER_PROXY"]], ["RUN_MEMORY_LIMIT", ["RUN_MEMORY_LIMIT", "CONTAINER_PROXY"]]] as const) {
       change.limit = limit;
       await withStoryRepo(async ({ root }) => {

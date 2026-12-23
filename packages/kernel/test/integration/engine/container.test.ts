@@ -257,7 +257,7 @@ async function makeStuck(folder: string): Promise<void> {
 const WAIT = { settleMs: 100, retryMs: 100, maxMs: MINUTE_MS };
 
 describe("REQ-061/S-3 a container run whose own folder or proxy fails", () => {
-  it("REQ-061/S-3/AC-6 canary: a proxy or a run folder that cannot be cleaned never hides the end of a run that got its prompt", async () => {
+  it("REQ-061/S-3 canary: a proxy or a run folder that cannot be cleaned never hides the end of a run that got its prompt", async () => {
     const broken = (): Promise<void> => Promise.reject(Object.assign(new Error(ACCESS), { code: "EIO" }));
     const end = { code: 0, stdout: '{"type":"engine-line"}\n', left: false, limit: null };
     const cases = [
@@ -282,7 +282,7 @@ describe("REQ-061/S-3 a container run whose own folder or proxy fails", () => {
     }
   });
 
-  it("REQ-061/S-3/AC-6 canary: a clean-up that fails is added to a refusal, and a lost place is not asked again after it", async () => {
+  it("REQ-061/S-3 canary: a clean-up that fails is added to a refusal, and a lost place is not asked again after it", async () => {
     const closing = (): Promise<void> => Promise.reject(new Error("closed twice"));
     const refused = await world({ plays: [{ probeFails: true }] });
     await writeLogin(refused.config, 60 * MINUTE_MS);
@@ -297,7 +297,7 @@ describe("REQ-061/S-3 a container run whose own folder or proxy fails", () => {
     expect(calls(await expectClean(place), "run")).toHaveLength(1);
   });
 
-  it("REQ-061/S-3/AC-6 canary: a run folder that cannot be filled refuses the run and is removed", async () => {
+  it("REQ-061/S-3 canary: a run folder that cannot be filled refuses the run and is removed", async () => {
     const place = await world();
     await writeLogin(place.config, 60 * MINUTE_MS);
     // No file system takes a name of 300 characters.
@@ -372,7 +372,7 @@ describe("REQ-061/S-3 what a dead kernel left", () => {
     expect(await place.podman.prompts()).toEqual([""]);
   });
 
-  it("REQ-061/S-3/AC-7 canary: a run folder that stays after its removal refuses the run and keeps the live file", async () => {
+  it("REQ-061/S-3 canary: a run folder that stays after its removal refuses the run and keeps the live file", async () => {
     const place = await deadWorld();
     await makeStuck(join(place.runtime, `fx-agent-${DEAD}`));
     const problems = await sweep(place);
