@@ -43,11 +43,12 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 - S-5 — Let the merge ask for the record of a review, closed until the threshold is decided and reached
 - S-6 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
 - S-7 — Correct a refused pull request with a new developer run
+- S-8 — Keep a GO when only `main` was joined, state records included, proved by script
 
 ## Notes
 **Design step skipped**: this request changes no screen.
 
-**Stories in mind** (the planner writes the list, with these seven and this numbering; all of component `kernel`): S-1 depends on none; S-2 on S-1; S-3 on S-2; S-4 on S-3; S-6 on S-4; S-5 on S-4 and S-6; S-7 on S-4. The numbers are those of the rulings, so **S-6 is built before S-5**. S-1 to S-4, S-6 and S-7 are useful without S-5.
+**Stories in mind** (the planner writes the list, with these eight and this numbering; all of component `kernel`): S-1 depends on none; S-2 on S-1; S-3 on S-2; S-4 on S-3; S-6 on S-4; S-5 on S-6 and S-8; S-7 and S-8 on S-4. The numbers are those of the rulings, so **S-6 is built before S-5**. S-8 was a part of S-5, cut out because the two together were too large for one build. All but S-5 are useful without S-5.
 
 **User decisions**, closed (2026-12-24):
 - A refusal sends the change back; it is corrected, reviewed again, until it is validated. It is never a dead end.
@@ -116,8 +117,8 @@ Not guarded against; the layer that covers each one is named:
 
 **Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: the change of `scripts/merge.ts`, in a second pull request after the merge of S-5; two lines of `docs/kernel/attack-checklist.md` (give each value that ends in a command, a path, a pattern or a line of a file a form that its reader takes for syntax; end each child process in every way: error, signal, timeout with its own children alive, output cut in the middle); `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the review text `packages/kernel/playbooks/pull-request-review/review.md`, a new version of the draft with T1 to T5, before the first real run of S-3; the branch `review-set` with its cases and sheets, and a branch `review-planted/<id>` for the head of each planted case.
 
-**Cost.** Kernel runs: 7 stories at 6.0 USD, 42 USD, gates 2 to 4. The plan has 36 + 2 for about 6 stories. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure. The cap of a request is 40 USD (`cost_caps` of `.factory/project.yaml`), under this forecast: it is raised by hand before the build, or the build stops at the last story.
+**Cost.** Kernel runs: 8 stories at 6.0 USD, 48 USD, gates 2 to 4. The plan has 36 + 2 for about 6 stories. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure. The cap of a request is 40 USD (`cost_caps` of `.factory/project.yaml`), under this forecast, and the one of a story is 5 USD, under the measured 6.0: they are raised by hand before the build, or the build stops when one is reached.
 
-**To rule on at the build**: row 3.15 of the plan says "about 6 stories" and 36 + 2 USD; it becomes 7 stories and 42 + 2 USD, with `requests: [REQ-068]`, in the pull request of the build.
+**To rule on at the build**: row 3.15 of the plan says "about 6 stories" and 36 + 2 USD; it becomes 8 stories and 48 + 2 USD, with `requests: [REQ-068]`, in the pull request of the build.
 
 Items this request cites: SEC-001, SEC-011, SEC-012, SEC-061, SEC-089, SEC-092, SEC-093, SEC-095, SEC-098, SEC-135.
