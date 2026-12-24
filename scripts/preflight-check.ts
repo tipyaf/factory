@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 
 /**
  * Checks the block printed by scripts/preflight.sh, as pasted in a pull request body.
@@ -11,10 +12,14 @@ import { readFileSync } from "node:fs";
 export const STEP_NAMES = [
   "clean",
   "merge",
+  "scope",
   "records",
   "gates",
+  "accepted",
   "typecheck",
   "lint",
+  "unused",
+  "sast",
   "test-linux",
   "test-macos",
   "flaky",
@@ -49,7 +54,13 @@ export interface PreflightProblem {
 const START = "<!-- preflight v1 -->";
 const END = "<!-- /preflight -->";
 
-/** The only detail a step may be skipped with; a step absent from this table is never skipped. */
+/** The detail of a step that `fx check scope` says this change does not need (docs/kernel/code-quality.md). */
+export const NOT_NEEDED = "not needed for this change";
+
+/** The steps that any change may do without, then those that only a change of documents may. */
+const NEEDED_BY_FILES = ["typecheck", "lint", "unused", "sast", "flaky", "shellcheck", "npx"];
+
+/** The only other detail a step may be skipped with; a step absent from this table is skipped as `NOT_NEEDED` or never. */
 const SKIP_DETAILS: Readonly<Record<string, string>> = {
   gates: "no request changed",
   "test-macos": "not macOS",
@@ -57,8 +68,19 @@ const SKIP_DETAILS: Readonly<Record<string, string>> = {
   shellcheck: "no shell file changed",
 };
 
-/** True when `name` may be skipped with `detail` on `platform`. */
-export function skipAllowed(name: string, detail: string, platform: string | undefined): boolean {
+/** The kind of the change, the first word of the `scope` step; a word that is not one of the kinds of documents is code. */
+function kindOf(steps: readonly BlockStep[]): string {
+  return steps.find((step) => step.name === "scope" && step.status === "pass")?.detail.split(" ")[0] ?? "";
+}
+
+/** True when the step may be skipped with its detail on `platform`, in a block with these steps. */
+export function skipAllowed({ name, detail }: BlockStep, platform: string | undefined, steps: readonly BlockStep[]): boolean {
+  if (detail === NOT_NEEDED) {
+    const kind = kindOf(steps);
+    if (name === "test-linux") return kind === "document";
+    if (name === "test-macos") return kind === "document" || kind === "tested-document";
+    return NEEDED_BY_FILES.includes(name);
+  }
   if (name === "test-macos" && platform === "darwin") return false;
   return SKIP_DETAILS[name] === detail;
 }
@@ -90,6 +112,38 @@ export function parseBlock(text: string): PreflightBlock | undefined {
     if (fieldMatch !== null && !fields.has(fieldMatch[1] ?? "")) fields.set(fieldMatch[1] ?? "", fieldMatch[2] ?? "");
   }
   return { versioned, head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), relies: fields.get("relies"), steps, result: fields.get("result") };
+}
+
+/** How much a green test run did. */
+export interface TestCounts {
+  readonly files: number;
+  readonly tests: number;
+}
+
+/**
+ * The counts of the Vitest summary in `text`; undefined when it has none, when no test file or no test passed, or when one
+ * failed. Vitest exits 0 when it finds no test (`passWithNoTests`), so an exit code alone never proves a run.
+ */
+export function testCounts(text: string): TestCounts | undefined {
+  const lines = stripVTControlCharacters(text).split("\n").map((line) => line.trim());
+  const passed = (label: RegExp): number | undefined => {
+    const found = lines.filter((line) => label.test(line));
+    if (found.some((line) => line.includes("failed"))) return undefined;
+    const counts = found.map((line) => Number(/\b(\d+) passed\b/.exec(line)?.[1] ?? 0));
+    return counts.length === 0 || counts.includes(0) ? undefined : counts.at(-1);
+  };
+  const [files, tests] = [passed(/^Test Files\s/), passed(/^Tests\s/)];
+  return files === undefined || tests === undefined ? undefined : { files, tests };
+}
+
+/** The detail of a test-macos step that ran the whole of `pnpm test:macos`; scripts/merge.ts takes no other as a proof. */
+export function fullMacosDetail({ files, tests }: TestCounts): string {
+  return `pnpm test:macos exit 0, ${String(files)} test files and ${String(tests)} tests passed`;
+}
+
+/** True for a detail that `fullMacosDetail` writes for a run with at least one test file and one test. */
+export function isFullMacosDetail(detail: string): boolean {
+  return /^pnpm test:macos exit 0, [1-9]\d* test files and [1-9]\d* tests passed$/.test(detail);
 }
 
 function problem(code: string, message: string): PreflightProblem {
@@ -143,7 +197,7 @@ export function checkPreflight(
       problems.push(problem("STEP_FAILED", `step ${name} failed`));
       follows = false;
     } else if (step.status === "skip") {
-      if (!skipAllowed(name, step.detail, block.platform)) {
+      if (!skipAllowed(step, block.platform, block.steps)) {
         problems.push(problem("STEP_SKIPPED", `step ${name} skipped without its reason`));
         follows = false;
       }

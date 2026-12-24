@@ -1,0 +1,89 @@
+# Code quality by script
+
+Copied code, unused code, import cycles, functions that are too complex or too long, and a few plain mistakes are refused by a script, not looked for by a reviewer. The same request (REQ-067) lets a check run only where it is useful. This page says what is checked, how to correct or accept a finding, and how the table of the checks works.
+
+## What is checked
+
+| Fault | Tool | Settings | Files looked at |
+|---|---|---|---|
+| A function above complexity 25, or longer than 100 lines | ESLint | `eslint.config.js` | `packages/*/src`, `scripts/*` |
+| A `switch` that forgets a value, an array callback that returns nothing, a loop that can run once only, a loop condition that never changes | ESLint | `eslint.config.js` | all linted files, tests included; the `switch` rule on `.ts` files only |
+| Copied code | jscpd | `.jscpd.json` | the sources of the packages, not the tests |
+| Unused file, export, type or dependency; import cycle | Knip | `knip.json` | everything |
+
+| Command | What it runs | Where |
+|---|---|---|
+| `node scripts/lint-changed.ts <file> ...` | ESLint on these files (on all when a setting is among them), then the copied code | in a story and in a request check, by rule CODE-001 of the profile |
+| `pnpm lint` | ESLint on all files, then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
+| `pnpm unused` | Knip | in a request check, in the preflight and in the box. Not in a story: an export made for the next story is still unused there |
+
+`node scripts/gate-canaries.ts` proves that each kind of defect is still refused: it runs these commands, with the real settings, on a small project that holds the defect and on one that does not.
+
+Two limits. A known complex function may get worse, and a new one passes when a known one of the same file is corrected in the same change: ESLint counts per file and rule. The reviewer looks for both.
+
+## When a check refuses your change
+
+Correct the code: share the copied lines, remove what nobody uses, cut the function, break the cycle. A change on one side of a known copy is refused too, on purpose: a fix made on one side only is the defect that copies cause.
+
+A finding that was corrected leaves an entry that matches nothing, and that is refused as well. Write the list again:
+
+| List | Command |
+|---|---|
+| `eslint-suppressions.json` | `pnpm exec eslint . --prune-suppressions` |
+| `.knip-suppressions.json` | `pnpm exec knip --prune-suppressions` |
+| `.jscpd-baseline.json` | `node scripts/check-copies.ts --update` |
+
+### Accept a finding
+
+Only when the correction would make the code worse. Two steps, both in the same pull request:
+
+1. Add the finding to the list of its tool. ESLint: `pnpm exec eslint <file> --suppress-rule <rule>`. Copied code: `node scripts/check-copies.ts --update`. Knip: write the entry by hand.
+2. Say why in `.factory/quality/accepted.yaml`, one entry for each new or higher count:
+
+```yaml
+format: 1
+accept:
+  - list: eslint-suppressions.json
+    entry: packages/kernel/src/check/example.ts complexity
+    count: 1
+    reason: One case for each message of the protocol, clearer in one place.
+```
+
+`fx check accepted --base origin/main` compares the three lists with those of the base commit. `entry` and `count` are written as this command prints them. The preflight runs it on every change.
+
+| Code | Meaning |
+|---|---|
+| `ACCEPTED_WITHOUT_REASON` | an entry is new, or its count grew, and no reason names this count |
+| `ACCEPTED_REASON_STALE` | a reason names an entry or a count that the list does not hold |
+| `ACCEPTED_REASONS_INVALID` | `accepted.yaml` does not have the form above, or a reason has fewer than 10 characters |
+| `ACCEPTED_LIST_INVALID` | a list does not have the form of its tool |
+| `ACCEPTED_LIST_MISSING` | a list was removed: empty it instead |
+
+A list that the base does not have yet is a start: it needs no reason.
+
+## Which checks a change needs
+
+`fx check scope --base <commit>` gives the kind of a change, each check with `run` or `not-needed`, and why. It reads the table `.factory/check-scope.yaml` from the **base** commit, so a change never decides for itself.
+
+| Kind | When | Code checks |
+|---|---|---|
+| `document` | every changed file is a document of the table, and no test reads it | none |
+| `tested-document` | documents only, and a test reads one of them | the tests |
+| `code` | everything else | those that the changed files start |
+
+Always code, whatever the table says: a program file, a link, an executable file, the table itself, and every file that steers an agent (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.claude/`, playbooks, `.factory/rules/`). No table, a table that cannot be read and a list of changes that cannot be read are code too: when in doubt, everything runs.
+
+The table has two parts.
+
+- `documents`: a file, or a folder with a final `/`. The tests that read a document are found by the kernel: those that hold its name. An entry with `tests` gives its own list instead; use it where tests write invented files of the same name.
+- `checks`: the ids of the checks and what starts them. `always`; `code`, any code; `tests`, code or a document that a test reads; or a list of patterns. A code file that matches no pattern of the table starts every check that has a list. A check that the table does not name always runs.
+
+**A new check comes with its line in the table.** It covers the changed files only; a wider one needs a reason, which is that its fault can show in a file that did not change. The reasons of today's checks are in [the request](../../.factory/requests/REQ-067/request.md), "Perimeter of each check".
+
+A document that a test reads through a name built at run time is not seen. Name it in the table with its `tests`.
+
+Who follows the table:
+
+- `fx box ci`, with the table of `main`: see [the factory box](../install/factory-box.md).
+- `scripts/preflight.sh`, with the table of `origin/main`. Its step `scope` names the kind and why; a check that is not needed is `skip not needed for this change`, and a tested document runs its tests only. `scripts/preflight-check.ts` does not read the table again: it accepts that skip for `sast` and the other light steps also when the kind is `code`, so the reviewer reads the skipped steps in the block.
+- `scripts/merge.ts`, to know whether a pull request is code, which also needs CodeQL, no open alert, the macOS proof and a head that holds `main`. It asks the kernel of `main` with the table `main` has now, on the result of the merge. A pull request that changes the table is code, and its own version acts only after its merge. No clear answer is code too.

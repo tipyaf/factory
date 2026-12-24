@@ -111,8 +111,13 @@ accept:
     text: "const read: unknown = JSON.parse(execFileSync(\"sh\", [\"-c\", command], { encoding: \"utf8\" }));"
     count: 1
     reason: "Test of the quoting itself: it runs the command built by ruleCommand with hostile file names and checks what the program receives."
-  - rule: code-from-value
-    path: scripts/gate-canaries.ts
-    text: "const child = spawnSync(\"sh\", [\"-c\", canary.check], { cwd: dir, env: process.env, encoding: \"utf8\" });"
+  - rule: shell-through-helper
+    path: scripts/merge.ts
+    text: "execFile(command, args, { encoding: \"utf8\", maxBuffer: 64 * 1024 * 1024, timeout: TIMEOUT_MS, ...(cwd === undefined ? {} : { cwd }) }, (error, out, err) => {"
     count: 1
-    reason: "Runs the check commands written in the repository's profiles on the canary fixtures, which is what this script is for."
+    reason: "The helper uses no shell option. One call gives it bash, to run check-records.sh, a script of main beside this one; its only argument is the pull request number, which parseArgs accepts as digits only."
+  - rule: shell-through-helper
+    path: packages/kernel/test/integration/toolchain/merge-scripts.test.ts
+    text: "const result = spawnSync(command, args, { encoding: \"utf8\", env: { ...inherited, ...env } });"
+    count: 11
+    reason: "Test helper without a shell option; the tests give it bash on purpose, to run the shell scripts under test with arguments written in the test."

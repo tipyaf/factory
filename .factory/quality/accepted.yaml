@@ -1,0 +1,5 @@
+# Why a list of accepted findings grew (REQ-067): `fx check accepted` asks one entry here for each new or higher count of
+# eslint-suppressions.json, .knip-suppressions.json and .jscpd-baseline.json. See docs/kernel/code-quality.md.
+# An entry: { list: <file>, entry: <as the command prints it>, count: <new count>, reason: <10 characters or more> }
+format: 1
+accept: []

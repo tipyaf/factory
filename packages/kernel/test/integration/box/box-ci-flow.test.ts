@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchEnv, lockfileProblems } from "../../../src/check/box-ci.ts";
-import { runBoxCi } from "../../../src/loop/box-ci.ts";
+import { type BoxCiPorts, runBoxCi } from "../../../src/loop/box-ci.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { git } from "../../support/story-repo.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
@@ -187,7 +187,7 @@ interface FlowRun {
   readonly problems: Problem[];
 }
 
-function runFlow(world: World, sha: string, ports: ReturnType<typeof fakePorts>["ports"], results = world.results): Promise<FlowRun> {
+function runFlow(world: World, sha: string, ports: BoxCiPorts, results = world.results): Promise<FlowRun> {
   return runBoxCi({ sha, repo: REPO, clone: world.clone, workParent: world.workParent, results }, ports);
 }
 
@@ -1033,6 +1033,18 @@ describe("REQ-048/S-5 a check that did not pass leaves its output in the box", (
     expect(await exists(logOf(world, sha, "a"))).toBe(false);
   });
 
+  it("REQ-048/S-5 a later run removes the log of a check that main no longer declares, and keeps the files of other commits", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const other = "0123456789abcdef0123456789abcdef01234567";
+    const kept = [logOf(world, other, "old"), join(world.results, `${sha}.txt`), join(world.results, "notes.log")];
+    for (const path of [logOf(world, sha, "old"), ...kept]) await writeFile(path, "earlier\n");
+    const result = await runFlow(world, sha, fakePorts().ports);
+    expect(result.exit, JSON.stringify(result.problems)).toBe(0);
+    expect(await exists(logOf(world, sha, "old"))).toBe(false);
+    for (const path of kept) expect(await exists(path), path).toBe(true);
+  });
+
   it("REQ-048/S-5 never writes through a link left at the path of a log", async () => {
     const world = await makeWorld(ONE);
     const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
@@ -1091,5 +1103,41 @@ describe("REQ-048/S-5 the checks do not take the service's umask", () => {
     }
     expect(modes).toEqual([0o644, 0o755, 0o644]);
     expect(await mode(world.workParent)).toBe(0o700);
+  });
+
+  it("REQ-048/S-5 the kernel checks and a new record file keep the umask of 0077", async () => {
+    const world = await makeWorld(`${ONE}kernel_checks:\n  - id: gitleaks\n    timeout_min: 5\n`);
+    await commitOn(world, "main", "main", { ".gitleaks.toml": 'title = "main"\n' });
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const mode = async (path: string): Promise<number> => (await stat(path)).mode & 0o777;
+    const kernelModes: number[] = [];
+    const checkModes: number[] = [];
+    const { ports } = fakePorts({
+      check: async (_check, work) => {
+        await writeFile(join(work, "made"), "");
+        checkModes.push(await mode(join(work, "made")));
+        return PASSED;
+      },
+    });
+    const kernel = {
+      audit: () => Promise.reject(new Error("no audit is declared")),
+      gitleaks: async (_args: readonly string[], cwd: string) => {
+        await writeFile(join(cwd, "made"), "");
+        kernelModes.push(await mode(join(cwd, "made")));
+        return { code: 0, log: "10:00AM INF 1 commits scanned.\n10:00AM INF no leaks found\n", timedOut: false };
+      },
+    };
+    const records = join(world.clone, ".git", "factory-box-ci.jsonl");
+    expect(await exists(records)).toBe(false);
+    const before = process.umask(0o077);
+    try {
+      const result = await runFlow(world, sha, { ...ports, kernel });
+      expect(result.exit, JSON.stringify(result.problems)).toBe(0);
+    } finally {
+      process.umask(before);
+    }
+    expect(kernelModes).toEqual([0o600]);
+    expect(checkModes).toEqual([0o644]);
+    expect(await mode(records)).toBe(0o600);
   });
 });

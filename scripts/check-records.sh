@@ -161,7 +161,8 @@ echo "origin/main: $MAIN_TIP"
 echo "merge-base: $BASE"
 echo "expectation: $EXPECT (strict = main has not advanced since the branch point, exact prefix required; relaxed = main moved, union merge allowed + branch-side lines check)"
 
-TD=$(mktemp -d)
+# A plain mktemp ignores TMPDIR on macOS, and the command sandbox lets a command write in TMPDIR only.
+TD=$(mktemp -d "${TMPDIR:-/tmp}/check-records.XXXXXX") || { echo "ERROR: no temporary folder"; exit 1; }
 trap 'rm -rf "$TD"' EXIT
 
 FILES=$(git diff --name-only origin/main "$HEAD_SHA" -- .factory/state | grep '\.jsonl$' || true)

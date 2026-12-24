@@ -6,7 +6,9 @@ import { SAST_TIME_LIMIT_MS } from "../../check/sast.ts";
 import { SAST_RULE_SET } from "../../check/sast-rules.ts";
 import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../../check/secrets.ts";
 import { oneLine } from "../../check/supply-chain.ts";
+import { readAccepted } from "../../loop/accepted.ts";
 import { git } from "../../git/git.ts";
+import { readScope } from "../../loop/check-scope.ts";
 import { scanCommits, scanStaged, type CommitRange, type GitRunner } from "../../loop/email-scan.ts";
 import { scannedDiff } from "../../loop/state-commit.ts";
 import { runSast, sastLines } from "../../loop/sast.ts";
@@ -25,11 +27,13 @@ import { nodeFs } from "../node-fs.ts";
 import { impactedTestFiles } from "../../loop/story-tests.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] | fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) [--json]\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] | fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) | fx check scope --base <commit> [--head <commit>] [--json] | fx check accepted --base <commit> [--head <commit>] [--json]\n";
 const SECRETS_USAGE = "usage: fx check secrets [--staged | --stdin | --files [<path> ...]] [--json]\n";
 const SAST_USAGE = "usage: fx check sast [--tracked <file>] [--json]\n";
 const EMAILS_USAGE = "usage: fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) [--json]\n";
 const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
+const SCOPE_USAGE = "usage: fx check scope --base <commit> [--head <commit>] [--json]\n";
+const ACCEPTED_USAGE = "usage: fx check accepted --base <commit> [--head <commit>] [--json]\n";
 
 async function testFiles(dir: string): Promise<string[]> {
   const found: string[] = [];
@@ -244,7 +248,83 @@ async function sastCheck(context: CommandContext, json: boolean, args: readonly 
   return run.problems.length === 0 ? EXIT.ok : EXIT.problems;
 }
 
+/** `--base <commit> [--head <commit>]`, the head being `HEAD` by default; `undefined` for a wrong use. */
+function comparedCommits(args: readonly string[]): { base: string; head: string } | undefined {
+  let base: string | undefined;
+  let head: string | undefined;
+  for (let at = 0; at < args.length; at += 2) {
+    const [option, value] = [args[at], args[at + 1]];
+    if (value !== undefined && option === "--base" && base === undefined) base = value;
+    else if (value !== undefined && option === "--head" && head === undefined) head = value;
+    else return undefined;
+  }
+  return base === undefined ? undefined : { base, head: head ?? "HEAD" };
+}
+
+/** `fx check scope`: which checks a change needs, by the table of its base commit (REQ-067/S-1). */
+async function scopeCommand(context: CommandContext, json: boolean, args: readonly string[]): Promise<number> {
+  const compared = comparedCommits(args);
+  if (compared === undefined) {
+    context.stderr(SCOPE_USAGE);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const read = await readScope(root, compared.base, compared.head);
+  if ("problems" in read) {
+    context.stderr(read.problems.map((item) => `${oneLine(`${item.code} ${item.message}`)}\n`).join(""));
+    return EXIT.usage;
+  }
+  const { scope } = read;
+  const lines = [
+    `kind ${scope.kind} ${scope.why}`,
+    ...(scope.kind === "tested-document" ? scope.tests.map((path) => `test ${path}`) : []),
+    ...scope.checks.map((check) => `check ${check.id} ${check.run ? "run" : "not-needed"} ${check.why}`),
+    ...scope.problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}`),
+  ];
+  context.stdout(json ? JSON.stringify(scope) + "\n" : lines.map((line) => `${oneLine(line)}\n`).join(""));
+  return scope.problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
+/** `fx check accepted`: the accepted findings that grew without a reason (REQ-067/S-2). */
+async function acceptedCommand(context: CommandContext, json: boolean, args: readonly string[]): Promise<number> {
+  const compared = comparedCommits(args);
+  if (compared === undefined) {
+    context.stderr(ACCEPTED_USAGE);
+    return EXIT.usage;
+  }
+  const cwd = process.cwd();
+  const root = await findFactoryRoot(cwd, nodeFs);
+  if (root === undefined) {
+    context.stderr(`no .factory folder found in ${cwd} or above\n`);
+    return EXIT.usage;
+  }
+  const read = await readAccepted(root, compared.base, compared.head);
+  if ("commits" in read) {
+    context.stderr(read.commits.map((item) => `${oneLine(`${item.code} ${item.message}`)}\n`).join(""));
+    return EXIT.usage;
+  }
+  const { problems, starts, lists } = read;
+  const lines = [
+    ...problems.map((item) => `${item.path ?? ""}:${String(item.line)} ${item.code} ${item.message}`),
+    ...starts.map((start) => `start ${start.path} ${String(start.entries)} entries`),
+    `${String(problems.length)} problems in ${String(lists)} lists`,
+  ];
+  context.stdout(json ? JSON.stringify({ problems, starts, lists }) + "\n" : lines.map((line) => `${oneLine(line)}\n`).join(""));
+  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** The range of `--commits`, or `undefined` for a wrong use. A value may start with `-`: the scan refuses it. */
+/** The actions that compare two commits. */
+const COMPARE_ACTIONS: ReadonlyMap<string | undefined, typeof scopeCommand> = new Map([
+  ["scope", scopeCommand],
+  ["accepted", acceptedCommand],
+]);
+
 function commitRange(args: readonly string[]): CommitRange | undefined {
   let head: string | undefined;
   let withoutRemote: string | undefined;
@@ -289,6 +369,8 @@ export const checkCommand: Command = {
     if (action === "supply-chain" || action === "audit") return supply(context, json, action, requested);
     if (action === "sast") return sastCheck(context, json, requested);
     if (action === "emails") return emails(context, json, requested);
+    const compare = COMPARE_ACTIONS.get(action);
+    if (compare !== undefined) return compare(context, json, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

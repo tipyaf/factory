@@ -5,7 +5,7 @@ import { gate, step } from "./status-facts.ts";
 import { commitOnto, setBranch } from "./state-branch.ts";
 import { git, STEPS } from "./story-repo.ts";
 
-export const GATES = ".factory/state/gates.jsonl";
+const GATES = ".factory/state/gates.jsonl";
 export const RUNS = ".factory/state/runs.jsonl";
 
 /** Fixture requests, standing for the cases of REQ-044/S-4's AC-1 (REQ-010 is reserved for fixtures). */

@@ -60,8 +60,3 @@ export type AgentResult =
       readonly alertSpots?: Readonly<Partial<Record<ContextAlert, { readonly turn: number; readonly size: number }>>>;
     }
   | { readonly ok: false; readonly problems: readonly Problem[] };
-
-/** What runs an agent; Claude Code today, the Runner later (ADR-0057). */
-export interface Engine {
-  run(input: AgentInput): Promise<AgentResult>;
-}

@@ -1,10 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope.ts";
+import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
 import { readLoopConfig } from "../packages/kernel/src/story/config.ts";
 import { scanRepository } from "./npx-check.ts";
-import { skipAllowed, STEP_NAMES, type StepStatus } from "./preflight-check.ts";
+import { fullMacosDetail, NOT_NEEDED, skipAllowed, STEP_NAMES, testCounts, type StepStatus } from "./preflight-check.ts";
 import { findReliance, reducedRun, reliesLine, uncoveredTest, type ReducedRun, type Reliance } from "./request-reuse.ts";
 import { integrationTestFiles, readMacosList } from "./test-platform.ts";
 
@@ -14,6 +16,9 @@ import { integrationTestFiles, readMacosList } from "./test-platform.ts";
  *
  * Exits 0 when every step passes or is skipped for its reason, 1 otherwise, 2 on wrong usage or outside a git repository.
  * Writes nothing in the repository.
+ *
+ * The step `scope` says what kind of change this is, by the table of origin/main (docs/kernel/code-quality.md); a check that the
+ * change does not need is skipped with that reason, and a document that tests read runs these tests only.
  *
  * On macOS, when a passing request check exists for the same code (scripts/request-reuse.ts, which also says what that
  * gives up), test-linux and test-macos run only the host tests and scripts/test, each file once. The block then names that
@@ -30,6 +35,12 @@ export interface StepResult {
 const ZERO_SHA = "0".repeat(40);
 const KERNEL_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "packages", "kernel", "src", "cli", "main.ts");
 const SHELLCHECK_MISSING = "shellcheck is not installed (installing it needs the user's OK)";
+
+const INTEGRATION = ["-c", "vitest.integration.config.ts"];
+
+function isIntegration(path: string): boolean {
+  return path.split("/").includes("integration");
+}
 
 function outcome(name: string, status: StepStatus, detail: string): StepResult {
   return { name, status, detail: detail.replace(/\s+/g, " ").trim() };
@@ -67,7 +78,7 @@ export function recordsProblem(file: string, base: readonly string[], head: read
 
 /** The result line of a block: pass when every step passes or is skipped for its reason. */
 export function resultOf(steps: readonly StepResult[], platform: string): "pass" | "fail" {
-  const ok = steps.every((step) => step.status === "pass" || (step.status === "skip" && skipAllowed(step.name, step.detail, platform)));
+  const ok = steps.every((step) => step.status === "pass" || (step.status === "skip" && skipAllowed(step, platform, steps)));
   return ok && steps.length === STEP_NAMES.length ? "pass" : "fail";
 }
 
@@ -120,6 +131,23 @@ class Checks {
     return result.status ?? -1;
   }
 
+  /** Runs a command with its output on stderr, and gives that output too. */
+  heard(command: string, args: readonly string[]): Promise<{ readonly status: number; readonly text: string }> {
+    return new Promise((resolve) => {
+      const child = spawn(command, args, { cwd: this.root, stdio: ["ignore", "pipe", "pipe"] });
+      const chunks: Buffer[] = [];
+      const keep = (chunk: Buffer): void => {
+        chunks.push(chunk);
+        process.stderr.write(chunk);
+      };
+      child.stdout.on("data", keep);
+      child.stderr.on("data", keep);
+      const done = (status: number): void => { resolve({ status, text: Buffer.concat(chunks).toString("utf8") }); };
+      child.on("error", () => { done(-1); });
+      child.on("close", (status) => { done(status ?? -1); });
+    });
+  }
+
   changed(filter: string): string[] {
     const diff = this.git(["diff", "--name-only", "-z", ...(filter === "" ? [] : [`--diff-filter=${filter}`]), "origin/main...HEAD"]);
     return diff.stdout.split("\0").filter((path) => path !== "");
@@ -139,6 +167,18 @@ class Checks {
     if (ancestor.status === 0) return outcome("merge", "pass", "origin/main is merged");
     const short = this.git(["rev-parse", "--short", "origin/main"]).stdout.trim();
     return outcome("merge", "fail", `origin/main ${short} is not merged; merge it and run the preflight again`);
+  }
+
+  /** The kind of the change and why; a scope that cannot be read is code, and only a bad table of the change fails. */
+  scope(read: Scope | string): StepResult {
+    if (typeof read === "string") return outcome("scope", "pass", `code ${read}`);
+    const first = read.problems[0];
+    return first === undefined ? outcome("scope", "pass", `${read.kind} ${read.why}`) : outcome("scope", "fail", `${first.code} ${first.message}`);
+  }
+
+  accepted(): StepResult {
+    const status = this.command(process.execPath, [KERNEL_MAIN, "check", "accepted", "--base", "origin/main"]);
+    return outcome("accepted", status === 0 ? "pass" : "fail", `fx check accepted exit ${String(status)}`);
   }
 
   records(): StepResult {
@@ -183,8 +223,14 @@ class Checks {
     return status === 0 ? outcome(name, "pass", `pnpm ${script} exit 0`) : outcome(name, "fail", `pnpm ${script} exit ${String(status)}`);
   }
 
+  /** The security scan of the code. It is a process of its own: it goes on while the steps after its start run. */
+  async sast(): Promise<StepResult> {
+    const { status } = await this.heard(process.execPath, [KERNEL_MAIN, "check", "sast"]);
+    return outcome("sast", status === 0 ? "pass" : "fail", `fx check sast exit ${String(status)}`);
+  }
+
   /** One test step of a run that relies on a request check: the cheap scripts of the full command, then the files. */
-  reduced(name: string, scripts: readonly string[], runs: readonly (readonly string[])[], files: number): StepResult {
+  reduced(name: string, scripts: readonly string[], runs: readonly (readonly string[])[], detail: string): StepResult {
     for (const script of scripts) {
       const status = this.command(process.execPath, [script]);
       if (status !== 0) return outcome(name, "fail", `${script} exit ${String(status)}`);
@@ -193,20 +239,30 @@ class Checks {
       const status = this.command("pnpm", ["exec", "vitest", "run", ...args]);
       if (status !== 0) return outcome(name, "fail", `vitest exit ${String(status)}`);
     }
-    return outcome(name, "pass", `host tests and scripts/test only, ${String(files)} files; the rest relied on the request check`);
+    return outcome(name, "pass", detail);
   }
 
-  testSteps(platform: string, run: ReducedRun | undefined): StepResult[] {
-    if (run === undefined) return [this.script("test-linux", "test:linux", ["test:linux"]), this.testMacos(platform)];
-    const integration = ["-c", "vitest.integration.config.ts"];
+  /** The test steps of a change of documents: none, or the tests that read one of them. */
+  documentTests(platform: string, tests: readonly string[]): StepResult[] {
+    const macos = outcome("test-macos", "skip", platform === "darwin" ? NOT_NEEDED : "not macOS");
+    if (tests.length === 0) return [outcome("test-linux", "skip", NOT_NEEDED), macos];
+    const integration = tests.filter(isIntegration);
+    const unit = tests.filter((path) => !isIntegration(path));
+    const runs = [unit, integration.length === 0 ? [] : [...INTEGRATION, ...integration]].filter((args) => args.length > 0);
+    return [this.reduced("test-linux", [], runs, `only the tests that read a changed document, ${String(tests.length)} files`), macos];
+  }
+
+  async testSteps(platform: string, run: ReducedRun | undefined): Promise<StepResult[]> {
+    if (run === undefined) return [this.script("test-linux", "test:linux", ["test:linux"]), await this.testMacos(platform)];
+    const detail = (files: number): string => `host tests and scripts/test only, ${String(files)} files; the rest relied on the request check`;
     return [
       this.reduced(
         "test-linux",
         ["scripts/check-tests.ts", "scripts/check-toolchain-pins.ts", "scripts/check-platform-tests.ts"],
-        [run.unit, [...integration, ...run.linux]],
-        run.unit.length + run.linux.length,
+        [run.unit, [...INTEGRATION, ...run.linux]],
+        detail(run.unit.length + run.linux.length),
       ),
-      this.reduced("test-macos", ["scripts/gate-canaries.ts"], [[...integration, ...run.macos]], run.macos.length),
+      this.reduced("test-macos", ["scripts/gate-canaries.ts"], [[...INTEGRATION, ...run.macos]], detail(run.macos.length)),
     ];
   }
 
@@ -232,8 +288,12 @@ class Checks {
     }
   }
 
-  testMacos(platform: string): StepResult {
-    return platform === "darwin" ? this.script("test-macos", "test:macos", ["test:macos"]) : outcome("test-macos", "skip", "not macOS");
+  async testMacos(platform: string): Promise<StepResult> {
+    if (platform !== "darwin") return outcome("test-macos", "skip", "not macOS");
+    const { status, text } = await this.heard("pnpm", ["test:macos"]);
+    if (status !== 0) return outcome("test-macos", "fail", `pnpm test:macos exit ${String(status)}`);
+    const counts = testCounts(text);
+    return counts === undefined ? outcome("test-macos", "fail", "pnpm test:macos exit 0, but no test passed") : outcome("test-macos", "pass", fullMacosDetail(counts));
   }
 
   flaky(platform: string): StepResult {
@@ -246,7 +306,7 @@ class Checks {
     if (tests.length === 0) return outcome("flaky", "skip", "no test file changed");
     const failures: string[] = [];
     for (const file of tests) {
-      const config = file.split("/").includes("integration") ? ["-c", "vitest.integration.config.ts"] : [];
+      const config = isIntegration(file) ? INTEGRATION : [];
       const failed: number[] = [];
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         if (this.command("pnpm", ["exec", "vitest", "run", ...config, file]) !== 0) failed.push(attempt);
@@ -274,7 +334,13 @@ class Checks {
   }
 }
 
-function main(args: readonly string[]): number {
+/** What the change from `base` to `head` needs, or why that cannot be known: then every check runs. */
+async function scopeOf(root: string, base: string, head: string): Promise<Scope | string> {
+  const read = await readScope(root, base, head);
+  return "scope" in read ? read.scope : (read.problems[0]?.message ?? "no scope");
+}
+
+async function main(args: readonly string[]): Promise<number> {
   if (args.length > 0) {
     process.stderr.write("usage: scripts/preflight.sh (no argument)\n");
     return 2;
@@ -289,23 +355,31 @@ function main(args: readonly string[]): number {
   const baseOutput = checks.git(["rev-parse", "--verify", "--quiet", "origin/main"]);
   const base = baseOutput.status === 0 ? baseOutput.stdout.trim() : ZERO_SHA;
   const platform = process.platform;
-  const reuse = checks.reuse(head, base, platform);
+  const scope = await scopeOf(checks.root, base, head);
+  const kind = typeof scope === "string" ? "code" : scope.kind;
+  const needed = (id: string): boolean => typeof scope === "string" || scopeCheck(scope, id).run;
+  const step = (id: string, run: () => StepResult): StepResult => (needed(id) ? run() : outcome(id, "skip", NOT_NEEDED));
+  const reuse = kind === "code" ? checks.reuse(head, base, platform) : "only documents changed";
   const relied = typeof reuse === "string" ? undefined : reuse;
-  process.stderr.write(typeof reuse === "string" ? `preflight: full test run: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
+  process.stderr.write(typeof reuse === "string" ? `preflight: no reliance on a request check: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
+  // Half a minute: started first, beside the light steps, and awaited before the tests, which load the machine.
+  const sast = needed("sast") ? checks.sast() : outcome("sast", "skip", NOT_NEEDED);
   const steps: StepResult[] = [
     checks.clean(),
     checks.merge(),
+    checks.scope(scope),
     checks.records(),
     checks.gates(),
-    checks.script("typecheck", "typecheck", ["typecheck"]),
-    checks.script("lint", "lint", ["lint"]),
-    ...checks.testSteps(platform, relied?.run),
-    checks.flaky(platform),
-    checks.shellcheck(),
-    checks.npx(),
+    checks.accepted(),
+    ...["typecheck", "lint", "unused"].map((name) => step(name, () => checks.script(name, name, [name]))),
+    await sast,
+    ...(typeof scope === "string" || kind === "code" ? await checks.testSteps(platform, relied?.run) : checks.documentTests(platform, scope.tests)),
+    step("flaky", () => checks.flaky(platform)),
+    step("shellcheck", () => checks.shellcheck()),
+    step("npx", () => checks.npx()),
   ];
   process.stdout.write(renderBlock(head, base, platform, steps, relied?.relies));
   return resultOf(steps, platform) === "pass" ? 0 : 1;
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

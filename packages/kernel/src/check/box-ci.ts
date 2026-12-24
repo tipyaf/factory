@@ -3,6 +3,7 @@ import { isAlias, isScalar, parse, parseDocument, visit } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { BoxCheck } from "./box-checks.ts";
+import { scopeCheck, type Scope } from "./check-scope.ts";
 
 export type BoxState = "error" | "failure" | "pending" | "success";
 
@@ -377,11 +378,28 @@ export function checkLog(check: BoxCheck, result: { code: number; timedOut: bool
   ].join("\n");
 }
 
-export function gateStatus(states: readonly BoxState[], main: string): BoxStatus {
+export function notNeededStatus(id: string, why: string): BoxStatus {
+  return { state: "success", context: `factory-box/${id}`, description: `not needed: ${why}` };
+}
+
+/** The status of each check of `checks` that the scope does not start; none without a scope, so that every check runs. */
+export function notNeededStatuses(read: { readonly scope: Scope } | { readonly problems: readonly Problem[] }, checks: readonly { readonly id: string }[]): ReadonlyMap<string, BoxStatus> {
+  if ("problems" in read) return new Map();
+  return new Map(
+    checks.flatMap(({ id }) => {
+      const { run, why } = scopeCheck(read.scope, id);
+      return run ? [] : [[id, notNeededStatus(id, why)] as const];
+    }),
+  );
+}
+
+/** `states` are those of the checks that ran; `notNeeded` counts the others. */
+export function gateStatus(states: readonly BoxState[], main: string, notNeeded = 0): BoxStatus {
   const context = "factory-box/gate";
   const failed = states.filter((state) => state !== "success").length;
-  if (failed === 0) return { state: "success", context, description: `${String(states.length)} checks passed on main ${main.slice(0, 7)}` };
-  return { state: "failure", context, description: `${String(failed)} of ${String(states.length)} checks failed on main ${main.slice(0, 7)}` };
+  const rest = `${notNeeded > 0 ? `, ${String(notNeeded)} not needed` : ""} on main ${main.slice(0, 7)}`;
+  if (failed === 0) return { state: "success", context, description: `${String(states.length)} checks passed${rest}` };
+  return { state: "failure", context, description: `${String(failed)} of ${String(states.length)} checks failed${rest}` };
 }
 
 export function boxCheckOptions(work: string, check: BoxCheck, projectText: string) {

@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import { restartPrompt } from "../story/context-handoff.ts";
-import type { AgentInput, AgentResult, Engine } from "./engine.ts";
+import type { AgentInput, AgentResult } from "./engine.ts";
 import { runAgentOnce } from "./claude-code-run.ts";
 import { appendAlert, appendRestart, contextConfigOf, readHandoff } from "./context-restart.ts";
 
@@ -51,5 +51,3 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     record = () => appendRestart(input, run.runId, stop, used + 1);
   }
 }
-
-export const claudeCodeEngine: Engine = { run: runAgent };

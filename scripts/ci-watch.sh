@@ -15,8 +15,9 @@ STATE_TMP="$REPORTS/.ci-state.tmp"
 NOW=$(date -u +%Y-%m-%dT%H:%MZ)
 
 mkdir -p "$REPORTS"
-NEW=$(mktemp)
-OLD=$(mktemp)
+# A plain mktemp ignores TMPDIR on macOS, and the command sandbox lets a command write in TMPDIR only.
+NEW=$(mktemp "${TMPDIR:-/tmp}/ci-watch.XXXXXX")
+OLD=$(mktemp "${TMPDIR:-/tmp}/ci-watch.XXXXXX")
 trap 'rm -f "$NEW" "$OLD" "$STATE_TMP"' EXIT
 
 gh pr list --repo "$REPO" --state open \

@@ -17,15 +17,17 @@
  * in a throwaway shared clone, with the kernel of the read clone, which must hold clean code of main). For a code pull
  * request also: the head is behind main; a CodeQL alert is open on refs/pull/<n>/head (a green CodeQL check does not mean
  * zero alerts, and refs/pull/<n>/merge has no analysis); no proof that the macOS tests passed on that head.
+ * Whether it is one comes from `fx check scope` with the table and the kernel of main, asked on the result of the merge
+ * (docs/kernel/code-quality.md); without a clear answer it is one.
  * A command that gives no answer is a refusal, never a pass.
  *
  * The gate's own code (this script, check-records.sh and what it imports) is held to the same rule as the kernel: it must
- * be committed code of main, as the read clone knows main, with no uncommitted change. So a pull request is never judged
- * by its own version of the gate. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of main.
+ * be committed code of main, as the read clone knows main, with no uncommitted change, and the same as main has now. So a
+ * pull request is never judged by its own version of the gate, nor by an old one. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of main.
  *
  * Proof: --log, or a file of the proof folders. It is either the output of `pnpm test:macos` in a file named *macos*.log
- * whose last line is `rc=0 head=<sha>`, or the saved output of scripts/preflight.sh in a file named *preflight*.log.
- * A preflight proves the macOS tests only when its test-macos step ran the whole list. One that ran part of it, relying
+ * whose last line is `rc=0 head=<sha>` and whose summary counts test files and tests that passed, or the saved output of scripts/preflight.sh in a file named *preflight*.log.
+ * A preflight proves the macOS tests only when its test-macos step ran the whole list and gives the same two counts. One that ran part of it, relying
  * on a request check (scripts/request-reuse.ts) or not, is never a proof: the record it relies on is a file of the branch.
  *
  * Settings, read from the environment (no path is written here):
@@ -42,12 +44,15 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { checkPreflight, parseBlock } from "./preflight-check.ts";
+import type { ScopeKind } from "../packages/kernel/src/check/check-scope.ts";
+import { checkPreflight, isFullMacosDetail, parseBlock, testCounts } from "./preflight-check.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = "tipyaf/factory";
 const MIN_NODE = 26;
 const TIMEOUT_MS = 90_000;
+/** The folders the gate and the kernel that judges run from. */
+const GATE_CODE = ["scripts", "packages/kernel/src"] as const;
 
 /** The checks every pull request needs. */
 export const CI_CHECKS = ["Lint, typecheck, test", "Secret scan (gitleaks)"] as const;
@@ -84,6 +89,8 @@ export interface MergeFacts {
   readonly sha: string;
   readonly reviews: readonly ReviewReport[];
   readonly pr: PullFacts | undefined;
+  /** What `fx check scope` of main says of the change; undefined, no clear answer, is code. */
+  readonly kind: ScopeKind | undefined;
   readonly files: readonly string[] | undefined;
   readonly behind: number | undefined;
   readonly records: boolean;
@@ -96,30 +103,15 @@ export interface MergeFacts {
   readonly partial?: string | undefined;
 }
 
-/** Everything is code except the documents, the specs, the records, the plan and the Markdown files at the root. */
-export function isCode(path: string): boolean {
-  return !/^(docs\/|\.factory\/(requests|state)\/|\.factory\/plan\.yaml$|[^/]+\.md$)/.test(path);
-}
-
-function isCodeChange(files: readonly string[] | undefined): boolean {
-  return files === undefined || files.length === 0 || files.some(isCode);
+function isCodeChange(kind: ScopeKind | undefined): boolean {
+  return kind !== "document" && kind !== "tested-document";
 }
 
 /** True when `text` is a finished, green run of the macOS tests on `sha`. */
 export function logProves(text: string, sha: string): boolean {
   const lines = stripVTControlCharacters(text).split("\n").map((line) => line.trim()).filter((line) => line !== "");
-  const files = lines.filter((line) => /^Test Files\s/.test(line));
-  const tests = lines.filter((line) => /^Tests\s/.test(line));
-  return (
-    lines.at(-1) === `rc=0 head=${sha}` &&
-    files.length > 0 &&
-    tests.length > 0 &&
-    [...files, ...tests].every((line) => /\b[1-9]\d* passed\b/.test(line) && !line.includes("failed"))
-  );
+  return lines.at(-1) === `rc=0 head=${sha}` && testCounts(text) !== undefined;
 }
-
-/** The detail of a test-macos step that ran the whole of `pnpm test:macos`. */
-const FULL_MACOS = "pnpm test:macos exit 0";
 
 /** How far the macOS tests ran in the passing preflight of `sha` made on a Mac that `text` holds; undefined: not at all. */
 function macosRun(text: string, sha: string): "full" | "part" | undefined {
@@ -128,7 +120,7 @@ function macosRun(text: string, sha: string): "full" | "part" | undefined {
   if (block?.platform !== "darwin") return undefined;
   const macos = block.steps.find((step) => step.name === "test-macos" && step.status === "pass");
   if (macos === undefined) return undefined;
-  return block.relies === undefined && macos.detail === FULL_MACOS ? "full" : "part";
+  return block.relies === undefined && isFullMacosDetail(macos.detail) ? "full" : "part";
 }
 
 /** True when `text` holds a passing preflight of `sha` made on a Mac that ran the whole of the macOS tests. */
@@ -161,10 +153,8 @@ function checkResult(check: CheckFact): string {
   return [check.conclusion, check.state, check.status].find((value) => value !== undefined && value !== "") ?? "UNKNOWN";
 }
 
-/** The reasons to refuse the merge; none when the pull request may be merged. */
-export function refusals(facts: MergeFacts): string[] {
-  const { pr, sha, files, behind, alerts } = facts;
-  if (pr === undefined) return ["pull request not readable"];
+/** The reasons that the pull request itself gives, as GitHub shows it. */
+function pullRefusals({ sha, files }: MergeFacts, pr: PullFacts, code: boolean): string[] {
   const reasons: string[] = [];
   if (pr.headRefOid !== sha) reasons.push(`head is ${pr.headRefOid}, not ${sha}`);
   if (pr.state !== "OPEN") reasons.push(`state ${pr.state}`);
@@ -173,26 +163,36 @@ export function refusals(facts: MergeFacts): string[] {
   if (pr.baseRefName !== "main") reasons.push(`base ${pr.baseRefName}`);
   if (pr.mergeable !== "MERGEABLE") reasons.push(`mergeable=${pr.mergeable}`);
   if (files === undefined || files.length === 0 || !(files.length >= pr.changedFiles)) reasons.push("file list incomplete");
-  const code = isCodeChange(files);
   const checks = (pr.statusCheckRollup ?? []).map((check) => ({ name: check.name ?? check.context, result: checkResult(check) }));
   for (const name of code ? [...CI_CHECKS, ...CODE_CHECKS] : CI_CHECKS) {
     if (!checks.some((check) => check.name === name)) reasons.push(`check missing: ${name}`);
   }
   for (const check of checks) if (check.result !== "SUCCESS") reasons.push(`check ${check.name ?? "without a name"}=${check.result}`);
-  reasons.push(...reviewRefusals(facts));
+  return reasons;
+}
+
+/** The reasons that hold for a change of code only. */
+function codeRefusals({ behind, alerts, proof, partial }: MergeFacts): string[] {
+  const reasons: string[] = [];
+  if (behind !== 0) reasons.push(`head is behind main by ${String(behind ?? "?")} (merge main, then run CI and the macOS tests again)`);
+  if (alerts === undefined || typeof alerts === "string") reasons.push(`CodeQL alerts: ${alerts ?? "no answer"}`);
+  else if (alerts.length > 0) reasons.push(`open CodeQL alerts: ${alerts.join(", ")}`);
+  if (proof === undefined) {
+    const why = partial === undefined ? "" : `: ${partial} ran them in part only; a reduced preflight is never a proof (run pnpm test:macos)`;
+    reasons.push(`no proof of the macOS tests for this head${why}`);
+  }
+  return reasons;
+}
+
+/** The reasons to refuse the merge; none when the pull request may be merged. */
+export function refusals(facts: MergeFacts): string[] {
+  if (facts.pr === undefined) return ["pull request not readable"];
+  const code = isCodeChange(facts.kind);
+  const reasons = [...pullRefusals(facts, facts.pr, code), ...reviewRefusals(facts)];
   if (facts.gate !== true) reasons.push(`the gate's own code ${facts.gate ?? "was not checked"}`);
   if (!facts.records) reasons.push("check-records.sh: problem or no answer");
   if (facts.status !== true) reasons.push(`fx status check on main + this head: ${facts.status ?? "no answer"}`);
-  if (code) {
-    if (behind !== 0) reasons.push(`head is behind main by ${String(behind ?? "?")} (merge main, then run CI and the macOS tests again)`);
-    if (alerts === undefined || typeof alerts === "string") reasons.push(`CodeQL alerts: ${alerts ?? "no answer"}`);
-    else if (alerts.length > 0) reasons.push(`open CodeQL alerts: ${alerts.join(", ")}`);
-    if (facts.proof === undefined) {
-      const why = facts.partial === undefined ? "" : `: ${facts.partial} ran them in part only; a reduced preflight is never a proof (run pnpm test:macos)`;
-      reasons.push(`no proof of the macOS tests for this head${why}`);
-    }
-  }
-  return reasons;
+  return code ? [...reasons, ...codeRefusals(facts)] : reasons;
 }
 
 interface Answer {
@@ -213,30 +213,48 @@ function short(text: string, length = 200): string {
   return text.slice(0, length);
 }
 
-/** Why `folder` does not hold committed code of main, as `clone` knows main; undefined when it does. */
+/** Why `folder` does not hold the gate's code as main has it now, by what `clone` knows of main; undefined when it does. */
 async function notMain(clone: string, folder: string): Promise<string | undefined> {
   const [tip, dirty] = await Promise.all([run("git", ["-C", folder, "rev-parse", "HEAD"]), run("git", ["-C", folder, "status", "--porcelain"])]);
   if (!tip.ok) return "is not in a git checkout";
   const onMain = await run("git", ["-C", clone, "merge-base", "--is-ancestor", tip.out.trim(), "origin/main"]);
   if (!onMain.ok) return "is not on a commit of main";
-  return dirty.ok && dirty.out === "" ? undefined : "has uncommitted changes";
+  if (!dirty.ok || dirty.out !== "") return "has uncommitted changes";
+  const same = await run("git", ["-C", clone, "diff", "--quiet", "--no-ext-diff", tip.out.trim(), "origin/main", "--", ...GATE_CODE]);
+  return same.ok ? undefined : "is not the code main has now: update that checkout";
 }
 
-/** True when the exit check passes on main + this head, else the reason. Never runs code of the pull request. */
-async function statusCheck(clone: string, pull: string, sha: string): Promise<true | string> {
+/** What `fx check scope` answered, or undefined when it is not one of its kinds. */
+function parseKind(answer: Answer): ScopeKind | undefined {
+  if (!answer.ok) return undefined;
+  try {
+    const kind = (JSON.parse(answer.out) as { kind?: unknown } | null)?.kind;
+    return kind === "document" || kind === "tested-document" || kind === "code" ? kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface Judged {
+  readonly status: true | string;
+  readonly kind?: ScopeKind | undefined;
+}
+
+/** The exit check (true, or the reason) and the kind of the change on main + this head. Never runs code of the pull request. */
+async function judgeMerge(clone: string, pull: string, sha: string): Promise<Judged> {
   const git = (folder: string, ...args: string[]): Promise<Answer> => run("git", ["-C", folder, ...args]);
   const fetched = await git(clone, "fetch", "-q", "origin", "main", `pull/${pull}/head`);
-  if (!fetched.ok) return `fetch failed: ${short(fetched.err)}`;
-  // The kernel that judges is the one of the read clone: it must be committed code of main.
+  if (!fetched.ok) return { status: `fetch failed: ${short(fetched.err)}` };
+  // The kernel that judges is the one of the read clone: it must be the committed code of main.
   const kernel = await notMain(clone, clone);
-  if (kernel !== undefined) return `the read clone ${kernel}`;
+  if (kernel !== undefined) return { status: `the read clone ${kernel}` };
   const temporary = mkdtempSync(join(tmpdir(), "merge-status-"));
   const folder = join(temporary, "w");
   try {
     // A shared clone, not a worktree: the check also reads refs/remotes/origin/main, which must be the result of the merge
     // here (a specs pull request adds the request folder that its plan line names), and the refs of the read clone stay.
     const tip = await git(clone, "rev-parse", "origin/main");
-    if (!tip.ok) return `no origin/main: ${short(tip.err)}`;
+    if (!tip.ok) return { status: `no origin/main: ${short(tip.err)}` };
     const steps: readonly (readonly [string, () => Promise<Answer>])[] = [
       ["clone", () => run("git", ["clone", "-q", "--shared", "--no-checkout", clone, folder])],
       ["checkout", () => git(folder, "checkout", "-q", "--detach", tip.out.trim())],
@@ -245,12 +263,15 @@ async function statusCheck(clone: string, pull: string, sha: string): Promise<tr
     ];
     for (const [name, step] of steps) {
       const done = await step();
-      if (!done.ok) return `${name} failed: ${short(done.err)}`;
+      if (!done.ok) return { status: `${name} failed: ${short(done.err)}` };
     }
-    const check = await run(process.execPath, [join(clone, "packages/kernel/src/cli/main.ts"), "status", "check"], folder);
-    if (check.ok && check.out.includes("exit check: 0 problems")) return true;
+    const fx = (...args: string[]): Promise<Answer> => run(process.execPath, [join(clone, "packages/kernel/src/cli/main.ts"), ...args], folder);
+    // From the tip of main to the merge: the table is the one main has now, also for a head that is behind it.
+    const [check, scope] = await Promise.all([fx("status", "check"), fx("check", "scope", "--base", tip.out.trim(), "--json")]);
+    const kind = parseKind(scope);
+    if (check.ok && check.out.includes("exit check: 0 problems")) return { status: true, kind };
     const text = `${check.out}${check.err}`.trim();
-    return text === "" ? "no answer" : short(text, 600);
+    return { status: text === "" ? "no answer" : short(text, 600), kind };
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -351,6 +372,26 @@ function parsePull(answer: Answer): PullFacts | undefined {
   }
 }
 
+/** Everything the merge rule reads. */
+async function readFacts({ pull, sha, log }: Options, clone: string, folders: readonly string[]): Promise<MergeFacts> {
+  const [view, list, compare, recordsCheck, alerts] = await Promise.all([
+    run("gh", ["pr", "view", pull, "--repo", REPO, "--json", "headRefOid,state,isDraft,baseRefName,mergeable,changedFiles,statusCheckRollup"]),
+    run("gh", ["api", "--paginate", `repos/${REPO}/pulls/${pull}/files?per_page=100`, "-q", ".[] | .filename, (.previous_filename // empty)"]),
+    run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]),
+    run("bash", [join(HERE, "check-records.sh"), pull]),
+    openAlerts(pull, sha),
+  ]);
+  const pr = parsePull(view);
+  const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
+  const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
+  const { status, kind } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of judgeMerge: main is the one just fetched
+  const { proof, partial } = findProof(sha, log, folders);
+  const reviews = findReviews(pull, folders);
+  const records = recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `); // the clone is shared: it must name this head
+  return { pull, reviews, pr, sha, kind, files, behind, records, status, gate, alerts, proof, partial };
+}
+
 async function main(args: readonly string[]): Promise<number> {
   const options = parseArgs(args);
   if (options === undefined) return wrong('usage: node scripts/merge.ts <PR#> <full head sha> [--log <file>] [--note "<text>"] [--do]');
@@ -362,24 +403,11 @@ async function main(args: readonly string[]): Promise<number> {
   const { pull, sha } = options;
   const folders = (process.env["FACTORY_PROOF_DIRS"] ?? "").split(":").filter((folder) => folder !== "");
 
-  const [view, list, compare, recordsCheck, alerts] = await Promise.all([
-    run("gh", ["pr", "view", pull, "--repo", REPO, "--json", "headRefOid,state,isDraft,baseRefName,mergeable,changedFiles,statusCheckRollup"]),
-    run("gh", ["api", "--paginate", `repos/${REPO}/pulls/${pull}/files?per_page=100`, "-q", ".[] | .filename, (.previous_filename // empty)"]),
-    run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]),
-    run("bash", [join(HERE, "check-records.sh"), pull]),
-    openAlerts(pull, sha),
-  ]);
-  const pr = parsePull(view);
-  const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
-  const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
-  const status = await statusCheck(clone, pull, sha); // after check-records.sh: both fetch in the same clone
-  const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of statusCheck: main is the one just fetched
-  const { proof, partial } = findProof(sha, options.log, folders);
-  // The clone is shared, so the records check must name this head.
-  const reviews = findReviews(pull, folders);
-  const reasons = refusals({ pull, reviews, pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, gate, alerts, proof, partial });
+  const facts = await readFacts(options, clone, folders);
+  const { pr, proof } = facts;
+  const reasons = refusals(facts);
 
-  const kind = isCodeChange(files) ? "code" : "docs/specs";
+  const kind = isCodeChange(facts.kind) ? "code" : "docs/specs";
   const count = String(pr?.statusCheckRollup?.length ?? "?");
   const id = `#${pull} ${sha.slice(0, 8)} (${kind}, ${count} checks${proof === undefined ? "" : `, proof ${basename(proof)}`})`;
   if (reasons.length > 0) {

@@ -1,0 +1,6 @@
+{
+  "path": ["packages/core/src", "packages/kernel/src", "packages/spike/src"],
+  "format": ["typescript", "javascript"],
+  "reporters": ["console"],
+  "gitignore": true
+}
