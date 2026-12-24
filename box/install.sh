@@ -227,7 +227,7 @@ if [ "$(/usr/local/bin/pnpm --version 2>/dev/null || true)" != "$PNPM_VERSION" ]
   rm -rf "$tmp"
   ln -sf "/opt/node-v$NODE_VERSION/bin/pnpm" /usr/local/bin/pnpm
 fi
-if ! gitleaks version 2>/dev/null | grep -q "$GITLEAKS_VERSION"; then
+if ! grep -q "$GITLEAKS_VERSION" <<<"$(gitleaks version 2>/dev/null)"; then
   log "gitleaks $GITLEAKS_VERSION"
   tmp=$(mktemp -d); f="gitleaks_${GITLEAKS_VERSION}_linux_${GL_ARCH}.tar.gz"
   fetch_checked "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$f" "$(sha_of GITLEAKS_SHA256)" "$tmp/$f"
@@ -243,7 +243,7 @@ elif ! echo "$OPENGREP_SHA256_ARM64  /usr/local/bin/opengrep" | sha256sum --chec
   fetch_checked "https://github.com/opengrep/opengrep/releases/download/v$OPENGREP_VERSION/opengrep_linux_aarch64" "$OPENGREP_SHA256_ARM64" "$tmp/opengrep"
   install -o root -g root -m 0755 "$tmp/opengrep" /usr/local/bin/opengrep; rm -rf "$tmp"
 fi
-if ! claude --version 2>/dev/null | grep -q "^$CLAUDE_CODE_VERSION "; then
+if ! grep -q "^$CLAUDE_CODE_VERSION " <<<"$(claude --version 2>/dev/null)"; then
   log "claude code $CLAUDE_CODE_VERSION"
   tmp=$(mktemp -d)
   fetch_checked "https://downloads.claude.ai/claude-code-releases/$CLAUDE_CODE_VERSION/linux-$CC_ARCH/claude" "$(sha_of CLAUDE_CODE_SHA256)" "$tmp/claude"
