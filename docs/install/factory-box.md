@@ -1,6 +1,8 @@
 # Install the factory box
 
-> **Status: Mac (Lima) tested on 2026-12-15; the rest is planned.** The design is [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md); the measurements are in the [spike report](../analyses/factory-box-spike.md). The commands below were run on an Apple silicon Mac. The signed one-line install cannot work until a first release exists; Windows (WSL2) is planned, and the VPS recipe is untested: [Other computers](#other-computers) says more.
+> **WARNING, VPS: do not run the VPS recipe on a machine whose console you cannot open.** Today it closes SSH to everybody, you included: it lets only the user `dev` in, and gives `dev` no key ([VPS](#vps-do-not-use-yet)). The correction is lot 3.17 of [the waves](../bootstrap/03-waves.md).
+
+> **Status: Mac with Apple silicon (Lima) tested on 2026-12-15; Linux does not work yet (lot 3.17); the rest is planned.** The design is [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md); the measurements are in the [spike report](../analyses/factory-box-spike.md). The commands below were run on an Apple silicon Mac. A rehearsal on a blank Linux machine on 2026-12-24 found what stops the install there ([report](../bootstrap/reviews/W3-install-rehearsal.md)). The signed one-line install cannot work until a first release exists; Windows (WSL2) is planned: [Other computers](#other-computers) says more.
 
 The factory box is the Linux machine (Ubuntu 24.04) where the factory's agents, tests and CI checks run. You keep using your own computer and Claude desktop; they reach the box over SSH.
 
@@ -39,7 +41,7 @@ Commands once installed:
 
 ## Before you start (Mac)
 
-- macOS 13 or later, [Homebrew](https://brew.sh), about 6 CPU, 8 GB RAM and 30 GB disk free for the box.
+- A Mac with Apple silicon, macOS 13 or later, [Homebrew](https://brew.sh), about 6 CPU, 8 GB RAM and 30 GB disk free for the box.
 - Two downloads, which you approve before they happen:
   - **Lima** (open-source VM manager, `brew install lima`, version 2.3.1 when tested, a few tens of MB).
   - **Ubuntu 24.04 cloud image** (arm64, about 577 MB, from `cloud-images.ubuntu.com`). Lima checks its SHA-256 against the value pinned in `box/lima/factory.yaml`, taken from Ubuntu's official `SHA256SUMS`.
@@ -223,17 +225,44 @@ limactl shell factory bash /home/dev/runner-check.sh
 | Update the recipe or versions | edit `box/versions.env` or `box/install.sh` (bump `RECIPE_VERSION`), then `box/host/box-up.sh` |
 | Open a shell as `dev` | `limactl shell factory` |
 | Stop / start | `limactl stop factory`, `limactl start factory` |
-| Remove the box and its disk (work not pushed is lost) | `limactl delete --force factory` |
+| Remove the box and its disk (work not pushed is lost) | `limactl delete --force factory`, then [Uninstall](#uninstall) for what stays |
+
+## Uninstall
+
+1. Push or copy the work you want to keep: the disk of the box goes with it.
+2. Remove the box:
+   ```bash
+   limactl delete --force factory
+   ```
+3. If the box ran the CI, revoke its GitHub token on GitHub.
+4. Remove the lines about the box from `~/.ssh/config`, if you added them.
+
+These folders stay on your computer:
+
+| Folder | What it is |
+|---|---|
+| `~/.config/factory-box` | **Your settings**, only if you made some: the options, the reach list, the fingerprint of the inbox key, the risk you accepted with `fx box accept-risk` |
+| `~/.local/share/factory-box` | The releases unpacked by the one-line install; absent with an install from a clone |
+| Lima's cache: `~/.cache/lima` on Linux, `~/Library/Caches/lima` on a Mac | A cache: the Ubuntu image, 577 MB, downloaded again when it is missing |
+| `~/.lima/_config` | Lima's own settings and SSH key, shared by all your Lima machines: keep it if you have others |
+
+`~/.local/share/factory` is not the box: it holds the data of the core ([from-a-clone.md, "Uninstall"](from-a-clone.md#uninstall)).
+
+**On a VPS there is no way back**: the recipe changes the whole machine (users, SSH, firewall, services). Use a machine made for the box alone, and delete the machine to uninstall.
 
 ## Other computers
 
-- **Linux desktop**: the same Lima steps (needs KVM). Not run yet; the recipe has x86_64 pins, untested.
+- **Linux desktop**: does not work yet. `box/host/box-up.sh` stops with `unknown or unsupported VM type: vz`, because the VM template is written for the Mac. The correction and the steps for Linux are lot 3.17. x86_64 is not tried.
 - **Windows**: planned (W3). Not described here.
-- **VPS or cloud VM**: see [VPS (UNTESTED)](#vps-untested) below.
+- **VPS or cloud VM**: do not use it yet, see [below](#vps-do-not-use-yet).
 
-## VPS (UNTESTED)
+## VPS (do not use yet)
 
-Not run yet. On a KVM VPS with Ubuntu 24.04, as root, in a copy of the `box/` folder:
+> **WARNING: this recipe locks you out.** Tried on 2026-12-24 on a blank Ubuntu 24.04 machine: once the recipe has run, every new SSH login is refused (`Permission denied (publickey)`), for the user who ran it, for `dev` and for root. It lets only `dev` in over SSH, refuses passwords and root, removes the `sudo` rights given by the provider's image, and gives `dev` no key. Only the provider's console is left.
+>
+> **Do not run it on a machine whose console you cannot open**, nor on a machine that holds anything you need. Lot 3.17 corrects it.
+
+What is planned, for a machine made for the box alone. On a KVM VPS with Ubuntu 24.04, as root, in a copy of the `box/` folder:
 
 ```bash
 set -a; . ./versions.env; set +a; ./install.sh
@@ -241,7 +270,9 @@ set -a; . ./versions.env; set +a; ./install.sh
 
 Private `ip:port` pairs the box may reach, if any, go in `/etc/factory-box/reach.list`. The recipe installs the firewall. Then, as `dev`, run `box/tests/canary.sh`: it must print `ok` on every line before you use the box.
 
-Rather let Claude do it? Paste this in Claude Code, on the computer that will host the box:
+## Let Claude install the box (Mac only for now)
+
+Paste this in Claude Code, on the Mac that will host the box:
 
 ```
 Install the factory box on this computer: read https://github.com/tipyaf/factory/blob/main/docs/install/factory-box.md and follow "Install". Ask me before any download, with its source and size.
