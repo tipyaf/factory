@@ -80,7 +80,7 @@ function ports(repo: { owner: string; repo: string }, sha: string): BoxCiPorts {
     }),
     async runCheck(check, work, projectText) {
       const result = await runSandboxed(check.command, [], work, boxCheckOptions(work, check, projectText));
-      return { code: result.code, timedOut: result.timedOut === true };
+      return { code: result.code, timedOut: result.timedOut === true, output: result.output };
     },
     now: () => new Date().toISOString(),
     bootId: () => readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(),

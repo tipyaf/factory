@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { isAlias, isScalar, parse, parseDocument, visit } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -350,6 +351,30 @@ export function checkStatus(result: { code: number; timedOut: boolean }, check: 
   if (result.code === 0) return { state: "success", context, description: "passed" };
   if (result.code === 126) return { state: "error", context, description: "sandbox refused the check" };
   return { state: "failure", context, description: "failed" };
+}
+
+/** What a failed check leaves in the box: its last characters, and the start of its first failing lines. The commit chooses the output, so each part has a limit. */
+const LOG_TAIL = 65536;
+const LOG_FAILED = 100;
+const LOG_LINE = 500;
+
+/**
+ * The text kept in the box for a check that did not pass (REQ-048): its exit, the lines that name a failed test, then its
+ * last lines. The commit under check chooses this output, so terminal sequences and control characters are removed: a
+ * person reads the file in a terminal. It stays in the box and is never posted: the repository is public.
+ */
+export function checkLog(check: BoxCheck, result: { code: number; timedOut: boolean; output: string }): string {
+  const text = stripVTControlCharacters(result.output).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+  const failed = [...new Set(text.split("\n").filter((line) => /^\s*(?:FAIL|×|✗)\s/u.test(line)).map((line) => line.slice(0, LOG_LINE)))];
+  const cut = text.length > LOG_TAIL;
+  return [
+    `check ${check.id}: ${check.command}`,
+    result.timedOut ? `timed out after ${String(check.timeoutMin)} min` : `exit ${String(result.code)}`,
+    `--- failing lines (${String(failed.length)}${failed.length > LOG_FAILED ? `, the first ${String(LOG_FAILED)}` : ""})`,
+    ...failed.slice(0, LOG_FAILED),
+    cut ? "--- last lines (the start is cut)" : "--- output",
+    text.slice(-LOG_TAIL),
+  ].join("\n");
 }
 
 export function gateStatus(states: readonly BoxState[], main: string): BoxStatus {
