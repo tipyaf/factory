@@ -104,6 +104,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The reviewer runs at effort medium for W2's first ten reviewed stories, from REQ-020/S-1 (W1 review, decision 4), compared with the 24 stories reviewed at effort high (`docs/analyses/review-findings.md`).
 
 ### Fixed
+- **The box installs on Linux** (lot 3.17, recipe version 6; [docs/install/factory-box.md](docs/install/factory-box.md)): `box-up.sh` makes a QEMU machine on Linux, without Lima's own name server, and the firewall of the box keeps the same rules. `box-up.sh` fails, with the last lines of the recipe, when the recipe did not finish. The recipe refuses to start, before any change, on a machine where `dev` has no usable SSH key: until now it locked everybody out of a VPS.
 - Security, after checkpoint A2: whatever links an agent or a sandboxed command leaves in a story worktree, the kernel stays inside it.
   - It takes back the changes of a run, reads and clears the `.fx` files, protects and reads the tests, prepares the replay tree and links the dependencies without following a link, on the file or on a folder of its path. The check and the action name the same open folder, so a change of the tree in between leads nowhere else.
   - Git, sandboxed commands and agents start only in a worktree whose folder is the real one (`WORKTREE_GIT_TAMPERED`). A path that cannot be handled safely stops the step with `WORKTREE_PATH_UNSAFE`; nothing is skipped in silence.

@@ -1,8 +1,8 @@
 # Install the factory box
 
-> **WARNING, VPS: do not run the VPS recipe on a machine whose console you cannot open.** Today it closes SSH to everybody, you included: it lets only the user `dev` in, and gives `dev` no key ([VPS](#vps-do-not-use-yet)). The correction is lot 3.17 of [the waves](../bootstrap/03-waves.md).
+> **Status: Mac with Apple silicon (Lima) tested on 2026-12-15; Linux tested on 2026-12-25 inside a virtual machine only.** The Linux desktop steps and the VPS recipe were followed on a blank Ubuntu 24.04 (arm64) that was itself a virtual machine, with a smaller box (2 CPUs, 2.5 GB). A real Linux computer, x86_64, the full size and a rented VPS are not tried: that check is in W4 of [the waves](../bootstrap/03-waves.md). The design is [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md); the measurements are in the [spike report](../analyses/factory-box-spike.md). The signed one-line install cannot work until a first release exists; Windows (WSL2) is planned: [Other computers](#other-computers) says more.
 
-> **Status: Mac with Apple silicon (Lima) tested on 2026-12-15; Linux does not work yet (lot 3.17); the rest is planned.** The design is [ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md); the measurements are in the [spike report](../analyses/factory-box-spike.md). The commands below were run on an Apple silicon Mac. A rehearsal on a blank Linux machine on 2026-12-24 found what stops the install there ([report](../bootstrap/reviews/W3-install-rehearsal.md)). The signed one-line install cannot work until a first release exists; Windows (WSL2) is planned: [Other computers](#other-computers) says more.
+> **VPS: read [the whole section](#vps) first.** The recipe closes SSH to everybody but the user `dev`, with a key. It refuses to start while `dev` has no key.
 
 The factory box is the Linux machine (Ubuntu 24.04) where the factory's agents, tests and CI checks run. You keep using your own computer and Claude desktop; they reach the box over SSH.
 
@@ -252,25 +252,78 @@ These folders stay on your computer:
 
 ## Other computers
 
-- **Linux desktop**: does not work yet. `box/host/box-up.sh` stops with `unknown or unsupported VM type: vz`, because the VM template is written for the Mac. The correction and the steps for Linux are lot 3.17. x86_64 is not tried.
+- **Linux desktop**: [below](#linux-desktop).
 - **Windows**: planned (W3). Not described here.
-- **VPS or cloud VM**: do not use it yet, see [below](#vps-do-not-use-yet).
+- **VPS or cloud VM**: [below](#vps).
 
-## VPS (do not use yet)
+## Linux desktop
 
-> **WARNING: this recipe locks you out.** Tried on 2026-12-24 on a blank Ubuntu 24.04 machine: once the recipe has run, every new SSH login is refused (`Permission denied (publickey)`), for the user who ran it, for `dev` and for root. It lets only `dev` in over SSH, refuses passwords and root, removes the `sudo` rights given by the provider's image, and gives `dev` no key. Only the provider's console is left.
->
-> **Do not run it on a machine whose console you cannot open**, nor on a machine that holds anything you need. Lot 3.17 corrects it.
+Tried on Ubuntu 24.04 arm64. On x86_64, not tried, the QEMU packages have other names (`qemu-system-x86`, `ovmf`).
 
-What is planned, for a machine made for the box alone. On a KVM VPS with Ubuntu 24.04, as root, in a copy of the `box/` folder:
+The computer needs KVM (`ls /dev/kvm` prints the name), about 6 CPUs, 8 GB of RAM and 30 GB of disk free for the box.
 
-```bash
-set -a; . ./versions.env; set +a; ./install.sh
-```
+1. QEMU, its firmware, and `jq`, which `box-up.sh` uses to update a box:
+   ```bash
+   sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-utils qemu-efi-aarch64 jq
+   ```
+2. The right to use KVM. Log out and in again afterwards: without it the box stops at once, and only `~/.lima/factory/ha.stderr.log` says `Could not access KVM kernel module: Permission denied`.
+   ```bash
+   sudo usermod -aG kvm "$USER"
+   ```
+3. Lima 2.3.1, from [its release](https://github.com/lima-vm/lima/releases/tag/v2.3.1), checked against the `SHA256SUMS` of that release (about 35 MB):
+   ```bash
+   d="$(mktemp -d)" && f="lima-2.3.1-Linux-$(uname -m).tar.gz" && u=https://github.com/lima-vm/lima/releases/download/v2.3.1 &&
+   curl -fsSL -o "$d/$f" "$u/$f" && curl -fsSL -o "$d/SHA256SUMS" "$u/SHA256SUMS" &&
+   (cd "$d" && sha256sum --check --ignore-missing SHA256SUMS) &&
+   sudo tar -C /usr/local -xzf "$d/$f"
+   ```
+4. The box, from a clone of the repository, then its check, as on a Mac:
+   ```bash
+   box/host/box-up.sh
+   ```
+   ```bash
+   box/host/box-status.sh
+   ```
 
-Private `ip:port` pairs the box may reach, if any, go in `/etc/factory-box/reach.list`. The recipe installs the firewall. Then, as `dev`, run `box/tests/canary.sh`: it must print `ok` on every line before you use the box.
+The rest of this page applies as it is: the firewall canary, the sign-in, the daily commands. Two things differ from a Mac, and `box-up.sh` sets both: the machine is QEMU instead of `vz`, and Lima's own name server is off. QEMU then answers the box's DNS at the same address, `192.168.5.3`, and asks the name server of your computer, so the firewall of the box has the same rules on both.
 
-## Let Claude install the box (Mac only for now)
+If `box-up.sh` ends with `its recipe did not finish`, it prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
+
+## VPS
+
+> **Use a machine made for the box alone, whose console you can open.** The recipe changes the whole machine: only `dev` logs in over SSH, with a key; passwords and root are refused; the user of the provider's image loses `sudo`. After that nobody is root on the machine except through the provider's console.
+
+On a KVM machine with Ubuntu 24.04. Tried on a blank virtual machine, not on a rented VPS.
+
+1. On your computer, copy your **public** key (the `.pub` file) and the `box/` folder of a clone to the machine. `<user>` is the user your provider gave you:
+   ```bash
+   scp -r box ~/.ssh/id_ed25519.pub <user>@<address>:
+   ```
+2. On the machine, as root (`sudo -i`, then `cd` to the folder that holds the two), create `dev` and give it your key:
+   ```bash
+   id dev >/dev/null 2>&1 || useradd -m -s /bin/bash dev
+   install -d -m 700 -o dev -g dev /home/dev/.ssh
+   install -m 600 -o dev -g dev id_ed25519.pub /home/dev/.ssh/authorized_keys
+   ```
+   Do not copy root's own `authorized_keys`: on many images its line only prints a message and closes the session. The recipe refuses a key with options for that reason.
+3. Still as root, run the recipe. **Keep this session open.**
+   ```bash
+   cd box && set -a && . ./versions.env && set +a && bash ./install.sh
+   ```
+   It ends with `recipe version 6 applied`. Without a usable key for `dev`, on a machine never set up, it stops before any change and says what is missing.
+4. From your computer, in a second terminal, check that you can come back:
+   ```bash
+   ssh dev@<address> id
+   ```
+   Close the first session only when this works.
+5. Check the firewall. Every line must begin with `ok`:
+   ```bash
+   scp box/tests/canary.sh dev@<address>: && ssh dev@<address> bash canary.sh
+   ```
+
+Private `ip:port` pairs the box may reach, if any, go in `/etc/factory-box/reach.list`. To update the machine, or change that list, run step 3 again as root from the provider's console.
+
+## Let Claude install the box (Mac)
 
 Paste this in Claude Code, on the Mac that will host the box:
 

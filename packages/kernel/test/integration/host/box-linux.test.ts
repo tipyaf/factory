@@ -100,9 +100,11 @@ describe("lot 3.17: box-up.sh says when the recipe failed", () => {
   });
 
   it("no recipe record, or another version, exits 1, never says up, and prints the last lines of the logs without control characters", async () => {
-    const filler = Array.from({ length: 60 }, (_, index) => `old line ${String(index)}`).join("\n");
+    // As recorded on 2026-12-25: the output of the recipe has the name of cloud-init, and the boot goes on writing after it.
+    const filler = Array.from({ length: 60 }, (_, index) => `[   1.0] cloud-init[953]: old line ${String(index)}`).join("\n");
+    const boot = Array.from({ length: 60 }, (_, index) => `<14>Dec 24 23:56:44 cloud-init: boot line ${String(index)}`).join("\n");
     const logs = {
-      "serial.log": `${filler}\ncurl: (6) Could not resolve \u001b[2Jhost: github.com\r\n`,
+      "serial.log": `${filler}\n[   16.9] cloud-init[953]: curl: (6) Could not resolve \u001b[2Jhost: github.com\r\n${boot}\n`,
       "serialv.log": "\nFACTORY-BOX-INBOX-KEY QUJD\n\n[factory-box] recipe stopped before its end: exit 6, after \"bubblewrap 0.13.1\"\n",
     };
     for (const exists of [false, true]) {
@@ -115,6 +117,7 @@ describe("lot 3.17: box-up.sh says when the recipe failed", () => {
         expect(ran.out).toContain("Could not resolve [2Jhost: github.com\n");
         expect(ran.out).toContain('[factory-box] recipe stopped before its end: exit 6, after "bubblewrap 0.13.1"');
         expect(ran.out).not.toContain("old line 10\n");
+        expect(ran.out).not.toContain("boot line");
         expect(ran.out).not.toContain("FACTORY-BOX-INBOX-KEY");
         expect(ran.out).not.toContain("\u001b");
       }

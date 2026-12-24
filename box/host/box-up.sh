@@ -201,13 +201,14 @@ if [ "$got" != "$want" ]; then
   # What this computer recorded of this boot, as plain text. With QEMU serial.log holds the output of the recipe; on a Mac only the
   # recipe's own fixed lines leave the box, in serialv.log.
   dir="$HOME/.lima/$name"; seen=0
-  if [ -s "$dir/serial.log" ]; then
-    seen=1; echo "Last lines of $dir/serial.log:" >&2
-    LC_ALL=C tr -cd '[:print:]\n' < "$dir/serial.log" | tail -n 30 >&2
+  # Only the lines of cloud-init, which runs the recipe: the boot writes many others after them.
+  output="$(LC_ALL=C tr -cd '[:print:]\n' < "$dir/serial.log" 2>/dev/null | grep -F 'cloud-init[' | tail -n 20)" || true
+  if [ -n "$output" ]; then
+    seen=1; printf 'Last lines of the recipe and its commands in %s:\n%s\n' "$dir/serial.log" "$output" >&2
   fi
   recipe_lines="$(LC_ALL=C tr -cd '[:print:]\n' < "$dir/serialv.log" 2>/dev/null | grep '^\[factory-box\]' | tail -n 5)" || true
   if [ -n "$recipe_lines" ]; then
-    seen=1; printf 'Last lines of the recipe in %s:\n%s\n' "$dir/serialv.log" "$recipe_lines" >&2
+    seen=1; printf 'Last steps of the recipe in %s:\n%s\n' "$dir/serialv.log" "$recipe_lines" >&2
   fi
   [ "$seen" = 1 ] || echo "This computer recorded no line of the recipe in $dir." >&2
   echo "The whole log is /var/log/cloud-init-output.log in the box; only root can read it there." >&2
