@@ -43,7 +43,7 @@ export async function readScope(root: string, base: string, head: string): Promi
   return {
     scope: decideScope({
       tableText: await tableOf(commits.base, root),
-      headTableText: files?.find((file) => file.path === SCOPE_TABLE_PATH)?.text,
+      headTableText: await tableOf(commits.head, root),
       changes: diff.code === 0 ? parseRawDiff(diff.stdout) : undefined,
       files,
     }),

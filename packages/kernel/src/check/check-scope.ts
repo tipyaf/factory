@@ -1,4 +1,4 @@
-import { LineCounter, parseDocument } from "yaml";
+import { isMap, isScalar, LineCounter, parseDocument } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { TreeFile } from "./box-kernel.ts";
@@ -118,8 +118,10 @@ function readDocuments(value: unknown, report: Report): ScopeDocument[] {
     const { path, tests } = entry;
     if (!isPlace(path)) report("`path` must be a relative file or folder without `.` or `..`", ...at, "path");
     else if (used.has(path)) report(`the path \`${path}\` is used twice`, ...at, "path");
-    const listed = Array.isArray(tests) && (tests as unknown[]).every(isFilePath) ? (tests as string[]) : undefined;
-    if (tests !== undefined && listed === undefined) report("`tests` must be a list of relative files", ...at, "tests");
+    const list = Array.isArray(tests) ? (tests as unknown[]) : undefined;
+    if (tests !== undefined && list === undefined) report("`tests` must be a list of relative files", ...at, "tests");
+    for (const [position, test] of (list ?? []).entries()) if (!isFilePath(test)) report("a test must be a relative file without `.` or `..`", ...at, "tests", position);
+    const listed = list?.every(isFilePath) === true ? list : undefined;
     if (!isPlace(path)) continue;
     used.add(path);
     documents.push({ path, ...(listed === undefined ? {} : { tests: listed }) });
@@ -134,7 +136,7 @@ function readStarts(value: unknown, report: Report, ...at: (string | number)[]):
     return undefined;
   }
   const patterns = value as unknown[];
-  for (const [index, pattern] of patterns.entries()) if (!isPattern(pattern)) report(`wrong pattern \`${String(pattern)}\``, ...at, index);
+  for (const [index, pattern] of patterns.entries()) if (!isPattern(pattern)) report(typeof pattern === "string" ? `wrong pattern \`${pattern}\`` : "a pattern must be a text", ...at, index);
   return patterns.every(isPattern) ? patterns : undefined;
 }
 
@@ -156,7 +158,7 @@ function readChecks(value: unknown, report: Report): ScopeRule[] {
     if (ids.length === 0) report("`ids` must be a list of at least one id", ...at, "ids");
     const read: string[] = [];
     for (const [position, id] of ids.entries()) {
-      if (typeof id !== "string" || !CHECK_ID.test(id)) report(`wrong id \`${String(id)}\``, ...at, "ids", position);
+      if (typeof id !== "string" || !CHECK_ID.test(id)) report(typeof id === "string" ? `wrong id \`${id}\`` : "an id must be a text", ...at, "ids", position);
       else if (used.has(id)) report(`the id \`${id}\` is used twice`, ...at, "ids", position);
       else {
         used.add(id);
@@ -175,7 +177,7 @@ function readChecks(value: unknown, report: Report): ScopeRule[] {
 /** The table of `text`, or one `SCOPE_TABLE_INVALID` for each fault. */
 export function parseScopeTable(text: string): { table: ScopeTable } | { problems: Problem[] } {
   const lines = new LineCounter();
-  const document = parseDocument(text, { lineCounter: lines, logLevel: "silent" });
+  const document = parseDocument(text, { lineCounter: lines, logLevel: "error" });
   const broken = document.errors[0];
   if (broken !== undefined) return { problems: [problem(INVALID, `not YAML: ${broken.message.split("\n")[0] ?? ""}`, broken.linePos?.[0].line ?? 1)] };
   let value: unknown;
@@ -191,6 +193,9 @@ export function parseScopeTable(text: string): { table: ScopeTable } | { problem
     // A key that is absent has no node: the nearest node above it gives the line.
     let node: unknown;
     for (let depth = at.length; depth > 0 && node === undefined; depth--) node = document.getIn(at.slice(0, depth), true);
+    // The line of a key is its own, not the one of its value.
+    const parent: unknown = document.getIn(at.slice(0, -1), true);
+    if (isMap(parent)) node = parent.items.find((pair) => isScalar(pair.key) && pair.key.value === at.at(-1))?.key ?? node;
     const start = (node as { range?: readonly number[] } | undefined)?.range?.[0];
     problems.push(problem(INVALID, message, start === undefined ? 1 : lines.linePos(start).line));
   };
