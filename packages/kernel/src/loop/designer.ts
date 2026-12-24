@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -16,6 +16,8 @@ import { designReadiness } from "../story/design.ts";
 import { answeredChanged, DESIGNER_POLICY, designerChecklistProblems, designerPlan, designerPrompt, designerWritablePaths } from "../story/designer.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
+import { removeInside, writeInside } from "./inside.ts";
+import { readExclude, restoreExclude } from "./scope.ts";
 import { removeWorktree, undoHiding } from "./planner.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -173,8 +175,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
     dossier,
     answers: answersText === undefined ? undefined : { path: `${folder}/dossier/answers.md`, text: answersText },
   });
-  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree), "info", "exclude");
-  const excludeBefore = await readFile(excludeFile, "utf8").catch(() => null);
+  const excludeBefore = await readExclude(worktree);
   const headBefore = await gitOk(["rev-parse", "HEAD"], worktree);
   const run = await runAgent({
     root,
@@ -197,7 +198,7 @@ async function runInWorktree(input: DesignerInput, before: string, main: Readonl
 
   const requestPath = `${folder}/request.md`;
   const answersPath = `${folder}/dossier/answers.md`;
-  const hidden = await undoHiding(worktree, headBefore, excludeFile, excludeBefore);
+  const hidden = await undoHiding(worktree, headBefore, excludeBefore);
   const outside = pathsOutsideWritable([...(await changedFiles(worktree)), ...hidden].filter((path) => path !== requestPath && path !== answersPath), writablePaths);
   if (outside.length > 0) return none([failure("DESIGN_WRITE_SCOPE", `the designer changed ${outside.join(", ")} outside its writable paths`)]);
 
@@ -226,28 +227,22 @@ async function runInSandbox(input: DesignerInput, before: string, main: Readonly
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/designer`;
-  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], root), "info", "exclude");
-  const excludeOriginal = await readFile(excludeFile, "utf8").catch(() => null);
+  const excludeOriginal = await readExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-designer`);
   try {
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
-    const target = join(worktree, ".factory", "requests", request);
-    await mkdir(target, { recursive: true });
-    await writeFile(join(target, "request.md"), before);
-    for (const name of DOSSIER_FILES) await rm(join(target, name), { force: true });
-    for (const [name, content] of bytes) {
-      await mkdir(dirname(join(target, name)), { recursive: true });
-      await writeFile(join(target, name), content);
-    }
+    const target = `.factory/requests/${request}`;
+    await writeInside(worktree, `${target}/request.md`, before);
+    for (const name of DOSSIER_FILES) await removeInside(worktree, `${target}/${name}`);
+    for (const [name, content] of bytes) await writeInside(worktree, `${target}/${name}`, content);
     return await runInWorktree(input, before, main, worktree);
   } catch (error) {
     return { written: [], problems: [failure("DESIGN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
     await removeWorktree(root, worktree, branch).catch(() => undefined);
-    if (excludeOriginal === null) await rm(excludeFile, { force: true });
-    else await writeFile(excludeFile, excludeOriginal);
+    await restoreExclude(excludeOriginal);
   }
 }
 

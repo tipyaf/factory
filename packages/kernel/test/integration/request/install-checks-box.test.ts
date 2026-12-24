@@ -1,6 +1,6 @@
 import { homedir, tmpdir } from "node:os";
 import { existsSync, realpathSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -197,7 +197,9 @@ describe("REQ-051/S-5 in a box the install check reads only the loop store and n
 
   it("REQ-051/S-5/AC-3 in a box a loop store that is a link fails the install check with BOX_LOOP_STORE_UNSAFE and runs nothing", async () => {
     const victim = join(base, "victim");
-    await mkdir(victim, { mode: 0o755 });
+    await mkdir(victim);
+    // Set by chmod, never by mkdir: under umask 077 the folder would start at 0700, the mode the store gets.
+    await chmod(victim, 0o755);
     await mkdir(join(loopStore, ".."), { recursive: true });
     await symlink(victim, loopStore);
     const { ports, runs, storeCalls } = world(true);

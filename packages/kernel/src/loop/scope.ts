@@ -1,64 +1,87 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fingerprintText } from "../gate/fingerprint.ts";
+import { createHash } from "node:crypto";
 import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { outOfScope } from "../story/scope.ts";
+import { entriesInside, entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { changedFiles } from "./worktree.ts";
 
-/** The worktree before a run: the text of its changed files (null when deleted), its HEAD and the shared exclude file. */
+/** The exclude file of a repository's shared git folder, as it stood; a link of the user's own is one entry, never followed. */
+export interface ExcludeFile {
+  readonly gitFolder: string;
+  readonly entry: Entry;
+}
+
+/** The worktree before a run: what stood at each of its changed paths, its HEAD and the exclude file of the shared git folder. */
 export interface Snapshot {
-  readonly files: ReadonlyMap<string, string | null>;
+  readonly files: ReadonlyMap<string, Entry>;
   readonly head: string;
-  readonly excludeFile: string;
-  readonly exclude: string | null;
+  readonly exclude: ExcludeFile;
 }
 
 const REASON = "outside writable paths";
+const EXCLUDE = "info/exclude";
+const ABSENT = "absent";
 
-async function readFiles(worktree: string): Promise<Map<string, string | null>> {
-  const files = new Map<string, string | null>();
-  for (const path of await changedFiles(worktree, { renames: false })) {
-    files.set(path, await readFile(join(worktree, path), "utf8").catch(() => null));
-  }
-  return files;
+async function readFiles(worktree: string): Promise<Map<string, Entry>> {
+  const paths = await changedFiles(worktree, { renames: false });
+  const entries = await entriesInside(worktree, paths);
+  return new Map(entries.map((entry, index) => [paths[index] ?? "", entry]));
+}
+
+/** The exclude file of the repository `cwd` belongs to. */
+export async function readExclude(cwd: string): Promise<ExcludeFile> {
+  const gitFolder = await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
+  return { gitFolder, entry: await entryInside(gitFolder, EXCLUDE) };
+}
+
+/** Puts the exclude file back as it stood, when it changed. */
+export async function restoreExclude({ gitFolder, entry }: ExcludeFile): Promise<void> {
+  if (printOf(await entryInside(gitFolder, EXCLUDE)) !== printOf(entry)) await restoreInside(gitFolder, EXCLUDE, entry);
 }
 
 export async function takeSnapshot(worktree: string): Promise<Snapshot> {
-  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree), "info", "exclude");
-  return {
-    files: await readFiles(worktree),
-    head: await gitOk(["rev-parse", "HEAD"], worktree),
-    excludeFile,
-    exclude: await readFile(excludeFile, "utf8").catch(() => null),
-  };
+  return { files: await readFiles(worktree), head: await gitOk(["rev-parse", "HEAD"], worktree), exclude: await readExclude(worktree) };
 }
 
-function fingerprints(files: ReadonlyMap<string, string | null>): Record<string, string> {
-  return Object.fromEntries([...files].map(([path, text]) => [path, text === null ? "absent" : fingerprintText(text)]));
+/** A text that differs when git would see a difference: the kind, the bytes, the right to execute, a link's own text. A folder is no entry of its own for git. */
+function printOf(entry: Entry): string {
+  if (entry.kind === "absent" || entry.kind === "folder") return ABSENT;
+  if (entry.kind === "other") return "other";
+  if (entry.kind === "link") return `link:${entry.target}`;
+  return `file:${(entry.mode & 0o111) === 0 ? "" : "x"}:${createHash("sha256").update(entry.bytes).digest("hex")}`;
 }
 
-async function restore(worktree: string, path: string, kept: string | null | undefined): Promise<void> {
-  const file = join(worktree, path);
-  if (kept === undefined) {
-    const inHead = (await git(["cat-file", "-e", `HEAD:${path}`], worktree)).code === 0;
-    if (inHead) await gitOk(["checkout", "HEAD", "--", path], worktree);
-    else await rm(file, { force: true });
-  } else if (kept === null) {
-    await rm(file, { force: true });
-  } else {
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, kept);
+function fingerprints(files: ReadonlyMap<string, Entry>): Record<string, string> {
+  return Object.fromEntries([...files].map(([path, entry]) => [path, printOf(entry)]));
+}
+
+async function restore(worktree: string, path: string, kept: Entry | undefined): Promise<void> {
+  if (kept !== undefined) {
+    await restoreInside(worktree, path, kept);
+    return;
   }
+  const inHead = await git(["cat-file", "-t", `HEAD:${path}`], worktree);
+  // A link or a file that stands for a folder of `HEAD` goes; the files of that folder are changed paths of their own.
+  // Git itself takes away a link that stands for a folder on the way.
+  if (inHead.code === 0 && inHead.stdout.trim() !== "tree") await gitOk(["checkout", "HEAD", "--", path], worktree);
+  else await removeInside(worktree, path);
 }
 
 function isIgnoreFile(path: string): boolean {
   return path === ".gitignore" || path.endsWith("/.gitignore");
 }
 
-/** Takes back every change of the run outside `writable` and records a `discard`; returns the paths (REQ-015/S-4). */
+/** The paths still changed after the restore. A file the run committed stays in the index once removed; a name that is no UTF-8 text cannot be reached at all. */
+function leftOver(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, writable: readonly string[]): string[] {
+  return outOfScope({ before, after, writable }).filter((path) => before[path] !== undefined || after[path] !== ABSENT || path.includes("\uFFFD"));
+}
+
+/**
+ * Takes back every change of the run outside `writable` and records a `discard`; returns the paths (REQ-015/S-4). It works
+ * inside the worktree alone, whatever links the run left, and throws `WORKTREE_PATH_UNSAFE` when a change stays.
+ */
 export async function restoreOutOfScope(context: StoryContext, clock: Clock, before: Snapshot, writable: readonly string[], agent: string): Promise<string[]> {
   const worktree = context.names.worktree;
   const beforePrints = fingerprints(before.files);
@@ -68,15 +91,13 @@ export async function restoreOutOfScope(context: StoryContext, clock: Clock, bef
   // Ignore rules changed by the run must not hide its files: take them back before the final listing.
   const restored = new Set((await scope()).filter(isIgnoreFile));
   for (const path of restored) await restore(worktree, path, before.files.get(path));
-  const exclude = await readFile(before.excludeFile, "utf8").catch(() => null);
-  if (exclude !== before.exclude) {
-    if (before.exclude === null) await rm(before.excludeFile, { force: true });
-    else await writeFile(before.excludeFile, before.exclude);
-  }
+  await restoreExclude(before.exclude);
   const rest = await scope();
   for (const path of rest) await restore(worktree, path, before.files.get(path));
   const paths = [...new Set([...restored, ...rest])].sort();
   if (paths.length === 0) return paths;
+  const left = leftOver(beforePrints, fingerprints(await readFiles(worktree)), writable);
+  if (left.length > 0) throw new Error(`WORKTREE_PATH_UNSAFE: changes of the run outside its writable paths could not be taken back in ${worktree}: ${left.join(", ")}`);
   await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, agent, reason: REASON });
   return paths;
 }

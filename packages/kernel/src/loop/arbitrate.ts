@@ -1,4 +1,3 @@
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -12,6 +11,7 @@ import { appendDefect } from "./diagnose.ts";
 import { rulingTestProblems } from "./fix.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
+import { takeHandoff } from "./inside.ts";
 import { restoreTests, testsRecord } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -26,11 +26,8 @@ const ATTEMPTS = 2;
 
 /** Reads and deletes the ruling file. */
 async function takeRuling(worktree: string): Promise<{ ruling?: Ruling; problems: readonly Problem[] }> {
-  const file = join(worktree, RULING_FILE);
-  const text = await nodeFs.readText(file);
-  if (text === undefined) return { problems: [problem("RULING_INVALID", `${RULING_FILE} was not written`, 1)] };
-  await rm(file, { force: true });
-  return readRuling(text);
+  const text = await takeHandoff(worktree, RULING_FILE);
+  return text === undefined ? { problems: [problem("RULING_INVALID", `${RULING_FILE} was not written`, 1)] } : readRuling(text);
 }
 
 /**
