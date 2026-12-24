@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
   - `fx box ci` and `scripts/preflight.sh` run only the checks that the table of `main` gives. The preflight also runs `fx check accepted`, `pnpm unused` and `fx check sast`: until now nothing ran `fx check sast` on a change made by hand before its merge.
   - `scripts/merge.ts` asks the table of `main` whether a pull request is code. It refuses a macOS proof that counts no passed test, and its own code or the read clone when `main` has a newer one: update the read clone after each merge that changes `scripts/` or the kernel.
   - A story lints its changed files only; all files are linted before a merge. `scripts/gate-canaries.ts` proves that each kind of defect is refused, and runs four canaries side by side.
+  - `scripts/check-records.sh` and `scripts/ci-watch.sh` keep their temporary files in `TMPDIR`, so their tests pass in the command sandbox on macOS, and `check-records.sh` stops when it can make no temporary folder.
   - Hosted CI uses the table, and runs `pnpm unused`, in a pull request of its own.
 - **REQ-060 Read-only API and event stream on a Unix socket** (lot 3.2, 5 stories; [docs/core/api.md](docs/core/api.md)):
   - `core serve` answers the read-only API on `api.sock` in the data folder, for the owner of the machine only: no TCP port, one server per data folder, and a sandboxed command of a story cannot connect.

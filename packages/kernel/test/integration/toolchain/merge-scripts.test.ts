@@ -401,6 +401,13 @@ describe("scripts/check-records.sh", () => {
     expect(exec("bash", [RECORDS, PULL])).toEqual({ code: 2, out: "ERROR: FACTORY_READ_CLONE is not set\n" });
     expect(exec("bash", [RECORDS, PULL], { FACTORY_READ_CLONE: temporary() }).code).toBe(1);
   });
+
+  it("keeps its files in TMPDIR, and stops when it cannot write there", () => {
+    const { env } = fixture();
+    const result = exec("bash", [RECORDS, PULL], { ...env, TMPDIR: join(temporary(), "missing") });
+    expect(result.out).toContain("ERROR: no temporary folder");
+    expect(result.code).toBe(1);
+  });
 });
 
 describe("scripts/ci-watch.sh", () => {
@@ -426,6 +433,13 @@ describe("scripts/ci-watch.sh", () => {
     expect(readFileSync(join(reports, "ci-state.json"), "utf8")).toBe(before);
     writeFileSync(answer, "[]");
     expect(pass()).toEqual(["#7 bbbbbbb left the open list (merged or closed since last pass)"]);
+  });
+
+  it("keeps its files in TMPDIR, and stops when it cannot write there", () => {
+    const parent = temporary();
+    const env = { PATH: `${fakeGh(parent, { list: "[]" })}:${process.env["PATH"] ?? ""}`, FACTORY_REPORTS: join(parent, "reports") };
+    expect(exec("bash", [WATCH], env).code).toBe(0);
+    expect(exec("bash", [WATCH], { ...env, TMPDIR: join(parent, "missing") }).code).toBe(1);
   });
 
   it("names its missing setting", () => {

@@ -124,5 +124,5 @@ accept:
   - rule: shell-through-helper
     path: packages/kernel/test/integration/toolchain/merge-scripts.test.ts
     text: "const result = spawnSync(command, args, { encoding: \"utf8\", env: { ...inherited, ...env } });"
-    count: 8
+    count: 11
     reason: "Test helper without a shell option; the tests give it bash on purpose, to run the shell scripts under test with arguments written in the test."
