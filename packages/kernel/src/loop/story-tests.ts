@@ -1,4 +1,4 @@
-import { readFile, realpath, rm } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
@@ -12,7 +12,8 @@ import { relativeImports, storyTestFiles, type TestFileResult } from "../story/r
 import { readTestReport } from "../story/test-report.ts";
 import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
 import type { StoryContext } from "./story-context.ts";
-import { makeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
+import { makeCommandTempDir, removeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
+import { isEntry } from "./util.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
 export type { CommandResult };
@@ -103,13 +104,19 @@ export async function storyDiff(context: StoryContext, worktree: string): Promis
   return (await git(["diff", base.code === 0 && sha !== "" ? sha : integration], worktree)).stdout;
 }
 
-/** Test files the story runs: those naming the story and the existing test files it changed, when they still exist. */
+/**
+ * Test files the story runs: those naming the story and the test files it changed, when they still exist on the disk:
+ * git lists a deleted file until the commit, and a file that is gone can give no result. A link to nothing is not gone (REQ-064/S-1).
+ */
 export async function storyTestPaths(context: StoryContext, worktree: string): Promise<string[]> {
   const testDir = `${context.componentPath}/test`;
-  const existing = new Set(await filesUnder(worktree, testDir));
   const naming = Object.keys(await storyTestSources(context, worktree));
   const changed = await storyChangedFiles(context, worktree);
-  return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path) && !isHostTest(path, context.componentPath));
+  const paths: string[] = [];
+  for (const path of storyTestFiles({ naming, changed, testDir })) {
+    if (!isHostTest(path, context.componentPath) && (await isEntry(join(worktree, path)))) paths.push(path);
+  }
+  return paths;
 }
 
 /**
@@ -158,8 +165,8 @@ export async function readStoryRun(
       }
     }
   } finally {
-    await rm(scratch, { recursive: true, force: true });
-    await rm(join(worktree, ".vitest"), { recursive: true, force: true });
+    await removeCommandTempDir(scratch);
+    await removeCommandTempDir(join(worktree, ".vitest"));
   }
   return { results, output, refused, unreadable, runs };
 }

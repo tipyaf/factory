@@ -65,6 +65,7 @@ packages/kernel/test/integration/story/amend-review.test.ts
 packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
 packages/kernel/test/integration/story/command-refused.test.ts
+packages/kernel/test/integration/story/command-temp-dir.test.ts
 packages/kernel/test/integration/story/correct-route.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
@@ -110,6 +111,7 @@ packages/kernel/test/integration/story/red-existing.test.ts
 packages/kernel/test/integration/story/red-lint.test.ts
 packages/kernel/test/integration/story/red-prompt-facts.test.ts
 packages/kernel/test/integration/story/red-test-checks.test.ts
+packages/kernel/test/integration/story/red-test-files.test.ts
 packages/kernel/test/integration/story/red-types.test.ts
 packages/kernel/test/integration/story/red.test.ts
 packages/kernel/test/integration/story/replay-list.test.ts

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
@@ -218,6 +218,20 @@ export async function appendLine(root: string, file: string, record: Readonly<Re
 
 export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code");
 export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
+
+/** The start of a test file that leaves a folder whose file nobody can remove where the test runner keeps its files. */
+export const LOCK_RUNNER_FOLDER = [
+  'import { chmodSync, mkdirSync, writeFileSync } from "node:fs";',
+  'mkdirSync(".vitest/locked", { recursive: true });',
+  'writeFileSync(".vitest/locked/file", "");',
+  'chmodSync(".vitest/locked", 0o500);',
+  "",
+].join("\n");
+
+/** Gives the right back in a worktree, so that it can be removed; it fails when no test locked the folder. */
+export function unlockRunnerFolder(worktree: string): Promise<void> {
+  return chmod(join(worktree, ".vitest", "locked"), 0o700);
+}
 
 export interface FakeRun {
   /** Git argument lists run in the working folder before the writes (`[["switch", "-c", "evil"]]`). */

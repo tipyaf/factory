@@ -288,7 +288,7 @@ export interface LintDisputeInput {
   readonly failures: readonly { readonly name: string }[];
   /** Linter messages on the story's test and support files, with the code in place. */
   readonly testLint: readonly LintMessage[];
-  /** Linter messages on the source files the story changed. */
+  /** Linter errors on the source files the story changed, without its warnings. */
   readonly sourceLint: readonly LintMessage[];
   /** Text of each story test file, by path. */
   readonly sources: Readonly<Record<string, string>>;
@@ -305,7 +305,7 @@ export interface LintDisputeInput {
  * The dispute the factory opens itself when the green checks fail only because the linter rejects a story test
  * (hotfix during REQ-013/S-2): the red gate cannot see a typed-lint message while the module under test does not
  * exist, and the developer may not edit tests. Undefined when a story test, a forbidden pattern or a source folder
- * fails, when the changed source files have linter messages, when no story test has one, at the dispute limit, or
+ * fails, when the changed source files have linter errors, when no story test has one, at the dispute limit, or
  * after a rejected ruling, so the developer keeps the problem. Pure.
  */
 export function lintDispute(input: LintDisputeInput): Dispute | undefined {

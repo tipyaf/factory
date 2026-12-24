@@ -144,11 +144,13 @@ export interface LintMessage {
   readonly line: number;
   readonly rule: string;
   readonly message: string;
+  /** Only an error always fails the linter; a message with no known severity counts as one. */
+  readonly severity: "error" | "warning";
 }
 
 interface EslintFileReport {
   readonly filePath?: unknown;
-  readonly messages?: readonly { readonly line?: unknown; readonly ruleId?: unknown; readonly message?: unknown }[];
+  readonly messages?: readonly { readonly line?: unknown; readonly ruleId?: unknown; readonly message?: unknown; readonly severity?: unknown }[];
 }
 
 /** The messages of an ESLint JSON report, files made relative to `root`; undefined when the text is not such a report. Pure. */
@@ -170,6 +172,7 @@ export function parseEslintReport(text: string, root: string): LintMessage[] | u
         line: typeof item.line === "number" ? item.line : 0,
         rule: typeof item.ruleId === "string" ? item.ruleId : "eslint",
         message: typeof item.message === "string" ? item.message : "",
+        severity: item.severity === 1 ? "warning" : "error",
       });
     }
   }

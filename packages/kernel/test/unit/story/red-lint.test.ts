@@ -5,7 +5,7 @@ const TEST_DIR = "packages/kernel/test";
 const FILE = "packages/kernel/test/unit/math.test.ts";
 
 function message(text: string, file = FILE): LintMessage {
-  return { file, line: 3, rule: "@typescript-eslint/rule", message: text };
+  return { file, line: 3, rule: "@typescript-eslint/rule", message: text, severity: "error" };
 }
 
 describe("red gate lint on the story's test files", () => {
@@ -52,13 +52,14 @@ describe("red gate lint on the story's test files", () => {
 
   it("REQ-017/S-1/AC-3 reads an ESLint JSON report, paths relative to the worktree", () => {
     const report = JSON.stringify([
-      { filePath: `/w/${FILE}`, messages: [{ line: 18, ruleId: "no-unused-vars", message: "unused" }, {}] },
+      { filePath: `/w/${FILE}`, messages: [{ line: 18, ruleId: "no-unused-vars", message: "unused", severity: 2 }, {}, { line: 3, ruleId: "no-console", message: "console", severity: 1 }] },
       { filePath: "packages/kernel/test/b.test.ts" },
       { messages: [{ line: 1, ruleId: "r", message: "no file" }] },
     ]);
     expect(parseEslintReport(report, "/w")).toEqual([
-      { file: FILE, line: 18, rule: "no-unused-vars", message: "unused" },
-      { file: FILE, line: 0, rule: "eslint", message: "" },
+      { file: FILE, line: 18, rule: "no-unused-vars", message: "unused", severity: "error" },
+      { file: FILE, line: 0, rule: "eslint", message: "", severity: "error" },
+      { file: FILE, line: 3, rule: "no-console", message: "console", severity: "warning" },
     ]);
     expect(parseEslintReport("", "/w")).toBeUndefined();
     expect(parseEslintReport('{"a":1}', "/w")).toBeUndefined();

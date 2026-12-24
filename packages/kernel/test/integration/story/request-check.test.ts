@@ -7,7 +7,7 @@ import { exists } from "../../../src/loop/util.ts";
 import { readProfileChecks } from "../../../src/story/green.ts";
 import { databaseUrl } from "../../support/fake-secrets.ts";
 import { changedPaths, commitOnto, setBranch, tipOf } from "../../support/state-branch.ts";
-import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, withoutTestChecks, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { appendLine, fx, git, jsonLines, LOCK_RUNNER_FOLDER, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, unlockRunnerFolder, withoutTestChecks, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
@@ -87,6 +87,18 @@ describe("REQ-022/S-2 fx request check", () => {
       const last = (await jsonLines(repo.root, STEPS)).at(-1);
       expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", result: "pass", head });
       expect(await exists(join(repo.worktrees, "REQ-010"))).toBe(false);
+    }, files);
+  });
+
+  it("REQ-064/S-1/AC-4 a folder of the test runner that cannot be removed does not hide the result of the check", async () => {
+    const files = { ".factory/profiles/node-ts.yaml": await fixtureProfile() };
+    await withStoryRepo(async (repo) => {
+      const head = await integrate(repo, { ...PASSING, [SQUARE_TEST_FILE]: LOCK_RUNNER_FOLDER + SQUARE_TEST }, BOTH);
+      const result = await fx(["request", "check", "REQ-010"], repo.root);
+      await unlockRunnerFolder(join(repo.worktrees, "REQ-010"));
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(lines(result.stdout)).toContain("request check REQ-010: passed");
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "request_checked", result: "pass", head });
     }, files);
   });
 

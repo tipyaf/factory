@@ -20,7 +20,7 @@ import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { installFailure, installStore } from "../story/sandbox.ts";
 import { inBox } from "./box-host.ts";
-import { makeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
+import { makeCommandTempDir, removeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { filesUnder } from "./worktree.ts";
 
@@ -319,8 +319,8 @@ export async function checkRequest(root: string, request: string, clock: () => s
       const acceptance = await acceptanceGate(root, request, checks, true, config.level, clock);
       return { ok: true, run: { head, checks, attribution, acceptance, state: await commitRecords(root, request, head, checks) } };
     } finally {
-      await rm(scratch, { recursive: true, force: true });
-      await rm(join(worktree, ".vitest"), { recursive: true, force: true });
+      await removeCommandTempDir(scratch);
+      await removeCommandTempDir(join(worktree, ".vitest"));
     }
   } finally {
     await git(["worktree", "remove", "--force", worktree], root);

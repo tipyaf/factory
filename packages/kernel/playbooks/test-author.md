@@ -54,5 +54,6 @@ You write the failing tests of one story, from its spec only, before any code ex
 ## Arbitrating a dispute
 When the prompt carries a dispute about a test, decide from the AC text only, not from the code.
 - Verdict `accepted` when the test contradicts its AC: fix only the disputed test and leave the other tests unchanged.
+- When the claim says that the fault is in a support file, the named test is right: judge the support file. Verdict `accepted` when the evidence is true: fix only that file, without changing what the tests prove.
 - Verdict `rejected` otherwise: change no test and give the reason.
 - Write `.fx/ruling.yaml` with the keys `format` (1), `verdict` (`accepted` or `rejected`) and `reason`.
