@@ -54,7 +54,7 @@ describe("the worktree folder itself is a real folder (hotfix after checkpoint A
   it("runs no command in a worktree folder replaced by a link", async () => {
     await withLinkRepo(async (repo) => {
       await replaced(repo, repo.outside);
-      const run = await runSandboxed("sh", ["-c", "echo changed > target.txt; echo ran"], repo.worktree, { root: repo.root });
+      const run = await runSandboxed("sh -c", ["echo changed > target.txt; echo ran"], repo.worktree, { root: repo.root });
       expect(await readFile(repo.target, "utf8")).toBe("outside\n");
       expect(run.code).toBe(126);
       expect(run.output).toContain("WORKTREE_GIT_TAMPERED");
