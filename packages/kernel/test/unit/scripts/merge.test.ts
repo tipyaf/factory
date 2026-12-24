@@ -1,8 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { CI_CHECKS, CODE_CHECKS, findReviews, isCode, logProves, parseArgs, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
+import { describe, expect, it } from "vitest";
+import { CI_CHECKS, CODE_CHECKS, logProves, parseArgs, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 
 const SHA = "a".repeat(40);
@@ -10,8 +7,8 @@ const OTHER = "b".repeat(40);
 const CHECKS = [...CI_CHECKS, ...CODE_CHECKS].map((name) => ({ name, conclusion: "SUCCESS", status: "COMPLETED" }));
 const PR: PullFacts = { headRefOid: SHA, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 1, statusCheckRollup: CHECKS };
 const GO = { path: "verify-pr-12.md", text: `VERDICT GO ${SHA}\n\nNo finding.\n` };
-const CODE: MergeFacts = { pull: "12", reviews: [GO], sha: SHA, pr: PR, files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], proof: "x.macos.log" };
-const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, proof: undefined };
+const CODE: MergeFacts = { pull: "12", reviews: [GO], sha: SHA, pr: PR, kind: "code", files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], proof: "x.macos.log" };
+const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, kind: "document", files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, proof: undefined };
 
 function pull(change: Partial<PullFacts>, base: MergeFacts = CODE): MergeFacts {
   return { ...base, pr: { ...(base.pr ?? PR), ...change } };
@@ -25,6 +22,7 @@ describe("refusals", () => {
   it("accepts a complete code pull request, and a docs one with no CodeQL, no proof and a head behind main", () => {
     expect(refusals(CODE)).toEqual([]);
     expect(refusals(DOCS)).toEqual([]);
+    expect(refusals({ ...DOCS, kind: "tested-document" })).toEqual([]);
   });
 
   it.each(CHECKS.map(({ name }) => name))("refuses a code pull request without the check %s", (name) => {
@@ -72,9 +70,9 @@ describe("refusals", () => {
     expect(refusals(facts)).toEqual([reason]);
   });
 
-  it("refuses a pull request with no check at all, and takes one with no file list as code", () => {
+  it("refuses a pull request with no check at all, and takes a change of unknown kind as code", () => {
     expect(refusals(pull({ statusCheckRollup: null }))).toEqual([...CI_CHECKS, ...CODE_CHECKS].map((name) => `check missing: ${name}`));
-    expect(refusals({ ...DOCS, files: [] })).toContain(`check missing: ${CODE_CHECKS[0]}`);
+    expect(refusals({ ...DOCS, kind: undefined })).toContain(`check missing: ${CODE_CHECKS[0]}`);
   });
 });
 
@@ -110,36 +108,6 @@ describe("the review of the pull request (UN-37)", () => {
     expect(reviewed(CODE, `VERDICT GO ${SHA}\nVERDICT GO ${SHA}\n`)).toEqual([]);
     expect(reviewed(CODE, GO.text, `VERDICT NO-GO ${SHA}\n`)).toEqual(["review report r.md: NO-GO"]);
   });
-
-  const folders: string[] = [];
-  afterEach(() => {
-    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
-  });
-  const folder = (): string => {
-    const made = mkdtempSync(join(tmpdir(), "merge-review-"));
-    folders.push(made);
-    return made;
-  };
-
-  it("reads verify-pr-<number>.md of each proof folder, and marks one it cannot read", () => {
-    const [first, second, third] = [folder(), folder(), folder()];
-    writeFileSync(join(first, "verify-pr-12.md"), GO.text);
-    writeFileSync(join(first, "verify-pr-123.md"), "another pull request");
-    writeFileSync(join(first, "verify-pr-12-r2.md"), "another name");
-    mkdirSync(join(second, "verify-pr-12.md"));
-    expect(findReviews("12", [first, second, third, join(third, "absent")])).toEqual([
-      { path: join(first, "verify-pr-12.md"), text: GO.text },
-      { path: join(second, "verify-pr-12.md"), text: undefined },
-    ]);
-    expect(findReviews("12", [])).toEqual([]);
-  });
-});
-
-describe("isCode", () => {
-  it("takes workflows, scripts, settings and nested Markdown as code, and documents, specs, records and the plan as not code", () => {
-    for (const path of [".github/workflows/ci.yml", "scripts/a.ts", ".factory/project.yaml", ".gitleaks.toml", "packages/kernel/playbooks/a.md"]) expect(isCode(path)).toBe(true);
-    for (const path of ["docs/a.md", ".factory/requests/REQ-001/request.md", ".factory/state/runs.jsonl", ".factory/plan.yaml", "README.md"]) expect(isCode(path)).toBe(false);
-  });
 });
 
 describe("the proof of the macOS tests", () => {
@@ -153,6 +121,8 @@ describe("the proof of the macOS tests", () => {
     expect(logProves(log("Duration 3s"), SHA)).toBe(false);
     expect(logProves(`rc=0 head=${SHA}\n`, SHA)).toBe(false);
     expect(logProves(log(`rc=0 head=${SHA}`, " Test Files  1 failed | 3 passed (4)\n Tests  1 failed | 9 passed (10)"), SHA)).toBe(false);
+    expect(logProves(log(`rc=0 head=${SHA}`, "No test files found, exiting with code 0"), SHA)).toBe(false);
+    expect(logProves(log(`rc=0 head=${SHA}`, " Test Files  2 skipped (2)\n Tests  9 skipped (9)"), SHA)).toBe(false);
   });
 
   const block = (change: { head?: string; platform?: string; macos?: string; result?: string; relies?: string } = {}): string =>
@@ -163,7 +133,7 @@ describe("the proof of the macOS tests", () => {
       `base ${OTHER}`,
       `platform ${change.platform ?? "darwin"}`,
       ...(change.relies === undefined ? [] : [`relies ${change.relies}`]),
-      ...STEP_NAMES.map((name) => `step ${name} ${name === "test-macos" ? (change.macos ?? "pass pnpm test:macos exit 0") : "pass"}`),
+      ...STEP_NAMES.map((name) => `step ${name} ${name === "test-macos" ? (change.macos ?? "pass pnpm test:macos exit 0, 182 test files and 720 tests passed") : "pass"}`),
       `result ${change.result ?? "pass"}`,
       "<!-- /preflight -->",
       "",
@@ -180,6 +150,9 @@ describe("the proof of the macOS tests", () => {
     ["with failed macOS tests", block({ macos: "fail pnpm test:macos exit 1", result: "fail" })],
     ["whose result does not follow from its steps", block({ macos: "fail pnpm test:macos exit 1" })],
     ["that is cut", block().replace("<!-- /preflight -->", "")],
+    ["whose macOS step does not say how many tests ran", block({ macos: "pass pnpm test:macos exit 0" })],
+    ["whose macOS step ran no test file", block({ macos: "pass pnpm test:macos exit 0, 0 test files and 0 tests passed" })],
+    ["whose macOS step ran files without a test", block({ macos: "pass pnpm test:macos exit 0, 2 test files and 0 tests passed" })],
     ["that ran the host tests only", block({ macos: "pass host tests and scripts/test only" })],
     ["that relies on a request check", block({ macos: "pass host tests and scripts/test only", relies: `request-check REQ-9 ${OTHER}` })],
     ["that claims the whole list and relies all the same", block({ relies: `request-check REQ-9 ${OTHER}` })],

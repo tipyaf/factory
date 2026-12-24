@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 
 /**
  * Checks the block printed by scripts/preflight.sh, as pasted in a pull request body.
@@ -90,6 +91,38 @@ export function parseBlock(text: string): PreflightBlock | undefined {
     if (fieldMatch !== null && !fields.has(fieldMatch[1] ?? "")) fields.set(fieldMatch[1] ?? "", fieldMatch[2] ?? "");
   }
   return { versioned, head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), relies: fields.get("relies"), steps, result: fields.get("result") };
+}
+
+/** How much a green test run did. */
+export interface TestCounts {
+  readonly files: number;
+  readonly tests: number;
+}
+
+/**
+ * The counts of the Vitest summary in `text`; undefined when it has none, when no test file or no test passed, or when one
+ * failed. Vitest exits 0 when it finds no test (`passWithNoTests`), so an exit code alone never proves a run.
+ */
+export function testCounts(text: string): TestCounts | undefined {
+  const lines = stripVTControlCharacters(text).split("\n").map((line) => line.trim());
+  const passed = (label: RegExp): number | undefined => {
+    const found = lines.filter((line) => label.test(line));
+    if (found.some((line) => line.includes("failed"))) return undefined;
+    const counts = found.map((line) => Number(/\b(\d+) passed\b/.exec(line)?.[1] ?? 0));
+    return counts.length === 0 || counts.includes(0) ? undefined : counts.at(-1);
+  };
+  const [files, tests] = [passed(/^Test Files\s/), passed(/^Tests\s/)];
+  return files === undefined || tests === undefined ? undefined : { files, tests };
+}
+
+/** The detail of a test-macos step that ran the whole of `pnpm test:macos`; scripts/merge.ts takes no other as a proof. */
+export function fullMacosDetail({ files, tests }: TestCounts): string {
+  return `pnpm test:macos exit 0, ${String(files)} test files and ${String(tests)} tests passed`;
+}
+
+/** True for a detail that `fullMacosDetail` writes for a run with at least one test file and one test. */
+export function isFullMacosDetail(detail: string): boolean {
+  return /^pnpm test:macos exit 0, [1-9]\d* test files and [1-9]\d* tests passed$/.test(detail);
 }
 
 function problem(code: string, message: string): PreflightProblem {

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CI_CHECKS, CODE_CHECKS } from "../../../../../scripts/merge.ts";
+import { CI_CHECKS, CODE_CHECKS, findReviews } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
@@ -97,6 +97,20 @@ interface Fixture {
   readonly env: Readonly<Record<string, string>>;
 }
 
+/** A kernel whose exit check prints `exit`, and whose `check scope --base <commit>` calls a change under packages/ code. */
+function kernel(exit: string): string {
+  return [
+    'import { spawnSync } from "node:child_process";',
+    "const [command, action, flag, base] = process.argv.slice(2);",
+    'if (command === "check") {',
+    '  const changed = spawnSync("git", ["diff", "--name-only", base, "HEAD"], { encoding: "utf8" }).stdout;',
+    '  const known = action === "scope" && flag === "--base" && changed !== "";',
+    '  if (known) process.stdout.write(JSON.stringify({ kind: changed.includes("packages/") ? "code" : "document" }));',
+    `} else process.stdout.write(${JSON.stringify(`${exit}\n`)});`,
+    "",
+  ].join("\n");
+}
+
 /** A bare origin whose main has two records and a kernel that prints `exit`, and a docs pull request with the records `head`. */
 function fixture(head: readonly string[] = ["a", "b", "c"], exit = "exit check: 0 problems"): Fixture {
   const parent = temporary();
@@ -105,7 +119,7 @@ function fixture(head: readonly string[] = ["a", "b", "c"], exit = "exit check: 
   const work = join(parent, "work");
   git(work, "switch", "-q", "-c", "main");
   const gate = Object.fromEntries(GATE.map((name) => [`scripts/${name}`, readFileSync(join(repoRoot, "scripts", name), "utf8")]));
-  commit(work, { ...gate, "package.json": `{"type":"module"}\n`, [STATE]: records("a", "b"), "packages/kernel/src/cli/main.ts": `process.stdout.write(${JSON.stringify(`${exit}\n`)});\n` });
+  commit(work, { ...gate, "package.json": `{"type":"module"}\n`, [STATE]: records("a", "b"), "packages/kernel/src/cli/main.ts": kernel(exit) });
   git(work, "push", "-q", "origin", "main");
   git(parent, "clone", "-q", "origin.git", "read");
   git(work, "switch", "-q", "-c", "topic");
@@ -193,6 +207,23 @@ describe("scripts/merge.ts", () => {
     expect([branch.code, changed.code, loose.code]).toEqual([1, 1, 1]);
   });
 
+  it("refuses when its own code is an old one of main, and not when only other files moved", () => {
+    const { clone, work, head, merge, env } = fixture();
+    git(work, "switch", "-q", "main");
+    commit(work, { "docs/c.md": "main moves\n" });
+    git(work, "push", "-q", "origin", "main");
+    expect(exec(process.execPath, [merge, PULL, head], env).out).toContain("READY #7");
+
+    commit(work, { "scripts/check-records.sh": "exit 1\n" });
+    git(work, "push", "-q", "origin", "main");
+    const old = exec(process.execPath, [merge, PULL, head], env);
+    const why = "is not the code main has now: update that checkout";
+    expect(old.out).toContain(`- the gate's own code ${why}`);
+    expect(old.out).toContain(`the read clone ${why}`);
+    expect(old.code).toBe(1);
+    expect(git(clone, "status", "--porcelain")).toBe("");
+  });
+
   it("answers READY on a sound code pull request only with its analyses, no open alert and a proof of the macOS tests on the head", () => {
     const { parent, work, merge, env } = fixture();
     const source = "packages/kernel/src/x.ts";
@@ -230,18 +261,20 @@ describe("scripts/merge.ts", () => {
     const ready = `READY #7 ${head.slice(0, 8)} (code, 5 checks, proof pr7.preflight.log): dry run, nothing merged. Add --do to merge.\n`;
     const noProof = "- no proof of the macOS tests for this head";
 
-    write(proof, block("pnpm test:macos exit 0"));
+    write(proof, block("pnpm test:macos exit 0, 182 test files and 720 tests passed"));
     expect(run()).toEqual({ code: 0, out: ready });
     // A reduced run is never a proof, even with the record it relies on at the head: the branch writes that record.
     const partial = `REFUSED #7 ${head.slice(0, 8)} (code, 5 checks)\n${noProof}: pr7.preflight.log ran them in part only; a reduced preflight is never a proof (run pnpm test:macos)\n`;
     write(proof, block("host tests", `relies request-check REQ-1 ${checked}`));
     expect(run()).toEqual({ code: 1, out: partial });
-    write(proof, block("pnpm test:macos exit 0", `relies request-check REQ-1 ${checked}`));
+    write(proof, block("pnpm test:macos exit 0, 182 test files and 720 tests passed", `relies request-check REQ-1 ${checked}`));
+    expect(run()).toEqual({ code: 1, out: partial });
+    write(proof, block("pnpm test:macos exit 0"));
     expect(run()).toEqual({ code: 1, out: partial });
     write(proof, block("host tests"));
     expect(run()).toEqual({ code: 1, out: partial });
 
-    write(proof, block("pnpm test:macos exit 0"));
+    write(proof, block("pnpm test:macos exit 0, 182 test files and 720 tests passed"));
     answer("alerts", "#5 packages/kernel/src/x.ts\n");
     expect(run().out).toContain("- open CodeQL alerts: #5 packages/kernel/src/x.ts");
     answer("alerts", "");
@@ -249,7 +282,7 @@ describe("scripts/merge.ts", () => {
     expect(run().out).toContain("- CodeQL alerts: no analysis /language:javascript-typescript for this head");
     answer("analyses", analyses);
     rmSync(proof);
-    write(join(proofs, "notes.log"), block("pnpm test:macos exit 0"));
+    write(join(proofs, "notes.log"), block("pnpm test:macos exit 0, 182 test files and 720 tests passed"));
     const unnamed = run();
     expect(unnamed.out).toContain(noProof);
     expect(unnamed.code).toBe(1);
@@ -260,6 +293,22 @@ describe("scripts/merge.ts", () => {
     const merge = join(repoRoot, "scripts", "merge.ts");
     expect(exec(process.execPath, [merge, PULL, sha])).toEqual({ code: 2, out: "merge: FACTORY_READ_CLONE is not set\n" });
     expect(exec(process.execPath, [merge, PULL, sha, "--do"], { FACTORY_READ_CLONE: "/nowhere" })).toEqual({ code: 2, out: "merge: --do needs FACTORY_COORD_LOG, the path of the coordination log\n" });
+  });
+});
+
+describe("findReviews", () => {
+  it("reads verify-pr-<number>.md of each proof folder, and marks one it cannot read", () => {
+    const [first, second, third] = [temporary(), temporary(), temporary()];
+    const text = `VERDICT GO ${"a".repeat(40)}\n`;
+    write(join(first, "verify-pr-12.md"), text);
+    write(join(first, "verify-pr-123.md"), "another pull request");
+    write(join(first, "verify-pr-12-r2.md"), "another name");
+    mkdirSync(join(second, "verify-pr-12.md"));
+    expect(findReviews("12", [first, second, third, join(third, "absent")])).toEqual([
+      { path: join(first, "verify-pr-12.md"), text },
+      { path: join(second, "verify-pr-12.md"), text: undefined },
+    ]);
+    expect(findReviews("12", [])).toEqual([]);
   });
 });
 
