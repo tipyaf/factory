@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { examine, type ReadVersion } from "../../check/review-examine.ts";
@@ -179,7 +179,9 @@ async function outsideSession(review: string, inputs: readonly string[]): Promis
   const folder = await realpath(dirname(review));
   for (const input of inputs) {
     const real = await realpath(input).catch(() => resolve(input));
-    if (dirname(real) === folder) throw stop("REVIEW_FOLDER", `${input} is in the folder of the review, where the session can write`);
+    // A link in the folder of the review lets the session choose what is read.
+    const parent = await realpath(dirname(input)).catch(() => resolve(dirname(input)));
+    if (dirname(real) === folder || parent === folder) throw stop("REVIEW_FOLDER", `${input} is in the folder of the review, where the session can write`);
   }
 }
 
@@ -187,6 +189,26 @@ async function changedLines(root: string, envelope: Envelope): Promise<Map<strin
   const changed = new Map<string, ChangedLines>();
   for (const path of envelope.files_to_cover) changed.set(path, hunkLines(await changeDiff(root, envelope.merge_base, envelope.head, [path])));
   return changed;
+}
+
+/** All the files or none: no record is left without its report. */
+async function writeNew(outputs: readonly (readonly [file: string | undefined, content: string])[]): Promise<void> {
+  const made: string[] = [];
+  for (const [file, content] of outputs) {
+    if (file === undefined) continue;
+    try {
+      const handle = await open(file, "wx");
+      made.push(file);
+      try {
+        await handle.writeFile(content);
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      for (const written of made) await rm(written, { force: true });
+      throw stop("REVIEW_OUT", `cannot write ${file}, which must be a new file`);
+    }
+  }
 }
 
 async function check(values: Values): Promise<Done> {
@@ -215,12 +237,10 @@ async function check(values: Values): Promise<Done> {
 
   const result: ReviewResult = decide({ envelope, review, open: openFindings, seen, decisions: [], previous: [] });
   const record: ReviewRecord = { format: 1, envelope, review, open: [...openFindings.values()], result, seen, made_by: "hand" };
-  const outputs = [
+  await writeNew([
     [values.record, `${JSON.stringify(record, null, 2)}\n`],
     [values.report, reviewReport(record, result)],
-  ] as const;
-  for (const [file] of outputs) if (file !== undefined && (await isEntry(file))) throw stop("REVIEW_OUT", `${file} exists already`);
-  for (const [file, content] of outputs) if (file !== undefined) await writeFile(file, content, { flag: "wx" });
+  ]);
   // Only trials exist yet, and a trial never exits with 0: no caller can take one for a GO.
   return { exit: EXIT.problems, text: `${[verdictLine(envelope, result), ...blockingLines(result)].join("\n")}\n`, keys: { result } };
 }

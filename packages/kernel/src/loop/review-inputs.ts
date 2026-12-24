@@ -48,12 +48,12 @@ async function commitOf(root: string, revision: string): Promise<string | undefi
 }
 
 /** The text of the file at `path` in `commit`; `undefined` when there is no file there. A submodule has no text. */
-export async function blobText(root: string, commit: string, path: string): Promise<string | undefined> {
+export async function blobText(root: string, commit: string, path: string, encoding?: BufferEncoding): Promise<string | undefined> {
   const listed = await objects(["ls-tree", "-z", "--full-tree", commit, "--", path], root);
   const entry = (listed.code === 0 ? treeEntries(listed.stdout) : undefined)?.find((item) => item.path === path);
   if (entry === undefined || entry.mode === "040000") return undefined;
   if (entry.mode === "160000") return "";
-  const blob = await objects(["cat-file", "blob", entry.oid], root);
+  const blob = await objects(["cat-file", "blob", entry.oid], root, encoding);
   if (blob.code !== 0) throw new Error(`cannot read ${path} of ${commit}`);
   return blob.stdout;
 }
@@ -63,9 +63,9 @@ export async function changeDiff(root: string, base: string, head: string, paths
   if (paths.length === 0) return "";
   const result = await objects(
     [
-      `--attr-source=${base}`, "--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-renames", "--no-relative", "--no-color",
+      `--attr-source=${base}`, "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-renames", "--no-relative", "--no-color",
       "--no-ext-diff", "--no-textconv", "--full-index", "--unified=3", "--inter-hunk-context=0", "--diff-algorithm=myers",
-      "--indent-heuristic", "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", ...paths,
+      "--indent-heuristic", "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", ...paths.map((path) => `:(top,literal)${path}`),
     ],
     root,
   );
@@ -118,7 +118,8 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
   for (const path of covered.filter(isStory)) stories.set(path, await versions(path));
   const broken: { path: string; why: string }[] = [];
   for (const { path } of changed.filter((file) => file.kind === "record")) {
-    const { base: before, head: after } = await versions(path);
+    // One character for each byte: two bytes that are not UTF-8 must stay different.
+    const [before, after] = [await blobText(root, base, path, "latin1"), await blobText(root, head, path, "latin1")];
     const why = recordFaults(before, after);
     if (why !== undefined) broken.push({ path, why });
   }

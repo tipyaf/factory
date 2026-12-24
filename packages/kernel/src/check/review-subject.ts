@@ -106,7 +106,7 @@ export function hunkLines(diff: string): ChangedLines {
     else if (!inside) continue;
     else if (line.startsWith("+")) added.push({ line: after++, text: line.slice(1) });
     else if (line.startsWith("-")) removed.push({ line: before++, text: line.slice(1) });
-    else if (line.startsWith(" ")) [before, after] = [before + 1, after + 1];
+    else if (line === "" || line.startsWith(" ")) [before, after] = [before + 1, after + 1];
   }
   return { added, removed };
 }

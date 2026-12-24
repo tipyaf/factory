@@ -17,7 +17,8 @@ const LOCATED_FAULTS = 10;
 const LOCATED_LINES = 5;
 const NEVER_LOW: ReadonlySet<string> = new Set(["guard-bypass", "fail-open", "private-data", "wider-access", "supply-chain"]);
 const NOT_A_RESULT: ReadonlySet<number> = new Set([124, 126, 127]);
-const SESSION_PATH = /(?<![\w.~-])\/(?:tmp|private|home|Users)(?![\w.-])|\.\.\/(?:input|repo|installed)(?![\w-])/;
+// The second lookbehind is for a path glued to an option, as `-C/Users`.
+const SESSION_PATH = /(?:(?<![\w.~-])|(?<=(?<![\w./-])-[A-Za-z]+))\/(?:tmp|private|home|Users)(?![\w.-])|\.\.\/+(?:input|repo|installed)(?![\w-])/;
 
 type Report = (code: string, message: string) => void;
 type QuoteFault = (place: Place) => string | undefined;

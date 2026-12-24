@@ -93,12 +93,29 @@ function resultTexts(event: Json): string[] {
     });
 }
 
-/** The texts of the arguments that the session gave to its tools. */
+/** The argument of each tool that names what it reads; a tool that writes reads nothing. */
+const NAMING: Readonly<Record<string, string>> = { Bash: "command", Read: "file_path", Grep: "path" };
+const HEREDOC = /((?<!<)<<-?[ \t]*(["']?)([A-Za-z_]\w*)\2[^\n]*\n)[\s\S]*?(?:^\t*\3$|(?![\s\S]))/gm;
+
+/** What the session asked to read, without the text of a here-document. */
 function commandTexts(event: Json): string[] {
   if (event["type"] !== "assistant") return [];
   return blocks(event)
     .filter((block) => block["type"] === "tool_use")
-    .flatMap((block) => (isJson(block["input"]) ? Object.values(block["input"]).filter((value) => typeof value === "string") : []));
+    .flatMap((block) => {
+      const key = NAMING[String(block["name"])];
+      const value = key !== undefined && isJson(block["input"]) ? block["input"][key] : undefined;
+      return typeof value === "string" ? [value.replace(HEREDOC, "$1")] : [];
+    });
+}
+
+/** Whether a command names this file of the clone, not another one whose path ends the same. */
+function named(path: string, commands: readonly string[], events: readonly Json[]): boolean {
+  const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const folders = events.flatMap((event) => (event["subtype"] === "init" && typeof event["cwd"] === "string" ? [event["cwd"]] : []));
+  const roots = ["./", "../repo/", ...folders.flatMap((cwd) => [`${cwd}/`, `${cwd.slice(0, cwd.lastIndexOf("/"))}/repo/`])];
+  const pattern = new RegExp(`(?<![^\\s'"\`;|&()<>=:])(?:${roots.map(escaped).join("|")})?${escaped(path)}(?![^\\s'"\`;|&()<>:])`);
+  return commands.some((command) => pattern.test(command));
 }
 
 /** The lines of a file that the session must display: those the change adds, else those it removes. */
@@ -118,7 +135,10 @@ function candidates(changed: ReadonlyMap<string, ChangedLines>): Map<string, Cha
   );
 }
 
-/** The wanted texts that end one of the displayed lines, whatever comes before them. */
+// What a tool may write before a line: a line number, a path, the mark of `git blame`, then the sign of a diff.
+const PREFIX = /^(?:\s*\d+(?:→|\t|[:|-])|(?:[^\s:]+:)?[^\s:]+([:-])\d+\1(?:\d+:)?|(?:[^\s:]+:)?[^\s:]*[./][^\s:]*:|\^?[0-9a-f]{7,40} [^()]*\([^()]*\s\d+\) )?[+-]?$/;
+
+/** The wanted texts that one of the displayed lines holds, after nothing but what a tool writes before a line. */
 function shownTexts(wanted: ReadonlySet<string>, lines: readonly string[]): Set<string> {
   const lengths = [...new Set([...wanted].map((text) => text.length))];
   const found = new Set<string>();
@@ -126,7 +146,7 @@ function shownTexts(wanted: ReadonlySet<string>, lines: readonly string[]): Set<
     for (const length of lengths) {
       if (length > line.length) continue;
       const end = line.slice(-length);
-      if (wanted.has(end)) found.add(end);
+      if (wanted.has(end) && PREFIX.test(line.slice(0, -length))) found.add(end);
     }
   }
   return found;
@@ -160,7 +180,7 @@ export function displayed({ logs, files, changed }: DisplayedInput): Seen | { re
     const wanted = needed.get(path) ?? [];
     if (wanted.length === 0) {
       const header = `diff --git a/${path} b/${path}`;
-      if (!lines.some((line) => line.includes(header)) && !commands.some((command) => command.includes(path))) notSeen.push(path);
+      if (!lines.some((line) => line.includes(header)) && !named(path, commands, events)) notSeen.push(path);
       continue;
     }
     const missing = wanted.filter(({ text }) => !shown.has(text.trimEnd()));
