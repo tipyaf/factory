@@ -25,7 +25,7 @@ function isMethodRefused(method: string): boolean {
 
 function answerTo({ handle, refuse }: ApiServerOptions, { url = "", method = "", rawHeaders }: IncomingMessage): Promise<Response> {
   if (isMethodRefused(method)) return Promise.resolve(refuse("METHOD_NOT_ALLOWED", method));
-  // The URL parser would fold these: a path is judged as the client wrote it.
+  // The URL parser would turn these into another path. Its folding of `.` and `..` stays: the folded path is the one judged.
   if (method === "GET" && /^\/[^?]*[%\\]/.test(url)) return Promise.resolve(refuse("NOT_FOUND", method));
   let request: Request;
   try {

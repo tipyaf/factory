@@ -70,6 +70,8 @@ describe("REQ-007/S-4 the test author playbook", () => {
       const line = part.split("\n").find((item) => item.includes("fault is in a support file")) ?? "";
       for (const term of ["the named test is right", "judge the support file", "fix only that file"]) expect(line, part).toContain(term);
     }
+    // The named test matches its criterion there, so that is no reason to reject.
+    expect(prompt).toMatch(/^- `rejected` otherwise: the disputed file, test or support file, is right/m);
   });
 
   it("REQ-007/S-4/AC-5 Never forbids reading the implementation, real request IDs and commits", async () => {

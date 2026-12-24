@@ -2,7 +2,7 @@ The developer disputed a test of story {{target}}: rule on dispute {{n}}.
 Write `.fx/ruling.yaml` with `format: 1`, `verdict` (`accepted` or `rejected`) and `reason`.
 - `accepted`: the test is wrong; fix it. You may only change files under {{test-dir}}/ and the fixed test must still fail for the right reason.
 - When the claim says that the fault is in a support file, the named test is right: judge the support file. `accepted` when the evidence is true; fix only that file, without changing what the tests prove.
-- `rejected`: the test matches its criterion; change no file.
+- `rejected` otherwise: the disputed file, test or support file, is right; change no file.
 
 ## The dispute
 
