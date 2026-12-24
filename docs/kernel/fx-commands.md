@@ -299,7 +299,7 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 - `typecheck`, `lint`, `unused`, `sast`, `flaky`, `shellcheck` and `npx` follow the table; the other steps before the tests always run, `accepted` (`fx check accepted`) included.
 - `sast` is `fx check sast`. It runs beside the light steps, and the tests start after its end. It fails where that command refuses, so a change it is needed for has no passing preflight on a machine without the pinned Opengrep.
 - `test-linux` runs everything for code, the tests that read the document for a tested document, and nothing for another document. `test-macos` runs for code only.
-- A step that is not needed is written `skip not needed for this change`. `scripts/preflight-check.ts` accepts that for the two test steps only when the step `scope` names a kind of document. It refuses a block whose `sast` step is missing, failed or skipped for any other reason.
+- A step that is not needed is written `skip not needed for this change`. `scripts/preflight-check.ts` accepts that for the two test steps only when the step `scope` names a kind of document. For the seven steps that follow the table it accepts that skip whatever the kind, `code` included: a change of shell files only is code and needs no `sast`. So the script that writes the block applies the table, and the reviewer reads in the block which steps were skipped. A block whose `sast` step is missing, failed or skipped for any other reason is refused.
 - On macOS, `test-macos` counts what it ran: `pnpm test:macos exit 0, <n> test files and <n> tests passed`. It fails when no test passed, because Vitest exits 0 when it finds none.
 
 ### The preflight after a request check

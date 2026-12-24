@@ -117,7 +117,7 @@ const lines = (result: RunResult): string[] => result.stdout.split("\n").filter(
 function decisions(scope: Scope): string[] {
   return [
     `kind ${scope.kind} ${scope.why}`,
-    ...(scope.kind === "tested-document" ? scope.tests.map((path) => `test ${path.replace("\n", " ")}`) : []),
+    ...(scope.kind === "tested-document" ? scope.tests.map((path) => `test ${path.replaceAll("\n", " ")}`) : []),
     ...scope.checks.map((check) => `check ${check.id} ${check.run ? "run" : "not-needed"} ${check.why}`),
   ];
 }
@@ -213,7 +213,7 @@ describe("REQ-067/S-1 fx check scope", () => {
       expect(text.code, text.stderr).toBe(0);
       const [kind, ...rest] = lines(text);
       expect(kind).toMatch(/^kind tested-document \S/);
-      expect(rest.slice(0, 2)).toEqual(["test test/b.test.ts", `test ${FORGING_TEST.replace("\n", " ")}`]);
+      expect(rest.slice(0, 2)).toEqual(["test test/b.test.ts", `test ${FORGING_TEST.replaceAll("\n", " ")}`]);
       expect(rest.slice(2).map((line) => line.split(" ").slice(0, 3).join(" "))).toEqual([
         "check secrets run",
         "check typecheck not-needed",

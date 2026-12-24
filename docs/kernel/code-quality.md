@@ -85,5 +85,5 @@ A document that a test reads through a name built at run time is not seen. Name 
 Who follows the table:
 
 - `fx box ci`, with the table of `main`: see [the factory box](../install/factory-box.md).
-- `scripts/preflight.sh`, with the table of `origin/main`. Its step `scope` names the kind and why; a check that is not needed is `skip not needed for this change`, and a tested document runs its tests only.
+- `scripts/preflight.sh`, with the table of `origin/main`. Its step `scope` names the kind and why; a check that is not needed is `skip not needed for this change`, and a tested document runs its tests only. `scripts/preflight-check.ts` does not read the table again: it accepts that skip for `sast` and the other light steps also when the kind is `code`, so the reviewer reads the skipped steps in the block.
 - `scripts/merge.ts`, to know whether a pull request is code, which also needs CodeQL, no open alert, the macOS proof and a head that holds `main`. It asks the kernel of `main` with the table `main` has now, on the result of the merge. A pull request that changes the table is code, and its own version acts only after its merge. No clear answer is code too.

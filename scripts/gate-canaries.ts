@@ -3,11 +3,12 @@
  * and compares the real exit code (and, for a bad fixture, the problem code) with what the fixture expects.
  * Run from the repository root: `node scripts/gate-canaries.ts`.
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 interface Canary {
@@ -66,11 +67,49 @@ const LINT = {
 // jscpd refuses a folder of its settings that is not there, and a scan where every file is too short to compare.
 const LINT_FILES = { "package.json": MANIFEST, ".jscpd-baseline.json": NO_COPIES, "packages/core/src/a.ts": SMALL, "packages/spike/src/a.ts": SMALL };
 
+/** The plain mistakes, one function for each rule: the same four functions with the mistake and without it. */
+const mistakes = (made: boolean): string => `type Kind = "a" | "b";
+
+export function label(kind: Kind): number {
+  let found = 0;
+  switch (kind) {
+    case "a":
+      found = 1;
+      break;${made ? "" : '\n    case "b":\n      found = 2;\n      break;'}
+  }
+  return found;
+}
+
+export function kept(values: readonly number[]): unknown[] {
+  return values.map((value) => {
+    ${made ? "if (value > 1) return value;" : "return value > 1 ? value : 0;"}
+  });
+}
+
+export function firstLarge(values: readonly number[]): number {
+  for (const value of values) {
+    ${made ? "" : "if (value > 1) "}return value;
+  }
+  return 0;
+}
+
+export function countDown(value: number): number {
+  let left = value;
+  let total = 0;
+  while (left > 0) {
+    total += 1;
+${made ? "" : "    left -= 1;\n"}  }
+  return total;
+}
+`;
+
 const ENTRY = `${KERNEL_SOURCE}/cli/main.ts`;
 const UNUSED = { gate: "unused code", args: [], settings: ["knip.json", "pnpm-workspace.yaml"], links: ["node_modules"] } as const;
+const KERNEL_MANIFEST = { name: "fixture-kernel", private: true, type: "module", bin: "src/cli/main.ts" };
+const KERNEL_WITH_YAML = `${JSON.stringify({ ...KERNEL_MANIFEST, dependencies: { yaml: "*" } })}\n`;
 const UNUSED_FILES = {
   "package.json": MANIFEST,
-  "packages/kernel/package.json": `${JSON.stringify({ name: "fixture-kernel", private: true, type: "module", bin: "src/cli/main.ts" })}\n`,
+  "packages/kernel/package.json": `${JSON.stringify(KERNEL_MANIFEST)}\n`,
   ".knip-suppressions.json": NO_SUPPRESSIONS,
   [ENTRY]: 'import { left } from "../left.ts";\n\nconsole.log(left());\n',
 };
@@ -80,7 +119,7 @@ function codeQualityCanaries(): Canary[] {
   const { scripts } = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as { scripts: Record<string, string> };
   const check = `PATH="$PWD/node_modules/.bin:$PATH" ${scripts["unused"] ?? "false"}`;
   return [
-    { ...LINT, fixture: "lint-good", files: { ...LINT_FILES, [AREA]: sum("alone", COPIED) }, exit: 0 },
+    { ...LINT, fixture: "lint-good", files: { ...LINT_FILES, [AREA]: `${sum("alone", COPIED)}\n${mistakes(false)}` }, exit: 0 },
     {
       ...LINT,
       fixture: "lint-bad-complex-long-copied",
@@ -96,7 +135,26 @@ function codeQualityCanaries(): Canary[] {
       exit: "non-zero",
       output: ["has a complexity of 26", "has too many lines (101)", "copies are not in .jscpd-baseline.json"],
     },
-    { ...UNUSED, check, fixture: "unused-good", files: { ...UNUSED_FILES, [`${KERNEL_SOURCE}/left.ts`]: "export const left = (): number => 1;\n" }, exit: 0 },
+    {
+      ...LINT,
+      fixture: "lint-bad-plain-mistakes",
+      files: { ...LINT_FILES, [AREA]: mistakes(true) },
+      exit: "non-zero",
+      output: ["switch-exhaustiveness-check", "array-callback-return", "no-unreachable-loop", "no-unmodified-loop-condition"],
+    },
+    {
+      ...UNUSED,
+      check,
+      fixture: "unused-good",
+      files: {
+        ...UNUSED_FILES,
+        "packages/kernel/package.json": KERNEL_WITH_YAML,
+        [`${KERNEL_SOURCE}/left.ts`]:
+          'import { stringify } from "yaml";\nimport type { Size } from "./size.ts";\n\nconst size: Size = { value: 1 };\nexport const left = (): string => stringify(size);\n',
+        [`${KERNEL_SOURCE}/size.ts`]: "export interface Size {\n  readonly value: number;\n}\n",
+      },
+      exit: 0,
+    },
     {
       ...UNUSED,
       check,
@@ -108,6 +166,19 @@ function codeQualityCanaries(): Canary[] {
       },
       exit: "non-zero",
       output: ["neverUsed", "Circular dependencies (1)"],
+    },
+    {
+      ...UNUSED,
+      check,
+      fixture: "unused-bad-file-type-dependency",
+      files: {
+        ...UNUSED_FILES,
+        "packages/kernel/package.json": KERNEL_WITH_YAML,
+        [`${KERNEL_SOURCE}/left.ts`]: "export interface NeverNamed {\n  readonly value: number;\n}\n\nexport const left = (): number => 1;\n",
+        [`${KERNEL_SOURCE}/size.ts`]: "console.log(1);\n",
+      },
+      exit: "non-zero",
+      output: ["Unused files (1)", "Unused dependencies (1)", "Unused exported types (1)"],
     },
   ];
 }
@@ -166,10 +237,9 @@ interface Ended {
   readonly stderr: string;
 }
 
-/** Runs one child to its end; one that cannot start has the status null, as a killed one. */
-function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Ended> {
+/** Waits for the end of a child; one that cannot start has the status null, as a killed one. */
+function ended(child: ChildProcessByStdio<null, Readable, Readable>): Promise<Ended> {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     const text = { stdout: "", stderr: "" };
     for (const name of ["stdout", "stderr"] as const) child[name].setEncoding("utf8").on("data", (part: string) => (text[name] += part));
     child.on("error", (error) => {
@@ -192,7 +262,8 @@ async function fx(args: readonly string[], cwd: string): Promise<Ended> {
     const file = join(folder, "risk-accepted.json");
     writeFileSync(file, `${JSON.stringify({ format: 1, accepted_at: new Date().toISOString() })}\n`, { mode: 0o600 });
     chmodSync(file, 0o600);
-    return await start("node", [kernelEntry, "--json", ...args], cwd, { ...process.env, TMPDIR: root, FX_BOX_RISK_FILE: file });
+    const env = { ...process.env, TMPDIR: root, FX_BOX_RISK_FILE: file };
+    return await ended(spawn("node", [kernelEntry, "--json", ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"] }));
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -212,7 +283,8 @@ async function runCanary(canary: Canary): Promise<string | Skipped | undefined> 
       }
       for (const path of canary.links ?? ["scripts"]) symlinkSync(realpathSync(join(process.cwd(), path)), join(dir, path));
       // ESLint turns on the compile cache of Node, which would stay in the temporary folder.
-      const child = await start("sh", ["-c", canary.check], dir, { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" });
+      const env = { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" };
+      const child = await ended(spawn("sh", ["-c", canary.check], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] }));
       const missing = (canary.output ?? []).find((text) => !`${child.stdout}${child.stderr}`.includes(text));
       return judge(canary, child.status, child.stdout) ?? (missing === undefined ? undefined : `no "${missing}" in the output`);
     }
