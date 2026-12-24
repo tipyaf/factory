@@ -98,10 +98,20 @@ describe("REQ-060/S-2 what the read routes refuse", () => {
 
   it("REQ-060/S-2/AC-5 rows of another import than the check are refused, unless a new check agrees with them", async () => {
     const { home, one } = await importedCopy();
-    const mixed = openApi(home, { check: (real) => ({ get: async () => ({ ...(await real.get()), importId: OTHER_IMPORT }) }) });
+    let refusals = 0;
+    const mixed = openApi(home, {
+      check: (real) => ({
+        get: async () => {
+          refusals += 1;
+          return { ...(await real.get()), importId: OTHER_IMPORT };
+        },
+      }),
+    });
     const busy = await mixed.get("/api/projects");
     expect([busy.status, busy.headers.get("Retry-After")]).toEqual([503, "1"]);
     expect(errorOf(busy)).toMatchObject({ code: "COPY_BUSY" });
+    // The first check, and three more.
+    expect(refusals).toBe(4);
 
     const added = runRecord("REQ-010/S-2", 4);
     let checks = 0;

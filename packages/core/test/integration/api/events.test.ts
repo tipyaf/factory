@@ -315,6 +315,23 @@ describe("REQ-060/S-4 the event stream", () => {
     expect(await (await bench.open()).next()).toBeNull();
   });
 
+  it("REQ-060/S-4/AC-4 a client that takes a block and then nothing is ended after 60 seconds, and frees one place", async () => {
+    const { home } = await importPair(newHome());
+    const bench = openBench(home);
+    const stalled = await bench.open();
+    const listening = [await bench.open(), await bench.open(), await bench.open(), await bench.open()];
+    for (const client of listening) await client.listen();
+    await bench.advance(30_000);
+    expect(parse(await stalled.next())).toEqual(signal("ready", idOf(home)));
+
+    await bench.advance(59_999);
+    expect((await bench.ask()).status).toBe(429);
+    await bench.advance(1);
+    expect([(await bench.ask()).status, (await bench.ask()).status]).toEqual([200, 429]);
+    expect(await stalled.next()).toBeNull();
+    expect(listening.map((client) => client.ended())).toEqual(listening.map(() => false));
+  });
+
   it("REQ-060/S-4/AC-4 a live stream whose read throws ends and frees exactly one place, and the clock goes on", async () => {
     const { home } = await importPair(newHome());
     const failure = { next: false };

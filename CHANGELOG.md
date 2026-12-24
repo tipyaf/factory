@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
   - Eleven read routes give the state of the copy, the projects, requests, stories, agent runs, gates and costs. Each answer says whether the copy is up to date, and leaves out the free text written by agents.
   - `/api/events` is a stream that says what changed in the copy. A client that comes back gets the events it missed, or an explicit `reset`.
   - The database goes to schema version 3 (the events of each import): run `core migrate` after the update.
+  - Corrected after the review of PR 211: `core serve` no longer dies when the reader of its log is gone, its stop leaves alone what someone else put at the socket's path and always frees the lock, and a path with a `%` or a backslash is not found.
 - **REQ-015 Kernel fixes from W1, the story loop** (lot 2.0a):
   - A run refused by the usage limit pauses the story until the reset time, with no defect. The step appends a `paused` record and fails with `USAGE_LIMIT`. `fx story run` refuses with `STORY_PAUSED` until then and resumes afterwards; `fx story status` prints `paused until <time>`. Each refused red attempt is recorded (`red_refused`).
   - The red gate and the fix round's red gate type-check the test files they changed (`RED_TYPECHECK`). They leave out the errors that code not written yet can still resolve, in tests that import a predicted file.

@@ -1,8 +1,11 @@
 /** `core serve` on its real socket (REQ-060/S-5): by hand, as a command sandbox refuses `listen` and `connect` on a socket. */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, rmSync, statSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commitToMain, core, makeCheckout, dataFolder, makeHome, record, writeList, writeState } from "../../support/import-home.ts";
-import { get, importedHome, openStream, startServer, stopServer, type Served } from "../../support/served.ts";
+import { get, importedHome, MAIN, openStream, startServer, stopServer, type Served } from "../../support/served.ts";
 
 const RUN = JSON.stringify({
   run_id: "run-20261223T100000000Z-0000", at: "2026-12-23T10:00:00.000Z", level: "L1", target: "REQ-010/S-1", step: "green", agent: "developer", attempt: 1,
@@ -104,5 +107,30 @@ describe("core serve on its socket", () => {
       expect(existsSync(served.socket)).toBe(false);
     }
     await start(home);
+  });
+
+  it("still answers, and stops cleanly, once the reader of its log is gone", async () => {
+    const served = await start(home);
+    expect((await get(served.socket, "/api/nowhere")).status).toBe(404);
+    served.child.stderr?.destroy();
+    for (let request = 1; request <= 5; request += 1) expect((await get(served.socket, "/api/nowhere")).status, `request ${String(request)}`).toBe(404);
+    expect(await stopServer(served, "SIGTERM")).toMatchObject({ code: 0, signal: null });
+    expect(existsSync(served.socket)).toBe(false);
+  });
+
+  it("starts, answers and stops cleanly when nobody reads its output", async () => {
+    const socket = join(dataFolder(home), "api.sock");
+    const child = spawn(process.execPath, [MAIN, "serve"], { env: { ...process.env, HOME: home }, stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      child.stdout.destroy();
+      child.stderr.destroy();
+      await vi.waitFor(() => { expect(existsSync(socket)).toBe(true); }, { timeout: 15_000, interval: 20 });
+      for (let request = 1; request <= 3; request += 1) expect((await get(socket, "/api/nowhere")).status, `request ${String(request)}`).toBe(404);
+      const ended = once(child, "exit");
+      child.kill("SIGTERM");
+      expect(await ended).toEqual([0, null]);
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 });
