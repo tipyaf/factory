@@ -261,50 +261,50 @@ mutants:
     replacement: 'index <= glob.length'
     reason: 'The extra character is the empty text, which adds nothing to the pattern.'
   - file: packages/kernel/src/story/reach.ts
-    line: 24
+    line: 25
     text: "const COMPILER = /^(.+?)\\((\\d+),\\d+\\): error TS\\d+/;"
     mutator: Regex
     replacement: '/^(.+?)\((\d+),\d+\): error TS\d/'
     reason: 'The pattern has no end anchor, so one digit matches wherever several do.'
   - file: packages/kernel/src/story/reach.ts
-    line: 44
-    text: "add(compiler[1] ?? \"\", compiler[2] ?? \"\");"
+    line: 96
+    text: "add(compiler[1] ?? \"\", compiler[2] ?? \"\", text);"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
   - file: packages/kernel/src/story/reach.ts
-    line: 44
-    text: "add(compiler[1] ?? \"\", compiler[2] ?? \"\");"
+    line: 96
+    text: "add(compiler[1] ?? \"\", compiler[2] ?? \"\", text);"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
   - file: packages/kernel/src/story/reach.ts
-    line: 49
-    text: "if (current !== undefined) add(current, message[1] ?? \"\");"
+    line: 101
+    text: "if (current !== undefined) add(current, message[1] ?? \"\", text, message[2] === \"warning\");"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'A capture group of a match is never undefined.'
   - file: packages/kernel/src/story/reach.ts
-    line: 52
+    line: 104
     text: "const next = lines[index + 1] ?? \"\";"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Neither text is an ESLint message line.'
   - file: packages/kernel/src/story/reach.ts
-    line: 53
+    line: 105
     text: "current = text.trim() !== \"\" && !/^\\s/.test(text) && ESLINT_MESSAGE.test(next) ? text.trim() : undefined;"
     mutator: MethodExpression
     replacement: 'text'
     reason: 'One of two survivors: a line of white space only fails the next test either way (twin, the other is killed by REQ-019/S-5).'
   - file: packages/kernel/src/story/reach.ts
-    line: 55
-    text: "if (fileLine !== null) add(fileLine[1] ?? \"\", fileLine[2] ?? \"\");"
+    line: 107
+    text: "if (fileLine !== null) add(fileLine[1] ?? \"\", fileLine[2] ?? \"\", text);"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
   - file: packages/kernel/src/story/reach.ts
-    line: 55
-    text: "if (fileLine !== null) add(fileLine[1] ?? \"\", fileLine[2] ?? \"\");"
+    line: 107
+    text: "if (fileLine !== null) add(fileLine[1] ?? \"\", fileLine[2] ?? \"\", text);"
     mutator: StringLiteral
     replacement: '"Stryker was here!"'
     reason: 'Both fallbacks: a capture group of a match is never undefined.'
