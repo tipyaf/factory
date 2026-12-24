@@ -95,7 +95,7 @@ Predicted files:
 - D-5 — The kernel has its own four pattern forms instead of `matchesGlob`. Measured on Node 26.14.0, macOS: `**` there leaves out hidden files (`.github/workflows/ci.yml` does not match `**/*.yml`) and `A.TS` matches `**/*.ts` (cites: CODE-002)
 - D-6 — The tests that read a document are computed from the text of the tests; a table entry can replace the computed list, because tests write fixtures with the names of our specs and records (cites: TST-004, ADR-0068)
 - D-7 — A helper or a fixture that names a document makes it code: finding the tests behind a helper needs the import graph, which reads the disk, and the box judges a commit it has not checked out (cites: ADR-0071)
-- D-8 — `secrets`, `audit` and `gitleaks` can only be `always`: a secret or an advisory does not depend on the kind of file (cites: ADR-0068)
+- D-8 — `secrets`, `audit` and `gitleaks` can only be `always`: a secret or an advisory does not depend on the kind of file. How much of the history gitleaks reads is the business of its step, not of the table (cites: ADR-0068)
 - D-9 — A check without a line in the table runs, and a check that does not run says why in the output and in its status (cites: CODE-002)
 - D-10 — The three lists of accepted findings are named by the kernel, and each tool keeps its own format, so that the tool itself reads its list in the sandbox without git (cites: ADR-0068)
 - D-11 — A reason is tied to an exact count, like an entry of the `sast` baseline: it goes stale when the list changes, in either direction (cites: ADR-0068, CODE-002)
@@ -105,7 +105,7 @@ Predicted files:
 - D-15 — The box runs `test-box` whole for a document that a test reads: the command is a fixed text of `main`, and to add files to it would open it to the commit (cites: ADR-0071)
 
 ## Risks
-- **A test that reads a document without holding its name is not found**: a folder listing or a name built at run time. A push on `main` runs everything and shows it after the merge. The request accepts this.
+- **A test that reads a document without holding its name is not found**: a folder listing or a name built at run time. A push on `main` runs every test and shows it after the merge. The request accepts this.
 - **A `tests` list of the table can be wrong.** It replaces the computed list, so a missing test is not seen before the merge. It is reviewed, and the same push on `main` is the net.
 - **A renamed file has a new entry** in the lists of ESLint and Knip, because these lists hold paths. It needs a reason. Rare, and cheap.
 - **The form of an empty list is not tried** for Knip and jscpd. If a tool removes its file when nothing is left, `ACCEPTED_LIST_MISSING` refuses it, and the file is kept by hand with an empty map.
