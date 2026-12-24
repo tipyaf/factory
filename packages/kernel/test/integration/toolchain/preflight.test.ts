@@ -9,7 +9,7 @@ import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 const PREFLIGHT = join(repoRoot, "scripts", "preflight.sh");
 const CHECKER = join(repoRoot, "scripts", "preflight-check.ts");
 const STEPS_FILE = ".factory/state/steps.jsonl";
-const STEP_NAMES = ["clean", "merge", "scope", "records", "gates", "accepted", "typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+const STEP_NAMES = ["clean", "merge", "scope", "records", "gates", "accepted", "typecheck", "lint", "unused", "sast", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
 const LINE_1 = JSON.stringify({ n: 1 });
 const LINE_2 = JSON.stringify({ n: 2 });
 const LINE_3 = JSON.stringify({ n: 3 });
@@ -48,6 +48,19 @@ function commit(root: string, files: Readonly<Record<string, string>>, message: 
   git(["commit", "-q", "-m", message], root);
 }
 
+/**
+ * The security scan needs the pinned Opengrep, which hosted Linux does not have: only a file of src/ starts it here. The
+ * second line names the other files of these tests, because a code file that no pattern matches starts every check.
+ */
+const TABLE = [
+  "format: 1",
+  "documents: []",
+  "checks:",
+  "  - { ids: [sast], starts: [src/] }",
+  '  - { ids: [others], starts: [.factory/, test/, main.txt, "**/*.json", "**/*.sh"] }',
+  "",
+].join("\n");
+
 interface Fixture {
   /** The fixture's temporary folder, which holds the bare origin and the clone. */
   readonly parent: string;
@@ -71,7 +84,7 @@ function fixture(mainFiles: Readonly<Record<string, string>> = {}): Fixture {
   git(["switch", "-q", "-c", "main"], clone);
   commit(
     clone,
-    { ".gitignore": "node_modules/\n", "package.json": packageJson(), [STEPS_FILE]: `${LINE_1}\n${LINE_2}\n`, ...mainFiles },
+    { ".gitignore": "node_modules/\n", ".factory/check-scope.yaml": TABLE, "package.json": packageJson(), [STEPS_FILE]: `${LINE_1}\n${LINE_2}\n`, ...mainFiles },
     "initial",
   );
   git(["push", "-q", "-u", "origin", "main"], clone);
@@ -82,6 +95,18 @@ function fixture(mainFiles: Readonly<Record<string, string>> = {}): Fixture {
 
 function preflight(clone: string, env: Readonly<Record<string, string>> = {}): Promise<RunResult> {
   return run(PREFLIGHT, [], clone, env);
+}
+
+/** A PATH with the tools of the preflight only: no shellcheck and no opengrep. */
+function fewTools(parent: string): string {
+  const bin = join(parent, "bin");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "node"));
+  for (const tool of ["git", "pnpm", "sh", "bash", "env", "dirname"]) {
+    const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    if (found !== "") symlinkSync(realpathSync(found), join(bin, tool));
+  }
+  return bin;
 }
 
 function stepLine(stdout: string, name: string): string | undefined {
@@ -135,7 +160,7 @@ describe("scripts/preflight.sh", () => {
       "checks:",
       "  - { ids: [test-linux], starts: tests }",
       "  - { ids: [test-macos], starts: code }",
-      '  - { ids: [typecheck, lint, unused], starts: ["**/*.ts"] }',
+      '  - { ids: [typecheck, lint, unused, sast], starts: ["**/*.ts"] }',
       '  - { ids: [flaky, shellcheck, npx], starts: ["**/*.sh"] }',
       "",
     ].join("\n");
@@ -146,7 +171,7 @@ describe("scripts/preflight.sh", () => {
     symlinkSync(join(repoRoot, "node_modules"), join(clone, "node_modules"), "dir");
     git(["reset", "-q", "--hard", "origin/main"], clone);
     const skipped = (stdout: string): string[] => STEP_NAMES.filter((name) => stepLine(stdout, name) === `step ${name} skip not needed for this change`);
-    const code = ["typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+    const code = ["typecheck", "lint", "unused", "sast", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
 
     commit(clone, { "docs/a.md": "text\n" }, "a document");
     const document = await preflight(clone);
@@ -174,6 +199,18 @@ describe("scripts/preflight.sh", () => {
     expect(expectFailedRun(await preflight(clone), "accepted")).toBe("step accepted fail fx check accepted exit 1");
     commit(clone, { "eslint-suppressions.json": list(1), "package.json": packageJson().replace('"unused": "node -e 0"', '"unused": "exit 1"') }, "unused code");
     expect(expectFailedRun(await preflight(clone), "unused")).toBe("step unused fail pnpm unused exit 1");
+  });
+
+  it("runs the security scan on a change that the table gives it, and fails when the scan did not pass", async () => {
+    const { parent, clone } = fixture();
+    const other = await preflight(clone);
+    expect(stepLine(other.stdout, "sast")).toBe("step sast skip not needed for this change");
+    expect(other.code).toBe(0);
+
+    commit(clone, { "src/a.ts": "export {};\n" }, "code");
+    const refused = await preflight(clone, { PATH: fewTools(parent) });
+    expect(expectFailedRun(refused, "sast")).toBe("step sast fail fx check sast exit 1");
+    expect(refused.stderr).toMatch(/^SAST_(BINARY_MISSING|PLATFORM) /m);
   });
 
   it("REQ-043/S-1/AC-3 fails the clean step on an uncommitted file and the merge step when origin/main moved ahead", async () => {
@@ -233,13 +270,7 @@ describe("scripts/preflight.sh", () => {
   it("REQ-043/S-1/AC-4 fails the shellcheck step when shellcheck is not on the PATH", async () => {
     const { parent, clone } = fixture();
     commit(clone, { "run.sh": "#!/bin/sh\necho hello\n" }, "add a shell file");
-    const bin = join(parent, "bin");
-    mkdirSync(bin);
-    symlinkSync(process.execPath, join(bin, "node"));
-    for (const tool of ["git", "pnpm", "sh", "bash", "env", "dirname"]) {
-      const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
-      if (found !== "") symlinkSync(realpathSync(found), join(bin, tool));
-    }
+    const bin = fewTools(parent);
     const result = await preflight(clone, { PATH: bin });
     expect(expectFailedRun(result, "shellcheck")).toBe("step shellcheck fail shellcheck is not installed (installing it needs the user's OK)");
 

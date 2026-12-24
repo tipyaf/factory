@@ -223,6 +223,12 @@ class Checks {
     return status === 0 ? outcome(name, "pass", `pnpm ${script} exit 0`) : outcome(name, "fail", `pnpm ${script} exit ${String(status)}`);
   }
 
+  /** The security scan of the code. It is a process of its own: it goes on while the steps after its start run. */
+  async sast(): Promise<StepResult> {
+    const { status } = await this.heard(process.execPath, [KERNEL_MAIN, "check", "sast"]);
+    return outcome("sast", status === 0 ? "pass" : "fail", `fx check sast exit ${String(status)}`);
+  }
+
   /** One test step of a run that relies on a request check: the cheap scripts of the full command, then the files. */
   reduced(name: string, scripts: readonly string[], runs: readonly (readonly string[])[], detail: string): StepResult {
     for (const script of scripts) {
@@ -351,11 +357,13 @@ async function main(args: readonly string[]): Promise<number> {
   const platform = process.platform;
   const scope = await scopeOf(checks.root, base, head);
   const kind = typeof scope === "string" ? "code" : scope.kind;
-  const step = (id: string, run: () => StepResult): StepResult =>
-    typeof scope === "string" || scopeCheck(scope, id).run ? run() : outcome(id, "skip", NOT_NEEDED);
+  const needed = (id: string): boolean => typeof scope === "string" || scopeCheck(scope, id).run;
+  const step = (id: string, run: () => StepResult): StepResult => (needed(id) ? run() : outcome(id, "skip", NOT_NEEDED));
   const reuse = kind === "code" ? checks.reuse(head, base, platform) : "only documents changed";
   const relied = typeof reuse === "string" ? undefined : reuse;
   process.stderr.write(typeof reuse === "string" ? `preflight: no reliance on a request check: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
+  // Half a minute: started first, beside the light steps, and awaited before the tests, which load the machine.
+  const sast = needed("sast") ? checks.sast() : outcome("sast", "skip", NOT_NEEDED);
   const steps: StepResult[] = [
     checks.clean(),
     checks.merge(),
@@ -364,6 +372,7 @@ async function main(args: readonly string[]): Promise<number> {
     checks.gates(),
     checks.accepted(),
     ...["typecheck", "lint", "unused"].map((name) => step(name, () => checks.script(name, name, [name]))),
+    await sast,
     ...(typeof scope === "string" || kind === "code" ? await checks.testSteps(platform, relied?.run) : checks.documentTests(platform, scope.tests)),
     step("flaky", () => checks.flaky(platform)),
     step("shellcheck", () => checks.shellcheck()),

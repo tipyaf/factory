@@ -119,6 +119,8 @@ describe("preflight.sh", () => {
   // The reliance is for macOS only, so this file is in scripts/macos-integration-tests.txt: a proof of the macOS tests runs it.
   const full = ["typecheck", "lint", "unused", "test:linux", "test:macos"];
   const FILES: Readonly<Record<string, string>> = {
+    // No security scan: it is not what these tests look at.
+    ".factory/check-scope.yaml": 'format: 1\ndocuments: []\nchecks:\n  - { ids: [sast], starts: [src/] }\n  - { ids: [others], starts: [.factory/, "**/*.ts"] }\n',
     ".factory/project.yaml": "components:\n  kernel: { path: packages/kernel, stack_profile: profiles/node-ts.yaml }\n",
     "scripts/check-tests.ts": "",
     "scripts/check-toolchain-pins.ts": "",

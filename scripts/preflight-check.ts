@@ -19,6 +19,7 @@ export const STEP_NAMES = [
   "typecheck",
   "lint",
   "unused",
+  "sast",
   "test-linux",
   "test-macos",
   "flaky",
@@ -57,7 +58,7 @@ const END = "<!-- /preflight -->";
 export const NOT_NEEDED = "not needed for this change";
 
 /** The steps that any change may do without, then those that only a change of documents may. */
-const NEEDED_BY_FILES = ["typecheck", "lint", "unused", "flaky", "shellcheck", "npx"];
+const NEEDED_BY_FILES = ["typecheck", "lint", "unused", "sast", "flaky", "shellcheck", "npx"];
 
 /** The only other detail a step may be skipped with; a step absent from this table is skipped as `NOT_NEEDED` or never. */
 const SKIP_DETAILS: Readonly<Record<string, string>> = {

@@ -12,7 +12,7 @@ const A = "a".repeat(40);
 const B = "b".repeat(40);
 const C = "c".repeat(40);
 
-const S1_STEPS = ["clean", "merge", "scope", "records", "gates", "accepted", "typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck"];
+const S1_STEPS = ["clean", "merge", "scope", "records", "gates", "accepted", "typecheck", "lint", "unused", "sast", "test-linux", "test-macos", "flaky", "shellcheck"];
 const STEPS = [...S1_STEPS, "npx"];
 
 function stepLine(name: string): string {
@@ -69,7 +69,7 @@ describe("preflight block checker", () => {
 
   const scoped = (kind: string, steps: readonly string[], platform = "darwin"): string =>
     block({ platform, lines: STEPS.map((name) => (name === "scope" ? `step scope pass ${kind} docs/a.md: no test reads it` : steps.includes(name) ? `step ${name} ${NOT_NEEDED}` : `step ${name} pass ok`)) });
-  const CODE_STEPS = ["typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+  const CODE_STEPS = ["typecheck", "lint", "unused", "sast", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
 
   it("accepts the steps that a change of documents does not need, on a Mac too", () => {
     expect(messages(checkPreflight(scoped("document", CODE_STEPS), { head: A }))).toEqual([]);
@@ -87,6 +87,15 @@ describe("preflight block checker", () => {
     for (const always of ["clean", "merge", "records", "gates", "accepted"]) {
       expect(messages(checkPreflight(scoped("document", [always]), { head: A }))).toContain(`step ${always} skipped without its reason`);
     }
+  });
+
+  it("refuses a block whose security scan is missing, failed or left out for another reason than the table", () => {
+    const withSast = (line: string | undefined): string[] =>
+      messages(checkPreflight(block({ lines: STEPS.flatMap((name) => (name !== "sast" ? [stepLine(name)] : line === undefined ? [] : [line])) }), { head: A }));
+    expect(withSast("step sast pass fx check sast exit 0")).toEqual([]);
+    expect(withSast(undefined)).toContain("step sast missing");
+    expect(withSast("step sast fail fx check sast exit 1")).toContain("step sast failed");
+    expect(withSast("step sast skip opengrep is not installed")).toContain("step sast skipped without its reason");
   });
 
   it("REQ-043/S-2/AC-7 requires the npx step after shellcheck", () => {
