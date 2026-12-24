@@ -9,7 +9,6 @@ import { appendLine, git, PROJECT_FILES, REQ, STORY, type StoryRepo, withStoryRe
 export const A_FILE = "packages/kernel/src/a.ts";
 export const MATH = "packages/kernel/src/math.ts";
 export const INTEGRATION_010 = "fx/REQ-010/integration";
-export const INTEGRATION_012 = "fx/REQ-012/integration";
 
 const S1 = PROJECT_FILES[STORY] ?? "";
 const S2 = PROJECT_FILES[`${REQ}/stories/S-2.md`] ?? "";

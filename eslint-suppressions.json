@@ -1,0 +1,136 @@
+{
+  "packages/core/src/api/reads.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/check/coverage.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/check/test-rules.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/cli/commands/check.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/cli/commands/gate.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/cli/commands/schedule.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/cli/commands/story.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/engine/claude-code-run.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/engine/process.ts": {
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "packages/kernel/src/gate/checklist.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/gate/run.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/gate/security-items.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/amend.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/box-ci.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/box-install.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/fix.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/green.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/restart.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/loop/sandboxed.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/spec/check.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/spec/plan.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "packages/kernel/src/story/land.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/story/red.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/kernel/src/story/review.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/context-cost.mjs": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  }
+}

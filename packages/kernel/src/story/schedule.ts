@@ -245,6 +245,9 @@ export function standing(request: string, facts: Facts): Standing {
       return { ...base, unit: makeOrGate(request, current, state, facts.outputs.architecture), wait: null };
     case "specs":
       return { ...base, ...specsAction(request, state, facts) };
+    case "build":
+    case "acceptance":
+    case "pr":
     default:
       return { ...base, unit: makeUnit(request, current, STAGE_COMMANDS[current](request)), wait: null };
   }

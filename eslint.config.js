@@ -35,7 +35,22 @@ export default tseslint.config(
         "error",
         { "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true, "ts-check": false },
       ],
+      // Plain mistakes that a reviewer misses (REQ-067): each blocks at once, without a list of accepted findings.
+      "array-callback-return": "error",
+      "no-unreachable-loop": "error",
+      "no-unmodified-loop-condition": "error",
     },
+  },
+  {
+    files: ["**/*.ts"],
+    // `considerDefaultExhaustiveForUnions` stays off: with it, a new case would pass unseen under `default`.
+    rules: { "@typescript-eslint/switch-exhaustiveness-check": "error" },
+  },
+  {
+    // Functions too complex or too long (REQ-067). The known ones are in eslint-suppressions.json; `fx check accepted` refuses
+    // a new one, or a higher count, without a written reason.
+    files: ["packages/*/src/**", "scripts/*"],
+    rules: { complexity: ["error", 25], "max-lines-per-function": ["error", 100] },
   },
   {
     files: ["packages/*/test/integration/host/**"],

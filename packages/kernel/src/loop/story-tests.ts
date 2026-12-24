@@ -75,11 +75,6 @@ export async function profileMutation(context: StoryContext): Promise<MutationSe
   }
 }
 
-/** Test runner command lines of the story's component, from its stack profile. */
-export async function testRunners(context: StoryContext): Promise<string[]> {
-  return (await namedTestRunners(context)).map((runner) => runner.command);
-}
-
 /** Test files of the component that name the story, relative to the worktree, with their text. */
 export async function storyTestSources(context: StoryContext, worktree: string): Promise<Record<string, string>> {
   const sources: Record<string, string> = {};
