@@ -54,7 +54,8 @@ describe("REQ-064/S-1 the temporary folder of a command", () => {
       };
       execFileSync("/usr/bin/chflags", ["uchg", ...files]);
       try {
-        expect(await refused(folder)).toBeLessThan(10_000);
+        // Under the two seconds of the retries: a refused right is not tried again.
+        expect(await refused(folder)).toBeLessThan(2_000);
         expect(await exists(folder)).toBe(true);
       } finally {
         execFileSync("/usr/bin/chflags", ["nouchg", ...files]);
