@@ -87,6 +87,17 @@ function refusal(text: string): string[] {
   return problems.map((item) => item.code);
 }
 
+/** The line and the code of each problem of `text`; an error that is thrown is given as text, so that each case is judged. */
+function faultsOf(text: string): string[] {
+  try {
+    const read = parseScopeTable(text);
+    const problems: readonly Problem[] = "problems" in read ? read.problems : [];
+    return problems.map((item) => `${String(item.line)} ${item.code}`);
+  } catch (error) {
+    return [`thrown: ${error instanceof Error ? error.message : "not an error"}`];
+  }
+}
+
 describe("REQ-067/S-1 parseScopeTable", () => {
   it("REQ-067/S-1/AC-1 gives the table with all its values", () => {
     const read = parseScopeTable(TABLE);
@@ -142,6 +153,23 @@ describe("REQ-067/S-1 parseScopeTable", () => {
 
   it("REQ-067/S-1/AC-1 gives one problem for each of two faults", () => {
     expect(refusal(tableWith("path: guide-b.md", "path: /a").replace("ids: [unit]", "ids: [Lint]"))).toEqual(["SCOPE_TABLE_INVALID", "SCOPE_TABLE_INVALID"]);
+  });
+
+  it("REQ-067/S-1/AC-1 refuses a second document, and gives each fault at its own line without an error thrown", () => {
+    // What follows `---` is never dropped in silence.
+    const twoDocuments = faultsOf(`${TABLE}---\nformat: 2\n`).map((fault) => fault.replace(/^\d+ /, ""));
+    expect.soft(new Set(twoDocuments)).toEqual(new Set(["SCOPE_TABLE_INVALID"]));
+
+    // A mapping that cannot be made a text is a wrong id or a wrong pattern like any other.
+    expect.soft(faultsOf("format: 1\ndocuments: []\nchecks:\n  - { ids: [{ toString: x }], starts: code }\n")).toEqual(["4 SCOPE_TABLE_INVALID"]);
+    expect.soft(faultsOf("format: 1\ndocuments: []\nchecks:\n  - { ids: [unit], starts: [{ toString: x }] }\n")).toEqual(["4 SCOPE_TABLE_INVALID"]);
+
+    const wrongTests = "format: 1\ndocuments:\n  - path: docs/\n    tests:\n      - /a.test.ts\n      - x/../b.test.ts\nchecks: []\n";
+    expect.soft(faultsOf(wrongTests)).toEqual(["5 SCOPE_TABLE_INVALID", "6 SCOPE_TABLE_INVALID"]);
+
+    // The line of a key too many is the one of the key, not of its value.
+    expect.soft(faultsOf("format: 1\ndocuments: []\nchecks: []\nextra:\n  - x\n")).toEqual(["4 SCOPE_TABLE_INVALID"]);
+    expect.soft(faultsOf("format: 1\ndocuments:\n  - path: docs/\n    extra:\n      - x\nchecks: []\n")).toEqual(["4 SCOPE_TABLE_INVALID"]);
   });
 });
 

@@ -43,6 +43,8 @@ interface Repo {
   readonly second: string;
   /** Has a table that is not valid. */
   readonly third: string;
+  /** Has a table that is not valid, and a file whose object is missing: its tree cannot be read whole. */
+  readonly unreadable: string;
   /** Changes a document that two tests read. */
   readonly tested: string;
   /** A commit of another branch. */
@@ -96,11 +98,14 @@ async function withRepo(fn: (repo: Repo) => Promise<void>): Promise<void> {
     const first = await branch("first", base, { "docs/guide-a.md": "two\n" });
     const second = await branch("second", first, { "src/data.txt": "two\n", [TABLE_PATH]: TABLE.replace("  - path: docs/\n", "  - path: docs/\n  - path: src/\n") });
     const third = await branch("third", base, { [TABLE_PATH]: TABLE.replace("format: 1", "format: 2") });
+    const unreadable = await branch("unreadable", base, { [TABLE_PATH]: TABLE.replace("format: 1", "format: 2"), "src/lost.txt": "lost\n" });
+    const lost = await git(["rev-parse", `${unreadable}:src/lost.txt`]);
     const tested = await branch("tested", base, { "docs/guide-b.md": "two\n" });
     const side = await branch("side", base, { "docs/guide-a.md": "side\n" });
     await git(["switch", "-q", "first"]);
+    await rm(join(root, ".git", "objects", lost.slice(0, 2), lost.slice(2)));
     await write({ [TABLE_PATH]: TABLE.replace("documents:\n  - path: docs/\n", "documents: []\n") });
-    await fn({ parent, root, base, first, second, third, tested, side, git, scope: (args, cwd = root) => fx(["check", "scope", ...args], cwd, env) });
+    await fn({ parent, root, base, first, second, third, unreadable, tested, side, git, scope: (args, cwd = root) => fx(["check", "scope", ...args], cwd, env) });
   } finally {
     await rm(parent, { recursive: true, force: true });
   }
@@ -141,7 +146,7 @@ describe("REQ-067/S-1 fx check scope", () => {
   });
 
   it("REQ-067/S-1/AC-5 does not let a change widen its own table, and refuses a table that is not valid", async () => {
-    await withRepo(async ({ base, second, third, scope }) => {
+    await withRepo(async ({ base, second, third, unreadable, scope }) => {
       const text = await scope(["--base", base, "--head", second]);
       expect(text.code, text.stderr).toBe(0);
       expect(lines(text)[0]).toMatch(/^kind code \S/);
@@ -160,6 +165,13 @@ describe("REQ-067/S-1 fx check scope", () => {
       expect(invalidJson.code, invalidJson.stderr).toBe(1);
       const { problems } = JSON.parse(invalidJson.stdout) as Scope;
       expect(problems.map(({ code, path }) => [code, path])).toEqual([["SCOPE_TABLE_INVALID", TABLE_PATH]]);
+
+      // The table of the head is judged even when another file of its tree cannot be read.
+      const partial = await scope(["--base", base, "--head", unreadable]);
+      expect(lines(partial)[0]).toMatch(/^kind code \S/);
+      for (const id of ["secrets", "typecheck", "lint", "unit", "workflows"]) expect(partial.stdout).toMatch(new RegExp(`^check ${id} run \\S`, "m"));
+      expect(lines(partial).at(-1)).toMatch(/^\.factory\/check-scope\.yaml:\d+ SCOPE_TABLE_INVALID \S/);
+      expect(partial.code, partial.stderr).toBe(1);
     });
   });
 
