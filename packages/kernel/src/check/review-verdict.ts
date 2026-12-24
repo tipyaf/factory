@@ -213,8 +213,15 @@ function notCovered(envelope: Envelope, review: Review): string[] {
   return [...new Set([...unread, ...absent, ...(review.guarantees.length === 0 ? ["guarantees"] : [])])];
 }
 
+/** The classes above low that this round reports and that an earlier round reported too. */
+function cameBack(review: Review, previous: readonly ReviewRecord[]): string[] {
+  const classes = (findings: Review["findings"]): string[] => findings.filter((finding) => finding.severity !== "low").map((finding) => finding.class);
+  const earlier = new Set(previous.flatMap((record) => classes(record.review.findings)));
+  return [...new Set(classes(review.findings).filter((name) => earlier.has(name)))];
+}
+
 /** The verdict of a review: computed from what is still open, never read from the reviewer. */
-export function decide({ envelope, review, open, seen, decisions }: DecideInput): ReviewResult {
+export function decide({ envelope, review, open, seen, decisions, previous }: DecideInput): ReviewResult {
   const accepted: string[] = [];
   const byUser: string[] = [];
   const blocking: string[] = [];
@@ -248,7 +255,7 @@ export function decide({ envelope, review, open, seen, decisions }: DecideInput)
     records_broken: envelope.records_broken,
     unfinished: !seen.finished,
     undecided,
-    came_back: [],
+    came_back: cameBack(review, previous),
   };
 }
 
@@ -287,6 +294,7 @@ export function reviewReport(record: ReviewRecord, result: ReviewResult): string
     lines.push("", "What lifts each reason:");
     for (const reason of reasons(result)) lines.push(harmless(`- ${reason.name}: ${reason.items.join(", ")}. To lift: ${reason.lift}.`));
   }
+  if (result.came_back.length > 0) lines.push("", harmless(`Classes that came back: ${result.came_back.join(", ")}`));
   lines.push("", "Summary", data("summary", review.summary), "", "Open findings");
   for (const { finding } of open) {
     lines.push(

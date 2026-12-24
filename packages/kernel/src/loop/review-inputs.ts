@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { treeEntries } from "../check/box-kernel.ts";
 import { parseRawDiff } from "../check/check-scope.ts";
-import { laterRound } from "../check/review-examine.ts";
-import { conform, type Envelope, type ReviewRecord } from "../check/review-shape.ts";
+import { coverNext, type Cover, type FourTexts } from "../check/review-round.ts";
+import { conform, type Answers, type BrokenRecord, type Envelope, type ReviewFile, type ReviewRecord } from "../check/review-shape.ts";
 import { isStory, renderPrompt, reviewFiles, startReview, testTargets, type Versions } from "../check/review-subject.ts";
 import { recordFaults } from "../check/review-verdict.ts";
 import { problem } from "../spec/common.ts";
@@ -27,7 +27,7 @@ export interface BuildInput {
   readonly round: number;
   readonly attempt: number;
   readonly previous: readonly ReviewRecord[];
-  readonly answers: unknown;
+  readonly answers: Answers | null;
 }
 
 export interface ReviewInputs {
@@ -86,11 +86,58 @@ function factsProblems(schema: unknown, text: string): readonly Problem[] {
   return new Set(names).size === names.length ? [] : [problem("REVIEW_SHAPE", "facts: a name is used twice", 1)];
 }
 
+/** The mode and id of each file of a commit. */
+async function identities(root: string, commit: string): Promise<Map<string, string>> {
+  const listed = await objects(["ls-tree", "-r", "-z", "--full-tree", commit], root);
+  const entries = listed.code === 0 ? treeEntries(listed.stdout) : undefined;
+  if (entries === undefined) throw new Error(`cannot list the files of ${commit}`);
+  return new Map(entries.map(({ path, mode, oid }) => [path, `${mode} ${oid}`]));
+}
+
+async function fourTexts(root: string, commits: Readonly<Record<keyof FourTexts, string>>, paths: readonly string[]): Promise<Map<string, FourTexts>> {
+  const [base, head, lastBase, lastHead] = await Promise.all([
+    identities(root, commits.base), identities(root, commits.head), identities(root, commits.last_base), identities(root, commits.last_head),
+  ]);
+  return new Map(
+    paths.map((path) => [
+      path,
+      { base: base.get(path) ?? null, head: head.get(path) ?? null, last_base: lastBase.get(path) ?? null, last_head: lastHead.get(path) ?? null },
+    ]),
+  );
+}
+
+async function brokenRecords(root: string, { base, head }: { readonly base: string; readonly head: string }, changed: readonly ReviewFile[]): Promise<BrokenRecord[]> {
+  const broken: { path: string; why: string }[] = [];
+  for (const { path } of changed.filter((file) => file.kind === "record")) {
+    // One character for each byte: two bytes that are not UTF-8 must stay different.
+    const [before, after] = [await blobText(root, base, path, "latin1"), await blobText(root, head, path, "latin1")];
+    const why = recordFaults(before, after);
+    if (why !== undefined) broken.push({ path, why });
+  }
+  return broken;
+}
+
+/** What this round reads: every changed file in round 1, else what moved or was left out since the last record. */
+async function toCover(
+  root: string,
+  now: { readonly base: string; readonly head: string },
+  changed: readonly ReviewFile[],
+  last: ReviewRecord | undefined,
+): Promise<Cover | Refused> {
+  if (last === undefined) return { changed_files: changed, files_to_cover: changed.filter((file) => file.kind !== "record").map((file) => file.path) };
+  const commits = { ...now, last_base: last.envelope.merge_base, last_head: last.envelope.head };
+  for (const commit of [commits.last_base, commits.last_head]) {
+    if ((await commitOf(root, commit)) === undefined) return refused("REVIEW_COMMIT", `${commit} is not a commit of the repository`);
+  }
+  const paths = [...new Set([...changed, ...last.envelope.changed_files].map((file) => file.path))];
+  return coverNext({ changed, last, texts: await fourTexts(root, commits, paths) });
+}
+
 /** The envelope of a review and the files of its folder, from git objects only. */
 export async function buildReview(input: BuildInput): Promise<ReviewInputs | Refused> {
   const { root, description, facts } = input;
-  const later = laterRound(input.round, input.previous, input.answers);
-  if (later !== undefined) return { problems: [later] };
+  const last = input.previous.at(-1);
+  if ((input.round > 1) !== (last !== undefined)) return refused("REVIEW_ROUND", "a round after the first, and no other, has earlier records");
   const [main, head] = [await commitOf(root, input.main), await commitOf(root, input.head)];
   if (main === undefined || head === undefined) return refused("REVIEW_COMMIT", `${main === undefined ? input.main : input.head} is not a commit of the repository`);
   const source = input.text === null ? main : await commitOf(root, input.text);
@@ -110,20 +157,18 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
   if (changes === undefined) return refused("REVIEW_GIT", "the changes cannot be read");
   const scoped = await readScope(root, base, head);
   if ("problems" in scoped) return scoped;
-  const changed = reviewFiles(changes, scoped.scope.files);
-  const covered = changed.filter((file) => file.kind !== "record").map((file) => file.path);
+  const now = reviewFiles(changes, scoped.scope.files);
+  const cover = await toCover(root, { base, head }, now, last);
+  if ("problems" in cover) return cover;
+  const { changed_files: changed, files_to_cover: covered } = cover;
 
   const versions = async (path: string): Promise<Versions> => ({ base: await blobText(root, base, path), head: await blobText(root, head, path) });
   const stories = new Map<string, Versions>();
   for (const path of covered.filter(isStory)) stories.set(path, await versions(path));
-  const broken: { path: string; why: string }[] = [];
-  for (const { path } of changed.filter((file) => file.kind === "record")) {
-    // One character for each byte: two bytes that are not UTF-8 must stay different.
-    const [before, after] = [await blobText(root, base, path, "latin1"), await blobText(root, head, path, "latin1")];
-    const why = recordFaults(before, after);
-    if (why !== undefined) broken.push({ path, why });
-  }
+  const broken = await brokenRecords(root, { base, head }, changed);
 
+  const earlier = Object.fromEntries(input.previous.map((record) => [`previous-${String(record.envelope.round)}.json`, json(record)]));
+  const answers = last === undefined || input.answers === null ? undefined : json(input.answers);
   const envelope: Envelope = {
     format: 1,
     pr: input.pr,
@@ -136,15 +181,15 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
     merge_base: base,
     changed_files: changed,
     files_to_cover: covered,
-    targets: testTargets({ stories, files: changed }),
+    targets: testTargets({ stories, files: now.filter((file) => covered.includes(file.path)) }),
     records_broken: broken,
     text_sha256: sha256(text),
     schema_sha256: sha256(schemaText),
     review_kind: changed.some((file) => file.kind === "code") ? "code" : "documents",
     facts_sha256: sha256(facts),
     description_sha256: sha256(description),
-    answers_sha256: null,
-    previous: null,
+    answers_sha256: answers === undefined ? null : sha256(answers),
+    previous: last === undefined ? null : { head: last.envelope.head, record_sha256: sha256(json(last)) },
   };
   const prompt = renderPrompt(text, envelope);
   if ("problems" in prompt) return prompt;
@@ -155,7 +200,10 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
     "facts.json": facts,
     "findings.schema.json": schemaText,
     "prompt.md": prompt.prompt,
-    "start.json": json(startReview(covered)),
+    "start.json": json(startReview(covered, input.round)),
+    ...earlier,
+    ...(answers === undefined ? {} : { "answers.json": answers }),
+    ...(last === undefined ? {} : { "correction.diff": await changeDiff(root, last.envelope.head, head, covered) }),
   };
   return { envelope, files: new Map(Object.entries(folder).map(([name, content]) => [name, Buffer.from(content)])), description };
 }

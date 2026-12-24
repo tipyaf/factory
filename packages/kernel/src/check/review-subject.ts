@@ -78,8 +78,9 @@ export function renderPrompt(text: string, envelope: Envelope): { readonly promp
 }
 
 /** An incomplete review to start from: nothing in it that a reviewer could leave in place. */
-export function startReview(filesToCover: readonly string[]): Review {
+export function startReview(filesToCover: readonly string[], round: number): Review {
   return {
+    ...(round > 1 ? { rechecks: [], missed_low: [] } : {}),
     format: 1,
     summary: "",
     guarantees: [],
@@ -115,6 +116,8 @@ export function hunkLines(diff: string): ChangedLines {
 export function namedTexts(review: Review): { readonly version: "head" | "base"; readonly file: string }[] {
   const places = [
     ...review.findings.flatMap((finding) => finding.where),
+    ...(review.rechecks ?? []).flatMap(({ where }) => (where === undefined ? [] : [where])),
+    ...(review.missed_low ?? []).map(({ where }) => where),
     ...review.claims.flatMap((claim) => (claim.evidence !== undefined && "file" in claim.evidence ? [claim.evidence] : [])),
   ];
   const named = [
