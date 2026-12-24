@@ -7,9 +7,11 @@
 # pinned Claude Code darwin-arm64 binary or /usr/bin/sandbox-exec is needed.
 # A new integration test that fails on Linux for such a reason goes here; the guard rejects a stale or unsorted entry.
 # ADR-0071 will move these files to the Linux box; the list then shrinks.
+# sast-rules-match.test.ts is here for another reason: it runs the real Opengrep, which hosted CI does not install (REQ-062: Linux x64 is not measured).
 packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
+packages/kernel/test/integration/cli/sast-rules-match.test.ts
 packages/kernel/test/integration/cli/schedule-guard-run.test.ts
 packages/kernel/test/integration/cli/schedule-guard.test.ts
 packages/kernel/test/integration/cli/schedule-hold.test.ts
