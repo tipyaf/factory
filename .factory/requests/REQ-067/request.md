@@ -56,17 +56,39 @@ Exposed: the owner, who waits and pays for checks that cannot find anything, and
 - a job skipped because a job it needs **failed** may not block the merge either.
 
 **Decisions for the stories**
-- *Hosted CI: steps are skipped, never a job or a workflow.* The two required jobs always start and always report a real result. In `suite`, the first step runs `fx check scope`; each code step has a condition that runs it unless the answer is exactly "not needed"; the last step writes the reasons in the summary of the run. When the first step fails, the job fails. This avoids the third point above, says why, and the merge script still finds SUCCESS and not SKIPPED. A document then costs about 20 seconds in place of 7 to 11 minutes (estimate from the steps above). The `secrets` job does not change.
+- *Hosted CI: steps are skipped, never a job or a workflow.* The two required jobs always start and always report a real result. In `suite`, the first step runs `fx check scope`; each code step has a condition that runs it unless the answer is exactly "not needed"; the last step writes the reasons in the summary of the run. When the first step fails, the job fails. This avoids the third point above, says why, and the merge script still finds SUCCESS and not SKIPPED. A document then costs about 20 seconds in place of 7 to 11 minutes (estimate from the steps above). The `secrets` job always runs too; the perimeter of its steps is in the table below.
 - *The decision comes from the base commit*: the table **and** the kernel that reads it. On a pull request the checked-out commit is the merge, and its first parent is `main`; a push on `main` or a run by hand has no base and runs everything.
 - *The table*, `.factory/check-scope.yaml`, lists the documents and nothing else decides: no table, a table that cannot be read, an unknown path, a renamed file (old and new path both count), a link, an empty or unreadable list of changes are all code. Files that steer agents are refused in the list of documents by the kernel itself, whatever the table says: `CLAUDE.md`, `AGENTS.md` and `SKILL.md` in any folder, `.claude/`, playbooks, `.factory/rules/`.
 - *Documents read by tests are computed*, not listed: a test or a file of a test folder that holds the path or the name of the document. Today 15 under `docs/` and the root, for example `docs/kernel/configuration.md` and `docs/bootstrap/02-spec-format.md`. `README.md` counts only by its path. One test (`plan-file.test.ts`) lists the folder `.factory/requests`: a table entry may name such tests. A test that needs macOS makes the change code.
 - *Specs and records* (`.factory/requests`, `.factory/state`) are documents: no code check reads them, and `fx status check`, the spec gates and the review do. `fx status check`, the plan render and the link checks always run.
-- *Whole code or changed files.* The user's rule is that only changed files are looked at. It cannot hold for types, copies, unused code, cycles and dependencies, nor for `check sast`: its rules follow a value from one file to another, and its list must equal the tracked files (REQ-062). For lint it would save at most 50 seconds. Tests: the impacted ones during the work, the whole suite once before a merge of code, as today.
+- *Perimeter*: the smallest one that can hold the fault, see the table below. The table of kinds also says which files start each check.
 - *Where each check runs.* jscpd and ESLint in `pnpm lint` (CODE-001: story, request check, preflight, CI, box). Knip as a request check, in the preflight, CI and the box: during a story, an export made for the next one is unused. Knip executes the configuration files of the project, so with agents' code it runs in the sandbox only.
 - *The request check does not read the table.* git cannot be read in its sandbox (REQ-062), and a request always changes code. So `packages/kernel/src/loop/request-check.ts` does not change.
 - *Accepted findings.* Each tool keeps its own list, so that a run in the sandbox needs no git. `fx check accepted` compares the lists of the change with those of the base commit: each new entry, or higher count, needs an entry with a reason of 10 characters or more in `.factory/quality/accepted.yaml`, and a reason that matches nothing is refused. It runs where git can be read: preflight and hosted CI. jscpd accepts a stale entry, so its script makes the list again in a temporary folder and compares.
 - *Known limits, accepted*: a known complex function may get worse, and a swap passes. The reviewer keeps them. Changing one side of a known copy is refused until the copy is shared or accepted again: wanted, because a fix made on one side only is the defect that copies cause.
 - *A project built by the factory* gets both commands with the kernel. Without a table everything is code. The three tools are lines of its stack profile and its own settings: Knip needs its entry points. No template exists today; it belongs to the lot that writes the profiles.
+
+**Perimeter of each check.** Rule of the user, 2026-12-24: every check and script covers only what it needs, so that none lasts longer than useful. A perimeter wider than the changed files needs a reason: its fault can show elsewhere. A new check comes with its line here.
+
+| Check | Starts when | Looks at | Why wider than the changed files |
+|---|---|---|---|
+| Lint, with the two size rules | a program file or the lint settings changed | the changed files in a story and a request check; all once, before a merge of code | the typed rules: a type changed in one file can make a line of another file wrong. All files too when the settings change |
+| Types | a program file, a manifest, the lockfile or a `tsconfig` changed | all | a change of type breaks the files that use it |
+| Copied code (jscpd) | a source file or its settings changed | all sources, no test | the other half of a copy is in another file; 0.1 s |
+| Unused code, cycles (Knip) | a program file, a manifest or its settings changed | all, at request level only | the export that lost its last user, or the other end of a cycle, is in a file that did not change |
+| `check sast` | a program file, its rules, its list or its pin changed | all tracked program files | a rule follows a value from one file to another, and a partial list is refused (REQ-062) |
+| Tests | code, or a document read by a test | the impacted ones in a story; those that name the document; all once, before a merge of code | tests start `fx` as a program or read files, and an import graph does not show that |
+| macOS tests | code | their list, once, before the merge | same reason |
+| Flaky, shellcheck | a test, a shell file changed | the changed files | not wider |
+| Mutation dry run, gate canaries | code | all | they prove that the tools start, not that a file is right |
+| zizmor | a file of `.github/` changed | `.github/` | not wider |
+| `check supply-chain` | a manifest, the lockfile, a pin or a workflow changed | the files it reads today (11) | a manifest must agree with the lockfile |
+| `check audit` | always | the lockfile | a new advisory comes with no change of ours |
+| `check secrets`, gitleaks | always | see question 4 | see question 4 |
+| Canaries of the secret guard | the guard, its hooks, its rules or its pin changed | the guard | not wider |
+| `fx status check`, plan render, links | always | all | a link or a record breaks when its target moves |
+
+"Once, before a merge" is the hosted run of a pull request of code. A push on `main` runs everything: it is the net under a perimeter that was drawn too small. "Program file" is a JavaScript or TypeScript file; a code file that no line names starts every check. Not tried yet: ESLint on some files only with its list of accepted findings (an entry of a file that was not looked at must not count as stale), and a change with no program file, where the list given to ESLint is empty.
 
 **Committed by hand, outside the stories**, reviewed in the pull request of the build: `package.json`, `pnpm-lock.yaml`, `eslint.config.js`, `knip.json`, the settings and lists of the tools, `.factory/check-scope.yaml`, `.factory/quality/accepted.yaml`, `.factory/profiles/node-ts.yaml`, `box/checks.yaml`, `scripts/preflight.ts`, `scripts/preflight-check.ts`, `docs/kernel/fx-commands.md`, one canary for each kind of defect in `scripts/gate-canaries.ts`, the correction of the 9 findings of Knip that are not cycles. After the user's yes only: `.github/workflows/ci.yml`. After the merge of `chore/merge-review` only: `scripts/merge.ts`, whose `isCode` is replaced by the command.
 
@@ -75,6 +97,7 @@ Exposed: the owner, who waits and pays for checks that cannot find anything, and
 - a text that steers an agent and passes as a document;
 - a document whose change breaks a test on `main` unseen;
 - a check that did not run and looks green: a missing table, a failed first step, an unknown file;
+- a perimeter drawn too small in silence: each wider one has its reason, and a push on `main` runs everything;
 - a list of accepted findings made longer to pass, or kept longer than needed.
 
 Not guarded against; the layer that covers each one is named:
@@ -88,4 +111,5 @@ Not guarded against; the layer that covers each one is named:
 **Questions for the ruling**
 1. S-3 changes one file of `packages/kernel/src/loop` (`box-ci.ts`), while the plan says that the lot does not touch this folder. Recommended: keep S-3, last, and correct the sentence of the plan; lot 3.15 has no reason to change that file. Otherwise the box keeps running everything.
 2. The ruling "every file that steers an agent is code" would also cover the stories and requests, which agents read. Recommended: no, they stay documents, for the reason above.
-3. `check sast` was in the list "changed files only". Recommended: whole code. The user is to be told, with the times.
+3. `check sast` was in the list "changed files only". Recommended: whole code, for the reason in the table: 19 to 53 seconds. The user is to be told.
+4. **For the user, because it is a security item.** gitleaks reads the whole history on every pull request (21 to 35 seconds), and SEC-009 asks for exactly that. By the new rule, the new commits (`main..head`) are enough on a pull request, as REQ-062 does in the box, with the whole history on each push to `main`. What it would lose: a secret already in the history, found by a new rule, is seen after the merge and not before. Recommended: yes, except when the rules or the pin of gitleaks change, with an amendment of SEC-009. Until the answer, nothing changes. `check secrets` keeps the whole tree: its time is under 2 seconds in the hosted runs.
