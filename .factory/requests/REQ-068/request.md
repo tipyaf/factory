@@ -40,11 +40,12 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 - S-3 — Run one review as a new session in the box, and continue one that did not finish
 - S-4 — Run the proofs again in the box, and close or withdraw a finding only on their result
 - S-5 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
+- S-6 — Review a later round: the files to read again, the earlier findings and the earlier notes
 
 ## Notes
 **Design step skipped**: this request changes no screen.
 
-**Stories in mind** (the planner writes the list, with these five and this numbering; all of component `kernel`): S-1 depends on none; S-2 on S-1; S-3 on S-2; S-4 on S-3; S-5 on S-4. The rulings call it S-6, a number that the kernel refuses after S-4.
+**Stories in mind** (the planner writes the list, with these six and this numbering; all of component `kernel`): S-1 depends on none; S-6 on S-1; S-2 on S-6; S-3 on S-2; S-4 on S-3; S-5 on S-4. S-6 is the second half of S-1, cut in two because it was too large (ruling of the orchestrator, 2026-12-24): S-1 reads a change once, S-6 reads it again after a correction. It is built right after S-1; the other stories kept their numbers. The rulings call S-5 of today S-6.
 
 **Cut in two** (ruling of the orchestrator, 2026-12-24): the lot of eight stories was over the cap of a request, and its gate has a sense only when the measure reaches the threshold. So this request builds the review and its measure. REQ-069 builds what uses them, once the result is known. Until then a refused pull request is corrected as today, by a session started by hand; it writes its answers with `fx review answer`.
 
@@ -114,8 +115,8 @@ Not guarded against; the layer that covers each one is named:
 
 **Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: two lines of `docs/kernel/attack-checklist.md` (give each value that ends in a command, a path, a pattern or a line of a file a form that its reader takes for syntax; end each child process in every way: error, signal, timeout with its own children alive, output cut in the middle); `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the review text `packages/kernel/playbooks/pull-request-review/review.md`, a new version of the draft with T1 to T5, before the first real run of S-3; the branch `review-set` with its cases and sheets, and a branch `review-planted/<id>` for the head of each planted case.
 
-**Cost.** Kernel runs: 5 stories, at most 30 USD at the 6.0 USD that the plan counts for a story, gates and restarts included, and gates 2. The build of a story alone was 2.93 USD on average for the last 39 stories (since REQ-054), 4.17 with everything; 4 of the 39 passed 5 USD. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure.
+**Cost.** Kernel runs: 6 stories, at most 36 USD at the 6.0 USD that the plan counts for a story, gates and restarts included, and gates 2. The build of a story alone was 2.93 USD on average for the last 39 stories (since REQ-054), 4.17 with everything; 4 of the 39 passed 5 USD. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure.
 
-**At the build**: row 3.15 of the plan gets `requests: [REQ-068, REQ-069]`, 5 stories here and 3 in REQ-069, in the pull request of the build.
+**At the build**: row 3.15 of the plan gets `requests: [REQ-068, REQ-069]`, 6 stories here and 3 in REQ-069, in the pull request of the build.
 
 Items this request cites: SEC-001, SEC-011, SEC-012, SEC-061, SEC-089, SEC-092, SEC-093, SEC-095, SEC-098, SEC-135.

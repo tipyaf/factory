@@ -10,7 +10,7 @@ Needs: N-1
 
 ### S-2 — Keep the records of a pull request: round, chain, answers and decisions
 Component: kernel
-Depends on: S-1
+Depends on: S-6
 Needs: N-2
 
 ### S-3 — Run one review as a new session in the box, and continue one that did not finish
@@ -27,3 +27,8 @@ Needs: N-4
 Component: kernel
 Depends on: S-4
 Needs: N-5
+
+### S-6 — Review a later round: the files to read again, the earlier findings and the earlier notes
+Component: kernel
+Depends on: S-1
+Needs: N-1, N-2
