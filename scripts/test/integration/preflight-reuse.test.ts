@@ -116,9 +116,8 @@ describe("findReliance", () => {
 });
 
 describe("preflight.sh", () => {
-  // The reliance is for macOS only: elsewhere the run is the full one, and it has no macOS step to run.
-  const mac = process.platform === "darwin";
-  const full = mac ? ["typecheck", "lint", "test:linux", "test:macos"] : ["typecheck", "lint", "test:linux"];
+  // The reliance is for macOS only, so this file is in scripts/macos-integration-tests.txt: a proof of the macOS tests runs it.
+  const full = ["typecheck", "lint", "unused", "test:linux", "test:macos"];
   const FILES: Readonly<Record<string, string>> = {
     ".factory/project.yaml": "components:\n  kernel: { path: packages/kernel, stack_profile: profiles/node-ts.yaml }\n",
     "scripts/check-tests.ts": "",
@@ -136,7 +135,7 @@ describe("preflight.sh", () => {
   function preflight(root: string): { block: string; calls: string[] } {
     const bin = folder();
     const calls = join(bin, "calls");
-    writeFileSync(join(bin, "pnpm"), `#!/bin/sh\necho "$*" >> "${calls}"\n`);
+    writeFileSync(join(bin, "pnpm"), `#!/bin/sh\necho "$*" >> "${calls}"\necho " Test Files  1 passed (1)"\necho "      Tests  1 passed (1)"\n`);
     chmodSync(join(bin, "pnpm"), 0o755);
     writeFileSync(calls, "");
     const result = spawnSync(process.execPath, [join(SCRIPTS, "preflight.ts")], { cwd: root, encoding: "utf8", env: { ...process.env, PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}` } });
@@ -147,15 +146,16 @@ describe("preflight.sh", () => {
     const { root, checked } = repository(FILES);
     recorded(root, record(checked));
     const { block, calls } = preflight(root);
-    expect(block.includes(`relies request-check REQ-9 ${checked}`)).toBe(mac);
+    expect(block.includes(`relies request-check REQ-9 ${checked}`)).toBe(true);
     const reduced = [
       "typecheck",
       "lint",
+      "unused",
       "exec vitest run scripts/test/unit/pure.test.ts",
       "exec vitest run -c vitest.integration.config.ts packages/kernel/test/integration/host/sub/nested.test.ts",
       "exec vitest run -c vitest.integration.config.ts packages/kernel/test/integration/host/sandbox.test.ts",
     ];
-    expect(calls).toEqual(mac ? reduced : full);
+    expect(calls).toEqual(reduced);
   });
 
   it("repeats the changed component tests 3 times also when it relies on a request check", () => {
@@ -167,7 +167,7 @@ describe("preflight.sh", () => {
     const checked = commit(root, "tests");
     recorded(root, record(checked));
     const { block, calls } = preflight(root);
-    expect(block.includes(`relies request-check REQ-9 ${checked}`)).toBe(mac);
+    expect(block.includes(`relies request-check REQ-9 ${checked}`)).toBe(true);
     expect(block).toContain("step flaky pass 2 files, 3 runs each");
     const runs = (call: string): number => calls.filter((line) => line === call).length;
     expect(runs(`exec vitest run ${unit}`)).toBe(3);

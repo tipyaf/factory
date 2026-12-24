@@ -12,10 +12,13 @@ import { stripVTControlCharacters } from "node:util";
 export const STEP_NAMES = [
   "clean",
   "merge",
+  "scope",
   "records",
   "gates",
+  "accepted",
   "typecheck",
   "lint",
+  "unused",
   "test-linux",
   "test-macos",
   "flaky",
@@ -50,7 +53,13 @@ export interface PreflightProblem {
 const START = "<!-- preflight v1 -->";
 const END = "<!-- /preflight -->";
 
-/** The only detail a step may be skipped with; a step absent from this table is never skipped. */
+/** The detail of a step that `fx check scope` says this change does not need (docs/kernel/code-quality.md). */
+export const NOT_NEEDED = "not needed for this change";
+
+/** The steps that any change may do without, then those that only a change of documents may. */
+const NEEDED_BY_FILES = ["typecheck", "lint", "unused", "flaky", "shellcheck", "npx"];
+
+/** The only other detail a step may be skipped with; a step absent from this table is skipped as `NOT_NEEDED` or never. */
 const SKIP_DETAILS: Readonly<Record<string, string>> = {
   gates: "no request changed",
   "test-macos": "not macOS",
@@ -58,8 +67,19 @@ const SKIP_DETAILS: Readonly<Record<string, string>> = {
   shellcheck: "no shell file changed",
 };
 
-/** True when `name` may be skipped with `detail` on `platform`. */
-export function skipAllowed(name: string, detail: string, platform: string | undefined): boolean {
+/** The kind of the change, the first word of the `scope` step; a word that is not one of the kinds of documents is code. */
+function kindOf(steps: readonly BlockStep[]): string {
+  return steps.find((step) => step.name === "scope" && step.status === "pass")?.detail.split(" ")[0] ?? "";
+}
+
+/** True when the step may be skipped with its detail on `platform`, in a block with these steps. */
+export function skipAllowed({ name, detail }: BlockStep, platform: string | undefined, steps: readonly BlockStep[]): boolean {
+  if (detail === NOT_NEEDED) {
+    const kind = kindOf(steps);
+    if (name === "test-linux") return kind === "document";
+    if (name === "test-macos") return kind === "document" || kind === "tested-document";
+    return NEEDED_BY_FILES.includes(name);
+  }
   if (name === "test-macos" && platform === "darwin") return false;
   return SKIP_DETAILS[name] === detail;
 }
@@ -176,7 +196,7 @@ export function checkPreflight(
       problems.push(problem("STEP_FAILED", `step ${name} failed`));
       follows = false;
     } else if (step.status === "skip") {
-      if (!skipAllowed(name, step.detail, block.platform)) {
+      if (!skipAllowed(step, block.platform, block.steps)) {
         problems.push(problem("STEP_SKIPPED", `step ${name} skipped without its reason`));
         follows = false;
       }

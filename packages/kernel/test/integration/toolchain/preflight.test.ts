@@ -9,7 +9,7 @@ import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 const PREFLIGHT = join(repoRoot, "scripts", "preflight.sh");
 const CHECKER = join(repoRoot, "scripts", "preflight-check.ts");
 const STEPS_FILE = ".factory/state/steps.jsonl";
-const STEP_NAMES = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+const STEP_NAMES = ["clean", "merge", "scope", "records", "gates", "accepted", "typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
 const LINE_1 = JSON.stringify({ n: 1 });
 const LINE_2 = JSON.stringify({ n: 2 });
 const LINE_3 = JSON.stringify({ n: 3 });
@@ -20,8 +20,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function packageJson(lint = "node -e 0"): string {
-  const scripts = { typecheck: "node -e 0", lint, "test:linux": "node -e 0", "test:macos": "node -e 0" };
+/** What `pnpm test:macos` prints at its end. */
+const MACOS_RUN = "echo ' Test Files  2 passed (2)' && echo '      Tests  5 passed | 1 skipped (6)'";
+const mac = process.platform === "darwin";
+
+function packageJson(lint = "node -e 0", macos = MACOS_RUN): string {
+  const scripts = { typecheck: "node -e 0", lint, unused: "node -e 0", "test:linux": "node -e 0", "test:macos": macos };
   return JSON.stringify({ name: "demo", private: true, type: "module", scripts }, null, 2) + "\n";
 }
 
@@ -113,6 +117,63 @@ describe("scripts/preflight.sh", () => {
     const refused = spawnSync(process.execPath, [CHECKER, "--head", base], { cwd: clone, input: result.stdout, encoding: "utf8" });
     expect(refused.status).toBe(1);
     expect(refused.stdout).toContain(`head is ${head}, expected ${base}`);
+  });
+
+  it("gives the counts of the macOS tests, and fails the step when the command passed without running a test", async () => {
+    const { clone } = fixture();
+    expect(stepLine((await preflight(clone)).stdout, "test-macos")).toBe(mac ? "step test-macos pass pnpm test:macos exit 0, 2 test files and 5 tests passed" : "step test-macos skip not macOS");
+    commit(clone, { "package.json": packageJson(undefined, "echo 'No test files found, exiting with code 0'") }, "an empty list");
+    expect(stepLine((await preflight(clone)).stdout, "test-macos")).toBe(mac ? "step test-macos fail pnpm test:macos exit 0, but no test passed" : "step test-macos skip not macOS");
+  });
+
+  it("runs what the table of origin/main asks for: nothing for a document, its tests for a document that a test reads", async () => {
+    const table = [
+      "format: 1",
+      "documents:",
+      "  - path: docs/",
+      "  - { path: read.md, tests: [test/integration/read.test.ts] }",
+      "checks:",
+      "  - { ids: [test-linux], starts: tests }",
+      "  - { ids: [test-macos], starts: code }",
+      '  - { ids: [typecheck, lint, unused], starts: ["**/*.ts"] }',
+      '  - { ids: [flaky, shellcheck, npx], starts: ["**/*.sh"] }',
+      "",
+    ].join("\n");
+    const passing = 'import { it } from "vitest";\nit("reads", () => {});\n';
+    const config = 'export default { test: { include: ["test/integration/**/*.test.ts"] } };\n';
+    const scripts = JSON.stringify({ name: "demo", type: "module", scripts: { typecheck: "exit 1", lint: "exit 1", unused: "exit 1", "test:linux": "exit 1", "test:macos": "exit 1" } });
+    const { clone } = fixture({ ".gitignore": "node_modules\n", ".factory/check-scope.yaml": table, "test/integration/read.test.ts": passing, "vitest.integration.config.ts": config, "package.json": scripts });
+    symlinkSync(join(repoRoot, "node_modules"), join(clone, "node_modules"), "dir");
+    git(["reset", "-q", "--hard", "origin/main"], clone);
+    const skipped = (stdout: string): string[] => STEP_NAMES.filter((name) => stepLine(stdout, name) === `step ${name} skip not needed for this change`);
+    const code = ["typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+
+    commit(clone, { "docs/a.md": "text\n" }, "a document");
+    const document = await preflight(clone);
+    expect(document.stdout).toMatch(/^step scope pass document docs\/a\.md: /m);
+    expect(skipped(document.stdout)).toEqual(code);
+    expect(document.code).toBe(0);
+
+    commit(clone, { "read.md": "text\n" }, "a document that a test reads");
+    const tested = await preflight(clone);
+    expect(skipped(tested.stdout)).toEqual(code.filter((name) => name !== "test-linux"));
+    expect(stepLine(tested.stdout, "test-linux")).toBe("step test-linux pass only the tests that read a changed document, 1 files");
+    expect(tested.code).toBe(0);
+
+    commit(clone, { ".factory/check-scope.yaml": table.replace("  - path: docs/\n", "  - path: docs/\n  - path: src/\n"), "src/a.ts": "export {};\n" }, "code that calls itself a document");
+    const changed = await preflight(clone);
+    expect(changed.stdout).toMatch(/^step scope pass code /m);
+    expect(stepLine(changed.stdout, "typecheck")).toBe("step typecheck fail pnpm typecheck exit 1");
+    expect(changed.code).toBe(1);
+  });
+
+  it("fails the accepted step on a list that grew without a reason, and the unused step on a failing command", async () => {
+    const list = (count: number): string => JSON.stringify({ "a.ts": { complexity: { count } } });
+    const { clone } = fixture({ "eslint-suppressions.json": list(1) });
+    commit(clone, { "eslint-suppressions.json": list(2) }, "accept one more");
+    expect(expectFailedRun(await preflight(clone), "accepted")).toBe("step accepted fail fx check accepted exit 1");
+    commit(clone, { "eslint-suppressions.json": list(1), "package.json": packageJson().replace('"unused": "node -e 0"', '"unused": "exit 1"') }, "unused code");
+    expect(expectFailedRun(await preflight(clone), "unused")).toBe("step unused fail pnpm unused exit 1");
   });
 
   it("REQ-043/S-1/AC-3 fails the clean step on an uncommitted file and the merge step when origin/main moved ahead", async () => {

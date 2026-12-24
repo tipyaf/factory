@@ -35,7 +35,7 @@ platform_tests: scripts/macos-integration-tests.txt
 # file that matches no pattern of the whole table starts every check that has a list.
 # The ids are those of .github/workflows/ci.yml, scripts/preflight.ts and box/checks.yaml. A check without a line always runs.
 checks:
-  - ids: [secrets, emails, audit, gitleaks, clean, merge, records, gates, status, accepted]
+  - ids: [secrets, emails, audit, gitleaks, clean, merge, scope, records, gates, status, accepted]
     starts: always
   - ids: [test-linux, test-box]
     starts: tests

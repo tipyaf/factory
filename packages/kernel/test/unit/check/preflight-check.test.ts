@@ -4,13 +4,15 @@ import * as checker from "../../../../../scripts/preflight-check.ts";
 type Problem = string | { readonly message: string };
 type CheckPreflight = (text: string, expected: { readonly head: string; readonly base?: string }) => readonly Problem[];
 
+const NOT_NEEDED = "skip not needed for this change";
+
 const { checkPreflight } = checker as unknown as { readonly checkPreflight: CheckPreflight };
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 const C = "c".repeat(40);
 
-const S1_STEPS = ["clean", "merge", "records", "gates", "typecheck", "lint", "test-linux", "test-macos", "flaky", "shellcheck"];
+const S1_STEPS = ["clean", "merge", "scope", "records", "gates", "accepted", "typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck"];
 const STEPS = [...S1_STEPS, "npx"];
 
 function stepLine(name: string): string {
@@ -63,6 +65,28 @@ describe("preflight block checker", () => {
     }
     const unknown = [...STEPS.map(stepLine), "step deploy pass ok"];
     expect(messages(checkPreflight(block({ lines: unknown }), { head: A })), "a block with an unknown step").not.toEqual([]);
+  });
+
+  const scoped = (kind: string, steps: readonly string[], platform = "darwin"): string =>
+    block({ platform, lines: STEPS.map((name) => (name === "scope" ? `step scope pass ${kind} docs/a.md: no test reads it` : steps.includes(name) ? `step ${name} ${NOT_NEEDED}` : `step ${name} pass ok`)) });
+  const CODE_STEPS = ["typecheck", "lint", "unused", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+
+  it("accepts the steps that a change of documents does not need, on a Mac too", () => {
+    expect(messages(checkPreflight(scoped("document", CODE_STEPS), { head: A }))).toEqual([]);
+    expect(messages(checkPreflight(scoped("tested-document", CODE_STEPS.filter((name) => name !== "test-linux")), { head: A }))).toEqual([]);
+    expect(messages(checkPreflight(scoped("code", ["lint", "shellcheck"]), { head: A }))).toEqual([]);
+  });
+
+  it("refuses tests that a change of code, or of no known kind, says it does not need, and a check that always runs", () => {
+    for (const kind of ["code", "", "documents"]) {
+      const found = messages(checkPreflight(scoped(kind, ["test-linux", "test-macos"]), { head: A }));
+      expect(found).toContain("step test-linux skipped without its reason");
+      expect(found).toContain("step test-macos skipped without its reason");
+    }
+    expect(messages(checkPreflight(scoped("tested-document", ["test-linux"]), { head: A }))).toContain("step test-linux skipped without its reason");
+    for (const always of ["clean", "merge", "records", "gates", "accepted"]) {
+      expect(messages(checkPreflight(scoped("document", [always]), { head: A }))).toContain(`step ${always} skipped without its reason`);
+    }
   });
 
   it("REQ-043/S-2/AC-7 requires the npx step after shellcheck", () => {
