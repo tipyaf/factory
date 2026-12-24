@@ -1,0 +1,79 @@
+# Which checks a change needs (REQ-067; docs/kernel/code-quality.md). `fx check scope` reads this file from the base commit,
+# never from the change. A file that no entry of `documents` covers is code; so are, whatever is written here, a program file,
+# a link, an executable file, this table and every file that steers an agent (CLAUDE.md, AGENTS.md, SKILL.md, .claude/,
+# playbooks/, .factory/rules/).
+format: 1
+
+# The tests that read a document are computed: a test that holds its name. An entry with `tests` gives its own list instead,
+# where tests write invented files of the same name.
+documents:
+  - path: docs/
+  - path: CHANGELOG.md
+  - path: LICENSE
+  - path: SECURITY.md
+  - path: README.md
+    tests: [packages/kernel/test/integration/box/installer.test.ts]
+  - path: box/README.md
+  - path: box/MEASUREMENTS.md
+  - path: .factory/pricing/README.md
+  - path: .factory/requests/
+    tests:
+      - packages/kernel/test/unit/spec/plan-file.test.ts
+      - packages/kernel/test/unit/spec/request.test.ts
+      - packages/kernel/test/unit/spec/story.test.ts
+      - packages/kernel/test/integration/status/plan-command.test.ts
+  - path: .factory/state/
+    tests: []
+  - path: .factory/plan.yaml
+    tests:
+      - packages/kernel/test/unit/spec/plan-file.test.ts
+      - packages/kernel/test/integration/status/plan-command.test.ts
+
+platform_tests: scripts/macos-integration-tests.txt
+
+# `code`: any code. `tests`: code, or a document that a test reads. A list: a changed file matches one of its patterns; a code
+# file that matches no pattern of the whole table starts every check that has a list.
+# The ids are those of .github/workflows/ci.yml, scripts/preflight.ts and box/checks.yaml. A check without a line always runs.
+checks:
+  - ids: [secrets, emails, audit, gitleaks, clean, merge, records, gates, status, accepted]
+    starts: always
+  - ids: [test-linux, test-box]
+    starts: tests
+  - ids: [test-macos, gate-canaries, mutation-dry-run]
+    starts: code
+  - ids: [lint]
+    starts:
+      - "**/*.ts"
+      - "**/*.js"
+      - "**/*.mjs"
+      - "**/*.cjs"
+      - "**/package.json"
+      - "**/tsconfig.json"
+      - tsconfig.base.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - eslint-suppressions.json
+      - .jscpd.json
+      - .jscpd-baseline.json
+      - .gitignore
+      - .nvmrc
+  - ids: [typecheck]
+    starts: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/package.json", "**/tsconfig.json", tsconfig.base.json, pnpm-lock.yaml, pnpm-workspace.yaml, .nvmrc]
+  - ids: [unused]
+    starts: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/package.json", "**/tsconfig.json", tsconfig.base.json, pnpm-lock.yaml, pnpm-workspace.yaml, knip.json, .knip-suppressions.json, stryker.config.json, .gitignore, .nvmrc]
+  - ids: [sast]
+    starts: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", packages/kernel/sast/, .factory/security/, packages/kernel/package.json, box/versions.env]
+  - ids: [supply-chain]
+    starts: ["**/package.json", "**/package.yaml", "**/package.json5", "**/.npmrc", "**/action.yml", "**/action.yaml", "**/.pnpmfile.cjs", pnpm-lock.yaml, pnpm-workspace.yaml, .nvmrc, box/versions.env, .github/, packages/kernel/src/check/supply-chain.ts]
+  - ids: [toolchain-pins]
+    starts: ["**/package.json", pnpm-lock.yaml, .nvmrc, box/versions.env, scripts/check-toolchain-pins.ts, packages/kernel/src/check/toolchain-pins.ts]
+  - ids: [flaky]
+    starts: ["**/*.test.ts"]
+  - ids: [shellcheck]
+    starts: ["**/*.sh", .githooks/]
+  - ids: [npx]
+    starts: ["**/*.sh", "**/*.ts", "**/*.js", "**/*.mjs", "**/package.json", .githooks/, .github/, .factory/profiles/, .claude/settings.json, packages/kernel/playbooks/, box/]
+  - ids: [zizmor]
+    starts: [.github/]
+  - ids: [secret-guard-canaries]
+    starts: [.gitleaks.toml, .githooks/, .github/workflows/ci.yml, scripts/secret-guard-canaries.sh, packages/kernel/src/check/secrets.ts, packages/kernel/src/check/emails.ts, packages/kernel/src/cli/commands/check.ts]
