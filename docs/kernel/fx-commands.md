@@ -86,20 +86,20 @@ usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box up
 
 ## `fx check`
 
-- Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:83`).
-- Usage (captured 2026-12-23, `check.ts:27`):
+- Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:282`).
+- Usage (captured 2026-12-24, `check.ts:28`):
 
 ```
-usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] [--json]
+usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] | fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) [--json]
 ```
 
 | Subcommand | Arguments | Purpose | Source |
 |---|---|---|---|
-| `coverage` | `[<REQ-nnn> ...]` — zero or more request ids; with none, every request of the project is checked (`check.ts:109`) | "every AC is named by a test title, within the budget (REQ-008/S-2)" | `check.ts:80` |
-| `impacted` | `<file> ...` — one or more files; errors with the usage line when none given (`check.ts:31-34`) | "the test files that import, directly or not, the given files (REQ-015/S-3)" | `check.ts:29` |
-| `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:56-59`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:53` |
+| `coverage` | `[<REQ-nnn> ...]` — zero or more request ids; with none, every request of the project is checked (`check.ts:312`) | "every AC is named by a test title, within the budget (REQ-008/S-2)" | `check.ts:279` |
+| `impacted` | `<file> ...` — one or more files; errors with the usage line when none given (`check.ts:46-49`) | "the test files that import, directly or not, the given files (REQ-015/S-3)" | `check.ts:44` |
+| `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:70-74`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:68` |
 
-Options: `--json` is accepted in the command arguments (`check.ts:85`) as well as globally.
+Options: `--json` is accepted in the command arguments (`check.ts:284`) as well as globally.
 
 Three more subcommands come from REQ-057 (added 2026-12-23):
 

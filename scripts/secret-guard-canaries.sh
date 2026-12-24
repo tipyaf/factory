@@ -246,6 +246,13 @@ G commit -qm fine >/dev/null 2>&1
 if PATH="$nogl" git push -q origin main >/dev/null 2>&1; then ko "push without gitleaks"; else ok "push refused without gitleaks"; fi
 G push -q origin main 2>/dev/null && ok "clean push" || ko "clean push"
 
+# A commit that origin/main holds is never judged, also when the push goes to another remote:
+# here an empty one, which holds nothing that `--without-remote` could leave out.
+echo published >published.txt && G add published.txt
+G -c user.email="$private" commit -q --no-verify -m published && G push -q --no-verify origin main
+git init -q --bare "$work/mirror.git" && G remote add mirror ../mirror.git
+G push -q mirror main >/dev/null 2>&1 && ok "push to another remote does not judge origin/main" || ko "push to another remote judges origin/main"
+
 echo
 if [ "$failures" -ne 0 ]; then echo "$failures canary check(s) failed."; exit 1; fi
 echo "All canary checks passed."
