@@ -13,12 +13,15 @@ UN-33 and lot 3.6. Today a request folder is written by hand, with a number that
 The same lot carries improvement 7 of the [W2 review](../../../docs/bootstrap/reviews/W2.md#7-rulings-and-decisions): a request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite.
 
 ### How the factory knows whether a screen changes
-The kernel has no notion of a screen today, and the intake agent is W4. So the answer comes, in this order, from the request's front matter (`screens`), from the user's answer to one question, or from the project configuration (a component with `has_screens: false` has no screen). Without any of these it is a doubt, and the user is asked.
+The kernel has no notion of a screen today, and the intake agent is W4. So the answer comes, in this order, from the request's front matter (`screens`), from the user's answer to one question, or from the project configuration (every component of the request declares `has_screens: false`). Without any of these it is a doubt, and the user is asked. The answer is recorded with its source: the request, the user's answer or the components.
+
+One rule backs the answer: a bug that skips design has no story on a component that declares `has_screens: true`. The specs gate and the breakdown gate refuse such a story; nothing is skipped silently. A component that declares nothing is not refused.
 
 ## Scope
 - S-1: `fx request new` creates a request folder that passes `fx spec check`, with a number that is unused on every branch and in the plan.
-- S-2: the design step of a bug follows the screen decision, in the breakdown and in the scheduler, with the skip recorded and the doubt asked.
-- S-3: the specs gate refuses a W3 to W6 request that names neither its probe nor the reason why it needs none.
+- S-2: the gates of a bug follow the screen decision, with the skip and its source recorded, and a story on a component with screens refused.
+- S-3: a doubt leaves one question to the user, and `fx spec breakdown` and the scheduler follow the decision.
+- S-4: the specs gate refuses a W3 to W6 request that names neither its probe nor the reason why it needs none.
 
 ## Out of scope
 - The intake agent, classification, dialogue and triage (W4). The command takes what it is given.
@@ -30,16 +33,17 @@ The kernel has no notion of a screen today, and the intake agent is W4. So the a
 
 ## Stories
 - S-1 — `fx request new` creates a request
-- S-2 — The design step of a bug follows whether a screen changes
-- S-3 — The specs gate asks for the probe or its reason
+- S-2 — The gates of a bug follow whether a screen changes
+- S-3 — A doubt asks the user, and the scheduler waits for the answer
+- S-4 — The specs gate asks for the probe or its reason
 
 ## Notes
 **Items this request cites**: SEC-061
 
 **Probe**: probe.md
 
-**Build order.** S-1, then S-2; S-3 is independent. Built after the merges of the security correction of audit A2 and of REQ-065, which change `src/cli/commands/request.ts`, `spec-check.ts`, `story/config.ts`, `loop/planner.ts` and `loop/question.ts`.
+**Build order.** S-1, S-2, then S-3; S-4 is independent. Built after the merges of the security correction of audit A2 and of REQ-065, which change `src/cli/commands/request.ts`, `spec-check.ts`, `story/config.ts` and `loop/planner.ts`.
 
-**By hand in the pull request** (no agent writes them): `has_screens: false` on `kernel`, `spike` and `core` in `.factory/project.yaml`; one amendment line in ADR-0033, whose sentence "design remains the only entry point to execution" is amended by the user's decision of 2026-12-22 (design 07 holds it already).
+**By hand in the pull request** (no agent writes them): `has_screens: false` on `kernel`, `spike` and `core` in `.factory/project.yaml`; in `docs/bootstrap/02-spec-format.md`, the component key `has_screens` and the step `design_skipped`; one amendment line in ADR-0033, whose sentence "design remains the only entry point to execution" is amended by the user's decision of 2026-12-22 (design 07 holds it already).
 
-**Older requests.** S-3 applies when a specs gate runs. A request of W3 that is amended later adds one line.
+**Older requests.** S-4 applies when a specs gate runs. A request of W3 that is amended later adds one line.
