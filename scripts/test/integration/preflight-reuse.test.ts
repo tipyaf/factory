@@ -157,6 +157,22 @@ describe("preflight.sh", () => {
     expect(calls).toEqual(mac ? reduced : full);
   });
 
+  it("repeats the changed component tests 3 times also when it relies on a request check", () => {
+    const { root } = repository(FILES);
+    const unit = "packages/kernel/test/unit/changed.test.ts";
+    const integration = "packages/kernel/test/integration/story/changed.test.ts";
+    write(root, unit, "");
+    write(root, integration, "");
+    const checked = commit(root, "tests");
+    recorded(root, record(checked));
+    const { block, calls } = preflight(root);
+    expect(block.includes(`relies request-check REQ-9 ${checked}`)).toBe(mac);
+    expect(block).toContain("step flaky pass 2 files, 3 runs each");
+    const runs = (call: string): number => calls.filter((line) => line === call).length;
+    expect(runs(`exec vitest run ${unit}`)).toBe(3);
+    expect(runs(`exec vitest run -c vitest.integration.config.ts ${integration}`)).toBe(3);
+  });
+
   it("runs everything without a request check of this code", () => {
     const { root } = repository(FILES);
     const { block, calls } = preflight(root);

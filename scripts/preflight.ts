@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanRepository } from "./npx-check.ts";
 import { skipAllowed, STEP_NAMES, type StepStatus } from "./preflight-check.ts";
-import { findReliance, outsideRequestCheck, reducedRun, reliesLine, type ReducedRun, type Reliance } from "./request-reuse.ts";
+import { findReliance, reducedRun, reliesLine, type ReducedRun, type Reliance } from "./request-reuse.ts";
 import { integrationTestFiles, readMacosList } from "./test-platform.ts";
 
 /**
@@ -15,8 +15,9 @@ import { integrationTestFiles, readMacosList } from "./test-platform.ts";
  * Writes nothing in the repository.
  *
  * On macOS, when a passing request check exists for the same code (scripts/request-reuse.ts, which also says what that
- * gives up), test-linux and test-macos run only the host tests and scripts/test, each file once, and flaky repeats only
- * those of them that changed. The block then names that request check. Any doubt is the full run, its reason on stderr.
+ * gives up), test-linux and test-macos run only the host tests and scripts/test, each file once. The block then names that
+ * request check. Any doubt is the full run, its reason on stderr. flaky never relies on it: one pass says nothing of a
+ * flaky test, so every changed test file still runs 3 times.
  */
 
 export interface StepResult {
@@ -228,7 +229,7 @@ class Checks {
     return platform === "darwin" ? this.script("test-macos", "test:macos", ["test:macos"]) : outcome("test-macos", "skip", "not macOS");
   }
 
-  flaky(platform: string, relied: boolean): StepResult {
+  flaky(platform: string): StepResult {
     let tests = this.changed("AMR").filter((path) => path.endsWith(".test.ts"));
     const listFile = join(this.root, "scripts", "macos-integration-tests.txt");
     if (platform !== "darwin" && existsSync(listFile)) {
@@ -236,10 +237,6 @@ class Checks {
       tests = tests.filter((path) => !macOnly.has(path));
     }
     if (tests.length === 0) return outcome("flaky", "skip", "no test file changed");
-    if (relied) {
-      tests = tests.filter(outsideRequestCheck);
-      if (tests.length === 0) return outcome("flaky", "pass", "no host test and no scripts/test file changed; the rest relied on the request check");
-    }
     const failures: string[] = [];
     for (const file of tests) {
       const config = file.split("/").includes("integration") ? ["-c", "vitest.integration.config.ts"] : [];
@@ -296,7 +293,7 @@ function main(args: readonly string[]): number {
     checks.script("typecheck", "typecheck", ["typecheck"]),
     checks.script("lint", "lint", ["lint"]),
     ...checks.testSteps(platform, relied?.run),
-    checks.flaky(platform, relied !== undefined),
+    checks.flaky(platform),
     checks.shellcheck(),
     checks.npx(),
   ];
