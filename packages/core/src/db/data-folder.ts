@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DataPathEntry, DataPathFacts } from "../rules/data-path.ts";
+import type { EntryFacts } from "../rules/socket.ts";
 
 export const DATABASE_FILE = "factory.db";
 
@@ -12,6 +13,13 @@ export function lstat(path: string): Stats | undefined {
     if (error instanceof Error && "code" in error && (error.code === "ENOTDIR" || error.code === "ELOOP")) return undefined;
     throw error;
   }
+}
+
+export function readEntry(path: string): EntryFacts | null {
+  const stats = lstat(path);
+  if (stats === undefined) return null;
+  const kind = stats.isSocket() ? "socket" : stats.isFile() ? "file" : stats.isSymbolicLink() ? "link" : "other";
+  return { path, kind, mode: stats.mode & 0o777, links: stats.nlink };
 }
 
 function entryOf(name: DataPathEntry["name"], path: string): DataPathEntry[] {

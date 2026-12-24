@@ -3,8 +3,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, withTempWorkspace } from "../../support/temp-workspace.ts";
 
-// The copies leave out the real kernel tests, so `pnpm test` inside a copy runs only the files written here.
-const OMIT = { omit: ["packages/kernel/test"] } as const;
+// The copies leave out the real tests of every package, so `pnpm test` inside a copy runs only the files written here. The
+// host tests of core open a socket, which the sandbox of a request check refuses.
+const OMIT = { omit: ["packages/kernel/test", "packages/core/test", "packages/spike/test"] } as const;
 
 async function write(dir: string, path: string, content: string): Promise<void> {
   const full = join(dir, path);

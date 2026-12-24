@@ -55,7 +55,6 @@ function workdirProblem(facts: ContainerFacts): string | null {
 
 function memoryProblem({ container, machineMemory }: ContainerFacts): string | null {
   if (container === undefined) return null;
-  if (container.memoryBytes === null) return "runner.memory_mb is not set; a container run needs it";
   if (machineMemory === undefined || container.maxRuns * container.memoryBytes <= machineMemory) return null;
   return `${String(container.maxRuns)} runs of ${String(container.memoryBytes)} bytes are above the ${String(machineMemory)} bytes of the machine`;
 }

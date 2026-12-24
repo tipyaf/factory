@@ -4,7 +4,7 @@ import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { openCopy, type ExportedLine } from "../db/database.ts";
 import { createPrivate, lstat, readDataPath } from "../db/data-folder.ts";
 import { parseStateFile, type Outcome, type RecordKind, type RecordLine } from "../rules/boundary.ts";
-import { compareLines, entryPath, exportFile, lineSets, projectEntryProblems, recordEntry, unknownEntry } from "../rules/compare.ts";
+import { compareLines, entryPath, exportFile, exportNameProblems, lineSets, projectEntryProblems, recordEntry, unknownEntry } from "../rules/compare.ts";
 import { exportTargetProblems } from "../rules/data-path.ts";
 import type { EntryKind } from "../rules/sources.ts";
 import { readSources } from "./importer.ts";
@@ -64,6 +64,8 @@ export function runExport(call: Call): Outcome {
   const unsafe = exportTargetProblems(readDataPath(target, call.home), lstat(target) !== undefined, process.versions["sqlite"] ?? "0");
   if (unsafe.length > 0) return refused(unsafe);
   if (read.lines.length === 0) return refused([{ code: "EXPORT_EMPTY", message: "the copy has no record", line: 1 }]);
+  const unnamed = exportNameProblems(read.lines);
+  if (unnamed.length > 0) return refused(unnamed);
   const files = writeExport(target, read.lines);
   const lines = read.lines.length;
   return { values: { files, lines }, text: `files ${String(files)}, lines ${String(lines)}`, problems: [] };

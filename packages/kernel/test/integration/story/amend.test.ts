@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { realGit } from "../../support/failing-git.ts";
 import { NPM_SECRET } from "../../support/fake-secrets.ts";
 import * as architect from "../../support/architect-repo.ts";
 import * as planner from "../../support/planner-repo.ts";
@@ -23,7 +24,6 @@ import {
   type FakeClaude,
   type StoryRepo,
 } from "../../support/story-repo.ts";
-import { run } from "../../support/temp-workspace.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const AMENDMENTS = ".factory/state/amendments.jsonl";
@@ -159,7 +159,6 @@ const REVIEWED_AND_VERIFIED = `${(PROJECT_FILES[".factory/project.yaml"] ?? "").
  * scan, it appends `record` to the steps and leaves a file `done`. It then runs the real git.
  */
 async function racingGit(root: string, record: Readonly<Record<string, unknown>>): Promise<string> {
-  const real = (await run("/bin/sh", ["-c", "command -v git"], root)).stdout.trim();
   const bin = join(root, "..", "bin");
   await mkdir(bin);
   await writeFile(join(bin, "line"), `${JSON.stringify(record)}\n`);
@@ -168,7 +167,7 @@ async function racingGit(root: string, record: Readonly<Record<string, unknown>>
     `case " $* " in *" show "*)`,
     `  if [ -s "${join(root, AMENDMENTS)}" ] && [ ! -e "${bin}/done" ]; then : > "${bin}/done"; cat "${bin}/line" >> "${join(root, STEPS)}"; fi;;`,
     "esac",
-    `exec "${real}" "$@"`,
+    `exec "${realGit()}" "$@"`,
     "",
   ].join("\n");
   await writeFile(join(bin, "git"), script, { mode: 0o755 });

@@ -15,10 +15,10 @@ function indexOf(line: number | undefined): number {
 }
 
 describe("REQ-049/S-7 the recorded equivalents carry the text of their line", () => {
-  it("REQ-049/S-7/AC-5 each of the 69 entries holds a line of its file, and its line when the text repeats", () => {
+  it("REQ-049/S-7/AC-5 each of the 68 entries holds a line of its file, and its line when the text repeats", () => {
     const { entries, problems } = readEquivalents(readFileSync(join(repoRoot, EQUIVALENT_FILE), "utf8"));
     expect(problems).toEqual([]);
-    expect(entries).toHaveLength(69);
+    expect(entries).toHaveLength(68);
     for (const entry of entries) {
       const where = `${entry.file}:${String(entry.line)} ${entry.mutator} ${entry.replacement}`;
       expect(typeof entry.text, where).toBe("string");

@@ -23,7 +23,7 @@ components:
     path: packages/core
     stack_profile: profiles/node-ts.yaml
     business_logic: ["src/rules/**"]
-    io: ["src/db/**", "src/import/**", "src/cli/**", "src/index.ts"]
+    io: ["src/db/**", "src/import/**", "src/api/**", "src/cli/**", "src/index.ts"]
 agents:                         # ADR-0063: model and effort per agent; playbook headers give the defaults
   test-author: { model: opus@latest, effort: medium, cache_ttl: 5m }   # 5-minute cache trial of lots 2.3 and 2.4 (docs/bootstrap/03-waves.md); the reviewer keeps the current TTL, its trial runs then
   developer:   { model: sonnet@latest, effort: medium, cache_ttl: 5m }

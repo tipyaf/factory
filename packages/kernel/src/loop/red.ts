@@ -136,10 +136,10 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
   const files = await storyTestPaths(context, worktree);
-  const { results, output, refused, unreadable } = await readStoryRun(context, worktree, files);
+  const { results, output, refused, unreadable, runs } = await readStoryRun(context, worktree, files);
   if (refused.length > 0) return { problems: refused, output };
   const checks = await runTestChecks(context, worktree);
-  const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, testRun: { files, unreadable }, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
+  const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, testRun: { files, unreadable, runs }, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
   return { problems: [...problems, ...(await redLint(worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };
 }
 

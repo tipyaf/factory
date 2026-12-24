@@ -80,4 +80,4 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | ADR | Subject | Status |
 |---|---|---|
 | [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
-| [0073](ADR-0073-runner-container-exceptions.md) | Runner container: no image, a root made from the machine's own folders, and one exception on `/proc` | Proposed (2026-12-23), to accept when lot 3.3 is built and its box proof is recorded |
+| [0073](ADR-0073-runner-container-exceptions.md) | Runner container: no image, a root made from the machine's own folders, and one exception on `/proc` | Accepted (user, 2026-12-23) |

@@ -9,6 +9,8 @@ import { readMutationSetting, type MutationSetting } from "../story/review.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
+import { readTestReport } from "../story/test-report.ts";
+import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
 import type { StoryContext } from "./story-context.ts";
 import { makeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
@@ -110,70 +112,56 @@ export async function storyTestPaths(context: StoryContext, worktree: string): P
   return storyTestFiles({ naming, changed, testDir }).filter((path) => existing.has(path) && !isHostTest(path, context.componentPath));
 }
 
-interface JsonReport {
-  readonly testResults?: readonly {
-    readonly name: string;
-    readonly status: string;
-    readonly message?: string;
-    readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[];
-  }[];
-}
-
-/** The report of a runner's text; undefined when the text is not a JSON object. */
-function parseReport(text: string): JsonReport | undefined {
-  try {
-    const report: unknown = JSON.parse(text);
-    return typeof report === "object" && report !== null && !Array.isArray(report) ? report : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Runs the given test files with every runner and returns one result per file; `output` is the runners' text.
  * A refused runner gives a problem in `refused` and no result: its report is not read. A runner whose report
- * cannot be read or is not a JSON object is named in `unreadable`; a runner that wrote no report only gives no result.
+ * cannot be read or has a wrong shape is named in `unreadable`; a runner that wrote no report only gives no result.
+ * `runs` holds each other runner with its exit code, its text and the files its report names (REQ-064/S-1).
  */
 export async function readStoryRun(
   context: StoryContext,
   worktree: string,
   files: readonly string[],
-): Promise<{ results: TestFileResult[]; output: string; refused: Problem[]; unreadable: string[] }> {
+): Promise<{ results: TestFileResult[]; output: string; refused: Problem[]; unreadable: string[]; runs: RunnerRun[] }> {
   const results: TestFileResult[] = [];
   let output = "";
   const refused: Problem[] = [];
   const unreadable: string[] = [];
-  if (files.length === 0) return { results, output, refused, unreadable };
+  const runs: RunnerRun[] = [];
+  if (files.length === 0) return { results, output, refused, unreadable, runs };
   const real = await realpath(worktree);
   const scratch = await makeCommandTempDir("fx-tests-");
   try {
     for (const [index, { name, command: line }] of (await namedTestRunners(context)).entries()) {
       const report = join(scratch, `report-${String(index)}.json`);
-      const command = line.replace("{files}", files.join(" "));
-      const run = await runSandboxed(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree, { root: context.root, scratch });
+      const command = withoutCoverageSetting(line).replace("{files}", files.join(" "));
+      const run = await runSandboxed(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`, "--coverage.enabled=false"], worktree, { root: context.root, scratch });
       output += run.output;
       if (run.code === REFUSED_EXIT) {
         refused.push(testRunRefused(name, run.output));
         continue;
       }
       const text = await readFile(report, "utf8").catch((error: unknown) => ((error as NodeJS.ErrnoException).code === "ENOENT" ? "{}" : undefined));
-      const parsed = text === undefined ? undefined : parseReport(text);
+      const parsed = text === undefined ? undefined : readTestReport(text);
       if (parsed === undefined) {
         unreadable.push(name);
         continue;
       }
+      runs.push({ name, code: run.code, output: run.output, files: parsed.testResults?.map((file) => relative(real, file.name)) });
       for (const file of parsed.testResults ?? []) {
         const path = relative(real, file.name);
         const tests = (file.assertionResults ?? []).map((test) => ({ title: test.title ?? test.fullName ?? "", status: test.status }));
         const message = file.message ?? "";
-        results.push(tests.length === 0 && file.status === "failed" && message !== "" ? { file: path, loadError: message, tests } : { file: path, tests });
+        const hidden = file.status === "failed" && tests.length > 0 && !tests.some((test) => test.status === "failed");
+        if (hidden) results.push({ file: path, fileError: message === "" ? "no message in the report" : message, tests });
+        else results.push(tests.length === 0 && file.status === "failed" && message !== "" ? { file: path, loadError: message, tests } : { file: path, tests });
       }
     }
   } finally {
     await rm(scratch, { recursive: true, force: true });
     await rm(join(worktree, ".vitest"), { recursive: true, force: true });
   }
-  return { results, output, refused, unreadable };
+  return { results, output, refused, unreadable, runs };
 }
 
 /** `readStoryRun` for the steps that cannot go on without every report. */
@@ -181,10 +169,10 @@ export async function runStoryTests(
   context: StoryContext,
   worktree: string,
   files: readonly string[],
-): Promise<{ results: TestFileResult[]; output: string; refused: Problem[] }> {
-  const { results, output, refused, unreadable } = await readStoryRun(context, worktree, files);
+): Promise<{ results: TestFileResult[]; output: string; refused: Problem[]; runs: RunnerRun[] }> {
+  const { results, output, refused, unreadable, runs } = await readStoryRun(context, worktree, files);
   if (unreadable.length > 0) throw new Error(`the report of the test command cannot be read: ${unreadable.join(", ")}`);
-  return { results, output, refused };
+  return { results, output, refused, runs };
 }
 
 /** Imports of every `.ts` file under the component's `src/` and `test/` folders, by worktree path. */

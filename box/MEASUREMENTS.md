@@ -134,8 +134,8 @@ Other machines, not tested: WSL2 (Windows): the host is reachable from the VM th
 Run on 2026-12-23 in the box, on the kernel of commit `2e2ff941`, with `box/tests/container-proof.sh`. **Result: PASS, 50 lines of 50.** The lines marked `control` do the same act where nothing forbids it, so a refusal is not a test that could not fail. No paid run and no login were used: the engine is the real Claude Code, and its API is a fake one on the box's loopback.
 
 - **Replaced for the proof**, in the kernel's process only: the answer of the DNS, the place a tunnel goes to, and the certificate the engine trusts for it. One check runs with nothing replaced: the engine's place gets an answer of the real host, with no login sent.
-- **Not proved here**: a real story in a container, from red to landed. It is a paid run and needs a login renewed in the box.
-- **Memory**: 168 MB at its highest, for one short run against the fake API. This says nothing about a story that runs a type check and tests, so `runner.memory_mb` keeps no default, and a container run without it is refused.
+- **Not proved by this script**: a real story in a container, from red to landed. It ran later the same day, see "A real story in the container" below.
+- **Memory**: 168 MB at its highest, for one short run against the fake API. This says nothing about a story that runs a type check and tests; that measure is below.
 
 ```
 date 2026-12-23T18:24:28Z; kernel 6.8.0-155-generic; podman version 4.9.3; bubblewrap 0.13.1; crun version 1.14.1; claude 2.1.307 (Claude Code); node v26.14.0
@@ -201,6 +201,35 @@ ok    8 the container and the run folder of the other checkout stay
 ok    8 its own next start removes them
 PASS: every check of the container runner holds
 ```
+
+### Memory of a container run
+
+Measured on 2026-12-23 on `a51b8275`, in a container started by the kernel (2 CPU, limit 8192 MB), memory read every 100 ms. "Held" is what the system cannot take back.
+
+| Command in the container | Held | `memory.peak` | Time | Result |
+|---|---|---|---|---|
+| `pnpm typecheck` | 612 MB | 663 MB | 2 s | passes |
+| `pnpm test:linux` | 3885 MB | 3970 MB | 537 s | no memory kill; 1613 unit tests pass; integration: 601 pass, 28 fail, 24 skipped |
+
+The 28 failures are in 18 files, 15 of them host tests, which the loop does not give to an agent. Causes seen: `/usr/bin/bwrap` is not owned by root in the user namespace, the `.git` folder of the main checkout is not mounted, `/var/tmp` and the home folder are not writable.
+
+**Default of `runner.memory_mb`: 4608** = 3970, plus about 170 for the engine, plus a margin of 11 %. Two containers (the default of `max_containers`) take 9216 MB of the 9922 MB of the box; with 5120 the box would refuse two.
+
+### A real story in the container
+
+REQ-063/S-1, run on 2026-12-23 in the box on `a51b8275`, real login, `runner: container` for the three agents of the story, set in the box's clone only. **Result: from red to landed in 272 s, each agent at its first attempt, no finding.** The same loop had passed just before with the fake API, for 0 USD.
+
+| Agent | Model | Time | Cost | `memory.peak` |
+|---|---|---|---|---|
+| verifier of the specs gate, `direct` | opus 5.6 | 23 s | 0.17 USD | not measured |
+| test author, container | opus 5.6 | 21 s | 0.16 USD | 326 MB |
+| developer, container | sonnet 5.6 | 65 s | 0.10 USD | 2155 MB |
+| reviewer, container | opus 5.6 | 29 s | 0.23 USD | 737 MB |
+
+- Total 0.65 USD, computed by the kernel at list price; the cost caps use this figure. The engine reported 0.75: in a container it does not know the price of Sonnet 5.6 and counted the developer at twice its price (0.19).
+- In a container the engine gave these runs a window of 200,000 tokens and at most 32,000 of output, against 1,000,000 and 128,000 for a `direct` run of the same day (row N-44 of the debt register).
+- The containers had no network of their own; the proxy opened 9 tunnels, all to `api.anthropic.com:443`, and refused none.
+- **Not proved by this run**: a finding with its proof, a fix round, a second attempt, and a story whose tests start `fx`: on Linux such a story cannot go green, in a container or not (row N-42 of the debt register).
 
 ## ARTEX ideas (read only, no code read or copied; AGPL)
 

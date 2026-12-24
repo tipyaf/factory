@@ -39,8 +39,7 @@ const OBJECT_GUARD = 'typeof raw === "object" && raw !== null';
 type Expected = readonly [string, number, string, string, string];
 
 const EXPECTED: readonly Expected[] = [
-  [DISPUTE, 272, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
-  [DISPUTE, 220, "StringLiteral", STRYKER_TEXT, 'input.sources[first.file] ?? ""'],
+  [DISPUTE, 231, "StringLiteral", STRYKER_TEXT, 'input.sources[file] ?? ""'],
   [RUN, 69, "LogicalOperator", "(!read.ok || projectText === undefined) && componentId === undefined", RUN_GUARD],
   [RUN, 69, "LogicalOperator", "!read.ok && projectText === undefined", RUN_GUARD],
   [RUN, 69, "ConditionalExpression", "false", RUN_GUARD],
@@ -132,7 +131,7 @@ describe("recorded equivalent mutants", () => {
   it("REQ-017/S-4/AC-1 the file is valid and holds the dispute.ts entry", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    const entry = entries.find((item) => item.file === DISPUTE && item.line === 272);
+    const entry = entries.find((item) => item.file === DISPUTE && item.line === 231);
     expect(entry?.mutator).toBe("StringLiteral");
     expect(entry?.replacement).toBe('"Stryker was here!"');
     expect(entry?.reason.trim().length).toBeGreaterThanOrEqual(10);
@@ -151,10 +150,10 @@ describe("recorded equivalent mutants", () => {
     }
   });
 
-  it("REQ-019/S-6/AC-1 the file is valid and holds the 60 entries and the 9 copies of twin survivors", () => {
+  it("REQ-019/S-6/AC-1 the file is valid and holds the 59 entries and the 9 copies of twin survivors", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(EXPECTED).toHaveLength(69);
+    expect(EXPECTED).toHaveLength(68);
     const recorded = entries.map((entry) => keyOf(entry.file, entry.line, entry.mutator, entry.replacement));
     const expected = EXPECTED.map((row) => rowKey(row));
     expect([...recorded].sort()).toEqual([...expected].sort());
@@ -170,13 +169,13 @@ describe("recorded equivalent mutants", () => {
     }
   });
 
-  it("REQ-024/S-3/AC-1 the file holds the 69 entries, and none for gate/run.ts line 102", () => {
+  it("REQ-024/S-3/AC-1 the file holds the 68 entries, and none for gate/run.ts line 102", () => {
     const { entries, problems } = readEquivalents(read(EQUIVALENT_FILE));
     expect(problems).toEqual([]);
-    expect(entries).toHaveLength(69);
+    expect(entries).toHaveLength(68);
     const stale = entries.filter((entry) => entry.file === RUN && entry.line === 102 && entry.mutator === "ArrayDeclaration");
     expect(stale).toEqual([]);
     expect(entries.some((entry) => entry.file === RUN && entry.line === 121 && entry.mutator === "ArrayDeclaration")).toBe(true);
-    expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 272 && entry.mutator === "StringLiteral")).toBe(true);
+    expect(entries.some((entry) => entry.file === DISPUTE && entry.line === 231 && entry.mutator === "StringLiteral")).toBe(true);
   });
 });
