@@ -21,7 +21,8 @@ Exposed: the owner, who waits and pays for checks that cannot find anything, and
 - Three kinds. *Document*: no code check. *Document read by a test*: the tests that name it. *Code*: everything; also the kind of every file the table does not name and of every file that steers an agent.
 - `fx check accepted` refuses a list of accepted findings that grew since the base commit without a written reason.
 - `fx box ci` follows the same table.
-- By hand, in the pull request of the build: Knip, jscpd and two ESLint rules with their settings and lists, and the use of the table in the preflight, hosted CI and the merge script.
+
+Done by hand, in the pull request of the build: Knip, jscpd and two ESLint rules with their settings and lists, and the use of the table in the preflight, hosted CI and the merge script.
 
 ## Out of scope
 - SonarQube, dependency-cruiser, Fallow, `eslint-plugin-sonarjs`, line coverage (study of 2026-12-24).
