@@ -217,3 +217,20 @@ export async function chmodInside(base: string, path: string, change: (mode: num
     }
   });
 }
+
+/** The folder of the files an agent hands to the kernel. Git ignores it, so nothing else clears it between two runs. */
+const HANDOFF_FOLDER = ".fx";
+
+/** Removes the handoff file or folder `path` (under `.fx`) of `worktree`; a link or a file that stands for `.fx` itself goes too. */
+export async function clearHandoff(worktree: string, path: string): Promise<void> {
+  const { kind } = await entryInside(worktree, HANDOFF_FOLDER);
+  if (kind !== "folder" && kind !== "absent") await removeInside(worktree, HANDOFF_FOLDER);
+  await removeInside(worktree, path);
+}
+
+/** Reads the handoff file `path` (under `.fx`) of `worktree`, then removes it; `undefined` when it is no regular file or lies behind a link. */
+export async function takeHandoff(worktree: string, path: string): Promise<string | undefined> {
+  const text = await readTextInside(worktree, path);
+  await clearHandoff(worktree, path);
+  return text;
+}

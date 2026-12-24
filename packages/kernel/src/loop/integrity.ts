@@ -1,5 +1,3 @@
-import { chmod, stat } from "node:fs/promises";
-import { join } from "node:path";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -9,8 +7,9 @@ import { compareHostTests, compareTests, digestProblems, redBaseline, testsFinge
 import type { TestsRecord } from "../story/steps.ts";
 import { hostFolder, isHostTest } from "../story/host-tests.ts";
 import { branchProblems } from "../story/land.ts";
+import { chmodInside } from "./inside.ts";
 import type { StoryContext } from "./story-context.ts";
-import { filesUnder, fingerprintFiles } from "./worktree.ts";
+import { filesUnder, fingerprintFiles, fingerprintLink } from "./worktree.ts";
 
 /** Whether the worktree is on the story branch, still holding the commits of `before` (FIX-70). Two git calls. */
 export async function checkStoryBranch(context: StoryContext, before?: string): Promise<Problem[]> {
@@ -51,49 +50,39 @@ export async function checkIntegrity(context: StoryContext): Promise<Problem[]> 
   }
   return [
     ...testProblems,
-    ...compareHostTests(await headHostFingerprints(context), hostCurrent),
+    ...compareHostTests((await committedFingerprints(worktree, "HEAD", hostFolder(component), () => true)) ?? {}, hostCurrent),
   ];
+}
+
+const LINK_MODE = "120000";
+
+/** The fingerprints `fingerprintFiles` gives for the files of `folder` at `commit`, a link by its own text; undefined when the commit or one of them cannot be read. */
+async function committedFingerprints(cwd: string, commit: string, folder: string, keep: (path: string) => boolean): Promise<Record<string, string> | undefined> {
+  const listed = await git(["ls-tree", "-r", "-z", commit, "--", folder], cwd);
+  if (listed.code !== 0) return undefined;
+  const fingerprints: Record<string, string> = {};
+  for (const line of listed.stdout.split("\0").filter((entry) => entry !== "")) {
+    const path = line.slice(line.indexOf("\t") + 1);
+    if (!keep(path)) continue;
+    const shown = await git(["show", `${commit}:${path}`], cwd);
+    if (shown.code !== 0) return undefined;
+    fingerprints[path] = line.startsWith(LINK_MODE) ? fingerprintLink(shown.stdout) : fingerprintText(shown.stdout);
+  }
+  return fingerprints;
 }
 
 /** Fingerprints of the test files at `commit`, host tests left out; undefined when the commit or one of them cannot be read. */
 export async function committedTests(context: StoryContext, commit: string): Promise<Record<string, string> | undefined> {
-  const listed = await git(["ls-tree", "-r", "--name-only", "-z", commit, "--", testDir(context)], context.root);
-  if (listed.code !== 0) return undefined;
-  const fingerprints: Record<string, string> = {};
-  for (const path of listed.stdout.split("\0").filter((line) => line !== "" && !isHostTest(line, context.componentPath))) {
-    const shown = await git(["show", `${commit}:${path}`], context.root);
-    if (shown.code !== 0) return undefined;
-    fingerprints[path] = fingerprintText(shown.stdout);
-  }
-  return fingerprints;
+  return committedFingerprints(context.root, commit, testDir(context), (path) => !isHostTest(path, context.componentPath));
 }
 
 function withoutHost(map: Readonly<Record<string, string>>, component: string): Record<string, string> {
   return Object.fromEntries(Object.entries(map).filter(([path]) => !isHostTest(path, component)));
 }
 
-/** Fingerprints of the host test files at the story branch's `HEAD`. */
-async function headHostFingerprints(context: StoryContext): Promise<Record<string, string>> {
-  const worktree = context.names.worktree;
-  const listed = await git(["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", hostFolder(context.componentPath)], worktree);
-  const fingerprints: Record<string, string> = {};
-  for (const path of listed.stdout.split("\0").filter((line) => line !== "")) {
-    const shown = await git(["show", `HEAD:${path}`], worktree);
-    if (shown.code === 0) fingerprints[path] = fingerprintText(shown.stdout);
-  }
-  return fingerprints;
-}
-
 async function setWritable(context: StoryContext, writable: boolean): Promise<void> {
   const worktree = context.names.worktree;
-  for (const path of await filesUnder(worktree, testDir(context))) {
-    const full = join(worktree, path);
-    const mode = await stat(full).then(
-      (info) => info.mode & 0o777,
-      () => undefined,
-    );
-    if (mode !== undefined) await chmod(full, writable ? mode | 0o200 : mode & ~0o222);
-  }
+  for (const path of await filesUnder(worktree, testDir(context))) await chmodInside(worktree, path, (mode) => (writable ? mode | 0o200 : mode & ~0o222));
 }
 
 /** Makes the test files read-only on disk and gives the developer run's paths. */
