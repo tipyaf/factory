@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareCopies } from "../../copies.ts";
+import { compareCopies } from "../../../../../scripts/copies.ts";
 
 const list = (fingerprints: Record<string, number>): string => JSON.stringify({ version: 2, fingerprints });
 
