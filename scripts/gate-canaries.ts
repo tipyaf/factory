@@ -3,8 +3,8 @@
  * and compares the real exit code (and, for a bad fixture, the problem code) with what the fixture expects.
  * Run from the repository root: `node scripts/gate-canaries.ts`.
  */
-import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -21,6 +21,12 @@ interface Canary {
   /** A profile check run with `sh -c` on a fixture written at run time, instead of an `fx` command. */
   readonly check?: string;
   readonly files?: Readonly<Record<string, string>>;
+  /** Files of the current folder copied into the fixture: the real settings of a tool. */
+  readonly settings?: readonly string[];
+  /** Links to the current folder put into the fixture. */
+  readonly links?: readonly string[];
+  /** Texts that the output of `check` must hold: one for each kind of defect in the fixture. */
+  readonly output?: readonly string[];
 }
 
 const CANARIES: readonly Canary[] = [
@@ -39,6 +45,72 @@ const TEST_FILE = "packages/app/test/a.test.ts";
 const GOOD_TEST = 'it("REQ-001/S-1/AC-1 adds", () => {});\n';
 // Assembled from parts so that no committed file holds the pattern the profile and check-tests.ts refuse.
 const BAD_TEST = `${"it." + "skip" + "("}"REQ-001/S-1/AC-1 adds", () => {});\n`;
+
+const KERNEL_SOURCE = "packages/kernel/src";
+const AREA = `${KERNEL_SOURCE}/area.ts`;
+const sum = (name: string, lines: readonly string[]): string => `export function ${name}(value: number): number {\n  let total = value;\n${lines.join("\n")}\n  return total;\n}\n`;
+const steps = (count: number, line: (step: number) => string): string[] => Array.from({ length: count }, (_, step) => `  ${line(step)}`);
+const SMALL = sum("small", ["  total += 1;"]);
+const COPIED = steps(20, (step) => `total += value * ${String(step)};`);
+const NO_COPIES = `${JSON.stringify({ version: 2, fingerprints: {} })}\n`;
+const NO_SUPPRESSIONS = `${JSON.stringify({ version: 1, suppressions: {} })}\n`;
+const MANIFEST = `${JSON.stringify({ name: "fixture", private: true, type: "module" })}\n`;
+
+const LINT = {
+  gate: "code lint",
+  args: [],
+  check: `node scripts/lint-changed.ts ${AREA}`,
+  settings: ["eslint.config.js", "packages/core/lint.config.js", "tsconfig.base.json", "packages/kernel/tsconfig.json", ".jscpd.json"],
+  links: ["scripts", "node_modules"],
+} as const;
+// jscpd refuses a folder of its settings that is not there, and a scan where every file is too short to compare.
+const LINT_FILES = { "package.json": MANIFEST, ".jscpd-baseline.json": NO_COPIES, "packages/core/src/a.ts": SMALL, "packages/spike/src/a.ts": SMALL };
+
+const ENTRY = `${KERNEL_SOURCE}/cli/main.ts`;
+const UNUSED = { gate: "unused code", args: [], settings: ["knip.json", "pnpm-workspace.yaml"], links: ["node_modules"] } as const;
+const UNUSED_FILES = {
+  "package.json": MANIFEST,
+  "packages/kernel/package.json": `${JSON.stringify({ name: "fixture-kernel", private: true, type: "module", bin: "src/cli/main.ts" })}\n`,
+  ".knip-suppressions.json": NO_SUPPRESSIONS,
+  [ENTRY]: 'import { left } from "../left.ts";\n\nconsole.log(left());\n',
+};
+
+/** The defects that `pnpm lint` and `pnpm unused` refuse (REQ-067), found by the commands and the settings of the current folder. */
+function codeQualityCanaries(): Canary[] {
+  const { scripts } = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as { scripts: Record<string, string> };
+  const check = `PATH="$PWD/node_modules/.bin:$PATH" ${scripts["unused"] ?? "false"}`;
+  return [
+    { ...LINT, fixture: "lint-good", files: { ...LINT_FILES, [AREA]: sum("alone", COPIED) }, exit: 0 },
+    {
+      ...LINT,
+      fixture: "lint-bad-complex-long-copied",
+      files: {
+        ...LINT_FILES,
+        [AREA]: [
+          sum("complex", steps(25, (step) => `if (value === ${String(step)}) total += 1;`)),
+          sum("long", steps(97, () => "total += 1;")),
+          sum("copied", COPIED),
+        ].join("\n"),
+        [`${KERNEL_SOURCE}/other.ts`]: sum("other", COPIED),
+      },
+      exit: "non-zero",
+      output: ["has a complexity of 26", "has too many lines (101)", "copies are not in .jscpd-baseline.json"],
+    },
+    { ...UNUSED, check, fixture: "unused-good", files: { ...UNUSED_FILES, [`${KERNEL_SOURCE}/left.ts`]: "export const left = (): number => 1;\n" }, exit: 0 },
+    {
+      ...UNUSED,
+      check,
+      fixture: "unused-bad-export-cycle",
+      files: {
+        ...UNUSED_FILES,
+        [`${KERNEL_SOURCE}/left.ts`]: 'import { right } from "./right.ts";\n\nexport const left = (): number => right(0);\nexport const neverUsed = 1;\n',
+        [`${KERNEL_SOURCE}/right.ts`]: 'import { left } from "./left.ts";\n\nexport const right = (value: number): number => (value > 0 ? left() : value);\n',
+      },
+      exit: "non-zero",
+      output: ["neverUsed", "Circular dependencies (1)"],
+    },
+  ];
+}
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(scriptsDir, "canaries", "fixtures", "gates");
@@ -88,44 +160,71 @@ function tempRoot(): string {
   return `${tmp}/`.startsWith("/private/var/folders/") ? "/private/tmp" : tmp;
 }
 
+interface Ended {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Runs one child to its end; one that cannot start has the status null, as a killed one. */
+function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Ended> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const text = { stdout: "", stderr: "" };
+    for (const name of ["stdout", "stderr"] as const) child[name].setEncoding("utf8").on("data", (part: string) => (text[name] += part));
+    child.on("error", (error) => {
+      done({ status: null, stdout: text.stdout, stderr: error.message });
+    });
+    child.on("close", (status) => {
+      done({ status, ...text });
+    });
+  });
+}
+
 /**
  * Runs one `fx` child. The box guard (REQ-051/S-4) refuses project code on a computer that never accepted the risk, so the child
  * gets a valid record, named by FX_BOX_RISK_FILE, in a folder under the temporary root that is removed after the call.
  */
-function fx(args: readonly string[], cwd: string) {
+async function fx(args: readonly string[], cwd: string): Promise<Ended> {
   const root = tempRoot();
   const folder = mkdtempSync(join(root, "fx-gate-risk-"));
   try {
     const file = join(folder, "risk-accepted.json");
     writeFileSync(file, `${JSON.stringify({ format: 1, accepted_at: new Date().toISOString() })}\n`, { mode: 0o600 });
     chmodSync(file, 0o600);
-    return spawnSync("node", [kernelEntry, "--json", ...args], { cwd, env: { ...process.env, TMPDIR: root, FX_BOX_RISK_FILE: file }, encoding: "utf8" });
+    return await start("node", [kernelEntry, "--json", ...args], cwd, { ...process.env, TMPDIR: root, FX_BOX_RISK_FILE: file });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
-function runCanary(canary: Canary): string | Skipped | undefined {
-  const dir = mkdtempSync(join(tmpdir(), "fx-gate-canary-"));
+async function runCanary(canary: Canary): Promise<string | Skipped | undefined> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "fx-gate-canary-")));
   try {
     if (canary.check !== undefined) {
       for (const [path, text] of Object.entries(canary.files ?? {})) {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), text);
       }
-      symlinkSync(realpathSync(join(process.cwd(), "scripts")), join(dir, "scripts"));
-      const child = spawnSync("sh", ["-c", canary.check], { cwd: dir, env: process.env, encoding: "utf8" });
-      return judge(canary, child.status, child.stdout);
+      for (const path of canary.settings ?? []) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        copyFileSync(join(process.cwd(), path), join(dir, path));
+      }
+      for (const path of canary.links ?? ["scripts"]) symlinkSync(realpathSync(join(process.cwd(), path)), join(dir, path));
+      // ESLint turns on the compile cache of Node, which would stay in the temporary folder.
+      const child = await start("sh", ["-c", canary.check], dir, { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" });
+      const missing = (canary.output ?? []).find((text) => !`${child.stdout}${child.stderr}`.includes(text));
+      return judge(canary, child.status, child.stdout) ?? (missing === undefined ? undefined : `no "${missing}" in the output`);
     }
     const fixture = join(fixturesDir, canary.fixture);
     if (!existsSync(fixture)) return `fixture folder missing: ${canary.fixture}`;
     cpSync(fixture, dir, { recursive: true });
     for (const args of canary.before ?? []) {
-      const step = fx(args, dir);
+      const step = await fx(args, dir);
       if (step.status !== 0 && sandboxMissing(step.stdout)) return { skipped: "no macOS sandbox on this machine" };
       if (step.status !== 0) return `before ${args.join(" ")} exited ${String(step.status)}`;
     }
-    const child = fx(canary.args, dir);
+    const child = await fx(canary.args, dir);
     if (sandboxMissing(child.stdout)) return { skipped: "no macOS sandbox on this machine" };
     return judge(canary, child.status, child.stdout);
   } finally {
@@ -163,7 +262,7 @@ async function requiredGates(testChecks: readonly Canary[]): Promise<string[]> {
   return gates;
 }
 
-const all = [...CANARIES, ...testCheckCanaries()];
+const all = [...CANARIES, ...testCheckCanaries(), ...codeQualityCanaries()];
 let failed = 0;
 for (const gate of await requiredGates(all.filter((canary) => canary.check !== undefined))) {
   const own = all.filter((canary) => canary.gate === gate);
@@ -176,8 +275,17 @@ for (const gate of await requiredGates(all.filter((canary) => canary.check !== u
     console.log(`FAIL  ${gate}: no bad canary`);
   }
 }
-for (const canary of all) {
-  const reason = runCanary(canary);
+// Each canary has its own folder, so some run side by side; the lines keep the order of the table.
+const SIDE_BY_SIDE = 4;
+const reasons: (string | Skipped | undefined)[] = [];
+const waiting = all.entries();
+await Promise.all(
+  Array.from({ length: SIDE_BY_SIDE }, async () => {
+    for (const [index, canary] of waiting) reasons[index] = await runCanary(canary);
+  }),
+);
+for (const [index, canary] of all.entries()) {
+  const reason = reasons[index];
   if (typeof reason === "object") console.log(`skip  ${canary.gate}: ${canary.fixture} (${reason.skipped})`);
   else if (reason === undefined) console.log(`ok    ${canary.gate}: ${canary.fixture}`);
   else {

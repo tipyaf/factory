@@ -27,6 +27,10 @@ async function suiteCommands(): Promise<readonly string[]> {
 /** The commands of `checks` that no step of the hosted job `suite` runs, each with the reason it is in the box only. */
 const BOX_ONLY_CHECKS = [
   {
+    command: "pnpm unused",
+    reason: "the change of ci.yml is a pull request of its own, after the one that brings Knip (REQ-067)",
+  },
+  {
     command: "node packages/kernel/src/cli/main.ts check sast",
     reason: "hosted CI downloads no Opengrep (user, 2026-12-23) and runs CodeQL while the repository is public",
   },
