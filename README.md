@@ -68,7 +68,8 @@ Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running
 
 ```bash
 pnpm install
-pnpm lint
+pnpm lint          # ESLint and copied code (docs/kernel/code-quality.md)
+pnpm unused        # unused code and import cycles (Knip)
 pnpm typecheck
 pnpm test          # unit and integration suites (all of them; needs macOS)
 pnpm test:linux    # what the pull request CI runs: everything that works off macOS

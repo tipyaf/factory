@@ -189,10 +189,13 @@ describe("REQ-022/S-3 fx request check attributes its failing tests", () => {
 });
 
 describe("REQ-026/S-4 the factory's request checks", () => {
-  // REQ-062 adds the one request check of the factory, `fx check sast`; the mutation dry run that REQ-026 took out stays out.
-  it("REQ-026/S-4/AC-3 the factory's profile has one request check, check sast, and no mutation dry run", async () => {
+  // REQ-062 adds `fx check sast` and REQ-067 the unused code; the mutation dry run that REQ-026 took out stays out.
+  it("REQ-026/S-4/AC-3 the factory's profile has two request checks, the unused code and check sast, and no mutation dry run", async () => {
     const checks = readProfileChecks(parse(await readFile(PROFILE, "utf8")));
-    expect(checks.requestChecks).toEqual([{ id: "SAST", check: "node packages/kernel/src/cli/main.ts check sast --tracked {tracked}" }]);
+    expect(checks.requestChecks).toEqual([
+      { id: "UNUSED", check: "pnpm unused" },
+      { id: "SAST", check: "node packages/kernel/src/cli/main.ts check sast --tracked {tracked}" },
+    ]);
   });
 });
 
