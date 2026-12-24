@@ -30,7 +30,7 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 ## Out of scope
 - Replacing today's review. Until S-5 is open, the new review is an **addition** to it: `review-in-box.sh` and its brief go on, and `scripts/merge.ts` goes on asking for their report.
 - The value of the threshold, and the choice between one session, a second pass and two sessions: decisions to take, one before the measure and one after it.
-- The real cases of the fixed set, their sheets and the results: they stay outside the repository.
+- Writing the real cases of the fixed set and their sheets: by hand, on their own branch, by someone who writes neither the review text nor these stories.
 - Automatic merge, and a service that starts the reviews by itself (lot 3.10).
 - Posting a finding on GitHub: never (R-PR-3).
 - A check that belongs to a script and not to a reviewer: lot 3.16 for the code, and later requests for references between documents.
@@ -46,8 +46,6 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 
 ## Notes
 **Design step skipped**: this request changes no screen.
-
-**Items this request cites**: see the list at the end of these notes.
 
 **Stories in mind** (the planner writes the list, with these seven and this numbering; all of component `kernel`): S-1 depends on none; S-2 on S-1; S-3 on S-2; S-4 on S-3; S-6 on S-4; S-5 on S-4 and S-6; S-7 on S-4. The numbers are those of the rulings, so **S-6 is built before S-5**. S-1 to S-4, S-6 and S-7 are useful without S-5.
 
@@ -92,7 +90,9 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 
 **How the new record replaces today's report.** `scripts/merge.ts` (PR #218) refuses a pull request without `verify-pr-<number>.md`, whose first line is `VERDICT GO <full head sha>`. S-5 adds a kernel command that answers for a pull request and a head, from the kept records, with the kernel of `main`. While the gate is closed, the command says so, and the script asks for today's report as before. Once it is open, a GO or a DECIDED-BY-USER of that exact head, or a GO kept after a clean merge of `main`, takes the place of the report. No file with the name of today's report is ever written by the new review, so one can never pass for the other.
 
-**Where the files live.** The records hold findings on a public repository: neither in git nor on GitHub. They are in a folder of the machine that starts the reviews, named by a setting, outside every clone, with a copy made by the backup of that folder. The fixed set and its results are in another folder, named by another setting, which no review session can read. Without the setting the command refuses; it never passes in silence. An invented case, in the repository, tests the comparison.
+**Where the files live.** The records hold findings on a public repository: neither in git nor on GitHub. They are in a folder of the machine that starts the reviews, outside every clone, named by the environment variable `FX_REVIEW_RECORDS`, with a copy made by the backup of that folder. Without it the command refuses; it never passes in silence.
+
+**Where the fixed set lives** (ruling of the orchestrator, 2026-12-24: no exception to the single repository). The real cases and their sheets are in this repository, on the branch `review-set`, which shares no commit with `main` and is never merged. The clone of a review session holds the base and the head of the case only, and its commands have no network. The runner proves it before each session: with one object of that branch in the clone, it refuses. The repository is public, so **only defects already corrected on `main`** go in the set, and a script checks the correcting commit. The results of a comparison can hold new defects, not corrected yet: they stay in the folder of the records, and only counts are printed. An invented case, among the tests on `main`, tests the comparison.
 
 **Threat model.** The file of the reviewer is hostile: its author read a text that may steer it. Guarded against:
 - a review that reads nothing and says "no defect" on each line;
@@ -105,14 +105,19 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 - a text of the reviewer that a reader takes for the verdict.
 
 Not guarded against; the layer that covers each one is named:
+- a person or an agent who writes the review text after reading the branch `review-set`: the brief of that work forbids it, no script does;
 - a sentence of the reviewer that is false, and a line displayed but not understood: the measure of S-6;
 - a person who holds the folder of the records and writes a whole new chain: the machine of the owner is trusted;
 - an actor who declares the name of the user: the name is recorded, and agents never inherit one (REQ-056);
 - a conflict of meaning between `main` and a change after a clean merge: the tests on the new head;
 - a blind spot shared by the reviewer and the developer, both of the same provider until W6.
 
-**Dependencies with other work.** S-1 reads the kinds of files from the table of REQ-067 (`fx check scope`), once it is merged; the review needs more kinds than that table has, and an unknown kind is code. S-3 and S-4 use the box functions that PR #220 and then REQ-067 S-3 change (`packages/kernel/src/loop/box-ci.ts`): they start after both merges. S-5 needs PR #218 on `main`. Lot 3.5 changes the same folder and comes after this one.
+**Dependencies with other work.** S-1 starts after the merge of REQ-067 S-1: it takes code and document from `readScope`, and adds one kind of its own, the state record. So there is one table, never two. S-3 and S-4 use the box functions that PR #220 and then REQ-067 S-3 change (`packages/kernel/src/loop/box-ci.ts`): they start after both merges. S-5 needs PR #218 on `main`. Lot 3.5 changes the same folder and comes after this one.
 
-**Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: the change of `scripts/merge.ts`, in a second pull request after the merge of S-5; two lines of `docs/kernel/attack-checklist.md` (give each value that ends in a command, a path, a pattern or a line of a file a form that its reader takes for syntax; end each child process in every way: error, signal, timeout with its own children alive, output cut in the middle); `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`.
+**Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: the change of `scripts/merge.ts`, in a second pull request after the merge of S-5; two lines of `docs/kernel/attack-checklist.md` (give each value that ends in a command, a path, a pattern or a line of a file a form that its reader takes for syntax; end each child process in every way: error, signal, timeout with its own children alive, output cut in the middle); `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the review text `packages/kernel/playbooks/pull-request-review/review.md`, a new version of the draft with T1 to T5, before the first real run of S-3; the branch `review-set` with its cases and sheets.
 
-**Cost.** Kernel runs: 7 stories at 6.0 USD, 42 USD, gates 2 to 4. The plan has 36 + 2 for about 6 stories. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure.
+**Cost.** Kernel runs: 7 stories at 6.0 USD, 42 USD, gates 2 to 4. The plan has 36 + 2 for about 6 stories. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure. The cap of a request is 40 USD (`cost_caps` of `.factory/project.yaml`), under this forecast: it is raised by hand before the build, or the build stops at the last story.
+
+**To rule on at the build**: row 3.15 of the plan says "about 6 stories" and 36 + 2 USD; it becomes 7 stories and 42 + 2 USD, with `requests: [REQ-068]`, in the pull request of the build.
+
+Items this request cites: SEC-001, SEC-011, SEC-012, SEC-061, SEC-089, SEC-092, SEC-093, SEC-095, SEC-098, SEC-135.
