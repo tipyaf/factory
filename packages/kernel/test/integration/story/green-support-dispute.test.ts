@@ -76,6 +76,20 @@ const lintFiles = (when: string): Record<string, string> => ({
 });
 const LINT_FILES = lintFiles(WITH_CODE);
 
+/** A workspace of two packages whose type checks run with `pnpm -r`, as in this repository; `coreMath` is in the one that is not the component. */
+function workspaceFiles(coreMath: string): Record<string, string> {
+  const files: Record<string, string> = {
+    "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+    "package.json": JSON.stringify({ name: "demo", private: true, type: "module", scripts: { typecheck: "pnpm -r typecheck", lint: "eslint packages/kernel/test" } }),
+    "packages/core/src/math.ts": coreMath,
+  };
+  for (const name of ["core", "kernel"]) {
+    files[`packages/${name}/package.json`] = JSON.stringify({ name: `@demo/${name}`, private: true, type: "module", scripts: { typecheck: "tsc -p tsconfig.json" } });
+    files[`packages/${name}/tsconfig.json`] = JSON.stringify({ extends: "../../tsconfig.json", include: ["src"] });
+  }
+  return files;
+}
+
 /** A profile rule CODE-009, unknown to the linter, that names the line `index` of `file` once `math.ts` exists. */
 async function filesWithScriptRule(file = READER_FILE, index = `existsSync(file) ? readFileSync(file, "utf8").split("\\n").indexOf(${JSON.stringify(MARKER)}) : -1`): Promise<Record<string, string>> {
   const profile = withoutTestChecks(await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"));
@@ -196,14 +210,14 @@ describe("REQ-064/S-2 green on a fault of the product code that shows in the tes
   /** The type check names `math.ts` and the rule ends there; the linter alone would name the line of the tests that reads its value. */
   const MISSING_TYPE: FakeRun = { write: { [MATH_FILE]: MATH_GOOD.replace("half(n: number): number", "half(n: number): Missing") } };
 
-  async function expectDeveloperRetry(write: Readonly<Record<string, string>>): Promise<void> {
+  async function expectDeveloperRetry(write: Readonly<Record<string, string>>, files: Readonly<Record<string, string>> = {}): Promise<void> {
     await withStoryRepo(async (repo) => {
       const result = await redThenGreen(repo, write, [MISSING_TYPE, GOOD]);
       expect(result.code, result.output).toBe(0);
       expect(ofStep(result.steps, "dispute")).toEqual([]);
       expect(result.prompts).toHaveLength(2);
-      expect(result.prompts[1]).toContain(`${MATH_FILE}(2,`);
-    }, lintFiles(WITH_MISSING_TYPE));
+      expect(result.prompts[1]).toMatch(/src\/math\.ts\(2,\d+\): error TS2304/);
+    }, { ...lintFiles(WITH_MISSING_TYPE), ...files });
   }
 
   it("REQ-064/S-2/AC-2 the developer gets the retry when the linter refuses the story's own support file", async () => {
@@ -212,5 +226,20 @@ describe("REQ-064/S-2 green on a fault of the product code that shows in the tes
 
   it("REQ-064/S-2/AC-2 the developer gets the retry when the linter refuses the story's own test file", async () => {
     await expectDeveloperRetry({ [RED_TEST_FILE]: `${RED_TEST}${MARKER}\n` });
+  });
+
+  it("REQ-064/S-2/AC-2 the developer gets the retry when each package has its own type check, whether the linter refuses the test or not", async () => {
+    const workspace = workspaceFiles("export const side = 2;\n");
+    await expectDeveloperRetry({ [RED_TEST_FILE]: `${RED_TEST}${MARKER}\n` }, workspace);
+    await expectDeveloperRetry({ [RED_TEST_FILE]: RED_TEST }, workspace);
+  });
+
+  it("REQ-064/S-2/AC-2 the type error of another package stops the story and is named in the folder of that package", async () => {
+    await withStoryRepo(async (repo) => {
+      const result = await redThenGreen(repo, { [RED_TEST_FILE]: RED_TEST });
+      expect(result.code, result.output).toBe(1);
+      expect(result.prompts).toHaveLength(1);
+      expect(result.output).toContain("CHECK_OUT_OF_REACH rule CODE-001 fails out of the developer's reach: packages/core/src/math.ts:2");
+    }, workspaceFiles('import { half } from "../../kernel/src/math.ts";\nexport const side: string = half(2);\n'));
   });
 });

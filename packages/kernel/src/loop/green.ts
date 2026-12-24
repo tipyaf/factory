@@ -11,7 +11,7 @@ import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
-import { locateFailures, namesWritable, reach } from "../story/reach.ts";
+import { failureText, locateFailures, namesWritable, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
 import { redBaseline } from "../story/integrity.ts";
 import { testRunProblems } from "../story/test-run.ts";
@@ -237,17 +237,6 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   });
 }
 
-/** The line of a check output that names a place: a compiler or `file:line` line, else the ESLint message of that line. */
-function outputLineOf(output: string, place: { readonly file: string; readonly line: number }): string | undefined {
-  const lines = output.split("\n");
-  const at = String(place.line);
-  const direct = lines.find((text) => text.includes(`${place.file}(${at},`) || new RegExp(`${place.file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${at}(?!\\d)`).test(text));
-  if (direct !== undefined) return direct;
-  const file = lines.findIndex((text) => text.trim().endsWith(place.file));
-  const message = new RegExp(`^\\s+${at}:\\d+\\s+(?:error|warning)\\s`);
-  return lines.slice(file < 0 ? 0 : file + 1).find((text) => message.test(text));
-}
-
 /** Ends the step at once when the failed checks lie only out of the developer's reach (REQ-015/S-5). */
 async function reachStop(context: StoryContext, clock: Clock, failures: readonly CheckResult[], writable: readonly string[]): Promise<StepOutcome | undefined> {
   const worktreeRoot = context.names.worktree;
@@ -261,8 +250,8 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
     const places = withPlaces.flatMap((item) => item.places);
     for (const item of withPlaces) {
       for (const place of item.places) {
-        const line = outputLineOf(item.check.output, place);
-        if (line !== undefined) evidence[`${place.file}:${String(place.line)}`] = line.trim();
+        const line = failureText(item.check.output, worktreeRoot, place);
+        if (line !== undefined) evidence[`${place.file}:${String(place.line)}`] = line;
       }
     }
     const dispute = reachDispute({
