@@ -56,7 +56,7 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 - Deterministic wherever it can be.
 
 **Rulings of the orchestrator**, 2026-12-24:
-- *R-PR-1*: a medium finding on a pull request that the orchestrator changed itself is corrected or goes to the user. *R-PR-2*: a GO is kept when only `main` was joined, without conflict, and a script proves that the change is identical. *R-PR-3*: findings stay in local files. *R-PR-4*: what is deterministic.
+- *R-PR-1*: a medium finding on a pull request that the orchestrator changed itself is corrected or goes to the user. *R-PR-2*: a GO is kept when only `main` was joined, without conflict, and a script proves that the change is identical. Extended the same day, because the state records conflict at almost each join: a conflict in the append-only files `.factory/state/*.jsonl` alone keeps the GO too, when a script of `main` proves that each holds exactly the lines of both sides, in their order, and that every other path is the automatic merge. Anything else, or a proof that cannot be made, drops the GO. *R-PR-3*: findings stay in local files. *R-PR-4*: what is deterministic.
 - After the trial: the new review is an addition, never a replacement, until a new measure on known pull requests; S-6 comes before S-5; the threshold is recorded **before** that measure. It is a named setting without a value here, and S-5 stays closed while it has none.
 - The author's description is given to the reviewer only after the reviewer has written its list of guarantees.
 
@@ -88,7 +88,7 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 4. After the third review, what is left goes to a person: the user for a high finding, the orchestrator for the rest. The user may decide, or allow one more round by name.
 5. When a class of defect comes back, the record says so before a new correction: the approach changes, not the example.
 
-**How the new record replaces today's report.** `scripts/merge.ts` (PR #218) refuses a pull request without `verify-pr-<number>.md`, whose first line is `VERDICT GO <full head sha>`. S-5 adds a kernel command that answers for a pull request and a head, from the kept records, with the kernel of `main`. While the gate is closed, the command says so, and the script asks for today's report as before. Once it is open, a GO or a DECIDED-BY-USER of that exact head, or a GO kept after a clean merge of `main`, takes the place of the report. No file with the name of today's report is ever written by the new review, so one can never pass for the other.
+**How the new record replaces today's report.** `scripts/merge.ts` (PR #218) refuses a pull request without `verify-pr-<number>.md`, whose first line is `VERDICT GO <full head sha>`. S-5 adds a kernel command that answers for a pull request and a head, from the kept records, with the kernel of `main`. While the gate is closed, the command says so, and the script asks for today's report as before. Once it is open, a GO or a DECIDED-BY-USER of that exact head, or a GO kept after a join of `main` (R-PR-2), takes the place of the report. No file with the name of today's report is ever written by the new review, so one can never pass for the other.
 
 **Where the files live.** The records hold findings on a public repository: neither in git nor on GitHub. They are in a folder of the machine that starts the reviews, outside every clone, named by the environment variable `FX_REVIEW_RECORDS`, with a copy made by the backup of that folder. Without it the command refuses; it never passes in silence.
 
@@ -109,7 +109,7 @@ Not guarded against; the layer that covers each one is named:
 - a sentence of the reviewer that is false, and a line displayed but not understood: the measure of S-6;
 - a person who holds the folder of the records and writes a whole new chain: the machine of the owner is trusted;
 - an actor who declares the name of the user: the name is recorded, and agents never inherit one (REQ-056);
-- a conflict of meaning between `main` and a change after a clean merge: the tests on the new head;
+- a conflict of meaning between `main` and a change after a join: the tests on the new head;
 - a blind spot shared by the reviewer and the developer, both of the same provider until W6.
 
 **Dependencies with other work.** S-1 starts after the merge of REQ-067 S-1: it takes code and document from `readScope`, and adds one kind of its own, the state record. So there is one table, never two. S-3 and S-4 use the box functions that PR #220 and then REQ-067 S-3 change (`packages/kernel/src/loop/box-ci.ts`): they start after both merges. S-5 needs PR #218 on `main`. Lot 3.5 changes the same folder and comes after this one.

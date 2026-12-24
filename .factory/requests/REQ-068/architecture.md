@@ -29,8 +29,8 @@ Pure functions of `src/check/**` decide on texts and records. Thin modules of `s
 - `src/cli/review-replay-main.ts` (new): runs in the box, from the kernel of `main`, one command after another in new copies.
 
 **The merge** (S-5)
-- `src/check/review-gate.ts` (new): the setting, the answer of the gate, the comparison of two heads.
-- `src/loop/review-gate.ts` (new): reads the setting from `main`, the records and the commits.
+- `src/check/review-gate.ts` (new): the setting, the answer of the gate, the comparison of two heads, the lines of a joined state record.
+- `src/loop/review-gate.ts` (new): reads the setting from `main`, the records and the commits; proves what a join of `main` holds.
 
 **The comparison** (S-6)
 - `src/check/review-compare.ts` (new): the cases, the labels, the counts.
@@ -73,11 +73,13 @@ Pure functions of `src/check/**` decide on texts and records. Thin modules of `s
 - `forbidden objects` — before a session starts, `git rev-list --objects` of `origin/review-set` gives every object of that branch, the empty file and the empty tree left out. `REVIEW_SET_PRESENT` when the clone of the session has one of them, a ref, a remote or an alternate object store. When the branch does not exist, a comparison refuses, and a review of a pull request goes on with the three other checks.
 - `ProofResult` — `still there | gone | cannot tell`, given by `proofResult(run)`, pure: exit 0 is `gone`; 124, 126, 127, above 128, a timeout, an output above the limit and a start that failed are `cannot tell`; any other code is `still there`.
 - `replays` — `{ id, print, on_head: ProofResult, on_harmless: ProofResult, accepted: boolean }` for each finding with a command. `accepted` is `still there` on the head where it was written, and `gone` in its harmless state.
-- `kept entry` — line of the journal, `{ from, head, main, replays }`. Only a GO is kept, never a DECIDED-BY-USER.
+- `kept entry` — line of the journal, `{ from, head, main, joined, replays }`; `joined` lists the state records joined by hand. Only a GO is kept, never a DECIDED-BY-USER.
 - `closeProblems` — `(input: { envelope, rechecks, open, replays, changedSince }) => readonly Problem[]`, pure: which `closed` and `withdrawn` are refused.
 - `review.gate` — the optional setting that opens the gate: `{ decision: <id of a recorded decision>, min_found: <share from 0 to 1>, max_false: <number a case> }`. This request writes no value for it.
-- `gateAnswer` — `(input: { setting, comparison, version, kind, state, kept, head }) => { readonly answer: "closed" | "pass" | "refused"; readonly why: string }`, pure. `fx review gate --pr <n> --head <sha>` prints `REVIEW GATE <answer> <why>` as its only line, with exit code 0 for `pass` alone.
-- `sameChange` — `(before, after) => string | undefined`, pure: why two heads do not hold the same change. `before` and `after` hold the files with kinds and the lines added and removed.
+- `gateAnswer` — `(input: { setting, comparisons, version, kind, state, kept, join, head }) => { readonly answer: "closed" | "pass" | "refused"; readonly why: string }`, pure. `fx review gate --pr <n> --head <sha>` prints `REVIEW GATE <answer> <why>` as its only line, with exit code 0 for `pass` alone.
+- `recordJoinFault` — `(ours: Buffer | undefined, theirs: Buffer | undefined, joined: Buffer) => string | undefined`, pure: why a joined state record is not exactly the lines of both sides, each in its order.
+- `joinFault` — `(root, from: string, head: string) => Promise<{ readonly joined: readonly string[] } | { readonly fault: string }>`, io, git objects only: whether the commits between two heads are automatic merges of `main`, but for state records that `recordJoinFault` accepts. An error of git is a fault.
+- `sameChange` — `(before, after) => string | undefined`, pure: why two heads do not hold the same change. `before` and `after` hold the files with kinds and the lines added and removed; the lines of a `record` are left to `recordJoinFault`.
 - `review set` — branch `review-set`, without a common commit with `main`: `cases/<id>.json`, each `{ format: 1, id, planted: boolean, pr, main, head, title, description, defects: [{ id, first_seen: first_review | later, class, severity, where: [{ file, from, to }], text, corrected_by: <commit of main> }] }`. The expected verdict is not a field: `decide` computes it. A planted case has `pr: null` and no `corrected_by`, and its head is on a branch `review-planted/<id>`, because an object of `review-set` in the clone is refused.
 - `labels` — file `labels.json` of a comparison: for each finding, by its fingerprint, `{ defect: <id> }`, `new` or `false`, with who said it and why.
 - `scoreVersions` — `(input: { cases, runs, labels }) => { readonly versions } | { readonly problems }`, pure: found, missed, false and new, for each version, class and `first_seen`, with the lowest and highest run. Planted cases are counted apart.
@@ -144,7 +146,7 @@ Predicted files:
 ### S-5 — Let the merge ask for the record of a review, closed until the threshold is decided and reached
 Component: kernel
 Depends on: S-4, S-6
-Interfaces: review.gate, gateAnswer, kept entry, sameChange, comparison, stateNow, journal, replays, fx review
+Interfaces: review.gate, gateAnswer, kept entry, recordJoinFault, joinFault, sameChange, comparison, stateNow, journal, replays, fx review
 Predicted files:
 - packages/kernel/src/check/review-gate.ts
 - packages/kernel/src/loop/review-gate.ts
@@ -184,7 +186,7 @@ Predicted files:
 - D-9 — The description of the author enters the box folder only when a script has found a valid list of guarantees; the list is kept, and the final file must hold each of its items (cites: ADR-0068)
 - D-10 — A proof is one command in two states of the code, not two commands: `false` with a harmless `true` would show two states and prove nothing (cites: ADR-0068)
 - D-11 — A high finding is withdrawn only when its proof passes on the head and fails after a change of a file that the finding names: this ties the proof to the finding (cites: ADR-0068)
-- D-12 — A GO is kept when each new commit is the automatic merge of `main`, computed again with `git merge-tree`: a line resolved by hand gives another tree (cites: CODE-002)
+- D-12 — A GO is kept when each new commit is the automatic merge of `main`, computed again with `git merge-tree`: a line resolved by hand gives another tree. State records alone may differ, when they hold exactly the lines of both parents; the proof is made by the kernel of `main`, and made again by `gate` (cites: CODE-002)
 - D-13 — The threshold counts only when the same setting was on `main` when the measure started: this is read from the commit, not from a date someone writes (cites: CODE-002)
 - D-14 — The fixed set is a branch without a common commit with `main`, and the runner looks for its objects in the clone of the session, because a missing ref proves nothing about the objects (cites: ADR-0068)
 - D-15 — A person labels each finding of a comparison; the script proposes a match by place and counts nothing without a label (cites: CODE-002)
