@@ -1,17 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  boxCheckOptions,
-  boxCiProblems,
-  boxCloneProblems,
-  boxRepo,
-  fetchEnv,
-  installConfigProblems,
-  lockfileProblems,
-  lockOwner,
-  scriptsProblems,
-  treeLinkProblems,
-  workflowProblems,
-} from "../../../src/check/box-ci.ts";
+import { boxCheckOptions, boxCiProblems, boxCloneProblems, boxRepo, checkLog, fetchEnv, installConfigProblems, lockOwner, lockfileProblems, scriptsProblems, treeLinkProblems, workflowProblems } from "../../../src/check/box-ci.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { sandboxProblems } from "../../../src/story/sandbox.ts";
 import { requiredTools } from "../../../src/story/toolchain.ts";
@@ -453,5 +441,36 @@ describe("REQ-062/S-4 the environment of the fetch", () => {
     expect(vars["GIT_CONFIG_COUNT"]).toBe("3");
     expect(configPairs(vars)).toEqual(withoutToken);
     expect(JSON.stringify(vars)).not.toMatch(/authorization|extraheader/i);
+  });
+});
+
+describe("REQ-048/S-5 the text kept for a check that did not pass", () => {
+  const check = { id: "test-box", command: "pnpm test:box", timeoutMin: 20 };
+
+  it("REQ-048/S-5 says timed out, removes terminal sequences, control and format characters", () => {
+    const output = "\u001b]0;title\u0007\u001b[2Ja\rb\u202ec\td\n";
+    expect(checkLog(check, { code: 1, timedOut: true, output })).toBe("check test-box: pnpm test:box\ntimed out after 20 min\n--- failing lines (0)\n--- output\nabc\td\n");
+  });
+
+  it("REQ-048/S-5 keeps every failing line's name when the output is cut to its last lines", () => {
+    const names = Array.from({ length: 150 }, (_, n) => ` × failed ${String(n)}`);
+    const output = `${names.join("\n")}\n${`${"x".repeat(99)}\n`.repeat(1000)}end\n`;
+    const text = checkLog(check, { code: 1, timedOut: false, output });
+    expect(text).toContain("--- failing lines (150, the first 100)\n × failed 0\n");
+    expect(text).toContain(" × failed 99\n--- last lines (the start is cut)\n");
+    expect(text).not.toContain("failed 100");
+    expect(text.endsWith("end\n")).toBe(true);
+    expect(text.split("--- last lines (the start is cut)\n")[1]?.length).toBe(65536);
+    expect(text.length).toBeLessThan(70000);
+  });
+
+  it("REQ-048/S-5 bounds the text when the output is one long line, or names a failing test with one", () => {
+    const flat = checkLog(check, { code: 1, timedOut: false, output: "x".repeat(300000) });
+    expect(flat.split("--- last lines (the start is cut)\n")[1]).toBe("x".repeat(65536));
+    const ended = checkLog(check, { code: 1, timedOut: false, output: `${"x".repeat(300000)}\n` });
+    expect(ended.split("--- last lines (the start is cut)\n")[1]).toBe(`${"x".repeat(65535)}\n`);
+    const named = checkLog(check, { code: 1, timedOut: false, output: ` FAIL ${"y".repeat(300000)}\nend\n` });
+    expect(named).toContain(`--- failing lines (1)\n FAIL ${"y".repeat(494)}\n--- last lines`);
+    expect(named.length).toBeLessThan(67000);
   });
 });

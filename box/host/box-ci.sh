@@ -12,4 +12,4 @@ if [ $# -ne 1 ] || ! [[ $1 =~ $sha_re ]]; then
 fi
 sha="$1"
 limactl shell "$name" touch "/var/spool/factory-ci/$sha"
-echo "box '$name': check of $sha queued. Its record: /var/lib/factory-ci-results/$sha.jsonl in the box."
+echo "box '$name': check of $sha queued. Its record: /var/lib/factory-ci-results/$sha.jsonl in the box; the output of a check that did not pass: $sha.<check>.log beside it."
