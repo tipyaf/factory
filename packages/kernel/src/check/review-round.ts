@@ -25,9 +25,12 @@ const CRITERION_TARGET = /^(REQ-\d+)\/(S-\d+)\/AC-\d+$/;
 /** The files that the last review left out. */
 function leftOut({ envelope, result, seen }: ReviewRecord): string[] {
   if (result.unfinished || !seen.finished || result.not_covered.includes("guarantees")) return [...envelope.files_to_cover];
-  return [...result.not_covered, ...result.not_seen].map((name) => {
+  return [...result.not_covered, ...result.not_seen].flatMap((name) => {
     const [, request, story] = CRITERION_TARGET.exec(name) ?? [];
-    return request === undefined || story === undefined ? name : `.factory/requests/${request}/stories/${story}.md`;
+    const isFile = envelope.files_to_cover.includes(name);
+    if (request === undefined || story === undefined || (isFile && !envelope.targets.includes(name))) return [name];
+    const path = `.factory/requests/${request}/stories/${story}.md`;
+    return isFile ? [name, path] : [path];
   });
 }
 

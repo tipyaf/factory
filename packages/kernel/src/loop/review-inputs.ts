@@ -59,11 +59,11 @@ export async function blobText(root: string, commit: string, path: string, encod
 }
 
 /** The diff of `paths`, the same bytes whatever the settings of the machine and the attributes of the change. */
-export async function changeDiff(root: string, base: string, head: string, paths: readonly string[]): Promise<string> {
+export async function changeDiff(root: string, base: string, head: string, paths: readonly string[], attributes = base): Promise<string> {
   if (paths.length === 0) return "";
   const result = await objects(
     [
-      `--attr-source=${base}`, "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-renames", "--no-relative", "--no-color",
+      `--attr-source=${attributes}`, "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-renames", "--no-relative", "--no-color",
       "--no-ext-diff", "--no-textconv", "--full-index", "--unified=3", "--inter-hunk-context=0", "--diff-algorithm=myers",
       "--indent-heuristic", "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", ...paths.map((path) => `:(top,literal)${path}`),
     ],
@@ -203,7 +203,7 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
     "start.json": json(startReview(covered, input.round)),
     ...earlier,
     ...(answers === undefined ? {} : { "answers.json": answers }),
-    ...(last === undefined ? {} : { "correction.diff": await changeDiff(root, last.envelope.head, head, covered) }),
+    ...(last === undefined ? {} : { "correction.diff": await changeDiff(root, last.envelope.head, head, covered, base) }),
   };
   return { envelope, files: new Map(Object.entries(folder).map(([name, content]) => [name, Buffer.from(content)])), description };
 }

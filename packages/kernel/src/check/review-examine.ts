@@ -175,12 +175,14 @@ function rechecked(input: ExamineInput, incomplete: boolean, quote: QuoteFault, 
   return open;
 }
 
+const answers = (note: string | undefined): boolean => (note ?? "").trim() !== "";
+
 /** The files of which an earlier round saw something that no later round has answered. */
 function dueNotes(previous: readonly ReviewRecord[]): Set<string> {
   const due = new Set<string>();
   for (const { review } of previous) {
     for (const file of review.files) {
-      if (file.earlier_note !== undefined) due.delete(file.path);
+      if (answers(file.earlier_note)) due.delete(file.path);
       if (file.seen !== undefined) due.add(file.path);
     }
   }
@@ -191,7 +193,7 @@ function noteProblems({ envelope, review, previous }: ExamineInput, report: Repo
   const due = dueNotes(previous);
   for (const { path, read, earlier_note: note } of review.files) {
     const asked = read === "reviewed" && due.has(path);
-    if (asked && note === undefined) report("REVIEW_FILES", `${path}: \`earlier_note\` must answer what an earlier round saw`);
+    if (asked && !answers(note)) report("REVIEW_FILES", `${path}: \`earlier_note\` must answer what an earlier round saw`);
     if (!asked && note !== undefined && envelope.round > 1) report("REVIEW_FILES", `${path}: no \`earlier_note\` is due`);
   }
 }
