@@ -87,7 +87,7 @@ Pure functions of `src/check/**` decide on texts and records. Thin modules of `s
 - New folder outside every clone, named by `FX_REVIEW_RECORDS`, mode `0700`, files `0600`: `pr-<n>/` and `comparisons/`. Nothing goes in `.factory/state`, which is public.
 - New optional section `review` in `.factory/project.yaml`, by hand.
 - New branch `review-set`, by hand, never merged.
-- The cost of a review session is in the journal, not in `runs.jsonl`. The two runs of a correction are agent runs like others, with the target `PR-<n>`.
+- The cost of a review session is in the journal, not in `runs.jsonl`.
 
 ## Stories
 ### S-1 — Compute the verdict of a review from a checked findings file with `fx review prepare`, `lint` and `check`
@@ -151,7 +151,7 @@ Predicted files:
 
 ## Decisions
 - D-1 — The verdict, the round, the state of a session and the result of a proof are pure functions on texts; only `src/loop` touches git, the folder, GitHub and the box (cites: CODE-004)
-- D-2 — The shape is a data file checked by a small checker of ours, not a library: an old record needs the shape it was written with, and a new dependency would sit in the path of the merge (cites: ADR-0068)
+- D-2 — The shape is a data file checked by a small checker of ours, not a library: an old record needs the shape it was written with, and a new dependency would sit in the path of the verdict (cites: ADR-0068)
 - D-3 — The text and the schema come from `main`, never from the change; so a change of the review is judged by the old one (cites: ADR-0068)
 - D-4 — Before S-2 exists, `prepare` and `check` know trials only, and a trial never exits with 0: no caller can take one for a GO (cites: CODE-002)
 - D-5 — One table of file kinds, the one of REQ-067; the review adds the kind `record` in the code, and what the table does not name is code (cites: CODE-002)
