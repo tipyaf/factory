@@ -63,6 +63,7 @@ packages/kernel/test/integration/story/amend-review.test.ts
 packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
 packages/kernel/test/integration/story/command-refused.test.ts
+packages/kernel/test/integration/story/command-temp-dir.test.ts
 packages/kernel/test/integration/story/correct-route.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts

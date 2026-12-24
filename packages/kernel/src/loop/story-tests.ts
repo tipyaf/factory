@@ -12,7 +12,7 @@ import { relativeImports, storyTestFiles, type TestFileResult } from "../story/r
 import { readTestReport } from "../story/test-report.ts";
 import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
 import type { StoryContext } from "./story-context.ts";
-import { makeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
+import { makeCommandTempDir, removeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
 import { exists } from "./util.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
@@ -165,7 +165,7 @@ export async function readStoryRun(
       }
     }
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await removeCommandTempDir(scratch);
     await rm(join(worktree, ".vitest"), { recursive: true, force: true });
   }
   return { results, output, refused, unreadable, runs };

@@ -216,6 +216,15 @@ export async function makeCommandTempDir(prefix: string): Promise<string> {
 }
 
 /**
+ * Removes a folder of `makeCommandTempDir`. A process the command left behind may still write in it, so the removal is
+ * tried again for some seconds. It never fails: a folder left in the temporary root does no harm, while an error here
+ * would take the place of the command's result (debt row C-10).
+ */
+export async function removeCommandTempDir(path: string): Promise<void> {
+  await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
+}
+
+/**
  * Runs a command line split on spaces, without a shell, under the Seatbelt profile of `commandSandbox`: it reads the
  * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
  * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
@@ -286,6 +295,6 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     await repairProtected(realWorktree, change.changed, change.repairs, noGit);
     return refuse(change.problems);
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    await removeCommandTempDir(tempDir);
   }
 }

@@ -4,9 +4,10 @@ import { fakeClaude, fx, git, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } f
 
 const ESLINT_CONFIG = { "eslint.config.js": 'import tseslint from "typescript-eslint";\nexport default tseslint.config(...tseslint.configs.recommended);\n' };
 const UNUSED = RED_TEST + "const unused = 1;\n";
+const READER_FILE = "packages/kernel/test/support/reader.ts";
 
-async function red(root: string, tests: readonly string[]): Promise<{ code: number; output: string; prompts: string[] }> {
-  const fake = await fakeClaude(join(root, "..", "fake"), tests.map((text) => ({ write: { [RED_TEST_FILE]: text } })));
+async function red(root: string, writes: readonly Readonly<Record<string, string>>[]): Promise<{ code: number; output: string; prompts: string[] }> {
+  const fake = await fakeClaude(join(root, "..", "fake"), writes.map((write) => ({ write })));
   const start = await fx(["story", "start", TARGET], root);
   if (start.code !== 0) throw new Error(start.stdout + start.stderr);
   const result = await fx(["story", "red", TARGET], root, fake.env);
@@ -16,7 +17,7 @@ async function red(root: string, tests: readonly string[]): Promise<{ code: numb
 describe("red gate lint on the story's test files", () => {
   it("REQ-017/S-1/AC-4 sends a lint error in a red test back to the test author", async () => {
     await withStoryRepo(async (repo) => {
-      const result = await red(repo.root, [UNUSED, RED_TEST]);
+      const result = await red(repo.root, [{ [RED_TEST_FILE]: UNUSED }, { [RED_TEST_FILE]: RED_TEST }]);
       expect(result.code, result.output).toBe(0);
       expect(result.prompts).toHaveLength(2);
       expect(result.prompts[1]).toContain(`RED_LINT ${RED_TEST_FILE}:5 @typescript-eslint/no-unused-vars`);
@@ -26,9 +27,20 @@ describe("red gate lint on the story's test files", () => {
 
   it("REQ-017/S-1/AC-5 skips the lint when the project has no ESLint config", async () => {
     await withStoryRepo(async (repo) => {
-      const result = await red(repo.root, [UNUSED]);
+      const result = await red(repo.root, [{ [RED_TEST_FILE]: UNUSED }]);
       expect(result.code, result.output).toBe(0);
       expect(result.prompts).toHaveLength(1);
     });
+  });
+
+  it("REQ-064/S-2/AC-2 sends a lint error in a support file back to the test author", async () => {
+    await withStoryRepo(async (repo) => {
+      const reader = "export const four = 4;\n";
+      const test = `import { four } from "../support/reader.ts";\nexport { four };\n${RED_TEST}`;
+      const result = await red(repo.root, [{ [RED_TEST_FILE]: test, [READER_FILE]: `${reader}const unused = 1;\n` }, { [RED_TEST_FILE]: test, [READER_FILE]: reader }]);
+      expect(result.code, result.output).toBe(0);
+      expect(result.prompts).toHaveLength(2);
+      expect(result.prompts[1]).toContain(`RED_LINT ${READER_FILE}:2 @typescript-eslint/no-unused-vars`);
+    }, ESLINT_CONFIG);
   });
 });
