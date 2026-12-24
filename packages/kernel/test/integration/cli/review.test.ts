@@ -478,6 +478,26 @@ describe("REQ-068/S-3 a second round", () => {
     });
   });
 
+  it("REQ-068/S-3/AC-5 lints with an earlier record of another schema, and refuses a file that is no record", async () => {
+    await withRounds(async ({ repo, trunk, first, build, linter }) => {
+      const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE));
+      const answers = { format: 1, answers: [{ id: "R1-1", print: "0d".repeat(32), answer: "disputed", evidence: "The guide speaks of odd numbers." }] };
+      const { files } = await build({ main: trunk, head: first, round: 2, previous: [record], answers });
+      // The schema of `main` changed after round 1: a record needs one more key now.
+      const newer = edited(reviewSchema(), "$defs.record.required", [...((reviewSchema()["$defs"] as Json)["record"] as { required: string[] }).required, "measure"]);
+      expect(conform(newer, "record", record)).toHaveProperty("problems");
+      const lint = await linter(new Map([...files, ["findings.schema.json", Buffer.from(JSON.stringify(newer))]]));
+      const judged = documentsReview([], { rechecks: [{ id: "R1-1", result: "stands", evidence: "The notes do not." }], missed_low: [] });
+      expect(said(await lint(judged))).toEqual([0, "valid, 0 files not reviewed"]);
+
+      for (const other of ["{", "{}", JSON.stringify(edited(record, "review.files", undefined)), JSON.stringify(edited(record, "envelope.round", 2))]) {
+        await writeFile(repo.path("prepared/later/previous-1.json"), other);
+        const refused = await lint(judged);
+        expect([refused.code, /\bREVIEW_INPUT\b/.test(refused.stderr)], said(refused).join(" ")).toEqual([2, true]);
+      }
+    });
+  });
+
   it("REQ-068/S-3/AC-5 gives no file for a dispute on the same head, and still asks a guarantee and the recheck", async () => {
     await withRounds(async ({ trunk, first, build, linter }) => {
       const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE));

@@ -139,20 +139,36 @@ interface Earlier {
   readonly answers: Answers | null;
 }
 
+/**
+ * The record of an earlier round. `prepare` has read it with the schema of its own round, and the schema of this round
+ * may ask for other keys: only the parts that `examine` reads are looked at.
+ */
+function earlierRecord(text: string, path: string, round: number): ReviewRecord {
+  let value: Partial<ReviewRecord> | null = null;
+  try {
+    value = JSON.parse(text) as Partial<ReviewRecord> | null;
+  } catch {
+    // Not JSON is no record either.
+  }
+  if (value?.envelope?.round !== round || !Array.isArray(value.open) || !Array.isArray(value.review?.files)) {
+    throw stop("REVIEW_INPUT", `${path} is not the record of round ${String(round)}`);
+  }
+  return value as ReviewRecord;
+}
+
 /** The earlier records, oldest first, and the answers, as `prepare` wrote them in the folder. */
 async function earlierRounds(folder: string, schema: unknown, envelope: Envelope): Promise<Earlier> {
   if (envelope.round === 1) return { previous: [], answers: null };
-  const read = async (name: string, shape: string): Promise<unknown> => {
-    const path = join(folder, name);
-    return shaped(schema, shape, await inputText(path), path);
-  };
-  const rounds = (await readdir(folder))
-    .flatMap((name) => /^previous-(\d+)\.json$/.exec(name)?.[1] ?? [])
-    .sort((left, right) => Number(left) - Number(right));
-  if (rounds.length === 0) throw stop("REVIEW_INPUT", `${folder} has no record of an earlier round`);
+  const names = (await readdir(folder)).flatMap((name) => /^previous-(\d+)\.json$/.exec(name)?.[1] ?? []);
+  if (names.length === 0) throw stop("REVIEW_INPUT", `${folder} has no record of an earlier round`);
   const previous: ReviewRecord[] = [];
-  for (const round of rounds) previous.push((await read(`previous-${round}.json`, "record")) as ReviewRecord);
-  return { previous, answers: envelope.answers_sha256 === null ? null : ((await read("answers.json", "answers")) as Answers) };
+  for (const round of names.map(Number).sort((left, right) => left - right)) {
+    const path = join(folder, `previous-${String(round)}.json`);
+    previous.push(earlierRecord(await inputText(path), path, round));
+  }
+  if (envelope.answers_sha256 === null) return { previous, answers: null };
+  const path = join(folder, "answers.json");
+  return { previous, answers: shaped(schema, "answers", await inputText(path), path) as Answers };
 }
 
 /** The problems of `examine` and the findings still open, with the texts of both versions read from the repository. */
