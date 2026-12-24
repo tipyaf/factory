@@ -5,7 +5,7 @@ This page is for the user. The switch is a change of a repository setting: no ag
 ## What stops on the day of the switch
 
 - **CodeQL.** Code scanning is not available on a private repository of a personal account. `fx check sast` (Opengrep with our own rules, [fx-commands.md](../kernel/fx-commands.md)) takes its place for the defects the rules describe, not for the others.
-- **Secret scanning and push protection.** The secret checks of the box and the git hooks stay. Commit messages and pull request comments then have no scan.
+- **Secret scanning and push protection.** The secret checks of the box and the git hooks stay. Commit messages and pull request comments then have no secret scan (`fx check emails` reads commit messages for e-mail addresses only).
 - **The rules on `main` and on the tags** on the Free plan: the rulesets "Protect main" and "Protect tags" are no longer enforced. `factory-tools/merge.mjs` on the Mac is then the gate.
 - **Free hosted CI.** Once private, hosted CI runs on `main` only (step 3). Estimate: about 50 runs a week of 6 minutes, about 8 USD a month, inside the 12 USD included in Free. Compare with the first bill. With no payment method, jobs are blocked once the included amount is used.
 
@@ -63,6 +63,7 @@ From step 4 on, `merge.mjs` refuses such a pull request, since it has no green g
    pnpm mutation --dry-run
    node packages/kernel/src/cli/main.ts check sast
    node packages/kernel/src/cli/main.ts check secrets
+   node packages/kernel/src/cli/main.ts check emails --commits HEAD --without origin/main
    node packages/kernel/src/cli/main.ts check supply-chain
    node packages/kernel/src/cli/main.ts check audit
    gitleaks git --log-opts="-m origin/main..HEAD" --redact -c .gitleaks.toml .
@@ -81,6 +82,7 @@ From step 4 on, `merge.mjs` refuses such a pull request, since it has no green g
 | Lint, types, unit and integration tests, mutation dry run, canaries of the gates | yes | yes (`fx request check`) | yes |
 | macOS sandbox tests | no | yes | no |
 | `fx check sast` | yes | yes | no |
+| `fx check emails` (the new commits, [secret-guard.md](../kernel/secret-guard.md#e-mail-addresses-fx-check-emails)) | yes, inside `factory-box/secrets` | yes, in the git hooks | stops: the CI step runs on pull requests only |
 | `check secrets`, `check supply-chain`, `check audit`, gitleaks | yes | gitleaks and secrets, in the git hooks | yes |
 | `scripts/secret-guard-canaries.sh` (the gitleaks rules and the git hooks) | no | by hand, when `.gitleaks.toml` or `.githooks/` changes | yes |
 | zizmor | no: the box refuses a commit that changes `.github/` | by hand, when `.github/` changes | yes |

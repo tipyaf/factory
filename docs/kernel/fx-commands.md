@@ -44,6 +44,19 @@ Every other command needs no actor, `fx story run` and `fx request run` included
 
 The actor is a declaration, not a proof, and the refusal inside an agent run stops a mistake, not an attack: the sandbox of the run is what denies the write to the main checkout.
 
+## Commands that check the identity of git
+
+When `.factory/project.yaml` holds `project.commit_addresses: no-reply` (REQ-065, [configuration.md](configuration.md)), each command that can end in a commit reads the author and committer identities of git (`git var`, in the main checkout) before anything else:
+
+| Command | Subcommands |
+|---|---|
+| `fx story` | `red`, `green`, `review`, `fix`, `land`, `run`, `retry`, `correct`, `arbitrate` |
+| `fx request` | `run`, `check`, `fix`, `accept`, `pr` |
+| `fx spec` | `amend`, `write`, `architect`, `breakdown` |
+| `fx design` | `<REQ-nnn>` (`validate` commits nothing) |
+
+An identity that is not [accepted](secret-guard.md#the-accepted-addresses), or cannot be read, ends the command with code 1 and `EMAIL_IDENTITY`: no agent is run, no record is written, no commit is made and nothing is pushed. A value of the key other than `no-reply` ends it the same way, with a message that names the key. Without the key there is no check. The other commands, `status` among them, do not change.
+
 ## `fx help`
 
 - Usage: `fx help` (a bare `fx` with no arguments prints the same list, `run.ts:34-37`).
@@ -109,6 +122,12 @@ What `check sast` needs: `opengrep` in `PATH`, of the version pinned in `package
 It refuses rather than pass when the scan did not happen or was reported partial: no binary or another one (`SAST_BINARY_MISSING`, `SAST_BINARY_MISMATCH`), a platform with no measured run (`SAST_PLATFORM`), rules that do not load or whose canary is not reported (`SAST_RULES_INVALID`, `SAST_CANARY_MISSED`), a list or a file it cannot read (`SAST_LIST_FAILED`), a file not scanned (`SAST_SCAN_INCOMPLETE`), a run that fails, takes too long or writes a report it cannot read (`SAST_RUN_FAILED`, `SAST_TIMEOUT`, `SAST_REPORT_INVALID`).
 
 Two analyses are partial and still pass. A chain of calls longer than 3 from a source to a sink is not followed: Opengrep says so per rule, the command prints the `note:` line, and the exit code does not change. A flow through a function with a very large number of branches is lost with no warning at all (seen at 1,000 and 1,200 branches, verification of PR #213).
+
+One more subcommand comes from REQ-065 (added 2026-12-24):
+
+| Subcommand | Purpose | Exit codes |
+|---|---|---|
+| `emails --staged` \| `emails --commits <head> [--without <rev>]... [--without-remote <name>]` | Refuses a private e-mail address ([secret-guard.md](secret-guard.md#e-mail-addresses-fx-check-emails)). `--staged` judges the identities that git would give a commit now and the lines that the index adds. `--commits` judges each commit reachable from `<head>` and from no `--without` revision and no remote branch of `--without-remote`: its identities, names, message and added lines. No output holds a refused address. With `--json` as the other subcommands. | 0; 1 on `EMAIL_FOUND`, `EMAIL_IDENTITY` or `EMAIL_SCAN_FAILED` (an unknown revision, a value that starts with `-` and a git failure included); 2 on wrong usage |
 
 A finding (`SAST_FINDING`) is accepted only through `.factory/security/sast-baseline.yaml`: `format: 1` and `accept`, a list of `{ rule, path, text, count, reason }`. `text` is the lines of the finding, each without the white space at its ends, joined by one space; `count` is the number of findings with this rule, path and text, so a new unsafe caller of an accepted helper needs a new review. An entry that matches nothing or another number is refused (`SAST_BASELINE_STALE`, `SAST_BASELINE_COUNT`, `SAST_BASELINE_INVALID`). Inline ignore comments and ignore files of the repository are not read.
 
