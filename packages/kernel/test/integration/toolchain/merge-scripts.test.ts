@@ -224,6 +224,45 @@ describe("scripts/merge.ts", () => {
     expect(git(clone, "status", "--porcelain")).toBe("");
   });
 
+  it("judges a pull request by the table of main, also one that changes the table or was cut before main changed it", () => {
+    const { work, clone, head, merge, env } = fixture();
+    const main = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
+    // The real `fx check scope`; the exit check stays the invented one.
+    const real = [
+      'import { spawnSync } from "node:child_process";',
+      "const args = process.argv.slice(2);",
+      `if (args[0] === "check") process.stdout.write(spawnSync(process.execPath, [${JSON.stringify(main)}, ...args], { encoding: "utf8" }).stdout);`,
+      'else process.stdout.write("exit check: 0 problems\\n");',
+      "",
+    ].join("\n");
+    const table = (...documents: string[]): string => JSON.stringify({ format: 1, documents: documents.map((path) => ({ path, tests: [] })), checks: [] });
+    const toMain = (files: Readonly<Record<string, string>>): void => {
+      git(work, "switch", "-q", "main");
+      commit(work, files);
+      git(work, "push", "-q", "origin", "main");
+      git(clone, "pull", "-q", "origin", "main");
+      git(work, "switch", "-q", "topic");
+    };
+    const judged = (sha: string): string => {
+      git(work, "push", "-q", "-f", "origin", `${sha}:refs/pull/${PULL}/head`);
+      return /\((?:code|docs\/specs)(?=,)/.exec(exec(process.execPath, [merge, PULL, sha], env).out)?.[0].slice(1) ?? "";
+    };
+
+    toMain({ "packages/kernel/src/cli/main.ts": real, ".factory/check-scope.yaml": table("docs/", ".factory/state/") });
+    expect(judged(head)).toBe("docs/specs");
+    const notes = commit(work, { "notes/a.md": "text\n" });
+    expect(judged(notes)).toBe("code");
+    expect(judged(commit(work, { ".factory/check-scope.yaml": table("docs/", ".factory/state/", "notes/", ".factory/") }))).toBe("code");
+
+    git(work, "reset", "-q", "--hard", notes);
+    toMain({ ".factory/check-scope.yaml": table("docs/", ".factory/state/", "notes/") });
+    expect(judged(notes)).toBe("docs/specs");
+    git(work, "merge", "-q", "-m", "join main", "main");
+    const joined = git(work, "rev-parse", "HEAD");
+    toMain({ ".factory/check-scope.yaml": table("docs/", ".factory/state/") });
+    expect(judged(joined)).toBe("code");
+  });
+
   it("answers READY on a sound code pull request only with its analyses, no open alert and a proof of the macOS tests on the head", () => {
     const { parent, work, merge, env } = fixture();
     const source = "packages/kernel/src/x.ts";
