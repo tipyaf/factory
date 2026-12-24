@@ -1,6 +1,10 @@
 # The checks `fx box ci` runs, in this order, after the install, and the branches it checks. It reads this file from `main` only.
 # This file fixes which commands run; the scripts, tests and configs they run are the commit's, as in hosted CI (REQ-048).
-# Same commands as the `suite` job of .github/workflows/ci.yml after its install step, except `pnpm test:box` for `pnpm test:linux`: host tests stay on the hosted job (REQ-048 S-1 AC-3).
+# `checks`: the commands of the `suite` job of .github/workflows/ci.yml after its install step, except `pnpm test:box` for
+# `pnpm test:linux` (host tests stay on the hosted job, REQ-048 S-1 AC-3), then `sast`, which hosted CI does not run: it does
+# not download Opengrep, and CodeQL runs there while the repository is public (REQ-062).
+# `kernel_checks`: run by the kernel of `main` on the git objects of the commit, no command of the commit; they replace the
+# hosted jobs that stop on pull requests once the repository is private.
 version: 1
 branches: [fx/, claude/, fix/, docs/, ci/, chore/, box/]
 checks:
@@ -21,4 +25,16 @@ checks:
     timeout_min: 20
   - id: mutation-dry-run
     command: pnpm mutation --dry-run
+    timeout_min: 5
+  - id: sast
+    command: node packages/kernel/src/cli/main.ts check sast
+    timeout_min: 10
+kernel_checks:
+  - id: secrets
+    timeout_min: 3
+  - id: supply-chain
+    timeout_min: 3
+  - id: audit
+    timeout_min: 5
+  - id: gitleaks
     timeout_min: 5

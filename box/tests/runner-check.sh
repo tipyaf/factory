@@ -70,7 +70,7 @@ families="$(systemctl show -p RestrictAddressFamilies --value "$svc" 2>&1 | tr '
 is "$svc RestrictAddressFamilies (sorted)" "AF_INET AF_INET6 AF_NETLINK AF_UNIX " "$families"
 is "$svc UMask" "0077" "$(systemctl show -p UMask --value "$svc" 2>&1)"
 is "$svc LimitCORE" "0" "$(systemctl show -p LimitCORE --value "$svc" 2>&1)"
-is "$svc TimeoutStartUSec" "1h 22min" "$(systemctl show -p TimeoutStartUSec --value "$svc" 2>&1)"
+is "$svc TimeoutStartUSec" "1h 48min" "$(systemctl show -p TimeoutStartUSec --value "$svc" 2>&1)"
 is "$svc Environment" "" "$(systemctl show -p Environment --value "$svc" 2>&1)"
 
 if [ $fail -eq 0 ]; then echo "PASS: every runner check holds"; else echo "FAIL: at least one runner check failed"; fi

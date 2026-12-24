@@ -210,7 +210,7 @@ printf '{\n  "sandbox": { "bwrapPath": "/usr/bin/bwrap" }\n}\n' > /etc/claude-co
 chown root:root /etc/claude-code/.managed-settings.new; chmod 0644 /etc/claude-code/.managed-settings.new
 mv -f /etc/claude-code/.managed-settings.new /etc/claude-code/managed-settings.json
 
-# 2. Node, pnpm, gitleaks, Claude Code: pinned, checksummed, no installer script -------------------
+# 2. Node, pnpm, gitleaks, Opengrep, Claude Code: pinned, checksummed, no installer script -------------------
 if [ ! -x "/opt/node-v$NODE_VERSION/bin/node" ]; then
   log "node $NODE_VERSION"
   tmp=$(mktemp -d); f="node-v$NODE_VERSION-linux-$NODE_ARCH.tar.xz"
@@ -227,13 +227,23 @@ if [ "$(/usr/local/bin/pnpm --version 2>/dev/null || true)" != "$PNPM_VERSION" ]
   rm -rf "$tmp"
   ln -sf "/opt/node-v$NODE_VERSION/bin/pnpm" /usr/local/bin/pnpm
 fi
-if ! gitleaks version 2>/dev/null | grep -q "$GITLEAKS_VERSION"; then
+if ! grep -q "$GITLEAKS_VERSION" <<<"$(gitleaks version 2>/dev/null)"; then
   log "gitleaks $GITLEAKS_VERSION"
   tmp=$(mktemp -d); f="gitleaks_${GITLEAKS_VERSION}_linux_${GL_ARCH}.tar.gz"
   fetch_checked "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$f" "$(sha_of GITLEAKS_SHA256)" "$tmp/$f"
   tar -xzf "$tmp/$f" -C "$tmp" gitleaks; install -m 0755 "$tmp/gitleaks" /usr/local/bin/gitleaks; rm -rf "$tmp"
 fi
-if ! claude --version 2>/dev/null | grep -q "^$CLAUDE_CODE_VERSION "; then
+# Opengrep for `fx check sast` (REQ-062): one binary under /usr/local/bin, outside the home folders that the check sandbox hides.
+# A file whose digest is the pin is kept; any other one is replaced.
+if [ "$ARCH" != ARM64 ]; then
+  log "opengrep: no pinned binary for this arch, \`fx check sast\` refuses here"
+elif ! echo "$OPENGREP_SHA256_ARM64  /usr/local/bin/opengrep" | sha256sum --check --strict - >/dev/null 2>&1; then
+  log "opengrep $OPENGREP_VERSION"
+  tmp=$(mktemp -d)
+  fetch_checked "https://github.com/opengrep/opengrep/releases/download/v$OPENGREP_VERSION/opengrep_linux_aarch64" "$OPENGREP_SHA256_ARM64" "$tmp/opengrep"
+  install -o root -g root -m 0755 "$tmp/opengrep" /usr/local/bin/opengrep; rm -rf "$tmp"
+fi
+if ! grep -q "^$CLAUDE_CODE_VERSION " <<<"$(claude --version 2>/dev/null)"; then
   log "claude code $CLAUDE_CODE_VERSION"
   tmp=$(mktemp -d)
   fetch_checked "https://downloads.claude.ai/claude-code-releases/$CLAUDE_CODE_VERSION/linux-$CC_ARCH/claude" "$(sha_of CLAUDE_CODE_SHA256)" "$tmp/claude"
@@ -424,12 +434,37 @@ if systemctl cat apport.service >/dev/null 2>&1; then systemctl disable --now ap
 sysctl --system >/dev/null
 
 # 6c. Spool and runner clone (REQ-048) ------------------------------------------------------------------
+# git with the runner's read access to the repository (REQ-062), for the clone below and the fetch of the runner script. The
+# status token goes to git through its environment, for this one address: never in an argument, a URL or a file; redirects
+# off, as for the fetch of `fx box ci`. With no readable token git runs without one, which works while the repository is public.
+mkdir -p /usr/local/libexec
+cat > /usr/local/libexec/.factory-ci-git.new <<'BOXEOF'
+#!/bin/bash
+set -euo pipefail
+url=https://github.com/tipyaf/factory.git
+token_file=/etc/factory-box/secrets/status-token
+export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=3
+export GIT_CONFIG_KEY_0=http.followRedirects GIT_CONFIG_VALUE_0=false
+export GIT_CONFIG_KEY_1="http.$url.followRedirects" GIT_CONFIG_VALUE_1=false
+export GIT_CONFIG_KEY_2=credential.helper GIT_CONFIG_VALUE_2=
+if [ -f "$token_file" ] && [ -r "$token_file" ]; then
+  IFS= read -r token < "$token_file"
+  export GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_3="http.$url.extraHeader"
+  GIT_CONFIG_VALUE_3="Authorization: Basic $(printf 'x-access-token:%s' "$token" | base64 -w 0)"
+  export GIT_CONFIG_VALUE_3
+  unset token
+fi
+exec /usr/bin/git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+BOXEOF
+chown root:root /usr/local/libexec/.factory-ci-git.new; chmod 0755 /usr/local/libexec/.factory-ci-git.new
+mv -f /usr/local/libexec/.factory-ci-git.new /usr/local/libexec/factory-ci-git
 # The box user drops a sha in the spool (write and search, no listing); `ci` reads it.
 mkdir -p "$CI_SPOOL"; chown ci:"$BOX_USER" "$CI_SPOOL"; chmod 0730 "$CI_SPOOL"
 # Runner clone, as `ci`: no tags ever (a tag named like a branch would steer it), and none on later fetches either.
 if [ ! -e "$CI_REPO" ]; then
   log "runner clone"
-  runuser -u ci -- git -C "$CI_HOME" clone --no-tags https://github.com/tipyaf/factory.git "$CI_REPO"
+  runuser -u ci -- /usr/local/libexec/factory-ci-git -C "$CI_HOME" clone --no-tags https://github.com/tipyaf/factory.git "$CI_REPO" \
+    || { evidence "runner clone failed: a private repository needs the status token with \"Contents: Read-only\""; exit 1; }
 fi
 runuser -u ci -- git -C "$CI_REPO" config remote.origin.tagOpt --no-tags
 # Once, from a provision of an older recipe: the first install of version 3 fetches through the registry window.
@@ -461,7 +496,6 @@ fi
 # 6d. Box CI units and runner (REQ-048) -------------------------------------------------------------------
 # One spool file per start. The script exports and sets no environment variable, and the unit sets no Environment=:
 # `fx box ci` refuses GIT_*, LD_*, NODE_*, OPENSSL_*, proxy and CA variables and SSLKEYLOGFILE.
-mkdir -p /usr/local/libexec
 # Written to a temporary name, then moved over: bash reads a running script by position, so a run in progress keeps its old text.
 cat > /usr/local/libexec/.factory-ci-run.new <<'BOXEOF'
 #!/bin/bash
@@ -502,7 +536,8 @@ for p in "$spool"/*; do
   if [[ "$name" =~ $sha_re ]] && [ -f "$p" ] && [ ! -L "$p" ]; then sha="$name"; rm -f -- "$p"; break; fi
 done
 if [ -z "$sha" ]; then exit 0; fi
-/usr/bin/git "${git_safe[@]}" fetch --no-tags --prune origin
+# The only call that reaches GitHub; no automatic maintenance, which would start processes that keep the token.
+/usr/local/libexec/factory-ci-git fetch --no-tags --prune --no-auto-maintenance origin
 tags="$(/usr/bin/git "${git_safe[@]}" for-each-ref --format='%(refname)' refs/tags)"
 if [ -n "$tags" ]; then
   say "tags found in the runner clone: removed, nothing run for $sha"
@@ -532,7 +567,7 @@ WantedBy=multi-user.target
 BOXEOF
 # RestrictAddressFamilies= is a seccomp filter that bwrap and all it starts inherit: it refuses AF_VSOCK, which a
 # network namespace may not cover in a Lima vz VM; AF_NETLINK keeps bwrap's loopback setup working.
-# TimeoutStartSec=82min: main's install 10 + the commit's install 10 + main's check timeouts 47 (box/checks.yaml) + 15;
+# TimeoutStartSec=108min: main's install 10 + the commit's install 10 + main's check timeouts 73 (box/checks.yaml) + 15;
 # change it with those timeouts, in the same pull request (runner-check.sh asserts it).
 # No [Install]: only factory-ci.path is enabled (its glob catches a file already there at boot), so boot never waits for a run.
 cat > /etc/systemd/system/factory-ci.service <<'BOXEOF'
@@ -552,7 +587,7 @@ PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 UMask=0077
 LimitCORE=0
-TimeoutStartSec=82min
+TimeoutStartSec=108min
 BOXEOF
 systemctl daemon-reload
 # A previous recipe version enabled the service too: its link is removed.

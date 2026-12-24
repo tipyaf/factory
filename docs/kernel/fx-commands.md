@@ -74,10 +74,10 @@ usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box up
 ## `fx check`
 
 - Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:83`).
-- Usage (captured 2026-12-23, `check.ts:23`):
+- Usage (captured 2026-12-23, `check.ts:27`):
 
 ```
-usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit
+usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] [--json]
 ```
 
 | Subcommand | Arguments | Purpose | Source |
@@ -97,6 +97,18 @@ Three more subcommands come from REQ-057 (added 2026-12-23):
 | `audit` | Runs `pnpm audit` and refuses a high or critical advisory (`AUDIT_ADVISORY`), a report it cannot read (`AUDIT_UNREADABLE`) and a bad exception (`AUDIT_ALLOW_INVALID`). It needs the network. | 0; 1 on a problem; 2 on wrong usage |
 
 An exception to the audit is an entry of `.factory/security/audit-allow.yaml`: `format: 1` and `allow`, a list of `{ advisory: "GHSA-...", reason, expires }`, at most 30 days ahead.
+
+One more subcommand comes from REQ-062 (added 2026-12-23):
+
+| Subcommand | Purpose | Exit codes |
+|---|---|---|
+| `sast [--tracked <file>]` | Runs the pinned Opengrep with the rules of the kernel (`packages/kernel/sast/rules.yaml`) on every tracked JavaScript and TypeScript file, tests included, with no network. `--tracked` gives the list of tracked files for a sandbox that hides the repository. It ends with `<n> problems in <n> files, <n> accepted`. | 0; 1 on a problem; 2 on wrong usage or outside a project |
+
+What `check sast` needs: `opengrep` in `PATH`, of the version pinned in `packages/kernel/package.json`, with the SHA-256 written there for the platform. Pinned platforms: macOS arm64 and Linux arm64. The kernel never downloads it.
+
+It refuses rather than pass when the scan did not happen or was partial: no binary or another one (`SAST_BINARY_MISSING`, `SAST_BINARY_MISMATCH`), a platform with no measured run (`SAST_PLATFORM`), rules that do not load or whose canary is not reported (`SAST_RULES_INVALID`, `SAST_CANARY_MISSED`), a list or a file it cannot read (`SAST_LIST_FAILED`), a file not scanned (`SAST_SCAN_INCOMPLETE`), a run that fails, takes too long or writes a report it cannot read (`SAST_RUN_FAILED`, `SAST_TIMEOUT`, `SAST_REPORT_INVALID`).
+
+A finding (`SAST_FINDING`) is accepted only through `.factory/security/sast-baseline.yaml`: `format: 1` and `accept`, a list of `{ rule, path, text, count, reason }`. `text` is the lines of the finding, each without the white space at its ends, joined by one space; `count` is the number of findings with this rule, path and text, so a new unsafe caller of an accepted helper needs a new review. An entry that matches nothing or another number is refused (`SAST_BASELINE_STALE`, `SAST_BASELINE_COUNT`, `SAST_BASELINE_INVALID`). Inline ignore comments and ignore files of the repository are not read.
 
 ## `fx context`
 

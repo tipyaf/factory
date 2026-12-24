@@ -1,0 +1,118 @@
+# Accepted findings of `fx check sast` (REQ-062), each one reviewed. An entry holds while its line and count stay the same.
+format: 1
+accept:
+  - rule: secret-to-fast-hash
+    path: packages/core/test/integration/import/import.test.ts
+    text: "expect(sources[2]).toEqual({ path: one, origin: \"main\", kind: \"steps\", size: Buffer.byteLength(content), sha256: createHash(\"sha256\").update(content).digest(\"hex\") });"
+    count: 1
+    reason: "Test: hashes the text of its own fixture, which holds a made-up token on purpose, to compare with the hash the import recorded."
+  - rule: code-from-value
+    path: packages/core/test/support/import-home.ts
+    text: "return await finished(spawn(\"bash\", [\"-c\", script], { env: { ...process.env, ...passed, HOME: home }, stdio: [\"ignore\", \"pipe\", \"pipe\"] }));"
+    count: 4
+    reason: "Test support: the script holds only a block count and the PASSED_n names made here; every path and argument goes through the environment, so the shell reads none of them."
+  - rule: secret-to-fast-hash
+    path: packages/kernel/src/gate/fingerprint.ts
+    text: "return `sha256:${createHash(\"sha256\").update(text.replace(/\\r\\n/g, \"\\n\")).digest(\"hex\")}`;"
+    count: 2
+    reason: "Fingerprints the text of repository files to see whether they changed; no secret goes in. One test hashes a made-up secret to check no record holds its hash."
+  - rule: shell-through-helper
+    path: packages/kernel/src/loop/box-install.ts
+    text: "child = spawn(command, args, { cwd, env: { ...env }, stdio: \"ignore\", detached: true });"
+    count: 3
+    reason: "installSpawn uses no shell option; production gives it the bwrap command line of the install sandbox. Only its test passes /bin/sh, to check the group kill."
+  - rule: code-from-value
+    path: packages/kernel/src/loop/green.ts
+    text: "const run = await runSandboxed(\"sh\", [\"-c\", ruleCommand(rule.check, changed)], worktree, { root: context.root });"
+    count: 23
+    reason: "Runs a rule command of the repository profile in the command sandbox; ruleCommand puts in the changed file names, each quoted for the shell (tested with hostile names)."
+  - rule: code-from-value
+    path: packages/kernel/src/loop/request-check.ts
+    text: "return await runSandboxed(\"sh\", [\"-c\", command.replaceAll(TRACKED, () => shellWord(list))], worktree, { root, readable: [folder] });"
+    count: 6
+    reason: "Runs a request check of the repository profile in the command sandbox; the only value put in is the path of the tracked list, quoted by shellWord."
+  - rule: code-from-value
+    path: packages/kernel/src/loop/request-check.ts
+    text: "const run = \"listed\" in group && group.listed ? await trackedCommand(root, worktree, group.command) : await runSandboxed(\"sh\", [\"-c\", group.command], worktree, { root });"
+    count: 6
+    reason: "Runs the check commands written in the repository profile, in the command sandbox; file names put into a rule are quoted by ruleCommand."
+  - rule: code-from-value
+    path: packages/kernel/src/loop/request-check.ts
+    text: "const run = await ports.run(\"sh\", [\"-c\", command], worktree, { root, ...options });"
+    count: 3
+    reason: "Runs the install command written in the repository profile, in the command sandbox; no value is put into the line."
+  - rule: shell-through-helper
+    path: packages/kernel/src/loop/sandboxed.ts
+    text: "const child = spawn(command, args, { cwd, stdio: [\"ignore\", \"pipe\", \"pipe\"], detached: timeoutMs !== undefined, ...(env === undefined ? {} : { env }) });"
+    count: 5
+    reason: "spawnCommand uses no shell option; where sh is started, the caller asks for it on purpose through runSandboxed, to run check commands of the repository profile."
+  - rule: secret-to-fast-hash
+    path: packages/kernel/src/story/live-run.ts
+    text: "const prefix = createHash(\"sha256\").update(input.checkout).digest(\"hex\").slice(0, 12);"
+    count: 2
+    reason: "Hashes the folder path of the checkout to give a run its name; a path is not a secret."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/box/box-install-run.test.ts
+    text: "const result = await installSpawn(\"/bin/sh\", [\"-c\", `/bin/sleep 30 & echo $! > ${pidFile}; wait`], folder, ENV, 300);"
+    count: 3
+    reason: "Test: the only value is a pid file path in the temporary folder the test made; the shell starts a child to check that the whole group is killed."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/box/box-recipe-console.test.ts
+    text: "return execFileSync(\"bash\", [\"-c\", `${block}\\n${call}`], { encoding: \"utf8\", stdio: [\"ignore\", \"pipe\", \"pipe\"] });"
+    count: 8
+    reason: "Test: runs the console block of the repository's box/install.sh with a call written in the test, to check that block."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/box/installer.test.ts
+    text: "return execFileSync(\"/bin/sh\", [\"-c\", `command -v ${name}`], { encoding: \"utf8\" }).trim();"
+    count: 4
+    reason: "Test: finds a tool with command -v; the names are literals of the test."
+  - rule: shell-through-helper
+    path: packages/kernel/test/integration/box/installer.test.ts
+    text: "const child = spawn(command, args, { cwd, env: { TMPDIR: tmpdir(), ...env } });"
+    count: 4
+    reason: "Test helper without a shell option; callers give it bash on purpose to run the installer script under test."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/cli/schedule-guard-run.test.ts
+    text: "const child = spawnSync(process.execPath, [\"-e\", `process.stdout.write(process.env.${TOKEN_ENV} ?? \"\")`], { env: process.env, encoding: \"utf8\" });"
+    count: 1
+    reason: "Test: the only value in the code is the constant name of one environment variable."
+  - rule: shell-through-helper
+    path: packages/kernel/test/integration/host/box-hidden-path.test.ts
+    text: "const child = spawn(argv[0] as string, argv.slice(1), { cwd, env: built.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] });"
+    count: 1
+    reason: "Test of the box sandbox: it runs its own script with /bin/sh inside the sandbox command line, to see what stays hidden."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/host/egress-deny.test.ts
+    text: "const control = spawnSync(process.execPath, [\"-e\", client()], { encoding: \"utf8\", timeout: 10_000 });"
+    count: 2
+    reason: "Test: the client code holds one value, the port number of the test's own loopback server."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/host/linux-sandbox-probe.test.ts
+    text: "const output = execFileSync(process.execPath, [\"--input-type=module\", \"-e\", CHILD], {"
+    count: 1
+    reason: "Test: the child code holds the paths of two kernel modules, each written with JSON.stringify."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/toolchain/preflight.test.ts
+    text: "const found = spawnSync(\"sh\", [\"-c\", `command -v ${tool}`], { encoding: \"utf8\" }).stdout.trim();"
+    count: 1
+    reason: "Test: finds a tool with command -v; the names are literals of the test."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/toolchain/prepare-script.test.ts
+    text: "const result = spawnSync(\"sh\", [\"-c\", prepare], { cwd: dir, encoding: \"utf8\" });"
+    count: 1
+    reason: "Test: runs the prepare script of the repository's own package.json, on purpose, to check what it does."
+  - rule: shell-through-helper
+    path: packages/kernel/test/support/temp-workspace.ts
+    text: "const child = spawn(command, args, { cwd, env });"
+    count: 1
+    reason: "Test helper without a shell option; a test gives it sh on purpose, with a command written in the test."
+  - rule: code-from-value
+    path: packages/kernel/test/unit/story/green-helpers.test.ts
+    text: "const read: unknown = JSON.parse(execFileSync(\"sh\", [\"-c\", command], { encoding: \"utf8\" }));"
+    count: 1
+    reason: "Test of the quoting itself: it runs the command built by ruleCommand with hostile file names and checks what the program receives."
+  - rule: code-from-value
+    path: scripts/gate-canaries.ts
+    text: "const child = spawnSync(\"sh\", [\"-c\", canary.check], { cwd: dir, env: process.env, encoding: \"utf8\" });"
+    count: 1
+    reason: "Runs the check commands written in the repository's profiles on the canary fixtures, which is what this script is for."

@@ -14,6 +14,8 @@ const VALID =
   "version: 1\nbranches: [fx/, claude/]\nchecks:\n  - id: lint\n    command: pnpm lint\n    timeout_min: 5\n" +
   "  - id: unit.fast\n    command: node scripts/x.ts --dry-run\n    timeout_min: 60\n";
 
+const KERNEL = "kernel_checks:\n  - id: secrets\n    timeout_min: 1\n  - id: audit\n    timeout_min: 60\n";
+
 /** AC-1's text with its first `from` replaced by `to`. */
 function edited(from: string, to: string): string {
   expect(VALID).toContain(from);
@@ -100,5 +102,45 @@ describe("parseBoxChecks", () => {
     } finally {
       emitWarning.mockRestore();
     }
+  });
+
+  it("REQ-062/S-3/AC-1 gives the kernel checks in file order, and none for a file without the key", () => {
+    const result = parseBoxChecks(`${VALID}${KERNEL}`) as Record<string, unknown>;
+    expect(result["problems"]).toBeUndefined();
+    expect(result["kernelChecks"]).toEqual([
+      { id: "secrets", timeoutMin: 1 },
+      { id: "audit", timeoutMin: 60 },
+    ]);
+    expect(result["checks"]).toHaveLength(2);
+
+    const without = parseBoxChecks(VALID) as Record<string, unknown>;
+    expect(without["problems"]).toBeUndefined();
+    expect(without["kernelChecks"]).toEqual([]);
+  });
+
+  it("REQ-062/S-3/AC-1 refuses a kernel check outside the closed list, with a command, a repeated id or a bad timeout", () => {
+    // The control: the file every case below starts from is valid, so each refusal is for its own fault.
+    expect((parseBoxChecks(`${VALID}${KERNEL}`) as Record<string, unknown>)["problems"]).toBeUndefined();
+    const cases: Readonly<Record<string, string>> = {
+      "an unknown id": KERNEL.replace("id: audit", "id: sast"),
+      "an id with another case": KERNEL.replace("id: audit", "id: Audit"),
+      "a command": `${KERNEL}    command: pnpm audit\n`,
+      "an id used twice": KERNEL.replace("id: audit", "id: secrets"),
+      "an empty list": "kernel_checks: []\n",
+      "not a list": "kernel_checks: secrets\n",
+      "no timeout": "kernel_checks:\n  - id: secrets\n",
+      "a timeout of 61": KERNEL.replace("timeout_min: 60", "timeout_min: 61"),
+      "a timeout of 0": KERNEL.replace("timeout_min: 60", "timeout_min: 0"),
+      "a timeout that is not whole": KERNEL.replace("timeout_min: 60", "timeout_min: 1.5"),
+    };
+    const refused = Object.entries(cases).map(([name, kernel]) => [name, `${VALID}${kernel}`] as const);
+    for (const [name, text] of [...refused, ["an id of checks", `${edited("id: lint", "id: audit")}${KERNEL}`] as const]) {
+      const result = parseBoxChecks(text) as Record<string, unknown>;
+      const problems = (result["problems"] ?? []) as readonly { readonly code: string; readonly message: string }[];
+      expect(new Set(problems.map((problem) => problem.code)), name).toEqual(new Set([CODE]));
+      expect(problems.map((problem) => problem.message), name).not.toContain(KEYS);
+      expect(result["kernelChecks"], name).toBeUndefined();
+    }
+    expectRefused([[`${VALID}${KERNEL}extra: 1\n`, KEYS]]);
   });
 });

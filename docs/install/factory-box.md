@@ -111,6 +111,8 @@ limactl copy box/tests/ci-timing.sh factory:/home/dev/ci-timing.sh
 limactl shell factory bash /home/dev/ci-timing.sh
 ```
 
+Once the repository is private, `dev` cannot clone it from GitHub: it has no token, on purpose. Push your branch from the Mac into a repository of the box over SSH instead (not tried yet).
+
 It prints one line per step (install, lint, typecheck, check-tests, unit, integration, mutation dry run) with its time. On 2026-12-15 the whole run took about 2 minutes. Until the kernel accepts the Linux sandbox, most integration files fail in the box: see the [gap list](../analyses/factory-box-spike.md#gap-list-for-the-kernel). Logs: `/tmp/box-ci/` in the box.
 
 ## Connect Claude desktop to the box
@@ -151,9 +153,13 @@ Options of the same install; without them nothing changes. Run `box/host/box-up.
 
 The box checks each pushed branch commit and posts the commit status `factory-box/gate` on GitHub (REQ-048, lot 2.16). A system user `ci` runs `fx box ci <sha>` from the unit `factory-ci.service`, started by a file named after the sha in the spool `/var/spool/factory-ci`. The GitHub token it posts with sits in `/etc/factory-box/secrets/status-token` (`root:factory-ci` 0440): `dev`, and so every agent, cannot read it. These are your steps; no agent or session does any of them for you.
 
+**What it runs** (`box/checks.yaml`, read from `main` only). `checks` are commands run on the commit, `fx check sast` (Opengrep) among them. `kernel_checks` (REQ-062) are `secrets`, `supply-chain`, `audit` and `gitleaks`: the kernel of `main` runs them on the git objects of the commit, and no command of the commit runs. `secrets` and `gitleaks` take their exceptions and configuration from `main`; `audit` sees the lockfile of the commit and nothing else of it. Each one posts `factory-box/<id>`, and all count in `factory-box/gate`.
+
+**Recipe version 5** installs the pinned Opengrep as `/usr/local/bin/opengrep` (checked by SHA-256; Linux arm64 only). Run `box/host/box-up.sh` once after the pull request of REQ-062 is merged: until then `factory-box/sast` fails. The runner clones and fetches through `/usr/local/libexec/factory-ci-git`, which gives git the token through its environment, for this repository only, with redirects off.
+
 **Never paste the token in a chat, a prompt, a coord line, or anything an agent or its logs can read.** Type it only at the hidden prompt of `box-up.sh` in your own terminal, or put it in a 0600 file that you delete right after.
 
-1. **Create the token** (at the box recipe step of lot 2.16's build, not before). On GitHub, a *fine-grained personal access token*: Resource owner `tipyaf`; Repository access "Only select repositories" = `tipyaf/factory`; Repository permissions "Commit statuses: Read and write" and nothing else; expiry 90 days at most.
+1. **Create the token** (at the box recipe step of lot 2.16's build, not before). On GitHub, a *fine-grained personal access token*: Resource owner `tipyaf`; Repository access "Only select repositories" = `tipyaf/factory`; Repository permissions "Commit statuses: Read and write" and "Contents: Read-only", and nothing else (the second one lets the runner clone and fetch the repository once it is private, REQ-062); expiry 90 days at most.
 2. **Put it into the box**, from your own terminal on the Mac.
    - The box must have booted once with recipe version 3 (one `box/host/box-up.sh` run without the option does it), so that its serial log holds the inbox key line (Lima rewrites `~/.lima/factory/serialv.log` from its start at each start of the box, so it holds the key of the current start only); else `box-up.sh` refuses with `boot the box once, then retry`.
    - The first `--status-token` run of a box pins that key's fingerprint on the Mac (`~/.config/factory-box/inbox-key.<name>.sha256`). After a box rebuild (`limactl delete`, then `box-up.sh`: a new key), add `--new-inbox-key` to that one run, else `box-up.sh` refuses with `inbox key differs from the pinned one; after a box rebuild, rerun with --new-inbox-key`. Use `--new-inbox-key` in no other case; alone, it exits 2 and changes nothing. If `box-up.sh` says `two inbox keys in the serial log; restart the box and retry`, a log holds two different key lines (it holds one per start, so this only happens if something forged one): restart the box, retry, and tell the orchestrator.
