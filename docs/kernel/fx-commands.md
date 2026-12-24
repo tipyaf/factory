@@ -32,6 +32,7 @@ A command that records a decision says who made it (REQ-056). Write the actor in
 | `fx spec amend` | before any write or agent run | `amendments.jsonl` |
 | `fx spec breakdown`, `architect`, `write` (not with `--no-gate`) | before any agent run | `amendments.jsonl` |
 | `fx design <REQ-nnn>` (not with `--no-gate`, not `validate`) | before the terminal check and any agent run | `amendments.jsonl` |
+| `fx review accept`, `decide` (`decide`: `user` only) | before the journal is changed | the journal of the review, outside the repository |
 | `fx schedule run` | before the lease; its children inherit the value | none of its own |
 
 Every other command needs no actor, `fx story run` and `fx request run` included. A refusal exits 1 and writes nothing:
@@ -328,6 +329,44 @@ What the reliance on a request check gives up:
 - The request check runs inside the command sandbox, where the kernel applies no profile of its own. A test outside `test/integration/host/` that starts a command has not run with that profile applied. The host tests, which prove the sandbox, still run.
 - The record is a file of the branch. Who can write the branch can write the record, as they can write the block. The preflight may then be reduced for no reason; the merge gate asks the full run all the same.
 - Only a record written by a main checkout that holds this change has a platform. An older one gives a full run.
+
+## `fx review`
+
+- Source: `packages/kernel/src/cli/commands/review.ts`. Added 2026-12-24 (REQ-068, lot 3.15).
+- Purpose: the review of a pull request, with a verdict computed by a script. A person or a session writes a file of findings; `fx` chooses what must be read, checks each statement of the file, computes the verdict and keeps the record. The text that the reviewer follows is `packages/kernel/playbooks/pull-request-review/review.md`, read from `main`; the form of the file is `findings.schema.json` beside it.
+- Not built yet: the session that reviews, the proofs run again and the measure (REQ-070), and the use of the result (REQ-069). Both requests are drafts: each one enters the repository with its own pull request, right before its build. Until then a person starts the session, and the merge gate reads no record of `fx review`. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
+
+| Action | Effect |
+|---|---|
+| `prepare --pr <n> --head <sha> --facts <file> --out <new folder>` | Computes the round, writes the inputs of the review in the new folder and `description.md` beside it, and adds the attempt to the journal. |
+| `lint --repo <clone> --input <folder> --review <file>` | Checks the form of the file and each quote, for the reviewer. It gives no verdict. |
+| `check --pr <n> --head <sha> --review <file> --log <file>` | Checks the file for the last attempt, computes the verdict and adds the record. One attempt gives one record at most. |
+| `answer --pr <n> --head <sha> --file <file>` | One answer for each open finding of a NO-GO: `corrected`, `disputed` or `left`. |
+| `accept --pr <n> --head <sha> --finding <id> --print <fingerprint> --changed-by-me yes\|no --reason <text>` | Accepts a medium or low finding. |
+| `decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> \| --file <path> \| --one-more-round) --name <name> --reason <text>` | The user lets a finding or an unread file pass, or allows a fourth round. |
+| `status --pr <n> [--head <sha>]` | The rounds, the verdict of now, and each open finding with its fingerprint. |
+| `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. |
+
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr` and `answer` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+
+**The verdict** is `GO`, `NO-GO` or `DECIDED-BY-USER`. A file that no log shows, a file left unread or an open finding above `low` refuses; what the user let pass gives `DECIDED-BY-USER`, never `GO`.
+
+**The records** are outside the repository, in the folder that `FX_REVIEW_RECORDS` names ([configuration.md](configuration.md)). `pr-<n>/journal.jsonl` holds one line for each attempt, record, answer and decision, each with the sha256 of the line before; every command stops on a changed line (`REVIEW_JOURNAL_BROKEN`). The files that a line names are beside it. The small `lock` files stay there, one more for each command that writes: do not remove them while a command runs. Known limits: someone who can write in the folder can write a whole new chain, and nothing shows that the last line was changed or removed.
+
+| Exit code | When |
+|---|---|
+| 0 | `check` and `status` with GO or DECIDED-BY-USER; any other action that did its work |
+| 1 | `check` and `status` with NO-GO; `lint` on a file with a fault; `REVIEW_ANSWER`, `REVIEW_PRINT`, `REVIEW_DECISION`, `REVIEW_USER_ONLY`, `REVIEW_ACCEPT_OWN`, `REVIEW_DONE`, `REVIEW_ROUNDS_USED` and the codes of the actor |
+| 2 | every other code, a file that `check` cannot use, and `status` when there is no verdict |
+
+| Code | Cause |
+|---|---|
+| `REVIEW_RECORDS_FOLDER` | `FX_REVIEW_RECORDS` is absent, not absolute, a link, inside a git work tree, or open to other users |
+| `REVIEW_BUSY` | another command writes for the same pull request |
+| `REVIEW_PULL`, `REVIEW_FOREIGN` | the pull request is not open, not for `main`, or has another head; its branch is in another repository |
+| `REVIEW_ATTEMPT` | no attempt waits for a record at this head: run `prepare` |
+| `REVIEW_ANSWER` | an open finding has no answer for this head, or an answer does not hold |
+| `REVIEW_DONE`, `REVIEW_ROUNDS_USED` | this head has its GO already; the three rounds are used |
 
 ## `fx runs`
 
