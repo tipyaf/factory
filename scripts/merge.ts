@@ -1,0 +1,318 @@
+/**
+ * Checks one pull request against the merge rule, then merges it.
+ *
+ * Usage: node scripts/merge.ts <PR#> <full head sha> [--log <proof>] [--note "<text for the coordination line>"] [--do]
+ *
+ * DRY RUN BY DEFAULT: without --do it only reads, and prints READY or REFUSED. With --do and no refusal it runs
+ * `gh pr merge --merge --match-head-commit <sha>` (never --admin), then appends one MERGED line to the coordination log.
+ *
+ * It refuses when the pull request is not open, is a draft, does not target main or is not mergeable; its head is not the
+ * given sha; a required check is missing, or any check on the head is not SUCCESS (cancelled, failed, skipped, running);
+ * check-records.sh reports a problem; `fx status check` reports a problem on the result of the merge (main + this head,
+ * in a throwaway shared clone, with the kernel of the read clone, which must hold clean code of main). For a code pull
+ * request also: the head is behind main; a CodeQL alert is open on refs/pull/<n>/head (a green CodeQL check does not mean
+ * zero alerts, and refs/pull/<n>/merge has no analysis); no proof that the macOS tests passed on that head.
+ * A command that gives no answer is a refusal, never a pass.
+ *
+ * Proof: --log, or a file of the proof folders. It is either the output of `pnpm test:macos` in a file named *macos*.log
+ * whose last line is `rc=0 head=<sha>`, or the saved output of scripts/preflight.sh in a file named *preflight*.log.
+ *
+ * Settings, read from the environment (no path is written here):
+ *   FACTORY_READ_CLONE   a clone of the repository used for reading only, on main
+ *   FACTORY_PROOF_DIRS   the folders of the proofs, separated by `:` (optional)
+ *   FACTORY_COORD_LOG    the coordination log (needed with --do)
+ *
+ * Exits 0 on READY or MERGED, 1 on REFUSED or a failed merge, 2 on wrong usage or a missing setting.
+ */
+import { execFile } from "node:child_process";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+import { checkPreflight, parseBlock } from "./preflight-check.ts";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = "tipyaf/factory";
+const MIN_NODE = 26;
+const TIMEOUT_MS = 90_000;
+
+/** The checks every pull request needs. */
+export const CI_CHECKS = ["Lint, typecheck, test", "Secret scan (gitleaks)"] as const;
+/** The checks a code pull request needs besides. */
+export const CODE_CHECKS = ["Analyze (actions)", "Analyze (javascript-typescript)", "CodeQL"] as const;
+
+export interface CheckFact {
+  readonly name?: string;
+  readonly context?: string;
+  readonly conclusion?: string;
+  readonly state?: string;
+  readonly status?: string;
+}
+
+export interface PullFacts {
+  readonly headRefOid: string;
+  readonly state: string;
+  readonly isDraft: boolean;
+  readonly baseRefName: string;
+  readonly mergeable: string;
+  readonly changedFiles: number;
+  readonly statusCheckRollup: readonly CheckFact[] | null;
+}
+
+/** What the merge rule reads; an undefined fact refuses. A string in `status` or `alerts` is the reason of the refusal. */
+export interface MergeFacts {
+  readonly sha: string;
+  readonly pr: PullFacts | undefined;
+  readonly files: readonly string[] | undefined;
+  readonly behind: number | undefined;
+  readonly records: boolean;
+  readonly status: true | string | undefined;
+  readonly alerts: readonly string[] | string | undefined;
+  readonly proof: string | undefined;
+}
+
+/** Everything is code except the documents, the specs, the records, the plan and the Markdown files at the root. */
+export function isCode(path: string): boolean {
+  return !/^(docs\/|\.factory\/(requests|state)\/|\.factory\/plan\.yaml$|[^/]+\.md$)/.test(path);
+}
+
+function isCodeChange(files: readonly string[] | undefined): boolean {
+  return files === undefined || files.length === 0 || files.some(isCode);
+}
+
+/** True when `text` is a finished, green run of the macOS tests on `sha`. */
+export function logProves(text: string, sha: string): boolean {
+  const lines = stripVTControlCharacters(text).split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const files = lines.filter((line) => /^Test Files\s/.test(line));
+  const tests = lines.filter((line) => /^Tests\s/.test(line));
+  return (
+    lines.at(-1) === `rc=0 head=${sha}` &&
+    files.length > 0 &&
+    tests.length > 0 &&
+    [...files, ...tests].every((line) => /\b[1-9]\d* passed\b/.test(line) && !line.includes("failed"))
+  );
+}
+
+/** True when `text` holds a passing preflight of `sha` made on a Mac, macOS tests included. */
+export function preflightProves(text: string, sha: string): boolean {
+  if (checkPreflight(text, { head: sha }).length > 0) return false;
+  const block = parseBlock(text);
+  return block?.platform === "darwin" && block.steps.some((step) => step.name === "test-macos" && step.status === "pass");
+}
+
+function checkResult(check: CheckFact): string {
+  return [check.conclusion, check.state, check.status].find((value) => value !== undefined && value !== "") ?? "UNKNOWN";
+}
+
+/** The reasons to refuse the merge; none when the pull request may be merged. */
+export function refusals(facts: MergeFacts): string[] {
+  const { pr, sha, files, behind, alerts } = facts;
+  if (pr === undefined) return ["pull request not readable"];
+  const reasons: string[] = [];
+  if (pr.headRefOid !== sha) reasons.push(`head is ${pr.headRefOid}, not ${sha}`);
+  if (pr.state !== "OPEN") reasons.push(`state ${pr.state}`);
+  // Read from JSON: anything but a real `false` refuses.
+  if ((pr.isDraft as unknown) !== false) reasons.push("draft");
+  if (pr.baseRefName !== "main") reasons.push(`base ${pr.baseRefName}`);
+  if (pr.mergeable !== "MERGEABLE") reasons.push(`mergeable=${pr.mergeable}`);
+  if (files === undefined || files.length === 0 || !(files.length >= pr.changedFiles)) reasons.push("file list incomplete");
+  const code = isCodeChange(files);
+  const checks = (pr.statusCheckRollup ?? []).map((check) => ({ name: check.name ?? check.context, result: checkResult(check) }));
+  for (const name of code ? [...CI_CHECKS, ...CODE_CHECKS] : CI_CHECKS) {
+    if (!checks.some((check) => check.name === name)) reasons.push(`check missing: ${name}`);
+  }
+  for (const check of checks) if (check.result !== "SUCCESS") reasons.push(`check ${check.name ?? "without a name"}=${check.result}`);
+  if (!facts.records) reasons.push("check-records.sh: problem or no answer");
+  if (facts.status !== true) reasons.push(`fx status check on main + this head: ${facts.status ?? "no answer"}`);
+  if (code) {
+    if (behind !== 0) reasons.push(`head is behind main by ${String(behind ?? "?")} (merge main, then run CI and the macOS tests again)`);
+    if (alerts === undefined || typeof alerts === "string") reasons.push(`CodeQL alerts: ${alerts ?? "no answer"}`);
+    else if (alerts.length > 0) reasons.push(`open CodeQL alerts: ${alerts.join(", ")}`);
+    if (facts.proof === undefined) reasons.push("no proof of the macOS tests for this head");
+  }
+  return reasons;
+}
+
+interface Answer {
+  readonly ok: boolean;
+  readonly out: string;
+  readonly err: string;
+}
+
+function run(command: string, args: readonly string[], cwd?: string): Promise<Answer> {
+  return new Promise((resolve) => {
+    execFile(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: TIMEOUT_MS, ...(cwd === undefined ? {} : { cwd }) }, (error, out, err) => {
+      resolve({ ok: error === null, out, err: (err === "" ? (error?.message ?? "") : err).trim() });
+    });
+  });
+}
+
+function short(text: string, length = 200): string {
+  return text.slice(0, length);
+}
+
+/** True when the exit check passes on main + this head, else the reason. Never runs code of the pull request. */
+async function statusCheck(clone: string, pull: string, sha: string): Promise<true | string> {
+  const git = (folder: string, ...args: string[]): Promise<Answer> => run("git", ["-C", folder, ...args]);
+  const fetched = await git(clone, "fetch", "-q", "origin", "main", `pull/${pull}/head`);
+  if (!fetched.ok) return `fetch failed: ${short(fetched.err)}`;
+  // The kernel that judges is the one of the read clone: it must be committed code of main.
+  const [onMain, dirty] = await Promise.all([git(clone, "merge-base", "--is-ancestor", "HEAD", "origin/main"), git(clone, "status", "--porcelain")]);
+  if (!onMain.ok) return "the read clone is not on a commit of main";
+  if (!dirty.ok || dirty.out !== "") return "the read clone has uncommitted changes";
+  const temporary = mkdtempSync(join(tmpdir(), "merge-status-"));
+  const folder = join(temporary, "w");
+  try {
+    // A shared clone, not a worktree: the check also reads refs/remotes/origin/main, which must be the result of the merge
+    // here (a specs pull request adds the request folder that its plan line names), and the refs of the read clone stay.
+    const tip = await git(clone, "rev-parse", "origin/main");
+    if (!tip.ok) return `no origin/main: ${short(tip.err)}`;
+    const steps: readonly (readonly [string, () => Promise<Answer>])[] = [
+      ["clone", () => run("git", ["clone", "-q", "--shared", "--no-checkout", clone, folder])],
+      ["checkout", () => git(folder, "checkout", "-q", "--detach", tip.out.trim())],
+      ["merge with main", () => git(folder, "-c", "user.name=merge-check", "-c", "user.email=merge-check@localhost", "-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-ff", "-m", "merge check", sha)],
+      ["update-ref", () => git(folder, "update-ref", "refs/remotes/origin/main", "HEAD")],
+    ];
+    for (const [name, step] of steps) {
+      const done = await step();
+      if (!done.ok) return `${name} failed: ${short(done.err)}`;
+    }
+    const check = await run(process.execPath, [join(clone, "packages/kernel/src/cli/main.ts"), "status", "check"], folder);
+    if (check.ok && check.out.includes("exit check: 0 problems")) return true;
+    const text = `${check.out}${check.err}`.trim();
+    return text === "" ? "no answer" : short(text, 600);
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+/** The open CodeQL alerts as "#n path", or why they are not known. The analyses of this very head must exist first. */
+async function openAlerts(pull: string, sha: string): Promise<readonly string[] | string> {
+  const ref = `refs/pull/${pull}/head`;
+  const api = (path: string, query: string): Promise<Answer> => run("gh", ["api", "--paginate", `repos/${REPO}/code-scanning/${path}`, "-q", query]);
+  const [done, open] = await Promise.all([
+    api(`analyses?ref=${ref}&per_page=100`, `.[] | select(.commit_sha == "${sha}") | .category`),
+    api(`alerts?ref=${ref}&state=open&per_page=100`, '.[] | "#\\(.number) \\(.most_recent_instance.location.path)"'),
+  ]);
+  if (!done.ok || !open.ok) return `no answer: ${short(done.ok ? open.err : done.err)}`;
+  for (const category of ["/language:actions", "/language:javascript-typescript"]) {
+    if (!done.out.split("\n").includes(category)) return `no analysis ${category} for this head`;
+  }
+  return open.out.split("\n").filter((line) => line !== "");
+}
+
+/** The first file that proves the macOS tests on `sha`: the given one, or one of the proof folders. */
+function findProof(sha: string, given: string | undefined, folders: readonly string[]): string | undefined {
+  const paths =
+    given === undefined
+      ? folders.filter((folder) => existsSync(folder)).flatMap((folder) => readdirSync(folder).filter((name) => /(macos|preflight).*\.log$/.test(name)).map((name) => join(folder, name)))
+      : [given];
+  return paths.find((path) => {
+    try {
+      const text = readFileSync(path, "utf8");
+      return logProves(text, sha) || preflightProves(text, sha);
+    } catch {
+      return false;
+    }
+  });
+}
+
+interface Options {
+  readonly pull: string;
+  readonly sha: string;
+  readonly merge: boolean;
+  readonly log: string | undefined;
+  readonly note: string | undefined;
+}
+
+/** The arguments of the command, or undefined on wrong usage. */
+export function parseArgs(args: readonly string[]): Options | undefined {
+  const values = new Map<string, string>();
+  const positions: string[] = [];
+  let merge = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--do") merge = true;
+    else if (arg === "--log" || arg === "--note") {
+      const value = args[index + 1];
+      if (value === undefined || value === "" || value.startsWith("--")) return undefined;
+      values.set(arg, value);
+      index += 1;
+    } else positions.push(arg);
+  }
+  const [pull, sha] = positions;
+  if (positions.length !== 2 || pull === undefined || sha === undefined || !/^\d+$/.test(pull) || !/^[0-9a-f]{40}$/.test(sha)) return undefined;
+  return { pull, sha, merge, log: values.get("--log"), note: values.get("--note") };
+}
+
+function wrong(message: string): number {
+  process.stderr.write(`${message}\n`);
+  return 2;
+}
+
+function say(message: string): void {
+  process.stdout.write(`${message}\n`);
+}
+
+function parsePull(answer: Answer): PullFacts | undefined {
+  if (!answer.ok) return undefined;
+  try {
+    return JSON.parse(answer.out) as PullFacts;
+  } catch {
+    return undefined;
+  }
+}
+
+async function main(args: readonly string[]): Promise<number> {
+  const options = parseArgs(args);
+  if (options === undefined) return wrong('usage: node scripts/merge.ts <PR#> <full head sha> [--log <file>] [--note "<text>"] [--do]');
+  if (Number(process.versions.node.split(".")[0]) < MIN_NODE) return wrong(`merge: needs the Node of .nvmrc (${String(MIN_NODE)} or later)`);
+  const clone = process.env["FACTORY_READ_CLONE"] ?? "";
+  const coord = process.env["FACTORY_COORD_LOG"] ?? "";
+  if (clone === "") return wrong("merge: FACTORY_READ_CLONE is not set");
+  if (options.merge && !existsSync(coord)) return wrong("merge: --do needs FACTORY_COORD_LOG, the path of the coordination log");
+  const { pull, sha } = options;
+  const folders = (process.env["FACTORY_PROOF_DIRS"] ?? "").split(":").filter((folder) => folder !== "");
+
+  const [view, list, compare, recordsCheck, alerts] = await Promise.all([
+    run("gh", ["pr", "view", pull, "--repo", REPO, "--json", "headRefOid,state,isDraft,baseRefName,mergeable,changedFiles,statusCheckRollup"]),
+    run("gh", ["api", "--paginate", `repos/${REPO}/pulls/${pull}/files?per_page=100`, "-q", ".[] | .filename, (.previous_filename // empty)"]),
+    run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]),
+    run("bash", [join(HERE, "check-records.sh"), pull]),
+    openAlerts(pull, sha),
+  ]);
+  const pr = parsePull(view);
+  const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
+  const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
+  const proof = findProof(sha, options.log, folders);
+  const status = await statusCheck(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  // The clone is shared, so the records check must name this head.
+  const reasons = refusals({ pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, alerts, proof });
+
+  const kind = isCodeChange(files) ? "code" : "docs/specs";
+  const count = String(pr?.statusCheckRollup?.length ?? "?");
+  const id = `#${pull} ${sha.slice(0, 8)} (${kind}, ${count} checks${proof === undefined ? "" : `, proof ${basename(proof)}`})`;
+  if (reasons.length > 0) {
+    say(`REFUSED ${id}\n- ${reasons.join("\n- ")}`);
+    return 1;
+  }
+  if (!options.merge) {
+    say(`READY ${id}: dry run, nothing merged. Add --do to merge.`);
+    return 0;
+  }
+  const merged = await run("gh", ["pr", "merge", pull, "--repo", REPO, "--merge", "--match-head-commit", sha]);
+  const after = await run("gh", ["pr", "view", pull, "--repo", REPO, "--json", "state,mergeCommit", "-q", '.state + " " + (.mergeCommit.oid // "")']);
+  const [state = "", commit = ""] = after.out.trim().split(" ");
+  if (state !== "MERGED") {
+    say(`FAILED ${id}: state ${state === "" ? "unknown" : state}. ${short(merged.err, 300)}`);
+    return 1;
+  }
+  const time = `${new Date().toISOString().slice(0, 19)}Z`;
+  const note = options.note === undefined ? "" : ` ${options.note.replace(/\s+/g, " ")}`;
+  appendFileSync(coord, `${time} [orchestrator] MERGED #${pull} ${commit.slice(0, 8)} (head ${sha.slice(0, 8)}, ${kind}, checks ${count}/${count}${proof === undefined ? "" : ", macOS tests PASS"}).${note}\n`);
+  say(`MERGED ${id} -> ${commit}; coordination line written.`);
+  return 0;
+}
+
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
