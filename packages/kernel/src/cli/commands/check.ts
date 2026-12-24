@@ -318,13 +318,13 @@ async function acceptedCommand(context: CommandContext, json: boolean, args: rea
   return problems.length === 0 ? EXIT.ok : EXIT.problems;
 }
 
-/** The range of `--commits`, or `undefined` for a wrong use. A value may start with `-`: the scan refuses it. */
 /** The actions that compare two commits. */
 const COMPARE_ACTIONS: ReadonlyMap<string | undefined, typeof scopeCommand> = new Map([
   ["scope", scopeCommand],
   ["accepted", acceptedCommand],
 ]);
 
+/** The range of `--commits`, or `undefined` for a wrong use. A value may start with `-`: the scan refuses it. */
 function commitRange(args: readonly string[]): CommitRange | undefined {
   let head: string | undefined;
   let withoutRemote: string | undefined;
