@@ -8,7 +8,7 @@ import { readTree } from "./box-kernel.ts";
 const TREE_TIMEOUT_MS = 60_000;
 
 /** A replaced object or a local graft would change what the commits hold. */
-const objects = (args: readonly string[], root: string): Promise<GitResult> =>
+export const objects = (args: readonly string[], root: string): Promise<GitResult> =>
   git(["--no-replace-objects", ...args], root, { GIT_GRAFT_FILE: "/dev/null" });
 
 /** The full ids of the two commits, when `base` is an ancestor of `head`. */
