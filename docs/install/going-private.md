@@ -49,7 +49,10 @@ What was public stays copied elsewhere. Forks stay public and are detached, clon
 
 - Defects the rules do not describe (path traversal, injection, SSRF, unchecked input, long flows): the independent security review of each pull request.
 - Code written to escape the rules on purpose: the same review.
-- A change to the rules, the pin, the baseline or `box/checks.yaml` in a pull request: human review.
+- **A pull request that changes `check sast` judges itself.** Unlike the four kernel checks, which the box runs with the code of `main`, `fx check sast` is run from the commit: its code, its rules, its canaries, the pin and the baseline. `factory-box/sast` is then green with no sign of it.
+- **An accepted line stays accepted when the value behind it changes.** The baseline knows the rule, the file and the text of a finding, not where its values come from: `execSync(command)`, accepted while `command` is a constant, stays accepted once a line above puts a parameter in it.
+- What covers these two is the review. A pull request that touches `packages/kernel/src/check/sast*`, `packages/kernel/src/loop/sast.ts`, `packages/kernel/sast/` or `.factory/security/sast-baseline.yaml` gets a security review, which also checks that the reasons of the accepted lines near the change still hold.
+- A change to `box/checks.yaml` or `box/versions.env`: neither acts before the merge (the box reads `checks.yaml` from `main`, and you run the recipe), and a person reviews it.
 - A secret in a commit message or a pull request comment: fewer people can read it, and the leak procedure applies.
 - A push to `main` that skips every check: the Free plan has no rule of GitHub against it.
 - A new advisory published after a merge: Dependabot alerts.
