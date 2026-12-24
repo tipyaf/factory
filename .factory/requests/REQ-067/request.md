@@ -1,0 +1,91 @@
+---
+format: 1
+id: REQ-067
+type: improvement
+title: Code quality checked by script, and each check only where it is useful
+wave: W3
+components: [kernel]
+rules: [CODE-002, CODE-004, TST-004, TST-005]
+---
+## Need
+Two needs of the user, 2026-12-24 (UN-39 and UN-40, lot 3.16).
+
+**Quality by script.** Nothing but a reviewer finds copied code, unused code, import cycles and functions that are too complex or too long. A reviewer costs tokens and does not see the same things twice.
+
+**A check runs only where it is useful.** Every pull request starts every check. 25 of the last 60 merges into `main` changed documents only, and each waited for the whole suite: 443 to 651 seconds in six hosted runs of 2026-12-24. The rule that tells a document from code exists once, in a merge script that is not merged yet, and it takes a root `CLAUDE.md`, which steers agents, for a document.
+
+Exposed: the owner, who waits and pays for checks that cannot find anything, and whose code grows defects that a script could refuse.
+
+## Scope
+- `fx check scope` says, for the files changed since a base commit, which kind of change it is, which checks run, and why the others do not. The table is read from the base commit, never from the change.
+- Three kinds. *Document*: no code check. *Document read by a test*: the tests that name it. *Code*: everything; also the kind of every file the table does not name and of every file that steers an agent.
+- `fx check accepted` refuses a list of accepted findings that grew since the base commit without a written reason.
+- `fx box ci` follows the same table.
+- By hand, in the pull request of the build: Knip, jscpd and two ESLint rules with their settings and lists, and the use of the table in the preflight, hosted CI and the merge script.
+
+## Out of scope
+- SonarQube, dependency-cruiser, Fallow, `eslint-plugin-sonarjs`, line coverage (study of 2026-12-24).
+- Layers between the folders of the kernel: an architecture decision first.
+- Copies between tests (8.1 % of their lines): too noisy to block.
+- Lower limits than complexity 25 and 100 lines. Lowering one is a later decision.
+- The review text (lot 3.15) and any change of `fx request check`.
+
+## Stories
+- S-1 — Say with `fx check scope` which checks a change needs, from the table of the base commit
+- S-2 — Refuse with `fx check accepted` a list of accepted findings that grew without a reason
+- S-3 — Let `fx box ci` run only the checks that the table gives
+
+## Notes
+**Design step skipped**: this request changes no screen.
+
+**Stories in mind** (the planner writes the list, with these three and this numbering; all of component `kernel`): S-1 depends on none, S-2 on none, S-3 on S-1. The plan said 4 stories and 19 USD. A story writes only under `packages/kernel`, so the settings of the tools are work by hand: 3 stories, about 14 USD at 4.72 each, gates 2.
+
+**User decisions**, closed: Knip, jscpd and two ESLint rules, in a small lot beside 3.15; a change of documents only starts no code check. **Rulings of the orchestrator**, 2026-12-24: the kind "document read by a test" starts at least those tests; a root `CLAUDE.md` and every file that steers an agent count as code; the table is read from `main`; Knip runs at request level.
+
+**Measured, hosted CI** (Linux x64, six green runs of 2026-12-24), in seconds: lint 33 to 50, types 2 to 3, `pnpm test:linux` 338 to 503, mutation dry run 37 to 57, gate canaries 3 to 5, sandbox install 9 to 13, checkout with Node, pnpm and install 13 to 17. Secret job: 65 to 108. Measured elsewhere: `check sast` 19 to 29 on the Mac and 22 to 53 in the box (REQ-062).
+
+**Measured, tools** (macOS arm64, Node 26.14.0, `main` at `9f83d7d3`): Knip 6.57.0 3.7 s on a loaded Mac, jscpd 5.4.4 0.1 s, the two ESLint rules alone 6.2 s.
+- *Install.* 68 lines more in the lockfile, most of them binaries for other platforms; Linux x64 and arm64 are there. No install script. `fx check supply-chain`: 0 problems. The age rule accepts both versions. Licences of the packages installed on the Mac: MIT, ISC, one BSD-3-Clause. Knip brings `jiti`, an optional peer of ESLint, so ESLint could then read a configuration in TypeScript.
+- *Knip* with `ignoreExportsUsedInFile`: 1 unused file, 6 exports, 1 type, 1 dependency (`@factory/kernel` in the root manifest) and 5 import cycles, not 135. The first four kinds are corrected by hand, so only the 5 cycles are accepted. Cycles are reported with code 0 unless `rules: { cycles: "error" }` is set. An accepted entry that matches nothing fails only with `--check-suppressions`.
+- *ESLint*, source only: 23 functions above complexity 25, 7 above 100 lines, in 24 files. Its list counts per file and rule; an entry too many fails (code 2). So a known function that gets worse passes, and so does a swap inside one file.
+- *jscpd*, source only: 102 copies. A new copy fails (`--fail-on-new-clones=0`), also against a git reference (`--baseline-from-ref`). An entry that matches nothing **passes**. One line added inside a known copy gives 3 new ones.
+
+**GitHub documentation**, read on 2026-12-24 ([required checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks), [workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), [conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions)):
+- a workflow skipped by a path filter leaves its required check pending: the merge is blocked;
+- a job skipped by its own `if` reports success, and so passes a required check;
+- a job skipped because a job it needs **failed** may not block the merge either.
+
+**Decisions for the stories**
+- *Hosted CI: steps are skipped, never a job or a workflow.* The two required jobs always start and always report a real result. In `suite`, the first step runs `fx check scope`; each code step has a condition that runs it unless the answer is exactly "not needed"; the last step writes the reasons in the summary of the run. When the first step fails, the job fails. This avoids the third point above, says why, and the merge script still finds SUCCESS and not SKIPPED. A document then costs about 20 seconds in place of 7 to 11 minutes (estimate from the steps above). The `secrets` job does not change.
+- *The decision comes from the base commit*: the table **and** the kernel that reads it. On a pull request the checked-out commit is the merge, and its first parent is `main`; a push on `main` or a run by hand has no base and runs everything.
+- *The table*, `.factory/check-scope.yaml`, lists the documents and nothing else decides: no table, a table that cannot be read, an unknown path, a renamed file (old and new path both count), a link, an empty or unreadable list of changes are all code. Files that steer agents are refused in the list of documents by the kernel itself, whatever the table says: `CLAUDE.md`, `AGENTS.md` and `SKILL.md` in any folder, `.claude/`, playbooks, `.factory/rules/`.
+- *Documents read by tests are computed*, not listed: a test or a file of a test folder that holds the path or the name of the document. Today 15 under `docs/` and the root, for example `docs/kernel/configuration.md` and `docs/bootstrap/02-spec-format.md`. `README.md` counts only by its path. One test (`plan-file.test.ts`) lists the folder `.factory/requests`: a table entry may name such tests. A test that needs macOS makes the change code.
+- *Specs and records* (`.factory/requests`, `.factory/state`) are documents: no code check reads them, and `fx status check`, the spec gates and the review do. `fx status check`, the plan render and the link checks always run.
+- *Whole code or changed files.* The user's rule is that only changed files are looked at. It cannot hold for types, copies, unused code, cycles and dependencies, nor for `check sast`: its rules follow a value from one file to another, and its list must equal the tracked files (REQ-062). For lint it would save at most 50 seconds. Tests: the impacted ones during the work, the whole suite once before a merge of code, as today.
+- *Where each check runs.* jscpd and ESLint in `pnpm lint` (CODE-001: story, request check, preflight, CI, box). Knip as a request check, in the preflight, CI and the box: during a story, an export made for the next one is unused. Knip executes the configuration files of the project, so with agents' code it runs in the sandbox only.
+- *The request check does not read the table.* git cannot be read in its sandbox (REQ-062), and a request always changes code. So `packages/kernel/src/loop/request-check.ts` does not change.
+- *Accepted findings.* Each tool keeps its own list, so that a run in the sandbox needs no git. `fx check accepted` compares the lists of the change with those of the base commit: each new entry, or higher count, needs an entry with a reason of 10 characters or more in `.factory/quality/accepted.yaml`, and a reason that matches nothing is refused. It runs where git can be read: preflight and hosted CI. jscpd accepts a stale entry, so its script makes the list again in a temporary folder and compares.
+- *Known limits, accepted*: a known complex function may get worse, and a swap passes. The reviewer keeps them. Changing one side of a known copy is refused until the copy is shared or accepted again: wanted, because a fix made on one side only is the defect that copies cause.
+- *A project built by the factory* gets both commands with the kernel. Without a table everything is code. The three tools are lines of its stack profile and its own settings: Knip needs its entry points. No template exists today; it belongs to the lot that writes the profiles.
+
+**Committed by hand, outside the stories**, reviewed in the pull request of the build: `package.json`, `pnpm-lock.yaml`, `eslint.config.js`, `knip.json`, the settings and lists of the tools, `.factory/check-scope.yaml`, `.factory/quality/accepted.yaml`, `.factory/profiles/node-ts.yaml`, `box/checks.yaml`, `scripts/preflight.ts`, `scripts/preflight-check.ts`, `docs/kernel/fx-commands.md`, one canary for each kind of defect in `scripts/gate-canaries.ts`, the correction of the 9 findings of Knip that are not cycles. After the user's yes only: `.github/workflows/ci.yml`. After the merge of `chore/merge-review` only: `scripts/merge.ts`, whose `isCode` is replaced by the command.
+
+**Threat model.** Guarded against, as mistakes by a person or an agent:
+- a change that declares its own files to be documents, or changes the command that decides;
+- a text that steers an agent and passes as a document;
+- a document whose change breaks a test on `main` unseen;
+- a check that did not run and looks green: a missing table, a failed first step, an unknown file;
+- a list of accepted findings made longer to pass, or kept longer than needed.
+
+Not guarded against; the layer that covers each one is named:
+- a pull request that changes the hosted workflow itself, which GitHub reads from the merge commit: the review, and the merge script, which computes the kind again from `main`. Same limit as today;
+- a document read by a test through a name built at run time or a folder listing that the table does not name: the push on `main` runs everything and shows it after the merge;
+- a false reason in `accepted.yaml`: the review;
+- a bad release of a tool: exact versions, the age rule and `check audit`.
+
+**To be checked in the build** (not verified today): the same findings on Linux (first hosted run and the box); Knip inside the command sandbox; the first parent of the merge commit in hosted CI, and the kernel of `main` started from it; that no session changes `packages/kernel/src/loop/box-ci.ts` at the same time as S-3.
+
+**Questions for the ruling**
+1. S-3 changes one file of `packages/kernel/src/loop` (`box-ci.ts`), while the plan says that the lot does not touch this folder. Recommended: keep S-3, last, and correct the sentence of the plan; lot 3.15 has no reason to change that file. Otherwise the box keeps running everything.
+2. The ruling "every file that steers an agent is code" would also cover the stories and requests, which agents read. Recommended: no, they stay documents, for the reason above.
+3. `check sast` was in the list "changed files only". Recommended: whole code. The user is to be told, with the times.

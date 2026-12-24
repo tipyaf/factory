@@ -1,0 +1,13 @@
+format: 1
+stage: specs
+target: REQ-067
+items:
+  - id: need-described
+    state: covered
+    anchor: .factory/requests/REQ-067/request.md#need
+  - id: scope-covered
+    state: covered
+    anchor: .factory/requests/REQ-067/request.md#scope
+  - id: stories-gated
+    state: covered
+    anchor: .factory/requests/REQ-067/request.md#stories
