@@ -22,7 +22,7 @@ Exposed: the owner, who waits and pays for checks that cannot find anything, and
 - `fx check accepted` refuses a list of accepted findings that grew since the base commit without a written reason.
 - `fx box ci` follows the same table.
 
-Done by hand, in the pull request of the build: Knip, jscpd and two ESLint rules with their settings and lists, and the use of the table in the preflight, hosted CI and the merge script.
+Done by hand, in the pull request of the build: Knip, jscpd and two ESLint rules with their settings and lists, four more ESLint rules without a list, and the use of the table in the preflight, hosted CI and the merge script.
 
 ## Out of scope
 - SonarQube, dependency-cruiser, Fallow, `eslint-plugin-sonarjs`, line coverage (study of 2026-12-24).
@@ -51,6 +51,22 @@ Done by hand, in the pull request of the build: Knip, jscpd and two ESLint rules
 - *ESLint*, source only: 23 functions above complexity 25, 7 above 100 lines, in 24 files. Its list counts per file and rule; an entry too many fails (code 2). So a known function that gets worse passes, and so does a swap inside one file.
 - *jscpd*, source only: 102 copies. A new copy fails (`--fail-on-new-clones=0`), also against a git reference (`--baseline-from-ref`). An entry that matches nothing **passes**. One line added inside a known copy gives 3 new ones.
 
+**Five ESLint rules on plain mistakes** (added by the orchestrator, 2026-12-24, from the study of what our review does not look for). No new tool: ESLint 10.17.0 and typescript-eslint 8.76.0 have them, outside the sets we use. Tried with their default options on `main` at `db4685da`, all linted files, tests included.
+
+| Rule | Sources | Tests | Real | Decision |
+|---|---|---|---|---|
+| `@typescript-eslint/switch-exhaustiveness-check` | 2 | 0 | 2, no wrong behaviour today | blocks |
+| `array-callback-return` | 0 | 0 | - | blocks |
+| `no-unreachable-loop` | 0 | 0 | - | blocks |
+| `no-unmodified-loop-condition` | 0 | 0 | - | blocks |
+| `no-promise-executor-return` | 2 | 31 | 0 | left out |
+
+- *Time*: about 0.2 s for the four rules together in a lint of 28 s (macOS arm64). The types are already loaded for the rules in place.
+- *Each rule was seen to report* on a defect written for it, so the zeros are not a rule that is off. `no-unmodified-loop-condition` says nothing about a condition that reads a property (`i < list.length`): it finds a part of these loops only.
+- *The 2 findings* are a `default` that takes known values in silence: `packages/kernel/src/story/schedule.ts:239` (`build`, `acceptance`, `pr`) and `packages/kernel/src/story/toolchain.ts:98` (`undefined`). Corrected by hand by naming these cases before `default`, tried: no finding left, types correct, same behaviour. The option that accepts a `default` as complete gives 0 findings and is not used: a new stage would then pass unseen, which is the defect we look for.
+- *Left out*: the 33 findings of `no-promise-executor-return` are all a short executor whose value nobody reads, most of them `new Promise((resolve) => setTimeout(resolve, 20))`. Not one is a defect, and `allowVoid` gives the same 33.
+- They block at once, without an accepted list: tests and scripts are covered too, `switch-exhaustiveness-check` on `.ts` files only, because it needs types. `fx check accepted` and the stories do not change.
+
 **GitHub documentation**, read on 2026-12-24 ([required checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks), [workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), [conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions)):
 - a workflow skipped by a path filter leaves its required check pending: the merge is blocked;
 - a job skipped by its own `if` reports success, and so passes a required check;
@@ -73,7 +89,7 @@ Done by hand, in the pull request of the build: Knip, jscpd and two ESLint rules
 
 | Check | Starts when | Looks at | Why wider than the changed files |
 |---|---|---|---|
-| Lint, with the two size rules | a program file or the lint settings changed | the changed files in a story and a request check; all once, before a merge of code | the typed rules: a type changed in one file can make a line of another file wrong. All files too when the settings change |
+| Lint, with the two size rules and the four rules on plain mistakes | a program file or the lint settings changed | the changed files in a story and a request check; all once, before a merge of code | the typed rules: a type changed in one file can make a line of another file wrong. All files too when the settings change |
 | Types | a program file, a manifest, the lockfile or a `tsconfig` changed | all | a change of type breaks the files that use it |
 | Copied code (jscpd) | a source file or its settings changed | all sources, no test | the other half of a copy is in another file; 0.1 s |
 | Unused code, cycles (Knip) | a program file, a manifest or its settings changed | all, at request level only | the export that lost its last user, or the other end of a cycle, is in a file that did not change |
@@ -92,7 +108,7 @@ Done by hand, in the pull request of the build: Knip, jscpd and two ESLint rules
 
 "Once, before a merge" is the hosted run of a pull request of code. A push on `main` runs every check, each on its widest perimeter except gitleaks, which reads the new commits: it is the net under a perimeter that was drawn too small. "Program file" is a JavaScript or TypeScript file; a code file that no line names starts every check. Not tried yet: ESLint on some files only with its list of accepted findings (an entry of a file that was not looked at must not count as stale), and a change with no program file, where the list given to ESLint is empty.
 
-**Committed by hand, outside the stories**, reviewed in the pull request of the build: `package.json`, `pnpm-lock.yaml`, `eslint.config.js`, `knip.json`, the settings and lists of the tools, `.factory/check-scope.yaml`, `.factory/quality/accepted.yaml`, `.factory/profiles/node-ts.yaml`, `box/checks.yaml`, `scripts/preflight.ts`, `scripts/preflight-check.ts`, `docs/kernel/fx-commands.md`, one canary for each kind of defect in `scripts/gate-canaries.ts`, the correction of the 9 findings of Knip that are not cycles. After the user's yes only: `.github/workflows/ci.yml`. After the merge of `chore/merge-review` only: `scripts/merge.ts`, whose `isCode` is replaced by the command.
+**Committed by hand, outside the stories**, reviewed in the pull request of the build: `package.json`, `pnpm-lock.yaml`, `eslint.config.js`, `knip.json`, the settings and lists of the tools, `.factory/check-scope.yaml`, `.factory/quality/accepted.yaml`, `.factory/profiles/node-ts.yaml`, `box/checks.yaml`, `scripts/preflight.ts`, `scripts/preflight-check.ts`, `docs/kernel/fx-commands.md`, one canary for each kind of defect in `scripts/gate-canaries.ts`, the correction of the 9 findings of Knip that are not cycles and of the 2 of `switch-exhaustiveness-check`. After the user's yes only: `.github/workflows/ci.yml`. After the merge of `chore/merge-review` only: `scripts/merge.ts`, whose `isCode` is replaced by the command.
 
 **Threat model.** Guarded against, as mistakes by a person or an agent:
 - a change that declares its own files to be documents, or changes the command that decides;
