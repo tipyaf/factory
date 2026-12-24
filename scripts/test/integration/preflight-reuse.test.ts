@@ -66,11 +66,11 @@ describe("findReliance", () => {
     const { root, base, checked } = repository();
     recorded(root, record(checked));
     const head = recorded(root, `${JSON.stringify({ step: "pr_opened", target: "REQ-9" })}\n`);
-    expect(findReliance(root, head, base)).toEqual({ ok: true, request: "REQ-9", head: checked });
+    expect(findReliance(root, head, base, 1)).toEqual({ ok: true, request: "REQ-9", head: checked });
   });
 
   const refusal = (root: string, head: string, base: string): string => {
-    const answer = findReliance(root, head, base);
+    const answer = findReliance(root, head, base, 1);
     return answer.ok ? "relied" : answer.reason;
   };
 
@@ -177,6 +177,15 @@ describe("preflight.sh", () => {
   it.each(["unit", "integration"])("runs everything when a package that origin/main declares in no component has a %s test", (kind) => {
     const file = `packages/other/test/${kind}/other.test.ts`;
     const { root, checked } = repository({ ...FILES, [file]: "" });
+    recorded(root, record(checked));
+    const { block, calls } = preflight(root);
+    expect(block).not.toContain("relies");
+    expect(calls).toEqual(full);
+  });
+
+  it("runs everything when a component of origin/main has no check of a kind of tests", () => {
+    const two = `${FILES[".factory/project.yaml"] ?? ""}  core: { path: packages/core, stack_profile: profiles/node-ts.yaml }\n`;
+    const { root, checked } = repository({ ...FILES, ".factory/project.yaml": two });
     recorded(root, record(checked));
     const { block, calls } = preflight(root);
     expect(block).not.toContain("relies");

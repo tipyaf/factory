@@ -52,6 +52,11 @@ describe("refusals", () => {
     ["unreadable files", { ...CODE, files: undefined }, "file list incomplete"],
     ["an unreadable pull request", { ...CODE, pr: undefined }, "pull request not readable"],
     ["no proof", { ...CODE, proof: undefined }, "no proof of the macOS tests for this head"],
+    [
+      "a proof that ran in part",
+      { ...CODE, proof: undefined, partial: "x.preflight.log" },
+      "no proof of the macOS tests for this head: x.preflight.log ran them in part only; a reduced preflight is never a proof (run pnpm test:macos)",
+    ],
     ["an open alert", { ...CODE, alerts: ["#5 a.ts"] }, "open CodeQL alerts: #5 a.ts"],
     ["alerts that are not known", { ...CODE, alerts: "no analysis" }, "CodeQL alerts: no analysis"],
     ["alerts without an answer", { ...CODE, alerts: undefined }, "CodeQL alerts: no answer"],
@@ -150,13 +155,14 @@ describe("the proof of the macOS tests", () => {
     expect(logProves(log(`rc=0 head=${SHA}`, " Test Files  1 failed | 3 passed (4)\n Tests  1 failed | 9 passed (10)"), SHA)).toBe(false);
   });
 
-  const block = (change: { head?: string; platform?: string; macos?: string; result?: string } = {}): string =>
+  const block = (change: { head?: string; platform?: string; macos?: string; result?: string; relies?: string } = {}): string =>
     [
       "<!-- preflight v1 -->",
       "preflight v1",
       `head ${change.head ?? SHA}`,
       `base ${OTHER}`,
       `platform ${change.platform ?? "darwin"}`,
+      ...(change.relies === undefined ? [] : [`relies ${change.relies}`]),
       ...STEP_NAMES.map((name) => `step ${name} ${name === "test-macos" ? (change.macos ?? "pass pnpm test:macos exit 0") : "pass"}`),
       `result ${change.result ?? "pass"}`,
       "<!-- /preflight -->",
@@ -174,6 +180,9 @@ describe("the proof of the macOS tests", () => {
     ["with failed macOS tests", block({ macos: "fail pnpm test:macos exit 1", result: "fail" })],
     ["whose result does not follow from its steps", block({ macos: "fail pnpm test:macos exit 1" })],
     ["that is cut", block().replace("<!-- /preflight -->", "")],
+    ["that ran the host tests only", block({ macos: "pass host tests and scripts/test only" })],
+    ["that relies on a request check", block({ macos: "pass host tests and scripts/test only", relies: `request-check REQ-9 ${OTHER}` })],
+    ["that claims the whole list and relies all the same", block({ relies: `request-check REQ-9 ${OTHER}` })],
   ])("refuses a preflight %s", (_name, text) => {
     expect(preflightProves(text, SHA)).toBe(false);
   });

@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { preflightProves } from "../../../../../scripts/merge.ts";
-import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 import { recordProblem, reducedRun, sameCodePath, uncoveredTest } from "../../../../../scripts/request-reuse.ts";
 import { requestCheckRecord } from "../../../src/story/request.ts";
 
-const SHA = "1".repeat(40);
 const CHECKED = "2".repeat(40);
 const CHECKS = [{ name: "unit tests", ok: true }, { name: "integration tests", ok: true }];
 
@@ -30,7 +27,13 @@ describe("the record of a request check", () => {
   const record = { result: "pass", platform: "darwin", checks: CHECKS };
 
   it("counts when it passed on macOS with both kinds of tests", () => {
-    expect(recordProblem(record)).toBeUndefined();
+    expect(recordProblem(record, 1)).toBeUndefined();
+    expect(recordProblem({ ...record, checks: [...CHECKS, ...CHECKS] }, 2)).toBeUndefined();
+  });
+
+  it("does not count when a component has a kind of tests that did not run", () => {
+    expect(recordProblem(record, 2)).toBe("it ran unit tests for 1 of 2 components");
+    expect(recordProblem({ ...record, checks: [...CHECKS, { name: "unit tests", ok: true }] }, 2)).toBe("it ran integration tests for 1 of 2 components");
   });
 
   it.each([
@@ -42,7 +45,7 @@ describe("the record of a request check", () => {
     ["of the install alone", { ...record, checks: [{ name: "install", ok: true }] }],
     ["without checks", { result: "pass", platform: "darwin" }],
   ])("does not count one %s", (_name, value) => {
-    expect(recordProblem(value)).toBeDefined();
+    expect(recordProblem(value, 1)).toBeDefined();
   });
 
   it("holds the system it ran on only when it is given", () => {
@@ -85,39 +88,5 @@ describe("the tests a request check runs", () => {
 
   it.each(["packages/other/test/unit/a.test.ts", "packages/kernel/test/a.test.ts", "packages/kernel-two/test/integration/a.test.ts"])("do not cover %s", (file) => {
     expect(uncoveredTest([file], components)).toBe(file);
-  });
-});
-
-describe("a preflight that relies on a request check", () => {
-  const found = { request: "REQ-9", head: CHECKED };
-  const block = (relies: string | undefined, macos = "pass host tests and scripts/test only"): string =>
-    [
-      "<!-- preflight v1 -->",
-      "preflight v1",
-      `head ${SHA}`,
-      `base ${CHECKED}`,
-      "platform darwin",
-      ...(relies === undefined ? [] : [`relies ${relies}`]),
-      ...STEP_NAMES.map((name) => `step ${name} ${name === "test-macos" ? macos : "pass"}`),
-      "result pass",
-      "<!-- /preflight -->",
-      "",
-    ].join("\n");
-  const claim = `request-check REQ-9 ${CHECKED}`;
-
-  it("counts when the record was found and is the claimed one", () => {
-    expect(preflightProves(block(claim), SHA, found)).toBe(true);
-  });
-
-  it("is refused when the record was not found: the claim is not enough", () => {
-    expect(preflightProves(block(claim), SHA)).toBe(false);
-  });
-
-  it.each([`request-check REQ-8 ${CHECKED}`, `request-check REQ-9 ${SHA}`, "request-check REQ-9"])("is refused when it claims %s", (relies) => {
-    expect(preflightProves(block(relies), SHA, found)).toBe(false);
-  });
-
-  it("is refused when a shortened run hides that it relies", () => {
-    expect(preflightProves(block(undefined), SHA, found)).toBe(false);
   });
 });

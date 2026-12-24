@@ -25,8 +25,8 @@
  *
  * Proof: --log, or a file of the proof folders. It is either the output of `pnpm test:macos` in a file named *macos*.log
  * whose last line is `rc=0 head=<sha>`, or the saved output of scripts/preflight.sh in a file named *preflight*.log.
- * A preflight that relies on a request check (scripts/request-reuse.ts) counts only when this script finds that same
- * record itself in the read clone, for this head and the current main: the claim of the block is never enough.
+ * A preflight proves the macOS tests only when its test-macos step ran the whole list. One that ran part of it, relying
+ * on a request check (scripts/request-reuse.ts) or not, is never a proof: the record it relies on is a file of the branch.
  *
  * Settings, read from the environment (no path is written here):
  *   FACTORY_READ_CLONE   a clone of the repository used for reading only, on main
@@ -43,7 +43,6 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { checkPreflight, parseBlock } from "./preflight-check.ts";
-import { findReliance, reliesLine, type Reliance } from "./request-reuse.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = "tipyaf/factory";
@@ -93,6 +92,8 @@ export interface MergeFacts {
   readonly gate: true | string | undefined;
   readonly alerts: readonly string[] | string | undefined;
   readonly proof: string | undefined;
+  /** A preflight log of the head that ran the macOS tests in part only: it is named in the refusal. */
+  readonly partial?: string | undefined;
 }
 
 /** Everything is code except the documents, the specs, the records, the plan and the Markdown files at the root. */
@@ -120,18 +121,19 @@ export function logProves(text: string, sha: string): boolean {
 /** The detail of a test-macos step that ran the whole of `pnpm test:macos`. */
 const FULL_MACOS = "pnpm test:macos exit 0";
 
-/**
- * True when `text` holds a passing preflight of `sha` made on a Mac, macOS tests included. A block that did not run them
- * all must rely on `found`, the request check this script read itself for that head.
- */
-export function preflightProves(text: string, sha: string, found?: Reliance): boolean {
-  if (checkPreflight(text, { head: sha }).length > 0) return false;
+/** How far the macOS tests ran in the passing preflight of `sha` made on a Mac that `text` holds; undefined: not at all. */
+function macosRun(text: string, sha: string): "full" | "part" | undefined {
+  if (checkPreflight(text, { head: sha }).length > 0) return undefined;
   const block = parseBlock(text);
-  if (block?.platform !== "darwin") return false;
+  if (block?.platform !== "darwin") return undefined;
   const macos = block.steps.find((step) => step.name === "test-macos" && step.status === "pass");
-  if (macos === undefined) return false;
-  if (block.relies === undefined) return macos.detail === FULL_MACOS;
-  return found !== undefined && reliesLine(found) === `relies ${block.relies}`;
+  if (macos === undefined) return undefined;
+  return block.relies === undefined && macos.detail === FULL_MACOS ? "full" : "part";
+}
+
+/** True when `text` holds a passing preflight of `sha` made on a Mac that ran the whole of the macOS tests. */
+export function preflightProves(text: string, sha: string): boolean {
+  return macosRun(text, sha) === "full";
 }
 
 /** Why this report does not allow the merge of `sha`, or undefined when it does. */
@@ -185,7 +187,10 @@ export function refusals(facts: MergeFacts): string[] {
     if (behind !== 0) reasons.push(`head is behind main by ${String(behind ?? "?")} (merge main, then run CI and the macOS tests again)`);
     if (alerts === undefined || typeof alerts === "string") reasons.push(`CodeQL alerts: ${alerts ?? "no answer"}`);
     else if (alerts.length > 0) reasons.push(`open CodeQL alerts: ${alerts.join(", ")}`);
-    if (facts.proof === undefined) reasons.push("no proof of the macOS tests for this head");
+    if (facts.proof === undefined) {
+      const why = facts.partial === undefined ? "" : `: ${facts.partial} ran them in part only; a reduced preflight is never a proof (run pnpm test:macos)`;
+      reasons.push(`no proof of the macOS tests for this head${why}`);
+    }
   }
   return reasons;
 }
@@ -266,20 +271,24 @@ async function openAlerts(pull: string, sha: string): Promise<readonly string[] 
   return open.out.split("\n").filter((line) => line !== "");
 }
 
-/** The first file that proves the macOS tests on `sha`: the given one, or one of the proof folders. */
-function findProof(sha: string, given: string | undefined, folders: readonly string[], found: Reliance | undefined): string | undefined {
+/** The first file that proves the macOS tests on `sha` (the given one, or one of the proof folders), else one that ran part of them. */
+function findProof(sha: string, given: string | undefined, folders: readonly string[]): Pick<MergeFacts, "proof" | "partial"> {
   const paths =
     given === undefined
       ? folders.filter((folder) => existsSync(folder)).flatMap((folder) => readdirSync(folder).filter((name) => /(macos|preflight).*\.log$/.test(name)).map((name) => join(folder, name)))
       : [given];
-  return paths.find((path) => {
+  let partial: string | undefined;
+  for (const path of paths) {
+    let text: string;
     try {
-      const text = readFileSync(path, "utf8");
-      return logProves(text, sha) || preflightProves(text, sha, found);
+      text = readFileSync(path, "utf8");
     } catch {
-      return false;
+      continue;
     }
-  });
+    if (logProves(text, sha) || preflightProves(text, sha)) return { proof: path };
+    if (macosRun(text, sha) === "part") partial ??= basename(path);
+  }
+  return { proof: undefined, partial };
 }
 
 /** The review reports of the pull request: verify-pr-<number>.md of each proof folder that has one. */
@@ -365,13 +374,10 @@ async function main(args: readonly string[]): Promise<number> {
   const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
   const status = await statusCheck(clone, pull, sha); // after check-records.sh: both fetch in the same clone
   const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of statusCheck: main is the one just fetched
-  // After the fetch of statusCheck: the record is read from this head, against the main just fetched.
-  const tip = await run("git", ["-C", clone, "rev-parse", "origin/main"]);
-  const reuse = tip.ok ? findReliance(clone, sha, tip.out.trim()) : undefined;
-  const proof = findProof(sha, options.log, folders, reuse?.ok === true ? { request: reuse.request, head: reuse.head } : undefined);
+  const { proof, partial } = findProof(sha, options.log, folders);
   // The clone is shared, so the records check must name this head.
   const reviews = findReviews(pull, folders);
-  const reasons = refusals({ pull, reviews, pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, gate, alerts, proof });
+  const reasons = refusals({ pull, reviews, pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, gate, alerts, proof, partial });
 
   const kind = isCodeChange(files) ? "code" : "docs/specs";
   const count = String(pr?.statusCheckRollup?.length ?? "?");

@@ -1,11 +1,11 @@
 /**
  * When may a preflight leave out what a request check already passed? Read by scripts/preflight.ts, which then runs only
- * the tests the request check does not run, and by scripts/merge.ts, which checks the same record again itself.
+ * the tests the request check does not run. It serves the preflight only: scripts/merge.ts never takes such a run as a proof.
  *
  * It may when `.factory/state/steps.jsonl` of the head holds a `request_checked` record whose code is the code of the head:
  * the checked commit is an ancestor of the head, the two differ only in `.factory/state/*.jsonl` and the request's
- * acceptance checklist, origin/main was merged before the check, and the last such record passed on macOS. Any doubt is a
- * refusal, and a refusal means the full run.
+ * acceptance checklist, origin/main was merged before the check, and the last such record passed on macOS with the unit and
+ * integration tests of each component. Any doubt is a refusal, and a refusal means the full run.
  *
  * What the reliance gives up: the request check runs inside the sandbox, the preflight outside. There the kernel applies no
  * profile of its own (it inherits the outer one), so a test outside test/integration/host/ that starts a command has not
@@ -48,14 +48,19 @@ interface CheckRecord {
   readonly checks?: unknown;
 }
 
-/** Why the record itself does not prove a passing request check on a Mac, or undefined when it does. */
-export function recordProblem(record: CheckRecord): string | undefined {
+/**
+ * Why the record itself does not prove a passing request check on a Mac, or undefined when it does. The check writes one
+ * entry of each name for each component that has the runner, and none for one that has not: `components` of each are due.
+ */
+export function recordProblem(record: CheckRecord, components: number): string | undefined {
   if (record.result !== "pass") return "it did not pass";
   if (record.platform !== "darwin") return `it did not run on macOS (platform ${typeof record.platform === "string" ? record.platform : "not recorded"})`;
   const checks = Array.isArray(record.checks) ? (record.checks as readonly (Check | null)[]) : [];
   if (!checks.every((check) => check?.ok === true)) return "one of its checks did not pass";
   for (const name of ["unit tests", "integration tests"]) {
-    if (!checks.some((check) => check?.name === name)) return `it ran no ${name}`;
+    const ran = checks.filter((check) => check?.name === name).length;
+    if (ran === 0) return `it ran no ${name}`;
+    if (ran < components) return `it ran ${name} for ${String(ran)} of ${String(components)} components`;
   }
   return undefined;
 }
@@ -79,8 +84,8 @@ function refuse(reason: string): ReuseAnswer {
   return { ok: false, reason };
 }
 
-/** The request check `head` may rely on in the repository at `root`, `base` being the commit of origin/main. */
-export function findReliance(root: string, head: string, base: string): ReuseAnswer {
+/** The request check `head` may rely on in the repository at `root`, `base` and `components` being those of origin/main. */
+export function findReliance(root: string, head: string, base: string, components: number): ReuseAnswer {
   if (!SHA.test(head) || !SHA.test(base)) return refuse("head or origin/main is not known");
   const shown = git(root, ["show", `${head}:${STEPS}`]);
   if (shown.status !== 0) return refuse(`${STEPS} is not readable at the head`);
@@ -102,7 +107,7 @@ export function findReliance(root: string, head: string, base: string): ReuseAns
     if (typeof target !== "string" || !REQUEST.test(target) || typeof checked !== "string" || !SHA.test(checked)) continue;
     if (!sameCode(root, checked, head, target)) continue;
     const named = `request check of ${target} at ${checked.slice(0, 8)}`;
-    const problem = recordProblem(record);
+    const problem = recordProblem(record, components);
     if (problem !== undefined) return refuse(`${named}: ${problem}`);
     if (!ancestor(root, base, checked)) return refuse(`${named}: origin/main was not merged before it`);
     return { ok: true, request: target, head: checked };

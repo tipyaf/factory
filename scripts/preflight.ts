@@ -213,12 +213,12 @@ class Checks {
   /** The reliance on a request check and the files left to run, or why the run is a full one. */
   reuse(head: string, base: string, platform: string): { readonly relies: Reliance; readonly run: ReducedRun } | string {
     if (platform !== "darwin") return "not macOS";
-    const found = findReliance(this.root, head, base);
-    if (!found.ok) return found.reason;
     // The components of origin/main: the check ran with those of the main checkout, never with ones this branch adds.
     const config = this.git(["show", `${base}:.factory/project.yaml`]);
     if (config.status !== 0) return "the components of origin/main are not readable";
     const components = Object.values(readLoopConfig(config.stdout).components).flatMap((component) => (component.profile === undefined ? [] : [component.path]));
+    const found = findReliance(this.root, head, base, components.length);
+    if (!found.ok) return found.reason;
     const uncovered = uncoveredTest(lines(this.git(["ls-files", "--", "packages/*.test.ts"]).stdout), components);
     if (uncovered !== undefined) return `${uncovered} is in no component, so the request check did not run it`;
     try {

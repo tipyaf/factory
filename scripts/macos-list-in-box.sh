@@ -1,13 +1,14 @@
 #!/bin/bash
 # Which files of scripts/macos-integration-tests.txt pass in the factory box? Runs them one by one, one line per file.
 # A measurement, run by hand: no check calls it.
-# Usage (in the box, as dev, dependencies installed): bash scripts/macos-list-in-box.sh [repo-folder]
+# Usage (in the box, as dev, dependencies installed): bash scripts/macos-list-in-box.sh <repo-folder>
 # Line: `pass|FAIL|NONE <seconds>s <file> | <test counts of vitest>`, the logs in /tmp/box-macos-list/.
 # NONE: vitest ran no test. A pass with skipped tests proves only what ran, so read the counts.
 # The repository must be outside HOME, /tmp, /var/tmp and /run: the command sandbox hides them, and a test whose fixture runs
 # this checkout's kernel then fails there for that reason alone. Give such a folder as the argument.
 set -u
-repo="${1:-$HOME/factory}"
+[ $# -eq 1 ] || { echo "usage: bash scripts/macos-list-in-box.sh <repo-folder>" >&2; exit 2; }
+repo="$1"
 out=/tmp/box-macos-list
 limit="${FILE_TIMEOUT:-900}"
 [ "$(uname -s)" = Linux ] || { echo "this runs in the box, not on $(uname -s)" >&2; exit 2; }

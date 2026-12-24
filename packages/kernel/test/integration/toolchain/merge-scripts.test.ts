@@ -232,13 +232,14 @@ describe("scripts/merge.ts", () => {
 
     write(proof, block("pnpm test:macos exit 0"));
     expect(run()).toEqual({ code: 0, out: ready });
-    // A reduced run counts only with the record the script reads itself at the head.
+    // A reduced run is never a proof, even with the record it relies on at the head: the branch writes that record.
+    const partial = `REFUSED #7 ${head.slice(0, 8)} (code, 5 checks)\n${noProof}: pr7.preflight.log ran them in part only; a reduced preflight is never a proof (run pnpm test:macos)\n`;
     write(proof, block("host tests", `relies request-check REQ-1 ${checked}`));
-    expect(run()).toEqual({ code: 0, out: ready });
-    write(proof, block("host tests", `relies request-check REQ-1 ${"1".repeat(40)}`));
-    expect(run().out).toContain(noProof);
+    expect(run()).toEqual({ code: 1, out: partial });
+    write(proof, block("pnpm test:macos exit 0", `relies request-check REQ-1 ${checked}`));
+    expect(run()).toEqual({ code: 1, out: partial });
     write(proof, block("host tests"));
-    expect(run().out).toContain(noProof);
+    expect(run()).toEqual({ code: 1, out: partial });
 
     write(proof, block("pnpm test:macos exit 0"));
     answer("alerts", "#5 packages/kernel/src/x.ts\n");
