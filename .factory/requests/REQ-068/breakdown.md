@@ -23,22 +23,7 @@ Component: kernel
 Depends on: S-3
 Needs: N-4
 
-### S-5 — Let the merge ask for the record of a review, closed until the threshold is decided and reached
-Component: kernel
-Depends on: S-6, S-8
-Needs: N-7
-
-### S-6 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
-Component: kernel
-Depends on: S-4
-Needs: N-6
-
-### S-7 — Correct a refused pull request with a new developer run
+### S-5 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
 Component: kernel
 Depends on: S-4
 Needs: N-5
-
-### S-8 — Keep a GO when only `main` was joined, state records included, proved by script
-Component: kernel
-Depends on: S-4
-Needs: N-7
