@@ -218,6 +218,7 @@ Decided for W3 (2026-12-22, [W2 review](reviews/W2.md#7-rulings-and-decisions)):
 | 3.10 | Merge queue and automatic merge, built switched off (user; P-6, ADR-0016; about 4 stories) | at specs | 3.8 | 17 + 2 |
 | 3.11 | Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). A lot that is cut leaves its dependencies | at specs | 3.6, 3.7, 3.9, 3.10 | 8 + 1 |
 | 3.12 | REQ-062 Going private, prepared (user; P-35; 4 stories): `fx check sast`, which runs Opengrep with our own rules in place of CodeQL, the secret, supply-chain, audit and gitleaks checks in the box, and a box that can read a private repository. The user makes the switch. This lot blocks no other lot and is cut first; if W3 runs short, story 4 and stories 1 and 2 come before story 3 | 4 | 3.0 | 17 + 2 |
+| 3.13 | REQ-065 No e-mail address leaks (user; UN-35; 2 stories): `fx check emails` refuses a private address in a commit identity, a message or an added line, in the git hooks, in CI and in the box, and `fx` refuses to commit with one. Done before the repository becomes private | 2 | 3.12 | 10 + 4 |
 <!-- /plan-table -->
 
 A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3.0). Estimates are kernel runs at W2's 4.72 USD a story, gates included; with steering, about three times that. Lots after A2 are in order of value.

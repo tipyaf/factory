@@ -70,6 +70,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
 | UN-33 | W3 | Minimal command that creates a request; a bug with no screen change skips the design step | to specify |
 | UN-34 | W5 (deployment, with Postgres); W3 and W4 keep their schemas ready | Gateway and row-level security for an install on another machine ([ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md), proposed) | to specify |
+| UN-35 | W3, lot 3.13, before the repository becomes private | A private address is refused in a commit identity and in the text of a change: git hooks, CI, the box, and `fx` before it commits | specified (REQ-065) |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -113,6 +114,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-32 | **Always the latest model.** "Move the models to version 5.6. This system must be centralised and always take the latest version of the model when the config says `<model name>@latest`." Stated 2026-12-22 (translated from French). | Add | W2 (lot 2.17b) |
 | UN-33 | **Intake command, and design only when it is needed.** A minimal command creates a request. A bug that changes no screen skips the design step automatically, with the reason recorded; if a screen changes, design stays mandatory with the user's validation; in doubt, the user is asked. The bug itself is always fixed. The full intake agent stays in W4. Stated 2026-12-22. | Add | W3 |
 | UN-34 | **Installs on another machine need a gateway and row-level security at least.** "3. Yes. However, the project can be installed elsewhere, so it will need a gateway and RLS at a minimum." (translated from French). Said on 2026-12-23 about full-disk encryption: FileVault stays on for this Mac (SEC-022 confirmed). It is a decision. The same day the user also decided that the row-level security separates the company and the project, and that such an install is reached through a private network only ([ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md)). | Add | W5 |
+| UN-35 | **No e-mail address leaks.** A private address went into commits of a fresh clone, which used the global git configuration; nothing looked for addresses. The factory refuses a private address in a commit identity and in the text of a change, before the repository becomes private. Stated 2026-12-23 ("Yes, add it", translated from French). | Add | W3 |
 
 ## Proposals (to discuss, not decided)
 
