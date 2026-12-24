@@ -31,4 +31,4 @@ Needs: N-5
 ### S-6 — Review a later round: the files to read again, the earlier findings and the earlier notes
 Component: kernel
 Depends on: S-1
-Needs: N-1, N-2
+Needs: N-1
