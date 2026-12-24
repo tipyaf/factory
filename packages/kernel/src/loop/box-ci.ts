@@ -56,6 +56,8 @@ export interface BoxCiOutcome {
 }
 
 const LOCK_NAME = "factory-box-ci.lock";
+/** The umask of hosted CI and of a person's shell. The service's own is 0077, which the work folder and the checks do not take. */
+const CHECK_UMASK = 0o022;
 const RECORD_NAME = "factory-box-ci.jsonl";
 const MAX_LOCKFILE = 4194304;
 const CONFIG_TREE_MODES = ["100644", "100755"];
@@ -104,6 +106,8 @@ interface Context {
   install: { tunnels: number; refused: number } | null;
   states: Map<string, BoxState>;
   resultsGid: number;
+  /** The umask of the caller, to give back; null while it is still in force. */
+  umask: number | null;
 }
 
 /** Runs `file` with `args` on its own: no shell, a fixed environment; rejects when it exits non-zero. */
@@ -257,6 +261,7 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     install: null,
     states: new Map(),
     resultsGid: -1,
+    umask: null,
   };
   let outcome: BoxCiOutcome;
   try {
@@ -265,6 +270,7 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     outcome = { exit: 2, problems: error instanceof Stop ? error.problems : [problem("BOX_CI_ERROR", message(error), 1)] };
   }
   if (!ctx.held) return outcome;
+  if (ctx.umask !== null) process.umask(ctx.umask);
   return end(input, ports, ctx, outcome);
 }
 
@@ -383,6 +389,9 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
       await post(kernelCheckStatus(check, result));
     }
   }
+  // From here the checkout, the install and the checks make files with the usual modes: a test sees what it sees in hosted
+  // CI. Nobody else reaches them, `workParent` is 0700.
+  ctx.umask = process.umask(CHECK_UMASK);
   const work = join(workParent, sha);
   const store = join(workParent, `${sha}.store`);
   await mkdir(store, { mode: 0o700 });

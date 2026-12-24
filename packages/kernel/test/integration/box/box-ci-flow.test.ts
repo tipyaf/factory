@@ -1066,3 +1066,30 @@ describe("REQ-048/S-5 a check that did not pass leaves its output in the box", (
     expect(await readFile(logOf(world, sha, "a"), "utf8")).toContain("the name");
   });
 });
+
+describe("REQ-048/S-5 the checks do not take the service's umask", () => {
+  it("REQ-048/S-5 under a umask of 0077 the work folder and what a check makes have the modes of 022, and the umask is given back", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const modes: number[] = [];
+    const mode = async (path: string): Promise<number> => (await stat(path)).mode & 0o777;
+    const { ports } = fakePorts({
+      check: async (_check, work) => {
+        await mkdir(join(work, "made"));
+        await writeFile(join(work, "made", "file"), "");
+        modes.push(await mode(join(work, "src", "a.ts")), await mode(join(work, "made")), await mode(join(work, "made", "file")));
+        return PASSED;
+      },
+    });
+    const before = process.umask(0o077);
+    try {
+      const result = await runFlow(world, sha, ports);
+      expect(result.exit, JSON.stringify(result.problems)).toBe(0);
+      expect(process.umask(0o077)).toBe(0o077);
+    } finally {
+      process.umask(before);
+    }
+    expect(modes).toEqual([0o644, 0o755, 0o644]);
+    expect(await mode(world.workParent)).toBe(0o700);
+  });
+});
