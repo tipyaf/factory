@@ -3327,3 +3327,8 @@
 {"at":"2026-12-24T17:49:24.781Z","level":"L1","target":"REQ-067/S-1","step":"review_red","tests":{"fingerprint":"sha256:5c05e496ab8d2c82c6c88fcf906460cf24aa75f156b0f608c58ff01084c65129","commit":"1fdaae0a00d7286f7e41407e9e71d52bab38bb5d"},"changedTests":[{"file":"packages/kernel/test/integration/cli/check-scope.test.ts","title":"REQ-067/S-1/AC-5 does not let a change widen its own table, and refuses a table that is not valid"}],"supportChanged":["packages/kernel/test/integration/cli/check-scope.test.ts","packages/kernel/test/unit/check/check-scope.test.ts"]}
 {"at":"2026-12-24T17:53:52.026Z","level":"L1","target":"REQ-067/S-1","step":"review_fixed"}
 {"at":"2026-12-24T17:54:28.302Z","level":"L1","target":"REQ-067/S-1","step":"landed"}
+{"at":"2026-12-24T17:54:37.254Z","level":"L1","target":"REQ-067/S-2","step":"started"}
+{"at":"2026-12-24T17:56:51.007Z","level":"L1","target":"REQ-067/S-2","step":"red","tests":{"fingerprint":"sha256:144df2e497198b4f1f3ff99d398ca7455fdfcb9c7bc97b91cffdf3e8abe43321","commit":"0c9863ba86770c4e37f49a16875439c22335c59e"},"story":"sha256:31d067ecadd7f6675a1eda8a0febceb421068d834378fc05259c9e1122610322"}
+{"at":"2026-12-24T18:03:14.541Z","level":"L1","target":"REQ-067/S-2","step":"green"}
+{"at":"2026-12-24T18:05:45.322Z","level":"L1","target":"REQ-067/S-2","step":"review","findings":[]}
+{"at":"2026-12-24T18:06:20.389Z","level":"L1","target":"REQ-067/S-2","step":"landed"}
