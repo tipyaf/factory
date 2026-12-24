@@ -89,25 +89,47 @@ async function enter(folder: Held, part: string, way: Way): Promise<Held | undef
   return hold(path);
 }
 
-/** Runs `use` on the open folder that holds `path` and on its last name; `undefined` when `way` is `look` and there is no such folder. */
-async function within<T>(base: string, path: string, way: Way, use: (folder: Held, name: string) => Promise<T>): Promise<T | undefined> {
-  const parts = partsOf(path);
-  const name = parts.pop() ?? "";
-  let folder = await holdBase(base);
-  if (folder === undefined && way !== "look") throw unsafe(base, "does not exist");
+/**
+ * Runs `use` for each of `paths`, in order, on the open folder that holds it and on its last name; `undefined` when `way`
+ * is `look` and there is no such folder. The folders two paths in a row share are opened once: a list in order is read
+ * at about the cost of plain reads.
+ */
+async function eachWithin<T>(base: string, paths: readonly string[], way: Way, use: (folder: Held, name: string) => Promise<T>): Promise<(T | undefined)[]> {
+  const found: (T | undefined)[] = [];
+  const held: { readonly part: string; readonly folder: Held | undefined }[] = [];
+  const top = await holdBase(base);
+  if (top === undefined && way !== "look") throw unsafe(base, "does not exist");
+  const current = (): Held | undefined => (held.length === 0 ? top : held[held.length - 1]?.folder);
+  const leave = async (kept: number): Promise<void> => {
+    for (const { folder } of held.splice(kept)) await folder?.handle.close();
+  };
+  let at = "";
   try {
-    for (const part of parts) {
-      if (folder === undefined) return undefined;
-      const next = await enter(folder, part, way);
-      await folder.handle.close();
-      folder = next;
+    for (const path of paths) {
+      at = path;
+      const parts = partsOf(path);
+      const name = parts.pop() ?? "";
+      const differs = parts.findIndex((part, index) => held[index]?.part !== part);
+      await leave(differs === -1 ? parts.length : differs);
+      for (const part of parts.slice(held.length)) {
+        const from = current();
+        held.push({ part, folder: from === undefined ? undefined : await enter(from, part, way) });
+      }
+      const folder = current();
+      found.push(folder === undefined ? undefined : await use(folder, name));
     }
-    return folder === undefined ? undefined : await use(folder, name);
+    return found;
   } catch (error) {
-    throw codeOf(error) === "unknown" ? error : unsafe(join(base, path), `cannot be reached without following a link, or changed meanwhile (${codeOf(error)})`);
+    throw codeOf(error) === "unknown" ? error : unsafe(join(base, at), `cannot be reached without following a link, or changed meanwhile (${codeOf(error)})`);
   } finally {
-    await folder?.handle.close().catch(() => undefined);
+    await leave(0);
+    await top?.handle.close();
   }
+}
+
+/** `eachWithin` for one path. */
+async function within<T>(base: string, path: string, way: Way, use: (folder: Held, name: string) => Promise<T>): Promise<T | undefined> {
+  return (await eachWithin(base, [path], way, use))[0];
 }
 
 async function readAt(folder: Held, name: string): Promise<Entry> {
@@ -159,15 +181,27 @@ async function createAt(folder: Held, name: string, content: string | Uint8Array
   }
 }
 
+/** What stands at each of `paths` in `base`, never following a link. */
+export async function entriesInside(base: string, paths: readonly string[]): Promise<Entry[]> {
+  return (await eachWithin(base, paths, "look", readAt)).map((entry) => entry ?? { kind: "absent" });
+}
+
 /** What stands at `path` in `base`, never following a link. */
 export async function entryInside(base: string, path: string): Promise<Entry> {
   return (await within(base, path, "look", readAt)) ?? { kind: "absent" };
 }
 
+const textOf = (entry: Entry | undefined): string | undefined => (entry?.kind === "file" ? entry.bytes.toString("utf8") : undefined);
+
 /** The text of the regular file `path` in `base`; `undefined` for anything else, a file behind a link included. */
 export async function readTextInside(base: string, path: string): Promise<string | undefined> {
-  const entry = await entryInside(base, path);
-  return entry.kind === "file" ? entry.bytes.toString("utf8") : undefined;
+  return textOf(await entryInside(base, path));
+}
+
+/** The text of each of `paths` in `base`, by path; empty for anything but a regular file, a file behind a link included. */
+export async function readTextsInside(base: string, paths: readonly string[]): Promise<Map<string, string>> {
+  const entries = await entriesInside(base, paths);
+  return new Map(paths.map((path, index) => [path, textOf(entries[index]) ?? ""]));
 }
 
 /** Removes what stands at `path` in `base`, a folder with all it holds; a link goes, never its target. */
@@ -204,9 +238,9 @@ export async function restoreInside(base: string, path: string, entry: Entry): P
   });
 }
 
-/** Changes the mode of the regular file `path` in `base`; nothing else is touched. */
-export async function chmodInside(base: string, path: string, change: (mode: number) => number): Promise<void> {
-  await within(base, path, "look", async (folder, name) => {
+/** Changes the mode of the regular files among `paths` in `base`; nothing else is touched. */
+export async function chmodInside(base: string, paths: readonly string[], change: (mode: number) => number): Promise<void> {
+  await eachWithin(base, paths, "look", async (folder, name) => {
     const handle = await open(`${folder.self}/${name}`, READ_FLAGS).catch(() => undefined);
     if (handle === undefined) return;
     try {

@@ -82,7 +82,7 @@ function withoutHost(map: Readonly<Record<string, string>>, component: string): 
 
 async function setWritable(context: StoryContext, writable: boolean): Promise<void> {
   const worktree = context.names.worktree;
-  for (const path of await filesUnder(worktree, testDir(context))) await chmodInside(worktree, path, (mode) => (writable ? mode | 0o200 : mode & ~0o222));
+  await chmodInside(worktree, await filesUnder(worktree, testDir(context)), (mode) => (writable ? mode | 0o200 : mode & ~0o222));
 }
 
 /** Makes the test files read-only on disk and gives the developer run's paths. */

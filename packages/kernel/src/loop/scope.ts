@@ -2,17 +2,22 @@ import { createHash } from "node:crypto";
 import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { outOfScope } from "../story/scope.ts";
-import { entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
+import { entriesInside, entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { changedFiles } from "./worktree.ts";
+
+/** The exclude file of a repository's shared git folder, as it stood; a link of the user's own is one entry, never followed. */
+export interface ExcludeFile {
+  readonly gitFolder: string;
+  readonly entry: Entry;
+}
 
 /** The worktree before a run: what stood at each of its changed paths, its HEAD and the exclude file of the shared git folder. */
 export interface Snapshot {
   readonly files: ReadonlyMap<string, Entry>;
   readonly head: string;
-  readonly gitFolder: string;
-  readonly exclude: Entry;
+  readonly exclude: ExcludeFile;
 }
 
 const REASON = "outside writable paths";
@@ -20,19 +25,24 @@ const EXCLUDE = "info/exclude";
 const ABSENT = "absent";
 
 async function readFiles(worktree: string): Promise<Map<string, Entry>> {
-  const files = new Map<string, Entry>();
-  for (const path of await changedFiles(worktree, { renames: false })) files.set(path, await entryInside(worktree, path));
-  return files;
+  const paths = await changedFiles(worktree, { renames: false });
+  const entries = await entriesInside(worktree, paths);
+  return new Map(entries.map((entry, index) => [paths[index] ?? "", entry]));
+}
+
+/** The exclude file of the repository `cwd` belongs to. */
+export async function readExclude(cwd: string): Promise<ExcludeFile> {
+  const gitFolder = await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
+  return { gitFolder, entry: await entryInside(gitFolder, EXCLUDE) };
+}
+
+/** Puts the exclude file back as it stood, when it changed. */
+export async function restoreExclude({ gitFolder, entry }: ExcludeFile): Promise<void> {
+  if (printOf(await entryInside(gitFolder, EXCLUDE)) !== printOf(entry)) await restoreInside(gitFolder, EXCLUDE, entry);
 }
 
 export async function takeSnapshot(worktree: string): Promise<Snapshot> {
-  const gitFolder = await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree);
-  return {
-    files: await readFiles(worktree),
-    head: await gitOk(["rev-parse", "HEAD"], worktree),
-    gitFolder,
-    exclude: await entryInside(gitFolder, EXCLUDE),
-  };
+  return { files: await readFiles(worktree), head: await gitOk(["rev-parse", "HEAD"], worktree), exclude: await readExclude(worktree) };
 }
 
 /** A text that differs when git would see a difference: the kind, the bytes, the right to execute, a link's own text. A folder is no entry of its own for git. */
@@ -81,7 +91,7 @@ export async function restoreOutOfScope(context: StoryContext, clock: Clock, bef
   // Ignore rules changed by the run must not hide its files: take them back before the final listing.
   const restored = new Set((await scope()).filter(isIgnoreFile));
   for (const path of restored) await restore(worktree, path, before.files.get(path));
-  if (printOf(await entryInside(before.gitFolder, EXCLUDE)) !== printOf(before.exclude)) await restoreInside(before.gitFolder, EXCLUDE, before.exclude);
+  await restoreExclude(before.exclude);
   const rest = await scope();
   for (const path of rest) await restore(worktree, path, before.files.get(path));
   const paths = [...new Set([...restored, ...rest])].sort();

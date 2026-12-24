@@ -1,6 +1,6 @@
 import { fingerprintText } from "../gate/fingerprint.ts";
 import { git, gitOk } from "../git/git.ts";
-import { entryInside } from "./inside.ts";
+import { entriesInside } from "./inside.ts";
 
 /** Paths changed in the worktree since its last commit, untracked files included. */
 export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
@@ -38,8 +38,8 @@ export function fingerprintLink(target: string): string {
 /** The fingerprint of each path that is a regular file or a link of the worktree; a link is never followed. */
 export async function fingerprintFiles(worktree: string, paths: readonly string[]): Promise<Record<string, string>> {
   const fingerprints: Record<string, string> = {};
-  for (const path of paths) {
-    const entry = await entryInside(worktree, path);
+  for (const [index, entry] of (await entriesInside(worktree, paths)).entries()) {
+    const path = paths[index] ?? "";
     if (entry.kind === "file") fingerprints[path] = fingerprintText(entry.bytes.toString("utf8"));
     else if (entry.kind === "link") fingerprints[path] = fingerprintLink(entry.target);
   }
