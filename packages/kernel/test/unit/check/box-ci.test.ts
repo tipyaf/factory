@@ -460,7 +460,17 @@ describe("REQ-048/S-5 the text kept for a check that did not pass", () => {
     expect(text).toContain(" × failed 99\n--- last lines (the start is cut)\n");
     expect(text).not.toContain("failed 100");
     expect(text.endsWith("end\n")).toBe(true);
-    expect(text.split("--- last lines (the start is cut)\n")[1]?.startsWith("x".repeat(99))).toBe(true);
+    expect(text.split("--- last lines (the start is cut)\n")[1]?.length).toBe(65536);
     expect(text.length).toBeLessThan(70000);
+  });
+
+  it("REQ-048/S-5 bounds the text when the output is one long line, or names a failing test with one", () => {
+    const flat = checkLog(check, { code: 1, timedOut: false, output: "x".repeat(300000) });
+    expect(flat.split("--- last lines (the start is cut)\n")[1]).toBe("x".repeat(65536));
+    const ended = checkLog(check, { code: 1, timedOut: false, output: `${"x".repeat(300000)}\n` });
+    expect(ended.split("--- last lines (the start is cut)\n")[1]).toBe(`${"x".repeat(65535)}\n`);
+    const named = checkLog(check, { code: 1, timedOut: false, output: ` FAIL ${"y".repeat(300000)}\nend\n` });
+    expect(named).toContain(`--- failing lines (1)\n FAIL ${"y".repeat(494)}\n--- last lines`);
+    expect(named.length).toBeLessThan(67000);
   });
 });

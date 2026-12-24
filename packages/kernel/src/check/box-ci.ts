@@ -353,9 +353,10 @@ export function checkStatus(result: { code: number; timedOut: boolean }, check: 
   return { state: "failure", context, description: "failed" };
 }
 
-/** What a failed check leaves in the box: at most this many characters of its last lines, and this many of its failing lines. */
+/** What a failed check leaves in the box: its last characters, and the start of its first failing lines. The commit chooses the output, so each part has a limit. */
 const LOG_TAIL = 65536;
 const LOG_FAILED = 100;
+const LOG_LINE = 500;
 
 /**
  * The text kept in the box for a check that did not pass (REQ-048): its exit, the lines that name a failed test, then its
@@ -364,16 +365,15 @@ const LOG_FAILED = 100;
  */
 export function checkLog(check: BoxCheck, result: { code: number; timedOut: boolean; output: string }): string {
   const text = stripVTControlCharacters(result.output).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
-  const failed = [...new Set(text.split("\n").filter((line) => /^\s*(?:FAIL|×|✗)\s/u.test(line)))];
+  const failed = [...new Set(text.split("\n").filter((line) => /^\s*(?:FAIL|×|✗)\s/u.test(line)).map((line) => line.slice(0, LOG_LINE)))];
   const cut = text.length > LOG_TAIL;
-  const last = cut ? text.slice(text.indexOf("\n", text.length - LOG_TAIL) + 1) : text;
   return [
     `check ${check.id}: ${check.command}`,
     result.timedOut ? `timed out after ${String(check.timeoutMin)} min` : `exit ${String(result.code)}`,
     `--- failing lines (${String(failed.length)}${failed.length > LOG_FAILED ? `, the first ${String(LOG_FAILED)}` : ""})`,
     ...failed.slice(0, LOG_FAILED),
     cut ? "--- last lines (the start is cut)" : "--- output",
-    last,
+    text.slice(-LOG_TAIL),
   ].join("\n");
 }
 
