@@ -1,4 +1,4 @@
-import { readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -12,9 +12,10 @@ import { reviewPrompt } from "../story/prompts.ts";
 import { attemptSteps, classifyFindings, currentReview, isMutationProof, proofInReplay, readReview, replayMacosList, type Replay } from "../story/review.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { discardLeftovers } from "./discard.ts";
+import { clearHandoff, readTextInside, removeInside, takeHandoff, writeInside } from "./inside.ts";
 import { storyCommits } from "./land.ts";
 import { linkDependencies } from "./start.ts";
-import { discardChanges } from "./worktree.ts";
+import { discardChanges, filesUnder } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { runSandboxed } from "./sandboxed.ts";
@@ -78,18 +79,12 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
   try {
     const folder = `${componentPath}/test`;
     await gitOk(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder], replayTree);
-    await rm(join(replayTree, folder), { recursive: true, force: true });
+    await removeInside(replayTree, folder);
     await gitOk(["checkout", green.sha, "--", folder], replayTree);
-    const list = join(replayTree, MACOS_LIST);
-    if (await exists(list)) {
-      const text = await readFile(list, "utf8");
-      const present = new Set<string>();
-      for (const line of text.split("\n")) {
-        const entry = line.trim();
-        if (entry !== "" && !entry.startsWith("#") && (await exists(join(replayTree, entry)))) present.add(entry);
-      }
-      await rm(list, { force: true });
-      await writeFile(list, replayMacosList(text, (entry) => present.has(entry)));
+    const list = await readTextInside(replayTree, MACOS_LIST);
+    if (list !== undefined) {
+      const present = new Set(await filesUnder(replayTree, "."));
+      await writeInside(replayTree, MACOS_LIST, replayMacosList(list, (entry) => present.has(entry)));
     }
     await linkDependencies(root, replayTree);
     const real = await realpath(worktree);
@@ -104,11 +99,8 @@ export async function replayOnReviewedTests(findings: readonly { readonly proof:
 
 /** Reads and deletes the review file. */
 async function takeReview(worktree: string): Promise<ReturnType<typeof readReview>> {
-  const file = join(worktree, REVIEW_FILE);
-  const text = await nodeFs.readText(file);
-  if (text === undefined) return { problems: [problem("REVIEW_INVALID", `${REVIEW_FILE} was not written`, 1)] };
-  await rm(file, { force: true });
-  return readReview(text);
+  const text = await takeHandoff(worktree, REVIEW_FILE);
+  return text === undefined ? { problems: [problem("REVIEW_INVALID", `${REVIEW_FILE} was not written`, 1)] } : readReview(text);
 }
 
 /** Runs the reviewer once on a green story and records its classified findings (REQ-011/S-3). */
@@ -132,18 +124,18 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     const before = await takeSnapshot(worktree);
     const run = await runAgent({ root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
     if (!run.ok) {
-      await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+      await clearHandoff(worktree, PROOFS_DIR);
       return { ok: false, problems: run.problems };
     }
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) {
-      await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+      await clearHandoff(worktree, PROOFS_DIR);
       return { ok: false, problems: paused };
     }
     await restoreOutOfScope(context, clock, before, [REVIEW_FILE], "reviewer");
     const read = await takeReview(worktree);
     if (read.findings === undefined) {
-      await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+      await clearHandoff(worktree, PROOFS_DIR);
       problems = read.problems;
       continue;
     }
@@ -152,7 +144,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     for (const item of read.findings) {
       replays.push(isMutationProof(item.proof.command, mutation) ? { exitCode: 1, timedOut: false, output: "" } : await replayWithOutput(item.proof.command, worktree, root));
     }
-    await rm(join(worktree, PROOFS_DIR), { recursive: true, force: true });
+    await clearHandoff(worktree, PROOFS_DIR);
     problems = refusedProofs(read.findings, replays);
     if (problems.length > 0) continue;
     const findings = classifyFindings(read.findings, replays, context.criteria, mutation);

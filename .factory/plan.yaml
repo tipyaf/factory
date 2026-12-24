@@ -359,21 +359,31 @@ lots:
     depends_on: []
     estimate: { build_usd: 12, gates_usd: 2 }
     summary: "Tests only, on the fragile loop files, before any new feature there (improvement 9 of the [W2 review](reviews/W2.md#7-rulings-and-decisions); about 3 stories). It may start as soon as a slot is free"
+  - id: "3.15"
+    wave: W3
+    depends_on: ["3.4"]
+    estimate: { build_usd: 36, gates_usd: 2 }
+    summary: "Review loop of a pull request (user, 2026-12-24; UN-38; about 6 stories). A review that refuses gives a findings file that a script reads and checks; a new developer run corrects, never the reviewer; another new session reads the correction; a wrong finding is disputed with evidence; after two corrections it stops: the user decides for a HIGH, the orchestrator for the rest. A refused pull request is never a dead end, and it passes only once it is validated. The review follows our own review text, always read from `main`. It is as deterministic as it can be: a script chooses and records the inputs, checks each finding and computes the verdict; what a script can check leaves the reviewer; a fixed set of known refused versions measures the variation of the model (ruling R-PR-4)"
+  - id: "3.16"
+    wave: W3
+    depends_on: []
+    estimate: { build_usd: 14, gates_usd: 2 }
+    summary: "Code quality checked by script, and each check only where it is useful (user, 2026-12-24; UN-39, UN-40; 3 stories, and the settings of the tools by hand). The scripts find copied code (jscpd), unused files, exports and dependencies and import cycles (Knip), functions too complex or too long and four kinds of plain mistakes (ESLint, already installed). Only new findings block: the existing ones are in lists that nobody can enlarge without a written reason. One table, read from the base commit and never from the change, says which checks run for which kind of file: a change of documents only starts no code check except the tests that read the changed document, and a check that does not run says why. gitleaks reads the new commits only (user). What these scripts check leaves the review text. In `packages/kernel/src/loop` this lot changes `box-ci.ts` only"
   - id: "3.5"
     wave: W3
-    depends_on: ["3.2", "3.3", "3.4"]
-    estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "The core runs the chain (after checkpoint A2; improvement 5; about 4 stories): the scheduler as a service on real requests, and `fx` opens the pull request. The scheduler service owns concurrency in one checkout and refuses to start when the checkout is behind (P-11, P-24)"
+    depends_on: ["3.2", "3.3", "3.4", "3.15"]
+    estimate: { build_usd: 36, gates_usd: 2 }
+    summary: "The core runs the chain (improvement 5; rulings R-A2-2 to R-A2-4; 6 stories, in this order): 1 resume after a crash: work that is committed but not recorded is adopted, never paid again; 2 clean stop: `fx` ends its engine on a signal, a child writes to a file, and a lost child is not a failed one and is retried once; 3 safe lease and state files (P-19, row D-86 of the [W2 debt](reviews/W2-debt.md)): a live process keeps its lease, a torn last line is repaired, a shorter file is refused; 4 an up-to-date checkout (P-11, P-24): fetch at each tick, refuse to start when behind, move `main` under the lease; 5 the service loop, in its own process: it stays up when idle, starts the import and the live state of the core, starts again when the kernel's code changes, and handles a long gap; 6 `main` taken into the integration branch with the union of the state files, then check and acceptance again, and a pull request that already exists is adopted. It ends at an open pull request, not at a merge"
   - id: "3.6"
     wave: W3
     depends_on: ["3.2", "3.3"]
-    estimate: { build_usd: 12, gates_usd: 2 }
-    summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; about 3 stories). A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite (improvement 7 of the [W2 review](reviews/W2.md#7-rulings-and-decisions))"
+    estimate: { build_usd: 24, gates_usd: 2 }
+    summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; 4 stories). A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite (improvement 7 of the [W2 review](reviews/W2.md#7-rulings-and-decisions))"
   - id: "3.7"
     wave: W3
     depends_on: ["3.2"]
     estimate: { build_usd: 22, gates_usd: 2 }
-    summary: "Error ledger with flaky-test detection (UN-5, P-1; ADR-0043), alerts (ADR-0028), measurement and comparability groups (ADR-0047), usage limits and usage-aware scheduling (UN-11, P-13), read from the copy (after checkpoint A2; user; about 5 stories)"
+    summary: "Error ledger with flaky-test detection (UN-5, P-1; ADR-0043), alerts (ADR-0028), measurement and comparability groups (ADR-0047), usage limits and usage-aware scheduling (UN-11, P-13), read from the copy (after checkpoint A2; user; about 5 stories). Since A2: the status route no longer blocks the server, one bad checkout no longer stops the copy of the others, and one mutation run on the core comes first"
   - id: "3.8"
     wave: W3
     depends_on: ["3.5"]
@@ -382,21 +392,32 @@ lots:
   - id: "3.9"
     wave: W3
     depends_on: ["3.5"]
-    estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 4 stories). Stale locks, only what `loop/schedule-lock.ts` does not do yet (P-19): record the session, do not take over an expired lease whose process is alive, sweep a left-over `takeover` file"
+    estimate: { build_usd: 12, gates_usd: 2 }
+    summary: "Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 3 stories). Stale locks (P-19) are in lot 3.5 since checkpoint A2. The raw outputs of the runs are copied before a clone is deleted"
   - id: "3.10"
     wave: W3
-    depends_on: ["3.8"]
+    depends_on: ["3.8", "3.15"]
     estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Merge queue and automatic merge, built switched off (user; P-6, ADR-0016; about 4 stories)"
+    summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16"]
     estimate: { build_usd: 8, gates_usd: 1 }
-    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). A lot that is cut leaves its dependencies"
+    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies"
   - id: "3.12"
     wave: W3
     requests: [REQ-062]
     depends_on: ["3.0"]
     estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Going private, prepared (user; P-35; 4 stories): `fx check sast`, which runs Opengrep with our own rules in place of CodeQL, the secret, supply-chain, audit and gitleaks checks in the box, and a box that can read a private repository. The user makes the switch. This lot blocks no other lot and is cut first; if W3 runs short, story 4 and stories 1 and 2 come before story 3"
+    summary: "Going private, prepared (user; P-35; 4 stories): `fx check sast`, which runs Opengrep with our own rules in place of CodeQL, the secret, supply-chain, audit and gitleaks checks in the box, and a box that can read a private repository. The user makes the switch. Only lot 3.13 depended on it"
+  - id: "3.13"
+    wave: W3
+    requests: [REQ-065]
+    depends_on: ["3.12"]
+    estimate: { build_usd: 10, gates_usd: 4 }
+    summary: "No e-mail address leaks (user; UN-35; 2 stories): `fx check emails` refuses a private address in a commit identity, a message or an added line, in the git hooks, in CI and in the box, and `fx` refuses to commit with one. Done before the repository becomes private"
+  - id: "3.14"
+    wave: W3
+    depends_on: ["3.13"]
+    estimate: { build_usd: 0, gates_usd: 0 }
+    summary: "Rehearsal of the installation on a blank Linux machine (user, 2026-12-24; UN-36): by hand, no story, no kernel run. It follows the documents as a newcomer would; the result is the list of gaps, each with a place in W4 or earlier according to its severity. It corrects nothing itself. The correction of the P0 (ruling R-A2-1) is merged"

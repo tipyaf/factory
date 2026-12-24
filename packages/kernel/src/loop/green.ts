@@ -1,4 +1,3 @@
-import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { classifySources } from "../check/decisions.ts";
 import { findForbidden } from "../check/forbidden.ts";
@@ -21,6 +20,7 @@ import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
 import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { discardLeftovers } from "./discard.ts";
+import { readTextInside, takeHandoff } from "./inside.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { componentImports, impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
@@ -165,10 +165,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
 
 /** Reads and deletes `.fx/dispute.yaml`: an outcome when the story stops, failures when the file is invalid (REQ-009/S-4). */
 async function handleDispute(context: StoryContext, clock: Clock): Promise<{ outcome?: StepOutcome; failures?: CheckResult[] }> {
-  const file = join(context.names.worktree, DISPUTE_FILE);
-  const text = await nodeFs.readText(file);
+  const text = await takeHandoff(context.names.worktree, DISPUTE_FILE);
   if (text === undefined) return {};
-  await rm(file, { force: true });
   const read = readDispute(text);
   if (read.dispute === undefined) return { failures: [{ name: "dispute file", ok: false, output: problemLines(read.problems) }] };
   return { outcome: await openDisputeStep(context, clock, read.dispute) };
@@ -199,7 +197,7 @@ async function storySupport(context: StoryContext, worktree: string): Promise<{ 
     imports: await componentImports(context.componentPath, worktree),
   });
   const supportSources: Record<string, string> = {};
-  for (const path of new Set(Object.values(supportOf))) supportSources[path] = await readFile(join(worktree, path), "utf8");
+  for (const path of new Set(Object.values(supportOf))) supportSources[path] = (await readTextInside(worktree, path)) ?? "";
   return { supportOf, supportSources };
 }
 

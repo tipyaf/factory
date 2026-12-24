@@ -1,4 +1,3 @@
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { problem } from "../spec/common.ts";
@@ -7,6 +6,7 @@ import { appendRecord, parseJsonLines } from "../state/records.ts";
 import { answeredQuestions, nextQuestionId, readQuestion } from "../story/question.ts";
 import { appendDefect } from "./diagnose.ts";
 import { discardLeftovers } from "./discard.ts";
+import { takeHandoff } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
@@ -28,10 +28,8 @@ export interface QuestionHandled {
 
 /** Reads and deletes `.fx/question.yaml`; a valid question is recorded and stops the story (ADR-0020). */
 export async function handleQuestion(context: StoryContext, clock: Clock, agent: string): Promise<QuestionHandled> {
-  const file = join(context.names.worktree, QUESTION_FILE);
-  const text = await nodeFs.readText(file);
+  const text = await takeHandoff(context.names.worktree, QUESTION_FILE);
   if (text === undefined) return {};
-  await rm(file, { force: true });
   const read = readQuestion(text);
   if (read.question === undefined) return { invalid: read.problems };
   const path = join(context.root, QUESTIONS_FILE);

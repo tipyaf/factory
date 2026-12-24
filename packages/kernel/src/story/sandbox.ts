@@ -145,6 +145,8 @@ export interface CommandProfileInput {
   readonly readablePaths: readonly string[];
   readonly writablePaths: readonly string[];
   readonly protectedPaths?: readonly string[] | undefined;
+  /** The folder the command runs in: it writes inside, and never moves, removes or replaces the folder itself. */
+  readonly workdir?: string | undefined;
 }
 
 export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts {
@@ -153,7 +155,6 @@ export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly tempDir: string;
-  readonly workdir?: string | undefined;
   readonly destinations?: Readonly<Record<string, DestinationKind>> | undefined;
   readonly hidden?: readonly string[] | undefined;
 }
@@ -272,6 +273,7 @@ export function commandProfile(input: CommandProfileInput): string {
   ];
   if (above.length > 0) lines.push(`(allow file-read-metadata ${above.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
   lines.push(`(allow file-write* ${subpaths(input.writablePaths)} ${WRITABLE_DEVICES.map((device) => `(literal ${quoted(device)})`).join(" ")} (regex #"^/dev/fd/[0-9]+$") (regex #"^/dev/ttys[0-9]+$"))`);
+  if (input.workdir !== undefined) lines.push(`(deny file-write-unlink file-write-create (literal ${quoted(input.workdir)}))`);
   const protectedPaths = input.protectedPaths ?? [];
   if (protectedPaths.length > 0) {
     lines.push(`(deny file-write* ${protectedPaths.map((path) => `(literal ${quoted(path)}) (subpath ${quoted(path)})`).join(" ")})`);

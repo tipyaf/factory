@@ -66,6 +66,7 @@ packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
 packages/kernel/test/integration/story/command-refused.test.ts
 packages/kernel/test/integration/story/command-temp-dir.test.ts
+packages/kernel/test/integration/story/commit-identity.test.ts
 packages/kernel/test/integration/story/correct-route.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
@@ -127,6 +128,7 @@ packages/kernel/test/integration/story/retry-new-review.test.ts
 packages/kernel/test/integration/story/retry-red-kept.test.ts
 packages/kernel/test/integration/story/retry-review.test.ts
 packages/kernel/test/integration/story/retry.test.ts
+packages/kernel/test/integration/story/review-links.test.ts
 packages/kernel/test/integration/story/review-mutation.test.ts
 packages/kernel/test/integration/story/review-replay-isolation.test.ts
 packages/kernel/test/integration/story/review-replay.test.ts
