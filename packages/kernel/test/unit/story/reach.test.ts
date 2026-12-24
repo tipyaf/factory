@@ -70,6 +70,14 @@ describe("REQ-064/S-2 whether a check output names a place the developer may wri
     expect(names(`${eslint(SOURCE, warning)}\n${eslint(STORY_TEST, warning, error)}`)).toBe(false);
     expect(names()).toBe(false);
   });
+
+  it("REQ-064 an error and a warning on the same line are an error, in either order", () => {
+    const error = "  3:1  error  Unsafe return  no-unsafe-return";
+    const warning = "  3:5  warning  Unexpected console statement  no-console";
+    for (const lines of [[error, warning], [warning, error]]) {
+      expect(namesWritable([["", `/w/${SOURCE}`, ...lines, ""].join("\n")], ROOT, WRITABLE), lines.join("\n")).toBe(true);
+    }
+  });
 });
 
 describe("REQ-064/S-2 the places a workspace run prints", () => {
