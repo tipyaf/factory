@@ -14,6 +14,16 @@ MSG
   fi
 }
 
+# The kernel's scans (fx check). Sets root and fx_bin; fails closed without the kernel.
+require_kernel() {
+  root=$(git rev-parse --show-toplevel) || exit 1
+  fx_bin="$root/packages/kernel/bin/fx.js"
+  if [ ! -f "$fx_bin" ]; then
+    echo "secret guard: $fx_bin is missing, so fx check cannot run; refusing." >&2
+    exit 1
+  fi
+}
+
 gitleaks_config() {
   root=$(git rev-parse --show-toplevel) || exit 1
   if [ ! -f "$root/.gitleaks.toml" ]; then

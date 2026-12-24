@@ -114,7 +114,7 @@ No output, in text or with `--json`, holds a refused address: it shows `***@***`
 | Code | What it names |
 |---|---|
 | `EMAIL_FOUND` | The commit (`staged` for the index), then the file and line, or the line of the commit message, or the author or committer name |
-| `EMAIL_IDENTITY` | The commit or `staged`, `author` or `committer`, and the two commands that correct it |
+| `EMAIL_IDENTITY` | The commit or `staged`, `author` or `committer`, and the two commands that correct it. Before a command of `fx` there is no commit to name: `author` or `committer`, and the `git config` command only |
 | `EMAIL_SCAN_FAILED` | What could not be read, and the exit code of git |
 
 To correct an identity:

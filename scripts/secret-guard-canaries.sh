@@ -2,11 +2,12 @@
 # Canary tests of the secret guard (docs/kernel/secret-guard.md): the rules of
 # .gitleaks.toml, then the git hooks in a throwaway repository with a bare remote.
 # Run from the repository: scripts/secret-guard-canaries.sh (needs gitleaks and the Node of
-# .nvmrc on PATH, and `pnpm install` done: the pre-commit hook runs `fx check secrets` too).
+# .nvmrc on PATH, and `pnpm install` done: the hooks run `fx check secrets` and `fx check emails` too).
 # CI runs it in the `secrets` job.
 #
 # Every fake secret is generated at run time. This file holds no secret-shaped
-# literal (it is scanned too): keys are spelled in parts, values are random.
+# literal (it is scanned too): keys are spelled in parts, values are random. The
+# refused e-mail address is built the same way and is never printed.
 set -uo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -108,6 +109,8 @@ echo "== hooks (.githooks)"
 link_kernel() { mkdir -p "$1/packages" && ln -s "$root/packages/kernel" "$1/packages/kernel"; }
 # No token of the caller's shell takes part: each canary sets the one it needs.
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
+# Nor an identity of the caller's shell: each canary sets the one it needs.
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 G() { git -c user.email=canary@example.invalid -c user.name=canary "$@"; }
 git init -q --bare "$work/remote.git"
 git init -q -b main "$work/repo"
@@ -156,6 +159,35 @@ rm packages/kernel && echo fine >fine.txt && G add fine.txt
 if G commit -qm fine >/dev/null 2>&1; then ko "commit without the kernel"; G reset -q --hard HEAD~1; else ok "commit refused without the kernel"; G reset -q; fi
 rm -f fine.txt && link_kernel .
 
+# fx check emails (REQ-065). An address on a public mail domain, put together here.
+at='@'
+public_domain="gmail"".com"
+private="canary.$(rnd 'a-z' 12)$at$public_domain"
+refused_email() { # name, expected code, command...
+  local name=$1 code=$2 out
+  shift 2
+  if out=$("$@" 2>&1); then ko "email guard lets through: $name"; return; fi
+  case "$out" in
+    *"$private"*) ko "email guard prints the address: $name" ;;
+    *"$code"*) ok "email guard refuses: $name, address not printed" ;;
+    *) ko "refused for another reason than $code: $name" ;;
+  esac
+}
+
+echo fine >fine.txt && G add fine.txt
+refused_email "commit with a private identity" EMAIL_IDENTITY G -c user.email="$private" commit -qm identity
+G reset -q --hard origin/main
+printf 'contact: %s\n' "$private" >contact.txt && G add contact.txt
+refused_email "commit of a staged private address" EMAIL_FOUND G commit -qm address
+G reset -q --hard origin/main
+
+printf 'contact: %s\n' "$private" >contact.txt && G add contact.txt && G commit -q --no-verify -m address
+refused_email "push of a private address committed with --no-verify" EMAIL_FOUND G push -q origin main
+G reset -q --hard origin/main
+echo fine >fine.txt && G add fine.txt && G -c user.email="$private" commit -q --no-verify -m identity
+refused_email "push of a private identity committed with --no-verify" EMAIL_IDENTITY G push -q origin main
+G reset -q --hard origin/main
+
 refused_push() { # name, refspec
   if G push -q origin "$2" >/dev/null 2>&1; then ko "pre-push lets through: $1"; else ok "pre-push refuses: $1"; fi
 }
@@ -186,6 +218,12 @@ G read-tree side2 && fake_key >key.txt && G add key.txt
 m=$(G commit-tree "$(G write-tree)" -p main -p side2 -m land) && G update-ref refs/heads/main "$m" && G reset -q --hard
 refused_push "commit-tree merge whose tree adds a secret" main
 G reset -q --hard origin/main
+
+# Fail closed without the kernel, at the push.
+echo fine >kernelless.txt && G add kernelless.txt && G commit -q --no-verify -m kernelless
+rm packages/kernel
+refused_push "push without the kernel" main
+link_kernel . && G reset -q --hard origin/main
 
 # The same hooks in a linked worktree.
 G worktree add -q -b wtb "$work/wt" "$init" 2>/dev/null
