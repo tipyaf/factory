@@ -10,25 +10,10 @@ Needs: N-1
 
 ### S-2 — Keep the records of a pull request: round, chain, answers and decisions
 Component: kernel
-Depends on: S-6
+Depends on: S-3
 Needs: N-2
 
-### S-3 — Run one review as a new session in the box, and continue one that did not finish
-Component: kernel
-Depends on: S-2
-Needs: N-3
-
-### S-4 — Run the proofs again in the box, and close or withdraw a finding only on their result
-Component: kernel
-Depends on: S-3
-Needs: N-4
-
-### S-5 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
-Component: kernel
-Depends on: S-4
-Needs: N-5
-
-### S-6 — Review a later round: the files to read again, the earlier findings and the earlier notes
+### S-3 — Review a later round: the files to read again, the earlier findings and the earlier notes
 Component: kernel
 Depends on: S-1
 Needs: N-1
