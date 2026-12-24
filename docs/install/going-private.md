@@ -5,13 +5,13 @@ This page is for the user. The switch is a change of a repository setting: no ag
 ## What stops on the day of the switch
 
 - **CodeQL.** Code scanning is not available on a private repository of a personal account. `fx check sast` (Opengrep with our own rules, [fx-commands.md](../kernel/fx-commands.md)) takes its place for the defects the rules describe, not for the others.
-- **Secret scanning and push protection.** The secret checks of the box and the git hooks stay. Commit messages and pull request comments then have no scan.
+- **Secret scanning and push protection.** The secret checks of the box and the git hooks stay. Commit messages and pull request comments then have no secret scan (`fx check emails` reads commit messages for e-mail addresses only).
 - **The rules on `main` and on the tags** on the Free plan: the rulesets "Protect main" and "Protect tags" are no longer enforced. `factory-tools/merge.mjs` on the Mac is then the gate.
 - **Free hosted CI.** Once private, hosted CI runs on `main` only (step 3). One run bills about 12 minutes, because each job is rounded up (mean of the last 10 green runs on 2026-12-24: 9.3 minutes for the suite, 1.4 for the secret scan). Estimate: at 50 runs a week, about 2,500 minutes or 15 USD a month, **more than** the 2,000 minutes (12 USD) included in Free; about twice that at the pace of W3. Compare with the first bill. With no payment method, jobs are blocked once the included amount is used: add one, or run the suite on `main` once a day.
 
 ## What guards `main` today
 
-The ruleset "Protect main" (Settings, Rules, Rulesets; read on 2026-12-24) asks for a pull request, refuses deletion and force push, and requires two hosted checks: `Secret scan (gitleaks)` and `Lint, typecheck, test`. Its only bypass is your admin role. `factory-tools/merge.mjs` requires the same two checks and, for code, CodeQL, no open alert and the macOS proof.
+The ruleset "Protect main" (Settings, Rules, Rulesets; read on 2026-12-24) asks for a pull request, restricts updates (only the bypass may update `main`), refuses deletion and force push, and requires two hosted checks: `Secret scan (gitleaks)` and `Lint, typecheck, test`. Its only bypass is your admin role. So every merge into `main` goes through that bypass, which passes over every rule of the ruleset: what holds a merge until the checks are green is `factory-tools/merge.mjs`, which requires the same two checks and, for code, CodeQL, no open alert and the macOS proof.
 
 ## Checklist
 
@@ -22,7 +22,7 @@ The order matters: after each step, `main` still has a guard that works. Each st
 2. **You, or a session you ask.** `fx check sast` is green on the code of `main`: `factory-box/sast` on a branch commit that holds it, and `node packages/kernel/src/cli/main.ts check sast` on the Mac.
 3. **Pull request.** Hosted CI on `main` only: in `.github/workflows/ci.yml`, the jobs `secrets` and `suite` get `if: github.event_name != 'pull_request' || !github.event.repository.private`. While the repository is public nothing changes, so this pull request has its two required checks; from the switch on, both jobs are skipped on pull requests. Do not remove the `pull_request` trigger instead: that pull request would get neither required check. You merge it by the exception below.
 4. **Session on your Mac.** `factory-tools/merge.mjs` is changed, after step 3. On every pull request it requires `factory-box/gate` (started with `box/host/box-ci.sh <sha>`; the box refuses a head behind `main`), and for code the macOS proof. While the repository is public it also keeps the two hosted checks, CodeQL and no open alert. Once private it requires none of those, and a hosted job shown as skipped is not a refusal. It reads the visibility itself, so nothing changes in it on the day. Proof: its `--selftest`, and a dry run that answers `READY` on a real pull request. The merge scripts also move into this repository, with their tests, before the switch (ruling R-A2-6 of [03-waves.md](../bootstrap/03-waves.md#w3--core)): the orchestrator owns that pull request, which is not merged yet. Once it is merged, the change of this step is made in `scripts/merge.ts`, by a pull request.
-5. **You,** once step 4 has answered `READY`. In the ruleset "Protect main", under "Require status checks to pass", add `factory-box/gate` (source: any) and remove `Secret scan (gitleaks)` and `Lint, typecheck, test`. A skipped job counts as passed, so after the switch these two would guard nothing if the rules applied again (GitHub Pro). The script still requires them while the repository is public.
+5. **You,** once step 4 has answered `READY`. In the ruleset "Protect main", under "Require status checks to pass", add `factory-box/gate` (source: any, since a personal token cannot be pinned), turn on "Require branches to be up to date before merging", and remove `Secret scan (gitleaks)` and `Lint, typecheck, test`. A skipped job counts as passed, so after the switch these two would guard nothing if the rules applied again (GitHub Pro). The script still requires them while the repository is public.
 6. **You.** Make the switch in the repository settings. From here GitHub refuses nothing: merge with the script, or by the exception below.
 7. **You, or a session you ask.** One test commit gets `factory-box/gate`; a pull request with a planted finding is refused, and its two hosted jobs show as skipped; the next push to `main` runs hosted CI and passes; the Dependabot settings are still on.
 8. **Pull request.** `SECURITY.md` no longer points to private vulnerability reporting, which is for public repositories.
@@ -31,8 +31,50 @@ What was public stays copied elsewhere. Forks stay public and are detached, clon
 
 ## The exception: what the box does not pass
 
-- **A change under `.github/`** never gets a green `factory-box/gate`: the box answers "needs the user", and `fx request pr` does not open it (a session pushes the branch and opens the pull request with `gh`). You read the diff, run zizmor on it by hand, and merge it in GitHub's page yourself, with the admin bypass if the ruleset waits for the gate. While the repository is public, its hosted checks and CodeQL must be green. Once private, your reading and zizmor are its only checks, so keep such a pull request to `.github/`.
-- **A branch the box does not check** (`dependabot/`, `automation/`): the change is taken over on a `fix/` branch, which is checked like any other ([factory-box.md](factory-box.md), "Dependabot").
+The box refuses these commits before it runs any check: `factory-box/gate` is `failure`, its description ends in `needs the user`, whatever the reason for the change. The description names the first case met only.
+
+| The box refuses a commit that | Description starts with |
+|---|---|
+| changes a file under `.github/` | `workflow files changed` |
+| changes the `scripts` of a `package.json`, in any folder, or changes a `package.json` that is not a JSON object | `check scripts changed` |
+| changes npm or pnpm configuration: any key of a `package.json` other than `dependencies`, `devDependencies`, `optionalDependencies` and `peerDependencies` (`pnpm.overrides`, `engines`, `packageManager`, `version`); a `package.json` added or removed; `.npmrc`, `pnpm-workspace.yaml`, `package.yaml`, `package.json5`, `.pnpmfile.*`, a file under a `patches/` folder or a patch file that `main` names; or any `.gitattributes` | `install config changed` |
+| has a `pnpm-lock.yaml` that is not a plain file of at most 4 MiB or not one plain YAML document (an anchor, alias, tag, merge key, duplicate key or `---`), or that holds a `file:`, a `link:` that is not a plain relative path or climbs with `..` (except between two packages of the workspace), or a resolution other than one registry integrity (a git or tarball dependency) | `lockfile leaves the registry` |
+| holds a link that leaves the tree, or a link named `node_modules` | `a link leaves the tree` |
+
+The first three rows compare the commit with `main`; the last two read the whole commit.
+
+Two other cases get no green gate:
+
+- **A branch the box does not check** gets no status at all. It checks `fx/`, `claude/`, `fix/`, `docs/`, `ci/`, `chore/` and `box/` (`box/checks.yaml`, read from `main`), not `dependabot/` or `automation/`. Take the change over on a `fix/` branch ([factory-box.md](factory-box.md), "Dependabot"): it is then checked like any other, unless it is a case of the table (an override in `package.json` is one).
+- **A change that needs a new exception** in `.gitleaks.toml`, `.factory/security/secret-scan-allow.yaml` or `.factory/security/audit-allow.yaml`: the box reads these from `main`. Merge the exception first, in its own pull request.
+
+### How to merge a case of the table
+
+From step 4 on, `merge.mjs` refuses such a pull request, since it has no green gate. There is one way to merge it, at any step:
+
+1. **A session that did not write the change** does a security review of the diff at the head commit of the branch, with `main` merged in. Run none of its code on the Mac before this review: a changed script or install setting would run there.
+2. **On the Mac**, run these in a checkout of that commit. Each must pass.
+
+   ```bash
+   pnpm install --frozen-lockfile
+   node scripts/gate-canaries.ts
+   pnpm lint
+   pnpm typecheck
+   pnpm test                     # toolchain pins, unit and all integration tests, the macOS sandbox tests included
+   pnpm mutation --dry-run
+   node packages/kernel/src/cli/main.ts check sast
+   node packages/kernel/src/cli/main.ts check secrets
+   node packages/kernel/src/cli/main.ts check emails --commits HEAD --without origin/main
+   node packages/kernel/src/cli/main.ts check supply-chain
+   node packages/kernel/src/cli/main.ts check audit
+   gitleaks git --log-opts="-m origin/main..HEAD" --redact -c .gitleaks.toml .
+   ```
+
+   Read the output of gitleaks: it exits 0 when its own `git` call fails, so there must be no `ERR` line. If `.github/` changed, also run `zizmor --offline .`; if `.gitleaks.toml` or `.githooks/` changed, `scripts/secret-guard-canaries.sh`.
+3. **Record it** in a comment on the pull request: the head commit, the result of the review and of the commands.
+4. **You** merge it in GitHub's page with the admin bypass. While the repository is public, its hosted checks and CodeQL must be green too.
+
+`fx request pr` does not open a pull request that changes `.github/` (a session pushes the branch and opens it with `gh`). Once private, these steps are the only checks of such a pull request before the merge (hosted CI runs after it, on `main`), so keep it to the change that needs them.
 
 ## Where each check then runs
 
@@ -41,6 +83,7 @@ What was public stays copied elsewhere. Forks stay public and are detached, clon
 | Lint, types, unit and integration tests, mutation dry run, canaries of the gates | yes | yes (`fx request check`) | yes |
 | macOS sandbox tests | no | yes | no |
 | `fx check sast` | yes | yes | no |
+| `fx check emails` (the new commits, [secret-guard.md](../kernel/secret-guard.md#e-mail-addresses-fx-check-emails)) | yes, inside `factory-box/secrets` | yes, in the git hooks | stops: the CI step runs on pull requests only |
 | `check secrets`, `check supply-chain`, `check audit`, gitleaks | yes | gitleaks and secrets, in the git hooks | yes |
 | `scripts/secret-guard-canaries.sh` (the gitleaks rules and the git hooks) | no | by hand, when `.gitleaks.toml` or `.githooks/` changes | yes |
 | zizmor | no: the box refuses a commit that changes `.github/` | by hand, when `.github/` changes | yes |

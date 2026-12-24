@@ -3,6 +3,7 @@ project:
   id: factory
   confidentiality: internal
   autonomy_level: L1            # ADR-0052; promoted at the W0 review (docs/bootstrap/reviews/W0.md)
+  commit_addresses: no-reply    # REQ-065: fx commits only with an accepted identity (docs/kernel/secret-guard.md)
   repositories:
     - { url: https://github.com/tipyaf/factory, main_branch: main }
 paths:

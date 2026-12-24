@@ -7,6 +7,7 @@ import { SAST_RULE_SET } from "../../check/sast-rules.ts";
 import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../../check/secrets.ts";
 import { oneLine } from "../../check/supply-chain.ts";
 import { git } from "../../git/git.ts";
+import { scanCommits, scanStaged, type CommitRange, type GitRunner } from "../../loop/email-scan.ts";
 import { scannedDiff } from "../../loop/state-commit.ts";
 import { runSast, sastLines } from "../../loop/sast.ts";
 import { checkAudit, checkSupplyChain } from "../../loop/supply-chain.ts";
@@ -24,9 +25,10 @@ import { nodeFs } from "../node-fs.ts";
 import { impactedTestFiles } from "../../loop/story-tests.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] [--json]\n";
+const USAGE = "usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] | fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) [--json]\n";
 const SECRETS_USAGE = "usage: fx check secrets [--staged | --stdin | --files [<path> ...]] [--json]\n";
 const SAST_USAGE = "usage: fx check sast [--tracked <file>] [--json]\n";
+const EMAILS_USAGE = "usage: fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) [--json]\n";
 const IMPACTED_USAGE = "usage: fx check impacted <file> ...\n";
 
 async function testFiles(dir: string): Promise<string[]> {
@@ -242,6 +244,38 @@ async function sastCheck(context: CommandContext, json: boolean, args: readonly 
   return run.problems.length === 0 ? EXIT.ok : EXIT.problems;
 }
 
+/** The range of `--commits`, or `undefined` for a wrong use. A value may start with `-`: the scan refuses it. */
+function commitRange(args: readonly string[]): CommitRange | undefined {
+  let head: string | undefined;
+  let withoutRemote: string | undefined;
+  const without: string[] = [];
+  for (let at = 0; at < args.length; at += 2) {
+    const [option, value] = [args[at], args[at + 1]];
+    if (value === undefined) return undefined;
+    if (option === "--commits" && head === undefined) head = value;
+    else if (option === "--without") without.push(value);
+    else if (option === "--without-remote" && withoutRemote === undefined) withoutRemote = value;
+    else return undefined;
+  }
+  return head === undefined ? undefined : { head, without, ...(withoutRemote === undefined ? {} : { withoutRemote }) };
+}
+
+/** `fx check emails`: the refused addresses of the staged change or of the new commits (REQ-065/S-1). */
+async function emails(context: CommandContext, json: boolean, args: readonly string[]): Promise<number> {
+  const staged = args.length === 1 && args[0] === "--staged";
+  const range = staged ? undefined : commitRange(args);
+  if (!staged && range === undefined) {
+    context.stderr(EMAILS_USAGE);
+    return EXIT.usage;
+  }
+  // A local graft file would hide commits from the walk.
+  const runner: GitRunner = (command) => git(command, process.cwd(), { GIT_GRAFT_FILE: "/dev/null" });
+  const problems = range === undefined ? await scanStaged(runner) : await scanCommits(runner, range);
+  const lines = [...problems.map((item) => oneLine(`${item.code} ${item.message}`)), `${String(problems.length)} problems`];
+  context.stdout(json ? JSON.stringify({ problems }) + "\n" : lines.map((line) => `${line}\n`).join(""));
+  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+}
+
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */
 export const checkCommand: Command = {
   name: "check",
@@ -254,6 +288,7 @@ export const checkCommand: Command = {
     if (action === "secrets") return secrets(context, json, requested);
     if (action === "supply-chain" || action === "audit") return supply(context, json, action, requested);
     if (action === "sast") return sastCheck(context, json, requested);
+    if (action === "emails") return emails(context, json, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

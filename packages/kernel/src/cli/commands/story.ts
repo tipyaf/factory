@@ -19,7 +19,7 @@ import { readSteps } from "../../state/steps.ts";
 import { openDefect } from "../../story/run.ts";
 import { parseCorrectOptions, planCorrection } from "../../story/correct.ts";
 import { join } from "node:path";
-import { commandActor } from "../actor.ts";
+import { commandActor, identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
@@ -27,6 +27,7 @@ const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|st
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
+const COMMITTING = new Set(["red", "green", "review", "fix", "land", "run", "retry", "correct", "arbitrate"]);
 /** The steps a test-only story does not have. */
 const CODE_ONLY = new Set(["green", "review", "fix"]);
 
@@ -139,6 +140,7 @@ export const storyCommand: Command = {
       context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
       return EXIT.usage;
     }
+    if (COMMITTING.has(name) && !(await identityAllowed({ json: context.json || all.includes("--json"), stdout: context.stdout }, root))) return EXIT.problems;
     if (name === "correct") return correct(context, context.json || all.includes("--json"), root, target, rest);
     const decides = name === "retry" || name === "restart";
     const actor = decides ? commandActor(context) : undefined;

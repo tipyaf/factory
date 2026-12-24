@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Shared by .githooks/pre-commit and .githooks/pre-push (docs/kernel/secret-guard.md).
 # Fails closed: no gitleaks, no commit and no push.
 
@@ -10,6 +11,16 @@ Install it, then retry:
   other:  https://github.com/gitleaks/gitleaks#installing (pick a release, check its checksum)
 See docs/kernel/secret-guard.md.
 MSG
+    exit 1
+  fi
+}
+
+# The kernel's scans (fx check). Sets root and fx_bin; fails closed without the kernel.
+require_kernel() {
+  root=$(git rev-parse --show-toplevel) || exit 1
+  fx_bin="$root/packages/kernel/bin/fx.js"
+  if [ ! -f "$fx_bin" ]; then
+    echo "secret guard: $fx_bin is missing, so fx check cannot run; refusing." >&2
     exit 1
   fi
 }
