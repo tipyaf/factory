@@ -16,14 +16,14 @@ async function withTempFolder(fn: (folder: string) => Promise<void>): Promise<vo
 }
 
 /** Writes new files in `folder` without a pause for half a second, as a process that a command left behind does. */
-const WRITER = [
-  'const { mkdirSync, writeFileSync } = require("node:fs");',
-  "const end = Date.now() + 500;",
-  "for (let n = 0; Date.now() < end; n += 1) {",
-  '  try { writeFileSync(`${process.argv[1]}/late-${n}`, "x"); } catch { process.exit(0); }',
-  '  if (n === 0) console.log("writing");',
-  "}",
-].join("\n");
+const WRITER = `
+const { mkdirSync, writeFileSync } = require("node:fs");
+const end = Date.now() + 500;
+for (let n = 0; Date.now() < end; n += 1) {
+  try { writeFileSync(process.argv[1] + "/late-" + n, "x"); } catch { process.exit(0); }
+  if (n === 0) console.log("writing");
+}
+`;
 
 describe("REQ-064/S-1 the temporary folder of a command", () => {
   it("REQ-064/S-1/AC-4 is removed although a process left behind still writes in it", async () => {
