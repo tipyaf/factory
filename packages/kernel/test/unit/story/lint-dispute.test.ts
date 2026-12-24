@@ -20,7 +20,7 @@ const SOURCE = [
 const UNSAFE = "Unsafe assignment of an `any` value.";
 
 function lint(line: number, file = FILE): LintMessage {
-  return { file, line, rule: "@typescript-eslint/no-unsafe-assignment", message: UNSAFE };
+  return { file, line, rule: "@typescript-eslint/no-unsafe-assignment", message: UNSAFE, severity: "error" };
 }
 
 function step(fields: Partial<StepRecord> & Pick<StepRecord, "step">): StepRecord {

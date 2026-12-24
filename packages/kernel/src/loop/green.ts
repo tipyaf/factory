@@ -207,8 +207,8 @@ async function storySupport(context: StoryContext, worktree: string): Promise<{ 
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
  * lints the story's test and support files and the changed source files with the code in place. Undefined when the linter is not
  * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when a failed check
- * names a place the developer may write, or when the code has linter messages too: a fault there, such as a type that is
- * not declared, may be all the linter sees in the tests (REQ-064/S-2).
+ * names a place the developer may write, or when the linter finds errors in the code too: a fault there, such as a type
+ * that is not declared, may be all the linter sees in the tests. Its warnings there do not count (REQ-064/S-2).
  */
 async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[], writable: readonly string[]): Promise<Dispute | "developer" | undefined> {
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
@@ -221,7 +221,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   if (testLint === undefined || testLint.length === 0) return undefined;
   const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
   const sources = await lintable(worktree, changed);
-  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages;
+  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages?.filter((item) => item.severity === "error");
   if (sourceLint === undefined) return undefined;
   if (sourceLint.length > 0) return "developer";
   return lintDispute({

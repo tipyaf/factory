@@ -242,4 +242,17 @@ describe("REQ-064/S-2 green on a fault of the product code that shows in the tes
       expect(result.output).toContain("CHECK_OUT_OF_REACH rule CODE-001 fails out of the developer's reach: packages/core/src/math.ts:2");
     }, workspaceFiles('import { half } from "../../kernel/src/math.ts";\nexport const side: string = half(2);\n'));
   });
+
+  it("REQ-064/S-2/AC-2 a linter's warning in the changed product code does not hold back the dispute on the tests", async () => {
+    const config = eslintConfig(WITH_CODE).replace("];", `  { files: [${JSON.stringify(MATH_FILE)}], languageOptions: { parser: tseslint.parser }, rules: { "max-lines": ["warn", 1] } },\n];`);
+    await withStoryRepo(async (repo) => {
+      const result = await redThenGreen(repo, { [RED_TEST_FILE]: `${RED_TEST}${MARKER}\n` }, [GOOD, GOOD, GOOD]);
+      expect(result.code, result.output).toBe(1);
+      expect(result.prompts).toHaveLength(1);
+      expect(ofStep(result.steps, "defect"), result.output).toEqual([]);
+      const disputes = ofStep(result.steps, "dispute");
+      expect(disputes).toHaveLength(1);
+      expect(String(disputes[0]?.["claim"])).toContain("the linter rejects this story's tests");
+    }, { ...LINT_FILES, "eslint.config.js": config, "package.json": (LINT_FILES["package.json"] ?? "").replace("eslint packages/kernel/test", "eslint packages/kernel") });
+  });
 });
