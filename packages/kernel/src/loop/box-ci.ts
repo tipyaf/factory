@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
+  checkLog,
   checkStatus,
   fetchEnv,
   fetchToken,
@@ -39,7 +40,7 @@ export interface BoxCiPorts {
   readToken(): Promise<{ token: string } | { problems: Problem[] }>;
   post(status: BoxStatus, token: string): Promise<{ ok: true } | { problems: Problem[] }>;
   install(work: string, store: string): Promise<{ code: number; timedOut: boolean; tunnels: number; refused: number }>;
-  runCheck(check: BoxCheck, work: string, projectText: string): Promise<{ code: number; timedOut: boolean }>;
+  runCheck(check: BoxCheck, work: string, projectText: string): Promise<{ code: number; timedOut: boolean; output: string }>;
   /** Needed when `main` declares kernel checks. */
   kernel?: KernelCheckPorts;
   now(): string;
@@ -55,6 +56,8 @@ export interface BoxCiOutcome {
 }
 
 const LOCK_NAME = "factory-box-ci.lock";
+/** The umask of hosted CI and of a person's shell. The service's own is 0077, which the work folder and the checks do not take. */
+const CHECK_UMASK = 0o022;
 const RECORD_NAME = "factory-box-ci.jsonl";
 const MAX_LOCKFILE = 4194304;
 const CONFIG_TREE_MODES = ["100644", "100755"];
@@ -103,6 +106,8 @@ interface Context {
   install: { tunnels: number; refused: number } | null;
   states: Map<string, BoxState>;
   resultsGid: number;
+  /** The umask of the caller, to give back; null while it is still in force. */
+  umask: number | null;
 }
 
 /** Runs `file` with `args` on its own: no shell, a fixed environment; rejects when it exits non-zero. */
@@ -256,6 +261,7 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     install: null,
     states: new Map(),
     resultsGid: -1,
+    umask: null,
   };
   let outcome: BoxCiOutcome;
   try {
@@ -264,6 +270,7 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     outcome = { exit: 2, problems: error instanceof Stop ? error.problems : [problem("BOX_CI_ERROR", message(error), 1)] };
   }
   if (!ctx.held) return outcome;
+  if (ctx.umask !== null) process.umask(ctx.umask);
   return end(input, ports, ctx, outcome);
 }
 
@@ -305,6 +312,8 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   ctx.checks = checks;
   ctx.kernelChecks = kernelChecks;
   ctx.recording = true;
+  // The log of an earlier run of this commit is not this run's.
+  for (const check of checks) await rm(logFile(results, sha, check), { force: true }).catch(() => undefined);
   const token_ = token.token;
   const post = async (status: BoxStatus): Promise<void> => {
     const posted = await ports.post(status, token_);
@@ -380,6 +389,9 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
       await post(kernelCheckStatus(check, result));
     }
   }
+  // From here the checkout, the install and the checks make files with the usual modes: a test sees what it sees in hosted
+  // CI. Nobody else reaches them, `workParent` is 0700.
+  ctx.umask = process.umask(CHECK_UMASK);
   const work = join(workParent, sha);
   const store = join(workParent, `${sha}.store`);
   await mkdir(store, { mode: 0o700 });
@@ -395,12 +407,36 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   if (installed.code !== 0 || installed.timedOut) return refuse("not run: install failed", `install failed on main ${m7}`, [], checks);
 
   for (const check of checks) {
-    const status = checkStatus(await ports.runCheck(check, work, projectText), check);
+    const ran = await ports.runCheck(check, work, projectText);
+    const status = checkStatus(ran, check);
+    // Written before the status is posted: a refused post stops the run.
+    if (status.state !== "success") {
+      const file = logFile(results, sha, check);
+      await writeCheckLog(file, checkLog(check, ran), ctx).catch(() => {
+        ctx.leftovers.push(problem("BOX_CI_RECORD", `${file} could not be written`, 1));
+      });
+    }
     await post(status);
   }
   const final = gateStatus(all.map((check) => ctx.states.get(check.id) ?? "pending"), main);
   await post(final);
   return { exit: final.state === "success" ? 0 : 1, problems: [] };
+}
+
+const logFile = (results: string, sha: string, check: BoxCheck): string => join(results, `${sha}.${check.id}.log`);
+
+/** A new file that the group of the results folder reads; a link or a file left at this path is never written through. */
+async function writeCheckLog(file: string, text: string, ctx: Context): Promise<void> {
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+  const handle = await open(file, flags, 0o640);
+  try {
+    const info = await handle.stat();
+    if (info.gid !== ctx.resultsGid) throw new Error("unsafe");
+    await handle.chmod(0o640);
+    await handle.writeFile(text);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function writeResults(file: string, line: string, ctx: Context): Promise<void> {
