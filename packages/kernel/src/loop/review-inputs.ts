@@ -11,7 +11,7 @@ import { objects, readScope } from "./check-scope.ts";
 
 const FOLDER = "packages/kernel/playbooks/pull-request-review";
 const TEXT_PATH = `${FOLDER}/review.md`;
-const SCHEMA_PATH = `${FOLDER}/findings.schema.json`;
+export const SCHEMA_PATH = `${FOLDER}/findings.schema.json`;
 
 export interface BuildInput {
   readonly root: string;
