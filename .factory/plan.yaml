@@ -362,8 +362,8 @@ lots:
   - id: "3.5"
     wave: W3
     depends_on: ["3.2", "3.3", "3.4"]
-    estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "The core runs the chain (after checkpoint A2; improvement 5; about 4 stories): the scheduler as a service on real requests, and `fx` opens the pull request. The scheduler service owns concurrency in one checkout and refuses to start when the checkout is behind (P-11, P-24)"
+    estimate: { build_usd: 36, gates_usd: 2 }
+    summary: "The core runs the chain (improvement 5; rulings R-A2-2 to R-A2-4; 6 stories, in this order): 1 resume after a crash: work that is committed but not recorded is adopted, never paid again; 2 clean stop: `fx` ends its engine on a signal, a child writes to a file, and a lost child is not a failed one and is retried once; 3 safe lease and state files (P-19, row D-86 of the [W2 debt](reviews/W2-debt.md)): a live process keeps its lease, a torn last line is repaired, a shorter file is refused; 4 an up-to-date checkout (P-11, P-24): fetch at each tick, refuse to start when behind, move `main` under the lease; 5 the service loop, in its own process: it stays up when idle, starts the import and the live state of the core, starts again when the kernel's code changes, and handles a long gap; 6 `main` taken into the integration branch with the union of the state files, then check and acceptance again, and a pull request that already exists is adopted. It ends at an open pull request, not at a merge"
   - id: "3.6"
     wave: W3
     depends_on: ["3.2", "3.3"]
@@ -373,7 +373,7 @@ lots:
     wave: W3
     depends_on: ["3.2"]
     estimate: { build_usd: 22, gates_usd: 2 }
-    summary: "Error ledger with flaky-test detection (UN-5, P-1; ADR-0043), alerts (ADR-0028), measurement and comparability groups (ADR-0047), usage limits and usage-aware scheduling (UN-11, P-13), read from the copy (after checkpoint A2; user; about 5 stories)"
+    summary: "Error ledger with flaky-test detection (UN-5, P-1; ADR-0043), alerts (ADR-0028), measurement and comparability groups (ADR-0047), usage limits and usage-aware scheduling (UN-11, P-13), read from the copy (after checkpoint A2; user; about 5 stories). Since A2: the status route no longer blocks the server, one bad checkout no longer stops the copy of the others, and one mutation run on the core comes first"
   - id: "3.8"
     wave: W3
     depends_on: ["3.5"]
@@ -383,17 +383,17 @@ lots:
     wave: W3
     depends_on: ["3.5"]
     estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 4 stories). Stale locks, only what `loop/schedule-lock.ts` does not do yet (P-19): record the session, do not take over an expired lease whose process is alive, sweep a left-over `takeover` file"
+    summary: "Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 3 stories). Stale locks (P-19) are in lot 3.5 since checkpoint A2. The raw outputs of the runs are copied before a clone is deleted"
   - id: "3.10"
     wave: W3
     depends_on: ["3.8"]
     estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "Merge queue and automatic merge, built switched off (user; P-6, ADR-0016; about 4 stories)"
+    summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
     depends_on: ["3.6", "3.7", "3.9", "3.10"]
     estimate: { build_usd: 8, gates_usd: 1 }
-    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). A lot that is cut leaves its dependencies"
+    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that is cut leaves its dependencies"
   - id: "3.12"
     wave: W3
     requests: [REQ-062]
