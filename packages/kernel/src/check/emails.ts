@@ -75,6 +75,16 @@ export function identityProblems(commit: string, who: Who, email: string | undef
   return [problem("EMAIL_IDENTITY", message, 1)];
 }
 
+/** The problems of the identities git would give the next commit; an unreadable one is `undefined`. */
+export function nextIdentityProblems(emails: Readonly<Record<Who, string | undefined>>): Problem[] {
+  return (["author", "committer"] as const)
+    .filter((who) => !isAcceptedIdentity(emails[who]))
+    .map((who) => {
+      const message = `the ${who} address of git is private or missing; correct it with \`git config user.email "<id>+<name>@users.noreply.github.com"\` (and remove any \`${who}.email\` setting)`;
+      return problem("EMAIL_IDENTITY", message, 1);
+    });
+}
+
 /** `rev-parse` answers `^<sha>` for an excluded revision, which names no commit to scan. */
 export function isCommitSha(answer: string): boolean {
   return /^[0-9a-f]+$/.test(answer);

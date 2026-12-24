@@ -78,6 +78,23 @@ export function readLoopConfig(text: string): LoopConfig {
   };
 }
 
+export interface CommitAddresses {
+  /** Whether the identities of git are judged before a command that can commit. */
+  readonly noReply: boolean;
+  readonly problems: readonly Problem[];
+}
+
+/** Reads `project.commit_addresses` of `project.yaml`: absent, `no-reply`, or refused. Pure. */
+export function readCommitAddresses(text: string): CommitAddresses {
+  const parsed = parseProject(text);
+  // A file that does not parse cannot say the check is off; its own problem is reported by the command.
+  if (parsed.problem !== undefined) return { noReply: true, problems: [] };
+  const project = record(parsed.data["project"]);
+  if (!("commit_addresses" in project)) return { noReply: false, problems: [] };
+  if (project["commit_addresses"] === "no-reply") return { noReply: true, problems: [] };
+  return { noReply: false, problems: [problem("EMAIL_IDENTITY", "project.commit_addresses of .factory/project.yaml must be `no-reply` or absent", 1)] };
+}
+
 export interface TestBudget {
   readonly max_tests_per_ac?: number;
 }

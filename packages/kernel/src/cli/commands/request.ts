@@ -12,6 +12,7 @@ import { blockedStories, storyOrder } from "../../story/order.ts";
 import { roundLine } from "../../story/acceptance-fix.ts";
 import { attributionTitles, requestCheckLines } from "../../story/request.ts";
 import { limitStop } from "../../story/run-limits.ts";
+import { identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun, stateFields, stateLines } from "./story.ts";
@@ -172,6 +173,7 @@ export const requestCommand: Command = {
       context.stderr(USAGE);
       return EXIT.usage;
     }
+    if (!(await identityAllowed(context, root))) return EXIT.problems;
     if (name === "pr") return prCommandRun(context, root, request);
     if (name === "accept") return acceptCommandRun(context, root, request);
     if (name === "fix") return fixCommandRun(context, root, request);
