@@ -10,7 +10,7 @@ const OTHER = "b".repeat(40);
 const CHECKS = [...CI_CHECKS, ...CODE_CHECKS].map((name) => ({ name, conclusion: "SUCCESS", status: "COMPLETED" }));
 const PR: PullFacts = { headRefOid: SHA, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 1, statusCheckRollup: CHECKS };
 const GO = { path: "verify-pr-12.md", text: `VERDICT GO ${SHA}\n\nNo finding.\n` };
-const CODE: MergeFacts = { pull: "12", reviews: [GO], sha: SHA, pr: PR, files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, alerts: [], proof: "x.macos.log" };
+const CODE: MergeFacts = { pull: "12", reviews: [GO], sha: SHA, pr: PR, files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], proof: "x.macos.log" };
 const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, proof: undefined };
 
 function pull(change: Partial<PullFacts>, base: MergeFacts = CODE): MergeFacts {
@@ -60,6 +60,8 @@ describe("refusals", () => {
     ["a problem of the exit check on docs", { ...DOCS, status: "EXIT_ADR_INDEX" }, "fx status check on main + this head: EXIT_ADR_INDEX"],
     ["an exit check without an answer", { ...CODE, status: undefined }, "fx status check on main + this head: no answer"],
     ["a records problem", { ...DOCS, records: false }, "check-records.sh: problem or no answer"],
+    ["a gate that is not code of main", { ...DOCS, gate: "is not on a commit of main" }, "the gate's own code is not on a commit of main"],
+    ["a gate whose own code was not checked", { ...CODE, gate: undefined }, "the gate's own code was not checked"],
   ];
   it.each(cases)("refuses %s, for that reason only", (_name, facts, reason) => {
     expect(refusals(facts)).toEqual([reason]);

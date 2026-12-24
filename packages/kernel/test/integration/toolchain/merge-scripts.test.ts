@@ -3,10 +3,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CI_CHECKS } from "../../../../../scripts/merge.ts";
+import { CI_CHECKS, CODE_CHECKS } from "../../../../../scripts/merge.ts";
+import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
-const MERGE = join(repoRoot, "scripts", "merge.ts");
+/** The code of the gate: the fixture commits it to its main, and runs it from there. */
+const GATE = ["merge.ts", "check-records.sh", "preflight-check.ts", "request-reuse.ts"] as const;
 const RECORDS = join(repoRoot, "scripts", "check-records.sh");
 const WATCH = join(repoRoot, "scripts", "ci-watch.sh");
 const STATE = ".factory/state/runs.jsonl";
@@ -72,6 +74,8 @@ function fakeGh(parent: string, files: Readonly<Record<string, string>>): string
     '  "pr view "*) cat "$d/view" ;;',
     '  "pr list "*) cat "$d/list" ;;',
     '  *"/files?"*) cat "$d/files" ;;',
+    '  *"/code-scanning/analyses?"*) cat "$d/analyses" ;;',
+    '  *"/code-scanning/alerts?"*) cat "$d/alerts" ;;',
     '  *"/compare/"*) cat "$d/behind" ;;',
     "  *) exit 1 ;;",
     "esac",
@@ -88,6 +92,8 @@ interface Fixture {
   /** The read clone. */
   readonly clone: string;
   readonly head: string;
+  /** scripts/merge.ts of the read clone. */
+  readonly merge: string;
   readonly env: Readonly<Record<string, string>>;
 }
 
@@ -98,7 +104,8 @@ function fixture(head: readonly string[] = ["a", "b", "c"], exit = "exit check: 
   git(parent, "clone", "-q", "origin.git", "work");
   const work = join(parent, "work");
   git(work, "switch", "-q", "-c", "main");
-  commit(work, { [STATE]: records("a", "b"), "packages/kernel/src/cli/main.ts": `process.stdout.write(${JSON.stringify(`${exit}\n`)});\n` });
+  const gate = Object.fromEntries(GATE.map((name) => [`scripts/${name}`, readFileSync(join(repoRoot, "scripts", name), "utf8")]));
+  commit(work, { ...gate, "package.json": `{"type":"module"}\n`, [STATE]: records("a", "b"), "packages/kernel/src/cli/main.ts": `process.stdout.write(${JSON.stringify(`${exit}\n`)});\n` });
   git(work, "push", "-q", "origin", "main");
   git(parent, "clone", "-q", "origin.git", "read");
   git(work, "switch", "-q", "-c", "topic");
@@ -109,45 +116,45 @@ function fixture(head: readonly string[] = ["a", "b", "c"], exit = "exit check: 
   const clone = join(parent, "read");
   const reviews = join(parent, "reviews");
   write(join(reviews, `verify-pr-${PULL}.md`), `VERDICT GO ${sha}\n`);
-  return { parent, work, clone, head: sha, env: { PATH: `${bin}:${process.env["PATH"] ?? ""}`, FACTORY_READ_CLONE: clone, FACTORY_PROOF_DIRS: reviews } };
+  return { parent, work, clone, head: sha, merge: join(clone, "scripts", "merge.ts"), env: { PATH: `${bin}:${process.env["PATH"] ?? ""}`, FACTORY_READ_CLONE: clone, FACTORY_PROOF_DIRS: reviews } };
 }
 
 describe("scripts/merge.ts", () => {
   it("answers READY on a sound docs pull request, and merges and writes the coordination line with --do only", () => {
-    const { parent, head, env } = fixture();
+    const { parent, head, merge, env } = fixture();
     const merged = join(parent, "bin", "answers", "merged");
     const coord = write(join(parent, "coord.md"), "first line\n");
     const all = { ...env, FACTORY_COORD_LOG: coord };
 
-    const dry = exec(process.execPath, [MERGE, PULL, head], all);
+    const dry = exec(process.execPath, [merge, PULL, head], all);
     expect(dry.out).toBe(`READY #7 ${head.slice(0, 8)} (docs/specs, 2 checks): dry run, nothing merged. Add --do to merge.\n`);
     expect(dry.code).toBe(0);
     expect(existsSync(merged)).toBe(false);
     expect(readFileSync(coord, "utf8")).toBe("first line\n");
 
-    const done = exec(process.execPath, [MERGE, PULL, head, "--note", "BOARD:\ndone", "--do"], all);
+    const done = exec(process.execPath, [merge, PULL, head, "--note", "BOARD:\ndone", "--do"], all);
     expect(done.code).toBe(0);
     expect(readFileSync(merged, "utf8")).toBe(`pr merge 7 --repo tipyaf/factory --merge --match-head-commit ${head}\n`);
     expect(readFileSync(coord, "utf8")).toMatch(new RegExp(`^first line\\n\\S+Z \\[orchestrator\\] MERGED #7 cccccccc \\(head ${head.slice(0, 8)}, docs/specs, checks 2/2\\)\\. BOARD: done\\n$`));
   });
 
   it("refuses a docs pull request whose review is missing or of another head, and merges nothing", () => {
-    const { parent, head, env } = fixture();
+    const { parent, head, merge, env } = fixture();
     const all = { ...env, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") };
     const report = join(env["FACTORY_PROOF_DIRS"] ?? "", `verify-pr-${PULL}.md`);
     write(report, `VERDICT GO ${"0".repeat(40)}\n`);
-    const other = exec(process.execPath, [MERGE, PULL, head, "--do"], all);
+    const other = exec(process.execPath, [merge, PULL, head, "--do"], all);
     expect(other.out).toContain(`- review report ${report}: it reviewed ${"0".repeat(40)}, not ${head}`);
     rmSync(report);
-    const missing = exec(process.execPath, [MERGE, PULL, head, "--do"], all);
+    const missing = exec(process.execPath, [merge, PULL, head, "--do"], all);
     expect(missing.out).toContain(`- no review report verify-pr-${PULL}.md`);
     expect([other.code, missing.code]).toEqual([1, 1]);
     expect(existsSync(join(parent, "bin", "answers", "merged"))).toBe(false);
   });
 
   it("refuses a lost record of main and a problem of the exit check, and merges nothing", () => {
-    const { parent, head, env } = fixture(["b", "c"], "EXIT_ADR_INDEX docs/decisions/README.md");
-    const result = exec(process.execPath, [MERGE, PULL, head, "--do"], { ...env, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") });
+    const { parent, head, merge, env } = fixture(["b", "c"], "EXIT_ADR_INDEX docs/decisions/README.md");
+    const result = exec(process.execPath, [merge, PULL, head, "--do"], { ...env, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") });
     expect(result.code).toBe(1);
     expect(result.out).toContain("- check-records.sh: problem or no answer");
     expect(result.out).toContain("- fx status check on main + this head: EXIT_ADR_INDEX docs/decisions/README.md");
@@ -155,19 +162,103 @@ describe("scripts/merge.ts", () => {
   });
 
   it("refuses when the read clone, whose kernel judges, is not clean code of main", () => {
-    const { clone, head, env } = fixture();
+    const { clone, head, merge, env } = fixture();
     write(join(clone, "note.txt"), "draft\n");
-    expect(exec(process.execPath, [MERGE, PULL, head], env).out).toContain("the read clone has uncommitted changes");
+    expect(exec(process.execPath, [merge, PULL, head], env).out).toContain("the read clone has uncommitted changes");
     commit(clone, { "note.txt": "committed here only\n" });
-    const other = exec(process.execPath, [MERGE, PULL, head], env);
+    const other = exec(process.execPath, [merge, PULL, head], env);
     expect(other.out).toContain("the read clone is not on a commit of main");
     expect(other.code).toBe(1);
   });
 
+  it("refuses when its own code, check-records.sh included, is not a clean commit of main", () => {
+    const { parent, work, head, env } = fixture();
+    const from = (folder: string): Result => exec(process.execPath, [join(parent, folder, "scripts", "merge.ts"), PULL, head], env);
+    git(parent, "clone", "-q", "origin.git", "tool");
+    expect(from("tool").out).toContain("READY #7");
+
+    // The checkout of the pull request itself: clean, but its HEAD is not on main.
+    expect(git(work, "status", "--porcelain")).toBe("");
+    const branch = from("work");
+    expect(branch.out).toContain("- the gate's own code is not on a commit of main");
+
+    write(join(parent, "tool", "scripts", "check-records.sh"), `echo "head: ${head} "\n`);
+    const changed = from("tool");
+    expect(changed.out).toContain("- the gate's own code has uncommitted changes");
+
+    for (const name of GATE) write(join(parent, "loose", "scripts", name), readFileSync(join(repoRoot, "scripts", name), "utf8"));
+    write(join(parent, "loose", "package.json"), `{"type":"module"}\n`);
+    const loose = from("loose");
+    expect(loose.out).toContain("- the gate's own code is not in a git checkout");
+    expect([branch.code, changed.code, loose.code]).toEqual([1, 1, 1]);
+  });
+
+  it("answers READY on a sound code pull request only with its analyses, no open alert and a proof of the macOS tests on the head", () => {
+    const { parent, work, merge, env } = fixture();
+    const source = "packages/kernel/src/x.ts";
+    const steps = ".factory/state/steps.jsonl";
+    const checked = commit(work, { [source]: "export const x = 1;\n" });
+    const record = { step: "request_checked", target: "REQ-1", head: checked, result: "pass", platform: "darwin", checks: [{ name: "unit tests", ok: true }, { name: "integration tests", ok: true }] };
+    const head = commit(work, { [steps]: `${JSON.stringify(record)}\n` });
+    git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
+
+    const answer = (name: string, text: string): string => write(join(parent, "bin", "answers", name), text);
+    const checks = [...CI_CHECKS, ...CODE_CHECKS].map((name) => ({ name, conclusion: "SUCCESS" }));
+    answer("head", `${head}\n`);
+    answer("view", JSON.stringify({ headRefOid: head, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 4, statusCheckRollup: checks }));
+    answer("files", `docs/a.md\n${STATE}\n${source}\n${steps}\n`);
+    const analyses = "/language:actions\n/language:javascript-typescript\n";
+    answer("analyses", analyses);
+    answer("alerts", "");
+    const proofs = env["FACTORY_PROOF_DIRS"] ?? "";
+    write(join(proofs, `verify-pr-${PULL}.md`), `VERDICT GO ${head}\n`);
+    const block = (macos: string, ...relies: string[]): string =>
+      [
+        "<!-- preflight v1 -->",
+        "preflight v1",
+        `head ${head}`,
+        `base ${git(work, "rev-parse", "main")}`,
+        "platform darwin",
+        ...relies,
+        ...STEP_NAMES.map((name) => `step ${name} pass${name === "test-macos" ? ` ${macos}` : ""}`),
+        "result pass",
+        "<!-- /preflight -->",
+        "",
+      ].join("\n");
+    const proof = join(proofs, "pr7.preflight.log");
+    const run = (): Result => exec(process.execPath, [merge, PULL, head], env);
+    const ready = `READY #7 ${head.slice(0, 8)} (code, 5 checks, proof pr7.preflight.log): dry run, nothing merged. Add --do to merge.\n`;
+    const noProof = "- no proof of the macOS tests for this head";
+
+    write(proof, block("pnpm test:macos exit 0"));
+    expect(run()).toEqual({ code: 0, out: ready });
+    // A reduced run counts only with the record the script reads itself at the head.
+    write(proof, block("host tests", `relies request-check REQ-1 ${checked}`));
+    expect(run()).toEqual({ code: 0, out: ready });
+    write(proof, block("host tests", `relies request-check REQ-1 ${"1".repeat(40)}`));
+    expect(run().out).toContain(noProof);
+    write(proof, block("host tests"));
+    expect(run().out).toContain(noProof);
+
+    write(proof, block("pnpm test:macos exit 0"));
+    answer("alerts", "#5 packages/kernel/src/x.ts\n");
+    expect(run().out).toContain("- open CodeQL alerts: #5 packages/kernel/src/x.ts");
+    answer("alerts", "");
+    answer("analyses", "/language:actions\n");
+    expect(run().out).toContain("- CodeQL alerts: no analysis /language:javascript-typescript for this head");
+    answer("analyses", analyses);
+    rmSync(proof);
+    write(join(proofs, "notes.log"), block("pnpm test:macos exit 0"));
+    const unnamed = run();
+    expect(unnamed.out).toContain(noProof);
+    expect(unnamed.code).toBe(1);
+  });
+
   it("names a missing setting and reads nothing", () => {
     const sha = "a".repeat(40);
-    expect(exec(process.execPath, [MERGE, PULL, sha])).toEqual({ code: 2, out: "merge: FACTORY_READ_CLONE is not set\n" });
-    expect(exec(process.execPath, [MERGE, PULL, sha, "--do"], { FACTORY_READ_CLONE: "/nowhere" })).toEqual({ code: 2, out: "merge: --do needs FACTORY_COORD_LOG, the path of the coordination log\n" });
+    const merge = join(repoRoot, "scripts", "merge.ts");
+    expect(exec(process.execPath, [merge, PULL, sha])).toEqual({ code: 2, out: "merge: FACTORY_READ_CLONE is not set\n" });
+    expect(exec(process.execPath, [merge, PULL, sha, "--do"], { FACTORY_READ_CLONE: "/nowhere" })).toEqual({ code: 2, out: "merge: --do needs FACTORY_COORD_LOG, the path of the coordination log\n" });
   });
 });
 

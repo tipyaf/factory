@@ -19,6 +19,10 @@
  * zero alerts, and refs/pull/<n>/merge has no analysis); no proof that the macOS tests passed on that head.
  * A command that gives no answer is a refusal, never a pass.
  *
+ * The gate's own code (this script, check-records.sh and what it imports) is held to the same rule as the kernel: it must
+ * be committed code of main, as the read clone knows main, with no uncommitted change. So a pull request is never judged
+ * by its own version of the gate. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of main.
+ *
  * Proof: --log, or a file of the proof folders. It is either the output of `pnpm test:macos` in a file named *macos*.log
  * whose last line is `rc=0 head=<sha>`, or the saved output of scripts/preflight.sh in a file named *preflight*.log.
  * A preflight that relies on a request check (scripts/request-reuse.ts) counts only when this script finds that same
@@ -85,6 +89,8 @@ export interface MergeFacts {
   readonly behind: number | undefined;
   readonly records: boolean;
   readonly status: true | string | undefined;
+  /** Whether the gate's own code is main's; a string says why it is not. */
+  readonly gate: true | string | undefined;
   readonly alerts: readonly string[] | string | undefined;
   readonly proof: string | undefined;
 }
@@ -172,6 +178,7 @@ export function refusals(facts: MergeFacts): string[] {
   }
   for (const check of checks) if (check.result !== "SUCCESS") reasons.push(`check ${check.name ?? "without a name"}=${check.result}`);
   reasons.push(...reviewRefusals(facts));
+  if (facts.gate !== true) reasons.push(`the gate's own code ${facts.gate ?? "was not checked"}`);
   if (!facts.records) reasons.push("check-records.sh: problem or no answer");
   if (facts.status !== true) reasons.push(`fx status check on main + this head: ${facts.status ?? "no answer"}`);
   if (code) {
@@ -201,15 +208,23 @@ function short(text: string, length = 200): string {
   return text.slice(0, length);
 }
 
+/** Why `folder` does not hold committed code of main, as `clone` knows main; undefined when it does. */
+async function notMain(clone: string, folder: string): Promise<string | undefined> {
+  const [tip, dirty] = await Promise.all([run("git", ["-C", folder, "rev-parse", "HEAD"]), run("git", ["-C", folder, "status", "--porcelain"])]);
+  if (!tip.ok) return "is not in a git checkout";
+  const onMain = await run("git", ["-C", clone, "merge-base", "--is-ancestor", tip.out.trim(), "origin/main"]);
+  if (!onMain.ok) return "is not on a commit of main";
+  return dirty.ok && dirty.out === "" ? undefined : "has uncommitted changes";
+}
+
 /** True when the exit check passes on main + this head, else the reason. Never runs code of the pull request. */
 async function statusCheck(clone: string, pull: string, sha: string): Promise<true | string> {
   const git = (folder: string, ...args: string[]): Promise<Answer> => run("git", ["-C", folder, ...args]);
   const fetched = await git(clone, "fetch", "-q", "origin", "main", `pull/${pull}/head`);
   if (!fetched.ok) return `fetch failed: ${short(fetched.err)}`;
   // The kernel that judges is the one of the read clone: it must be committed code of main.
-  const [onMain, dirty] = await Promise.all([git(clone, "merge-base", "--is-ancestor", "HEAD", "origin/main"), git(clone, "status", "--porcelain")]);
-  if (!onMain.ok) return "the read clone is not on a commit of main";
-  if (!dirty.ok || dirty.out !== "") return "the read clone has uncommitted changes";
+  const kernel = await notMain(clone, clone);
+  if (kernel !== undefined) return `the read clone ${kernel}`;
   const temporary = mkdtempSync(join(tmpdir(), "merge-status-"));
   const folder = join(temporary, "w");
   try {
@@ -349,13 +364,14 @@ async function main(args: readonly string[]): Promise<number> {
   const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
   const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
   const status = await statusCheck(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of statusCheck: main is the one just fetched
   // After the fetch of statusCheck: the record is read from this head, against the main just fetched.
   const tip = await run("git", ["-C", clone, "rev-parse", "origin/main"]);
   const reuse = tip.ok ? findReliance(clone, sha, tip.out.trim()) : undefined;
   const proof = findProof(sha, options.log, folders, reuse?.ok === true ? { request: reuse.request, head: reuse.head } : undefined);
   // The clone is shared, so the records check must name this head.
   const reviews = findReviews(pull, folders);
-  const reasons = refusals({ pull, reviews, pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, alerts, proof });
+  const reasons = refusals({ pull, reviews, pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, gate, alerts, proof });
 
   const kind = isCodeChange(files) ? "code" : "docs/specs";
   const count = String(pr?.statusCheckRollup?.length ?? "?");
