@@ -1,3 +1,4 @@
+import { basename, dirname } from "node:path";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { diffInputs } from "./secrets.ts";
@@ -156,4 +157,9 @@ export function commitProblems(commit: string, raw: string): Problem[] {
   });
   const message = blank < 0 ? "" : raw.slice(blank + 2);
   return [...problems, ...textProblems(message, (line) => `${commit}: commit message line ${String(line)}`)];
+}
+
+/** Only a linked worktree has its own git folder; a common folder not named `.git` does not say where the main checkout is. */
+export function mainCheckoutFolder(root: string, gitDir: string, commonDir: string): string {
+  return gitDir !== commonDir && basename(commonDir) === ".git" ? dirname(commonDir) : root;
 }
