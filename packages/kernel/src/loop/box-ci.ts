@@ -316,8 +316,7 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   ctx.checks = checks;
   ctx.kernelChecks = kernelChecks;
   ctx.recording = true;
-  // The log of an earlier run of this commit is not this run's.
-  for (const check of checks) await rm(logFile(results, sha, check), { force: true }).catch(() => undefined);
+  await removeLogs(results, sha);
   const token_ = token.token;
   const post = async (status: BoxStatus): Promise<void> => {
     const posted = await ports.post(status, token_);
@@ -437,6 +436,14 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
 }
 
 const logFile = (results: string, sha: string, check: BoxCheck): string => join(results, `${sha}.${check.id}.log`);
+
+/** Removes the logs of earlier runs of `sha`, also those of a check that `main` no longer declares. */
+async function removeLogs(results: string, sha: string): Promise<void> {
+  const names = await readdir(results).catch((): string[] => []);
+  for (const name of names.filter((item) => item.startsWith(`${sha}.`) && item.endsWith(".log"))) {
+    await rm(join(results, name), { force: true }).catch(() => undefined);
+  }
+}
 
 /** A new file that the group of the results folder reads; a link or a file left at this path is never written through. */
 async function writeCheckLog(file: string, text: string, ctx: Context): Promise<void> {
