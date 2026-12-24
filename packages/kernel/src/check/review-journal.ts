@@ -419,6 +419,17 @@ export function pullProblems(pull: PullRequest, head: string): readonly Problem[
   return [];
 }
 
+export const lockName = (generation: number): string => (generation === 0 ? "lock" : `lock-${String(generation)}`);
+
+/** The generation of the newest lock file among `names`; `undefined` when there is none. */
+export function newestLock(names: readonly string[]): number | undefined {
+  const generations = names.flatMap((name) => {
+    const found = /^lock(?:-([1-9]\d*))?$/.exec(name);
+    return found === null ? [] : [Number(found[1] ?? 0)];
+  });
+  return generations.length === 0 ? undefined : Math.max(...generations);
+}
+
 /** The process number that a lock file holds; `undefined` when it holds none. */
 export function lockHolder(text: string): number | undefined {
   const number = Number(text.trim());

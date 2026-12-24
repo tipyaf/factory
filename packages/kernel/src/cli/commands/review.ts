@@ -25,7 +25,7 @@ import { blockingLines, decide, displayed, harmless, reviewReport, verdictLine, 
 import { declaredActor } from "../../gate/override.ts";
 import { blobText, buildReview, changeDiff, SCHEMA_PATH, type BuildInput, type ReviewInputs } from "../../loop/review-inputs.ts";
 import { appendLine, keep, loadJournal, locked, pullFolder, type Journal } from "../../loop/review-journal.ts";
-import { commitsBetween, MAIN, readPullRequest } from "../../loop/review-pull.ts";
+import { commitsBetween, fetchMissing, MAIN, readPullRequest } from "../../loop/review-pull.ts";
 import { isEntry } from "../../loop/util.ts";
 import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
@@ -350,6 +350,9 @@ const attemptPrefix = ({ round, attempt }: { readonly round: number; readonly at
 
 const earlierRecords = (journal: Journal): ReviewRecord[] => journal.entries.flatMap((entry) => (entry.kind === "record" ? [entry.content] : []));
 
+const fetchEarlierHeads = (root: string, journal: Journal): Promise<void> =>
+  fetchMissing(root, earlierRecords(journal).map((record) => record.envelope.head));
+
 /** Writes the folder of the review, and the description beside it. */
 async function writeFolder(out: string, inputs: ReviewInputs, before: () => Promise<void> = () => Promise.resolve()): Promise<void> {
   const description = join(dirname(out), "description.md");
@@ -357,8 +360,11 @@ async function writeFolder(out: string, inputs: ReviewInputs, before: () => Prom
   if ((await isEntry(description)) && (await inputText(description, "REVIEW_OUT")) !== inputs.description) {
     throw stop("REVIEW_OUT", `${description} exists already with another text`);
   }
+  // The folder is made first: `before` keeps nothing for a folder that cannot be made.
+  await mkdir(out).catch(() => {
+    throw stop("REVIEW_OUT", `cannot make the folder ${out}`);
+  });
   await before();
-  await mkdir(out);
   for (const [name, bytes] of inputs.files) await writeFile(join(out, name), bytes, { flag: "wx" });
   if (!(await isEntry(description))) await writeFile(description, inputs.description, { flag: "wx" });
 }
@@ -373,6 +379,7 @@ async function prepared(values: Values): Promise<Done> {
   return writing(folder, async (journal) => {
     const next = sound(nextReview(journal.entries, head), EXIT.problems);
     const answers = answersFor(journal.entries, head);
+    await fetchEarlierHeads(root, journal);
     const inputs = sound<ReviewInputs>(
       await buildReview({
         root, pr, trial: false, main: MAIN, head, text: null, title: pull.title, description: pull.body, facts,
@@ -473,6 +480,7 @@ async function answered(values: Values): Promise<Done> {
     const answers = (checked.value as { readonly answers: readonly JournalAnswer[] }).answers;
     const open = new Map(last.content.open.map((item) => [item.finding.id, item]));
     const between = new Map<string, readonly string[]>();
+    await fetchEarlierHeads(root, journal);
     for (const [id, { since }] of open) {
       const written = journal.entries.find((entry) => entry.kind === "record" && entry.round === since);
       if (written?.kind === "record") between.set(id, await commitsBetween(root, written.head, head));

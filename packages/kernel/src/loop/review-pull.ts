@@ -35,3 +35,12 @@ export async function commitsBetween(root: string, since: string, head: string):
   const listed = await git(["rev-list", "--end-of-options", head, `^${since}`, "--"], root);
   return listed.code === 0 ? listed.stdout.split("\n").filter((line) => line !== "") : [];
 }
+
+/** Fetches by id the commits that the clone lacks, as a head that a later push replaced; one that stays absent is reported by its reader. */
+export async function fetchMissing(root: string, commits: readonly string[]): Promise<void> {
+  for (const commit of new Set(commits)) {
+    if (!/^[0-9a-f]{40,64}$/.test(commit)) continue;
+    const present = await git(["cat-file", "-e", `${commit}^{commit}`], root);
+    if (present.code !== 0) await git(["fetch", "--quiet", "--no-tags", "origin", commit], root);
+  }
+}
