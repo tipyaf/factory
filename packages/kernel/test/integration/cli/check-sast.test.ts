@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sastArgs, sastPin } from "../../../src/check/sast.ts";
-import { runSast } from "../../../src/loop/sast.ts";
+import { runSast, sastLines } from "../../../src/loop/sast.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { fx, git } from "../../support/story-repo.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
@@ -213,6 +213,21 @@ describe("REQ-062/S-1 runSast scans a copy of the tracked files", () => {
     });
   });
 
+  it("REQ-062/S-1/AC-3 says which rules stopped at the depth limit, and stays a pass", async () => {
+    await withWorld(async (world) => {
+      const message = `SemgrepWarning:\n rule tmp.x.${RULE}: the interfile search stopped at depth 3 with calls beyond it, so a longer chain of calls from a source to a sink is not followed; --interfile-depth raises the depth, --interfile-depth=-1 removes the limit`;
+      const whole = JSON.parse(answer(TARGETS)) as Record<string, unknown>;
+      await world.install(answers(CANARY_FOUND, JSON.stringify({ ...whole, errors: [{ message }, { message }] })));
+      const result = await world.scan();
+      expect(result).toEqual({ problems: [], files: TARGETS.length, accepted: 0, depthLimited: [RULE] });
+      expect(sastLines(result, (problem) => problem.code)).toEqual([
+        `note: the search stopped at depth 3 for ${RULE}: a longer chain of calls from a source to a sink is not followed`,
+        "0 problems in 2 files, 0 accepted",
+      ]);
+      expect(sastLines({ problems: [{ code: "SAST_FINDING", message: "x", line: 1 }], files: 2, accepted: 1 }, (problem) => problem.code)).toEqual(["SAST_FINDING", "1 problems in 2 files, 1 accepted"]);
+    });
+  });
+
   it("REQ-062/S-1/AC-3 has no problem without a finding, with a list file equal to git's list", async () => {
     await withWorld(async (world) => {
       await world.install(answers(CANARY_FOUND, answer(TARGETS)));
@@ -259,6 +274,27 @@ describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
       expect(Object.keys((await world.calls())[0]?.files ?? {})).toContain(CANARY);
       expect(await world.calls()).toHaveLength(1);
     });
+  });
+
+  it("REQ-062/S-1/AC-4 refuses a partial scan of the tree, which holds no finding", async () => {
+    const whole = JSON.parse(answer(TARGETS)) as Record<string, unknown>;
+    // The canary scan is whole; only the scan of the tree is not.
+    const partial = async (second: string): Promise<Awaited<ReturnType<typeof runSast>>> => {
+      let result: Awaited<ReturnType<typeof runSast>> | undefined;
+      await withWorld(async (world) => {
+        await world.install(answers(CANARY_FOUND, second));
+        result = await world.scan();
+        expect(await world.calls()).toHaveLength(2);
+      });
+      if (result === undefined) throw new Error("the scan gave no result");
+      return result;
+    };
+
+    const syntax = await partial(JSON.stringify({ ...whole, errors: [{ message: "Syntax error at line src/a.js:1" }] }));
+    expect(syntax.problems).toMatchObject([{ code: "SAST_SCAN_INCOMPLETE", message: "Syntax error at line src/a.js:1" }]);
+
+    const unscanned = await partial(answer(["src/a.js"]));
+    expect(unscanned.problems).toMatchObject([{ code: "SAST_SCAN_INCOMPLETE", message: "the file was not scanned", path: "test/b.test.js" }]);
   });
 
   it("REQ-062/S-1/AC-4 kills the whole group at the time limit, even one that ignores the polite signal", async () => {

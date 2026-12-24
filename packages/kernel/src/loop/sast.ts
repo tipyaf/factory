@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import {
   readSastReport,
   sastArgs,
+  SAST_DEPTH_WARNING,
   sastCanaryProblems,
   sastList,
   sastListFailed,
@@ -36,6 +37,14 @@ export interface SastRun {
   readonly problems: readonly Problem[];
   readonly files: number;
   readonly accepted: number;
+  /** The rules whose search stopped at the depth limit: a longer chain of calls is not followed. Absent when none. */
+  readonly depthLimited?: readonly string[];
+}
+
+/** The text output of a run; the summary stays the last line. */
+export function sastLines(run: SastRun, problemLine: (problem: Problem) => string): string[] {
+  const note = run.depthLimited === undefined ? [] : [`note: the search stopped at depth 3 for ${run.depthLimited.join(", ")}: a longer chain of calls from a source to a sink is not followed`];
+  return [...run.problems.map(problemLine), ...note, `${String(run.problems.length)} problems in ${String(run.files)} files, ${String(run.accepted)} accepted`];
 }
 
 const ended = (problems: readonly Problem[], files = 0): SastRun => ({ problems, files, accepted: 0 });
@@ -194,6 +203,7 @@ export async function runSast(input: SastInput): Promise<SastRun> {
   const baselineText = await textOf(join(input.root, SAST_BASELINE_FILE));
   const refusal = (problems: readonly Problem[]): SastBaselineResult => ({ problems, accepted: 0 });
   const uncopied: Problem[] = [];
+  const depthLimited: string[] = [];
   const result = await withScanFolder(
     async (folder) => {
       for (const path of targets) {
@@ -207,11 +217,13 @@ export async function runSast(input: SastInput): Promise<SastRun> {
       if ("problems" in scan) return refusal(scan.problems);
       const incomplete = sastScanProblems(targets, scan.report, ruleIds);
       if (incomplete.length > 0) return refusal(incomplete);
+      // Past the check above, a depth warning names a rule of the set.
+      depthLimited.push(...new Set(scan.report.warnings.flatMap((warning) => SAST_DEPTH_WARNING.exec(warning)?.[1] ?? [])));
       const findings = await Promise.all(
         scan.report.findings.map(async (finding) => ({ ...finding, text: sastFindingText(await readFile(join(folder, finding.path), "utf8"), finding.line, finding.endLine) })),
       );
       return applySastBaseline({ findings, baselineText, ruleIds });
     },
   );
-  return { ...result, files: targets.length };
+  return { ...result, files: targets.length, ...(depthLimited.length === 0 ? {} : { depthLimited: depthLimited.sort() }) };
 }
