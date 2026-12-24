@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanRepository } from "./npx-check.ts";
 import { skipAllowed, STEP_NAMES, type StepStatus } from "./preflight-check.ts";
+import { findReliance, outsideRequestCheck, reducedRun, reliesLine, type ReducedRun, type Reliance } from "./request-reuse.ts";
+import { integrationTestFiles, readMacosList } from "./test-platform.ts";
 
 /**
  * Runs the cheap checks on the committed head and prints one summary block on stdout (the output of each command goes to
@@ -11,6 +13,10 @@ import { skipAllowed, STEP_NAMES, type StepStatus } from "./preflight-check.ts";
  *
  * Exits 0 when every step passes or is skipped for its reason, 1 otherwise, 2 on wrong usage or outside a git repository.
  * Writes nothing in the repository.
+ *
+ * On macOS, when a passing request check exists for the same code (scripts/request-reuse.ts, which also says what that
+ * gives up), test-linux and test-macos run only the host tests and scripts/test, each file once, and flaky repeats only
+ * those of them that changed. The block then names that request check. Any doubt is the full run, its reason on stderr.
  */
 
 export interface StepResult {
@@ -63,14 +69,15 @@ export function resultOf(steps: readonly StepResult[], platform: string): "pass"
   return ok && steps.length === STEP_NAMES.length ? "pass" : "fail";
 }
 
-/** The summary block. */
-export function renderBlock(head: string, base: string, platform: string, steps: readonly StepResult[]): string {
+/** The summary block; `relies` names the request check the test steps rely on, when they do. */
+export function renderBlock(head: string, base: string, platform: string, steps: readonly StepResult[], relies?: Reliance): string {
   return [
     "<!-- preflight v1 -->",
     "preflight v1",
     `head ${head}`,
     `base ${base}`,
     `platform ${platform}`,
+    ...(relies === undefined ? [] : [reliesLine(relies)]),
     ...steps.map((step) => `step ${step.name} ${step.status} ${step.detail}`.trimEnd()),
     `result ${resultOf(steps, platform)}`,
     "<!-- /preflight -->",
@@ -174,11 +181,54 @@ class Checks {
     return status === 0 ? outcome(name, "pass", `pnpm ${script} exit 0`) : outcome(name, "fail", `pnpm ${script} exit ${String(status)}`);
   }
 
+  /** One test step of a run that relies on a request check: the cheap scripts of the full command, then the files. */
+  reduced(name: string, scripts: readonly string[], runs: readonly (readonly string[])[], files: number): StepResult {
+    for (const script of scripts) {
+      const status = this.command(process.execPath, [script]);
+      if (status !== 0) return outcome(name, "fail", `${script} exit ${String(status)}`);
+    }
+    for (const args of runs) {
+      const status = this.command("pnpm", ["exec", "vitest", "run", ...args]);
+      if (status !== 0) return outcome(name, "fail", `vitest exit ${String(status)}`);
+    }
+    return outcome(name, "pass", `host tests and scripts/test only, ${String(files)} files; the rest relied on the request check`);
+  }
+
+  testSteps(platform: string, run: ReducedRun | undefined): StepResult[] {
+    if (run === undefined) return [this.script("test-linux", "test:linux", ["test:linux"]), this.testMacos(platform)];
+    const integration = ["-c", "vitest.integration.config.ts"];
+    return [
+      this.reduced(
+        "test-linux",
+        ["scripts/check-tests.ts", "scripts/check-toolchain-pins.ts", "scripts/check-platform-tests.ts"],
+        [run.unit, [...integration, ...run.linux]],
+        run.unit.length + run.linux.length,
+      ),
+      this.reduced("test-macos", ["scripts/gate-canaries.ts"], [[...integration, ...run.macos]], run.macos.length),
+    ];
+  }
+
+  /** The reliance on a request check and the files left to run, or why the run is a full one. */
+  reuse(head: string, base: string, platform: string): { readonly relies: Reliance; readonly run: ReducedRun } | string {
+    if (platform !== "darwin") return "not macOS";
+    const found = findReliance(this.root, head, base);
+    if (!found.ok) return found.reason;
+    try {
+      const unit = readdirSync(join(this.root, "scripts", "test", "unit"), { recursive: true, encoding: "utf8" })
+        .filter((path) => path.endsWith(".test.ts"))
+        .map((path) => `scripts/test/unit/${path}`);
+      const run = reducedRun(integrationTestFiles(this.root), unit, readMacosList(this.root));
+      return run === undefined ? "no host test or no test of the scripts was found" : { relies: { request: found.request, head: found.head }, run };
+    } catch (error) {
+      return `the test files are not readable: ${String(error)}`;
+    }
+  }
+
   testMacos(platform: string): StepResult {
     return platform === "darwin" ? this.script("test-macos", "test:macos", ["test:macos"]) : outcome("test-macos", "skip", "not macOS");
   }
 
-  flaky(platform: string): StepResult {
+  flaky(platform: string, relied: boolean): StepResult {
     let tests = this.changed("AMR").filter((path) => path.endsWith(".test.ts"));
     const listFile = join(this.root, "scripts", "macos-integration-tests.txt");
     if (platform !== "darwin" && existsSync(listFile)) {
@@ -186,6 +236,10 @@ class Checks {
       tests = tests.filter((path) => !macOnly.has(path));
     }
     if (tests.length === 0) return outcome("flaky", "skip", "no test file changed");
+    if (relied) {
+      tests = tests.filter(outsideRequestCheck);
+      if (tests.length === 0) return outcome("flaky", "pass", "no host test and no scripts/test file changed; the rest relied on the request check");
+    }
     const failures: string[] = [];
     for (const file of tests) {
       const config = file.split("/").includes("integration") ? ["-c", "vitest.integration.config.ts"] : [];
@@ -231,6 +285,9 @@ function main(args: readonly string[]): number {
   const baseOutput = checks.git(["rev-parse", "--verify", "--quiet", "origin/main"]);
   const base = baseOutput.status === 0 ? baseOutput.stdout.trim() : ZERO_SHA;
   const platform = process.platform;
+  const reuse = checks.reuse(head, base, platform);
+  const relied = typeof reuse === "string" ? undefined : reuse;
+  process.stderr.write(typeof reuse === "string" ? `preflight: full test run: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
   const steps: StepResult[] = [
     checks.clean(),
     checks.merge(),
@@ -238,13 +295,12 @@ function main(args: readonly string[]): number {
     checks.gates(),
     checks.script("typecheck", "typecheck", ["typecheck"]),
     checks.script("lint", "lint", ["lint"]),
-    checks.script("test-linux", "test:linux", ["test:linux"]),
-    checks.testMacos(platform),
-    checks.flaky(platform),
+    ...checks.testSteps(platform, relied?.run),
+    checks.flaky(platform, relied !== undefined),
     checks.shellcheck(),
     checks.npx(),
   ];
-  process.stdout.write(renderBlock(head, base, platform, steps));
+  process.stdout.write(renderBlock(head, base, platform, steps, relied?.relies));
   return resultOf(steps, platform) === "pass" ? 0 : 1;
 }
 

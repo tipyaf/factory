@@ -1,0 +1,146 @@
+/**
+ * When may a preflight leave out what a request check already passed? Read by scripts/preflight.ts, which then runs only
+ * the tests the request check does not run, and by scripts/merge.ts, which checks the same record again itself.
+ *
+ * It may when `.factory/state/steps.jsonl` of the head holds a `request_checked` record whose code is the code of the head:
+ * the checked commit is an ancestor of the head, the two differ only in `.factory/state/*.jsonl` and the request's
+ * acceptance checklist, origin/main was merged before the check, and the last such record passed on macOS. Any doubt is a
+ * refusal, and a refusal means the full run.
+ *
+ * What the reliance gives up: the request check runs inside the sandbox, the preflight outside. There the kernel applies no
+ * profile of its own (it inherits the outer one), so a test outside test/integration/host/ that starts a command has not
+ * been run with the profile applied. The tests that prove the sandbox are the host tests, which the preflight still runs.
+ * The record is a file of the branch: who can write the branch can write the record, as they can write the block.
+ */
+import { spawnSync } from "node:child_process";
+
+export const RELIES_PREFIX = "relies request-check";
+
+export interface Reliance {
+  readonly request: string;
+  /** The commit the request check ran on. */
+  readonly head: string;
+}
+
+export type ReuseAnswer = ({ readonly ok: true } & Reliance) | { readonly ok: false; readonly reason: string };
+
+const STEPS = ".factory/state/steps.jsonl";
+const SHA = /^[0-9a-f]{40}$/;
+const REQUEST = /^REQ-\d+$/;
+const STATE_FILE = /^\.factory\/state\/[^/]+\.jsonl$/;
+
+/** True when a change of `path` after the request check of `request` leaves the checked code as it was. */
+export function sameCodePath(path: string, request: string): boolean {
+  return STATE_FILE.test(path) || path === `.factory/requests/${request}/checklists/acceptance.yaml`;
+}
+
+interface Check {
+  readonly name?: unknown;
+  readonly ok?: unknown;
+}
+
+interface CheckRecord {
+  readonly step?: unknown;
+  readonly target?: unknown;
+  readonly head?: unknown;
+  readonly result?: unknown;
+  readonly platform?: unknown;
+  readonly checks?: unknown;
+}
+
+/** Why the record itself does not prove a passing request check on a Mac, or undefined when it does. */
+export function recordProblem(record: CheckRecord): string | undefined {
+  if (record.result !== "pass") return "it did not pass";
+  if (record.platform !== "darwin") return `it did not run on macOS (platform ${typeof record.platform === "string" ? record.platform : "not recorded"})`;
+  const checks = Array.isArray(record.checks) ? (record.checks as readonly (Check | null)[]) : [];
+  if (!checks.every((check) => check?.ok === true)) return "one of its checks did not pass";
+  for (const name of ["unit tests", "integration tests"]) {
+    if (!checks.some((check) => check?.name === name)) return `it ran no ${name}`;
+  }
+  return undefined;
+}
+
+function git(root: string, args: readonly string[]): { readonly status: number; readonly stdout: string } {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  return { status: result.status ?? -1, stdout: result.stdout };
+}
+
+function ancestor(root: string, older: string, newer: string): boolean {
+  return git(root, ["merge-base", "--is-ancestor", older, newer]).status === 0;
+}
+
+function sameCode(root: string, checked: string, head: string, request: string): boolean {
+  if (!ancestor(root, checked, head)) return false;
+  const diff = git(root, ["diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", checked, head, "--"]);
+  return diff.status === 0 && diff.stdout.split("\0").every((path) => path === "" || sameCodePath(path, request));
+}
+
+function refuse(reason: string): ReuseAnswer {
+  return { ok: false, reason };
+}
+
+/** The request check `head` may rely on in the repository at `root`, `base` being the commit of origin/main. */
+export function findReliance(root: string, head: string, base: string): ReuseAnswer {
+  if (!SHA.test(head) || !SHA.test(base)) return refuse("head or origin/main is not known");
+  const shown = git(root, ["show", `${head}:${STEPS}`]);
+  if (shown.status !== 0) return refuse(`${STEPS} is not readable at the head`);
+  const records: CheckRecord[] = [];
+  for (const [index, line] of shown.stdout.split("\n").entries()) {
+    if (line.trim() === "") continue;
+    try {
+      const value: unknown = JSON.parse(line);
+      if (typeof value !== "object" || value === null) return refuse(`${STEPS} line ${String(index + 1)} is not a record`);
+      records.push(value);
+    } catch {
+      return refuse(`${STEPS} line ${String(index + 1)} is not JSON`);
+    }
+  }
+  // The last check of this code decides: a failure after a pass of the same code is a doubt.
+  for (const record of records.reverse()) {
+    if (record.step !== "request_checked") continue;
+    const { target, head: checked } = record;
+    if (typeof target !== "string" || !REQUEST.test(target) || typeof checked !== "string" || !SHA.test(checked)) continue;
+    if (!sameCode(root, checked, head, target)) continue;
+    const named = `request check of ${target} at ${checked.slice(0, 8)}`;
+    const problem = recordProblem(record);
+    if (problem !== undefined) return refuse(`${named}: ${problem}`);
+    if (!ancestor(root, base, checked)) return refuse(`${named}: origin/main was not merged before it`);
+    return { ok: true, request: target, head: checked };
+  }
+  return refuse("no request check of this code");
+}
+
+/** The claim line of a block. */
+export function reliesLine(reliance: Reliance): string {
+  return `${RELIES_PREFIX} ${reliance.request} ${reliance.head}`;
+}
+
+export interface ReducedRun {
+  /** Unit test files of scripts/test. */
+  readonly unit: readonly string[];
+  /** Integration test files that `pnpm test:linux` alone would have run. */
+  readonly linux: readonly string[];
+  /** Integration test files that `pnpm test:macos` would have run. */
+  readonly macos: readonly string[];
+}
+
+const HOST = /^packages\/[^/]+\/test\/integration\/host\//;
+const MACOS_HOST = /^packages\/(kernel|core)\/test\/integration\/host\/[^/]+\.test\.ts$/;
+
+/** True for a test file the request check does not run: a host test, or a test of the scripts. */
+export function outsideRequestCheck(path: string): boolean {
+  return HOST.test(path) || path.startsWith("scripts/test/");
+}
+
+/**
+ * The files to run when the request check is relied on, each once: the host tests and scripts/test. `integration` is every
+ * integration test file, `scriptUnit` the unit test files of scripts/test, `macList` scripts/macos-integration-tests.txt.
+ * Undefined, a full run, when a list that cannot be empty is empty.
+ */
+export function reducedRun(integration: readonly string[], scriptUnit: readonly string[], macList: readonly string[]): ReducedRun | undefined {
+  const own = integration.filter(outsideRequestCheck);
+  const listed = new Set(macList);
+  const macos = own.filter((path) => listed.has(path) || MACOS_HOST.test(path));
+  const linux = own.filter((path) => !macos.includes(path));
+  return macos.length === 0 || linux.length === 0 || scriptUnit.length === 0 ? undefined : { unit: scriptUnit, linux, macos };
+}

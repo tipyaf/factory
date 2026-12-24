@@ -16,6 +16,8 @@
  *
  * Proof: --log, or a file of the proof folders. It is either the output of `pnpm test:macos` in a file named *macos*.log
  * whose last line is `rc=0 head=<sha>`, or the saved output of scripts/preflight.sh in a file named *preflight*.log.
+ * A preflight that relies on a request check (scripts/request-reuse.ts) counts only when this script finds that same
+ * record itself in the read clone, for this head and the current main: the claim of the block is never enough.
  *
  * Settings, read from the environment (no path is written here):
  *   FACTORY_READ_CLONE   a clone of the repository used for reading only, on main
@@ -31,6 +33,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { checkPreflight, parseBlock } from "./preflight-check.ts";
+import { findReliance, reliesLine, type Reliance } from "./request-reuse.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = "tipyaf/factory";
@@ -94,11 +97,21 @@ export function logProves(text: string, sha: string): boolean {
   );
 }
 
-/** True when `text` holds a passing preflight of `sha` made on a Mac, macOS tests included. */
-export function preflightProves(text: string, sha: string): boolean {
+/** The detail of a test-macos step that ran the whole of `pnpm test:macos`. */
+const FULL_MACOS = "pnpm test:macos exit 0";
+
+/**
+ * True when `text` holds a passing preflight of `sha` made on a Mac, macOS tests included. A block that did not run them
+ * all must rely on `found`, the request check this script read itself for that head.
+ */
+export function preflightProves(text: string, sha: string, found?: Reliance): boolean {
   if (checkPreflight(text, { head: sha }).length > 0) return false;
   const block = parseBlock(text);
-  return block?.platform === "darwin" && block.steps.some((step) => step.name === "test-macos" && step.status === "pass");
+  if (block?.platform !== "darwin") return false;
+  const macos = block.steps.find((step) => step.name === "test-macos" && step.status === "pass");
+  if (macos === undefined) return false;
+  if (block.relies === undefined) return macos.detail === FULL_MACOS;
+  return found !== undefined && reliesLine(found) === `relies ${block.relies}`;
 }
 
 function checkResult(check: CheckFact): string {
@@ -203,7 +216,7 @@ async function openAlerts(pull: string, sha: string): Promise<readonly string[] 
 }
 
 /** The first file that proves the macOS tests on `sha`: the given one, or one of the proof folders. */
-function findProof(sha: string, given: string | undefined, folders: readonly string[]): string | undefined {
+function findProof(sha: string, given: string | undefined, folders: readonly string[], found: Reliance | undefined): string | undefined {
   const paths =
     given === undefined
       ? folders.filter((folder) => existsSync(folder)).flatMap((folder) => readdirSync(folder).filter((name) => /(macos|preflight).*\.log$/.test(name)).map((name) => join(folder, name)))
@@ -211,7 +224,7 @@ function findProof(sha: string, given: string | undefined, folders: readonly str
   return paths.find((path) => {
     try {
       const text = readFileSync(path, "utf8");
-      return logProves(text, sha) || preflightProves(text, sha);
+      return logProves(text, sha) || preflightProves(text, sha, found);
     } catch {
       return false;
     }
@@ -285,8 +298,11 @@ async function main(args: readonly string[]): Promise<number> {
   const pr = parsePull(view);
   const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
   const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
-  const proof = findProof(sha, options.log, folders);
   const status = await statusCheck(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  // After the fetch of statusCheck: the record is read from this head, against the main just fetched.
+  const tip = await run("git", ["-C", clone, "rev-parse", "origin/main"]);
+  const reuse = tip.ok ? findReliance(clone, sha, tip.out.trim()) : undefined;
+  const proof = findProof(sha, options.log, folders, reuse?.ok === true ? { request: reuse.request, head: reuse.head } : undefined);
   // The clone is shared, so the records check must name this head.
   const reasons = refusals({ pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, alerts, proof });
 
