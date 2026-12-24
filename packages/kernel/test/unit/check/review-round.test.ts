@@ -8,6 +8,8 @@ const GUIDE_FILE = "docs/guide.md";
 const NOTES_FILE = "docs/notes.md";
 const NEW_FILE = "docs/new.md";
 const RECORD_FILE = ".factory/state/steps.jsonl";
+/** A file at the root of the repository whose path has the form of a criterion. */
+const CRITERION_LIKE_FILE = "REQ-010/S-2/AC-1";
 
 interface ChangedFile {
   readonly path: string;
@@ -128,6 +130,9 @@ describe("REQ-068/S-3 coverNext", () => {
     // All the files to cover of the last record, not all its changed files.
     const some = [SOURCE_FILE, STORY_FILE];
     expectCover("the guarantees of a round that read two files", {}, some, [], left({ not_covered: ["guarantees"] }, { round: 2, files_to_cover: some }));
+    // A file to cover is that file, also when its path has the form of a criterion.
+    const files = { changed_files: [...LAST_CHANGED, { path: CRITERION_LIKE_FILE, kind: "document", change: "added" }], files_to_cover: [...LAST_COVER, CRITERION_LIKE_FILE] };
+    expectCover("a file named like a criterion", { [CRITERION_LIKE_FILE]: ADDED }, [CRITERION_LIKE_FILE], [], left({ not_covered: [CRITERION_LIKE_FILE] }, files));
   });
 
   it("REQ-068/S-3/AC-1 keeps a reverted file to cover in round 3 while round 2 left it unread, and drops it once it was read", () => {

@@ -318,4 +318,11 @@ describe("REQ-068/S-3 what an earlier round saw", () => {
     const other = edited(later({ ...READ, ...NOTE }), "files[1].earlier_note", "Nothing was said.");
     expect(codes(other, { envelope: laterEnvelope(2, { answers_sha256: null }), previous: [FIRST] })).toEqual(["REVIEW_FILES"]);
   });
+
+  it("REQ-068/S-3/AC-3 takes a blank note for no answer to what an earlier round saw", () => {
+    const envelope = laterEnvelope(2, { answers_sha256: null });
+    for (const blank of [" ", "\n\t "]) {
+      expect(codes(later({ ...READ, earlier_note: blank }), { envelope, previous: [FIRST] }), JSON.stringify(blank)).toEqual(["REVIEW_FILES"]);
+    }
+  });
 });

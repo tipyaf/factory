@@ -489,4 +489,18 @@ describe("REQ-068/S-3 a second round", () => {
       expect(said(await lint(judged))).toEqual([0, "valid, 0 files not reviewed"]);
     });
   });
+
+  it("REQ-068/S-3/AC-5 shows the text of a correction, whatever the .gitattributes of the change says", async () => {
+    await withRounds(async ({ repo, trunk, build }) => {
+      const { root } = repo;
+      const first = await commitOnBranch(root, { ".gitattributes": "*.md -diff\n" }, "documents", "hide the documents");
+      const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE));
+      const head = await commitOnBranch(root, { [NOTES_FILE]: `# Notes\n${NOTES_LINE}\n` }, "documents", "the correction");
+      const answers = { format: 1, answers: [{ id: "R1-1", print: "0d".repeat(32), answer: "corrected", commit: head, changed: "The notes name an odd number." }] };
+      const { files } = await build({ main: trunk, head, round: 2, previous: [record], answers });
+
+      expect(textOf(files, "change.diff")).toContain(`+${NOTES_LINE}`);
+      expect(textOf(files, "correction.diff")).toContain(`+${NOTES_LINE}`);
+    });
+  });
 });
