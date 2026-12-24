@@ -267,7 +267,7 @@ describe("REQ-068/S-1 fx review", () => {
     });
   });
 
-  it("REQ-068/S-1/AC-4 refuses with exit code 2, and writes nothing, an input that changed, a file that is not plain and a missing --trial", async () => {
+  it("REQ-068/S-1/AC-4 refuses with exit code 2, and writes nothing, an input that changed, a file that is not plain and a missing --trial or --pr", async () => {
     await withRepo(async (repo) => {
       const { root, head, out, review, path } = repo;
       const { sha } = await prepared(repo);
@@ -290,7 +290,6 @@ describe("REQ-068/S-1 fx review", () => {
         ["a link given to lint", ["lint", "--repo", root, "--input", out, "--review", path("links/review.json")], "REVIEW_FILE"],
         ["the log beside the review", check(["--review", path("session/review.json"), "--log", path("session/session.jsonl")]), "REVIEW_FOLDER"],
         ["a link beside the review to a log elsewhere", check(["--review", path("session/review.json"), "--log", path("session/linked.jsonl")]), "REVIEW_FOLDER"],
-        ["prepare without --trial", ["prepare", ...given(repo), "--out", path("results/input")], "REVIEW_RECORDS_NEEDED"],
         ["the title as a variable", ["prepare", "--trial", ...given(repo), "--text", head, "--out", path("results/input")], "REVIEW_TEXT"],
       ];
       for (const [name, args, code] of refusals) {
@@ -299,6 +298,13 @@ describe("REQ-068/S-1 fx review", () => {
         expect(refused.stdout, name).not.toContain("VERDICT");
         expect(refused.code, name).toBe(2);
         expect(await results(repo), name).toEqual(["session.jsonl"]);
+      }
+      // Without --trial, both need the pull request: wrong usage.
+      for (const args of [["prepare", ...given(repo), "--out", path("results/input")], check(options).filter((option) => option !== "--trial")]) {
+        const refused = await review(args);
+        expect([refused.code, await results(repo)], refused.stderr).toEqual([2, ["session.jsonl"]]);
+        expect(refused.stdout + refused.stderr).toMatch(/--pr\b/);
+        expect(refused.stdout + refused.stderr).not.toMatch(/REVIEW_RECORDS_NEEDED|VERDICT/);
       }
     });
   });
