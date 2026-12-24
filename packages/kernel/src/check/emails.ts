@@ -75,6 +75,19 @@ export function identityProblems(commit: string, who: Who, email: string | undef
   return [problem("EMAIL_IDENTITY", message, 1)];
 }
 
+/** `rev-parse` answers `^<sha>` for an excluded revision, which names no commit to scan. */
+export function isCommitSha(answer: string): boolean {
+  return /^[0-9a-f]+$/.test(answer);
+}
+
+/** Whether git walks from a commit to the parents its object names; a shallow boundary or a graft does not. */
+export function followsObject(raw: string, walked: readonly string[]): boolean {
+  const blank = raw.indexOf("\n\n");
+  const header = blank < 0 ? raw : raw.slice(0, blank);
+  const named = header.split("\n").filter((row) => row.startsWith("parent ")).map((row) => row.slice("parent ".length));
+  return named.join(" ") === walked.join(" ");
+}
+
 export function scanFailed(what: string, code: number): Problem {
   return problem("EMAIL_SCAN_FAILED", `${what} could not be read: git ended with code ${String(code)}`, 1);
 }

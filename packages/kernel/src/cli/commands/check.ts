@@ -268,7 +268,8 @@ async function emails(context: CommandContext, json: boolean, args: readonly str
     context.stderr(EMAILS_USAGE);
     return EXIT.usage;
   }
-  const runner: GitRunner = (command) => git(command, process.cwd());
+  // A local graft file would hide commits from the walk.
+  const runner: GitRunner = (command) => git(command, process.cwd(), { GIT_GRAFT_FILE: "/dev/null" });
   const problems = range === undefined ? await scanStaged(runner) : await scanCommits(runner, range);
   const lines = [...problems.map((item) => oneLine(`${item.code} ${item.message}`)), `${String(problems.length)} problems`];
   context.stdout(json ? JSON.stringify({ problems }) + "\n" : lines.map((line) => `${line}\n`).join(""));

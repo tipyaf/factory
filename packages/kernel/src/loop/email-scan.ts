@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { addedByEvery, commitProblems, identityProblems, lineProblems, scanFailed, signature, type Who } from "../check/emails.ts";
+import { addedByEvery, commitProblems, followsObject, identityProblems, isCommitSha, lineProblems, scanFailed, signature, type Who } from "../check/emails.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -67,7 +67,9 @@ async function commitSha(run: GitRunner, revision: string, option: string): Prom
   // The value is not quoted: it may be an address.
   if (revision.startsWith("-")) return { problem: refusal(`the value of ${option} starts with \`-\``) };
   const found = await run(["rev-parse", "--verify", "--quiet", "--end-of-options", `${revision}^{commit}`]);
-  return found.code === 0 ? { sha: found.stdout.trim() } : { problem: scanFailed(`the commit of ${option}`, found.code) };
+  if (found.code !== 0) return { problem: scanFailed(`the commit of ${option}`, found.code) };
+  const sha = found.stdout.trim();
+  return isCommitSha(sha) ? { sha } : { problem: refusal(`the value of ${option} does not name a commit`) };
 }
 
 async function remoteTips(run: GitRunner, remote: string): Promise<{ readonly tips: readonly string[] } | { readonly problem: Problem }> {
@@ -84,6 +86,7 @@ async function commitScan(run: GitRunner, sha: string, parents: readonly string[
   const short = sha.slice(0, 7);
   const object = await run(["cat-file", "commit", sha]);
   if (object.code !== 0) return [scanFailed(`the commit ${short}`, object.code)];
+  if (!followsObject(object.stdout, parents)) return [refusal(`the parents of the commit ${short} are cut off or replaced, as in a shallow clone`)];
   const problems = commitProblems(short, object.stdout);
   const commands = parents.length === 0
     ? [["diff-tree", "--root", "--no-commit-id", ...PATCH, sha, "--"]]
@@ -119,10 +122,11 @@ export async function scanCommits(git: GitRunner, range: CommitRange): Promise<P
   // A diff takes a missing blob from a matching working file; this reads the object store only.
   const verified = await run(["rev-list", "--objects", "--verify-objects", "--quiet", head.sha, "--not", ...excluded, "--"]);
   if (verified.code !== 0) return [scanFailed("an object of the new commits", verified.code)];
-  const problems: Problem[] = [];
+  // Gathered as lists: a commit may hold more problems than a call takes arguments.
+  const problems: Problem[][] = [];
   for (const row of listed.stdout.split("\n").filter((item) => item !== "")) {
     const [sha = "", ...parents] = row.split(" ");
-    problems.push(...(await commitScan(run, sha, parents)));
+    problems.push(await commitScan(run, sha, parents));
   }
-  return problems;
+  return problems.flat();
 }
