@@ -261,6 +261,27 @@ describe("REQ-062/S-1 a scan that did not happen is never a pass", () => {
     });
   });
 
+  it("REQ-062/S-1/AC-4 refuses a partial scan of the tree, which holds no finding", async () => {
+    const whole = JSON.parse(answer(TARGETS)) as Record<string, unknown>;
+    // The canary scan is whole; only the scan of the tree is not.
+    const partial = async (second: string): Promise<Awaited<ReturnType<typeof runSast>>> => {
+      let result: Awaited<ReturnType<typeof runSast>> | undefined;
+      await withWorld(async (world) => {
+        await world.install(answers(CANARY_FOUND, second));
+        result = await world.scan();
+        expect(await world.calls()).toHaveLength(2);
+      });
+      if (result === undefined) throw new Error("the scan gave no result");
+      return result;
+    };
+
+    const syntax = await partial(JSON.stringify({ ...whole, errors: [{ message: "Syntax error at line src/a.js:1" }] }));
+    expect(syntax.problems).toMatchObject([{ code: "SAST_SCAN_INCOMPLETE", message: "Syntax error at line src/a.js:1" }]);
+
+    const unscanned = await partial(answer(["src/a.js"]));
+    expect(unscanned.problems).toMatchObject([{ code: "SAST_SCAN_INCOMPLETE", message: "the file was not scanned", path: "test/b.test.js" }]);
+  });
+
   it("REQ-062/S-1/AC-4 kills the whole group at the time limit, even one that ignores the polite signal", async () => {
     await withWorld(async (world) => {
       const pids = join(world.parent, "pids");
