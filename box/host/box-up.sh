@@ -185,8 +185,33 @@ if limactl list -q 2>/dev/null | grep -qx "$name"; then
   limactl start "$name"
 else
   [ -z "$ciphertext" ] || { echo "box '$name' not found; nothing was sent. Run box/host/box-up.sh without --status-token first." >&2; exit 2; }
-  limactl create --tty=false --name "$name" "$work/factory.yaml" --set ".ssh.forwardAgent = $forward_agent"
+  # The template is the Mac's: its vmType vz exists there only. On Linux the machine is QEMU, without Lima's host resolver: that one
+  # rewrites the box's DNS (192.168.5.3:53) to a random port of the gateway 192.168.5.2, which the box's firewall refuses. Without it
+  # QEMU's own network answers on 192.168.5.3:53 and asks the resolver of the host; the firewall rules are the same on both.
+  machine=""
+  if [ "$(uname -s)" = Linux ]; then machine=' | .vmType = "qemu" | .hostResolver.enabled = false'; fi
+  limactl create --tty=false --name "$name" "$work/factory.yaml" --set ".ssh.forwardAgent = $forward_agent$machine"
   limactl start "$name"
+fi
+# `limactl start` exits 0 even when the recipe failed. The recipe takes its record away first and writes it back at its end only.
+want="$(sed -n 's/^RECIPE_VERSION=//p' "$here/versions.env")"
+got="$(limactl shell "$name" cat /var/lib/factory-box/recipe-version </dev/null 2>/dev/null | LC_ALL=C tr -cd '0-9')" || true
+if [ "$got" != "$want" ]; then
+  echo "box '$name' started, but its recipe did not finish: recipe version ${got:-none}, expected $want." >&2
+  # What this computer recorded of this boot, as plain text. With QEMU serial.log holds the output of the recipe; on a Mac only the
+  # recipe's own fixed lines leave the box, in serialv.log.
+  dir="$HOME/.lima/$name"; seen=0
+  if [ -s "$dir/serial.log" ]; then
+    seen=1; echo "Last lines of $dir/serial.log:" >&2
+    LC_ALL=C tr -cd '[:print:]\n' < "$dir/serial.log" | tail -n 30 >&2
+  fi
+  recipe_lines="$(LC_ALL=C tr -cd '[:print:]\n' < "$dir/serialv.log" 2>/dev/null | grep '^\[factory-box\]' | tail -n 5)" || true
+  if [ -n "$recipe_lines" ]; then
+    seen=1; printf 'Last lines of the recipe in %s:\n%s\n' "$dir/serialv.log" "$recipe_lines" >&2
+  fi
+  [ "$seen" = 1 ] || echo "This computer recorded no line of the recipe in $dir." >&2
+  echo "The whole log is /var/log/cloud-init-output.log in the box; only root can read it there." >&2
+  exit 1
 fi
 echo "box '$name' is up. Check: box/host/box-status.sh"
 [ -n "$ciphertext" ] && echo "token sent encrypted. The recipe's log in the box shows the installed token's 12-character hash, or names the check that refused."

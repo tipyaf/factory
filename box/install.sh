@@ -12,17 +12,14 @@ export DEBIAN_FRONTEND=noninteractive
 BOX_USER="${BOX_USER:-dev}"
 STATE=/var/lib/factory-box
 CONF=/etc/factory-box
-mkdir -p "$STATE" "$CONF"
-# The record is of the last complete provision: taken away here, written back only at the end (step 7). A provision that fails
-# then leaves none and `fx box status` says the box is behind (`limactl start` exits 0 even when this script fails). The old
-# one is kept beside it for the steps that compare with the previous version.
-if [ -f "$STATE/recipe-version" ]; then mv -f "$STATE/recipe-version" "$STATE/recipe-version.previous"; fi
+SSHD_CONF=/etc/ssh/sshd_config.d/10-factory-box.conf
 case "$(uname -m)" in
   aarch64) ARCH=ARM64; NODE_ARCH=arm64; CC_ARCH=arm64; GL_ARCH=arm64 ;;
   x86_64) ARCH=X64; NODE_ARCH=x64; CC_ARCH=x64; GL_ARCH=x64 ;;
   *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
 esac
-log() { echo "[factory-box] $*"; }
+last_step=start
+log() { last_step="$*"; echo "[factory-box] $*"; }
 sha_of() { eval "echo \${$1_$ARCH}"; }
 fetch_checked() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"
@@ -54,6 +51,50 @@ evidence() { log "$*"; console_line "[factory-box] $*"; } # a fixed line a perso
 canary() { # name expected actual: the recipe's own root canaries (REQ-048), logged, never any secret content
   if [ "$2" = "$3" ]; then evidence "canary $1: ok"; else evidence "canary $1: FAIL (expected '$2', got '$3')"; fi
 }
+# 0. The key of the box user, before any change (lot 3.17) ----------------------------------------------------
+# Step 4 refuses passwords, root and every user but the box user, and step 3 takes sudo from the image's own user: where the box
+# user has no key, nobody could log in again. So a machine never set up is refused here, with nothing changed. "Set up" is
+# $SSHD_CONF, a file of root. Later the key is not looked at: authorized_keys belongs to the box user, so an agent could empty
+# it to keep the SSH settings from being written.
+ssh_key_problem() { # why sshd would let nobody in as the box user; prints nothing when it has a good key
+  local home path
+  home="$(getent passwd "$BOX_USER" | cut -d: -f6)" || true
+  [ -n "$home" ] || { echo "the user $BOX_USER does not exist"; return 0; }
+  for path in "$home" "$home/.ssh" "$home/.ssh/authorized_keys"; do
+    [ ! -L "$path" ] || { echo "$path is a link"; return 0; }
+    [ -e "$path" ] || { echo "$path does not exist"; return 0; }
+    # sshd ignores the keys (StrictModes) when another user owns one of these or can write in it.
+    [ -n "$(find "$path" -prune \( -user root -o -user "$BOX_USER" \) ! -perm -020 ! -perm -002)" ] \
+      || { echo "$path belongs to another user, or its group or others can write in it"; return 0; }
+  done
+  # Read as the box user, like sshd. A key with options does not count: the one that cloud images give to root closes the login.
+  runuser -u "$BOX_USER" -- cat "$path" 2>/dev/null | grep -E '^(ssh-|ecdsa-|sk-)' | ssh-keygen -l -f - >/dev/null 2>&1 \
+    || echo "$path holds no valid public key without options that $BOX_USER can read"
+}
+if [ ! -e "$SSHD_CONF" ]; then
+  key_problem="$(ssh_key_problem)"
+  if [ -n "$key_problem" ]; then
+    evidence "recipe not started: $key_problem"
+    cat >&2 <<BOXEOF
+This recipe lets only the user $BOX_USER log in over SSH, with a key. Today that would lock everybody out: $key_problem.
+Nothing was changed. As root, give $BOX_USER your public key (one line, from the .pub file of your computer), then run the recipe again:
+  id $BOX_USER >/dev/null 2>&1 || useradd -m -s /bin/bash $BOX_USER
+  install -d -m 700 -o $BOX_USER -g $BOX_USER /home/$BOX_USER/.ssh
+  install -m 600 -o $BOX_USER -g $BOX_USER my-key.pub /home/$BOX_USER/.ssh/authorized_keys
+BOXEOF
+    exit 1
+  fi
+fi
+# One line for the host's log when the recipe stops early: `limactl start` exits 0 then, and box-up.sh prints this line.
+recipe_stopped() { # exit code
+  [ "$1" = 0 ] || evidence "recipe stopped before its end: exit $1, after \"$last_step\""
+}
+trap 'recipe_stopped $?' EXIT
+mkdir -p "$STATE" "$CONF"
+# The record is of the last complete provision: taken away here, written back only at the end (step 7). A provision that fails
+# then leaves none and `fx box status` says the box is behind (`limactl start` exits 0 even when this script fails). The old
+# one is kept beside it for the steps that compare with the previous version.
+if [ -f "$STATE/recipe-version" ]; then mv -f "$STATE/recipe-version" "$STATE/recipe-version.previous"; fi
 SECRETS="$CONF/secrets"
 INBOX="$STATE/inbox"
 INBOX_KEY_DIR="$CONF/inbox-key"
@@ -280,7 +321,7 @@ chown root:factory-ci "$SECRETS"; chmod 0750 "$SECRETS"; setfacl -b "$SECRETS"
 mkdir -p "$CI_RESULTS"; chown ci:"$BOX_USER" "$CI_RESULTS"; chmod 2750 "$CI_RESULTS"
 
 # 4. SSH: key only, box user only -----------------------------------------------------------------
-cat > /etc/ssh/sshd_config.d/10-factory-box.conf <<'BOXEOF'
+cat > "$SSHD_CONF" <<'BOXEOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
@@ -480,7 +521,7 @@ fi
 # (REQ-048 N-1); a spool file dropped meanwhile starts a run when the unit starts again, at the end or when the recipe fails.
 path_unit_stopped=0
 path_unit_restore() { if [ "$path_unit_stopped" = 1 ]; then path_unit_stopped=0; systemctl start factory-ci.path >/dev/null 2>&1 || true; fi; }
-trap path_unit_restore EXIT
+trap 'recipe_stopped $?; path_unit_restore' EXIT
 if systemctl cat factory-ci.path >/dev/null 2>&1; then
   if systemctl stop factory-ci.path; then path_unit_stopped=1; else log "runner: the path unit could not be stopped"; fi
 fi
