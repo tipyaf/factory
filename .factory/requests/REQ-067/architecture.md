@@ -19,9 +19,9 @@ Three parts of the kernel. In each, pure functions of `src/check/**` decide on t
 - `src/check/box-ci.ts` (business logic): the status of a check that is not needed, and the text of the gate.
 - `src/loop/box-ci.ts` (io): asks for the scope after the refusal rules, and runs only what it gives.
 
-**By hand, outside the stories**, in the pull request of the build: the files that the Notes of the request list. This plan adds these points to them.
+**By hand, outside the stories**: the files that the Notes of the request list. This plan adds these points to them.
 - `.factory/check-scope.yaml` names each check by the ids that hosted CI, the preflight and `box/checks.yaml` use, so that one line holds for all places (`test-linux` and `test-box`, for example).
-- Hosted CI, first step of `suite`: the kernel of the first parent is checked out and installed in a folder of the runner, and `fx check scope --base HEAD^1` is started from it in the change. A step is left out only when the output has the line `check <id> not-needed`.
+- Hosted CI and the merge script, in a pull request after the merge of the build, because the kernel of `main` must have the command. First step of `suite`, checked out with `fetch-depth: 2`: the kernel of the first parent is checked out and installed in a folder of the runner, and `fx check scope --base HEAD^1` is started from it in the change. A step is left out only when the output has the line `check <id> not-needed`.
 - `packages/kernel/test/integration/box/box-checks-file.test.ts` compares the commands of `suite` with `box/checks.yaml`. A new step of `suite` that the box does not have needs a line there.
 - `docs/bootstrap/02-spec-format.md`: `check-scope.yaml` and `quality/accepted.yaml` in the layout.
 
@@ -29,7 +29,7 @@ Three parts of the kernel. In each, pure functions of `src/check/**` decide on t
 - `check-scope.yaml` — file `.factory/check-scope.yaml`: `format: 1`, `documents`, `checks` and the optional `platform_tests`; no other key. `documents` is a list of `{ path, tests? }`: `path` is a file, or a folder with `/` at its end, and is used once; `tests` is a list of test files, and may be empty. `checks` is a list of `{ ids, starts }`: `ids` has at least one id `^[a-z0-9][a-z0-9.-]{0,39}$`, each used once in the file; `starts` is `always`, `code`, `tests` or a list of at least one start pattern. `platform_tests` is the path of a text file with one test file a line, `#` starting a comment line: the tests that the usual runs leave out because they need another platform.
 - `start pattern` — a text of one of four forms: `a/b.ts` is that file; `a/b/` is every file under that folder; `**/name` is a file of that name in any folder, the root included; `**/*end` is a file whose name ends with `end`, in any folder. Hidden files and folders count like others, and upper and lower case differ. Any other `*` is refused.
 - `ScopeTable` — the parsed table: `{ documents, checks, platformTests }`.
-- `parseScopeTable` — `(text: string) => { readonly table: ScopeTable } | { readonly problems: readonly Problem[] }`, pure. `SCOPE_TABLE_INVALID` for each fault: not YAML, a wrong key, a wrong or repeated path or id, a path that is absolute or has a part `.` or `..`, a wrong pattern. The ids `secrets`, `audit` and `gitleaks` accept `always` only.
+- `parseScopeTable` — `(text: string) => { readonly table: ScopeTable } | { readonly problems: readonly Problem[] }`, pure. `SCOPE_TABLE_INVALID` for each fault: not YAML, a wrong key, a wrong or repeated path or id, a path that is absolute or has a part `.` or `..`, a wrong pattern. The ids `secrets`, `emails`, `audit` and `gitleaks` accept `always` only.
 - `ScopeChange` — `{ readonly path: string; readonly oldMode: string | undefined; readonly newMode: string | undefined }`: one entry of the diff. A mode is `undefined` on the side where the file is absent.
 - `parseRawDiff` — `(output: string) => ScopeChange[] | undefined`, pure: the entries of `git diff --raw -z --no-renames`; `undefined` when one cannot be read. A renamed file is two entries.
 - `alwaysCode` — `(change: ScopeChange) => string | undefined`, pure: why a file is code whatever the table says, else `undefined`. A mode other than `100644` on either side (a link, a submodule, an executable file); a control character in the path; the name `CLAUDE.md`, `AGENTS.md` or `SKILL.md` in any folder, whatever its case; a folder `.claude` or `playbooks` on the way; `.factory/rules/`; `.factory/check-scope.yaml`; the extension `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts` or `.cts`, whatever its case.
@@ -95,7 +95,7 @@ Predicted files:
 - D-5 — The kernel has its own four pattern forms instead of `matchesGlob`. Measured on Node 26.14.0, macOS: `**` there leaves out hidden files (`.github/workflows/ci.yml` does not match `**/*.yml`) and `A.TS` matches `**/*.ts` (cites: CODE-002)
 - D-6 — The tests that read a document are computed from the text of the tests; a table entry can replace the computed list, because tests write fixtures with the names of our specs and records (cites: TST-004, ADR-0068)
 - D-7 — A helper or a fixture that names a document makes it code: finding the tests behind a helper needs the import graph, which reads the disk, and the box judges a commit it has not checked out (cites: ADR-0071)
-- D-8 — `secrets`, `audit` and `gitleaks` can only be `always`: a secret or an advisory does not depend on the kind of file. How much of the history gitleaks reads is the business of its step, not of the table (cites: ADR-0068)
+- D-8 — `secrets`, `emails`, `audit` and `gitleaks` can only be `always`: a secret, a private address or an advisory does not depend on the kind of file. How much of the history gitleaks reads is the business of its step, not of the table (cites: ADR-0068)
 - D-9 — A check without a line in the table runs, and a check that does not run says why in the output and in its status (cites: CODE-002)
 - D-10 — The three lists of accepted findings are named by the kernel, and each tool keeps its own format, so that the tool itself reads its list in the sandbox without git (cites: ADR-0068)
 - D-11 — A reason is tied to an exact count, like an entry of the `sast` baseline: it goes stale when the list changes, in either direction (cites: ADR-0068, CODE-002)
@@ -109,5 +109,5 @@ Predicted files:
 - **A `tests` list of the table can be wrong.** It replaces the computed list, so a missing test is not seen before the merge. It is reviewed, and the same push on `main` is the net.
 - **A renamed file has a new entry** in the lists of ESLint and Knip, because these lists hold paths. It needs a reason. Rare, and cheap.
 - **The form of an empty list is not tried** for Knip and jscpd. If a tool removes its file when nothing is left, `ACCEPTED_LIST_MISSING` refuses it, and the file is kept by hand with an empty map.
-- **`readTree` reads the whole tree**, 35 MiB today, for each `fx check scope`. Above its limit the change is code.
+- **`readTree` reads the whole tree**, 37 MiB today, for each `fx check scope`. Above its limit the change is code.
 - **S-2 and S-3 share no file.** S-2 waits for S-1 because both change `check.ts`.
