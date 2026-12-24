@@ -48,6 +48,8 @@ describe("the kernel's steps stay inside the worktree (hotfix after checkpoint A
     await withLinkRepo(async (repo) => {
       await symlink(repo.target, join(repo.worktree, COMPONENT, "test/unit/link.test.ts"));
       await chmod(repo.target, 0o644);
+      // The checkout follows the umask of the machine (0600 under 077): the test sets the mode it starts from.
+      await chmod(join(repo.worktree, TRACKED_TEST), 0o644);
       await protectTests(repo.context);
       expect(await mode(repo.target)).toBe(0o644);
       expect(await mode(join(repo.worktree, TRACKED_TEST))).toBe(0o444);
