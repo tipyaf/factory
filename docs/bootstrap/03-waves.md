@@ -211,6 +211,7 @@ Decided for W3 (2026-12-22, [W2 review](reviews/W2.md#7-rulings-and-decisions)):
 - **First W3 request, before 2027-01-05** (orchestrator ruling, under the user's mandate): small state records (one fingerprint for the whole test folder in place of the per-file fingerprints of the test folder) and a named actor (an override, correction, amendment or restart without one is refused).
 - **Merge queue and automatic merge, switched off** (user): automatic merge is turned on only at level L4 ([01-autonomy-ladder.md](01-autonomy-ladder.md), ADR-0016).
 - **Intake command and design step of a bug** (user; UN-33): a minimal command creates a request; a bug that changes no screen skips design, with the reason recorded. If a screen changes, design stays mandatory with the user's validation; in doubt, the user is asked. The full intake agent stays in W4.
+- **Rehearsal of the installation** (user, 2026-12-24; UN-36): the installation is rehearsed on a blank Linux machine in W3 (lot 3.14). The gaps it finds are corrected in W4 or earlier, according to their severity.
 - **Private repository** (user; P-35): the box gate as the required check, the macOS proof local, the remaining CI minutes measured, CodeQL and branch protection checked on a private repository, then the switch, which is the user's own action. The switch waits for the condition that the sandbox and the box let most CI run in the box and locally; it has no date. Since 2026-12-23 it is prepared by lot 3.12 (REQ-062): Opengrep with our own rules in place of CodeQL, the kernel's checks in the box, and a box that can read a private repository.
 
 <!-- plan-table: W3 -->
@@ -228,8 +229,9 @@ Decided for W3 (2026-12-22, [W2 review](reviews/W2.md#7-rulings-and-decisions)):
 | 3.8 | One state folder per request, one reader, and a `landed` record that names its commit (P-46, agreed by the user; improvement 6; about 4 stories) | at specs | 3.5 | 17 + 2 |
 | 3.9 | Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 3 stories). Stale locks (P-19) are in lot 3.5 since checkpoint A2. The raw outputs of the runs are copied before a clone is deleted | at specs | 3.5 | 17 + 2 |
 | 3.10 | From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code | at specs | 3.8 | 17 + 2 |
-| 3.11 | Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that is cut leaves its dependencies | at specs | 3.6, 3.7, 3.9, 3.10 | 8 + 1 |
+| 3.11 | Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that is cut leaves its dependencies | at specs | 3.6, 3.7, 3.9, 3.10, 3.14 | 8 + 1 |
 | 3.12 | REQ-062 Going private, prepared (user; P-35; 4 stories): `fx check sast`, which runs Opengrep with our own rules in place of CodeQL, the secret, supply-chain, audit and gitleaks checks in the box, and a box that can read a private repository. The user makes the switch. This lot blocks no other lot and is cut first; if W3 runs short, story 4 and stories 1 and 2 come before story 3 | 4 | 3.0 | 17 + 2 |
+| 3.14 | Rehearsal of the installation on a blank Linux machine (user, 2026-12-24; UN-36): by hand, no story, no kernel run. It follows the documents as a newcomer would; the result is the list of gaps, each with a place in W4 or earlier according to its severity. It corrects nothing itself. It starts after lot 3.13 and after the correction of the P0 (ruling R-A2-1) are merged | at specs | — | 0 + 0 |
 <!-- /plan-table -->
 
 A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3.0). Estimates are kernel runs at W2's 4.72 USD a story, gates included, and at W3's measured 6.0 USD for lot 3.5; with steering, about three times that. Lots after A2 are in order of value.
@@ -250,7 +252,7 @@ A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3
 | 3 | 3.10 | goes to W4, as its first kernel lot |
 | 4 | 3.9 | goes to W4 |
 
-The order of 3.7 and 3.10 is a question for the user on that day: 3.10 brings more of "without a session", 3.7 brings measurement and alerts. The user's items on the list, P-6 (3.10) and UN-9, UN-10, UN-12 and P-2 (3.9), never move without telling them.
+The order of 3.7 and 3.10 is a question for the user on that day: 3.10 brings more of "without a session", 3.7 brings measurement and alerts. The user's items on the list, P-6 (3.10) and UN-9, UN-10, UN-12 and P-2 (3.9), never move without telling them. Lot 3.14 (UN-36, the user's decision) is not on the list: it is not cut without telling them.
 
 **Toward the goal**: the chain runs as a service with its own state and events, so work goes on without a person's session. Lot 3.5 brings this up to an open pull request, and lot 3.10 from there to `main` (ruling R-A2-3).
 **Exit**: the close-out review `reviews/W3.md` signed GO by the user.

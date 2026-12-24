@@ -391,7 +391,7 @@ lots:
     summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14"]
     estimate: { build_usd: 8, gates_usd: 1 }
     summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that is cut leaves its dependencies"
   - id: "3.12"
@@ -400,3 +400,8 @@ lots:
     depends_on: ["3.0"]
     estimate: { build_usd: 17, gates_usd: 2 }
     summary: "Going private, prepared (user; P-35; 4 stories): `fx check sast`, which runs Opengrep with our own rules in place of CodeQL, the secret, supply-chain, audit and gitleaks checks in the box, and a box that can read a private repository. The user makes the switch. This lot blocks no other lot and is cut first; if W3 runs short, story 4 and stories 1 and 2 come before story 3"
+  - id: "3.14"
+    wave: W3
+    depends_on: []
+    estimate: { build_usd: 0, gates_usd: 0 }
+    summary: "Rehearsal of the installation on a blank Linux machine (user, 2026-12-24; UN-36): by hand, no story, no kernel run. It follows the documents as a newcomer would; the result is the list of gaps, each with a place in W4 or earlier according to its severity. It corrects nothing itself. It starts after lot 3.13 and after the correction of the P0 (ruling R-A2-1) are merged"
