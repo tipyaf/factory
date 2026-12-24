@@ -2,11 +2,12 @@ import { lstat, readdir, readFile, rename, symlink, writeFile } from "node:fs/pr
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { git as kernelGit } from "../../../src/git/git.ts";
+import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import { takeSnapshot } from "../../../src/loop/scope.ts";
 import { discardChanges } from "../../../src/loop/worktree.ts";
 import { git } from "../../support/story-repo.ts";
-import { put, textOf, withLinkRepo, type LinkRepo } from "../../support/link-repo.ts";
+import { LINK_TARGET, put, textOf, withLinkRepo, type LinkRepo } from "../../support/link-repo.ts";
 
 /** Another repository, with work that no commit holds. */
 async function otherRepository(repo: LinkRepo): Promise<string> {
@@ -60,12 +61,12 @@ describe("the worktree folder itself is a real folder (hotfix after checkpoint A
     });
   });
 
-  it("gives a command no right to move the worktree folder away", async () => {
+  it("starts no agent in a worktree folder replaced by a link", async () => {
     await withLinkRepo(async (repo) => {
-      const run = await runSandboxed("sh", ["-c", `cd /; mv "${repo.worktree}" "$TMPDIR/moved"; ln -s "${repo.outside}" "${repo.worktree}"; echo ran`], repo.worktree, { root: repo.root });
-      expect(run.output).toContain("ran");
-      expect((await lstat(repo.worktree)).isDirectory()).toBe(true);
-      expect(await readdir(repo.worktree)).toContain("docs");
+      await replaced(repo, repo.outside);
+      const run = await runAgentOnce({ root: repo.root, agent: "reviewer", playbook: "", prompt: "", workdir: repo.worktree, writablePaths: [], readOnlyPaths: [], target: LINK_TARGET, step: "review", attempt: 1 });
+      expect(run).toMatchObject({ ok: false, problems: [{ code: "WORKTREE_GIT_TAMPERED" }] });
+      expect(await readdir(repo.outside)).toEqual(["target.txt"]);
     });
   });
 });

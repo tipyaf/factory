@@ -3,7 +3,7 @@ import { lstat, mkdtemp, readdir, readFile, readlink, realpath, rm, unlink } fro
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { git, hooksDirOf } from "../git/git.ts";
+import { git, hooksDirOf, worktreeFolderProblem } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
@@ -245,13 +245,16 @@ export async function removeCommandTempDir(path: string): Promise<void> {
  * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
  * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
  * `root`, the main checkout, comes from the caller and is never guessed from the worktree: without it the command does not run.
- * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command.
+ * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command,
+ * and so does a worktree folder that is no longer a real folder.
  */
 export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string }): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
   const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
   const root = (options as { readonly root?: unknown }).root;
   if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
+  const moved = await worktreeFolderProblem(worktree);
+  if (moved !== undefined) return refuse([moved]);
   const current = await processMode();
   if (current.kind === "refused") return refuse(current.problems);
   const hiddenPaths = options.hidden ?? [];

@@ -19,7 +19,7 @@ import { contextDecision, type ContextAlert } from "../story/context-handoff.ts"
 import { readRunRecords, recordRun } from "../state/runs.ts";
 import type { AgentInput, AgentResult, ContextStop } from "./engine.ts";
 import { readLoopConfig } from "../story/config.ts";
-import { hooksDirOf } from "../git/git.ts";
+import { hooksDirOf, worktreeFolderProblem } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { stopHookCommand } from "../story/red-check.ts";
@@ -188,8 +188,10 @@ async function liveRunOf(input: AgentInput, runner: LiveRun["runner"], timeMs: n
   return { format: 1, name, target: input.target, step: input.step, agent: input.agent, runner, started_at: at, time_limit_ms: timeMs, pid: process.pid, process_start: facts(process.pid).start };
 }
 
-/** Runs one agent once through headless Claude Code, saves its raw output and records the run. */
+/** Runs one agent once through headless Claude Code, saves its raw output and records the run; not in a worktree whose folder is no longer a real folder. */
 export async function runAgentOnce(input: AgentInput, hooks: RunHooks = {}): Promise<AgentResult> {
+  const moved = input.workdir === input.root ? undefined : await worktreeFolderProblem(input.workdir);
+  if (moved !== undefined) return { ok: false, problems: [moved] };
   const readable = await readablePaths(input.root, process.env["PATH"] ?? "");
   const unavailable = sandboxProblems(await agentSandboxInput(agentPathOf(process.env, readable)), "agent");
   if (unavailable.length > 0) return { ok: false, problems: unavailable };
