@@ -44,6 +44,24 @@ export function boxRepo(url: string): { owner: string; repo: string } | null {
   return { owner, repo };
 }
 
+/** The token of the fetch of `url`: `null` unless `url` is the github.com address of the run's repository. */
+export function fetchToken(url: string, run: { readonly owner: string; readonly repo: string }, token: string): string | null {
+  const origin = boxRepo(url);
+  return origin?.owner === run.owner && origin.repo === run.repo ? token : null;
+}
+
+/** The environment of one `git fetch` of `url`: no prompt, no redirect, no credential helper, and the header of `token` for `url` only. */
+export function fetchEnv(url: string, token: string | null): Record<string, string> {
+  const pairs: (readonly [string, string])[] = [
+    ["http.followRedirects", "false"],
+    [`http.${url}.followRedirects`, "false"],
+    ["credential.helper", ""],
+  ];
+  if (token !== null) pairs.push([`http.${url}.extraHeader`, `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`]);
+  const settings = pairs.flatMap(([key, value], n): [string, string][] => [[`GIT_CONFIG_KEY_${String(n)}`, key], [`GIT_CONFIG_VALUE_${String(n)}`, value]]);
+  return Object.fromEntries([["GIT_TERMINAL_PROMPT", "0"], ["GIT_CONFIG_COUNT", String(pairs.length)], ...settings]);
+}
+
 export function boxCloneProblems(path: string): Problem[] {
   return path === BOX_CLONE ? [] : [problem("BOX_CI_CLONE", "run fx box ci in the runner clone", 1)];
 }

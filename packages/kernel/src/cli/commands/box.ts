@@ -15,6 +15,7 @@ import { riskRecordPath, riskRecordReplaceable } from "../../loop/box-guard.ts";
 import { boxGit, runBoxCi, type BoxCiPorts } from "../../loop/box-ci.ts";
 import { boxHostRun, inBox, readReachFile, writeReachFile, type BoxRunOptions, type BoxRunResult } from "../../loop/box-host.ts";
 import { installSpawn, runInstall } from "../../loop/box-install.ts";
+import { kernelPorts } from "../../loop/box-kernel.ts";
 import { runSandboxed } from "../../loop/sandboxed.ts";
 import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
@@ -70,6 +71,13 @@ function ports(repo: { owner: string; repo: string }, sha: string): BoxCiPorts {
         connect: (host, port) => net.connect({ host, port }),
         spawn: installSpawn,
       }),
+    kernel: kernelPorts({
+      platform: process.platform,
+      pnpm: BOX_PNPM,
+      home: os.homedir(),
+      proxyDir: `${BOX_WORK_PARENT}/${sha}.proxy`,
+      connect: (host, port) => net.connect({ host, port }),
+    }),
     async runCheck(check, work, projectText) {
       const result = await runSandboxed(check.command, [], work, boxCheckOptions(work, check, projectText));
       return { code: result.code, timedOut: result.timedOut === true };

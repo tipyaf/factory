@@ -4,6 +4,8 @@ import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, un
 import { isAbsolute, join } from "node:path";
 import {
   checkStatus,
+  fetchEnv,
+  fetchToken,
   gateStatus,
   installConfigProblems,
   lockfileProblems,
@@ -16,10 +18,12 @@ import {
   type BoxState,
   type BoxStatus,
 } from "../check/box-ci.ts";
-import { parseBoxChecks, type BoxCheck } from "../check/box-checks.ts";
+import { parseBoxChecks, type BoxCheck, type KernelCheck } from "../check/box-checks.ts";
+import { kernelCheckStatus } from "../check/box-kernel.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
+import { runKernelCheck, type KernelCheckPorts } from "./box-kernel.ts";
 
 export type { BoxStatus } from "../check/box-ci.ts";
 
@@ -36,6 +40,8 @@ export interface BoxCiPorts {
   post(status: BoxStatus, token: string): Promise<{ ok: true } | { problems: Problem[] }>;
   install(work: string, store: string): Promise<{ code: number; timedOut: boolean; tunnels: number; refused: number }>;
   runCheck(check: BoxCheck, work: string, projectText: string): Promise<{ code: number; timedOut: boolean }>;
+  /** Needed when `main` declares kernel checks. */
+  kernel?: KernelCheckPorts;
   now(): string;
   bootId(): string;
   pidAlive(pid: number): boolean;
@@ -53,10 +59,10 @@ const RECORD_NAME = "factory-box-ci.jsonl";
 const MAX_LOCKFILE = 4194304;
 const CONFIG_TREE_MODES = ["100644", "100755"];
 
-/** Runs git in `cwd` with the kernel's safety arguments; never throws on a non-zero exit. */
-export function boxGit(args: readonly string[], cwd: string): Promise<{ code: number; stdout: string }> {
+/** Runs git in `cwd` with the kernel's safety arguments, `env` added for this call; never throws on a non-zero exit. */
+export function boxGit(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>): Promise<{ code: number; stdout: string }> {
   return new Promise((resolve) => {
-    execFile("git", [...gitSafetyArgs("/dev/null"), ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+    execFile("git", [...gitSafetyArgs("/dev/null"), ...args], { cwd, maxBuffer: 64 * 1024 * 1024, ...(env === undefined ? {} : { env: { ...process.env, ...env } }) }, (error, stdout) => {
       resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout });
     });
   });
@@ -92,6 +98,8 @@ interface Context {
   recording: boolean;
   main: string;
   checks: readonly BoxCheck[];
+  kernelChecks: readonly KernelCheck[];
+  kernelProblems: Problem[];
   install: { tunnels: number; refused: number } | null;
   states: Map<string, BoxState>;
   resultsGid: number;
@@ -243,6 +251,8 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     recording: false,
     main: "",
     checks: [],
+    kernelChecks: [],
+    kernelProblems: [],
     install: null,
     states: new Map(),
     resultsGid: -1,
@@ -269,8 +279,10 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   const unsafe = await checkResults(results, ctx);
   if (unsafe.length > 0) return { exit: 2, problems: unsafe };
 
-  if ((await boxGit(["fetch", "--no-tags", "--prune", "origin"], clone)).code !== 0) {
-    return { exit: 2, problems: [problem("BOX_CI_FETCH", "git fetch origin failed", 1)] };
+  const url = (await readOut(["remote", "get-url", "origin"], clone))?.trim() ?? "";
+  const env = fetchEnv(url, fetchToken(url, input.repo, token.token));
+  if ((await boxGit(["fetch", "--no-tags", "--prune", "--no-auto-maintenance", "origin"], clone, env)).code !== 0) {
+    return { exit: 2, problems: [problem("BOX_CI_FETCH", 'git fetch origin failed; a private repository needs a token with "Contents: Read-only"', 1)] };
   }
   const mainOut = await readOut(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"], clone);
   if (mainOut === null) return { exit: 2, problems: [problem("BOX_CI_NO_MAIN", "origin has no main branch", 1)] };
@@ -279,7 +291,11 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
 
   const parsed = parseBoxChecks((await readOut(["show", `${main}:box/checks.yaml`], clone)) ?? "");
   if (parsed.problems !== undefined) return { exit: 2, problems: parsed.problems.map((item) => problem(item.code, item.message, 1)) };
-  const { branches, checks } = parsed;
+  const { branches, checks, kernelChecks } = parsed;
+  const kernel = ports.kernel;
+  if (kernelChecks.length > 0 && kernel === undefined) {
+    return { exit: 2, problems: [problem("BOX_CI_ERROR", "main declares kernel checks and there is no way to run them", 1)] };
+  }
   const refs = (await readOut(["cat-file", "-e", `${sha}^{commit}`], clone)) === null ? [] : ((await readOut(["branch", "-r", "--contains", sha, "--format=%(refname)"], clone)) ?? "").split("\n");
   if (!onAllowedBranch(refs, branches)) {
     return { exit: 2, problems: [problem("BOX_CI_NOT_ON_BRANCH", `${sha} is on no allowed branch of origin`, 1)] };
@@ -287,6 +303,7 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
 
   ctx.main = main;
   ctx.checks = checks;
+  ctx.kernelChecks = kernelChecks;
   ctx.recording = true;
   const token_ = token.token;
   const post = async (status: BoxStatus): Promise<void> => {
@@ -296,18 +313,19 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
     if (id !== "gate") ctx.states.set(id, status.state);
   };
   const gate = (state: BoxState, description: string): BoxStatus => ({ state, context: "factory-box/gate", description });
-  const onEach = async (state: BoxState, description: string): Promise<void> => {
-    for (const check of checks) await post({ state, context: `factory-box/${check.id}`, description });
+  const onEach = async (state: BoxState, description: string, list: readonly { readonly id: string }[]): Promise<void> => {
+    for (const check of list) await post({ state, context: `factory-box/${check.id}`, description });
   };
+  const all = [...kernelChecks, ...checks];
   /** Posts the checks as not run, then the gate failed with `description`. */
-  const refuse = async (reason: string, description: string, problems: Problem[]): Promise<BoxCiOutcome> => {
-    await onEach("error", reason);
+  const refuse = async (reason: string, description: string, problems: Problem[], list: readonly { readonly id: string }[] = all): Promise<BoxCiOutcome> => {
+    await onEach("error", reason, list);
     await post(gate("failure", description));
     return { exit: 1, problems };
   };
 
   await post(gate("pending", "running"));
-  await onEach("pending", "running");
+  await onEach("pending", "running", all);
 
   const behind = await boxGit(["merge-base", "--is-ancestor", main, sha], clone);
   if (behind.code === 1) return refuse("not run: behind main", `behind main ${m7}`, []);
@@ -345,7 +363,7 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
     return { exit: 2, problems: [problem("BOX_CI_WORK_UNSAFE", `${workParent} must be a 0700 folder of this user`, 1)] };
   }
   ctx.workChecked = true;
-  const own = new Set([sha, `${sha}.store`, `${sha}.proxy`]);
+  const own = new Set([sha, `${sha}.store`, `${sha}.proxy`, `${sha}.kernel`]);
   const remove = ports.remove ?? removeTree;
   for (const entry of await readdir(workParent)) {
     // Only this commit's own folders must be gone before the run; another commit's leftover is kept as a problem and the run goes on.
@@ -353,6 +371,14 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
       if (own.has(entry)) throw error;
       ctx.leftovers.push(problem("BOX_CI_CLEANUP", `${join(workParent, entry)} could not be removed: ${reason(error)}`, 1));
     });
+  }
+  if (kernel !== undefined) {
+    const target = { sha, main, clone, folder: join(workParent, `${sha}.kernel`), today: ports.now().slice(0, 10) };
+    for (const check of kernelChecks) {
+      const result = await runKernelCheck(check, target, kernel);
+      ctx.kernelProblems.push(...result.problems);
+      await post(kernelCheckStatus(check, result));
+    }
   }
   const work = join(workParent, sha);
   const store = join(workParent, `${sha}.store`);
@@ -366,13 +392,13 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
 
   const installed = await ports.install(work, store);
   ctx.install = { tunnels: installed.tunnels, refused: installed.refused };
-  if (installed.code !== 0 || installed.timedOut) return refuse("not run: install failed", `install failed on main ${m7}`, []);
+  if (installed.code !== 0 || installed.timedOut) return refuse("not run: install failed", `install failed on main ${m7}`, [], checks);
 
   for (const check of checks) {
     const status = checkStatus(await ports.runCheck(check, work, projectText), check);
     await post(status);
   }
-  const final = gateStatus(checks.map((check) => ctx.states.get(check.id) ?? "pending"), main);
+  const final = gateStatus(all.map((check) => ctx.states.get(check.id) ?? "pending"), main);
   await post(final);
   return { exit: final.state === "success" ? 0 : 1, problems: [] };
 }
@@ -393,9 +419,9 @@ async function writeResults(file: string, line: string, ctx: Context): Promise<v
 /** Step 14: removes the work folders, appends the record, then removes the lock. */
 async function end(input: BoxCiInput, ports: BoxCiPorts, ctx: Context, outcome: BoxCiOutcome): Promise<BoxCiOutcome> {
   const { sha, clone, workParent, results } = input;
-  const problems = [...outcome.problems, ...ctx.leftovers];
+  const problems = [...outcome.problems, ...ctx.kernelProblems, ...ctx.leftovers];
   if (ctx.workChecked) {
-    for (const path of [join(workParent, sha), join(workParent, `${sha}.store`), join(workParent, `${sha}.proxy`)]) {
+    for (const path of [join(workParent, sha), join(workParent, `${sha}.store`), join(workParent, `${sha}.proxy`), join(workParent, `${sha}.kernel`)]) {
       await (ports.remove ?? removeTree)(path).catch((error: unknown) => {
         problems.push(problem("BOX_CI_CLEANUP", `${path} could not be removed: ${reason(error)}`, 1));
       });
@@ -410,7 +436,7 @@ async function end(input: BoxCiInput, ports: BoxCiPorts, ctx: Context, outcome: 
       main: ctx.main,
       result,
       install: ctx.install,
-      checks: ctx.checks.map((check) => ({ id: check.id, state: ctx.states.get(check.id) ?? "pending" })),
+      checks: [...ctx.kernelChecks, ...ctx.checks].map((check) => ({ id: check.id, state: ctx.states.get(check.id) ?? "pending" })),
     })}\n`;
     const targets: readonly [string, () => Promise<void>][] = [
       [join(clone, ".git", RECORD_NAME), () => appendFile(join(clone, ".git", RECORD_NAME), line)],
