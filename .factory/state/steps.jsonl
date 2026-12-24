@@ -3325,3 +3325,13 @@
 {"at":"2026-12-24T18:07:34.868Z","level":"L1","target":"REQ-068","step":"verify","run_id":"run-20261224T180734769Z-0000","stage":"architecture","result":"fail"}
 {"at":"2026-12-24T18:09:43.256Z","level":"L1","target":"REQ-068","step":"verify","run_id":"run-20261224T180942999Z-0000","stage":"architecture","result":"fail"}
 {"at":"2026-12-24T18:11:22.282Z","level":"L1","target":"REQ-068","step":"verify","run_id":"run-20261224T181122198Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-24T18:13:36.872Z","level":"L1","target":"REQ-068/S-3","step":"verify","run_id":"run-20261224T181336746Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-24T18:13:37.038Z","level":"L1","target":"REQ-068/S-2","step":"verify","run_id":"run-20261224T181336899Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-24T18:14:33.118Z","level":"L1","target":"REQ-068/S-5","step":"alert","run_id":"run-20261224T181433118Z-0000","run_step":"verify","metric":"duration_ms","value":165416,"threshold":142139.5}
+{"at":"2026-12-24T18:14:33.348Z","level":"L1","step":"context_alert","target":"REQ-068/S-5","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261224T181433118Z-0000, turn 7, size 91284"}
+{"at":"2026-12-24T18:14:33.358Z","level":"L1","target":"REQ-068/S-5","step":"verify","run_id":"run-20261224T181433118Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-24T18:14:36.134Z","level":"L1","target":"REQ-068/S-4","step":"alert","run_id":"run-20261224T181436134Z-0000","run_step":"verify","metric":"duration_ms","value":168941,"threshold":142139.5}
+{"at":"2026-12-24T18:14:36.262Z","level":"L1","step":"context_alert","target":"REQ-068/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261224T181436134Z-0000, turn 7, size 92432"}
+{"at":"2026-12-24T18:14:36.267Z","level":"L1","target":"REQ-068/S-4","step":"verify","run_id":"run-20261224T181436134Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-24T18:14:41.209Z","level":"L1","target":"REQ-068/S-1","step":"alert","run_id":"run-20261224T181441209Z-0000","run_step":"verify","metric":"duration_ms","value":173406,"threshold":142139.5}
+{"at":"2026-12-24T18:14:41.405Z","level":"L1","target":"REQ-068/S-1","step":"verify","run_id":"run-20261224T181441209Z-0000","stage":"specs","result":"fail"}
