@@ -1,5 +1,5 @@
-import { lstat, mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { join } from "node:path";
 import { projectLevel } from "../cli/commands/gate.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { problem } from "../spec/common.ts";
@@ -10,6 +10,7 @@ import { amendLines, regatedList } from "../story/amend.ts";
 import { appendAnswer, ASK_PROMPT, chooseAnswer, decidedWithoutYou, DESIGN_MAX_TURNS, GATE_REASON, inNumberOrder, openMessage, renderQuestion, turnLine } from "../story/design-session.ts";
 import { amendSpec } from "./amend.ts";
 import { runDesigner } from "./designer.ts";
+import { writeInside } from "./inside.ts";
 import { recorded } from "./util.ts";
 
 export interface DesignSessionInput {
@@ -102,8 +103,7 @@ export async function runDesignSession(input: DesignSessionInput): Promise<Desig
       const typed = await input.ask(ASK_PROMPT);
       if (typed === undefined) return { problems: [failure("DESIGN_SESSION_ABORTED", `the session ended before every question was answered; run fx design ${request} again`)] };
       const text = appendAnswer({ request, text: await nodeFs.readText(answersPath), question: question.id, ...chooseAnswer(question, typed) });
-      await mkdir(dirname(answersPath), { recursive: true });
-      await writeFile(answersPath, text);
+      await writeInside(await realpath(root), `.factory/requests/${request}/dossier/answers.md`, text);
     }
 
     const run = await runDesigner({ root, request, turn, ...(input.followAny === undefined ? {} : { followAny: input.followAny }) });

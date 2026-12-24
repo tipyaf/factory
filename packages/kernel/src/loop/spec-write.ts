@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -15,6 +15,7 @@ import { readLoopConfig } from "../story/config.ts";
 import { pathsOutsideWritable, SPEC_WRITER_POLICY } from "../story/spec-stage.ts";
 import { checklistProblems, protectedChanges, specWritablePaths, specWritePlan, specWritePrompt } from "../story/spec-write.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
+import { writeInside } from "./inside.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { amendSpec } from "./amend.ts";
@@ -159,8 +160,7 @@ async function runSpecWriter(root: string, request: string, before: string, plan
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
-    await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
-    await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
+    await writeInside(worktree, `.factory/requests/${request}/request.md`, before);
     return await runInWorktree(root, request, before, worktree, planText);
   } catch (error) {
     return { written: [], problems: [failure("SPEC_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
