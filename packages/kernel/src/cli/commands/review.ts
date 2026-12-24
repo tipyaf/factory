@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { examine, type ReadVersion } from "../../check/review-examine.ts";
-import { conform, type Envelope, type OpenFinding, type Review, type ReviewRecord, type ReviewResult } from "../../check/review-shape.ts";
+import { conform, type Answers, type Envelope, type OpenFinding, type Review, type ReviewRecord, type ReviewResult } from "../../check/review-shape.ts";
 import { hunkLines, namedTexts, textLines } from "../../check/review-subject.ts";
 import { blockingLines, decide, displayed, harmless, reviewReport, verdictLine, type ChangedLines } from "../../check/review-verdict.ts";
 import { blobText, buildReview, changeDiff, type BuildInput, type ReviewInputs } from "../../loop/review-inputs.ts";
@@ -96,15 +96,36 @@ function shaped(schema: unknown, name: string, text: string, path: string): unkn
   return checked.value;
 }
 
+interface Earlier {
+  readonly previous: readonly ReviewRecord[];
+  readonly answers: Answers | null;
+}
+
+/** The earlier records, oldest first, and the answers, as `prepare` wrote them in the folder. */
+async function earlierRounds(folder: string, schema: unknown, envelope: Envelope): Promise<Earlier> {
+  if (envelope.round === 1) return { previous: [], answers: null };
+  const read = async (name: string, shape: string): Promise<unknown> => {
+    const path = join(folder, name);
+    return shaped(schema, shape, await inputText(path), path);
+  };
+  const rounds = (await readdir(folder))
+    .flatMap((name) => /^previous-(\d+)\.json$/.exec(name)?.[1] ?? [])
+    .sort((left, right) => Number(left) - Number(right));
+  if (rounds.length === 0) throw stop("REVIEW_INPUT", `${folder} has no record of an earlier round`);
+  const previous: ReviewRecord[] = [];
+  for (const round of rounds) previous.push((await read(`previous-${round}.json`, "record")) as ReviewRecord);
+  return { previous, answers: envelope.answers_sha256 === null ? null : ((await read("answers.json", "answers")) as Answers) };
+}
+
 /** The problems of `examine` and the findings still open, with the texts of both versions read from the repository. */
-async function examined(root: string, envelope: Envelope, review: Review, path: string): Promise<ReadonlyMap<string, OpenFinding>> {
+async function examined(root: string, envelope: Envelope, review: Review, path: string, earlier: Earlier): Promise<ReadonlyMap<string, OpenFinding>> {
   const texts = new Map<string, readonly string[]>();
   for (const { version, file } of namedTexts(review)) {
     const text = await blobText(root, version === "head" ? envelope.head : envelope.merge_base, file);
     if (text !== undefined) texts.set(`${version}\0${file}`, textLines(text));
   }
   const read: ReadVersion = (version, file) => texts.get(`${version}\0${file}`);
-  const result = examine({ envelope, review, previous: [], answers: null, read });
+  const result = examine({ envelope, review, ...earlier, read });
   if (result.problems.length > 0) throw new Stop(result.problems.map((item) => ({ ...item, path })), EXIT.problems);
   return result.open;
 }
@@ -169,7 +190,8 @@ async function lint(values: Values): Promise<Done> {
   const checked = conform(schema, "envelope", envelope);
   if ("problems" in checked) throw new Stop(checked.problems);
   const review = shaped(schema, "review", text, path) as Review;
-  await examined(root, checked.value as Envelope, review, path);
+  const read = checked.value as Envelope;
+  await examined(root, read, review, path, await earlierRounds(folder, schema, read));
   const unread = review.files.filter((file) => file.read === "not_reviewed").length;
   return { exit: EXIT.ok, text: `valid, ${String(unread)} files not reviewed\n`, keys: { not_reviewed: unread } };
 }
@@ -226,7 +248,7 @@ async function check(values: Values): Promise<Done> {
   let openFindings: ReadonlyMap<string, OpenFinding>;
   try {
     review = shaped(schema, "review", text, path) as Review;
-    openFindings = await examined(root, envelope, review, path);
+    openFindings = await examined(root, envelope, review, path, { previous: [], answers: null });
   } catch (error) {
     throw error instanceof Stop ? new Stop(error.problems) : error;
   }

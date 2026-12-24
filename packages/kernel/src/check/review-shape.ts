@@ -55,6 +55,29 @@ export interface TestProof {
   readonly caught_by: { readonly test: string } | { readonly finding: string } | { readonly criterion: string };
 }
 
+export interface Recheck {
+  readonly id: string;
+  readonly result: "closed" | "open" | "withdrawn" | "stands" | "cannot_tell";
+  readonly evidence: string;
+  readonly where?: Place;
+  readonly proof?: { readonly command: string; readonly exit: number; readonly output: string; readonly breaks?: string };
+}
+
+export interface MissedLow {
+  readonly where: Place;
+  readonly text: string;
+}
+
+export interface Answer {
+  readonly id: string;
+  readonly answer: "corrected" | "disputed" | "left";
+}
+
+export interface Answers {
+  readonly format: 1;
+  readonly answers: readonly Answer[];
+}
+
 export interface Review {
   readonly format: 1;
   readonly summary: string;
@@ -64,8 +87,8 @@ export interface Review {
   readonly test_proofs: readonly TestProof[];
   readonly claims: readonly Claim[];
   readonly not_verified: readonly string[];
-  readonly rechecks?: readonly unknown[];
-  readonly missed_low?: readonly unknown[];
+  readonly rechecks?: readonly Recheck[];
+  readonly missed_low?: readonly MissedLow[];
 }
 
 export interface ReviewFile {

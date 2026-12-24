@@ -6,10 +6,12 @@ import {
   cleanReview,
   CRITERION,
   edited,
+  goResult,
   HEAD,
   incompleteReview,
   openFindings,
   reviewEnvelope,
+  reviewRecord,
   sessionLog,
   STORY_FILE,
   TEST_FILE,
@@ -27,21 +29,7 @@ function decided(review: Json, changes: Json = {}): Result {
   return decide(input as Parameters<typeof decide>[0]);
 }
 
-const GO = {
-  verdict: "GO",
-  blocking: [],
-  to_settle: [],
-  accepted: [],
-  decided_by_user: [],
-  low: [],
-  not_covered: [],
-  not_seen: [],
-  not_displayed: [],
-  records_broken: [],
-  unfinished: false,
-  undecided: [],
-  came_back: [],
-};
+const GO = goResult();
 
 /** The valid review with one finding only, changed by `changes`. */
 function withFinding(changes: Json): Json {
@@ -216,5 +204,50 @@ describe("REQ-068/S-1 the verdict", () => {
     const before = text.slice(0, text.indexOf("marker"));
     expect(text).toContain("marker");
     expect(before).toMatch(/\bdata\b/i);
+  });
+});
+
+describe("REQ-068/S-3 a class that comes back", () => {
+  const CLASS = "unproven-behaviour";
+  const [FIRST] = validReview()["findings"] as [Json];
+  const SECOND: Json = { ...FIRST, id: "R2-1", origin: "this_round" };
+  const EARLIER = reviewRecord({ review: withFinding({}), open: [{ finding: FIRST, since: 1, result: "new" }], result: goResult({ verdict: "NO-GO", to_settle: ["R1-1"] }) });
+
+  /** Decides round 2 with the findings that it reports; `open` holds them and those of round 1 that stayed open. */
+  function second(findings: readonly Json[], stayed: readonly Json[] = [], previous: readonly Json[] = [EARLIER]): Result {
+    const rechecks = [{ id: "R1-1", result: stayed.length > 0 ? "open" : "closed", evidence: "The test was read." }];
+    const review = { ...cleanReview(), findings, rechecks, missed_low: [] };
+    const open = new Map<string, Json>([
+      ...stayed.map((finding) => [String(finding["id"]), { finding, since: 1, result: "open" }] as const),
+      ...findings.map((finding) => [String(finding["id"]), { finding, since: 2, result: "new" }] as const),
+    ]);
+    return decided(review, { envelope: reviewEnvelope({ round: 2 }), open, previous });
+  }
+
+  it("REQ-068/S-3/AC-4 names the class of a new finding that an earlier round reported too, and the report prints it", () => {
+    const refused = { ...GO, verdict: "NO-GO" };
+    const result = second([SECOND]);
+    expect(result).toEqual({ ...refused, to_settle: ["R2-1"], came_back: [CLASS] });
+    // Two findings of the class, one of them high, name it once; a record between the two rounds hides nothing.
+    const twice = second([SECOND, { ...SECOND, id: "R2-2", severity: "high" }], [], [EARLIER, reviewRecord({ envelope: reviewEnvelope({ round: 2 }) })]);
+    expect(twice).toEqual({ ...refused, blocking: ["R2-2"], to_settle: ["R2-1"], came_back: [CLASS] });
+
+    const report = (came_back: readonly string[]): string[] => {
+      const shown = { ...result, came_back };
+      const record: object = reviewRecord({ envelope: reviewEnvelope({ round: 2 }), result: shown });
+      return reviewReport(record as Parameters<typeof reviewReport>[0], shown).split("\n");
+    };
+    const without = report([]);
+    expect(report([CLASS]).filter((line) => !without.includes(line)).join("\n")).toContain(CLASS);
+  });
+
+  it("REQ-068/S-3/AC-4 names no class for a finding that only stayed open, a low one or another class", () => {
+    // The class that comes back is named, so an empty list below is a decision.
+    expect(second([SECOND]).came_back).toEqual([CLASS]);
+    expect(second([], [FIRST])).toEqual({ ...GO, verdict: "NO-GO", to_settle: ["R1-1"] });
+    expect(second([{ ...SECOND, severity: "low" }])).toEqual({ ...GO, low: ["R2-1"] });
+    expect(second([{ ...SECOND, class: "wrong-logic" }]).came_back).toEqual([]);
+    const low = reviewRecord({ review: withFinding({ severity: "low" }) });
+    expect(second([SECOND], [], [low]).came_back).toEqual([]);
   });
 });

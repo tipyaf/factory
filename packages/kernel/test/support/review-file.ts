@@ -158,6 +158,40 @@ export function openFindings(review: Json): Map<string, Json> {
   return new Map((review["findings"] as Json[]).map((finding) => [String(finding["id"]), { finding, since: 1, result: "new" }]));
 }
 
+/** The result of a GO without a note, with `changes`. */
+export function goResult(changes: Json = {}): Json {
+  return {
+    verdict: "GO",
+    blocking: [],
+    to_settle: [],
+    accepted: [],
+    decided_by_user: [],
+    low: [],
+    not_covered: [],
+    not_seen: [],
+    not_displayed: [],
+    records_broken: [],
+    unfinished: false,
+    undecided: [],
+    came_back: [],
+    ...changes,
+  };
+}
+
+/** What is kept of an earlier round: a finished review without a finding, with `changes`. */
+export function reviewRecord(changes: Json = {}): Json {
+  return {
+    format: 1,
+    envelope: reviewEnvelope(),
+    review: cleanReview(),
+    open: [],
+    result: goResult(),
+    seen: { finished: true, not_seen: [], not_displayed: [] },
+    made_by: "hand",
+    ...changes,
+  };
+}
+
 const jsonl = (events: readonly Json[]): string => events.map((event) => `${JSON.stringify(event)}\n`).join("");
 
 interface ToolCall {

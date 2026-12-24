@@ -5,9 +5,8 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { conform } from "../../../src/check/review-shape.ts";
 import { buildReview } from "../../../src/loop/review-inputs.ts";
-import type { Problem } from "../../../src/spec/read.ts";
 import { commitOnBranch } from "../../support/integration-commit.ts";
-import { edited, reviewSchema, SCHEMA_PATH, schemaText, sessionLog, STORY_FILE, type Json } from "../../support/review-file.ts";
+import { edited, goResult, reviewRecord, reviewSchema, SCHEMA_PATH, schemaText, sessionLog, STORY_FILE, type Json } from "../../support/review-file.ts";
 import { fx, git } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
@@ -304,12 +303,9 @@ describe("REQ-068/S-1 fx review", () => {
     });
   });
 
-  it("REQ-068/S-1/AC-4 buildReview refuses round 2, and finds a state record that lost a line", async () => {
+  it("REQ-068/S-1/AC-4 buildReview finds a state record that lost a line", async () => {
     await withRepo(async (repo) => {
       const { root, base } = repo;
-      const second = await buildReview(buildInput(repo, { round: 2 }));
-      expect("problems" in second ? second.problems.map((item: Problem) => item.code) : "no problem").toEqual(["REVIEW_ROUND"]);
-
       await git(["branch", "records", base], root);
       const head = await commitOnBranch(root, { [RECORD_FILE]: '{"n":2}\n' }, "records", "lose a record");
       const built = await buildReview(buildInput(repo, { head }));
@@ -326,6 +322,185 @@ describe("REQ-068/S-1 fx review", () => {
       const bytes = await buildReview(buildInput(repo, { main: before, head: after }));
       if ("problems" in bytes) throw new Error(JSON.stringify(bytes.problems));
       expect(bytes.envelope.records_broken.map((item: { readonly path: string }) => item.path)).toEqual([RECORD_FILE]);
+    });
+  });
+});
+
+const NOTES_FILE = "docs/notes.md";
+const PLAN_FILE = "docs/plan.md";
+const DOCUMENTS = [GUIDE_FILE, NOTES_FILE, PLAN_FILE];
+const MAIN_SOURCE = "packages/kernel/src/other.ts";
+const NOTES_LINE = "Halve an even number, or an odd one.";
+const DOUBT = "The guide may promise too much.";
+
+const documentsReview = (files: readonly Json[], changes: Json = {}): Json => ({
+  format: 1,
+  summary: "Three documents speak of the half.",
+  guarantees: [{ guarantee: "The documents agree.", tried: [{ input: "the word half", result: "the same in each" }] }],
+  files,
+  findings: [],
+  test_proofs: [],
+  claims: [],
+  not_verified: [],
+  ...changes,
+});
+
+const read = (path: string, changes: Json = {}): Json => ({ path, read: "reviewed", result: "no_defect", ...changes });
+
+interface Rounds {
+  readonly repo: Repo;
+  /** The tip of `trunk`, the main branch of these rounds, when round 1 was made. */
+  readonly trunk: string;
+  readonly first: string;
+  /** Builds a review of a head; an input that cannot be used is an error. */
+  readonly build: (changes: Json) => Promise<{ readonly envelope: Json; readonly files: ReadonlyMap<string, Uint8Array> }>;
+  /** Writes the files of a build in a new folder; returns `lint` on a review written there, or on its `start.json`. */
+  readonly linter: (files: ReadonlyMap<string, Uint8Array>) => Promise<(review?: Json) => Promise<RunResult>>;
+}
+
+/** A change of three documents, on a branch `documents` that starts at `trunk`. */
+async function withRounds(fn: (rounds: Rounds) => Promise<void>): Promise<void> {
+  await withRepo(async (repo) => {
+    const { root, main, path, review } = repo;
+    await git(["branch", "trunk", main], root);
+    const trunk = await commitOnBranch(root, { [NOTES_FILE]: "# Notes\nHalve a number.\n", [PLAN_FILE]: "# Plan\nHalve it one day.\n" }, "trunk", "two documents");
+    await git(["branch", "documents", trunk], root);
+    const change = { [GUIDE_FILE]: "# Guide\nHalve every number.\n", [NOTES_FILE]: "# Notes\nHalve an even number.\n", [PLAN_FILE]: "# Plan\nHalve it today.\n" };
+    const first = await commitOnBranch(root, change, "documents", "the change");
+    await fn({
+      repo,
+      trunk,
+      first,
+      build: async (changes) => {
+        const built = await buildReview(buildInput(repo, changes));
+        if ("problems" in built) throw new Error(JSON.stringify(built.problems));
+        const envelope: object = built.envelope;
+        return { envelope: envelope as Json, files: built.files };
+      },
+      linter: async (files) => {
+        const folder = path("prepared/later");
+        await mkdir(folder);
+        for (const [name, bytes] of files) await writeFile(join(folder, name), bytes);
+        return async (value) => {
+          const file = value === undefined ? join(folder, "start.json") : path("session/review.json");
+          if (value !== undefined) await writeFile(file, JSON.stringify(value));
+          return review(["lint", "--repo", root, "--input", folder, "--review", file]);
+        };
+      },
+    });
+  });
+}
+
+/** The record of round 1: the guide `seen_not_reported` or read, and a medium finding on the notes. */
+function firstRecord(envelope: Json, guide: Json): Json {
+  const finding = {
+    id: "R1-1",
+    severity: "medium",
+    class: "false-statement",
+    title: "An odd number has a half too",
+    where: [{ file: NOTES_FILE, line: 2, quote: "Halve an even number." }],
+    problem: "The notes speak of even numbers only.",
+    proof: { read: "The source halves every number." },
+    expected: "The notes speak of odd numbers too.",
+    closed_when: "The notes name an odd number.",
+    status: "confirmed",
+  };
+  const notCovered = guide["result"] === "seen_not_reported" ? [GUIDE_FILE] : [];
+  return reviewRecord({
+    envelope,
+    review: documentsReview([guide, read(NOTES_FILE, { result: "reported" }), read(PLAN_FILE)], { findings: [finding] }),
+    open: [{ finding, since: 1, result: "new" }],
+    result: goResult({ verdict: "NO-GO", to_settle: ["R1-1"], not_covered: notCovered }),
+  });
+}
+
+const textOf = (files: ReadonlyMap<string, Uint8Array>, name: string): string => {
+  const bytes = files.get(name);
+  if (bytes === undefined) throw new Error(`no file ${name}`);
+  return Buffer.from(bytes).toString("utf8");
+};
+const said = ({ code, stdout }: RunResult): unknown[] => [code, stdout.trim()];
+
+describe("REQ-068/S-3 a second round", () => {
+  it("REQ-068/S-3/AC-5 reads again what was corrected, put back or seen, and nothing that came from main", async () => {
+    await withRounds(async ({ repo, trunk, first, build, linter }) => {
+      const { root } = repo;
+      const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE, { result: "seen_not_reported", seen: DOUBT }));
+      expect(conform(reviewSchema(), "record", record)).toEqual({ value: record });
+
+      const main = await commitOnBranch(root, { [MAIN_SOURCE]: "export const other = 1;\n" }, "trunk", "a new source file");
+      const corrected = await commitOnBranch(root, { [NOTES_FILE]: `# Notes\n${NOTES_LINE}\n`, [PLAN_FILE]: "# Plan\nHalve it one day.\n" }, "documents", "the correction");
+      const tree = await git(["merge-tree", "--write-tree", corrected, main], root);
+      const head = await git(["commit-tree", tree, "-p", corrected, "-p", main, "-m", "join main"], root);
+      const answers = { format: 1, answers: [{ id: "R1-1", print: "0d".repeat(32), answer: "corrected", commit: corrected, changed: "The notes name an odd number." }] };
+      const { envelope, files } = await build({ main, head, round: 2, previous: [record], answers });
+
+      expect([...(envelope["files_to_cover"] as string[])].sort()).toEqual(DOCUMENTS);
+      const changed = (envelope["changed_files"] as Json[]).map((file) => [file["path"], file["kind"], file["change"]].join(" "));
+      expect(changed.sort()).toEqual([`${GUIDE_FILE} document modified`, `${NOTES_FILE} document modified`, `${PLAN_FILE} document reverted`]);
+      expect([envelope["review_kind"], envelope["targets"], envelope["merge_base"], envelope["round"]]).toEqual(["documents", [], main, 2]);
+      expect(JSON.stringify(envelope)).not.toContain(MAIN_SOURCE);
+
+      const correction = textOf(files, "correction.diff");
+      expect(correction).toContain(`+${NOTES_LINE}`);
+      expect(correction).toContain("+Halve it one day.");
+      for (const path of [GUIDE_FILE, MAIN_SOURCE]) expect(correction).not.toContain(path);
+      const [previousText, answersText] = [textOf(files, "previous-1.json"), textOf(files, "answers.json")];
+      expect([JSON.parse(previousText), JSON.parse(answersText)]).toEqual([record, answers]);
+      expect([envelope["previous"], envelope["answers_sha256"]]).toEqual([{ head: first, record_sha256: sha256(previousText) }, sha256(answersText)]);
+
+      const start = JSON.parse(textOf(files, "start.json")) as Json;
+      expect([start["rechecks"], start["missed_low"]]).toEqual([[], []]);
+      const unread = [...(start["files"] as Json[])].sort((left, right) => (String(left["path"]) < String(right["path"]) ? -1 : 1));
+      expect(unread).toEqual(DOCUMENTS.map((path) => ({ path, read: "not_reviewed", why: "not read yet" })));
+
+      const lint = await linter(files);
+      expect(said(await lint())).toEqual([0, "valid, 3 files not reviewed"]);
+      const recheck = { id: "R1-1", result: "closed", evidence: "The notes name it.", where: { file: NOTES_FILE, line: 2, quote: NOTES_LINE } };
+      const whole = documentsReview([read(GUIDE_FILE, { earlier_note: "The guide is right." }), read(NOTES_FILE), read(PLAN_FILE)], { rechecks: [recheck], missed_low: [] });
+      expect(said(await lint(whole))).toEqual([0, "valid, 0 files not reviewed"]);
+
+      // `lint` reads the earlier record and the answers from the folder.
+      for (const [path, next, code] of [
+        ["files[0].earlier_note", undefined, "REVIEW_FILES"],
+        ["rechecks", [], "REVIEW_RECHECK"],
+      ] as const) {
+        const refused = await lint(edited(whole, path, next));
+        expect(refused.code, path).not.toBe(0);
+        expect(refused.stdout + refused.stderr, path).toMatch(new RegExp(`^\\S+:\\d+ ${code} \\S`, "m"));
+      }
+    });
+  });
+
+  it("REQ-068/S-3/AC-5 gives no file for a dispute on the same head, and still asks a guarantee and the recheck", async () => {
+    await withRounds(async ({ trunk, first, build, linter }) => {
+      const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE));
+      const answers = { format: 1, answers: [{ id: "R1-1", print: "0d".repeat(32), answer: "disputed", evidence: "The guide speaks of odd numbers." }] };
+      const { envelope, files } = await build({ main: trunk, head: first, round: 2, previous: [record], answers });
+      expect(envelope["files_to_cover"]).toEqual([]);
+      expect((JSON.parse(textOf(files, "start.json")) as Json)["files"]).toEqual([]);
+
+      const lint = await linter(files);
+      const start = await lint();
+      expect(start.code).not.toBe(0);
+      expect(start.stdout + start.stderr).toMatch(/^\S+:\d+ REVIEW_GUARANTEE \S/m);
+      expect(start.stdout + start.stderr).toMatch(/^\S+:\d+ REVIEW_RECHECK \S/m);
+      const judged = documentsReview([], { rechecks: [{ id: "R1-1", result: "stands", evidence: "The notes do not." }], missed_low: [] });
+      expect(said(await lint(judged))).toEqual([0, "valid, 0 files not reviewed"]);
+    });
+  });
+
+  it("REQ-068/S-3/AC-5 shows the text of a correction, whatever the .gitattributes of the change says", async () => {
+    await withRounds(async ({ repo, trunk, build }) => {
+      const { root } = repo;
+      const first = await commitOnBranch(root, { ".gitattributes": "*.md -diff\n" }, "documents", "hide the documents");
+      const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE));
+      const head = await commitOnBranch(root, { [NOTES_FILE]: `# Notes\n${NOTES_LINE}\n` }, "documents", "the correction");
+      const answers = { format: 1, answers: [{ id: "R1-1", print: "0d".repeat(32), answer: "corrected", commit: head, changed: "The notes name an odd number." }] };
+      const { files } = await build({ main: trunk, head, round: 2, previous: [record], answers });
+
+      expect(textOf(files, "change.diff")).toContain(`+${NOTES_LINE}`);
+      expect(textOf(files, "correction.diff")).toContain(`+${NOTES_LINE}`);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { Claim, Envelope, Finding, OpenFinding, Place, Proof, Review, ReviewRecord, TestProof } from "./review-shape.ts";
+import type { Answers, Claim, Envelope, Finding, OpenFinding, Place, Proof, Recheck, Review, ReviewRecord, TestProof } from "./review-shape.ts";
 
 export type ReadVersion = (version: "head" | "base", file: string) => readonly string[] | undefined;
 
@@ -8,7 +8,7 @@ export interface ExamineInput {
   readonly envelope: Envelope;
   readonly review: Review;
   readonly previous: readonly ReviewRecord[];
-  readonly answers: unknown;
+  readonly answers: Answers | null;
   readonly read: ReadVersion;
 }
 
@@ -22,12 +22,6 @@ const SESSION_PATH = /(?:(?<![\w.~-])|(?<=(?<![\w./-])-[A-Za-z]+))\/(?:tmp|priva
 
 type Report = (code: string, message: string) => void;
 type QuoteFault = (place: Place) => string | undefined;
-
-/** A later round reads other files and earlier findings, which nothing computes yet. */
-export function laterRound(round: number, previous: readonly unknown[], answers: unknown): Problem | undefined {
-  if (round <= 1 && previous.length === 0 && answers === null) return undefined;
-  return problem("REVIEW_ROUND", "a round after the first cannot be reviewed yet", 1);
-}
 
 /** Why a place is not what it says, else `undefined`. */
 function quoteCheck(envelope: Envelope, read: ReadVersion): QuoteFault {
@@ -125,8 +119,104 @@ function claimFault(claim: Claim, open: ReadonlyMap<string, OpenFinding>, quote:
   return quote(evidence);
 }
 
-function roundProblems({ envelope, review }: ExamineInput, report: Report): void {
-  if (envelope.round > 1) return;
+function recheckProofFaults({ command, exit, breaks }: NonNullable<Recheck["proof"]>): string[] {
+  const faults: string[] = [];
+  if ([command, breaks ?? ""].some((text) => SESSION_PATH.test(text))) faults.push("the command names a path of the session");
+  if (exit !== 0) faults.push("the proof of a recheck exits 0 once the defect is gone");
+  if (breaks === undefined) faults.push("the proof has no `breaks`");
+  return faults;
+}
+
+const RESULTS: Readonly<Record<"corrected" | "disputed", readonly Recheck["result"][]>> = {
+  corrected: ["closed", "open"],
+  disputed: ["withdrawn", "stands", "cannot_tell"],
+};
+
+function recheckFault({ envelope, previous }: ExamineInput, recheck: Recheck, item: OpenFinding, answer: "corrected" | "disputed"): string | undefined {
+  if (!RESULTS[answer].includes(recheck.result)) return `\`${recheck.result}\` does not fit the answer \`${answer}\``;
+  if (recheck.result === "withdrawn" && item.finding.severity === "high" && recheck.proof === undefined) return "a high finding is withdrawn with a proof only";
+  if (recheck.result !== "closed") return undefined;
+  if (previous.find((record) => record.envelope.round === item.since)?.envelope.head === envelope.head) return "`closed` on the head where the finding was written";
+  const placed = recheck.where !== undefined && (recheck.where.version ?? "head") === "head";
+  return placed || recheck.proof !== undefined ? undefined : "`closed` needs a proof or a place of the head";
+}
+
+/** Checks the rechecks, and returns the earlier findings that they leave open. */
+function rechecked(input: ExamineInput, incomplete: boolean, quote: QuoteFault, report: Report): Map<string, OpenFinding> {
+  const rechecks = input.review.rechecks ?? [];
+  const answers = new Map((input.answers?.answers ?? []).map((item) => [item.id, item.answer]));
+  const open = new Map<string, OpenFinding>();
+  const answered = new Set<string>();
+  for (const item of input.previous.at(-1)?.open ?? []) {
+    const { id } = item.finding;
+    const answer = answers.get(id);
+    const found = rechecks.filter((recheck) => recheck.id === id);
+    let result = item.result === "new" ? "open" : item.result;
+    let lifted = false;
+    if (answer === "corrected" || answer === "disputed") {
+      answered.add(id);
+      if (found.length > 1 || (found.length === 0 && !incomplete)) report("REVIEW_RECHECK", `${id}: has ${String(found.length)} rechecks`);
+      for (const recheck of found) {
+        const why = recheckFault(input, recheck, item, answer);
+        if (why !== undefined) report("REVIEW_RECHECK", `${id}: ${why}`);
+        else if (recheck.result === "closed" || recheck.result === "withdrawn") lifted = true;
+        else result = recheck.result;
+      }
+    }
+    if (!lifted) open.set(id, { ...item, result });
+  }
+  for (const recheck of rechecks) {
+    const { id, where, proof } = recheck;
+    if (!answered.has(id)) report("REVIEW_RECHECK", `${id}: no open finding answered \`corrected\` or \`disputed\``);
+    const why = where === undefined ? undefined : quote(where);
+    if (why !== undefined) report("REVIEW_QUOTE", `${id}: ${why}`);
+    for (const fault of proof === undefined ? [] : recheckProofFaults(proof)) report("REVIEW_PROOF", `${id}: ${fault}`);
+  }
+  return open;
+}
+
+const answers = (note: string | undefined): boolean => (note ?? "").trim() !== "";
+
+/** The files of which an earlier round saw something that no later round has answered. */
+function dueNotes(previous: readonly ReviewRecord[]): Set<string> {
+  const due = new Set<string>();
+  for (const { review } of previous) {
+    for (const file of review.files) {
+      if (answers(file.earlier_note)) due.delete(file.path);
+      if (file.seen !== undefined) due.add(file.path);
+    }
+  }
+  return due;
+}
+
+function noteProblems({ envelope, review, previous }: ExamineInput, report: Report): void {
+  const due = dueNotes(previous);
+  for (const { path, read, earlier_note: note } of review.files) {
+    const asked = read === "reviewed" && due.has(path);
+    if (asked && !answers(note)) report("REVIEW_FILES", `${path}: \`earlier_note\` must answer what an earlier round saw`);
+    if (!asked && note !== undefined && envelope.round > 1) report("REVIEW_FILES", `${path}: no \`earlier_note\` is due`);
+  }
+}
+
+function originProblems({ envelope, review }: ExamineInput, report: Report): void {
+  const covered = new Set(envelope.files_to_cover);
+  for (const key of ["rechecks", "missed_low"] as const) if (review[key] === undefined) report("REVIEW_ROUND", `\`${key}\` is absent`);
+  for (const { id, origin, severity, where } of review.findings) {
+    if (origin === undefined) report("REVIEW_ROUND", `${id}: a new finding needs \`origin\``);
+    if (origin === "this_round" && !where.some((place) => covered.has(place.file))) report("REVIEW_ROUND", `${id}: \`this_round\` names no file to cover`);
+    if (origin === "missed_before" && severity === "low") report("REVIEW_ROUND", `${id}: a low defect of an earlier round goes in \`missed_low\``);
+  }
+  for (const { where } of review.missed_low ?? []) {
+    if (covered.has(where.file)) report("REVIEW_ROUND", `\`missed_low\` names ${where.file}, which is a file to cover`);
+  }
+}
+
+function roundProblems(input: ExamineInput, report: Report): void {
+  const { envelope, review } = input;
+  if (envelope.round > 1) {
+    originProblems(input, report);
+    return;
+  }
   const later = [
     ...(review.rechecks === undefined ? [] : ["rechecks"]),
     ...(review.missed_low === undefined ? [] : ["missed_low"]),
@@ -141,10 +231,6 @@ export function examine(input: ExamineInput): { readonly problems: readonly Prob
   const { envelope, review } = input;
   const problems: Problem[] = [];
   const report: Report = (code, message) => { problems.push(problem(code, message, 1)); };
-  const later = laterRound(envelope.round, input.previous, input.answers);
-  if (later !== undefined) problems.push(later);
-
-  const open = new Map<string, OpenFinding>(review.findings.map((finding) => [finding.id, { finding, since: envelope.round, result: "new" }]));
   review.findings.forEach((finding, index) => {
     const expected = `R${String(envelope.round)}-${String(index + 1)}`;
     if (finding.id !== expected) report("REVIEW_ID", `the finding ${finding.id} must be ${expected}`);
@@ -152,6 +238,13 @@ export function examine(input: ExamineInput): { readonly problems: readonly Prob
 
   const incomplete = review.files.some((file) => file.read === "not_reviewed" && envelope.files_to_cover.includes(file.path));
   const quote = quoteCheck(envelope, input.read);
+  const open = rechecked(input, incomplete, quote, report);
+  for (const finding of review.findings) open.set(finding.id, { finding, since: envelope.round, result: "new" });
+  for (const { where } of review.missed_low ?? []) {
+    const why = quote(where);
+    if (why !== undefined) report("REVIEW_QUOTE", `missed_low: ${why}`);
+  }
+  noteProblems(input, report);
   fileProblems(input, open, report);
   if (review.guarantees.length === 0 && !incomplete) report("REVIEW_GUARANTEE", "the review has no guarantee");
   for (const item of review.guarantees) if (item.tried.length === 0) report("REVIEW_GUARANTEE", `no input was tried for: ${item.guarantee}`);
