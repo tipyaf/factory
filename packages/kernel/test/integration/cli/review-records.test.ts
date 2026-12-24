@@ -8,6 +8,7 @@ import {
   checkArgs,
   closing,
   correct,
+  GUIDE_FILE,
   journalLines,
   keptJson,
   nothingFound,
@@ -117,6 +118,8 @@ describe("REQ-068/S-2 the records of a pull request", () => {
       await pull(usual);
       await expectRefusal(repo, "inside an agent run", args, "ACTOR_AGENT_RUN", 1, { FX_AGENT_RUN: "1" });
       await nothing("inside an agent run");
+      const absent = ["prepare", ...about(head), "--facts", path("given/facts.json"), "--out", path("absent/input")];
+      await expectRefusal(repo, "a folder that cannot be made", absent, "REVIEW_[A-Z]+", 2);
     });
   });
 
@@ -133,6 +136,8 @@ describe("REQ-068/S-2 the records of a pull request", () => {
         ["no folder", ""],
         ["a relative path", "../records"],
         ["a link", path("link")],
+        ["a link that ends with a slash", `${path("link")}/`],
+        ["a link that ends with a slash and a dot", `${path("link")}/.`],
         ["inside a git work tree", join(root, "records")],
         ["rights for other users", path("open")],
       ] as const) {
@@ -164,6 +169,36 @@ describe("REQ-068/S-2 the records of a pull request", () => {
       await appendFile(join(kept, String((record as Json)["name"])), " ");
       await expectRefusal(repo, "status", ["status", "--pr", String(PR)], "REVIEW_JOURNAL_BROKEN", 2);
       await expectRefusal(repo, "prepare", await prepareArgs(repo, head, "two"), "REVIEW_JOURNAL_BROKEN", 2);
+    });
+  });
+
+  it("REQ-068/S-2/AC-4 answers and prepares in a new clone after a correction that replaced the reviewed commit", async () => {
+    await withPull(async (repo) => {
+      const { root, head, path, review } = repo;
+      const [author, remote] = [path("author"), path("origin.git")];
+      // As GitHub does, the remote gives a commit that is asked by its id.
+      await git(["config", "uploadpack.allowAnySHA1InWant", "true"], remote);
+      await repo.answered(await prepareArgs(repo, head, "one"));
+      const refused = await review(await checkArgs(repo, head, "one", refusal()));
+      expect(refused.code, said(refused)).toBe(1);
+
+      await git(["checkout", "-q", "-f", "change"], author);
+      await writeFile(join(author, GUIDE_FILE), "# Guide\nHalve every number that is even.\n");
+      await git(["commit", "-q", "-a", "--amend", "-m", "corrected"], author);
+      await git(["push", "-q", "-f", "origin", "change", `change:refs/pull/${String(PR)}/head`], author);
+      const corrected = await git(["rev-parse", "change"], author);
+      await repo.pull({ headRefOid: corrected });
+      const answer = await answerArgs(repo, corrected);
+      const first = await review(answer);
+      expect(first.code, `the first clone: ${said(first)}`).toBe(0);
+
+      // A clone by URL holds the commits of the branches only, so not the replaced one.
+      await rm(root, { recursive: true });
+      await git(["clone", "-q", `file://${remote}`, root], path(""));
+      const second = await review(answer);
+      expect.soft(second.code, `answer in the new clone: ${said(second)}`).toBe(0);
+      const prepared = await review(await prepareArgs(repo, corrected, "two"));
+      expect.soft(prepared.code, `prepare in the new clone: ${said(prepared)}`).toBe(0);
     });
   });
 });

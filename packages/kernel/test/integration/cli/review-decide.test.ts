@@ -1,3 +1,6 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Json } from "../../support/review-file.ts";
 import {
@@ -16,8 +19,9 @@ import {
   type Env,
   type PullRepo,
 } from "../../support/review-records.ts";
-import type { RunResult } from "../../support/temp-workspace.ts";
+import { run as runProgram, type RunResult } from "../../support/temp-workspace.ts";
 
+const LOCK_TAKEOVER = fileURLToPath(new URL("../../support/lock-takeover.ts", import.meta.url));
 const HIGH = "R1-1";
 const MEDIUM = "R1-2";
 const OTHER_HEAD = "e5".repeat(20);
@@ -91,6 +95,14 @@ describe("REQ-068/S-2 who decides", () => {
       // The high finding still blocks.
       const status = await repo.review(["status", "--pr", String(PR)]);
       expect([status.code, status.stdout.split("\n").includes(`VERDICT NO-GO ${repo.head}`)], said(status)).toEqual([1, true]);
+
+      // The write of the last line stopped one byte before its end: a command refuses, or what it writes can be read.
+      const journal = join(repo.kept, "journal.jsonl");
+      await writeFile(journal, (await readFile(journal, "utf8")).replace(/\n$/, ""));
+      const third = await accept(medium);
+      expect(third.code === 0 || said(third).includes("REVIEW_JOURNAL_BROKEN"), said(third)).toBe(true);
+      const after = await repo.review(["status", "--pr", String(PR)]);
+      expect([third.code, said(after).includes("REVIEW_JOURNAL_BROKEN")], said(third) + said(after)).not.toEqual([0, true]);
     });
   });
 
@@ -161,6 +173,14 @@ describe("REQ-068/S-2 who decides", () => {
         expect((await journalLines(repo)).length).toBe(written);
         expect(await chainFaults(repo)).toEqual([]);
       }
+
+      // Two commands start while a third one takes over the lock of a process that no longer runs.
+      const kept = join(repo.records, "pr-8");
+      await mkdir(kept, { mode: 0o700 });
+      const takeover = await runProgram(process.execPath, [LOCK_TAKEOVER, kept], repo.root);
+      expect(takeover.code, said(takeover)).toBe(0);
+      expect(JSON.parse(takeover.stdout), "both hold the lock").not.toEqual(["inside", "inside"]);
+      expect(await chainFaults({ ...repo, kept })).toEqual([]);
     });
   });
 });
