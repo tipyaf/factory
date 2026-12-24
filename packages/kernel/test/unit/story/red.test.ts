@@ -138,9 +138,11 @@ describe("REQ-055/S-1 red gate and a run that gives no result", () => {
     const uncovered = brief({ sources: { [FILE]: `it("${AC1} x")` }, results: [], testRun: NO_RUN });
     expect(uncovered.sort()).toEqual([`RED_AC_UNCOVERED ${AC2} is named by no test title`, `RED_NO_RESULT ${NO_RESULT.message}`]);
 
-    expect(brief({ results: [{ file: OTHER, tests: FAILED }], testRun: NO_RUN })).toEqual([]);
+    // each file needs its own result (REQ-064/S-1)
+    const onlyMissing = (file: string): string => `RED_NO_RESULT the run gave no result for the story's test files: ${file}`;
+    expect(brief({ results: [{ file: OTHER, tests: FAILED }], testRun: NO_RUN })).toEqual([onlyMissing(FILE)]);
     const missing = "Cannot find module '../../src/math.ts' imported from /x/math.test.ts";
-    expect(brief({ results: [{ file: FILE, loadError: missing, tests: [] }], testRun: NO_RUN })).toEqual([]);
+    expect(brief({ results: [{ file: FILE, loadError: missing, tests: [] }], testRun: NO_RUN })).toEqual([onlyMissing(OTHER)]);
     expect(brief({ results: [], testRun: { files: [], unreadable: ["unit"] } })).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { reachDispute } from "../../../src/story/dispute.ts";
+import { reachDispute, type ReachDisputeInput } from "../../../src/story/dispute.ts";
 import { locateFailures, reach } from "../../../src/story/reach.ts";
+import type { StepRecord } from "../../../src/story/steps.ts";
 
 const ROOT = "/w";
 const TEST_DIR = "packages/kernel/test";
@@ -112,5 +113,60 @@ describe("REQ-015/S-5 review findings", () => {
     expect(inside?.criterion).toBe("REQ-010/S-1/AC-2");
     expect(open(5)).toBeUndefined();
     expect(open(9)).toBeUndefined();
+  });
+});
+
+describe("REQ-064/S-2 the dispute of a support file that a check refuses", () => {
+  const TARGET = "REQ-010/S-1";
+  const SUPPORT = "packages/kernel/test/support/reader.ts";
+  const SENTENCE = ` The fault is in ${SUPPORT}, a support file that this story's red wrote.`;
+  const TEXT = [
+    'import { expect, it } from "vitest";',
+    'it("the reader reads", () => {});',
+    'it("REQ-010/S-1/AC-1 doubles", () => {',
+    "  expect(double(2)).toBe(4);",
+    "});",
+    'it("REQ-010/S-1/AC-2 halves", () => {',
+    "  expect(half(4)).toBe(2);",
+    "});",
+    "",
+  ].join("\n");
+
+  function step(fields: Partial<StepRecord> & Pick<StepRecord, "step">): StepRecord {
+    return { at: "2026-12-09T08:00:00.000Z", level: "L1", target: TARGET, ...fields };
+  }
+
+  function input(file: string, overrides: Partial<ReachDisputeInput> = {}): ReachDisputeInput {
+    return {
+      target: TARGET,
+      name: "rule CODE-009",
+      places: [{ file, line: 7 }],
+      sources: { [STORY_TEST]: TEXT },
+      evidence: { [`${file}:7`]: `${file}:7: refused` },
+      records: [],
+      max: 2,
+      ...overrides,
+    };
+  }
+
+  it("REQ-064/S-2/AC-1 names the first AC title of the test that uses it, and opens nothing without one, after a rejection or at the limit", () => {
+    const held = { ...input(SUPPORT), supportOf: { [SUPPORT]: STORY_TEST } };
+    const dispute = reachDispute(held);
+    expect(dispute).toMatchObject({ test: STORY_TEST, title: "REQ-010/S-1/AC-1 doubles", criterion: "REQ-010/S-1/AC-1" });
+    expect(dispute?.evidence).toContain(`${SUPPORT}:7`);
+    expect(dispute?.claim).toContain("Opened by the factory");
+    expect(dispute?.claim.endsWith(SENTENCE), dispute?.claim).toBe(true);
+
+    const opened = step({ step: "dispute", n: 1 });
+    const other = { ...input(SUPPORT), supportOf: { "packages/kernel/test/support/other.ts": STORY_TEST } };
+    expect(reachDispute(other)).toBeUndefined();
+    expect(reachDispute({ ...held, sources: { [STORY_TEST]: 'it("doubles", () => {});\n' } })).toBeUndefined();
+    expect(reachDispute({ ...held, records: [opened, step({ step: "ruling", n: 1, verdict: "rejected", reason: "fine" })] })).toBeUndefined();
+    expect(reachDispute({ ...held, records: [opened, step({ step: "dispute", n: 2 })] })).toBeUndefined();
+
+    const inTest = reachDispute({ ...held, ...input(STORY_TEST) });
+    expect(inTest?.title).toBe("REQ-010/S-1/AC-2 halves");
+    expect(inTest).toEqual(reachDispute(input(STORY_TEST)));
+    expect(inTest?.claim).not.toContain("The fault is in");
   });
 });

@@ -3,12 +3,15 @@ import { testTitles } from "../check/coverage.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { StoryKind } from "../spec/story.ts";
+import { testRunProblems, type RunnerRun } from "./test-run.ts";
 
 /** One story test file after a run of the story's tests. Paths are relative to the worktree. */
 export interface TestFileResult {
   readonly file: string;
   /** Set when the file could not load: the runner's message. */
   readonly loadError?: string;
+  /** Set when the report gives the file as failed although none of its tests failed. */
+  readonly fileError?: string;
   readonly tests: readonly { readonly title: string; readonly status: string }[];
 }
 
@@ -27,8 +30,8 @@ export interface RedCheck {
   readonly predictedFiles: readonly string[];
   /** Most tests that may name one AC (ADR-0012); no budget check when absent. */
   readonly budget?: number;
-  /** The test files given to the runners, relative to the worktree, and the runners whose report could not be read. */
-  readonly testRun?: { readonly files: readonly string[]; readonly unreadable: readonly string[] };
+  /** The test files given to the runners, relative to the worktree, the runners whose report could not be read and the others. */
+  readonly testRun?: { readonly files: readonly string[]; readonly unreadable: readonly string[]; readonly runs?: readonly RunnerRun[] };
 }
 
 function escape(text: string): string {
@@ -67,8 +70,9 @@ export function missingModule(message: string, file: string): string | undefined
 function noResult(check: RedCheck): string | undefined {
   if (check.testRun === undefined || check.testRun.files.length === 0) return undefined;
   const { files, unreadable } = check.testRun;
-  const answered = check.results.some((result) => files.includes(result.file) && (check.kind !== "tests" || result.loadError !== undefined || result.tests.length > 0));
-  if (!answered) return `the run gave no result for the story's test files: ${files.join(", ")}`;
+  const answered = new Set(check.results.filter((result) => check.kind !== "tests" || result.loadError !== undefined || result.tests.length > 0).map((result) => result.file));
+  const missing = files.filter((file) => !answered.has(file));
+  if (missing.length > 0) return `the run gave no result for the story's test files: ${missing.join(", ")}`;
   return unreadable.length > 0 ? `the report of the test command cannot be read: ${unreadable.join(", ")}` : undefined;
 }
 
@@ -99,6 +103,11 @@ export function checkRed(check: RedCheck): Problem[] {
   }
   const silent = noResult(check);
   if (silent !== undefined) problems.push(problem("RED_NO_RESULT", silent, 1));
+  if (testsOnly && check.testRun !== undefined) {
+    const { files, runs = [] } = check.testRun;
+    // RED_NO_RESULT already covers a file with no result
+    problems.push(...testRunProblems({ files, results: check.results, runs, impacted: false }).filter((item) => item.code !== "TEST_FILE_NO_RESULT"));
+  }
   let failing = 0;
   for (const result of check.results) {
     if (result.loadError !== undefined) {

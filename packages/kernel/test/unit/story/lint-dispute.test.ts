@@ -95,6 +95,32 @@ describe("the dispute the factory opens when only the linter rejects a story tes
   });
 });
 
+describe("REQ-064/S-2 the dispute of a support file that only the linter rejects", () => {
+  const SUPPORT = "packages/kernel/test/support/reader.ts";
+  const SENTENCE = ` The fault is in ${SUPPORT}, a support file that this story's red wrote.`;
+  const fault = (supportOf: Readonly<Record<string, string>>) => ({ testLint: [lint(7, SUPPORT)], supportOf });
+
+  it("REQ-064/S-2/AC-1 names the first AC title of the test that uses it, and opens nothing without one, after a rejection or at the limit", () => {
+    const held = fault({ [SUPPORT]: FILE });
+    const dispute = lintDispute(input(held));
+    expect(dispute).toMatchObject({ test: FILE, title: "REQ-010/S-1/AC-1 doubles", criterion: "REQ-010/S-1/AC-1" });
+    expect(dispute?.evidence).toBe(`${SUPPORT}:7 @typescript-eslint/no-unsafe-assignment: ${UNSAFE}`);
+    expect(dispute?.claim).toContain("Opened by the factory");
+    expect(dispute?.claim.endsWith(SENTENCE), dispute?.claim).toBe(true);
+
+    const opened = step({ step: "dispute", n: 1 });
+    expect(lintDispute(input(fault({ "packages/kernel/test/support/other.ts": FILE })))).toBeUndefined();
+    expect(lintDispute(input({ ...held, sources: { [FILE]: 'it("doubles", () => {});\n' } }))).toBeUndefined();
+    expect(lintDispute(input({ ...held, records: [opened, step({ step: "ruling", n: 1, verdict: "rejected", reason: "fine" })] }))).toBeUndefined();
+    expect(lintDispute(input({ ...held, records: [opened, step({ step: "dispute", n: 2 })] }))).toBeUndefined();
+
+    const inTest = lintDispute(input({ ...held, testLint: [lint(7)] }));
+    expect(inTest?.title).toBe("REQ-010/S-1/AC-2 halves");
+    expect(inTest).toEqual(lintDispute(input()));
+    expect(inTest?.claim).not.toContain("The fault is in");
+  });
+});
+
 describe("the test title at a line", () => {
   it("REQ-024/S-5/AC-7 is the last test starting at or before the line, else the first test of the file", () => {
     expect(testTitleAt(SOURCE, 3)).toBe("REQ-010/S-1/AC-1 doubles");
