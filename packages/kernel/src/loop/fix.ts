@@ -21,6 +21,7 @@ import { checkIntegrity, checkStoryBranch, restoreTests, testsRecord } from "./i
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers } from "./discard.ts";
+import { readTextInside } from "./inside.ts";
 import { DISCARD_REASONS } from "../story/steps.ts";
 import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -96,7 +97,7 @@ async function roundTestGate(context: StoryContext, criteria: readonly string[],
   const sources: Record<string, string> = {};
   const head: Record<string, string> = {};
   for (const path of files) {
-    sources[path] = (await nodeFs.readText(join(worktree, path))) ?? "";
+    sources[path] = (await readTextInside(worktree, path)) ?? "";
     const before = await git(["show", `HEAD:${path}`], worktree);
     if (before.code === 0) head[path] = before.stdout;
   }
@@ -130,7 +131,7 @@ async function testEdits(context: StoryContext, changed: readonly string[], resu
   for (const path of changed.filter((item) => isUnder(item, testDir))) {
     const before = await git(["show", `HEAD:${path}`], worktree);
     if (before.code === 0) head[path] = before.stdout;
-    const text = await nodeFs.readText(join(worktree, path));
+    const text = await readTextInside(worktree, path);
     if (text !== undefined) sources[path] = text;
   }
   return roundTestEdits({ head, sources, results, criteria, ...inputs });

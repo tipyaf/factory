@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -10,6 +10,8 @@ import { problem } from "../spec/common.ts";
 import { readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
+import { removeInside, writeInside } from "./inside.ts";
+import { readExclude, restoreExclude, type ExcludeFile } from "./scope.ts";
 import { amendSpec } from "./amend.ts";
 import type { GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -62,15 +64,12 @@ export async function removeWorktree(root: string, worktree: string, branch: str
 }
 
 /** Undoes what hides a change from `git status`: a commit, the shared exclude file and untracked ignore files; returns the ignore files removed. */
-export async function undoHiding(worktree: string, head: string, excludeFile: string, exclude: string | null): Promise<string[]> {
+export async function undoHiding(worktree: string, head: string, exclude: ExcludeFile): Promise<string[]> {
   if ((await gitOk(["rev-parse", "HEAD"], worktree)) !== head) await gitOk(["reset", "--soft", head], worktree);
-  if ((await readFile(excludeFile, "utf8").catch(() => null)) !== exclude) {
-    if (exclude === null) await rm(excludeFile, { force: true });
-    else await writeFile(excludeFile, exclude);
-  }
+  await restoreExclude(exclude);
   const ignored = (await gitOk(["ls-files", "--others", "--ignored", "--exclude-standard"], worktree)).split("\n");
   const files = ignored.filter((path) => path === ".gitignore" || path.endsWith("/.gitignore"));
-  for (const path of files) await rm(join(worktree, path), { force: true });
+  for (const path of files) await removeInside(worktree, path);
   return files;
 }
 
@@ -136,8 +135,7 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
     templates: await promptTemplates(),
     ...(dossier.length === 0 ? {} : { dossier }),
   });
-  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree), "info", "exclude");
-  const excludeBefore = await readFile(excludeFile, "utf8").catch(() => null);
+  const excludeBefore = await readExclude(worktree);
   const headBefore = await gitOk(["rev-parse", "HEAD"], worktree);
   const run = await runAgent({ root, agent: "planner", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "breakdown_write", attempt: 1, reapProcesses: true, ...loaded.settings });
   if (!run.ok) return none(run.problems.map((item) => failure("BREAKDOWN_WRITE_FAILED", `${item.code} ${item.message}`)));
@@ -146,7 +144,7 @@ async function runInWorktree(input: PlannerInput, before: string, dossier: reado
   }
 
   const requestPath = `${folder}/request.md`;
-  const hidden = await undoHiding(worktree, headBefore, excludeFile, excludeBefore);
+  const hidden = await undoHiding(worktree, headBefore, excludeBefore);
   const outside = pathsOutsideWritable([...(await changedFiles(worktree)), ...hidden].filter((path) => path !== requestPath), writablePaths);
   if (outside.length > 0) return none([failure("BREAKDOWN_WRITE_SCOPE", `the planner changed ${outside.join(", ")} outside its writable paths`)]);
 
@@ -170,22 +168,19 @@ async function runInSandbox(input: PlannerInput, before: string, dossier: readon
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/planner`;
-  const excludeFile = join(await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], root), "info", "exclude");
-  const excludeOriginal = await readFile(excludeFile, "utf8").catch(() => null);
+  const excludeOriginal = await readExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-planner`);
   try {
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
-    await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
-    await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
+    await writeInside(worktree, `.factory/requests/${request}/request.md`, before);
     return await runInWorktree(input, before, dossier, worktree);
   } catch (error) {
     return { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };
   } finally {
     await removeWorktree(root, worktree, branch).catch(() => undefined);
-    if (excludeOriginal === null) await rm(excludeFile, { force: true });
-    else await writeFile(excludeFile, excludeOriginal);
+    await restoreExclude(excludeOriginal);
   }
 }
 

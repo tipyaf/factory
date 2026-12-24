@@ -95,6 +95,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - The reviewer runs at effort medium for W2's first ten reviewed stories, from REQ-020/S-1 (W1 review, decision 4), compared with the 24 stories reviewed at effort high (`docs/analyses/review-findings.md`).
 
 ### Fixed
+- Security, after checkpoint A2: whatever links an agent or a sandboxed command leaves in a story worktree, the kernel stays inside it.
+  - It takes back the changes of a run, reads and clears the `.fx` files, protects and reads the tests, prepares the replay tree and links the dependencies without following a link, on the file or on a folder of its path. The check and the action name the same open folder, so a change of the tree in between leads nowhere else.
+  - Git, sandboxed commands and agents start only in a worktree whose folder is the real one (`WORKTREE_GIT_TAMPERED`). A path that cannot be handled safely stops the step with `WORKTREE_PATH_UNSAFE`; nothing is skipped in silence.
+  - A file that a run changed comes back with its exact bytes and mode, a binary file too, and a tracked link comes back as a link.
+  - What changes for a project: a test file that is itself a link counts as having no text, so its criterion is not covered; a package folder that is a link gets no `node_modules`; a checklist or an answers file behind a link is refused.
+  - What stays open is in [W2-debt.md](docs/bootstrap/reviews/W2-debt.md), C-16 to C-19.
 - REQ-064, corrected after the review of PR 212: a test file that the test author moves or deletes needs no result; an impacted test hidden by a runner whose global set-up fails is refused at green; no dispute is opened on the tests while a check names the product code; a command's temporary folder is removed with retries, and a failed removal no longer replaces the command's result. The test author is told what to judge when a dispute is about a support file.
 - Disputes of the fix round's developer: `fx story run` takes an open dispute to the test author before the fix round too, as before green; once the green commit exists, an accepted ruling is judged like the fix round's tests (they load and pass the linter; a test that passes on the code in place is not refused) instead of by the red gate, which refused every story test; and a `dispute` commit after the review commit is in order. The fix round then resumes with the ruled tests (found while building REQ-015/S-4).
 

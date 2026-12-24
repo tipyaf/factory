@@ -1,4 +1,4 @@
-import { appendFile, lstat, mkdir, readdir, readFile, readlink, realpath, stat, symlink, unlink } from "node:fs/promises";
+import { appendFile, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { gateStatus } from "../gate/run.ts";
@@ -8,6 +8,7 @@ import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts
 import { appendStep, readSteps } from "../state/steps.ts";
 import { isLinkedEntry, workspaceTarget } from "../story/dependency-links.ts";
 import { startProblems } from "../story/workspace.ts";
+import { entryInside, linkInside, removeInside } from "./inside.ts";
 import type { StoryContext } from "./story-context.ts";
 import { exists } from "./util.ts";
 
@@ -15,33 +16,35 @@ export type Clock = () => string;
 
 export type StepOutcome = { readonly ok: true; readonly detail: string } | { readonly ok: false; readonly problems: readonly Problem[] };
 
-/** Makes `target` a link to `source`, unless it already is one to it. */
-async function linkTo(source: string, target: string): Promise<void> {
-  const current = await readlink(target).catch(() => null);
-  if (current === source) return;
-  if (current !== null) await unlink(target);
-  await symlink(source, target);
+/** Makes `target`, a path of the worktree, a link to `source`, unless it already is one to it. */
+async function linkTo(worktree: string, source: string, target: string): Promise<void> {
+  const current = await entryInside(worktree, target);
+  if (current.kind === "link" && current.target === source) return;
+  if (current.kind === "link") await removeInside(worktree, target);
+  await linkInside(worktree, target, source);
 }
 
-/** Links the entries of `source` into the folder `target`; a scope folder becomes a folder holding one link per package. */
+/** Links the entries of `source` into the worktree's folder `target`; a scope folder becomes a folder holding one link per package. */
 async function linkEntries(root: string, worktree: string, source: string, target: string, scoped: boolean): Promise<void> {
-  await mkdir(target, { recursive: true });
   for (const entry of await readdir(source, { withFileTypes: true })) {
     if (!isLinkedEntry(entry.name)) continue;
     const from = join(source, entry.name);
-    const to = join(target, entry.name);
+    const to = `${target}/${entry.name}`;
     if (!scoped && entry.name.startsWith("@") && (await stat(from).then((info) => info.isDirectory(), () => false))) {
-      if ((await lstat(to).catch(() => null))?.isSymbolicLink() === true) await unlink(to);
+      if ((await entryInside(worktree, to)).kind === "link") await removeInside(worktree, to);
       await linkEntries(root, worktree, from, to, true);
       continue;
     }
     const real = await realpath(from).catch(() => null);
     const inWorktree = real === null ? null : workspaceTarget(root, worktree, real);
-    await linkTo(inWorktree ?? from, to);
+    await linkTo(worktree, inWorktree ?? from, to);
   }
 }
 
-/** Gives the worktree its own `node_modules` folders, linking each installed package of the main checkout and keeping the links out of git. */
+/**
+ * Gives the worktree its own `node_modules` folders, linking each installed package of the main checkout and keeping the
+ * links out of git. A package folder that is no real folder of the worktree, such as a link, gets none.
+ */
 export async function linkDependencies(root: string, worktree: string): Promise<void> {
   const realRoot = await realpath(root);
   const folders = [""];
@@ -50,14 +53,15 @@ export async function linkDependencies(root: string, worktree: string): Promise<
   }
   for (const folder of folders) {
     const source = join(root, folder, "node_modules");
-    const target = join(worktree, folder, "node_modules");
-    if (!(await exists(source)) || !(await exists(join(worktree, folder)))) continue;
-    if ((await lstat(target).catch(() => null))?.isSymbolicLink() === true) {
+    const target = folder === "" ? "node_modules" : `${folder}/node_modules`;
+    const held = folder === "" ? await exists(worktree) : (await entryInside(worktree, folder)).kind === "folder";
+    if (!held || !(await exists(source))) continue;
+    if ((await entryInside(worktree, target)).kind === "link") {
       // A link the branch itself tracks is the project's, not an older worktree's: it stays.
       // A folder that is no worktree of the kernel's (git refuses it) tracks nothing.
-      const tracked = await git(["ls-files", "--error-unmatch", "--", join(folder, "node_modules")], worktree).then((result) => result.code === 0, () => false);
+      const tracked = await git(["ls-files", "--error-unmatch", "--", target], worktree).then((result) => result.code === 0, () => false);
       if (tracked) continue;
-      await unlink(target);
+      await removeInside(worktree, target);
     }
     await linkEntries(realRoot, worktree, source, target, false);
   }

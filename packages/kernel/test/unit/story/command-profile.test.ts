@@ -138,3 +138,15 @@ describe("REQ-034/S-3 the protected paths", () => {
     expect(writeDenials(["/"], ["//b", "//"])).toEqual(['(deny file-write* (literal "//b") (subpath "//b") (literal "//") (subpath "//"))']);
   });
 });
+
+describe("the folder a command runs in (hotfix after checkpoint A2)", () => {
+  const paths = { readablePaths: [], writablePaths: ["/w/s"], protectedPaths: ["/w/s/.git"] };
+
+  it("may not be moved, removed or replaced, by a rule on the folder alone, after the rule that opens it", () => {
+    const text = lines({ ...paths, workdir: "/w/s" });
+    const rule = '(deny file-write-unlink file-write-create (literal "/w/s"))';
+    expect(text.filter((line) => line === rule)).toHaveLength(1);
+    expect(text.indexOf(rule)).toBeGreaterThan(text.findIndex((line) => line.startsWith("(allow file-write* ")));
+    expect(text.filter((line) => line !== rule)).toEqual(lines(paths));
+  });
+});
