@@ -194,6 +194,19 @@ describe("REQ-068/S-1 fx review", () => {
       expect([start["guarantees"], start["test_proofs"], start["claims"], start["findings"]]).toEqual([[], [], [], []]);
       const files = [...(start["files"] as Json[])].sort((left, right) => TO_COVER.indexOf(String(left["path"])) - TO_COVER.indexOf(String(right["path"])));
       expect(files).toEqual(TO_COVER.map((path) => ({ path, read: "not_reviewed", why: "not read yet" })));
+
+      // The diff is the same from a subfolder of the clone, and whatever the settings of git say.
+      const again = async (name: string, cwd: string): Promise<string> => {
+        const other = await fx(["review", "prepare", "--trial", ...given(repo), "--out", repo.path(`results/${name}`)], cwd);
+        expect(other.code, other.stderr).toBe(0);
+        return readFile(repo.path(`results/${name}/change.diff`), "utf8");
+      };
+      const subfolder = await again("subfolder", join(repo.root, "docs"));
+      await git(["config", "diff.suppressBlankEmpty", "true"], repo.root);
+      const setting = await again("setting", repo.root);
+      const diff = await readFile(join(out, "change.diff"), "utf8");
+      expect(diff).toContain(HALF);
+      expect({ subfolder, setting }).toEqual({ subfolder: diff, setting: diff });
     });
   });
 
@@ -217,6 +230,13 @@ describe("REQ-068/S-1 fx review", () => {
       expect((record["result"] as Json)["verdict"]).toBe("GO");
       expect(conform(reviewSchema(), "record", record)).toEqual({ value: record });
       expect((await readFile(path("results/report.txt"), "utf8")).split("\n")[0]).toBe(`TRIAL VERDICT GO ${head}`);
+
+      // A report that cannot be written is a problem with a code, and leaves no record.
+      const nowhere = ["--record", path("results/second.json"), "--report", path("nowhere/report.txt")];
+      const unwritten = await review(["check", "--trial", ...given(repo), "--envelope", sha, ...options, ...nowhere]);
+      expect(unwritten.stdout).not.toContain("VERDICT");
+      expect([unwritten.code, await results(repo)], unwritten.stderr).toEqual([2, ["record.json", "report.txt", "session.jsonl"]]);
+      expect(unwritten.stdout + unwritten.stderr).toMatch(/^(?:\S+:\d+ )?[A-Z]+(?:_[A-Z]+)+ \S/m);
     });
   });
 
@@ -233,6 +253,12 @@ describe("REQ-068/S-1 fx review", () => {
       await reviewed(repo, reviewOfChange());
       const unlogged = await review([...check, "--review", path("session/review.json")]);
       expect([unlogged.code, unlogged.stdout.split("\n")[0]], unlogged.stderr).toEqual([1, `TRIAL VERDICT NO-GO ${head}`]);
+
+      // From a subfolder of the clone too, a log that names each file and displays none gives no GO.
+      await writeFile(path("results/empty.jsonl"), sessionLog([{ command: `ls ${TO_COVER.join(" ")}`, output: "" }]));
+      const below = await fx(["review", ...check, "--review", path("session/review.json"), "--log", path("results/empty.jsonl")], join(root, "docs"));
+      expect([below.code, below.stdout.split("\n")[0]], below.stderr).toEqual([1, `TRIAL VERDICT NO-GO ${head}`]);
+      expect(below.stdout).toContain(SOURCE_FILE);
 
       await reviewed(repo, edited(reviewOfChange(), "guarantees", []));
       const lint = await review(["lint", "--repo", root, "--input", out, "--review", path("session/review.json")]);
@@ -253,6 +279,7 @@ describe("REQ-068/S-1 fx review", () => {
       await symlink(path("session/review.json"), path("links/review.json"));
       await writeFile(path("links/large.json"), `${JSON.stringify(reviewOfChange())}${" ".repeat(2 * 1024 * 1024)}`);
       await writeFile(path("session/session.jsonl"), await readFile(log, "utf8"));
+      await symlink(log, path("session/linked.jsonl"));
       const check = (args: readonly string[], changes: Readonly<Record<string, string>> = {}): string[] => ["check", "--trial", ...given(repo, changes), "--envelope", sha, ...args, ...written(repo)];
       const refusals: readonly (readonly [name: string, args: readonly string[], code: string])[] = [
         ["another description", check(options, { description: path("given/other.txt") }), "REVIEW_ENVELOPE"],
@@ -263,6 +290,7 @@ describe("REQ-068/S-1 fx review", () => {
         ["a file above 2 MiB", check(["--review", path("links/large.json"), "--log", log]), "REVIEW_FILE"],
         ["a link given to lint", ["lint", "--repo", root, "--input", out, "--review", path("links/review.json")], "REVIEW_FILE"],
         ["the log beside the review", check(["--review", path("session/review.json"), "--log", path("session/session.jsonl")]), "REVIEW_FOLDER"],
+        ["a link beside the review to a log elsewhere", check(["--review", path("session/review.json"), "--log", path("session/linked.jsonl")]), "REVIEW_FOLDER"],
         ["prepare without --trial", ["prepare", ...given(repo), "--out", path("results/input")], "REVIEW_RECORDS_NEEDED"],
         ["the title as a variable", ["prepare", "--trial", ...given(repo), "--text", head, "--out", path("results/input")], "REVIEW_TEXT"],
       ];
@@ -289,6 +317,15 @@ describe("REQ-068/S-1 fx review", () => {
       const { envelope } = built;
       expect([envelope.files_to_cover, envelope.targets, envelope.review_kind]).toEqual([[], [], "documents"]);
       expect(envelope.records_broken.map((item: { readonly path: string }) => item.path)).toEqual([RECORD_FILE]);
+
+      // Two bytes that are not UTF-8: the line changed, though both decode to the same text.
+      const actor = (byte: number): Uint8Array => Buffer.concat([Buffer.from('{"actor":"Ren'), Buffer.from([byte]), Buffer.from('"}\n')]);
+      await git(["branch", "bytes", base], root);
+      const before = await commitOnBranch(root, { [RECORD_FILE]: actor(0xe9) }, "bytes", "a record in Latin-1");
+      const after = await commitOnBranch(root, { [RECORD_FILE]: actor(0xe8) }, "bytes", "change one byte");
+      const bytes = await buildReview(buildInput(repo, { main: before, head: after }));
+      if ("problems" in bytes) throw new Error(JSON.stringify(bytes.problems));
+      expect(bytes.envelope.records_broken.map((item: { readonly path: string }) => item.path)).toEqual([RECORD_FILE]);
     });
   });
 });

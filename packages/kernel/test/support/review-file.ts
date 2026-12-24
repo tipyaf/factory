@@ -161,7 +161,8 @@ export function openFindings(review: Json): Map<string, Json> {
 const jsonl = (events: readonly Json[]): string => events.map((event) => `${JSON.stringify(event)}\n`).join("");
 
 interface ToolCall {
-  readonly command: string;
+  /** The command of `Bash`, or the call of another tool. */
+  readonly command: string | { readonly name: string; readonly input: Json };
   /** What the tool gave back: a text, or the list of blocks that some tools give. */
   readonly output: string | readonly Json[];
 }
@@ -180,8 +181,9 @@ export function sessionLog(calls: readonly ToolCall[], said = "I read the change
     assistant("msg_0", { type: "text", text: said }),
     ...calls.flatMap(({ command, output }, index) => {
       const id = `toolu_${String(index)}`;
+      const use = typeof command === "string" ? { name: "Bash", input: { command } } : command;
       return [
-        assistant(`msg_${String(index + 1)}`, { type: "tool_use", id, name: "Bash", input: { command } }),
+        assistant(`msg_${String(index + 1)}`, { type: "tool_use", id, ...use }),
         { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: output, is_error: false }] }, parent_tool_use_id: null, ...session },
       ];
     }),

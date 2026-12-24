@@ -73,9 +73,11 @@ describe("REQ-068/S-1 examine", () => {
 
   it("REQ-068/S-1/AC-2 refuses each way around a rule, and accepts its boundary", () => {
     const commands = ["cat /tmp/x", "ls /private/x", "ls /home/ada", "ls /Users/ada", "cat ../input/change.diff", "ls ../repo", "ls ../installed"];
+    // The path is glued to an option, or spelled with two slashes.
+    const spelled = ["grep -f/tmp/words src/a.ts", "git -C/Users/ada/repo status", "cat ..//input/facts.json"];
     expectFaults([
       ...["guard-bypass", "private-data", "wider-access", "supply-chain"].map((name): Fault => [name, "findings[1].class", name, "REVIEW_SEVERITY"]),
-      ...commands.map((command): Fault => [command, "findings[0].proof.command", command, "REVIEW_PROOF"]),
+      ...[...commands, ...spelled].map((command): Fault => [command, "findings[0].proof.command", command, "REVIEW_PROOF"]),
       ...[124, 126, 127, 129].map((exit): Fault => [`exit ${String(exit)}`, "findings[0].proof.exit", exit, "REVIEW_PROOF"]),
       ["a file that is not to cover", "files", [FIRST_FILE, SECOND_FILE, { ...FIRST_FILE, path: "docs/other.md" }], "REVIEW_FILES"],
       ["reported without a finding", "files[0].result", "reported", "REVIEW_FILES"],
@@ -98,6 +100,7 @@ describe("REQ-068/S-1 examine", () => {
       ["findings[0].where[0].quote", "(half(4)"],
       ["findings[0].where[0]", { file: TEST_FILE, line: 8, quote: "});" }],
       ["findings[0].proof.exit", 128],
+      ["findings[0].proof.command", "grep -q half src/tmp/words.ts"],
     ];
     for (const [path, next] of accepted) expect(codes(edited(validReview(), path, next)), JSON.stringify(next)).toEqual([]);
 

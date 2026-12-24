@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hunkLines } from "../../../src/check/review-subject.ts";
 import { decide, displayed, recordFaults, reviewReport } from "../../../src/check/review-verdict.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import {
@@ -124,6 +125,32 @@ describe("REQ-068/S-1 the verdict", () => {
         ],
       },
     ]);
+
+    // The end of a line of another file, a text that the session wrote and another file of the same name display nothing.
+    const endings = {
+      "src/shown.ts": { added: lines("export const timeout = 30;") },
+      "src/suffix.ts": { added: lines("const timeout = 30;") },
+      "src/deep.ts": { added: lines("      return total + 1;") },
+      "src/indented.ts": { added: lines("  return total + 1;") },
+    };
+    const short = { "docs/short.md": { added: lines("Tiny.") } };
+    const manifest = { "package.json": { added: lines('"a": 1,') } };
+    const review = JSON.stringify({ files: [{ path: "docs/short.md", read: "reviewed", result: "no_defect" }] });
+    // With `diff.suppressBlankEmpty`, git writes an empty context line without its space.
+    const diff = "--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -2,4 +2,5 @@ line one\n\n line three\n\n-line five of guide\n+line five changed here\n+line six added here\n";
+    expect({
+      endings: shown([sessionLog([{ command: "cat src/shown.ts src/deep.ts", output: "export const timeout = 30;\n      return total + 1;" }])], endings),
+      written: shown([sessionLog([{ command: { name: "Write", input: { file_path: "/work/review.json", content: review } }, output: "File created" }])], short),
+      sameName: shown([sessionLog([{ command: "cat packages/kernel/package.json", output: "{}" }])], manifest),
+      named: shown([sessionLog([{ command: "cat package.json", output: "{}" }])], manifest),
+      blankLines: shown([sessionLog([{ command: "head -5 docs/guide.md", output: "line five changed here" }])], { "docs/guide.md": hunkLines(diff) }),
+    }).toEqual({
+      endings: { finished: true, not_seen: ["src/suffix.ts", "src/indented.ts"], not_displayed: [] },
+      written: { finished: true, not_seen: ["docs/short.md"], not_displayed: [] },
+      sameName: { finished: true, not_seen: ["package.json"], not_displayed: [] },
+      named: { finished: true, not_seen: [], not_displayed: [] },
+      blankLines: { finished: true, not_seen: [], not_displayed: [{ path: "docs/guide.md", ranges: [{ from: 6, to: 6 }] }] },
+    });
   });
 
   it("REQ-068/S-1/AC-3 knows a session that was cut from one that finished, and refuses a broken log", () => {
