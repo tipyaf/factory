@@ -3,18 +3,23 @@
 # commits made with --no-verify or with plumbing (commit-tree), as the fx loop does.
 # `-m` shows the diff of a merge commit against each parent, so a secret added by
 # the merge itself (a conflict resolution, a commit-tree tree) is scanned too.
+# It then checks the e-mail addresses of the commits the remote does not have (REQ-065).
 set -u
+# shellcheck source=.githooks/lib.sh
 . "$(dirname "$0")/lib.sh"
 require_gitleaks
+require_kernel
 config=$(gitleaks_config) || exit 1
 remote="$1"
 status=0
+leaked=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # branch deletion
   case "$remote_sha" in
     *[!0]*) range="$remote_sha..$local_sha" ;;
     *) range="$local_sha --not --remotes=$remote" ;;      # new branch: commits no remote ref has
   esac
+  # shellcheck disable=SC2086  # $range holds several arguments of git
   if ! first=$(git rev-list -n 1 $range); then
     echo "secret guard: cannot list the commits of $local_ref ($range), refusing; run git fetch and retry." >&2
     status=1
@@ -23,8 +28,18 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -z "$first" ]; then continue; fi
   if ! run_gitleaks git --log-opts="-m $range" --redact --no-banner --log-level warn -v -c "$config" .; then
     echo "secret guard: push of $local_ref to $remote_ref refused." >&2
+    leaked=1
+    status=1
+  fi
+  # A commit of origin/main is never judged, also when the push goes to another remote.
+  set -- --commits "$local_sha" --without-remote "$remote"
+  if git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null; then set -- "$@" --without origin/main; fi
+  # stdin is the list of refs this loop reads: the check must not consume it.
+  if ! (cd "$root" && node "$fx_bin" check emails "$@" </dev/null >&2); then
+    echo "email guard: push of $local_ref to $remote_ref refused: fx check emails found a problem, or could not run." >&2
+    echo "See docs/kernel/secret-guard.md." >&2
     status=1
   fi
 done
-if [ "$status" -ne 0 ]; then leak_message; fi
+if [ "$leaked" -ne 0 ]; then leak_message; fi
 exit "$status"

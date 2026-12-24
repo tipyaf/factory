@@ -8,7 +8,7 @@ import { specWrite, specWriteGated } from "../../loop/spec-write.ts";
 import { amendLines, isRequestId, regatedList } from "../../story/amend.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
-import { commandActor } from "../actor.ts";
+import { commandActor, identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { printWarnings, reuseLines } from "./gate.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
@@ -31,6 +31,7 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
+  if (!(await identityAllowed(context, root))) return EXIT.problems;
   const outcome = await amendSpec({ root, target, reason, ...(on === undefined ? {} : { on }) });
   printWarnings(context, outcome.gates);
   const problems = [
@@ -66,6 +67,7 @@ async function write(base: CommandContext, all: readonly string[]): Promise<numb
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
+  if (!(await identityAllowed(context, root))) return EXIT.problems;
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
   const clock = (): string => new Date().toISOString();
   const outcome = noGate ? { ...(await specWrite(root, request, clock)), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await specWriteGated(root, request, clock);
@@ -106,6 +108,7 @@ async function architect(base: CommandContext, all: readonly string[]): Promise<
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
+  if (!(await identityAllowed(context, root))) return EXIT.problems;
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
   const outcome = noGate ? { ...(await runArchitect({ root, request })), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await runArchitectGated({ root, request });
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
@@ -144,6 +147,7 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
     context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
     return EXIT.usage;
   }
+  if (!(await identityAllowed(context, root))) return EXIT.problems;
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
   const outcome = noGate ? { ...(await runPlanner({ root, request })), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await runPlannerGated({ root, request });
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));

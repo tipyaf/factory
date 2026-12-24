@@ -23,6 +23,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
 import { startRegistryProxy } from "./box-install.ts";
+import { scanCommits, type GitRunner } from "./email-scan.ts";
 import { supplyChainOf } from "./supply-chain.ts";
 
 const GITLEAKS = "/usr/local/bin/gitleaks";
@@ -177,13 +178,32 @@ type Runner = (input: KernelInput, timeoutMs: number, ports: KernelCheckPorts) =
 
 const done = (problems: readonly Problem[], timedOut = false): KernelResult => ({ problems: [...problems], timedOut });
 
+/** The commits of `sha` that `main` does not reach, read from git objects; a call that fails is a problem of the scan. */
+async function emailScan(sha: string, main: string, clone: string, timeoutMs: number): Promise<KernelResult> {
+  let timedOut = false;
+  const run: GitRunner = async (args) => {
+    const ran = await runBounded("git", [...gitSafetyArgs("/dev/null"), ...args], {
+      cwd: clone,
+      env: process.env,
+      timeoutMs,
+      capture: "stdout",
+      maxBytes: MAX_OUTPUT,
+    }).catch(() => undefined);
+    timedOut ||= ran?.timedOut === true;
+    return { code: ran?.code ?? 1, stdout: ran?.output.toString("utf8") ?? "" };
+  };
+  const problems = await scanCommits(run, { head: sha, without: [main] });
+  return done(problems, timedOut);
+}
+
 const secrets: Runner = async ({ sha, main, clone, today }, timeoutMs) => {
   const allow = await plainFile(main, SECRET_ALLOW_FILE, clone, timeoutMs);
   const loaded = secretRules({ env: {}, allowText: allow?.toString("utf8"), today });
-  if ("problems" in loaded) return done(loaded.problems);
+  const emails = await emailScan(sha, main, clone, timeoutMs);
+  if ("problems" in loaded) return done([...loaded.problems, ...emails.problems], emails.timedOut);
   const files = await treeFiles(sha, clone, timeoutMs);
   const inputs = files.map(({ path, text }) => ({ name: path, file: true, line: 1, text }));
-  return done(secretProblems(findSecrets(inputs, loaded.rules)));
+  return done([...secretProblems(findSecrets(inputs, loaded.rules)), ...emails.problems], emails.timedOut);
 };
 
 const supplyChain: Runner = async ({ sha, clone }, timeoutMs) => {
