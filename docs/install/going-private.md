@@ -17,7 +17,7 @@ The ruleset "Protect main" (Settings, Rules, Rulesets; read on 2026-12-24) asks 
 
 The order matters: after each step, `main` still has a guard that works. Each step starts with who does it: **you**, a **pull request** (a session writes it, you decide the merge), or a **session on your Mac** (a local script that is not in this repository).
 
-0. **You.** The Mac has a recent backup: plug in the backup disk and let one backup end. From step 6 on, the script on this Mac is the only gate of `main`, and work that is not pushed exists only here.
+0. **You.** The files that exist only on this Mac have a recent backup: check the date of the last one, in the separate private repository that holds it. From step 6 on, the script on this Mac is the only gate of `main`, and work that is not pushed exists only here.
 1. **You.** The box has the recipe of REQ-062, and its token has "Commit statuses: Read and write" and "Contents: Read-only" ([factory-box.md](factory-box.md), "CI in the box"). `factory-box/gate` was posted on at least three pull requests.
 2. **You, or a session you ask.** `fx check sast` is green on the code of `main`: `factory-box/sast` on a branch commit that holds it, and `node packages/kernel/src/cli/main.ts check sast` on the Mac.
 3. **Pull request.** Hosted CI on `main` only: in `.github/workflows/ci.yml`, the jobs `secrets` and `suite` get `if: github.event_name != 'pull_request' || !github.event.repository.private`. While the repository is public nothing changes, so this pull request has its two required checks; from the switch on, both jobs are skipped on pull requests. Do not remove the `pull_request` trigger instead: that pull request would get neither required check. You merge it by the exception below.

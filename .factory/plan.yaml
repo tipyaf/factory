@@ -367,8 +367,8 @@ lots:
   - id: "3.6"
     wave: W3
     depends_on: ["3.2", "3.3"]
-    estimate: { build_usd: 12, gates_usd: 2 }
-    summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; about 3 stories). A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite (improvement 7 of the [W2 review](reviews/W2.md#7-rulings-and-decisions))"
+    estimate: { build_usd: 24, gates_usd: 2 }
+    summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; 4 stories). A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite (improvement 7 of the [W2 review](reviews/W2.md#7-rulings-and-decisions))"
   - id: "3.7"
     wave: W3
     depends_on: ["3.2"]
