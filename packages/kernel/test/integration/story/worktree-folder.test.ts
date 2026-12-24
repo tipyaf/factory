@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { git as kernelGit } from "../../../src/git/git.ts";
