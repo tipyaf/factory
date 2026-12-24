@@ -8,14 +8,9 @@ accept:
     reason: "Test: hashes the text of its own fixture, which holds a made-up token on purpose, to compare with the hash the import recorded."
   - rule: code-from-value
     path: packages/core/test/support/import-home.ts
-    text: "return await runOf(\"bash\", [\"-c\", script, \"bash\", ...args], { ...process.env, HOME: home, NODE_UNDER_TEST: process.execPath, ENTRY_UNDER_TEST: MAIN });"
-    count: 1
-    reason: "Test support: the only value in the script is a block count; the paths go through the environment and the arguments are positional."
-  - rule: shell-through-helper
-    path: packages/core/test/support/import-home.ts
-    text: "const child = spawn(command, args, { env, stdio: [\"ignore\", \"pipe\", \"pipe\"] });"
-    count: 1
-    reason: "Test support: the helper starts its program without a shell option; the caller above asks for bash on purpose, to set a file size limit."
+    text: "return await finished(spawn(\"bash\", [\"-c\", script], { env: { ...process.env, ...passed, HOME: home }, stdio: [\"ignore\", \"pipe\", \"pipe\"] }));"
+    count: 4
+    reason: "Test support: the script holds only a block count and the PASSED_n names made here; every path and argument goes through the environment, so the shell reads none of them."
   - rule: secret-to-fast-hash
     path: packages/kernel/src/gate/fingerprint.ts
     text: "return `sha256:${createHash(\"sha256\").update(text.replace(/\\r\\n/g, \"\\n\")).digest(\"hex\")}`;"
@@ -109,8 +104,8 @@ accept:
   - rule: shell-through-helper
     path: packages/kernel/test/support/temp-workspace.ts
     text: "const child = spawn(command, args, { cwd, env });"
-    count: 3
-    reason: "Test helper without a shell option; some tests give it sh on purpose, with commands written in the test."
+    count: 1
+    reason: "Test helper without a shell option; a test gives it sh on purpose, with a command written in the test."
   - rule: code-from-value
     path: packages/kernel/test/unit/story/green-helpers.test.ts
     text: "const read: unknown = JSON.parse(execFileSync(\"sh\", [\"-c\", command], { encoding: \"utf8\" }));"
