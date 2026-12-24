@@ -1,4 +1,4 @@
-import { readFile, realpath, rm } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
@@ -166,7 +166,7 @@ export async function readStoryRun(
     }
   } finally {
     await removeCommandTempDir(scratch);
-    await rm(join(worktree, ".vitest"), { recursive: true, force: true });
+    await removeCommandTempDir(join(worktree, ".vitest"));
   }
   return { results, output, refused, unreadable, runs };
 }

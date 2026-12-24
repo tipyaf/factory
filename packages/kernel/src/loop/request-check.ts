@@ -295,7 +295,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
       return { ok: true, run: { head, checks, attribution, acceptance, state: await commitRecords(root, request, head, checks) } };
     } finally {
       await removeCommandTempDir(scratch);
-      await rm(join(worktree, ".vitest"), { recursive: true, force: true });
+      await removeCommandTempDir(join(worktree, ".vitest"));
     }
   } finally {
     await git(["worktree", "remove", "--force", worktree], root);

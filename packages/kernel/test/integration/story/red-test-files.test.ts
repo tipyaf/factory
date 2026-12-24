@@ -6,7 +6,9 @@ import {
   fx,
   git,
   jsonLines,
+  LOCK_RUNNER_FOLDER,
   MATH_FILE,
+  MATH_GOOD,
   PROJECT_FILES,
   RED_TEST,
   RED_TEST_FILE,
@@ -14,6 +16,7 @@ import {
   STEPS,
   STORY,
   TARGET,
+  unlockRunnerFolder,
   withStoryRepo,
   type FakeRun,
   type StoryRepo,
@@ -40,6 +43,11 @@ const DISPUTE = {
   claim: "The test is in the wrong folder.",
   evidence: "packages/kernel/test/unit/math.test.ts",
 };
+
+/** The files of a story that writes tests only, for code that exists: its red tests run and pass. */
+function testOnly(math: string): Record<string, string> {
+  return { [STORY]: (PROJECT_FILES[STORY] ?? "").replace("component: kernel\n", "component: kernel\nkind: tests\n"), [MATH_FILE]: math };
+}
 
 interface Result {
   readonly code: number;
@@ -109,15 +117,25 @@ describe("REQ-064/S-1 a test file that the test author moves or deletes", () => 
   });
 });
 
+describe("REQ-064/S-1 the folder that the test runner leaves in the worktree", () => {
+  it("REQ-064/S-1/AC-4 never hides the result of the tests when it cannot be removed", async () => {
+    await withStoryRepo(async (repo) => {
+      const result = await red(repo, [{ write: { [RED_TEST_FILE]: LOCK_RUNNER_FOLDER + RED_TEST } }]);
+      await unlockRunnerFolder(join(repo.worktrees, "REQ-010-S-1"));
+      expect(result.code, result.output).toBe(0);
+      expect(stepNames(result)).toContain("red");
+    }, testOnly(MATH_GOOD));
+  });
+});
+
 describe("REQ-064/S-1 the red of a test-only story and the verdict on its run", () => {
   it("REQ-064/S-1/AC-3 a rejection with no handler is refused although every test passes", async () => {
     const late = 'export function double(n: number): number { void Promise.reject(new Error("the cache did not close")); return n * 2; }\nexport function half(n: number): number { return n / 2; }\n';
-    const files = { [STORY]: (PROJECT_FILES[STORY] ?? "").replace("component: kernel\n", "component: kernel\nkind: tests\n"), [MATH_FILE]: late };
     await withStoryRepo(async (repo) => {
       const result = await red(repo, [{ write: { [RED_TEST_FILE]: RED_TEST } }]);
       expect(result.code, result.output).toBe(1);
       expect(result.output).toMatch(/TEST_RUN_FAILED[^]*the cache did not close/);
       expect(stepNames(result)).not.toContain("red");
-    }, files);
+    }, testOnly(late));
   });
 });

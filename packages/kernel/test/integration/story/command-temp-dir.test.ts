@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +38,29 @@ describe("REQ-064/S-1 the temporary folder of a command", () => {
       expect(await exists(folder)).toBe(false);
       await ended;
       expect(await exists(folder)).toBe(false);
+    });
+  });
+
+  it("REQ-064/S-1/AC-4 does not hold the command for long when it cannot be removed", async () => {
+    await withTempFolder(async (parent) => {
+      const folder = join(parent, "command");
+      const files = ["a", "b", "c"].map((name) => join(folder, name));
+      await mkdir(folder);
+      for (const file of files) await writeFile(file, "");
+      const refused = async (path: string): Promise<number> => {
+        const start = Date.now();
+        await removeCommandTempDir(path);
+        return Date.now() - start;
+      };
+      execFileSync("/usr/bin/chflags", ["uchg", ...files]);
+      try {
+        expect(await refused(folder)).toBeLessThan(10_000);
+        expect(await exists(folder)).toBe(true);
+      } finally {
+        execFileSync("/usr/bin/chflags", ["nouchg", ...files]);
+      }
+      // A path below a file: an error that no wait changes, and that is no refusal of a right.
+      expect(await refused(join(folder, "a", "below"))).toBeLessThan(10_000);
     });
   });
 
