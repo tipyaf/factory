@@ -4,6 +4,8 @@
 # Usage (in the box, as dev, dependencies installed): bash scripts/macos-list-in-box.sh [repo-folder]
 # Line: `pass|FAIL|NONE <seconds>s <file> | <test counts of vitest>`, the logs in /tmp/box-macos-list/.
 # NONE: vitest ran no test. A pass with skipped tests proves only what ran, so read the counts.
+# The repository must be outside HOME, /tmp, /var/tmp and /run: the command sandbox hides them, and a test whose fixture runs
+# this checkout's kernel then fails there for that reason alone. Give such a folder as the argument.
 set -u
 repo="${1:-$HOME/factory}"
 out=/tmp/box-macos-list
