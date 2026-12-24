@@ -265,6 +265,26 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `accept` | The request-level acceptance. |
 | `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
 
+### The preflight after a request check
+
+`fx request check` records `request_checked` in `.factory/state/steps.jsonl`, with the commit it checked and the platform it ran on. On macOS, `scripts/preflight.sh` does not run again the component tests that this record already passed.
+
+It relies on the record only when all of this holds; in any other case it runs everything and prints the reason:
+
+- the record passed on macOS, ran the unit and the integration tests, and is the latest one for this code;
+- the checked commit is an ancestor of the head, and the two differ only in `.factory/state/*.jsonl` and in the request's `checklists/acceptance.yaml`;
+- `origin/main` was merged before the check.
+
+It then runs the host tests (`test/integration/host/`) and the tests of `scripts/`, once each, after the same first checks as `test:linux` and `test:macos` (test files, toolchain pins, platform tests, gate canaries). Type check, lint and the other steps are the same, and `flaky` still runs every changed test file 3 times.
+
+The block names the record (`relies request-check REQ-nnn <sha>`). The hosted check reads only the shape of the block. `scripts/merge.ts` reads the record itself before it takes the block as the macOS proof, and refuses a block that only claims it.
+
+What this gives up:
+
+- The request check runs inside the command sandbox, where the kernel applies no profile of its own. A test outside `test/integration/host/` that starts a command has not run with that profile applied. The host tests, which prove the sandbox, still run.
+- The record is a file of the branch. Who can write the branch can write the record, as they can write the block.
+- Only a record written by a main checkout that holds this change has a platform. An older one gives a full run.
+
 ## `fx runs`
 
 - Summary (captured): "Report on recorded agent runs: runs report [--target <id>] [--by agent|target|step|request]" (`packages/kernel/src/cli/commands/runs.ts:30`).
