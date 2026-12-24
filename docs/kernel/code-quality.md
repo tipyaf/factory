@@ -15,7 +15,7 @@ Copied code, unused code, import cycles, functions that are too complex or too l
 |---|---|---|
 | `node scripts/lint-changed.ts <file> ...` | ESLint on these files (on all when a setting is among them), then the copied code | in a story and in a request check, by rule CODE-001 of the profile |
 | `pnpm lint` | ESLint on all files, then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
-| `pnpm unused` | Knip | in a request check and in the box. Not in a story: an export made for the next story is still unused there |
+| `pnpm unused` | Knip | in a request check, in the preflight and in the box. Not in a story: an export made for the next story is still unused there |
 
 `node scripts/gate-canaries.ts` proves that each kind of defect is still refused: it runs these commands, with the real settings, on a small project that holds the defect and on one that does not.
 
@@ -49,7 +49,7 @@ accept:
     reason: One case for each message of the protocol, clearer in one place.
 ```
 
-`fx check accepted --base origin/main` compares the three lists with those of the base commit. `entry` and `count` are written as this command prints them.
+`fx check accepted --base origin/main` compares the three lists with those of the base commit. `entry` and `count` are written as this command prints them. The preflight runs it on every change.
 
 | Code | Meaning |
 |---|---|
@@ -82,4 +82,8 @@ The table has two parts.
 
 A document that a test reads through a name built at run time is not seen. Name it in the table with its `tests`.
 
-`fx box ci` follows the table of `main`: see [the factory box](../install/factory-box.md).
+Who follows the table:
+
+- `fx box ci`, with the table of `main`: see [the factory box](../install/factory-box.md).
+- `scripts/preflight.sh`, with the table of `origin/main`. Its step `scope` names the kind and why; a check that is not needed is `skip not needed for this change`, and a tested document runs its tests only.
+- `scripts/merge.ts`, to know whether a pull request is code, which also needs CodeQL, no open alert, the macOS proof and a head that holds `main`. It asks the kernel of `main` with the table `main` has now, on the result of the merge. A pull request that changes the table is code, and its own version acts only after its merge. No clear answer is code too.

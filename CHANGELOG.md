@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
   - `pnpm lint` refuses a function above complexity 25 or longer than 100 lines, copied code (jscpd) and four kinds of plain mistakes. `pnpm unused` (Knip) refuses unused files, exports, types and dependencies, and import cycles. What was there before is in three lists of accepted findings, and the unused code was removed.
   - `fx check accepted` refuses a list that grew without a reason in `.factory/quality/accepted.yaml`.
   - `fx check scope` says which checks a change needs, from the table `.factory/check-scope.yaml` of the base commit: a change of documents only starts no code check, and a document that a test reads starts that test.
-  - `fx box ci` runs only the checks that the table of `main` gives.
+  - `fx box ci` and `scripts/preflight.sh` run only the checks that the table of `main` gives. The preflight also runs `fx check accepted` and `pnpm unused`.
+  - `scripts/merge.ts` asks the table of `main` whether a pull request is code. It refuses a macOS proof that counts no passed test, and its own code or the read clone when `main` has a newer one: update the read clone after each merge that changes `scripts/` or the kernel.
   - A story lints its changed files only; all files are linted before a merge. `scripts/gate-canaries.ts` proves that each kind of defect is refused, and runs four canaries side by side.
   - Hosted CI uses the table, and runs `pnpm unused`, in a pull request of its own.
 - **REQ-060 Read-only API and event stream on a Unix socket** (lot 3.2, 5 stories; [docs/core/api.md](docs/core/api.md)):
