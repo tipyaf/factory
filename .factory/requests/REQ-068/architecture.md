@@ -73,16 +73,18 @@ Pure functions of `src/check/**` decide on texts and records. Thin modules of `s
 - `forbidden objects` — before a session starts, `git rev-list --objects` of `origin/review-set` gives every object of that branch, the empty file and the empty tree left out. `REVIEW_SET_PRESENT` when the clone of the session has one of them, a ref, a remote or an alternate object store. When the branch does not exist, a comparison refuses, and a review of a pull request goes on with the three other checks.
 - `ProofResult` — `still there | gone | cannot tell`, given by `proofResult(run)`, pure: exit 0 is `gone`; 124, 126, 127, above 128, a timeout, an output above the limit and a start that failed are `cannot tell`; any other code is `still there`.
 - `replays` — `{ id, print, on_head: ProofResult, on_harmless: ProofResult, accepted: boolean }` for each finding with a command. `accepted` is `still there` on the head where it was written, and `gone` in its harmless state.
+- `kept entry` — line of the journal, `{ from, head, main, replays }`. Only a GO is kept, never a DECIDED-BY-USER.
 - `closeProblems` — `(input: { envelope, rechecks, open, replays, changedSince }) => readonly Problem[]`, pure: which `closed` and `withdrawn` are refused.
 - `review.gate` — the optional setting that opens the gate: `{ decision: <id of a recorded decision>, min_found: <share from 0 to 1>, max_false: <number a case> }`. This request writes no value for it.
-- `gateAnswer` — `(input: { setting, comparison, state, kept, head }) => { readonly answer: "closed" | "pass" | "refused"; readonly why: string }`, pure. `fx review gate --pr <n> --head <sha>` prints `REVIEW GATE <answer> <why>` as its only line, with exit code 0 for `pass` alone.
+- `gateAnswer` — `(input: { setting, comparison, version, kind, state, kept, head }) => { readonly answer: "closed" | "pass" | "refused"; readonly why: string }`, pure. `fx review gate --pr <n> --head <sha>` prints `REVIEW GATE <answer> <why>` as its only line, with exit code 0 for `pass` alone.
 - `sameChange` — `(before, after) => string | undefined`, pure: why two heads do not hold the same change. `before` and `after` hold the files with kinds and the lines added and removed.
-- `review set` — branch `review-set`, without a common commit with `main`: `cases/<id>.json`, each `{ format: 1, id, planted: boolean, pr, main, head, title, description, defects: [{ id, first_seen: first_review | later, class, severity, where: [{ file, from, to }], text, corrected_by: <commit of main> }] }`. The expected verdict is not a field: `decide` computes it.
+- `review set` — branch `review-set`, without a common commit with `main`: `cases/<id>.json`, each `{ format: 1, id, planted: boolean, pr, main, head, title, description, defects: [{ id, first_seen: first_review | later, class, severity, where: [{ file, from, to }], text, corrected_by: <commit of main> }] }`. The expected verdict is not a field: `decide` computes it. A planted case has `pr: null` and no `corrected_by`, and its head is on a branch `review-planted/<id>`, because an object of `review-set` in the clone is refused.
 - `labels` — file `labels.json` of a comparison: for each finding, by its fingerprint, `{ defect: <id> }`, `new` or `false`, with who said it and why.
 - `scoreVersions` — `(input: { cases, runs, labels }) => { readonly versions } | { readonly problems }`, pure: found, missed, false and new, for each version, class and `first_seen`, with the lowest and highest run. Planted cases are counted apart.
-- `comparison` — file `comparisons/<id>/comparison.json` in the folder of the records: the versions (`text`, `schema`, `model` asked and answered, `effort`, `mode`), the set commit, the sha256 of `review.gate` on `main` at the start or null, the runs and the counts.
+- `comparison` — file `comparisons/<id>/comparison.json` in the folder of the records: the versions (`text`, `schema`, `model` asked and answered, `effort`, `mode`), the set commit, the sha256 of `review.gate` on `main` at the start or null, the runs, the counts, and for each version `share_found` and `false_a_case`, each with its lowest and highest run.
 - `mode` — `one`; `second-pass`, a second session that gets the guarantees of the first and not its findings; `joined`, two sessions that know nothing of each other. The findings of the last two are joined and numbered again. Only a comparison may use the last two, until a decision.
-- `memory` — withdrawn findings of every journal whose files the change touches: given to the reviewer as data, at most 20, the newest first. It never changes a result.
+- `joinReviews` — pure, in `src/check/review-compare.ts`: one review file from two, with the findings numbered again.
+- `memory` — one fact of the facts file, so covered by `facts_sha256`: withdrawn findings of every journal whose files the change touches: given to the reviewer as data, at most 20, the newest first. It never changes a result.
 - `correctionPlan` — `(open, files) => { readonly tests: readonly string[]; readonly developer: readonly string[]; readonly stories: readonly string[]; readonly writable: readonly string[] } | { readonly problems }`, pure.
 - `runCorrection` — `(root, pr, head, options, ports) => Promise<CorrectionOutcome>`, io: a new worktree on the branch of the pull request, the test author, then the developer, then the checks, the commit, and the answers in the journal.
 
@@ -142,7 +144,7 @@ Predicted files:
 ### S-5 — Let the merge ask for the record of a review, closed until the threshold is decided and reached
 Component: kernel
 Depends on: S-4, S-6
-Interfaces: review.gate, gateAnswer, sameChange, comparison, stateNow, journal, replays, fx review
+Interfaces: review.gate, gateAnswer, kept entry, sameChange, comparison, stateNow, journal, replays, fx review
 Predicted files:
 - packages/kernel/src/check/review-gate.ts
 - packages/kernel/src/loop/review-gate.ts
@@ -151,7 +153,7 @@ Predicted files:
 ### S-6 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
 Component: kernel
 Depends on: S-4
-Interfaces: review set, labels, scoreVersions, comparison, mode, memory, forbidden objects, runReview, fx review
+Interfaces: review set, joinReviews, labels, scoreVersions, comparison, mode, memory, forbidden objects, runReview, fx review
 Predicted files:
 - packages/kernel/src/check/review-compare.ts
 - packages/kernel/src/loop/review-compare.ts
