@@ -1,12 +1,29 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
-import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readEntry } from "../../../src/db/data-folder.ts";
 import { takeLock } from "../../../src/db/database.ts";
 import { makeHome } from "../../support/import-home.ts";
+
+/** What another process does just after the first look at an entry. */
+let afterFirstLook: (() => void) | null = null;
+
+vi.mock("../../../src/db/data-folder.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../src/db/data-folder.ts")>();
+  return {
+    ...original,
+    readEntry: (path: string) => {
+      const entry = original.readEntry(path);
+      const act = afterFirstLook;
+      afterFirstLook = null;
+      act?.();
+      return entry;
+    },
+  };
+});
 
 const CHILD = join(import.meta.dirname, "..", "..", "support", "hold-lock.ts");
 const RACER = join(import.meta.dirname, "..", "..", "support", "race-lock.ts");
@@ -103,6 +120,22 @@ describe("REQ-060/S-5 takeLock", () => {
     expect(readEntry(target)).toBeNull();
     expect(readEntry(path)).toMatchObject({ path, kind: "link" });
     expect(readlinkSync(path)).toBe(target);
+  });
+
+  it("REQ-060/S-5/AC-2 an entry made while the lock is taken is judged too: a private file is used, a link is LOCK_UNSAFE", () => {
+    const [good, bad] = [privateFolder(), privateFolder()];
+    afterFirstLook = () => {
+      writeFileSync(join(good, "serve.lock"), "", { mode: 0o600 });
+    };
+    expect(refusalOf(good)).toEqual([]);
+
+    const target = join(bad, "..", "target");
+    writeFileSync(target, "", { mode: 0o600 });
+    afterFirstLook = () => {
+      symlinkSync(target, join(bad, "serve.lock"));
+    };
+    expect(refusalOf(bad)).toEqual(["LOCK_UNSAFE"]);
+    expect(readdirSync(join(bad, "..")).sort()).toEqual(["data", "target"]);
   });
 
   it("REQ-060/S-5/AC-2 of two starts at the same moment, one always gets the lock and the other is refused", async () => {

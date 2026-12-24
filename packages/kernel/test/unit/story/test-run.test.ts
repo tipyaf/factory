@@ -10,7 +10,9 @@ const PASSED_A = { file: A, tests: PASSED };
 const PASSED_B = { file: B, tests: PASSED };
 const GOOD_RUN: RunnerRun = { name: "unit", code: 0, output: "all passed\n", files: [A] };
 const ENDED_BADLY: RunnerRun = { name: "unit", code: 1, output: "\nError: late rejection\n\n", files: [A] };
-const NO_MATCH: RunnerRun = { name: "integration", code: 1, output: "No test files found\n", files: [] };
+/** What vitest prints, with this code and an empty report, when no file matches. */
+const NO_MATCH_LINE = "No test files found, exiting with code 1";
+const NO_MATCH: RunnerRun = { name: "integration", code: 1, output: `\n${NO_MATCH_LINE}\n\nfilter: a.test.ts\n`, files: [] };
 const NO_REPORT: RunnerRun = { name: "integration", code: 1, output: "\nMISSING DEPENDENCY\n", files: undefined };
 
 function brief(problems: readonly Problem[]): string[] {
@@ -79,5 +81,19 @@ describe("REQ-064/S-1 the verdict on a test run", () => {
     expect(brief(problems)).toEqual([
       `TEST_FILE_NO_RESULT 2 impacted test files have no result, first ${A}: the integration test command ended with exit code 1 and wrote no report: MISSING DEPENDENCY @${A}`,
     ]);
+  });
+
+  it("REQ-064/S-1/AC-2 an empty report hides an impacted file, unless the command says that no file matches or ends well", () => {
+    const judge = (run: Partial<RunnerRun>): string[] => brief(testRunProblems({ files: [A, B], results: [PASSED_A], runs: [GOOD_RUN, { ...NO_MATCH, ...run }], impacted: true }));
+    const refused = (text: string): string[] => [
+      `TEST_FILE_NO_RESULT 1 impacted test files have no result, first ${B}: the integration test command ended with exit code 1 and wrote an empty report: ${text} @${B}`,
+    ];
+    expect(judge({ output: "\nUnhandled Error\nError: the set-up broke\n" })).toEqual(refused("Unhandled Error\nError: the set-up broke"));
+    expect(judge({ output: `Error: ${NO_MATCH_LINE}` })).toEqual(refused(`Error: ${NO_MATCH_LINE}`));
+    expect(judge({ output: "No test files found" })).toEqual(refused("No test files found"));
+
+    expect(judge({})).toEqual([]);
+    expect(judge({ output: `\n\u001b[31m${NO_MATCH_LINE}\u001b[39m\n` })).toEqual([]);
+    expect(judge({ code: 0, output: "Error: the set-up broke" })).toEqual([]);
   });
 });

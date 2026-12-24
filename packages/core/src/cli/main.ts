@@ -53,6 +53,8 @@ const clock = {
 
 /** Returns once the server listens; a signal, also one of the start, then stops it. */
 async function runServe({ folder, home }: Folders): Promise<Outcome> {
+  // Without a listener, a write to a closed pipe ends the process: the server outlives the readers of its output and its log.
+  for (const output of [process.stdout, process.stderr]) output.on("error", () => undefined);
   const signalled = new Promise<void>((resolve) => {
     for (const signal of ["SIGINT", "SIGTERM"]) {
       process.on(signal, () => {

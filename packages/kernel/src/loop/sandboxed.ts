@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { lstat, mkdtemp, readdir, readFile, readlink, realpath, rm, unlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { git, hooksDirOf } from "../git/git.ts";
 import { worktreeProtectedPaths } from "../story/worktree-git.ts";
 import { readLoopConfig } from "../story/config.ts";
@@ -215,6 +216,30 @@ export async function makeCommandTempDir(prefix: string): Promise<string> {
   return real(await mkdtemp(join(commandTempRoot(await real(tmpdir()), process.platform, await real(homedir())), prefix)));
 }
 
+const REMOVAL_MS = 2_000;
+const REMOVAL_PAUSE_MS = 100;
+
+/**
+ * Removes a folder that a command wrote in: one of `makeCommandTempDir`, or the test runner's `.vitest`. A process the
+ * command left behind may still write there, so the removal is tried again, for two seconds in all: Node's own retries
+ * wait for each entry in turn, a minute for three files that cannot be removed. A refused right is not tried again. It
+ * never fails: a folder left there does no harm, while an error here would take the place of the command's result
+ * (debt row C-10).
+ */
+export async function removeCommandTempDir(path: string): Promise<void> {
+  const end = Date.now() + REMOVAL_MS;
+  for (;;) {
+    try {
+      await rm(path, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM" || Date.now() >= end) return;
+    }
+    await sleep(REMOVAL_PAUSE_MS);
+  }
+}
+
 /**
  * Runs a command line split on spaces, without a shell, under the Seatbelt profile of `commandSandbox`: it reads the
  * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
@@ -286,6 +311,6 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     await repairProtected(realWorktree, change.changed, change.repairs, noGit);
     return refuse(change.problems);
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    await removeCommandTempDir(tempDir);
   }
 }

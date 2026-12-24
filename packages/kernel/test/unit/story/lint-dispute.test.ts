@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lintDispute, testTitleAt, type LintDisputeInput } from "../../../src/story/dispute.ts";
+import { lintDispute, supportTests, testTitleAt, type LintDisputeInput } from "../../../src/story/dispute.ts";
 import type { LintMessage } from "../../../src/story/red.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
@@ -20,7 +20,7 @@ const SOURCE = [
 const UNSAFE = "Unsafe assignment of an `any` value.";
 
 function lint(line: number, file = FILE): LintMessage {
-  return { file, line, rule: "@typescript-eslint/no-unsafe-assignment", message: UNSAFE };
+  return { file, line, rule: "@typescript-eslint/no-unsafe-assignment", message: UNSAFE, severity: "error" };
 }
 
 function step(fields: Partial<StepRecord> & Pick<StepRecord, "step">): StepRecord {
@@ -145,5 +145,15 @@ describe("the test title at a line", () => {
     const repeated = ['// REQ-010/S-1/AC-2 halves', 'it("REQ-010/S-1/AC-1 doubles", () => {});', 'it("REQ-010/S-1/AC-2 halves", () => {});', ""].join("\n");
     expect(testTitleAt(repeated, 1)).toBe("REQ-010/S-1/AC-1 doubles");
     expect(testTitleAt(repeated, 3)).toBe("REQ-010/S-1/AC-2 halves");
+  });
+});
+
+describe("REQ-064/S-2 the support files of a story", () => {
+  it("REQ-064/S-2/AC-1 a changed file that a story test imports, but neither a story test nor a host test", () => {
+    const reader = `${TEST_DIR}/support/reader.ts`;
+    const other = `${TEST_DIR}/unit/other.test.ts`;
+    const host = `${TEST_DIR}/integration/host/reach.test.ts`;
+    const imports = { [FILE]: [reader, other, host] };
+    expect(supportTests({ componentPath: "packages/kernel", changed: [host, other, reader], storyTests: [FILE, other], imports })).toEqual({ [reader]: FILE });
   });
 });

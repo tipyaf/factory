@@ -8,7 +8,7 @@ import { diffInputs, findSecrets, secretProblems, type SecretInput } from "../..
 import { oneLine } from "../../check/supply-chain.ts";
 import { git } from "../../git/git.ts";
 import { scannedDiff } from "../../loop/state-commit.ts";
-import { runSast } from "../../loop/sast.ts";
+import { runSast, sastLines } from "../../loop/sast.ts";
 import { checkAudit, checkSupplyChain } from "../../loop/supply-chain.ts";
 import { loadSecretRules } from "../../state/secret-rules.ts";
 import type { Problem } from "../../spec/read.ts";
@@ -226,7 +226,7 @@ async function sastCheck(context: CommandContext, json: boolean, args: readonly 
     return EXIT.usage;
   }
   const kernel = (path: string): string => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
-  const { problems, files, accepted } = await runSast({
+  const run = await runSast({
     root,
     ...(tracked === undefined ? {} : { trackedFile: resolve(cwd, tracked) }),
     platform: process.platform,
@@ -238,9 +238,8 @@ async function sastCheck(context: CommandContext, json: boolean, args: readonly 
     timeLimitMs: SAST_TIME_LIMIT_MS,
   });
   const line = (item: Problem): string => oneLine(`${item.path === undefined ? "" : `${item.path}:${String(item.line)} `}${item.code} ${item.message}`);
-  const summary = `${String(problems.length)} problems in ${String(files)} files, ${String(accepted)} accepted`;
-  context.stdout(json ? JSON.stringify({ problems, files, accepted }) + "\n" : [...problems.map(line), summary].map((text) => `${text}\n`).join(""));
-  return problems.length === 0 ? EXIT.ok : EXIT.problems;
+  context.stdout(json ? JSON.stringify(run) + "\n" : sastLines(run, line).map((text) => `${text}\n`).join(""));
+  return run.problems.length === 0 ? EXIT.ok : EXIT.problems;
 }
 
 /** `fx check coverage [REQ-nnn ...]`: every AC is named by a test title, within the budget (REQ-008/S-2). */

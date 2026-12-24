@@ -11,7 +11,7 @@ import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
-import { locateFailures, reach } from "../story/reach.ts";
+import { failureText, locateFailures, namesWritable, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
 import { redBaseline } from "../story/integrity.ts";
 import { testRunProblems } from "../story/test-run.ts";
@@ -135,7 +135,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     ];
     let sourceLinted = false;
     if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
-      const automatic = await lintDisputeOf(context, failures);
+      const automatic = await lintDisputeOf(context, failures, paths.writablePaths);
       if (automatic === "developer") sourceLinted = true;
       else if (automatic !== undefined) return openDisputeStep(context, clock, automatic);
     }
@@ -206,12 +206,14 @@ async function storySupport(context: StoryContext, worktree: string): Promise<{ 
 /**
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
  * lints the story's test and support files and the changed source files with the code in place. Undefined when the linter is not
- * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when the code
- * has linter messages too, which the developer can fix.
+ * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when a failed check
+ * names a place the developer may write, or when the linter finds errors in the code too: a fault there, such as a type
+ * that is not declared, may be all the linter sees in the tests. Its warnings there do not count (REQ-064/S-2).
  */
-async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[]): Promise<Dispute | "developer" | undefined> {
+async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[], writable: readonly string[]): Promise<Dispute | "developer" | undefined> {
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
   const worktree = context.names.worktree;
+  if (namesWritable(failures.map((check) => check.output), worktree, writable)) return "developer";
   const testDir = `${context.componentPath}/test`;
   const support = await storySupport(context, worktree);
   const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(support.supportOf)];
@@ -219,7 +221,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   if (testLint === undefined || testLint.length === 0) return undefined;
   const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
   const sources = await lintable(worktree, changed);
-  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages;
+  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages?.filter((item) => item.severity === "error");
   if (sourceLint === undefined) return undefined;
   if (sourceLint.length > 0) return "developer";
   return lintDispute({
@@ -235,17 +237,6 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   });
 }
 
-/** The line of a check output that names a place: a compiler or `file:line` line, else the ESLint message of that line. */
-function outputLineOf(output: string, place: { readonly file: string; readonly line: number }): string | undefined {
-  const lines = output.split("\n");
-  const at = String(place.line);
-  const direct = lines.find((text) => text.includes(`${place.file}(${at},`) || new RegExp(`${place.file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${at}(?!\\d)`).test(text));
-  if (direct !== undefined) return direct;
-  const file = lines.findIndex((text) => text.trim().endsWith(place.file));
-  const message = new RegExp(`^\\s+${at}:\\d+\\s+(?:error|warning)\\s`);
-  return lines.slice(file < 0 ? 0 : file + 1).find((text) => message.test(text));
-}
-
 /** Ends the step at once when the failed checks lie only out of the developer's reach (REQ-015/S-5). */
 async function reachStop(context: StoryContext, clock: Clock, failures: readonly CheckResult[], writable: readonly string[]): Promise<StepOutcome | undefined> {
   const worktreeRoot = context.names.worktree;
@@ -259,8 +250,8 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
     const places = withPlaces.flatMap((item) => item.places);
     for (const item of withPlaces) {
       for (const place of item.places) {
-        const line = outputLineOf(item.check.output, place);
-        if (line !== undefined) evidence[`${place.file}:${String(place.line)}`] = line.trim();
+        const line = failureText(item.check.output, worktreeRoot, place);
+        if (line !== undefined) evidence[`${place.file}:${String(place.line)}`] = line;
       }
     }
     const dispute = reachDispute({

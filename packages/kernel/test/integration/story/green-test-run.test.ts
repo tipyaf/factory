@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const GOOD: FakeRun = { write: { [MATH_FILE]: MATH_GOOD } };
@@ -35,6 +35,27 @@ const STRICT_CONFIGS = {
 };
 
 const PROFILE = ".factory/profiles/node-ts.yaml";
+const PROJECT = ".factory/project.yaml";
+
+const INDEX_FILE = "packages/kernel/src/index.ts";
+/** `src/index.ts`, whose one function runs `body`; a developer run writes it beside the good `math.ts`. */
+function index(body: string): string {
+  return `export function open(): void { ${body} }\n`;
+}
+function indexRun(body: string): FakeRun {
+  return { write: { [MATH_FILE]: MATH_GOOD, [INDEX_FILE]: index(body) } };
+}
+/** An older test of `src/index.ts`, of another story. */
+const INDEX_TEST = 'import { expect, it } from "vitest";\nimport { open } from "../../src/index.ts";\nit("REQ-009/S-1/AC-1 opens", () => { expect(open()).toBeUndefined(); });\n';
+
+/** An integration runner whose global set-up calls the code under test. */
+const SET_UP_FILES = {
+  [INDEX_FILE]: index("return;"),
+  "packages/kernel/test/integration/index.test.ts": INDEX_TEST,
+  "packages/kernel/test/support/set-up.ts": 'import { open } from "../../src/index.ts";\nexport default function setUp(): void { open(); }\n',
+  "vitest.integration.config.ts":
+    'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["packages/*/test/integration/**/*.test.ts"], globalSetup: ["packages/kernel/test/support/set-up.ts"] } });\n',
+};
 
 /** The stack profile of the project, whose unit runner turns coverage on with its own flag. */
 async function coverageFlagProfile(): Promise<string> {
@@ -104,5 +125,33 @@ describe("REQ-064/S-1 the green step and the verdict on a test run", () => {
     await withStoryRepo(async (repo) => {
       await expectGreen(repo, await green(repo, [GOOD]), 1);
     }, { [PROFILE]: await coverageFlagProfile() });
+  });
+
+  it("REQ-064/S-1/AC-4 a global set-up that the developer breaks is refused although no test ran, and its cause reaches the next prompt", async () => {
+    await withStoryRepo(async (repo) => {
+      const result = await green(repo, [indexRun('throw new Error(["the database", "is gone"].join(" "));'), indexRun("void 0;")]);
+      await expectGreen(repo, result, 2);
+      expect(fromCode(result.prompts[1], "TEST_FILE_NO_RESULT 1 impacted test files")).toContain("the database is gone");
+    }, SET_UP_FILES);
+  });
+
+  it("REQ-064/S-1/AC-4 an impacted test whose run ends badly is refused, and an impacted file of no runner is not", async () => {
+    await withStoryRepo(async (repo) => {
+      const result = await green(repo, [indexRun('void Promise.reject(new Error(["the cache", "did not close"].join(" ")));'), indexRun("void 0;")]);
+      await expectGreen(repo, result, 2);
+      expect(fromCode(fromCode(result.prompts[1], "### impacted tests"), "TEST_RUN_FAILED")).toContain(REJECTION);
+    }, { [INDEX_FILE]: index("return;"), "packages/kernel/test/unit/index.test.ts": INDEX_TEST, "packages/kernel/test/manual/index.test.ts": INDEX_TEST });
+  });
+
+  it("REQ-064/S-1/AC-4 a story that uses up its runs on a hidden failure keeps the code of the failure in its defect", async () => {
+    const project = (PROJECT_FILES[PROJECT] ?? "").replace("max_green_runs: 3", "max_green_runs: 1");
+    await withStoryRepo(async (repo) => {
+      const result = await green(repo, [LATE_REJECTION]);
+      expect(result.code, result.stdout).toBe(1);
+      expect(result.prompts).toHaveLength(1);
+      const defect = result.steps.at(-1);
+      expect(defect).toMatchObject({ step: "defect", kind: "stuck", target: TARGET });
+      expect((defect?.["problems"] as { readonly code: string }[]).map((problem) => problem.code)).toContain("TEST_RUN_FAILED");
+    }, { [PROJECT]: project });
   });
 });

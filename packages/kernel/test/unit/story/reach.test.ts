@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reachDispute, type ReachDisputeInput } from "../../../src/story/dispute.ts";
-import { locateFailures, reach } from "../../../src/story/reach.ts";
+import { failureText, locateFailures, namesWritable, reach } from "../../../src/story/reach.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
 const ROOT = "/w";
@@ -51,6 +51,108 @@ describe("REQ-015/S-5 the places a check output names", () => {
       { file: "/elsewhere/x.ts", line: 9 },
     ]);
     expect(locateFailures("all is well\n", ROOT)).toEqual([]);
+  });
+});
+
+describe("REQ-064/S-2 whether a check output names a place the developer may write", () => {
+  it("REQ-064/S-2/AC-2 an error in the product code counts, one in a test or a warning does not", () => {
+    const eslint = (file: string, ...lines: readonly string[]): string => ["", `/w/${file}`, ...lines, "", "1 problem"].join("\n");
+    const error = "  3:1  error  Unsafe return  @typescript-eslint/no-unsafe-return";
+    const warning = "  2:1  warning  Unexpected console statement  no-console";
+    const typeError = `${SOURCE}(3,12): error TS2304: Cannot find name 'Missing'.`;
+    const names = (...outputs: readonly string[]): boolean => namesWritable(outputs, ROOT, WRITABLE);
+
+    expect(names(eslint(STORY_TEST, error), typeError)).toBe(true);
+    expect(names(eslint(SOURCE, error))).toBe(true);
+    expect(names(eslint(SOURCE, warning, error))).toBe(true);
+
+    expect(names(eslint(STORY_TEST, error))).toBe(false);
+    expect(names(`${eslint(SOURCE, warning)}\n${eslint(STORY_TEST, warning, error)}`)).toBe(false);
+    expect(names()).toBe(false);
+  });
+});
+
+describe("REQ-064/S-2 the places a workspace run prints", () => {
+  const MATH = "packages/kernel/src/math.ts";
+  /** What pnpm 10.32.1 prints for `pnpm typecheck`, a script that runs `pnpm -r typecheck`, with several packages. */
+  const several = (...lines: readonly string[]): string =>
+    [
+      "",
+      "> demo@ typecheck /w",
+      "> pnpm -r typecheck",
+      "",
+      "Scope: 2 of 3 workspace projects",
+      "packages/core typecheck$ tsc -p tsconfig.json",
+      "packages/kernel typecheck$ tsc -p tsconfig.json",
+      ...lines,
+      "packages/kernel typecheck: Failed",
+      "/w/packages/kernel:",
+      "\u2009ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL\u2009 @demo/kernel@ typecheck: `tsc -p tsconfig.json`",
+      "Exit status 1",
+      "\u2009ELIFECYCLE\u2009 Command failed with exit code 1.",
+      "",
+    ].join("\n");
+  /** The same with one package, or one at a time: its lines come as they are, below a line that ends with its folder. */
+  const one = (folder: string, ...lines: readonly string[]): string =>
+    ["", "> demo@ typecheck /w", "> pnpm -r typecheck", "", "", `> @demo/x@1.0.0 typecheck /w/${folder}`, "> tsc -p tsconfig.json", "", ...lines].join("\n");
+  const MISSING = "error TS2304: Cannot find name 'Missing'.";
+  const names = (output: string): boolean => namesWritable([output], ROOT, WRITABLE);
+  const next = (output: string): unknown => decide([{ name: "rule CODE-001", places: locateFailures(output, ROOT) }]);
+
+  it("REQ-064/S-2/AC-2 are in the folder of the package that printed them, so a fault of the product code goes to the developer", () => {
+    const outputs = [
+      several(`packages/kernel typecheck: src/math.ts(2,36): ${MISSING}`),
+      several(`packages/core typecheck: ../kernel/src/math.ts(2,36): ${MISSING}`),
+      several(`packages/kernel typecheck: ${MATH}(2,36): ${MISSING}`),
+      one("packages/kernel", `src/math.ts(2,36): ${MISSING}`),
+      one("packages/core", `../kernel/src/math.ts(2,36): ${MISSING}`),
+      one("packages/kernel", "", `${MATH}(2,36): ${MISSING}`),
+    ];
+    for (const output of outputs) {
+      expect(locateFailures(output, ROOT), output).toEqual([{ file: MATH, line: 2 }]);
+      expect(names(output), output).toBe(true);
+      expect(next(output), output).toBe("continue");
+    }
+  });
+
+  it("REQ-064/S-2/AC-2 are not the developer's in a package that is not the component, or in a test", () => {
+    for (const output of [several(`packages/core typecheck: src/math.ts(2,36): ${MISSING}`), one("packages/core", `src/math.ts(2,36): ${MISSING}`)]) {
+      expect(locateFailures(output, ROOT), output).toEqual([{ file: "packages/core/src/math.ts", line: 2 }]);
+      expect(names(output), output).toBe(false);
+      expect(next(output), output).toBe("defect");
+    }
+    const inTest = several(`packages/kernel typecheck: test/unit/a.test.ts(12,5): ${MISSING}`);
+    expect(names(inTest)).toBe(false);
+    expect(next(inTest)).toBe("dispute");
+    expect(failureText(inTest, ROOT, { file: STORY_TEST, line: 12 })).toBe(`test/unit/a.test.ts(12,5): ${MISSING}`);
+  });
+
+  it("REQ-064/S-2/AC-2 are read for each package when the linter's lines of two packages are mixed", () => {
+    const mixed = several(
+      "packages/core typecheck: ",
+      "packages/kernel typecheck: /w/packages/kernel/test/unit/a.test.ts",
+      "packages/core typecheck: /w/packages/core/src/c.ts",
+      "packages/kernel typecheck:   3:1  error  Unsafe return  no-unsafe-return",
+      "packages/core typecheck:   7:1  error  Unsafe return  no-unsafe-return",
+      "packages/kernel typecheck: ",
+      `packages/kernel typecheck: /w/${SOURCE}`,
+      "packages/kernel typecheck:   4:1  warning  Unexpected console statement  no-console",
+    );
+    const places = locateFailures(mixed, ROOT);
+    expect(places).toHaveLength(3);
+    expect(places).toEqual(expect.arrayContaining([{ file: STORY_TEST, line: 3 }, { file: "packages/core/src/c.ts", line: 7 }, { file: SOURCE, line: 4 }]));
+    expect(names(mixed)).toBe(false);
+    expect(failureText(mixed, ROOT, { file: STORY_TEST, line: 3 })).toBe("3:1  error  Unsafe return  no-unsafe-return");
+  });
+
+  it("REQ-064/S-2/AC-2 need a package that the run announced, and a later script of the root is at the root again", () => {
+    const sentence = `see note: src/math.ts(2,36): ${MISSING}`;
+    expect(locateFailures(sentence, ROOT)).toEqual([{ file: "see note: src/math.ts", line: 2 }]);
+    const price = `${SOURCE}:9: costs 5$ too much`;
+    expect(locateFailures(price, ROOT)).toEqual([{ file: SOURCE, line: 9 }]);
+    const later = [one("packages/kernel"), "> demo@ lint /w", "> node lint.js", "", "scripts/a.ts:3: bad"].join("\n");
+    expect(locateFailures(later, ROOT)).toEqual([{ file: "scripts/a.ts", line: 3 }]);
+    expect(locateFailures(["> other@ lint /elsewhere", "", "src/a.ts:3: bad"].join("\n"), ROOT)).toEqual([{ file: "src/a.ts", line: 3 }]);
   });
 });
 

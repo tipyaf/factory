@@ -1,4 +1,4 @@
-import { readFile, realpath, rm } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
@@ -20,7 +20,7 @@ import { testsRecord } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, readStoryRun, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
-import { makeCommandTempDir, runSandboxed } from "./sandboxed.ts";
+import { makeCommandTempDir, removeCommandTempDir, runSandboxed } from "./sandboxed.ts";
 import { changedFiles, commitAll, discardChanges, filesUnder } from "./worktree.ts";
 import { exists, recorded } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -94,7 +94,7 @@ export async function lintFiles(worktree: string, files: readonly string[], root
     const messages = parseEslintReport(await readFile(report, "utf8").catch(() => ""), await realpath(worktree));
     return run.code === REFUSED_EXIT || messages === undefined ? { output: run.output } : { messages, output: run.output };
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await removeCommandTempDir(scratch);
   }
 }
 

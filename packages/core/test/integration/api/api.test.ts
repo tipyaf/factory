@@ -238,4 +238,15 @@ describe("REQ-060/S-1 the handler", () => {
     advance(40_000);
     expect((await get("/api/events")).status).toBe(200);
   });
+
+  it("REQ-060/S-1/AC-4 a refusal counts as a request of the minute, and is itself limited", async () => {
+    const { get, refuse, advance } = bench();
+    for (let index = 0; index < 600; index += 1) expect((await refuse("GET")).status, `request ${String(index + 1)}`).toBe(400);
+    for (const [label, answer] of [["refuse", await refuse("GET")], ["get", await get("/api/events")]] as const) {
+      expect([answer.status, answer.headers.get("Retry-After")], label).toEqual([429, "60"]);
+      expect(errorOf(answer, label), label).toMatchObject({ code: "RATE_LIMITED" });
+    }
+    advance(60_000);
+    expect((await refuse("GET")).status).toBe(400);
+  });
 });

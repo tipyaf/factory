@@ -118,7 +118,7 @@ An error is `application/problem+json`:
 |---|---|---|
 | `INPUT_INVALID` | 400 | an input is refused (`input` names it), or the URL is over 2048 characters |
 | `BODY_REFUSED` | 400 | the request has a body; no route takes one |
-| `NOT_FOUND` | 404 | no such route, project, request, story or record, or the caller may not see the project: the answer is the same |
+| `NOT_FOUND` | 404 | no such route, project, request, story or record, or the caller may not see the project: the answer is the same. Also a path with a `%` or a backslash |
 | `METHOD_NOT_ALLOWED` | 405 | another method than `GET` |
 | `RATE_LIMITED` | 429 | more than 600 requests in 60 seconds; `Retry-After` gives the wait in seconds |
 | `STREAM_LIMIT` | 429 | five event streams are open; ask again after 60 seconds |
