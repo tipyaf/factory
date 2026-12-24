@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { tail } from "./green.ts";
@@ -47,15 +48,26 @@ function failedRuns(results: readonly TestFileResult[], runs: readonly RunnerRun
     .map((run) => problem("TEST_RUN_FAILED", `the ${run.name} test command ended with exit code ${String(run.code)} although no test failed, an error outside the tests: ${end(run.output)}`, 1));
 }
 
+/** Whether the runner says that no file of its own matches: the text vitest prints then, and never after an error of its own (REQ-064/S-1). */
+function matchedNoFile(output: string): boolean {
+  return /^No test files found, exiting with code \d+$/m.test(stripVTControlCharacters(output));
+}
+
+/** Whether a runner ended badly before it could say which files it ran: no report, or an empty one that it does not explain. */
+function crashed(run: RunnerRun): boolean {
+  return run.code !== 0 && (run.files === undefined || (run.files.length === 0 && !matchedNoFile(run.output)));
+}
+
 function missingResults({ files, results, runs, impacted }: TestRun): Problem[] {
   const answered = new Set(results.map((result) => result.file));
   const missing = files.filter((file) => !answered.has(file));
   const [first] = missing;
   if (first === undefined) return [];
   if (!impacted) return missing.map((file) => ({ ...problem("TEST_FILE_NO_RESULT", `${file} has no result in the report of any test command`, 1), path: file }));
-  const broken = runs.find((run) => run.code !== 0 && run.files === undefined);
+  const broken = runs.find(crashed);
   if (broken === undefined) return [];
-  const message = `${String(missing.length)} impacted test files have no result, first ${first}: the ${broken.name} test command ended with exit code ${String(broken.code)} and wrote no report: ${end(broken.output)}`;
+  const report = broken.files === undefined ? "no report" : "an empty report";
+  const message = `${String(missing.length)} impacted test files have no result, first ${first}: the ${broken.name} test command ended with exit code ${String(broken.code)} and wrote ${report}: ${end(broken.output)}`;
   return [{ ...problem("TEST_FILE_NO_RESULT", message, 1), path: first }];
 }
 
