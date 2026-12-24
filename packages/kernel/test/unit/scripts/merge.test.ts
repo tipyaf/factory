@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { CI_CHECKS, CODE_CHECKS, isCode, logProves, parseArgs, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { CI_CHECKS, CODE_CHECKS, findReviews, isCode, logProves, parseArgs, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const CHECKS = [...CI_CHECKS, ...CODE_CHECKS].map((name) => ({ name, conclusion: "SUCCESS", status: "COMPLETED" }));
 const PR: PullFacts = { headRefOid: SHA, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 1, statusCheckRollup: CHECKS };
-const CODE: MergeFacts = { sha: SHA, pr: PR, files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, alerts: [], proof: "x.macos.log" };
+const GO = { path: "verify-pr-12.md", text: `VERDICT GO ${SHA}\n\nNo finding.\n` };
+const CODE: MergeFacts = { pull: "12", reviews: [GO], sha: SHA, pr: PR, files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, alerts: [], proof: "x.macos.log" };
 const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, proof: undefined };
 
 function pull(change: Partial<PullFacts>, base: MergeFacts = CODE): MergeFacts {
@@ -64,6 +68,63 @@ describe("refusals", () => {
   it("refuses a pull request with no check at all, and takes one with no file list as code", () => {
     expect(refusals(pull({ statusCheckRollup: null }))).toEqual([...CI_CHECKS, ...CODE_CHECKS].map((name) => `check missing: ${name}`));
     expect(refusals({ ...DOCS, files: [] })).toContain(`check missing: ${CODE_CHECKS[0]}`);
+  });
+});
+
+describe("the review of the pull request (UN-37)", () => {
+  const reviewed = (base: MergeFacts, ...texts: (string | undefined)[]): string[] => refusals({ ...base, reviews: texts.map((text) => ({ path: "r.md", text })) });
+  const WRONG = 'review report r.md: first line is not "VERDICT GO <full head sha>"';
+
+  const cases: readonly (readonly [string, string | undefined, string])[] = [
+    ["that cannot be read", undefined, "review report r.md: not readable"],
+    ["that is empty", "", WRONG],
+    ["that says NO-GO", `VERDICT NO-GO ${SHA}\n`, "review report r.md: NO-GO"],
+    ["that says NO-GO with a colon", `VERDICT: NO-GO, PR #12, head ${SHA}\n`, "review report r.md: NO-GO"],
+    ["of another head", `VERDICT GO ${OTHER}\n`, `review report r.md: it reviewed ${OTHER}, not ${SHA}`],
+    ["with a short sha", `VERDICT GO ${SHA.slice(0, 8)}\n`, WRONG],
+    ["with text after the sha", `VERDICT GO ${SHA} round 1\n`, WRONG],
+    ["with a colon after VERDICT", `VERDICT: GO ${SHA}\n`, WRONG],
+    ["whose verdict is not on the first line", `# Review\nVERDICT GO ${SHA}\n`, WRONG],
+    ["with a second, differing verdict line", `VERDICT GO ${SHA}\ntext\nVERDICT NO-GO ${SHA}\n`, "review report r.md: two differing verdict lines"],
+    ["with a second verdict line in bold", `VERDICT GO ${SHA}\n**VERDICT: REJECTED**\n`, "review report r.md: two differing verdict lines"],
+  ];
+  it.each(cases)("refuses a report %s, on code and on docs", (_name, text, reason) => {
+    expect(reviewed(CODE, text)).toEqual([reason]);
+    expect(reviewed(DOCS, text)).toEqual([reason]);
+  });
+
+  it("refuses a code and a docs pull request with no report", () => {
+    const reason = "no review report verify-pr-12.md in the folders of FACTORY_PROOF_DIRS";
+    expect(reviewed(CODE)).toEqual([reason]);
+    expect(reviewed(DOCS)).toEqual([reason]);
+  });
+
+  it("accepts the same verdict line twice, and refuses when one of two reports is not a GO of this head", () => {
+    expect(reviewed(CODE, `VERDICT GO ${SHA}\nVERDICT GO ${SHA}\n`)).toEqual([]);
+    expect(reviewed(CODE, GO.text, `VERDICT NO-GO ${SHA}\n`)).toEqual(["review report r.md: NO-GO"]);
+  });
+
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+  const folder = (): string => {
+    const made = mkdtempSync(join(tmpdir(), "merge-review-"));
+    folders.push(made);
+    return made;
+  };
+
+  it("reads verify-pr-<number>.md of each proof folder, and marks one it cannot read", () => {
+    const [first, second, third] = [folder(), folder(), folder()];
+    writeFileSync(join(first, "verify-pr-12.md"), GO.text);
+    writeFileSync(join(first, "verify-pr-123.md"), "another pull request");
+    writeFileSync(join(first, "verify-pr-12-r2.md"), "another name");
+    mkdirSync(join(second, "verify-pr-12.md"));
+    expect(findReviews("12", [first, second, third, join(third, "absent")])).toEqual([
+      { path: join(first, "verify-pr-12.md"), text: GO.text },
+      { path: join(second, "verify-pr-12.md"), text: undefined },
+    ]);
+    expect(findReviews("12", [])).toEqual([]);
   });
 });
 

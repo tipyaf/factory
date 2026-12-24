@@ -279,6 +279,8 @@ It then runs the host tests (`test/integration/host/`) and the tests of `scripts
 
 The block names the record (`relies request-check REQ-nnn <sha>`). The hosted check reads only the shape of the block. `scripts/merge.ts` reads the record itself before it takes the block as the macOS proof, and refuses a block that only claims it.
 
+`scripts/merge.ts` also refuses every pull request, documentation included, that has no review of the head it merges. The report is `verify-pr-<number>.md` in a folder of `FACTORY_PROOF_DIRS`, and its first line is exactly `VERDICT GO <full 40-character head sha>`. It refuses a missing or unreadable report, a NO-GO, another or a short sha, and a report with a second, different line that starts with `VERDICT`. When several folders hold the report, each one must pass. A new commit on the branch needs a new review.
+
 What this gives up:
 
 - The request check runs inside the command sandbox, where the kernel applies no profile of its own. A test outside `test/integration/host/` that starts a command has not run with that profile applied. The host tests, which prove the sandbox, still run.

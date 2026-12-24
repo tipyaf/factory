@@ -107,7 +107,9 @@ function fixture(head: readonly string[] = ["a", "b", "c"], exit = "exit check: 
   const view = { headRefOid: sha, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 2, statusCheckRollup: CI_CHECKS.map((name) => ({ name, conclusion: "SUCCESS" })) };
   const bin = fakeGh(parent, { head: `${sha}\n`, view: JSON.stringify(view), files: `docs/a.md\n${STATE}\n`, behind: "0\n" });
   const clone = join(parent, "read");
-  return { parent, work, clone, head: sha, env: { PATH: `${bin}:${process.env["PATH"] ?? ""}`, FACTORY_READ_CLONE: clone } };
+  const reviews = join(parent, "reviews");
+  write(join(reviews, `verify-pr-${PULL}.md`), `VERDICT GO ${sha}\n`);
+  return { parent, work, clone, head: sha, env: { PATH: `${bin}:${process.env["PATH"] ?? ""}`, FACTORY_READ_CLONE: clone, FACTORY_PROOF_DIRS: reviews } };
 }
 
 describe("scripts/merge.ts", () => {
@@ -127,6 +129,20 @@ describe("scripts/merge.ts", () => {
     expect(done.code).toBe(0);
     expect(readFileSync(merged, "utf8")).toBe(`pr merge 7 --repo tipyaf/factory --merge --match-head-commit ${head}\n`);
     expect(readFileSync(coord, "utf8")).toMatch(new RegExp(`^first line\\n\\S+Z \\[orchestrator\\] MERGED #7 cccccccc \\(head ${head.slice(0, 8)}, docs/specs, checks 2/2\\)\\. BOARD: done\\n$`));
+  });
+
+  it("refuses a docs pull request whose review is missing or of another head, and merges nothing", () => {
+    const { parent, head, env } = fixture();
+    const all = { ...env, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") };
+    const report = join(env["FACTORY_PROOF_DIRS"] ?? "", `verify-pr-${PULL}.md`);
+    write(report, `VERDICT GO ${"0".repeat(40)}\n`);
+    const other = exec(process.execPath, [MERGE, PULL, head, "--do"], all);
+    expect(other.out).toContain(`- review report ${report}: it reviewed ${"0".repeat(40)}, not ${head}`);
+    rmSync(report);
+    const missing = exec(process.execPath, [MERGE, PULL, head, "--do"], all);
+    expect(missing.out).toContain(`- no review report verify-pr-${PULL}.md`);
+    expect([other.code, missing.code]).toEqual([1, 1]);
+    expect(existsSync(join(parent, "bin", "answers", "merged"))).toBe(false);
   });
 
   it("refuses a lost record of main and a problem of the exit check, and merges nothing", () => {

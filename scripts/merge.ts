@@ -6,6 +6,11 @@
  * DRY RUN BY DEFAULT: without --do it only reads, and prints READY or REFUSED. With --do and no refusal it runs
  * `gh pr merge --merge --match-head-commit <sha>` (never --admin), then appends one MERGED line to the coordination log.
  *
+ * Every pull request, documentation included, needs a review of the head it merges (UN-37): the report
+ * verify-pr-<number>.md in a folder of the proofs, whose first line is exactly "VERDICT GO <full head sha>". No report,
+ * one that cannot be read, another first line, another or a short sha, or a second line that starts with VERDICT and
+ * says something else: refused. Each report of that name, one for each folder, must pass.
+ *
  * It refuses when the pull request is not open, is a draft, does not target main or is not mergeable; its head is not the
  * given sha; a required check is missing, or any check on the head is not SUCCESS (cancelled, failed, skipped, running);
  * check-records.sh reports a problem; `fx status check` reports a problem on the result of the merge (main + this head,
@@ -21,7 +26,8 @@
  *
  * Settings, read from the environment (no path is written here):
  *   FACTORY_READ_CLONE   a clone of the repository used for reading only, on main
- *   FACTORY_PROOF_DIRS   the folders of the proofs, separated by `:` (optional)
+ *   FACTORY_PROOF_DIRS   the folders of the proofs and of the review reports, separated by `:` (without it, no review is
+ *                        found and every pull request is refused)
  *   FACTORY_COORD_LOG    the coordination log (needed with --do)
  *
  * Exits 0 on READY or MERGED, 1 on REFUSED or a failed merge, 2 on wrong usage or a missing setting.
@@ -63,9 +69,17 @@ export interface PullFacts {
   readonly statusCheckRollup: readonly CheckFact[] | null;
 }
 
+/** A review report found for the pull request; no text when it could not be read. */
+export interface ReviewReport {
+  readonly path: string;
+  readonly text: string | undefined;
+}
+
 /** What the merge rule reads; an undefined fact refuses. A string in `status` or `alerts` is the reason of the refusal. */
 export interface MergeFacts {
+  readonly pull: string;
   readonly sha: string;
+  readonly reviews: readonly ReviewReport[];
   readonly pr: PullFacts | undefined;
   readonly files: readonly string[] | undefined;
   readonly behind: number | undefined;
@@ -114,6 +128,27 @@ export function preflightProves(text: string, sha: string, found?: Reliance): bo
   return found !== undefined && reliesLine(found) === `relies ${block.relies}`;
 }
 
+/** Why this report does not allow the merge of `sha`, or undefined when it does. */
+function reviewRefusal(text: string | undefined, sha: string): string | undefined {
+  if (text === undefined) return "not readable";
+  const lines = text.split("\n");
+  const first = lines[0] ?? "";
+  // A verdict line may be marked up ("**VERDICT ..."): it counts all the same.
+  if (first.startsWith("VERDICT") && lines.some((line) => /^\W*VERDICT\b/.test(line) && line !== first)) return "two differing verdict lines";
+  if (first === `VERDICT GO ${sha}`) return undefined;
+  if (/^VERDICT:?\s+NO-GO\b/.test(first)) return "NO-GO";
+  const other = /^VERDICT GO ([0-9a-f]{40})$/.exec(first)?.[1];
+  return other === undefined ? 'first line is not "VERDICT GO <full head sha>"' : `it reviewed ${other}, not ${sha}`;
+}
+
+function reviewRefusals({ pull, sha, reviews }: MergeFacts): string[] {
+  if (reviews.length === 0) return [`no review report verify-pr-${pull}.md in the folders of FACTORY_PROOF_DIRS`];
+  return reviews.flatMap(({ path, text }) => {
+    const why = reviewRefusal(text, sha);
+    return why === undefined ? [] : [`review report ${path}: ${why}`];
+  });
+}
+
 function checkResult(check: CheckFact): string {
   return [check.conclusion, check.state, check.status].find((value) => value !== undefined && value !== "") ?? "UNKNOWN";
 }
@@ -136,6 +171,7 @@ export function refusals(facts: MergeFacts): string[] {
     if (!checks.some((check) => check.name === name)) reasons.push(`check missing: ${name}`);
   }
   for (const check of checks) if (check.result !== "SUCCESS") reasons.push(`check ${check.name ?? "without a name"}=${check.result}`);
+  reasons.push(...reviewRefusals(facts));
   if (!facts.records) reasons.push("check-records.sh: problem or no answer");
   if (facts.status !== true) reasons.push(`fx status check on main + this head: ${facts.status ?? "no answer"}`);
   if (code) {
@@ -231,6 +267,20 @@ function findProof(sha: string, given: string | undefined, folders: readonly str
   });
 }
 
+/** The review reports of the pull request: verify-pr-<number>.md of each proof folder that has one. */
+export function findReviews(pull: string, folders: readonly string[]): ReviewReport[] {
+  return folders.flatMap((folder): ReviewReport[] => {
+    const path = join(folder, `verify-pr-${pull}.md`);
+    try {
+      return [{ path, text: readFileSync(path, "utf8") }];
+    } catch (error) {
+      // Only "there is no such file" is an absence; any other failure is a report that cannot be read.
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === "ENOENT" || code === "ENOTDIR" ? [] : [{ path, text: undefined }];
+    }
+  });
+}
+
 interface Options {
   readonly pull: string;
   readonly sha: string;
@@ -304,7 +354,8 @@ async function main(args: readonly string[]): Promise<number> {
   const reuse = tip.ok ? findReliance(clone, sha, tip.out.trim()) : undefined;
   const proof = findProof(sha, options.log, folders, reuse?.ok === true ? { request: reuse.request, head: reuse.head } : undefined);
   // The clone is shared, so the records check must name this head.
-  const reasons = refusals({ pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, alerts, proof });
+  const reviews = findReviews(pull, folders);
+  const reasons = refusals({ pull, reviews, pr, sha, files, behind, records: recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `), status, alerts, proof });
 
   const kind = isCodeChange(files) ? "code" : "docs/specs";
   const count = String(pr?.statusCheckRollup?.length ?? "?");
