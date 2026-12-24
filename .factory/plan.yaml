@@ -362,8 +362,8 @@ lots:
   - id: "3.15"
     wave: W3
     depends_on: ["3.4"]
-    estimate: { build_usd: 24, gates_usd: 2 }
-    summary: "Review loop of a pull request (user, 2026-12-24; UN-38; 4 to 5 stories). A review that refuses gives a findings file that a script reads and checks; a new developer run corrects, never the reviewer; another new session reads the correction; a wrong finding is disputed with evidence; after two corrections it stops and a person or the orchestrator decides. A refused pull request is never a dead end, and it passes only once it is validated. The review follows our own review text, always read from `main`. It is as deterministic as it can be: a script chooses and records the inputs, checks each finding and computes the verdict; what a script can check leaves the reviewer; a fixed set of known refused versions measures the variation of the model (see the decisions on the review of pull requests)"
+    estimate: { build_usd: 36, gates_usd: 2 }
+    summary: "Review loop of a pull request (user, 2026-12-24; UN-38; about 6 stories). A review that refuses gives a findings file that a script reads and checks; a new developer run corrects, never the reviewer; another new session reads the correction; a wrong finding is disputed with evidence; after two corrections it stops: the user decides for a HIGH, the orchestrator for the rest. A refused pull request is never a dead end, and it passes only once it is validated. The review follows our own review text, always read from `main`. It is as deterministic as it can be: a script chooses and records the inputs, checks each finding and computes the verdict; what a script can check leaves the reviewer; a fixed set of known refused versions measures the variation of the model (ruling R-PR-4)"
   - id: "3.5"
     wave: W3
     depends_on: ["3.2", "3.3", "3.4", "3.15"]

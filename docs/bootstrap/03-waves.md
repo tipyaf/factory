@@ -207,17 +207,18 @@ Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-securi
 - A review that refuses sends the change back: it is corrected, then reviewed again, until it is validated. A refused pull request is never a dead end.
 - A HIGH finding blocks. Each MEDIUM finding is corrected, or accepted in writing by the orchestrator.
 - The review follows our own review text, at the level of a senior engineer, read from `main`.
-- The review is as deterministic as it can be:
-  - a script computes the verdict from the findings file; the reviewer never declares it. An open HIGH, a MEDIUM neither corrected nor accepted in writing, a file not covered, an invalid file or a missing answer means no GO;
-  - a script chooses and records the inputs: the exact head, the list of changed files from git, the review text from `main` with its fingerprint, the model and the effort, so that a review can be repeated;
-  - a script checks each finding: a closed schema and severity scale, the quote present at its file and line, and the proof run again when there is one, only in the box;
-  - what a script can check leaves the reviewer: a finding that comes back often becomes a lint rule, a static-analysis rule or a test;
-  - the variation of the model is measured: a fixed set of known refused versions, with their known findings, is run again at each change of the review text or of the model; the found, missed and false findings are counted and recorded. These runs are paid and are not in the estimate of lot 3.15.
+- The review must be deterministic wherever it can be (how: ruling R-PR-4).
 
 **Rulings on the review of pull requests** (orchestrator, 2026-12-24, under the user's mandate of 2026-12-22; the user may overrule any of them, and none is the user's signature):
 - **R-PR-1, the orchestrator's own changes.** A MEDIUM finding on a pull request that the orchestrator changed itself is corrected or goes to the user; the orchestrator does not accept it alone.
 - **R-PR-2, a GO is kept** when only `main` was joined, without conflict, and a script proves that the change is identical. The required checks run again on the new head. A conflict or any other commit asks for a new review.
 - **R-PR-3, findings stay local.** They are never posted on GitHub, because the repository is public: they stay in local files.
+- **R-PR-4, what is deterministic in the review:**
+  - a script computes the verdict from the findings file; the reviewer never declares it. An open HIGH, a MEDIUM neither corrected nor accepted in writing, a file not covered, an invalid file or a missing answer means no GO;
+  - a script chooses and records the inputs: the exact head, the list of changed files from git, the review text from `main` with its fingerprint, the model and the effort, so that a review can be repeated;
+  - a script checks each finding: a closed schema and severity scale, the quote present at its file and line, and the proof run again when there is one, only in the box;
+  - what a script can check leaves the reviewer: a finding that comes back often becomes a lint rule, a static-analysis rule or a test;
+  - the variation of the model is measured: a fixed set of known refused versions, with their known findings, is run again at each change of the review text or of the model; the found, missed and false findings are counted and recorded. These runs are paid and are not in the estimate of lot 3.15; the specs say where the set is kept, given R-PR-3.
 
 **W4 or later** (orchestrator, same mandate; it changes ruling R2 of the W2 review for improvements 8 and 11): configuration layering and its unparsed keys (ADR-0034, `docs/design/12-configuration.md`; C-40, with ADR-0012's test-size budget keys, C-16); rule scope selection and version pinning (ADR-0041, ADR-0019; C-9); the codebase impact analyst, or an ADR note that the architect replaces it (C-34); the request-type journeys, a bug's first test reproducing it, characterization tests on untested code (`docs/design/07-request-types.md`; C-35, C-43); P-45, or earlier for an item that blocks a build; P-50; the comparison of models and the module cycles (improvements 8 and 11); the forced-command SSH key of the factory box and ARTEX ideas 1, 3 (its prompt-injection fixtures) and 4, left out of REQ-051 (spec audit C-4). The [W2 debt](reviews/W2-debt.md) has no lot of its own: each row joins a lot that already changes its file.
 
@@ -251,7 +252,7 @@ Decided for W3 (2026-12-22, [W2 review](reviews/W2.md#7-rulings-and-decisions)):
 | 3.14 | Rehearsal of the installation on a blank Linux machine (user, 2026-12-24; UN-36): by hand, no story, no kernel run. It follows the documents as a newcomer would; the result is the list of gaps, each with a place in W4 or earlier according to its severity. It corrects nothing itself. It starts after lot 3.13 is merged (REQ-065, no e-mail address leaks: its own pull request adds it to the plan, and is not merged yet). The correction of the P0 (ruling R-A2-1) is merged | at specs | — | 0 + 0 |
 <!-- /plan-table -->
 
-A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3.0). Estimates are kernel runs at W2's 4.72 USD a story, gates included, and at W3's measured 6.0 USD for lots 3.5, 3.6 and 3.15 (four stories for 3.15); with steering, about three times that. Lots after A2 are in order of value.
+A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3.0). Estimates are kernel runs at W2's 4.72 USD a story, gates included, and at W3's measured 6.0 USD for lots 3.5, 3.6 and 3.15; with steering, about three times that. Lots after A2 are in order of value.
 
 **Acceptance of lot 3.3** is a step of its own: the merge of its build pull request does not accept it. It needed one real, small story run in a container of the box from red to landed, and the measured default of `runner.memory_mb`. Both exist since 2026-12-23, with REQ-063: its story S-1 landed with test author, developer and reviewer in a container (0.65 USD with the specs gate, 272 s), and the default is 4608 MB; figures in [MEASUREMENTS.md](../../box/MEASUREMENTS.md), A7. The lot is closed since the merge of that pull request (#210), and the user accepted [ADR-0073](../decisions/ADR-0073-runner-container-exceptions.md) the same day. `direct` stays the default, and no `project.yaml` sets an agent to `container`. **Limit on Linux**: a kernel story whose own tests or impacted tests start `fx` cannot go green there, in a container or not (row N-42 of the [debt register](reviews/W2-debt.md)); it is built on the Mac.
 
