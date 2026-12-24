@@ -74,7 +74,9 @@ describe("REQ-064/S-1 the temporary folder of a command", () => {
       await chmod(join(folder, "locked"), 0o700);
       await rm(join(folder, "locked"), { recursive: true });
       expect(result.code).toBe(3);
-      if (folder.includes("fx-cmd-")) await rm(folder, { recursive: true, force: true });
+      // Inside a sandbox already, the command made no folder of its own: $TMPDIR is this run's, and removing it takes every later test file with it.
+      const ownFolder = (await realpath(folder).catch(() => folder)) !== (await realpath(tmpdir()));
+      if (ownFolder && folder.includes("fx-cmd-")) await rm(folder, { recursive: true, force: true });
     });
   });
 });
