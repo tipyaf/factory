@@ -38,6 +38,7 @@ interface InstallResult {
 interface CheckResult {
   readonly code: number;
   readonly timedOut: boolean;
+  readonly output: string;
 }
 
 type PostResult = { ok: true } | { problems: Problem[] };
@@ -57,7 +58,7 @@ interface Log {
 }
 
 const INSTALLED: InstallResult = { code: 0, timedOut: false, tunnels: 0, refused: 0 };
-const PASSED: CheckResult = { code: 0, timedOut: false };
+const PASSED: CheckResult = { code: 0, timedOut: false, output: "" };
 
 /** Ports that record each call in order, with a fixed clock and boot id; `fakes` replaces a port's answer. */
 function fakePorts(fakes: Fakes = {}) {
@@ -422,10 +423,10 @@ describe("REQ-048/S-5 statuses and records", () => {
     await chmod(resultsFile, 0o600);
 
     const codes: Readonly<Record<string, CheckResult>> = {
-      a: { code: 0, timedOut: false },
-      b: { code: 3, timedOut: false },
-      c: { code: 1, timedOut: true },
-      d: { code: 126, timedOut: false },
+      a: { code: 0, timedOut: false, output: "" },
+      b: { code: 3, timedOut: false, output: "" },
+      c: { code: 1, timedOut: true, output: "" },
+      d: { code: 126, timedOut: false, output: "" },
     };
     const first = fakePorts({
       install: () => Promise.resolve({ code: 0, timedOut: false, tunnels: 3, refused: 0 }),
@@ -1000,5 +1001,68 @@ describe("REQ-062/S-4 the token of the fetch", () => {
       { code: "BOX_CI_FETCH", message: 'git fetch origin failed; a private repository needs a token with "Contents: Read-only"' },
     ]);
     expect(log.posts).toEqual([]);
+  });
+});
+
+describe("REQ-048/S-5 a check that did not pass leaves its output in the box", () => {
+  const logOf = (world: World, sha: string, id: string): string => join(world.results, `${sha}.${id}.log`);
+  const failing: CheckResult = { code: 1, timedOut: false, output: "\u001b[32m✓\u001b[39m a > b\n\u001b[31m FAIL \u001b[39m test/x.test.ts > the name\nlast\u0007 line\n" };
+
+  it("REQ-048/S-5 keeps the failing lines and the last lines of a failed check, readable by the group, and posts none of it", async () => {
+    const world = await makeWorld(TWO);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const { ports, log } = fakePorts({ check: (check) => Promise.resolve(check.id === "b" ? failing : { ...PASSED, output: "quiet\n" }) });
+    const result = await runFlow(world, sha, ports);
+    expect(result.exit, JSON.stringify(result.problems)).toBe(1);
+    expect(await readFile(logOf(world, sha, "b"), "utf8")).toBe(
+      "check b: node b.js\nexit 1\n--- failing lines (1)\n FAIL  test/x.test.ts > the name\n--- output\n✓ a > b\n FAIL  test/x.test.ts > the name\nlast line\n",
+    );
+    expect((await stat(logOf(world, sha, "b"))).mode & 0o777).toBe(0o640);
+    expect(await exists(logOf(world, sha, "a"))).toBe(false);
+    expect(JSON.stringify(posted(log))).not.toContain("the name");
+    expect((await resultRecords(world, sha)).join("")).not.toContain("the name");
+  });
+
+  it("REQ-048/S-5 a later run of the same commit that passes removes the earlier log", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    await runFlow(world, sha, fakePorts({ check: () => Promise.resolve(failing) }).ports);
+    expect(await exists(logOf(world, sha, "a"))).toBe(true);
+    const again = await runFlow(world, sha, fakePorts().ports);
+    expect(again.exit, JSON.stringify(again.problems)).toBe(0);
+    expect(await exists(logOf(world, sha, "a"))).toBe(false);
+  });
+
+  it("REQ-048/S-5 never writes through a link left at the path of a log", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const outside = join(world.root, "outside");
+    await writeFile(outside, "keep\n");
+    const { ports } = fakePorts({
+      check: async () => {
+        await symlink(outside, logOf(world, sha, "a"));
+        return failing;
+      },
+      post: (status) => Promise.resolve(status.context === "factory-box/a" && status.state === "failure" ? { problems: [{ code: "BOX_STATUS_REFUSED", message: "refused", line: 0 }] } : { ok: true as const }),
+    });
+    const result = await runFlow(world, sha, ports);
+    expect(result.exit).toBe(2);
+    expect(plain(result.problems)).toEqual([
+      { code: "BOX_STATUS_REFUSED", message: "refused" },
+      { code: "BOX_CI_RECORD", message: `${logOf(world, sha, "a")} could not be written` },
+    ]);
+    expect(await readFile(outside, "utf8")).toBe("keep\n");
+  });
+
+  it("REQ-048/S-5 keeps the log when the post of the status is refused", async () => {
+    const world = await makeWorld(ONE);
+    const sha = await commitOn(world, "fx/feature", "main", { "src/a.ts": "a\n" });
+    const { ports } = fakePorts({
+      check: () => Promise.resolve(failing),
+      post: (status) => Promise.resolve(status.context === "factory-box/a" && status.state === "failure" ? { problems: [{ code: "BOX_STATUS_REFUSED", message: "refused", line: 0 }] } : { ok: true as const }),
+    });
+    const result = await runFlow(world, sha, ports);
+    expect(result.exit).toBe(2);
+    expect(await readFile(logOf(world, sha, "a"), "utf8")).toContain("the name");
   });
 });

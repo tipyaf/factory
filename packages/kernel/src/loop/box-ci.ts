@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
+  checkLog,
   checkStatus,
   fetchEnv,
   fetchToken,
@@ -39,7 +40,7 @@ export interface BoxCiPorts {
   readToken(): Promise<{ token: string } | { problems: Problem[] }>;
   post(status: BoxStatus, token: string): Promise<{ ok: true } | { problems: Problem[] }>;
   install(work: string, store: string): Promise<{ code: number; timedOut: boolean; tunnels: number; refused: number }>;
-  runCheck(check: BoxCheck, work: string, projectText: string): Promise<{ code: number; timedOut: boolean }>;
+  runCheck(check: BoxCheck, work: string, projectText: string): Promise<{ code: number; timedOut: boolean; output: string }>;
   /** Needed when `main` declares kernel checks. */
   kernel?: KernelCheckPorts;
   now(): string;
@@ -305,6 +306,8 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   ctx.checks = checks;
   ctx.kernelChecks = kernelChecks;
   ctx.recording = true;
+  // The log of an earlier run of this commit is not this run's.
+  for (const check of checks) await rm(logFile(results, sha, check), { force: true }).catch(() => undefined);
   const token_ = token.token;
   const post = async (status: BoxStatus): Promise<void> => {
     const posted = await ports.post(status, token_);
@@ -395,12 +398,36 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
   if (installed.code !== 0 || installed.timedOut) return refuse("not run: install failed", `install failed on main ${m7}`, [], checks);
 
   for (const check of checks) {
-    const status = checkStatus(await ports.runCheck(check, work, projectText), check);
+    const ran = await ports.runCheck(check, work, projectText);
+    const status = checkStatus(ran, check);
+    // Written before the status is posted: a refused post stops the run.
+    if (status.state !== "success") {
+      const file = logFile(results, sha, check);
+      await writeCheckLog(file, checkLog(check, ran), ctx).catch(() => {
+        ctx.leftovers.push(problem("BOX_CI_RECORD", `${file} could not be written`, 1));
+      });
+    }
     await post(status);
   }
   const final = gateStatus(all.map((check) => ctx.states.get(check.id) ?? "pending"), main);
   await post(final);
   return { exit: final.state === "success" ? 0 : 1, problems: [] };
+}
+
+const logFile = (results: string, sha: string, check: BoxCheck): string => join(results, `${sha}.${check.id}.log`);
+
+/** A new file that the group of the results folder reads; a link or a file left at this path is never written through. */
+async function writeCheckLog(file: string, text: string, ctx: Context): Promise<void> {
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+  const handle = await open(file, flags, 0o640);
+  try {
+    const info = await handle.stat();
+    if (info.gid !== ctx.resultsGid) throw new Error("unsafe");
+    await handle.chmod(0o640);
+    await handle.writeFile(text);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function writeResults(file: string, line: string, ctx: Context): Promise<void> {

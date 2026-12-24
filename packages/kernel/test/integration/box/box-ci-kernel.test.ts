@@ -72,7 +72,7 @@ function fakePorts(options: { readonly installCode: number; readonly log: string
     },
     runCheck: (check: { readonly id: string }) => {
       events.push(`check ${check.id}`);
-      return Promise.resolve({ code: 0, timedOut: false });
+      return Promise.resolve({ code: 0, timedOut: false, output: "" });
     },
     now: () => AT,
     bootId: () => "0f8fad5b-d9cb-469f-a165-70867728950e",

@@ -84,7 +84,7 @@ function ports(onCheck: (work: string) => void) {
     install: () => Promise.resolve({ code: 0, timedOut: false, tunnels: 0, refused: 0 }),
     runCheck: (_check: unknown, work: string) => {
       onCheck(work);
-      return Promise.resolve({ code: 0, timedOut: false });
+      return Promise.resolve({ code: 0, timedOut: false, output: "" });
     },
     now: () => AT,
     bootId: () => BOOT,
@@ -160,7 +160,7 @@ describe("REQ-048/S-5 removeTree and the work folders a check leaves", () => {
     const own = join(world.workParent, sha);
     await mkdir(own, { recursive: true, mode: 0o700 });
     let checked = false;
-    const stopped = await runBoxCi(input, { ...failing(own), runCheck: () => { checked = true; return Promise.resolve({ code: 0, timedOut: false }); } });
+    const stopped = await runBoxCi(input, { ...failing(own), runCheck: () => { checked = true; return Promise.resolve({ code: 0, timedOut: false, output: "" }); } });
     expect(stopped.exit).toBe(2);
     expect(checked).toBe(false);
   }
