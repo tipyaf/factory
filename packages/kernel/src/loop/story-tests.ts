@@ -13,7 +13,7 @@ import { readTestReport } from "../story/test-report.ts";
 import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
 import type { StoryContext } from "./story-context.ts";
 import { makeCommandTempDir, removeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
-import { exists } from "./util.ts";
+import { isEntry } from "./util.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
 export type { CommandResult };
@@ -106,7 +106,7 @@ export async function storyDiff(context: StoryContext, worktree: string): Promis
 
 /**
  * Test files the story runs: those naming the story and the test files it changed, when they still exist on the disk:
- * git lists a deleted file until the commit, and a file that is gone can give no result (REQ-064/S-1).
+ * git lists a deleted file until the commit, and a file that is gone can give no result. A link to nothing is not gone (REQ-064/S-1).
  */
 export async function storyTestPaths(context: StoryContext, worktree: string): Promise<string[]> {
   const testDir = `${context.componentPath}/test`;
@@ -114,7 +114,7 @@ export async function storyTestPaths(context: StoryContext, worktree: string): P
   const changed = await storyChangedFiles(context, worktree);
   const paths: string[] = [];
   for (const path of storyTestFiles({ naming, changed, testDir })) {
-    if (!isHostTest(path, context.componentPath) && (await exists(join(worktree, path)))) paths.push(path);
+    if (!isHostTest(path, context.componentPath) && (await isEntry(join(worktree, path)))) paths.push(path);
   }
   return paths;
 }

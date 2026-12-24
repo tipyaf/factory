@@ -95,6 +95,16 @@ describe("REQ-064/S-1 a test file that the test author moves or deletes", () => 
     }, { [OLDER_TEST_FILE]: OLDER_TEST });
   });
 
+  it("REQ-064/S-1/AC-3 a link to nothing is not a deleted file: a test file that it adds or replaces still needs a result", async () => {
+    const links = { [OLDER_TEST_FILE]: "/nowhere/area.test.ts", [MOVED_TEST_FILE]: "/nowhere/area.test.ts" };
+    await withStoryRepo(async (repo) => {
+      const result = await red(repo, [{ write: { [RED_TEST_FILE]: RED_TEST }, delete: [OLDER_TEST_FILE], symlinks: links }, { write: { [RED_TEST_FILE]: RED_TEST } }]);
+      expect(result.code, result.output).toBe(0);
+      expect(result.prompts).toHaveLength(2);
+      for (const path of Object.keys(links)) expect(result.prompts[1]).toMatch(new RegExp(`RED_NO_RESULT.*${path}`));
+    }, { [OLDER_TEST_FILE]: OLDER_TEST });
+  });
+
   it("REQ-064/S-1/AC-3 an accepted ruling may move the disputed test", async () => {
     await withStoryRepo(async (repo) => {
       const result = await arbitrate(repo, { write: { [DISPUTED_MOVED]: RED_TEST_MOVED, ...RULING }, delete: [RED_TEST_FILE] });
