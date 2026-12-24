@@ -1,0 +1,16 @@
+format: 1
+stage: architecture
+target: REQ-067
+items:
+  - id: stories-mapped
+    state: covered
+    anchor: .factory/requests/REQ-067/architecture.md#stories
+  - id: interfaces-defined
+    state: covered
+    anchor: .factory/requests/REQ-067/architecture.md#interfaces
+  - id: files-predicted
+    state: covered
+    anchor: .factory/requests/REQ-067/architecture.md#stories
+  - id: choices-cited
+    state: covered
+    anchor: .factory/requests/REQ-067/architecture.md#decisions
