@@ -23,6 +23,7 @@ export interface ReachInput {
 
 const COMPILER = /^(.+?)\((\d+),\d+\): error TS\d+/;
 const ESLINT_MESSAGE = /^\s+(\d+):\d+\s+(?:error|warning)\s/;
+const ESLINT_WARNING = /^\s+\d+:\d+\s+warning\s/;
 const FILE_LINE = /^([^\s:()]*[./][^\s:()]*):(\d+)[ :]/;
 
 function relative(file: string, root: string): string {
@@ -57,6 +58,18 @@ export function locateFailures(output: string, root: string): Place[] {
   return [...found.values()];
 }
 
+function isWritable(place: Place, writable: readonly string[]): boolean {
+  return writable.some((glob) => matchesWritable(place.file, glob));
+}
+
+/** Whether a check output names a place in a file the developer may write; the linter's warnings, which fail no check, do not count (REQ-064/S-2). Pure. */
+export function namesWritable(outputs: readonly string[], root: string, writable: readonly string[]): boolean {
+  return outputs.some((output) => {
+    const errors = output.split("\n").filter((line) => !ESLINT_WARNING.test(line));
+    return locateFailures(errors.join("\n"), root).some((place) => isWritable(place, writable));
+  });
+}
+
 /**
  * What to do after a developer run (REQ-015/S-5): `continue` unless every failed check is a profile rule with a place
  * and every place is out of the developer's writable paths; then `dispute` when all places are story tests, else
@@ -67,6 +80,6 @@ export function reach(input: ReachInput): Reach {
   if (failures.length === 0) return "continue";
   if (!failures.every((check) => check.name.startsWith("rule ") && check.places.length > 0)) return "continue";
   const places = failures.flatMap((check) => check.places);
-  if (places.some((place) => writable.some((glob) => matchesWritable(place.file, glob)))) return "continue";
+  if (places.some((place) => isWritable(place, writable))) return "continue";
   return places.every((place) => storyTests.includes(place.file)) ? "dispute" : "defect";
 }

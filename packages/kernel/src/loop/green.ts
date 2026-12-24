@@ -11,7 +11,7 @@ import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
-import { locateFailures, reach } from "../story/reach.ts";
+import { locateFailures, namesWritable, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
 import { redBaseline } from "../story/integrity.ts";
 import { testRunProblems } from "../story/test-run.ts";
@@ -135,7 +135,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     ];
     let sourceLinted = false;
     if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
-      const automatic = await lintDisputeOf(context, failures);
+      const automatic = await lintDisputeOf(context, failures, paths.writablePaths);
       if (automatic === "developer") sourceLinted = true;
       else if (automatic !== undefined) return openDisputeStep(context, clock, automatic);
     }
@@ -206,12 +206,14 @@ async function storySupport(context: StoryContext, worktree: string): Promise<{ 
 /**
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
  * lints the story's test and support files and the changed source files with the code in place. Undefined when the linter is not
- * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when the code
- * has linter messages too, which the developer can fix.
+ * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when a failed check
+ * names a place the developer may write, or when the code has linter messages too: a fault there, such as a type that is
+ * not declared, may be all the linter sees in the tests (REQ-064/S-2).
  */
-async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[]): Promise<Dispute | "developer" | undefined> {
+async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[], writable: readonly string[]): Promise<Dispute | "developer" | undefined> {
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
   const worktree = context.names.worktree;
+  if (namesWritable(failures.map((check) => check.output), worktree, writable)) return "developer";
   const testDir = `${context.componentPath}/test`;
   const support = await storySupport(context, worktree);
   const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(support.supportOf)];

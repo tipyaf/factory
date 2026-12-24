@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reachDispute, type ReachDisputeInput } from "../../../src/story/dispute.ts";
-import { locateFailures, reach } from "../../../src/story/reach.ts";
+import { locateFailures, namesWritable, reach } from "../../../src/story/reach.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
 const ROOT = "/w";
@@ -51,6 +51,24 @@ describe("REQ-015/S-5 the places a check output names", () => {
       { file: "/elsewhere/x.ts", line: 9 },
     ]);
     expect(locateFailures("all is well\n", ROOT)).toEqual([]);
+  });
+});
+
+describe("REQ-064/S-2 whether a check output names a place the developer may write", () => {
+  it("REQ-064/S-2/AC-2 an error in the product code counts, one in a test or a warning does not", () => {
+    const eslint = (file: string, ...lines: readonly string[]): string => ["", `/w/${file}`, ...lines, "", "1 problem"].join("\n");
+    const error = "  3:1  error  Unsafe return  @typescript-eslint/no-unsafe-return";
+    const warning = "  2:1  warning  Unexpected console statement  no-console";
+    const typeError = `${SOURCE}(3,12): error TS2304: Cannot find name 'Missing'.`;
+    const names = (...outputs: readonly string[]): boolean => namesWritable(outputs, ROOT, WRITABLE);
+
+    expect(names(eslint(STORY_TEST, error), typeError)).toBe(true);
+    expect(names(eslint(SOURCE, error))).toBe(true);
+    expect(names(eslint(SOURCE, warning, error))).toBe(true);
+
+    expect(names(eslint(STORY_TEST, error))).toBe(false);
+    expect(names(`${eslint(SOURCE, warning)}\n${eslint(STORY_TEST, warning, error)}`)).toBe(false);
+    expect(names()).toBe(false);
   });
 });
 
