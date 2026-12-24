@@ -12,6 +12,7 @@ import {
   lockfileProblems,
   lockOwner,
   mainPatchFiles,
+  notNeededStatuses,
   onAllowedBranch,
   scriptsProblems,
   treeLinkProblems,
@@ -25,6 +26,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
 import { runKernelCheck, type KernelCheckPorts } from "./box-kernel.ts";
+import { readScope } from "./check-scope.ts";
 
 export type { BoxStatus } from "../check/box-ci.ts";
 
@@ -105,6 +107,7 @@ interface Context {
   kernelProblems: Problem[];
   install: { tunnels: number; refused: number } | null;
   states: Map<string, BoxState>;
+  notNeeded: Set<string>;
   resultsGid: number;
   /** The umask of the caller, to give back; null while it is still in force. */
   umask: number | null;
@@ -260,6 +263,7 @@ export async function runBoxCi(input: BoxCiInput, ports: BoxCiPorts): Promise<Bo
     kernelProblems: [],
     install: null,
     states: new Map(),
+    notNeeded: new Set(),
     resultsGid: -1,
     umask: null,
   };
@@ -381,44 +385,53 @@ async function flow(input: BoxCiInput, ports: BoxCiPorts, ctx: Context): Promise
       ctx.leftovers.push(problem("BOX_CI_CLEANUP", `${join(workParent, entry)} could not be removed: ${reason(error)}`, 1));
     });
   }
+  const skipped = notNeededStatuses(await readScope(clone, main, sha), all);
+  for (const [id, status] of skipped) {
+    await post(status);
+    ctx.notNeeded.add(id);
+  }
+  const started = <T extends { readonly id: string }>(list: readonly T[]): T[] => list.filter((check) => !skipped.has(check.id));
   if (kernel !== undefined) {
     const target = { sha, main, clone, folder: join(workParent, `${sha}.kernel`), today: ports.now().slice(0, 10) };
-    for (const check of kernelChecks) {
+    for (const check of started(kernelChecks)) {
       const result = await runKernelCheck(check, target, kernel);
       ctx.kernelProblems.push(...result.problems);
       await post(kernelCheckStatus(check, result));
     }
   }
-  // From here the checkout, the install and the checks make files with the usual modes: a test sees what it sees in hosted
-  // CI. Nobody else reaches them, `workParent` is 0700.
-  ctx.umask = process.umask(CHECK_UMASK);
-  const work = join(workParent, sha);
-  const store = join(workParent, `${sha}.store`);
-  await mkdir(store, { mode: 0o700 });
-  const cloned = await boxGit(["clone", "--no-hardlinks", "--no-checkout", clone, work], clone);
-  const checkedOut = cloned.code === 0 ? await boxGit(["-c", "core.attributesFile=/dev/null", "-C", work, "checkout", "--detach", sha], clone) : cloned;
-  if (checkedOut.code !== 0) {
-    await post(gate("error", `work folder failed on main ${m7}`));
-    return { exit: 2, problems: [problem("BOX_CI_ERROR", "the work folder could not be made", 1)] };
-  }
-
-  const installed = await ports.install(work, store);
-  ctx.install = { tunnels: installed.tunnels, refused: installed.refused };
-  if (installed.code !== 0 || installed.timedOut) return refuse("not run: install failed", `install failed on main ${m7}`, [], checks);
-
-  for (const check of checks) {
-    const ran = await ports.runCheck(check, work, projectText);
-    const status = checkStatus(ran, check);
-    // Written before the status is posted: a refused post stops the run.
-    if (status.state !== "success") {
-      const file = logFile(results, sha, check);
-      await writeCheckLog(file, checkLog(check, ran), ctx).catch(() => {
-        ctx.leftovers.push(problem("BOX_CI_RECORD", `${file} could not be written`, 1));
-      });
+  const toRun = started(checks);
+  if (toRun.length > 0) {
+    // From here the checkout, the install and the checks make files with the usual modes: a test sees what it sees in hosted
+    // CI. Nobody else reaches them, `workParent` is 0700.
+    ctx.umask = process.umask(CHECK_UMASK);
+    const work = join(workParent, sha);
+    const store = join(workParent, `${sha}.store`);
+    await mkdir(store, { mode: 0o700 });
+    const cloned = await boxGit(["clone", "--no-hardlinks", "--no-checkout", clone, work], clone);
+    const checkedOut = cloned.code === 0 ? await boxGit(["-c", "core.attributesFile=/dev/null", "-C", work, "checkout", "--detach", sha], clone) : cloned;
+    if (checkedOut.code !== 0) {
+      await post(gate("error", `work folder failed on main ${m7}`));
+      return { exit: 2, problems: [problem("BOX_CI_ERROR", "the work folder could not be made", 1)] };
     }
-    await post(status);
+
+    const installed = await ports.install(work, store);
+    ctx.install = { tunnels: installed.tunnels, refused: installed.refused };
+    if (installed.code !== 0 || installed.timedOut) return refuse("not run: install failed", `install failed on main ${m7}`, [], toRun);
+
+    for (const check of toRun) {
+      const ran = await ports.runCheck(check, work, projectText);
+      const status = checkStatus(ran, check);
+      // Written before the status is posted: a refused post stops the run.
+      if (status.state !== "success") {
+        const file = logFile(results, sha, check);
+        await writeCheckLog(file, checkLog(check, ran), ctx).catch(() => {
+          ctx.leftovers.push(problem("BOX_CI_RECORD", `${file} could not be written`, 1));
+        });
+      }
+      await post(status);
+    }
   }
-  const final = gateStatus(all.map((check) => ctx.states.get(check.id) ?? "pending"), main);
+  const final = gateStatus(started(all).map((check) => ctx.states.get(check.id) ?? "pending"), main, skipped.size);
   await post(final);
   return { exit: final.state === "success" ? 0 : 1, problems: [] };
 }
@@ -472,7 +485,7 @@ async function end(input: BoxCiInput, ports: BoxCiPorts, ctx: Context, outcome: 
       main: ctx.main,
       result,
       install: ctx.install,
-      checks: [...ctx.kernelChecks, ...ctx.checks].map((check) => ({ id: check.id, state: ctx.states.get(check.id) ?? "pending" })),
+      checks: [...ctx.kernelChecks, ...ctx.checks].map((check) => ({ id: check.id, state: ctx.states.get(check.id) ?? "pending", ...(ctx.notNeeded.has(check.id) ? { not_needed: true } : {}) })),
     })}\n`;
     const targets: readonly [string, () => Promise<void>][] = [
       [join(clone, ".git", RECORD_NAME), () => appendFile(join(clone, ".git", RECORD_NAME), line)],
