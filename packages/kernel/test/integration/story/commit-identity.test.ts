@@ -1,8 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PRIVATE_ADDRESS, PRIVATE_PARTS } from "../../support/private-address.ts";
-import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, stateFiles, TARGET, withStoryRepo, type FakeClaude, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, stateFiles, STORY, TARGET, withStoryRepo, type FakeClaude, type StoryRepo } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
 const PROJECT = ".factory/project.yaml";
@@ -55,6 +55,16 @@ function expectRefused(result: RunResult, name: string): void {
 
 function failingAgent(repo: StoryRepo): Promise<FakeClaude> {
   return fakeClaude(join(repo.root, "..", "fake-none"), [{ exit: 1 }]);
+}
+
+/** Amends the story in `checkout` with a private identity; returns the result and the references before and after. */
+async function amendPrivately(checkout: string): Promise<{ result: RunResult; before: string; after: string }> {
+  await git(["config", "user.email", PRIVATE_ADDRESS], checkout);
+  const story = join(checkout, STORY);
+  await writeFile(story, (await readFile(story, "utf8")).replace("Double and half.\n", "Double and half, and more.\n"));
+  const before = await git(["for-each-ref"], checkout);
+  const result = await fx(["spec", "amend", TARGET, "--reason", "more numbers are needed"], checkout, NO_GLOBAL);
+  return { result, before, after: await git(["for-each-ref"], checkout) };
 }
 
 describe("REQ-065/S-2 the identity of fx", () => {
@@ -114,5 +124,34 @@ describe("REQ-065/S-2 the identity of fx", () => {
       expect(await fake.prompts()).toHaveLength(1);
       expect(await git(["rev-parse", "HEAD^"], worktree)).toBe(red);
     }, NO_REPLY);
+  });
+
+  it("REQ-065/S-2/AC-3 reads the setting of the project it works on, with a git folder outside the checkout and in a linked worktree", async () => {
+    const amends: Record<string, Awaited<ReturnType<typeof amendPrivately>>> = {};
+    await withStoryRepo(async (repo) => {
+      const store = join(repo.root, "..", "store");
+      await mkdir(store);
+      await git(["init", "-q", "--separate-git-dir", join(store, "demo.git")], repo.root);
+      amends["separate git folder"] = await amendPrivately(repo.root);
+    }, NO_REPLY);
+    // The main checkout has no setting: only the branch of the linked worktree does.
+    for (const value of ["no-reply", "noreply"]) {
+      await withStoryRepo(async (repo) => {
+        const linked = join(repo.root, "..", "linked");
+        await git(["worktree", "add", "-q", "-b", "spec", linked], repo.root);
+        await writeFile(join(linked, PROJECT), NO_REPLY[PROJECT].replace("no-reply", value));
+        await git(["commit", "-qam", "setting"], linked);
+        amends[`linked worktree, ${value}`] = await amendPrivately(linked);
+      });
+    }
+    // Every case is judged at once, so that one that commits does not hide another.
+    const judged = Object.entries(amends).map(([name, { result, before, after }]) => {
+      const output = result.stdout + result.stderr;
+      return { name, code: result.code, refused: output.includes("EMAIL_IDENTITY"), leaked: PRIVATE_PARTS.some((part) => output.includes(part)), moved: after !== before };
+    });
+    const refusal = { code: 1, refused: true, leaked: false, moved: false };
+    expect(judged).toEqual(["separate git folder", "linked worktree, no-reply", "linked worktree, noreply"].map((name) => ({ name, ...refusal })));
+    const misspelled = amends["linked worktree, noreply"]?.result;
+    expect(`${misspelled?.stdout ?? ""}${misspelled?.stderr ?? ""}`).toContain("project.commit_addresses");
   });
 });
