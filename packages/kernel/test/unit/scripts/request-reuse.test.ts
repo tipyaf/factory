@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { preflightProves } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
-import { recordProblem, reducedRun, sameCodePath } from "../../../../../scripts/request-reuse.ts";
+import { recordProblem, reducedRun, sameCodePath, uncoveredTest } from "../../../../../scripts/request-reuse.ts";
 import { requestCheckRecord } from "../../../src/story/request.ts";
 
 const SHA = "1".repeat(40);
@@ -73,6 +73,18 @@ describe("the files left to run", () => {
   it("are not known, a full run, when a list is empty", () => {
     expect(reducedRun(integration, [], [])).toBeUndefined();
     expect(reducedRun(["packages/kernel/test/integration/story/c.test.ts"], scriptUnit, [])).toBeUndefined();
+  });
+});
+
+describe("the tests a request check runs", () => {
+  const components = ["packages/kernel"];
+
+  it.each(["packages/kernel/test/unit/a.test.ts", "packages/other/test/integration/host/a.test.ts", "scripts/test/unit/a.test.ts"])("leave nothing uncovered with %s", (file) => {
+    expect(uncoveredTest([file], components)).toBeUndefined();
+  });
+
+  it.each(["packages/other/test/unit/a.test.ts", "packages/kernel/test/a.test.ts", "packages/kernel-two/test/integration/a.test.ts"])("do not cover %s", (file) => {
+    expect(uncoveredTest([file], components)).toBe(file);
   });
 });
 

@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readLoopConfig } from "../packages/kernel/src/story/config.ts";
 import { scanRepository } from "./npx-check.ts";
 import { skipAllowed, STEP_NAMES, type StepStatus } from "./preflight-check.ts";
-import { findReliance, reducedRun, reliesLine, type ReducedRun, type Reliance } from "./request-reuse.ts";
+import { findReliance, reducedRun, reliesLine, uncoveredTest, type ReducedRun, type Reliance } from "./request-reuse.ts";
 import { integrationTestFiles, readMacosList } from "./test-platform.ts";
 
 /**
@@ -16,7 +17,7 @@ import { integrationTestFiles, readMacosList } from "./test-platform.ts";
  *
  * On macOS, when a passing request check exists for the same code (scripts/request-reuse.ts, which also says what that
  * gives up), test-linux and test-macos run only the host tests and scripts/test, each file once. The block then names that
- * request check. Any doubt is the full run, its reason on stderr. flaky never relies on it: one pass says nothing of a
+ * request check. Any doubt is the full run, its reason on stderr; a test of a package that no component covers is one. flaky never relies on it: one pass says nothing of a
  * flaky test, so every changed test file still runs 3 times.
  */
 
@@ -214,6 +215,12 @@ class Checks {
     if (platform !== "darwin") return "not macOS";
     const found = findReliance(this.root, head, base);
     if (!found.ok) return found.reason;
+    // The components of origin/main: the check ran with those of the main checkout, never with ones this branch adds.
+    const config = this.git(["show", `${base}:.factory/project.yaml`]);
+    if (config.status !== 0) return "the components of origin/main are not readable";
+    const components = Object.values(readLoopConfig(config.stdout).components).flatMap((component) => (component.profile === undefined ? [] : [component.path]));
+    const uncovered = uncoveredTest(lines(this.git(["ls-files", "--", "packages/*.test.ts"]).stdout), components);
+    if (uncovered !== undefined) return `${uncovered} is in no component, so the request check did not run it`;
     try {
       const unit = readdirSync(join(this.root, "scripts", "test", "unit"), { recursive: true, encoding: "utf8" })
         .filter((path) => path.endsWith(".test.ts"))

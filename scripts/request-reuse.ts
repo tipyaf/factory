@@ -133,6 +133,15 @@ export function outsideRequestCheck(path: string): boolean {
 }
 
 /**
+ * The first test of a package that no component covers: the request check runs the test/unit and test/integration folders of
+ * the components of .factory/project.yaml only, so such a test would run nowhere. `components` are their paths.
+ */
+export function uncoveredTest(tests: readonly string[], components: readonly string[]): string | undefined {
+  const covered = components.flatMap((path) => [`${path}/test/unit/`, `${path}/test/integration/`]);
+  return tests.find((test) => test.startsWith("packages/") && !outsideRequestCheck(test) && !covered.some((folder) => test.startsWith(folder)));
+}
+
+/**
  * The files to run when the request check is relied on, each once: the host tests and scripts/test. `integration` is every
  * integration test file, `scriptUnit` the unit test files of scripts/test, `macList` scripts/macos-integration-tests.txt.
  * Undefined, a full run, when a list that cannot be empty is empty.

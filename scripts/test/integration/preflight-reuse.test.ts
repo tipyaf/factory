@@ -120,6 +120,7 @@ describe("preflight.sh", () => {
   const mac = process.platform === "darwin";
   const full = mac ? ["typecheck", "lint", "test:linux", "test:macos"] : ["typecheck", "lint", "test:linux"];
   const FILES: Readonly<Record<string, string>> = {
+    ".factory/project.yaml": "components:\n  kernel: { path: packages/kernel, stack_profile: profiles/node-ts.yaml }\n",
     "scripts/check-tests.ts": "",
     "scripts/check-toolchain-pins.ts": "",
     "scripts/check-platform-tests.ts": "",
@@ -171,6 +172,15 @@ describe("preflight.sh", () => {
     const runs = (call: string): number => calls.filter((line) => line === call).length;
     expect(runs(`exec vitest run ${unit}`)).toBe(3);
     expect(runs(`exec vitest run -c vitest.integration.config.ts ${integration}`)).toBe(3);
+  });
+
+  it.each(["unit", "integration"])("runs everything when a package that origin/main declares in no component has a %s test", (kind) => {
+    const file = `packages/other/test/${kind}/other.test.ts`;
+    const { root, checked } = repository({ ...FILES, [file]: "" });
+    recorded(root, record(checked));
+    const { block, calls } = preflight(root);
+    expect(block).not.toContain("relies");
+    expect(calls).toEqual(full);
   });
 
   it("runs everything without a request check of this code", () => {

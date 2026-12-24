@@ -292,7 +292,8 @@ It relies on the record only when all of this holds; in any other case it runs e
 
 - the record passed on macOS, ran the unit and the integration tests, and is the latest one for this code;
 - the checked commit is an ancestor of the head, and the two differ only in `.factory/state/*.jsonl` and in the request's `checklists/acceptance.yaml`;
-- `origin/main` was merged before the check.
+- `origin/main` was merged before the check;
+- every test of a package is in the `test/unit` or `test/integration` folder of a component that `origin/main` declares in `.factory/project.yaml`, the only tests a request check runs.
 
 It then runs the host tests (`test/integration/host/`) and the tests of `scripts/`, once each, after the same first checks as `test:linux` and `test:macos` (test files, toolchain pins, platform tests, gate canaries). Type check, lint and the other steps are the same, and `flaky` still runs every changed test file 3 times.
 
