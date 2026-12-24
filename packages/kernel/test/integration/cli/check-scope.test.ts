@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { decideScope } from "../../../src/check/check-scope.ts";
+import { supplyKind } from "../../../src/check/supply-chain.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { fx } from "../../support/story-repo.ts";
-import { run, type RunResult } from "../../support/temp-workspace.ts";
+import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 /** The scope as the story gives it. */
 interface Scope {
@@ -222,5 +224,24 @@ describe("REQ-067/S-1 fx check scope", () => {
         "check workflows not-needed",
       ]);
     });
+  });
+});
+
+describe("the table of this repository", () => {
+  it("starts the supply chain check on every file that the check reads, whatever its folder, its case or its kind", async () => {
+    const tableText = await readFile(join(repoRoot, TABLE_PATH), "utf8");
+    const read = [
+      [".pnpmfile.cjs", ".pnpmfile.cjs/index.js", ".pnpmfile.mjs", ".PNPMFILE.cjs", "docs/.pnpmfile.cjs/a.md"],
+      ["package.json", "docs/package.json", "package.yaml", "docs/Package.JSON5", ".npmrc", "docs/.NPMRC"],
+      ["pnpm-workspace.yaml", "docs/action.yml", ".github/workflows/ci.yml"],
+    ].flat();
+    // With the list of platform tests in the tree, a file under docs/ that is no program is a document.
+    const files = [...read, "scripts/macos-integration-tests.txt"].map((path) => ({ path, mode: "100644", text: "" }));
+    const missed = read.filter((path) => {
+      expect(supplyKind(path), path).toBeDefined();
+      const scope = decideScope({ tableText, headTableText: tableText, changes: [{ path, oldMode: undefined, newMode: "100644" }], files });
+      return scope.checks.find(({ id }) => id === "supply-chain")?.run !== true;
+    });
+    expect(missed).toEqual([]);
   });
 });

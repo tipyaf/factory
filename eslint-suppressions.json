@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "packages/kernel/src/cli/commands/check.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/kernel/src/cli/commands/gate.ts": {
     "complexity": {
       "count": 1

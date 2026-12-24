@@ -35,7 +35,9 @@ platform_tests: scripts/macos-integration-tests.txt
 # file that matches no pattern of the whole table starts every check that has a list.
 # The ids are those of .github/workflows/ci.yml, scripts/preflight.ts and box/checks.yaml. A check without a line always runs.
 checks:
-  - ids: [secrets, emails, audit, gitleaks, clean, merge, scope, records, gates, status, accepted]
+  # `supply-chain` is here for a reason: what it reads (`supplyKind` in check/supply-chain.ts) goes by any folder of a path and by
+  # any case of a name, which no pattern can say, and it takes 0.2 s. A list of patterns missed `.pnpmfile.cjs/index.js`.
+  - ids: [secrets, emails, audit, gitleaks, supply-chain, clean, merge, scope, records, gates, status, accepted]
     starts: always
   - ids: [test-linux, test-box]
     starts: tests
@@ -63,8 +65,6 @@ checks:
     starts: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/package.json", "**/tsconfig.json", tsconfig.base.json, pnpm-lock.yaml, pnpm-workspace.yaml, knip.json, .knip-suppressions.json, stryker.config.json, .gitignore, .nvmrc]
   - ids: [sast]
     starts: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", packages/kernel/sast/, .factory/security/, packages/kernel/package.json, box/versions.env]
-  - ids: [supply-chain]
-    starts: ["**/package.json", "**/package.yaml", "**/package.json5", "**/.npmrc", "**/action.yml", "**/action.yaml", "**/.pnpmfile.cjs", pnpm-lock.yaml, pnpm-workspace.yaml, .nvmrc, box/versions.env, .github/, packages/kernel/src/check/supply-chain.ts]
   - ids: [toolchain-pins]
     starts: ["**/package.json", pnpm-lock.yaml, .nvmrc, box/versions.env, scripts/check-toolchain-pins.ts, packages/kernel/src/check/toolchain-pins.ts]
   - ids: [flaky]

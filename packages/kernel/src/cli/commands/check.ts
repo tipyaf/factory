@@ -319,6 +319,12 @@ async function acceptedCommand(context: CommandContext, json: boolean, args: rea
 }
 
 /** The range of `--commits`, or `undefined` for a wrong use. A value may start with `-`: the scan refuses it. */
+/** The actions that compare two commits. */
+const COMPARE_ACTIONS: ReadonlyMap<string | undefined, typeof scopeCommand> = new Map([
+  ["scope", scopeCommand],
+  ["accepted", acceptedCommand],
+]);
+
 function commitRange(args: readonly string[]): CommitRange | undefined {
   let head: string | undefined;
   let withoutRemote: string | undefined;
@@ -363,8 +369,8 @@ export const checkCommand: Command = {
     if (action === "supply-chain" || action === "audit") return supply(context, json, action, requested);
     if (action === "sast") return sastCheck(context, json, requested);
     if (action === "emails") return emails(context, json, requested);
-    if (action === "scope") return scopeCommand(context, json, requested);
-    if (action === "accepted") return acceptedCommand(context, json, requested);
+    const compare = COMPARE_ACTIONS.get(action);
+    if (compare !== undefined) return compare(context, json, requested);
     if (action !== "coverage") {
       context.stderr(USAGE);
       return EXIT.usage;

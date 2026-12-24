@@ -282,6 +282,9 @@ async function runCanary(canary: Canary): Promise<string | Skipped | undefined> 
         copyFileSync(join(process.cwd(), path), join(dir, path));
       }
       for (const path of canary.links ?? ["scripts"]) symlinkSync(realpathSync(join(process.cwd(), path)), join(dir, path));
+      // Accepted risk: a shell runs text read from files. The commands are those of the repository's own profiles and package.json,
+      // which it runs in the same way for every check, and they run here on fixtures in a temporary folder. `fx check sast` does
+      // not report this line, so it has no entry in sast-baseline.yaml.
       // ESLint turns on the compile cache of Node, which would stay in the temporary folder.
       const env = { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" };
       const child = await ended(spawn("sh", ["-c", canary.check], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] }));
