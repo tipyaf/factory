@@ -1,5 +1,7 @@
 /** What `serve` leaves behind when it stops, in this process and on a real socket (REQ-060/S-5): by hand, as a command sandbox refuses the socket. */
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serve } from "../../../src/api/serve.ts";
@@ -18,6 +20,17 @@ async function start(clock: FakeClock = fakeClock(NOW)): Promise<{ readonly sock
   const started = await serve({ folder, home, clock, log: () => undefined });
   if (!started.ok) throw new Error(JSON.stringify(started.problems));
   return started;
+}
+
+/** Leaves a socket at `path` that nobody listens on, as a killed process does: Node removes only the name it listened on. */
+async function staleSocket(path: string): Promise<void> {
+  const server = createServer();
+  const used = join(folder, "used");
+  server.listen(used);
+  await once(server, "listening");
+  renameSync(used, path);
+  server.close();
+  await once(server, "close");
 }
 
 /** The database is closed, its side files gone with it, and the lock is free. */
@@ -89,6 +102,8 @@ describe("the stop of serve", () => {
   });
 
   it("listens under another name first, whose stale socket it replaces and whose file it refuses", async () => {
+    await staleSocket(join(folder, "new.sock"));
+    expect(statSync(join(folder, "new.sock")).isSocket()).toBe(true);
     const { socket, stop } = await start();
     expect(readdirSync(folder).filter((name) => name.endsWith(".sock"))).toEqual(["api.sock"]);
     expect(statSync(socket).mode & 0o777).toBe(0o600);
