@@ -68,7 +68,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
 | P-45 | W4 or later, or earlier for an item that blocks a build (orchestrator ruling 2026-12-23) | Kernel follow-ups left out of REQ-043 | to discuss |
 | UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
-| UN-33 | W3 | Minimal command that creates a request; a bug with no screen change skips the design step | to specify |
+| UN-33 | W3, lot 3.6 (REQ-066) | Minimal command that creates a request; a bug with no screen change skips the design step | specified (REQ-066) |
 | UN-34 | W5 (deployment, with Postgres); W3 and W4 keep their schemas ready | Gateway and row-level security for an install on another machine ([ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md), proposed) | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.

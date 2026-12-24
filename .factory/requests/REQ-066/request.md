@@ -1,0 +1,45 @@
+---
+format: 1
+id: REQ-066
+type: feature
+title: A command creates a request, and a bug that changes no screen skips design
+wave: W3
+components: [kernel]
+rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
+---
+## Need
+UN-33 and lot 3.6. Today a request folder is written by hand, with a number that nobody checks. Design is enforced only when the request has a `dossier/` folder, so a bug without one passes the breakdown with no design and with no reason recorded, even if it changes a screen. The user decided on 2026-12-22: a minimal command creates a request; a bug that changes no screen skips the design step automatically, with the reason recorded; if a screen changes, design stays mandatory with the user's validation; in doubt, the user is asked. The bug itself is always fixed.
+
+The same lot carries improvement 7 of the [W2 review](../../../docs/bootstrap/reviews/W2.md#7-rulings-and-decisions): a request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite.
+
+### How the factory knows whether a screen changes
+The kernel has no notion of a screen today, and the intake agent is W4. So the answer comes, in this order, from the request's front matter (`screens`), from the user's answer to one question, or from the project configuration (a component with `has_screens: false` has no screen). Without any of these it is a doubt, and the user is asked.
+
+## Scope
+- S-1: `fx request new` creates a request folder that passes `fx spec check`, with a number that is unused on every branch and in the plan.
+- S-2: the design step of a bug follows the screen decision, in the breakdown and in the scheduler, with the skip recorded and the doubt asked.
+- S-3: the specs gate refuses a W3 to W6 request that names neither its probe nor the reason why it needs none.
+
+## Out of scope
+- The intake agent, classification, dialogue and triage (W4). The command takes what it is given.
+- The design of a bug that needs one: `fx design` does not change.
+- `fx story start`: a request written by hand, with no breakdown, is gated by its specs only, as a feature is today.
+- A number reserved by two clones at the same time, and branches that were never fetched.
+- Detecting by itself that a request touches the system: the request says so, and the specs verifier judges the reason.
+- The content of the security line of `Notes`: the command does not write it.
+
+## Stories
+- S-1 — `fx request new` creates a request
+- S-2 — The design step of a bug follows whether a screen changes
+- S-3 — The specs gate asks for the probe or its reason
+
+## Notes
+**Items this request cites**: SEC-061
+
+**Probe**: probe.md
+
+**Build order.** S-1, then S-2; S-3 is independent. Built after the merges of the security correction of audit A2 and of REQ-065, which change `src/cli/commands/request.ts`, `spec-check.ts`, `story/config.ts`, `loop/planner.ts` and `loop/question.ts`.
+
+**By hand in the pull request** (no agent writes them): `has_screens: false` on `kernel`, `spike` and `core` in `.factory/project.yaml`; one amendment line in ADR-0033, whose sentence "design remains the only entry point to execution" is amended by the user's decision of 2026-12-22 (design 07 holds it already).
+
+**Older requests.** S-3 applies when a specs gate runs. A request of W3 that is amended later adds one line.
