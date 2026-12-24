@@ -402,7 +402,7 @@ lots:
     summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17"]
     estimate: { build_usd: 8, gates_usd: 1 }
     summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies"
   - id: "3.12"
@@ -421,4 +421,9 @@ lots:
     wave: W3
     depends_on: ["3.13"]
     estimate: { build_usd: 0, gates_usd: 0 }
-    summary: "Rehearsal of the installation on a blank Linux machine (user, 2026-12-24; UN-36): by hand, no story, no kernel run. It follows the documents as a newcomer would; the result is the list of gaps, each with a place in W4 or earlier according to its severity. It corrects nothing itself. The correction of the P0 (ruling R-A2-1) is merged"
+    summary: "Rehearsal of the installation on a blank Linux machine (user, 2026-12-24; UN-36): by hand, no story, no kernel run. It follows the documents as a newcomer would; the result is the list of gaps, each with a place in W4 or earlier according to its severity. It corrects nothing itself. The correction of the P0 (ruling R-A2-1) is merged. Its report: [W3-install-rehearsal.md](reviews/W3-install-rehearsal.md)"
+  - id: "3.17"
+    wave: W3
+    depends_on: ["3.14"]
+    estimate: { build_usd: 0, gates_usd: 2 }
+    summary: "The box installs on Linux (orchestrator ruling, 2026-12-24, from the rehearsal; UN-36): by hand, no story, in `box/` only. It corrects the five blocking gaps A1 to A5 of the [report](reviews/W3-install-rehearsal.md): the type of the VM chosen from the host; the DNS of the box under QEMU, with a firewall that is not wider; `box-up.sh` fails when its recipe failed; the VPS command starts; the VPS recipe does not touch SSH while `dev` has no key. The steps for Linux (B1 to B4) are documented with it. Proof: the documents followed on a new blank machine, on a desktop and as a VPS"
