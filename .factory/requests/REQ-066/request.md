@@ -15,11 +15,13 @@ The same lot carries improvement 7 of the [W2 review](../../../docs/bootstrap/re
 ### How the factory knows whether a screen changes
 The kernel has no notion of a screen today, and the intake agent is W4. So the answer comes, in this order, from the request's front matter (`screens`), from the user's answer to one question, or from the project configuration (every component of the request declares `has_screens: false`). Without any of these it is a doubt, and the user is asked. The answer is recorded with its source: the request, the user's answer or the components.
 
-One rule backs the answer: a bug that skips design has no story on a component that declares `has_screens: true`. The specs gate and the breakdown gate refuse such a story; nothing is skipped silently. A component that declares nothing is not refused.
+One rule backs the answer: a component may name the paths of its screens (`screen_paths`, a list of globs), and a bug with no `dossier/` has no story that predicts a file under them, whatever the screen decision. The specs gate refuses such a story; nothing is skipped silently. A pure logic bug on a component with screens still skips design. The breakdown gate cannot check it: `breakdown.md` names no file.
+
+**Known limits.** The rule reads the `predicted_files` of a story, not the files its build writes: a developer may write any file under the component's `src/` (`greenWritablePaths`, `packages/kernel/src/story/green.ts:57-61`), and the scope check compares a run with those writable paths, not with the predicted files (`outOfScope`, `packages/kernel/src/story/scope.ts:11-18`). A story that predicts no screen file and changes one, or that has no `predicted_files`, is not refused by this rule. The `component` source reads the `components` of the request, not those of its stories. A `screen_paths` that is not a list of texts is read as empty, with no message. A specs gate that passed stays valid when `screen_paths`, `has_screens` or the answer changes later.
 
 ## Scope
 - S-1: `fx request new` creates a request folder that passes `fx spec check`, with a number that is unused on every branch and in the plan.
-- S-2: the gates of a bug follow the screen decision, with the skip and its source recorded, and a story on a component with screens refused.
+- S-2: the gates of a bug follow the screen decision, with the skip and its source recorded, and a story that predicts a screen file refused.
 - S-3: a doubt leaves one question to the user, and `fx spec breakdown` and the scheduler follow the decision.
 - S-4: the specs gate refuses a W3 to W6 request that names neither its probe nor the reason why it needs none.
 
@@ -28,6 +30,7 @@ One rule backs the answer: a bug that skips design has no story on a component t
 - The design of a bug that needs one: `fx design` does not change.
 - `fx story start`: a request written by hand, with no breakdown, is gated by its specs only, as a feature is today.
 - A number reserved by two clones at the same time, and branches that were never fetched.
+- A check of the files a build writes against the screen paths (see Known limits).
 - Detecting by itself that a request touches the system: the request says so, and the specs verifier judges the reason.
 - The content of the security line of `Notes`: the command does not write it.
 
@@ -44,6 +47,6 @@ One rule backs the answer: a bug that skips design has no story on a component t
 
 **Build order.** S-1, S-2, then S-3; S-4 is independent. Built after the merges of the security correction of audit A2 and of REQ-065, which change `src/cli/commands/request.ts`, `spec-check.ts`, `story/config.ts` and `loop/planner.ts`.
 
-**By hand in the pull request** (no agent writes them): `has_screens: false` on `kernel`, `spike` and `core` in `.factory/project.yaml`; in `docs/bootstrap/02-spec-format.md`, the component key `has_screens` and the step `design_skipped`; one amendment line in ADR-0033, whose sentence "design remains the only entry point to execution" is amended by the user's decision of 2026-12-22 (design 07 holds it already).
+**By hand in the pull request** (no agent writes them): `has_screens: false` on `kernel`, `spike` and `core` in `.factory/project.yaml`; in `docs/bootstrap/02-spec-format.md`, the component keys `has_screens` and `screen_paths` and the step `design_skipped`; one amendment line in ADR-0033, whose sentence "design remains the only entry point to execution" is amended by the user's decision of 2026-12-22 (design 07 holds it already).
 
 **Older requests.** S-4 applies when a specs gate runs. A request of W3 that is amended later adds one line.
