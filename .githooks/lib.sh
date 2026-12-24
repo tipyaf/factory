@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Shared by .githooks/pre-commit and .githooks/pre-push (docs/kernel/secret-guard.md).
 # Fails closed: no gitleaks, no commit and no push.
 

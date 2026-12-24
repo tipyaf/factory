@@ -5,6 +5,7 @@
 # the merge itself (a conflict resolution, a commit-tree tree) is scanned too.
 # It then checks the e-mail addresses of the commits the remote does not have (REQ-065).
 set -u
+# shellcheck source=.githooks/lib.sh
 . "$(dirname "$0")/lib.sh"
 require_gitleaks
 require_kernel
@@ -18,6 +19,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     *[!0]*) range="$remote_sha..$local_sha" ;;
     *) range="$local_sha --not --remotes=$remote" ;;      # new branch: commits no remote ref has
   esac
+  # shellcheck disable=SC2086  # $range holds several arguments of git
   if ! first=$(git rev-list -n 1 $range); then
     echo "secret guard: cannot list the commits of $local_ref ($range), refusing; run git fetch and retry." >&2
     status=1

@@ -8,6 +8,8 @@
 # Every fake secret is generated at run time. This file holds no secret-shaped
 # literal (it is scanned too): keys are spelled in parts, values are random. The
 # refused e-mail address is built the same way and is never printed.
+# `condition && ok || ko` is meant (ok does not fail), and the fake values are plain ASCII.
+# shellcheck disable=SC2015,SC2018,SC2019,SC2181
 set -uo pipefail
 
 root=$(git rev-parse --show-toplevel)

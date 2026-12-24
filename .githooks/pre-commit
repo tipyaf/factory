@@ -2,6 +2,7 @@
 # Secret guard, layer 2: scans the staged changes before each commit.
 # Skipped by `git commit --no-verify`; the pre-push hook and CI still scan.
 set -u
+# shellcheck source=.githooks/lib.sh
 . "$(dirname "$0")/lib.sh"
 require_gitleaks
 config=$(gitleaks_config) || exit 1
