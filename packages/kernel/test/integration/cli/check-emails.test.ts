@@ -65,7 +65,7 @@ async function withRepo(fn: (repo: Repo) => Promise<void>): Promise<void> {
         expect(json.code, output).toBe(text.code);
         expect([0, 1], output).toContain(json.code);
         const { problems } = JSON.parse(json.stdout) as { readonly problems: readonly Problem[] };
-        for (const { code } of problems) expect(text.stdout + text.stderr).toContain(code);
+        for (const code of new Set(problems.map((item) => item.code))) expect(text.stdout + text.stderr).toContain(code);
         return { code: json.code, problems, output };
       },
     });
@@ -235,6 +235,12 @@ describe("REQ-065/S-1 fx check emails --commits", () => {
       expect(places(of(problems, merge))).toEqual(["EMAIL_FOUND both.txt:3"]);
       expect(problems).toHaveLength(5);
       for (const item of problems) expect(item.message).toContain("***@***");
+
+      // More refused lines than a call takes arguments: the scan still ends with its problems.
+      const many = await repo.commit({ "export.csv": `${PRIVATE_ADDRESS}\n`.repeat(200_000) }, "export");
+      const large = await repo.check(["--commits", "change", "--without", `${many}~1`]);
+      expect(large.code).toBe(1);
+      expect(places(of(large.problems, many))).toContain("EMAIL_FOUND export.csv:1");
     });
   });
 
@@ -250,6 +256,15 @@ describe("REQ-065/S-1 fx check emails --commits", () => {
       expect(code, output).toBe(1);
       expect(places(of(problems, hidden))).toEqual(["EMAIL_FOUND blob.dat:2", "EMAIL_IDENTITY"]);
       expect(problems).toHaveLength(2);
+
+      // A local graft gives the next commit another parent: the commit object still names the hidden one.
+      await repo.git(["rm", "-q", "-f", "blob.dat"]);
+      const after = await repo.commit({}, "after");
+      await mkdir(join(repo.root, ".git", "info"), { recursive: true });
+      await writeFile(join(repo.root, ".git", "info", "grafts"), `${after} ${await repo.git(["rev-parse", "main"])}\n`);
+      const grafted = await repo.check(["--commits", "change", "--without", "main"]);
+      expect(grafted.code, grafted.output).toBe(1);
+      expect(places(of(grafted.problems, hidden))).toEqual(["EMAIL_FOUND blob.dat:2", "EMAIL_IDENTITY"]);
     });
   });
 
@@ -290,6 +305,27 @@ describe("REQ-065/S-1 fx check emails --commits", () => {
       expect(problems.map((item) => item.code)).toContain("EMAIL_SCAN_FAILED");
       expect(messages(problems)).toMatch(/\b128\b/);
       expect(output).not.toMatch(/fatal|error:|unable to read|bad object/i);
+    });
+  });
+
+  it("REQ-065/S-1/AC-5 refuses new commits cut off by a shallow boundary and an excluded revision as the head", async () => {
+    await withRepo(async (source) => {
+      await identify(source);
+      await source.commit({ ".factory/project.yaml": PROJECT }, "initial");
+      await source.git(["switch", "-q", "-c", "change"]);
+      await source.commit({}, "private author", { GIT_AUTHOR_EMAIL: PRIVATE_ADDRESS });
+      await source.commit({}, "after");
+      const excluded = await source.check(["--commits", "^change", "--without", "main"]);
+      await withRepo(async (shallow) => {
+        await shallow.git(["fetch", "-q", "--depth", "1", `file://${source.root}`, "change:refs/heads/change", "main:refs/remotes/origin/main"]);
+        await shallow.git(["switch", "-q", "change"]);
+        expect(await shallow.git(["rev-list", "--count", "change"])).toBe("1");
+        const cut = await shallow.check(["--commits", "change", "--without", "origin/main"]);
+        // Judged together, so that one accepted scan does not hide the other.
+        const verdicts = [excluded, cut].map(({ code, problems }) => ({ code, problems: [...new Set(places(problems))] }));
+        const refused = { code: 1, problems: ["EMAIL_SCAN_FAILED"] };
+        expect(verdicts).toEqual([refused, refused]);
+      });
     });
   });
 });
