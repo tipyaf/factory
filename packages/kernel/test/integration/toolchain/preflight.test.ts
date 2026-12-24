@@ -171,7 +171,8 @@ describe("scripts/preflight.sh", () => {
     symlinkSync(join(repoRoot, "node_modules"), join(clone, "node_modules"), "dir");
     git(["reset", "-q", "--hard", "origin/main"], clone);
     const skipped = (stdout: string): string[] => STEP_NAMES.filter((name) => stepLine(stdout, name) === `step ${name} skip not needed for this change`);
-    const code = ["typecheck", "lint", "unused", "sast", "test-linux", "test-macos", "flaky", "shellcheck", "npx"];
+    // Off macOS the step test-macos has its own reason, "not macOS".
+    const code = ["typecheck", "lint", "unused", "sast", "test-linux", ...(mac ? ["test-macos"] : []), "flaky", "shellcheck", "npx"];
 
     commit(clone, { "docs/a.md": "text\n" }, "a document");
     const document = await preflight(clone);
