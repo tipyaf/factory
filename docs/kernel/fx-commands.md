@@ -301,6 +301,8 @@ The block names the record (`relies request-check REQ-nnn <sha>`). The hosted ch
 
 `scripts/merge.ts` also refuses every pull request, documentation included, that has no review of the head it merges. The report is `verify-pr-<number>.md` in a folder of `FACTORY_PROOF_DIRS`, and its first line is exactly `VERDICT GO <full 40-character head sha>`. It refuses a missing or unreadable report, a NO-GO, another or a short sha, and a report with a second, different line that starts with `VERDICT`. When several folders hold the report, each one must pass. A new commit on the branch needs a new review.
 
+It also refuses its own code (the script, `check-records.sh` and what it imports) unless it is a commit of `main`, as the read clone knows `main`, with no uncommitted change: a pull request is never judged by its own version of the gate. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of `main`.
+
 What this gives up:
 
 - The request check runs inside the command sandbox, where the kernel applies no profile of its own. A test outside `test/integration/host/` that starts a command has not run with that profile applied. The host tests, which prove the sandbox, still run.
