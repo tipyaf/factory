@@ -298,7 +298,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
     const changed = (await gitOk(["diff", "--name-only", "-z", `${config.mainBranch}...${branch}`], root)).split("\0").filter((path) => path !== "");
     if (installs.some((check) => !check.ok)) {
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
-      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));
+      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution, platform: process.platform }));
       const acceptance = await acceptanceGate(root, request, installs, false, config.level, clock);
       return { ok: true, run: { head, checks: installs, attribution, acceptance, state: await commitRecords(root, request, head, installs) } };
     }
@@ -314,7 +314,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
         coverage,
       ];
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
-      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution }));
+      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution, platform: process.platform }));
       const acceptance = await acceptanceGate(root, request, checks, true, config.level, clock);
       return { ok: true, run: { head, checks, attribution, acceptance, state: await commitRecords(root, request, head, checks) } };
     } finally {

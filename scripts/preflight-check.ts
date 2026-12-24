@@ -35,6 +35,8 @@ export interface PreflightBlock {
   readonly head: string | undefined;
   readonly base: string | undefined;
   readonly platform: string | undefined;
+  /** The `relies` line: the request check the test steps rely on. Only scripts/merge.ts checks it. */
+  readonly relies: string | undefined;
   readonly steps: readonly BlockStep[];
   readonly result: string | undefined;
 }
@@ -84,10 +86,10 @@ export function parseBlock(text: string): PreflightBlock | undefined {
       steps.push({ name: stepMatch[1] ?? "", status: stepMatch[2] ?? "", detail: stepMatch[3] ?? "" });
       continue;
     }
-    const fieldMatch = /^(head|base|platform|result) (.*)$/.exec(line);
+    const fieldMatch = /^(head|base|platform|relies|result) (.*)$/.exec(line);
     if (fieldMatch !== null && !fields.has(fieldMatch[1] ?? "")) fields.set(fieldMatch[1] ?? "", fieldMatch[2] ?? "");
   }
-  return { versioned, head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), steps, result: fields.get("result") };
+  return { versioned, head: fields.get("head"), base: fields.get("base"), platform: fields.get("platform"), relies: fields.get("relies"), steps, result: fields.get("result") };
 }
 
 function problem(code: string, message: string): PreflightProblem {

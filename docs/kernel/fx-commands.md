@@ -284,6 +284,31 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `accept` | The request-level acceptance. |
 | `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
 
+### The preflight after a request check
+
+`fx request check` records `request_checked` in `.factory/state/steps.jsonl`, with the commit it checked and the platform it ran on. On macOS, `scripts/preflight.sh` does not run again the component tests that this record already passed.
+
+It relies on the record only when all of this holds; in any other case it runs everything and prints the reason:
+
+- the record passed on macOS, ran the unit and the integration tests of each component, and is the latest one for this code;
+- the checked commit is an ancestor of the head, and the two differ only in `.factory/state/*.jsonl` and in the request's `checklists/acceptance.yaml`;
+- `origin/main` was merged before the check;
+- every test of a package is in the `test/unit` or `test/integration` folder of a component that `origin/main` declares in `.factory/project.yaml`, the only tests a request check runs.
+
+It then runs the host tests (`test/integration/host/`) and the tests of `scripts/`, once each, after the same first checks as `test:linux` and `test:macos` (test files, toolchain pins, platform tests, gate canaries). Type check, lint and the other steps are the same, and `flaky` still runs every changed test file 3 times.
+
+The block names the record (`relies request-check REQ-nnn <sha>`). The reliance serves the preflight only: it is never a proof for a merge. The record is a file of the branch, so `scripts/merge.ts` takes as the proof of the macOS tests only the log of a full `pnpm test:macos`, or the log of a preflight of that head whose `test-macos` step ran the whole list. A request pull request whose preflight was reduced still needs the separate `pnpm test:macos`. No hosted check reads the block: only `scripts/merge.ts` does.
+
+`scripts/merge.ts` also refuses every pull request, documentation included, that has no review of the head it merges. The report is `verify-pr-<number>.md` in a folder of `FACTORY_PROOF_DIRS`, and its first line is exactly `VERDICT GO <full 40-character head sha>`. It refuses a missing or unreadable report, a NO-GO, another or a short sha, and a report with a second, different line that starts with `VERDICT`. When several folders hold the report, each one must pass. A new commit on the branch needs a new review.
+
+It also refuses its own code (the script, `check-records.sh` and what it imports) unless it is a commit of `main`, as the read clone knows `main`, with no uncommitted change: a pull request is never judged by its own version of the gate. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of `main`.
+
+What this gives up:
+
+- The request check runs inside the command sandbox, where the kernel applies no profile of its own. A test outside `test/integration/host/` that starts a command has not run with that profile applied. The host tests, which prove the sandbox, still run.
+- The record is a file of the branch. Who can write the branch can write the record, as they can write the block. The preflight may then be reduced for no reason; the merge gate asks the full run all the same.
+- Only a record written by a main checkout that holds this change has a platform. An older one gives a full run.
+
 ## `fx runs`
 
 - Summary (captured): "Report on recorded agent runs: runs report [--target <id>] [--by agent|target|step|request]" (`packages/kernel/src/cli/commands/runs.ts:30`).

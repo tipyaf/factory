@@ -72,6 +72,8 @@ describe("REQ-022/S-2 fx request check", () => {
       expect(lines(result.stdout)).toContain("request check REQ-010: passed");
       const last = (await jsonLines(repo.root, STEPS)).at(-1);
       expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", result: "pass", head });
+      // A preflight relies on this record only when it says it ran on macOS (scripts/request-reuse.ts).
+      expect(last).toHaveProperty("platform", process.platform);
       expect(await exists(join(repo.worktrees, "REQ-010"))).toBe(false);
     }, files);
   });

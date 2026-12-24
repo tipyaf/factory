@@ -16,6 +16,8 @@ export interface RequestCheckInput {
   readonly head: string;
   readonly checks: readonly RequestCheckOutcome[];
   readonly attribution?: Attribution;
+  /** The system the checks ran on: scripts/request-reuse.ts relies on a macOS run only. */
+  readonly platform?: string;
 }
 
 export interface FailedTest {
@@ -67,6 +69,7 @@ export function requestCheckRecord(input: RequestCheckInput): StepRecord {
     target: input.request,
     step: "request_checked",
     head: input.head,
+    ...(input.platform === undefined ? {} : { platform: input.platform }),
     result: input.checks.every((check) => check.ok) ? "pass" : "fail",
     checks: input.checks.map((check) => ({ name: check.name, ok: check.ok })),
     ...(failed ? attributionTitles(attribution) : {}),
