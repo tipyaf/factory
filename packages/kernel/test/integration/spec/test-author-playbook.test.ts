@@ -63,6 +63,15 @@ describe("REQ-007/S-4 the test author playbook", () => {
     }
   });
 
+  it("REQ-064/S-2/AC-2 Arbitrating a dispute states what to judge and to fix when the fault is in a support file", async () => {
+    const text = await readFile(PLAYBOOK, "utf8");
+    const prompt = await readFile(join(repoRoot, "packages", "kernel", "playbooks", "prompts", "dispute.md"), "utf8");
+    for (const part of [section(text, "Arbitrating a dispute"), prompt]) {
+      const line = part.split("\n").find((item) => item.includes("fault is in a support file")) ?? "";
+      for (const term of ["the named test is right", "judge the support file", "fix only that file"]) expect(line, part).toContain(term);
+    }
+  });
+
   it("REQ-007/S-4/AC-5 Never forbids reading the implementation, real request IDs and commits", async () => {
     const never = section(await readFile(PLAYBOOK, "utf8"), "Never");
     for (const term of ["implementation", "REQ-010", "commit"]) {

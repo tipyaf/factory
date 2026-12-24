@@ -94,6 +94,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The reviewer runs at effort medium for W2's first ten reviewed stories, from REQ-020/S-1 (W1 review, decision 4), compared with the 24 stories reviewed at effort high (`docs/analyses/review-findings.md`).
 
 ### Fixed
+- REQ-064, corrected after the review of PR 212: a test file that the test author moves or deletes needs no result; an impacted test hidden by a runner whose global set-up fails is refused at green; no dispute is opened on the tests while a check names the product code; a command's temporary folder is removed with retries, and a failed removal no longer replaces the command's result. The test author is told what to judge when a dispute is about a support file.
 - Disputes of the fix round's developer: `fx story run` takes an open dispute to the test author before the fix round too, as before green; once the green commit exists, an accepted ruling is judged like the fix round's tests (they load and pass the linter; a test that passes on the code in place is not refused) instead of by the red gate, which refused every story test; and a `dispute` commit after the review commit is in order. The fix round then resumes with the ruled tests (found while building REQ-015/S-4).
 
 ## W1 — One complete, measured story loop (2026-12-09)
