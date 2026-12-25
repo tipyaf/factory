@@ -1,10 +1,10 @@
 import { constants, rmdirSync, unlinkSync, type Stats } from "node:fs";
-import { lstat, mkdir, open, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, unlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
 import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
 import { commandText, guardVerdict, isGuarded, type GuardProblem, type GuardView } from "../story/schedule-guard.ts";
-import { O_NOFOLLOW_ANY, readLease } from "./schedule-lock.ts";
+import { O_NOFOLLOW_ANY, readLease, retryOnMissingFolder } from "./schedule-lock.ts";
 import { noFollowAnySupported } from "./spec-stage.ts";
 
 const LEASE_FILE = ".fx/scheduler/lease.json";
@@ -58,13 +58,18 @@ async function prepareFolders(root: string, uid: number): Promise<void> {
   }
 }
 
+/** Creates the empty file of this process, which must not exist, in folders judged just before. */
+async function createOwnFile(root: string, path: string, uid: number): Promise<FileHandle> {
+  await prepareFolders(root, uid);
+  if ((await lstatIfAny(path)) !== undefined) await unlink(path);
+  return open(path, CREATE_FLAGS, 0o600);
+}
+
 async function register(root: string, name: string, args: readonly string[], scheduled: boolean): Promise<void> {
   const uid = process.getuid?.() ?? 0;
-  await prepareFolders(root, uid);
   const path = join(root, FOLDERS[2] ?? "", `${String(process.pid)}.json`);
-  if ((await lstatIfAny(path)) !== undefined) await unlink(path);
   // Created and then filled: the scheduler's listing reads an empty entry as a command that is starting.
-  const handle = await open(path, CREATE_FLAGS, 0o600);
+  const handle = await retryOnMissingFolder(() => createOwnFile(root, path, uid));
   registeredPath = path;
   try {
     const verdict = fileVerdict(entryOf(await handle.stat()), uid);
