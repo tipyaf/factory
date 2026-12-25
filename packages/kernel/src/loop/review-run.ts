@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parse } from "yaml";
-import { problemText, Stop, stop, examined, shaped, type Earlier } from "../cli/review-lint-main.ts";
+import { closing, problemText, Stop, stop, examined, shaped, type Earlier } from "../cli/review-lint-main.ts";
 import { keptGuaranteeProblems } from "../check/review-examine.ts";
 import {
   answersFor,
@@ -9,7 +9,18 @@ import {
   resultOfNew,
   type AttemptEntry,
   type Kept,
+  pullProblems,
+  parsedPull,
 } from "../check/review-journal.ts";
+import {
+  correctionProofs,
+  findingProof,
+  neverRun,
+  proofAccepted,
+  settledOpen,
+  withdrawalProofs,
+  type ReplayProof,
+} from "../check/review-proof.ts";
 import {
   changedRequests,
   cloneFault,
@@ -41,6 +52,8 @@ import {
   type Answers,
   type Envelope,
   type OpenFinding,
+  type Replay,
+  type ReplayRun,
   type Review,
   type ReviewRecord,
   type Seen,
@@ -107,6 +120,8 @@ export interface Asked {
   readonly settings: Pick<Envelope, "model" | "effort" | "mode" | "limit_minutes"> | null;
   /** The commit of `main`; its tip when not given. */
   readonly main?: string | undefined;
+  /** The proofs run before this session. */
+  readonly replays?: readonly Replay[] | undefined;
 }
 
 /** The inputs of the next attempt of the journal. */
@@ -118,6 +133,7 @@ export async function nextInputs(root: string, journal: Journal, asked: Asked): 
     await buildReview({
       root, ...asked, trial: false, main: asked.main ?? MAIN, text: null, round: next.round, attempt: next.attempt,
       previous: earlierRecords(journal), answers: answers === null ? null : { format: 1, answers },
+      replays: asked.replays ?? [],
     }),
   );
   return { next, inputs };
@@ -144,12 +160,14 @@ export async function rebuilt(root: string, journal: Journal, attempt: AttemptEn
     return file === undefined ? undefined : keptText(journal, file);
   };
   const answers = input("answers.json");
+  const earlier = earlierRecords(journal).flatMap((record) => record.replays ?? []);
   const inputs = sound<ReviewInputs>(
     await buildReview({
       root, pr: envelope.pr, trial: false, main: envelope.main, head: envelope.head, text: null, title: envelope.title,
       description: input("description.md") ?? "", facts: input("facts.json") ?? "", round: attempt.round, attempt: attempt.attempt,
       previous: earlierRecords(journal), answers: answers === undefined ? null : (JSON.parse(answers) as Answers),
       settings: { model: envelope.model, effort: envelope.effort, mode: envelope.mode, limit_minutes: envelope.limit_minutes },
+      replays: (JSON.parse(input("replays.json") ?? "[]") as readonly Replay[]).slice(earlier.length),
     }),
   );
   if (Buffer.compare(envelopeBytes(inputs), Buffer.from(keptText(journal, attempt.envelope))) !== 0) {
@@ -167,6 +185,16 @@ export interface Judged {
   readonly seen: Seen;
 }
 
+/** What `replays.json` and `since.json` of these inputs let the file close; `undefined` in round 1. */
+function closingOf(inputs: ReviewInputs, review: Review, earlier: Earlier, after: readonly Replay[] = []): ReturnType<typeof closing> | undefined {
+  const text = (name: string): string | undefined => {
+    const bytes = inputs.files.get(name);
+    return bytes === undefined ? undefined : Buffer.from(bytes).toString("utf8");
+  };
+  const [replays, since] = [text("replays.json"), text("since.json")];
+  return replays === undefined || since === undefined ? undefined : closing(inputs.envelope, review, earlier, { replays, since }, after);
+}
+
 const schemaOf = (inputs: ReviewInputs): string => Buffer.from(inputs.files.get("findings.schema.json") ?? new Uint8Array()).toString("utf8");
 
 export function answersOf(inputs: ReviewInputs): Answers | null {
@@ -181,7 +209,7 @@ async function changedLines(root: string, envelope: Envelope): Promise<Map<strin
 }
 
 /** The file of the reviewer and the logs of its session; a file that cannot be used stops with exit code 2. */
-export async function judge(root: string, inputs: ReviewInputs, text: string, path: string, readLogs: () => Promise<readonly string[]>, earlier: Earlier): Promise<Judged> {
+export async function judge(root: string, inputs: ReviewInputs, text: string, path: string, readLogs: () => Promise<readonly string[]>, earlier: Earlier, after: readonly Replay[] = []): Promise<Judged> {
   const { envelope } = inputs;
   const schemaText = schemaOf(inputs);
   let review: Review;
@@ -189,6 +217,9 @@ export async function judge(root: string, inputs: ReviewInputs, text: string, pa
   try {
     review = shaped(JSON.parse(schemaText), "review", text, path) as Review;
     open = await examined(root, envelope, review, path, earlier);
+    const closed = closingOf(inputs, review, earlier, after);
+    if (closed !== undefined && closed.problems.length > 0) throw new Stop(closed.problems.map((item) => ({ ...item, path })));
+    open = settledOpen(open, earlier.previous.at(-1)?.open ?? [], closed?.stands ?? [], closed?.replays ?? after);
   } catch (error) {
     throw error instanceof Stop ? new Stop(error.problems) : error;
   }
@@ -267,6 +298,8 @@ interface Run {
   interrupted: boolean;
   /** A problem for each folder that stays in the box. */
   readonly stays: Problem[];
+  /** The proofs run before the first session. */
+  before: readonly Replay[] | undefined;
 }
 
 /** The inputs of an attempt with these facts; in a trial they come from its target, else from the journal. */
@@ -282,7 +315,7 @@ async function attemptInputs(run: Run, journal: Journal | undefined, model: stri
   }
   if (journal === undefined) throw new Error("a review of a pull request has a journal");
   const { pull } = sound(await readPullRequest(root, target.pr, target.head));
-  return nextInputs(root, journal, { pr: target.pr, head: target.head, title: pull.title, description: pull.body, facts, settings, main: run.main });
+  return nextInputs(root, journal, { pr: target.pr, head: target.head, title: pull.title, description: pull.body, facts, settings, main: run.main, replays: run.before });
 }
 
 async function fetchTrial(run: Run): Promise<void> {
@@ -488,7 +521,10 @@ async function attempted(run: Run, inputs: ReviewInputs, model: string, left: Le
   if (state === "finished" || state === "unfinished" || state === "ceiling") {
     try {
       const review = shaped(JSON.parse(schemaOf(inputs)), "review", ended.findings ?? "", "findings.json") as Review;
-      await examined(run.root, envelope, review, "findings.json", { previous, answers: answersOf(inputs) });
+      const earlier = { previous, answers: answersOf(inputs) };
+      await examined(run.root, envelope, review, "findings.json", earlier);
+      const closed = closingOf(inputs, review, earlier)?.problems ?? [];
+      if (closed.length > 0) throw new Stop(closed);
       const unkept = state === "finished" ? keptGuaranteeProblems(ended.listed, review) : [];
       if (unkept.length > 0) run.faults = unkept;
       else if (gives(state, left, review)) {
@@ -517,6 +553,125 @@ async function removed(ports: ReviewPorts, folder: Folder): Promise<boolean> {
   return false;
 }
 
+/** The commits of the run, and whether the proofs need an installed copy; a lockfile of the head says so when it is not given. */
+export interface ProofsInput {
+  readonly base: string;
+  readonly head: string;
+  readonly proofs: readonly ReplayProof[];
+  readonly install?: boolean;
+}
+
+const OUTPUT_TAIL = 2000;
+
+/** Runs each proof on the head, without a session and without the journal. A proof that the box could not run has no entry. */
+async function proofsRun(root: string, { base, head, proofs, install }: ProofsInput, ports: ReviewPorts, stopped: () => boolean): Promise<{ readonly replays: Replay[]; readonly left: string | undefined }> {
+  const replays: Replay[] = [];
+  if (proofs.length === 0) return { replays, left: undefined };
+  const rules = sound(await loadSecretRules(root)).rules;
+  const kept = (run: ReplayRun): ReplayRun => ({ ...run, output: Array.from(maskSecrets(run.output, rules).text).slice(-OUTPUT_TAIL).join("") });
+  let folder: Folder | undefined;
+  let left: string | undefined;
+  try {
+    folder = await makeFolder(ports);
+    const pack = await commitPack(root, [head, base]);
+    await cloneInto(ports, folder, "repo", pack, { head, base });
+    if (install ?? (await blobText(root, head, "pnpm-lock.yaml")) !== undefined) {
+      await cloneInto(ports, folder, "installed", pack, { head, base });
+      // Without it, the clone is copied.
+      await installDependencies(ports, folder, await kernelFiles(root, "cli/box-install-main.ts"));
+    }
+    await ports.put(folder.path, new Map([["base", Buffer.from(base)]]));
+    for (const { id, print, purpose, requests } of proofs) {
+      if (stopped()) break;
+      try {
+        const [first, second] = (await ports.replay(folder.path, requests)).map(kept);
+        if (first === undefined) continue;
+        const other = second ?? null;
+        replays.push({ id, print, head, purpose, on_head: first, on_other: other, accepted: proofAccepted(purpose, first, other) });
+      } catch (error) {
+        reason(error);
+      }
+    }
+  } catch (error) {
+    reason(error);
+  } finally {
+    if (folder !== undefined && !(await removed(ports, folder))) left = folder.path;
+  }
+  return { replays, left };
+}
+
+export async function replayProofs(root: string, input: ProofsInput, ports: ReviewPorts): Promise<readonly Replay[]> {
+  return (await proofsRun(root, input, ports, () => false)).replays;
+}
+
+const leftProblem = (path: string): Problem => problem("REVIEW_LEFT", `the folder ${path} of the review stays in the box; remove it by hand`, 1);
+
+/** Only code of this repository is run: looked at before the session, and again right before the first run. */
+async function ownCode(root: string, target: ReviewInput["target"]): Promise<void> {
+  if (!("trial" in target)) {
+    sound(await readPullRequest(root, target.pr, target.head));
+    return;
+  }
+  const { head, from } = target.trial;
+  const foreign = (why: string): Stop => stop("REVIEW_FOREIGN", `${why}: the factory runs nothing for such a change`);
+  const ref = "pr" in from ? `refs/pull/${String(from.pr)}/head` : `refs/heads/${from.branch}`;
+  if ("pr" in from) {
+    const printed = await ghText(root, ["pr", "view", String(from.pr), "--json", "title,body,state,baseRefName,headRefOid,isCrossRepository"]);
+    const pull = printed === undefined ? undefined : parsedPull(printed);
+    if (pull === undefined) throw foreign(`gh cannot read the pull request ${String(from.pr)}`);
+    // Its state and its head of now do not matter to a trial.
+    const problems = pullProblems({ ...pull, state: "OPEN", baseRefName: "main" }, pull.headRefOid);
+    if (problems.length > 0) throw new Stop(problems);
+  }
+  const listed = await git(["ls-remote", "origin", ref], root);
+  const tip = listed.stdout.split("\t")[0] ?? "";
+  const commit = (await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${head}^{commit}`], root)).stdout.trim();
+  const own = "pr" in from ? (await git(["merge-base", "--is-ancestor", commit, tip], root)).code === 0 : commit === tip;
+  if (listed.code !== 0 || tip === "" || commit === "" || !own) throw foreign(`${head} is not a commit of ${ref}`);
+}
+
+/** The proofs of one head, when there are any: the code is looked at again first. */
+async function proofsOf(run: Run, envelope: Envelope, head: string, proofs: readonly ReplayProof[]): Promise<readonly Replay[]> {
+  if (proofs.length === 0 || run.interrupted) return [];
+  await ownCode(run.root, run.input.target);
+  const stop = (): void => {
+    run.interrupted = true;
+  };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  for (const signal of signals) process.on(signal, stop);
+  try {
+    const input = { base: envelope.merge_base, head, proofs, install: envelope.review_kind === "code" };
+    const { replays, left } = await proofsRun(run.root, input, run.ports, () => run.interrupted);
+    if (left !== undefined) run.stays.push(leftProblem(left));
+    return replays;
+  } finally {
+    for (const signal of signals) process.off(signal, stop);
+  }
+}
+
+/** Before a session of round 2 or later: the proofs never run, on their head, then the accepted ones of the corrections. */
+async function proofsBefore(run: Run, inputs: ReviewInputs): Promise<readonly Replay[]> {
+  const { envelope } = inputs;
+  if (run.folder === undefined || envelope.round === 1) return [];
+  const previous = earlierRecords(await journalOf(run.folder));
+  const open = previous.at(-1)?.open ?? [];
+  const earlier = previous.flatMap((record) => record.replays ?? []);
+  const written = new Map(previous.map((record) => [record.envelope.round, record.envelope.head]));
+  const ran: Replay[] = [];
+  for (const [head, proofs] of neverRun(open, written, earlier)) ran.push(...(await proofsOf(run, envelope, head, proofs)));
+  const corrections = correctionProofs(open, answersOf(inputs), [...earlier, ...ran], envelope.head);
+  return [...ran, ...(await proofsOf(run, envelope, envelope.head, corrections))];
+}
+
+/** After the sessions: the proofs of the new findings and of the withdrawals, on this head. */
+async function proofsAfter(run: Run, inputs: ReviewInputs, review: Review, previous: readonly ReviewRecord[]): Promise<readonly Replay[]> {
+  const { envelope } = inputs;
+  const found = review.findings.flatMap((finding) => findingProof(finding) ?? []);
+  const earlier = [...previous.flatMap((record) => record.replays ?? []), ...(run.before ?? [])];
+  const withdrawals = withdrawalProofs(previous.at(-1)?.open ?? [], review.rechecks ?? [], earlier);
+  return proofsOf(run, envelope, envelope.head, [...found, ...withdrawals]);
+}
+
 /** One attempt: the folder in the box, the lines of the journal around the session, and what it gave. */
 async function attempt(run: Run, model: string, given: Left | undefined): Promise<void> {
   const { root, ports, folder: kept } = run;
@@ -524,6 +679,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
   const journal = async (): Promise<Journal | undefined> => (kept === undefined ? undefined : journalOf(kept));
   const probe = await attemptInputs(run, await journal(), model, factsText([], (text) => text));
   run.main ??= probe.inputs.envelope.main;
+  run.before ??= await proofsBefore(run, probe.inputs);
 
   let made: Folder | undefined;
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -568,7 +724,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
     // After a signal, a step of the preparation may have made a part of the folder again.
     await removing;
     removing = undefined;
-    if (!(await remove())) run.stays.push(problem("REVIEW_LEFT", `the folder ${made?.path ?? ""} of the review stays in the box; remove it by hand`, 1));
+    if (!(await remove())) run.stays.push(leftProblem(made?.path ?? ""));
     for (const signal of signals) process.off(signal, interrupt);
   }
 }
@@ -603,9 +759,11 @@ async function recordOf(run: Run): Promise<ReviewRecord> {
   const { root, input: { target }, folder: kept, inputs, joined, logs } = run;
   if (inputs === undefined || joined === null) throw stop("REVIEW_FILE", "no session gave a file");
   const previous = kept === undefined ? [] : earlierRecords(await journalOf(kept));
-  const judged = await judge(root, inputs, JSON.stringify(joined), "joined.json", () => Promise.resolve(logs), { previous, answers: answersOf(inputs) });
+  const after = await proofsAfter(run, inputs, joined, previous);
+  const judged = await judge(root, inputs, JSON.stringify(joined), "joined.json", () => Promise.resolve(logs), { previous, answers: answersOf(inputs) }, after);
   const { envelope, review, open, seen } = judged;
-  const asked = { format: 1, envelope, review, open: [...open.values()], seen, made_by: "run", sessions: run.sessions, replays: [], model: run.answered } as const;
+  const replays = [...(run.before ?? []), ...after];
+  const asked = { format: 1, envelope, review, open: [...open.values()], seen, made_by: "run", sessions: run.sessions, replays, model: run.answered } as const;
   const computed = decide({ envelope, review, open, seen, decisions: [], previous });
   if (kept === undefined || "trial" in target) return { ...asked, result: computed };
   sound(await readPullRequest(root, target.pr, target.head));
@@ -660,7 +818,7 @@ async function joinedProblems(run: Run): Promise<readonly Problem[]> {
 export async function runReview(root: string, input: ReviewInput, ports: ReviewPorts): Promise<ReviewOutcome> {
   const run: Run = {
     root, input, ports, folder: undefined, attempts: [], sessions: [], logs: [], kept: [], joined: null, first: undefined, main: undefined,
-    answered: null, inputs: undefined, faults: [], why: null, interrupted: false, stays: [],
+    answered: null, inputs: undefined, faults: [], why: null, interrupted: false, stays: [], before: undefined,
   };
   if (input.mode !== "one") return unrecorded(run, null, "runner", [problem("REVIEW_MODE", "the mode of a review is `one`", 1)]);
   try {
@@ -669,6 +827,7 @@ export async function runReview(root: string, input: ReviewInput, ports: ReviewP
     const started: Run = { ...run, folder };
     try {
       await fetchTrial(started);
+      if ("trial" in target) await ownCode(root, target);
       return await sessions(started);
     } catch (error) {
       if (!(error instanceof Stop)) throw error;
