@@ -17,13 +17,13 @@ You start in a folder where you can write. Beside it:
 - `../repo`: a clone at the head commit, with the full history. Read-only.
 - `../input/envelope.json`: what this review was given. `files_to_cover` lists the files you must account for, `targets` the
   criteria and the test files that need a test proof, `changed_files` each file of the change with its kind.
-- `../input/change.diff`: the whole change, made so that no setting of the branch hides a line. Trust it before your own
-  `git diff`.
+- `../input/change.diff`: the change of the files to cover, from the base to the head, and of no other file. It is made so that
+  no setting of the branch hides a line: trust it before your own `git diff`.
 - `../input/facts.json`: what you cannot see from here, collected by a command and dated. When `value` is null, `absent` says
   why.
 - `../input/findings.schema.json`: the form of your answer, under `review`.
-- `../input/start.json`: a valid answer in which every file is `not_reviewed`. Copy it to `findings.json` first, and write
-  there.
+- `../input/start.json`: a starting point in which every file to cover is `not_reviewed`. Copy it to `findings.json` first, and
+  write there. `lint` can refuse it as it is, for example when there is no file to cover.
 
 You do not have the description of the author. You ask for it once, at the end of step 1.
 

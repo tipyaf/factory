@@ -349,7 +349,7 @@ What the reliance on a request check gives up:
 
 **From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr` and `answer` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
 
-**The verdict** is `GO`, `NO-GO` or `DECIDED-BY-USER`. A file that no log shows, a file left unread or an open finding above `low` refuses; what the user let pass gives `DECIDED-BY-USER`, never `GO`.
+**The verdict** is `GO`, `NO-GO` or `DECIDED-BY-USER`. Five reasons give a NO-GO: an open finding above `low`, a file left unread, a file that no log shows, a broken state record, and a session that did not finish or whose log was not given. No decision lifts the last two. What the user let pass gives `DECIDED-BY-USER`, never `GO`.
 
 **The records** are outside the repository, in the folder that `FX_REVIEW_RECORDS` names ([configuration.md](configuration.md)). `pr-<n>/journal.jsonl` holds one line for each attempt, record, answer and decision, each with the sha256 of the line before; every command stops on a changed line (`REVIEW_JOURNAL_BROKEN`). The files that a line names are beside it. The small `lock` files stay there, one more for each command that writes: do not remove them while a command runs. Known limits: someone who can write in the folder can write a whole new chain, and nothing shows that the last line was changed or removed.
 

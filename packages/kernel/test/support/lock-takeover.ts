@@ -4,9 +4,9 @@
  * As `writer` it is a command as any other: it takes the lock, reads the journal, works until the file `<folder>.go`
  * exists, then adds its line. It prints `inside` once it holds the lock, or the code of its refusal.
  *
- * Without `writer` it is the slow command: it finds the lock of a process that no longer runs, and another writer starts
- * after it read that lock and after it moved it. One more writer runs once all ended. It prints what the two writers
- * said, as a JSON list.
+ * Without `writer` it is the slow command: it finds the lock of a process that no longer runs, and a writer starts right
+ * after it read that lock. A second writer starts once the slow command ended, while the first one still works. One more
+ * writer runs once all ended. It prints what the two writers said, as a JSON list.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -48,8 +48,8 @@ async function slow(): Promise<void> {
   await new Promise((next) => dead.once("close", next));
   await fsp.writeFile(lock, `${String(dead.pid)}\n`);
 
-  const { readFile, rename } = fsp;
-  let [read, moved] = [false, false];
+  const { readFile } = fsp;
+  let read = false;
   Object.assign(fsp, {
     readFile: async (...args: Parameters<typeof readFile>) => {
       const content = await readFile(...args);
@@ -58,13 +58,6 @@ async function slow(): Promise<void> {
         await start();
       }
       return content;
-    },
-    rename: async (...args: Parameters<typeof rename>) => {
-      await rename(...args);
-      if (args[0] === lock && !moved) {
-        moved = true;
-        await start();
-      }
     },
   });
   syncBuiltinESMExports();

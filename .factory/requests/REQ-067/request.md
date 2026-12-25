@@ -102,7 +102,7 @@ Done by hand: in the pull request of the build, Knip, jscpd and two ESLint rules
 | Flaky, shellcheck | a test, a shell file changed | the changed files | not wider |
 | Mutation dry run, gate canaries | code | all | they prove that the tools start, not that a file is right |
 | zizmor | a file of `.github/` changed | `.github/` | not wider |
-| `check supply-chain` | always (0.2 s) | the files it reads today (11) | a manifest must agree with the lockfile; it reads names in any folder and any case, which no pattern of the table can say |
+| `check supply-chain` | a manifest, the lockfile, a pin or a workflow changed | the files it reads today (11) | a manifest must agree with the lockfile |
 | `check audit` | always | the lockfile | a new advisory comes with no change of ours |
 | `check secrets` | always | the whole tree | under 2 seconds; an old file can match a new rule |
 | `check emails` (REQ-065) | always, on a pull request | the commits that `main` does not have | not wider. In the box it is a part of the check `secrets` |
