@@ -334,7 +334,7 @@ What the reliance on a request check gives up:
 
 - Source: `packages/kernel/src/cli/commands/review.ts`. Added 2026-12-24 (REQ-068, lot 3.15).
 - Purpose: the review of a pull request, with a verdict computed by a script. A person or a session writes a file of findings; `fx` chooses what must be read, checks each statement of the file, computes the verdict and keeps the record. The text that the reviewer follows is `packages/kernel/playbooks/pull-request-review/review.md`, read from `main`; the form of the file is `findings.schema.json` beside it.
-- Not built yet: the session that reviews, the proofs run again and the measure (REQ-070), and the use of the result (REQ-069). Both requests are drafts: each one enters the repository with its own pull request, right before its build. Until then a person starts the session, and the merge gate reads no record of `fx review`. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
+- Not built yet: the session that reviews, the proofs run again and the measure (REQ-070), and the use of the result (REQ-069). REQ-070 is specified, in `.factory/requests/REQ-070/`. REQ-069 is a draft outside the repository: it enters with its own pull request, right before its build. Until then a person starts the session, and the merge gate reads no record of `fx review`. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
 
 | Action | Effect |
 |---|---|
