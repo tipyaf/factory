@@ -1,13 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAgent } from "../../../src/engine/claude-code.ts";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
 import { nextRunId } from "../../../src/measure/record.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
+import { removeSessionFolders } from "../../support/locked-folders.ts";
 import { FIXTURES, fakeClaude, git, jsonLines, PROJECT_FILES, STEPS, SUCCESS_OUTPUT, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const INPUT = {
@@ -448,5 +449,30 @@ describe("REQ-061/S-2 the live file of a run", () => {
     const { during, after } = await liveFiles({ exit: 1 });
     expect(Object.keys(during)).toHaveLength(1);
     expect(after).toEqual([]);
+  });
+});
+
+describe("REQ-071/S-1 a run folder that cannot be removed", () => {
+  it("REQ-071/S-1/AC-5 keeps the result and the record of the session, with one warning", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const fake = await fakeClaude(join(root, "..", "fake"), [{ closedFolder: "closed" }]);
+      Object.assign(process.env, fake.env);
+      let printed = "";
+      const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+        printed += String(chunk);
+        return true;
+      });
+      try {
+        const result = await runAgentOnce({ ...INPUT, root, workdir: root });
+        expect(result).toMatchObject({ ok: true, status: "success" });
+      } finally {
+        stderr.mockRestore();
+        await removeSessionFolders(fake);
+      }
+      const runs = await jsonLines(root, ".factory/state/runs.jsonl");
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.["cost_reported"]).toBeGreaterThan(0);
+      expect(printed.split("\n").filter((line) => line.startsWith("warning: the run folder "))).toHaveLength(1);
+    });
   });
 });
