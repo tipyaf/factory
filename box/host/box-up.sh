@@ -60,7 +60,7 @@ if [ "$with_ollama" = 1 ]; then
     127.0.0.1:*|localhost:*|"[::1]:"*) ;;
     *) echo "WARNING: host Ollama listens on $bind, not on loopback: it is reachable from your network. Not changed. Set it back to 127.0.0.1." >&2 ;;
   esac
-  printf '%s\n' "$reach" | grep -qx '192.168.5.2:11434' || reach="${reach:+$reach$'\n'}192.168.5.2:11434"
+  grep -qx '192.168.5.2:11434' <<<"$reach" || reach="${reach:+$reach$'\n'}192.168.5.2:11434"
 fi
 
 # --status-token, steps 1 to 4 (REQ-048). Every refusal exits 2 before anything is changed: no pin written, no box
@@ -168,7 +168,8 @@ fi
   sed '1d' "$here/install.sh"
 } > "$work/recipe.sh"
 
-if limactl list -q 2>/dev/null | grep -qx "$name"; then
+boxes="$(limactl list -q 2>/dev/null)" || true  # read whole first: a pipe into grep -q could miss a box under pipefail
+if grep -qx "$name" <<<"$boxes"; then
   if [ -n "$ciphertext" ]; then
     # 5. The send, right before the stop and restart that run the provision. Standard input carries the ciphertext only;
     # the 32-hex name is drawn inside the box's shell (in no argv); `set -C` refuses to overwrite an existing name.
