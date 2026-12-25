@@ -140,7 +140,7 @@ function answeringModels(events: readonly Json[]): string[] {
   return named.filter((name): name is string => typeof name === "string" && name !== ENGINE_MESSAGE);
 }
 
-const emptyList = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.length === 0);
+const emptyList = (value: unknown): boolean => Array.isArray(value) && value.length === 0;
 
 function startFault(events: readonly Json[]): string | undefined {
   const starts = events.filter((event) => event["type"] === "system" && event["subtype"] === "init");
@@ -250,6 +250,9 @@ function following(attempts: readonly Attempt[], last: Attempt, { other_model: o
   return { model: other };
 }
 
+/** Amounts are compared without the rounding error of their sum. */
+const billionths = (usd: number): number => Math.round(usd * 1e9);
+
 /** What follows the last attempt of this run. */
 export function nextAttempt(attempts: readonly Attempt[], limits: Limits, trial: boolean): Next {
   const last = attempts.at(-1);
@@ -258,7 +261,7 @@ export function nextAttempt(attempts: readonly Attempt[], limits: Limits, trial:
   const next = following(attempts, last, limits, trial);
   if ("stop" in next) return next;
   const spent = attempts.reduce((sum, attempt) => sum + (attempt.cost_usd ?? limits.session_usd), 0);
-  if (spent + limits.session_usd > limits.total_usd) return { stop: `one more session could pass the total of ${String(limits.total_usd)} USD` };
+  if (billionths(spent + limits.session_usd) > billionths(limits.total_usd)) return { stop: `one more session could pass the total of ${String(limits.total_usd)} USD` };
   return { start: { model: next.model, left: last.left } };
 }
 
@@ -276,10 +279,16 @@ function renumbered(second: Review, after: number): Review {
   return {
     ...second,
     findings: second.findings.map((finding) => ({ ...finding, id: name(finding.id) })),
-    test_proofs: second.test_proofs.map((proof): TestProof =>
-      "finding" in proof.caught_by ? { ...proof, caught_by: { finding: name(proof.caught_by.finding) } } : proof,
-    ),
-    claims: second.claims.map((claim): Claim => (claim.finding === undefined ? claim : { ...claim, finding: name(claim.finding) })),
+    test_proofs: second.test_proofs.map((proof): TestProof => ({
+      ...proof,
+      wrong_build: inText(proof.wrong_build),
+      caught_by: "finding" in proof.caught_by ? { finding: name(proof.caught_by.finding) } : proof.caught_by,
+    })),
+    claims: second.claims.map((claim): Claim => ({
+      ...claim,
+      claim: inText(claim.claim),
+      ...(claim.finding === undefined ? {} : { finding: name(claim.finding) }),
+    })),
     files: second.files.map((file) => ({
       ...file,
       ...(file.why === undefined ? {} : { why: inText(file.why) }),

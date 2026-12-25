@@ -200,13 +200,6 @@ export function resultOfNew(record: ReviewRecord, entries: readonly Entry[]): Re
   return computed(record, record.envelope.head, entries, recordsOf(entries).map((entry) => entry.content));
 }
 
-/** A record kept with an older schema: a key that it has not is an empty list or null. */
-function withNewKeys(record: ReviewRecord): ReviewRecord {
-  const kept: Partial<ReviewRecord> = record;
-  const unset = { model: null, effort: null, mode: null, limit_minutes: null, replays_sha256: null, since_sha256: null };
-  return { ...record, sessions: kept.sessions ?? [], replays: kept.replays ?? [], model: kept.model ?? null, envelope: { ...unset, ...record.envelope } };
-}
-
 /** The record of a `record` line read with its own schema and with its result computed again, else why it is wrong. */
 function recordContent(
   line: Omit<RecordEntry, "content">,
@@ -216,7 +209,8 @@ function recordContent(
   const read = (file: Kept): unknown => parsed(Buffer.from(files.get(file.name) ?? new Uint8Array()).toString("utf8"));
   const checked = conform(read(line.schema), "record", read(line.record));
   if ("problems" in checked) return { why: "its record does not fit its schema" };
-  const content = withNewKeys(checked.value as ReviewRecord);
+  // Left as written: the next envelope names a record by the sha256 of this content.
+  const content = checked.value as ReviewRecord;
   const { round, attempt, head } = content.envelope;
   if (round !== line.round || attempt !== line.attempt || head !== line.head) return { why: "its record is of another attempt" };
   const previous = recordsOf(before).map((entry) => entry.content);

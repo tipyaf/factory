@@ -200,9 +200,10 @@ export interface ReviewRecord {
   readonly result: ReviewResult;
   readonly seen: Seen;
   readonly made_by: "hand" | "run";
-  readonly sessions: readonly SessionSummary[];
-  readonly replays: readonly Replay[];
-  readonly model: string | null;
+  // Absent in a record kept before these keys.
+  readonly sessions?: readonly SessionSummary[];
+  readonly replays?: readonly Replay[];
+  readonly model?: string | null;
 }
 
 const CODE = "REVIEW_SHAPE";
