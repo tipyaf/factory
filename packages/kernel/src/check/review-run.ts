@@ -1,12 +1,13 @@
 import { posix } from "node:path";
 import { fingerprintText } from "../gate/fingerprint.ts";
-import type { GateRecord } from "../state/records.ts";
+import { parseJsonLines, type GateRecord } from "../state/records.ts";
 import type { Attempt, Left } from "./review-session.ts";
 import type { Answers, Review, ReviewRecord, SessionState } from "./review-shape.ts";
 
 const LIST_MOST = 40;
 const VALUE_MOST = 80_000;
 const ABSENT_MOST = 500;
+const PATH_MOST = 4096;
 const GIVING: ReadonlySet<SessionState> = new Set(["finished", "unfinished", "ceiling"]);
 const EMPTY_OBJECTS: ReadonlySet<string> = new Set(["e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "4b825dc642cb6eb9a060e54bf8d69288fbee4904"]);
 const VALUE_IMPORT = /^(?:import|export)\b(?!\s+type\b)[^;"']*?\bfrom\s*["'](\.[^"']+)["']/gm;
@@ -90,6 +91,27 @@ export function valueImports(file: string, text: string): readonly string[] {
 /** The requests of which the change touches a file. */
 export function changedRequests(paths: readonly string[]): readonly string[] {
   return [...new Set(paths.flatMap((path) => /^\.factory\/requests\/(REQ-\d+)\//.exec(path)?.[1] ?? []))];
+}
+
+/** What git can be asked for: no NUL, and not longer than a path can be. */
+const isPath = (text: string): boolean => text.length <= PATH_MOST && !text.includes("\0");
+
+function isGateRecord(value: unknown): value is GateRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const { at, stage, target, fingerprints } = value as Partial<Record<keyof GateRecord, unknown>>;
+  if ([at, stage, target].some((item) => typeof item !== "string")) return false;
+  if (typeof fingerprints !== "object" || fingerprints === null || Array.isArray(fingerprints)) return false;
+  return Object.entries(fingerprints).every(([path, print]) => isPath(path) && typeof print === "string");
+}
+
+/** The gate records of a text that comes from the change; `undefined` when one line is not a gate record. */
+export function gateRecords(text: string): readonly GateRecord[] | undefined {
+  try {
+    const records = parseJsonLines<unknown>(text);
+    return records.every(isGateRecord) ? records : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The last gate record of each stage and target of the changed requests. */

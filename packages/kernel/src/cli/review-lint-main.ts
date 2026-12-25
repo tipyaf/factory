@@ -105,12 +105,17 @@ async function earlierRounds(folder: string, schema: unknown, envelope: Envelope
   return { previous, answers: shaped(schema, "answers", await inputText(path), path) as Answers };
 }
 
+/** What git prints; `undefined` when it fails, or cannot be started with these arguments: a path of the reviewer may hold a NUL. */
 function gitText(root: string, args: readonly string[]): Promise<string | undefined> {
   const options = { cwd: root, env: { ...process.env, GIT_GRAFT_FILE: "/dev/null" }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 } as const;
   return new Promise((resolve) => {
-    execFile("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args], options, (error, stdout) => {
-      resolve(error === null ? stdout : undefined);
-    });
+    try {
+      execFile("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", ...args], options, (error, stdout) => {
+        resolve(error === null ? stdout : undefined);
+      });
+    } catch {
+      resolve(undefined);
+    }
   });
 }
 
@@ -183,10 +188,17 @@ export async function lintReview(input: LintInput): Promise<{ readonly not_revie
 
 export const lintLine = (unread: number): string => `valid, ${String(unread)} files not reviewed\n`;
 
-async function main(args: string[]): Promise<number> {
+function options(args: string[]): Partial<LintInput> {
   const option = { type: "string" } as const;
-  const { values } = parseArgs({ args, options: { repo: option, input: option, review: option } });
-  const { repo, input, review } = values;
+  try {
+    return parseArgs({ args, options: { repo: option, input: option, review: option } }).values;
+  } catch {
+    return {};
+  }
+}
+
+async function main(args: string[]): Promise<number> {
+  const { repo, input, review } = options(args);
   if (repo === undefined || input === undefined || review === undefined) {
     process.stderr.write("usage: fx review lint --repo <clone> --input <folder> --review <file>\n");
     return EXIT.usage;

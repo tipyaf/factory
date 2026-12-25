@@ -16,6 +16,7 @@ import {
   continuedStart,
   factsText,
   firstLeft,
+  gateRecords,
   gateState,
   gives,
   guaranteeList,
@@ -52,7 +53,7 @@ import { maskSecrets } from "../check/secrets.ts";
 import { git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
+import { GATES_FILE } from "../state/records.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import {
   cloneInto,
@@ -73,6 +74,7 @@ import { appendLine, keep, loadJournal, locked, pullFolder, type Journal } from 
 import { commitPack, fetchMissing, forbiddenObjects, ghText, kernelFiles, MAIN, readPullRequest } from "./review-pull.ts";
 
 const PROJECT = ".factory/project.yaml";
+const REMOVE_TRIES = 2;
 
 /** What a step gives, or a stop with its problems. */
 export function sound<T extends object>(result: T | { readonly problems: readonly Problem[] }, exit: number = 2): T {
@@ -263,6 +265,8 @@ interface Run {
   faults: readonly Problem[];
   why: string | null;
   interrupted: boolean;
+  /** A problem for each folder that stays in the box. */
+  readonly stays: Problem[];
 }
 
 /** The inputs of an attempt with these facts; in a trial they come from its target, else from the journal. */
@@ -333,8 +337,10 @@ async function prepareBox(run: Run, envelope: Envelope, forbidden: ReadonlySet<s
   }
 }
 
-async function gateFact(root: string, envelope: Envelope): Promise<string> {
-  const records = parseJsonLines<GateRecord>((await blobText(root, envelope.head, GATES_FILE)) ?? "");
+/** What the gate records of the head say; `undefined` when one of its lines is not a gate record. */
+async function gateFact(root: string, envelope: Envelope): Promise<string | undefined> {
+  const records = gateRecords((await blobText(root, envelope.head, GATES_FILE)) ?? "");
+  if (records === undefined) return undefined;
   const gates = lastGates(records, changedRequests(envelope.changed_files.map((file) => file.path)));
   const texts = new Map<string, string>();
   for (const path of new Set(gates.flatMap((gate) => Object.keys(gate.fingerprints)))) {
@@ -362,7 +368,7 @@ async function collectFacts(run: Run, envelope: Envelope, box: Prepared): Promis
   add("open pull requests on the same files", "gh pr list --state open --json number,title,files", listed === undefined ? undefined : overlapping(listed, envelope));
   add("versions of the tools", "git, node, pnpm --version in the box", box.versions, box.failure);
   add("installed copy", "node box-install-main.ts", box.installFact);
-  add("gate records", `git show ${envelope.head}:${GATES_FILE}`, await gateFact(root, envelope));
+  add("gate records", `git show ${envelope.head}:${GATES_FILE}`, await gateFact(root, envelope), `${GATES_FILE} of the head has a line that is not a gate record`);
   return factsText(facts, (text) => maskSecrets(text, rules).text);
 }
 
@@ -502,6 +508,15 @@ async function attempted(run: Run, inputs: ReviewInputs, model: string, left: Le
   run.attempts.push({ attempt: number, state, model, cost_usd: ended.cost_usd, gave, left: leftAfter({ first, joined: run.joined, state, kept: run.kept }) });
 }
 
+/** Removes the folder, in two tries. Says whether it is gone. */
+async function removed(ports: ReviewPorts, folder: Folder): Promise<boolean> {
+  for (let tries = 1; tries <= REMOVE_TRIES; tries += 1) {
+    const gone = await removeFolder(ports, folder).then(() => true, () => false);
+    if (gone) return true;
+  }
+  return false;
+}
+
 /** One attempt: the folder in the box, the lines of the journal around the session, and what it gave. */
 async function attempt(run: Run, model: string, given: Left | undefined): Promise<void> {
   const { root, ports, folder: kept } = run;
@@ -512,10 +527,10 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
 
   let made: Folder | undefined;
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  let removing: Promise<void> | undefined;
-  const remove = (): Promise<void> => {
-    if (made !== undefined) removing ??= removeFolder(ports, made).catch(() => undefined);
-    return removing ?? Promise.resolve();
+  let removing: Promise<boolean> | undefined;
+  const remove = (): Promise<boolean> => {
+    if (made !== undefined) removing ??= removed(ports, made);
+    return removing ?? Promise.resolve(true);
   };
   const interrupt = (): void => {
     run.interrupted = true;
@@ -553,7 +568,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
     // After a signal, a step of the preparation may have made a part of the folder again.
     await removing;
     removing = undefined;
-    await remove();
+    if (!(await remove())) run.stays.push(problem("REVIEW_LEFT", `the folder ${made?.path ?? ""} of the review stays in the box; remove it by hand`, 1));
     for (const signal of signals) process.off(signal, interrupt);
   }
 }
@@ -580,7 +595,7 @@ const unrecorded = (run: Run, stopped: string | null, by: "runner" | "review", p
   stopped_by: by,
   sessions: run.sessions,
   cost_usd: spent(run),
-  problems,
+  problems: [...problems, ...run.stays],
 });
 
 /** The record of the joined file, checked as a whole, written when the pull request and the journal have not moved. */
@@ -624,7 +639,7 @@ async function sessions(run: Run): Promise<ReviewOutcome> {
       return unrecorded(run, stopped ?? run.why, run.interrupted || last === "failed" ? "runner" : "review", problems);
     }
     const record = await recordOf(run);
-    return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: [] };
+    return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: run.stays };
   }
 }
 
@@ -645,7 +660,7 @@ async function joinedProblems(run: Run): Promise<readonly Problem[]> {
 export async function runReview(root: string, input: ReviewInput, ports: ReviewPorts): Promise<ReviewOutcome> {
   const run: Run = {
     root, input, ports, folder: undefined, attempts: [], sessions: [], logs: [], kept: [], joined: null, first: undefined, main: undefined,
-    answered: null, inputs: undefined, faults: [], why: null, interrupted: false,
+    answered: null, inputs: undefined, faults: [], why: null, interrupted: false, stays: [],
   };
   if (input.mode !== "one") return unrecorded(run, null, "runner", [problem("REVIEW_MODE", "the mode of a review is `one`", 1)]);
   try {

@@ -284,8 +284,12 @@ async function reviewed(values: Values, ports: ReviewPorts): Promise<Done> {
   const [pr, head] = [pullNumber(values), required(values, "head")];
   const root = process.cwd();
   const { record, stopped, cost_usd, problems } = await runReview(root, await runInput(root, pr, head), ports);
-  if (record !== null) return verdictDone(record.envelope, record.result, { stopped, cost_usd });
-  const lines = [...problems.map(problemText), `no verdict${stopped === null ? "" : `: ${harmless(stopped)}`}`];
+  const said = problems.map(problemText);
+  if (record !== null) {
+    const done = verdictDone(record.envelope, record.result, { problems, stopped, cost_usd });
+    return { ...done, text: [done.text, ...said.map((line) => `${line}\n`)].join("") };
+  }
+  const lines = [...said, `no verdict${stopped === null ? "" : `: ${harmless(stopped)}`}`];
   return { exit: EXIT.usage, text: `${lines.join("\n")}\n`, keys: { problems, result: null, stopped, cost_usd } };
 }
 
