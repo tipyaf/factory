@@ -1,0 +1,689 @@
+import { posix } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { parse } from "yaml";
+import { problemText, Stop, stop, examined, shaped, type Earlier } from "../cli/review-lint-main.ts";
+import { keptGuaranteeProblems } from "../check/review-examine.ts";
+import {
+  answersFor,
+  nextReview,
+  resultOfNew,
+  type AttemptEntry,
+  type Kept,
+} from "../check/review-journal.ts";
+import {
+  changedRequests,
+  cloneFault,
+  continuedStart,
+  factsText,
+  firstLeft,
+  gateState,
+  gives,
+  guaranteeList,
+  lastGates,
+  recordsAfterStop,
+  unreadCount,
+  type Collected,
+} from "../check/review-run.ts";
+import {
+  joinReviews,
+  leftAfter,
+  nextAttempt,
+  reviewSettings,
+  sessionCommand,
+  sessionState,
+  type Attempt,
+  type Left,
+  type Limits,
+} from "../check/review-session.ts";
+import {
+  conform,
+  type Answers,
+  type Envelope,
+  type OpenFinding,
+  type Review,
+  type ReviewRecord,
+  type Seen,
+  type SessionState,
+  type SessionSummary,
+} from "../check/review-shape.ts";
+import { hunkLines } from "../check/review-subject.ts";
+import { decide, displayed, reviewReport, type ChangedLines } from "../check/review-verdict.ts";
+import { maskSecrets } from "../check/secrets.ts";
+import { git } from "../git/git.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
+import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
+import { loadSecretRules } from "../state/secret-rules.ts";
+import {
+  cloneInto,
+  inspectClone,
+  installDependencies,
+  makeFolder,
+  putInput,
+  putSession,
+  removeFolder,
+  runSession,
+  toolVersions,
+  writtenText,
+  type Folder,
+  type ReviewPorts,
+} from "./review-box.ts";
+import { blobText, buildReview, changeDiff, type ReviewInputs } from "./review-inputs.ts";
+import { appendLine, keep, loadJournal, locked, pullFolder, type Journal } from "./review-journal.ts";
+import { commitPack, fetchMissing, forbiddenObjects, ghText, kernelFiles, MAIN, readPullRequest } from "./review-pull.ts";
+
+const PROJECT = ".factory/project.yaml";
+
+/** What a step gives, or a stop with its problems. */
+export function sound<T extends object>(result: T | { readonly problems: readonly Problem[] }, exit: number = 2): T {
+  if ("problems" in result) throw new Stop(result.problems, exit);
+  return result;
+}
+
+export const journalOf = async (folder: string): Promise<Journal> => sound<Journal>(await loadJournal(folder));
+
+/** Runs `write` with the journal, as the only command that writes for this pull request. */
+export const writing = async <T extends object>(folder: string, write: (journal: Journal) => Promise<T>): Promise<T> =>
+  sound<T>(await locked(folder, async () => write(await journalOf(folder))));
+
+export const keptText = (journal: Journal, file: Kept): string => Buffer.from(journal.files.get(file.name) ?? new Uint8Array()).toString("utf8");
+
+export const attemptPrefix = ({ round, attempt }: { readonly round: number; readonly attempt: number }): string =>
+  `round-${String(round)}-attempt-${String(attempt)}-`;
+
+export const earlierRecords = (journal: Journal): ReviewRecord[] => journal.entries.flatMap((entry) => (entry.kind === "record" ? [entry.content] : []));
+
+export const fetchEarlierHeads = (root: string, journal: Journal): Promise<void> =>
+  fetchMissing(root, earlierRecords(journal).map((record) => record.envelope.head));
+
+export interface Asked {
+  readonly pr: number;
+  readonly head: string;
+  readonly title: string;
+  readonly description: string;
+  readonly facts: string;
+  readonly settings: Pick<Envelope, "model" | "effort" | "mode" | "limit_minutes"> | null;
+  /** The commit of `main`; its tip when not given. */
+  readonly main?: string | undefined;
+}
+
+/** The inputs of the next attempt of the journal. */
+export async function nextInputs(root: string, journal: Journal, asked: Asked): Promise<{ readonly next: { readonly round: number; readonly attempt: number }; readonly inputs: ReviewInputs }> {
+  const next = sound(nextReview(journal.entries, asked.head), 1);
+  const answers = answersFor(journal.entries, asked.head);
+  await fetchEarlierHeads(root, journal);
+  const inputs = sound<ReviewInputs>(
+    await buildReview({
+      root, ...asked, trial: false, main: asked.main ?? MAIN, text: null, round: next.round, attempt: next.attempt,
+      previous: earlierRecords(journal), answers: answers === null ? null : { format: 1, answers },
+    }),
+  );
+  return { next, inputs };
+}
+
+/** Keeps the inputs of an attempt and writes its line. */
+export async function writeAttempt(journal: Journal, next: { readonly round: number; readonly attempt: number }, inputs: ReviewInputs): Promise<void> {
+  const prefix = attemptPrefix(next);
+  const kept: Kept[] = [];
+  for (const [name, bytes] of [...inputs.files, ["description.md", Buffer.from(inputs.description)] as const]) {
+    kept.push(await keep(journal.folder, `${prefix}${name}`, bytes));
+  }
+  const envelope = kept.find((file) => file.name === `${prefix}envelope.json`);
+  await appendLine(journal, "attempt", { ...next, head: inputs.envelope.head, envelope, inputs: kept.filter((file) => file !== envelope) });
+}
+
+export const envelopeBytes = (inputs: ReviewInputs): Uint8Array => inputs.files.get("envelope.json") ?? new Uint8Array();
+
+/** The inputs of the last attempt, built again from what was kept and from the commits of its envelope. */
+export async function rebuilt(root: string, journal: Journal, attempt: AttemptEntry): Promise<ReviewInputs> {
+  const envelope = JSON.parse(keptText(journal, attempt.envelope)) as Envelope;
+  const input = (name: string): string | undefined => {
+    const file = attempt.inputs.find((item) => item.name === `${attemptPrefix(attempt)}${name}`);
+    return file === undefined ? undefined : keptText(journal, file);
+  };
+  const answers = input("answers.json");
+  const inputs = sound<ReviewInputs>(
+    await buildReview({
+      root, pr: envelope.pr, trial: false, main: envelope.main, head: envelope.head, text: null, title: envelope.title,
+      description: input("description.md") ?? "", facts: input("facts.json") ?? "", round: attempt.round, attempt: attempt.attempt,
+      previous: earlierRecords(journal), answers: answers === undefined ? null : (JSON.parse(answers) as Answers),
+      settings: { model: envelope.model, effort: envelope.effort, mode: envelope.mode, limit_minutes: envelope.limit_minutes },
+    }),
+  );
+  if (Buffer.compare(envelopeBytes(inputs), Buffer.from(keptText(journal, attempt.envelope))) !== 0) {
+    throw stop("REVIEW_ENVELOPE", "the envelope built now is not the one of the attempt");
+  }
+  return inputs;
+}
+
+export interface Judged {
+  readonly envelope: Envelope;
+  readonly schemaText: string;
+  readonly review: Review;
+  readonly open: ReadonlyMap<string, OpenFinding>;
+  readonly logs: readonly string[];
+  readonly seen: Seen;
+}
+
+const schemaOf = (inputs: ReviewInputs): string => Buffer.from(inputs.files.get("findings.schema.json") ?? new Uint8Array()).toString("utf8");
+
+export function answersOf(inputs: ReviewInputs): Answers | null {
+  const answers = inputs.files.get("answers.json");
+  return answers === undefined ? null : (JSON.parse(Buffer.from(answers).toString("utf8")) as Answers);
+}
+
+async function changedLines(root: string, envelope: Envelope): Promise<Map<string, ChangedLines>> {
+  const changed = new Map<string, ChangedLines>();
+  for (const path of envelope.files_to_cover) changed.set(path, hunkLines(await changeDiff(root, envelope.merge_base, envelope.head, [path])));
+  return changed;
+}
+
+/** The file of the reviewer and the logs of its session; a file that cannot be used stops with exit code 2. */
+export async function judge(root: string, inputs: ReviewInputs, text: string, path: string, readLogs: () => Promise<readonly string[]>, earlier: Earlier): Promise<Judged> {
+  const { envelope } = inputs;
+  const schemaText = schemaOf(inputs);
+  let review: Review;
+  let open: ReadonlyMap<string, OpenFinding>;
+  try {
+    review = shaped(JSON.parse(schemaText), "review", text, path) as Review;
+    open = await examined(root, envelope, review, path, earlier);
+  } catch (error) {
+    throw error instanceof Stop ? new Stop(error.problems) : error;
+  }
+  const logs = await readLogs();
+  const seen = displayed({ logs, files: review.files, changed: await changedLines(root, envelope) });
+  if ("problems" in seen) throw new Stop(seen.problems);
+  return { envelope, schemaText, review, open, logs, seen };
+}
+
+/** Keeps a record, its report, its logs and its schema, and writes its line. */
+export async function writeRecord(journal: Journal, record: ReviewRecord, judged: Pick<Judged, "logs" | "schemaText">): Promise<void> {
+  const { round, attempt, head } = record.envelope;
+  const prefix = attemptPrefix({ round, attempt });
+  const logs: Kept[] = [];
+  for (const [index, log] of judged.logs.entries()) logs.push(await keep(journal.folder, `${prefix}log-${String(index + 1)}.jsonl`, log));
+  await appendLine(journal, "record", {
+    round,
+    attempt,
+    head,
+    record: await keep(journal.folder, `${prefix}record.json`, `${JSON.stringify(record, null, 2)}\n`),
+    report: await keep(journal.folder, `${prefix}report.txt`, reviewReport(record, record.result)),
+    logs,
+    schema: await keep(journal.folder, `${prefix}schema.json`, judged.schemaText),
+  });
+}
+
+export interface ReviewInput {
+  readonly target:
+    | { readonly pr: number; readonly head: string }
+    | {
+        readonly trial: {
+          readonly main: string;
+          readonly head: string;
+          readonly text: string;
+          readonly title: string;
+          readonly description: string;
+          readonly from: { readonly pr: number } | { readonly branch: string };
+        };
+      };
+  readonly model: string;
+  readonly effort: string;
+  readonly mode: string;
+  readonly limits: Limits;
+}
+
+export interface ReviewOutcome {
+  readonly record: ReviewRecord | null;
+  readonly stopped: string | null;
+  readonly stopped_by: "runner" | "review" | null;
+  readonly sessions: readonly SessionSummary[];
+  readonly cost_usd: number;
+  readonly problems: readonly Problem[];
+}
+
+interface Run {
+  readonly root: string;
+  readonly input: ReviewInput;
+  readonly ports: ReviewPorts;
+  /** The folder of the journal; `undefined` in a trial, which has none. */
+  readonly folder: string | undefined;
+  readonly attempts: Attempt[];
+  readonly sessions: SessionSummary[];
+  /** The logs of the attempts that gave their file. */
+  readonly logs: string[];
+  /** The kept guarantees. */
+  kept: readonly string[];
+  joined: Review | null;
+  first: Left | undefined;
+  /** The commit of `main` of the first attempt: the clone and the envelope have the same merge base. */
+  main: string | undefined;
+  answered: string | null;
+  inputs: ReviewInputs | undefined;
+  /** The problems of the file of the last attempt. */
+  faults: readonly Problem[];
+  why: string | null;
+  interrupted: boolean;
+}
+
+/** The inputs of an attempt with these facts; in a trial they come from its target, else from the journal. */
+async function attemptInputs(run: Run, journal: Journal | undefined, model: string, facts: string): Promise<{ readonly next: { readonly round: number; readonly attempt: number }; readonly inputs: ReviewInputs }> {
+  const { root, input } = run;
+  const settings = { model, effort: input.effort, mode: input.mode, limit_minutes: input.limits.minutes };
+  const { target } = input;
+  if ("trial" in target) {
+    const next = { round: 1, attempt: run.attempts.length + 1 };
+    const { main, head, text, title, description } = target.trial;
+    const built = await buildReview({ root, pr: null, trial: true, main, head, text, title, description, facts, ...next, previous: [], answers: null, settings });
+    return { next, inputs: sound<ReviewInputs>(built) };
+  }
+  if (journal === undefined) throw new Error("a review of a pull request has a journal");
+  const { pull } = sound(await readPullRequest(root, target.pr, target.head));
+  return nextInputs(root, journal, { pr: target.pr, head: target.head, title: pull.title, description: pull.body, facts, settings, main: run.main });
+}
+
+async function fetchTrial(run: Run): Promise<void> {
+  const { target } = run.input;
+  if (!("trial" in target)) return;
+  const { from } = target.trial;
+  const ref = "pr" in from ? `refs/pull/${String(from.pr)}/head` : `refs/heads/${from.branch}`;
+  const fetched = await git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/main:${MAIN}`, ref], run.root);
+  if (fetched.code !== 0) throw stop("REVIEW_GIT", `cannot fetch the commits: ${fetched.stderr.trim()}`);
+}
+
+interface Prepared {
+  readonly folder: Folder | undefined;
+  /** Why the box could not make the folder of the session. */
+  readonly failure: string | undefined;
+  readonly installed: boolean;
+  readonly installFact: string;
+  readonly versions: string | undefined;
+}
+
+/** A failure of the box, as against a refusal of the review. */
+const reason = (error: unknown): string => {
+  if (error instanceof Stop) throw error;
+  return error instanceof Error ? error.message : String(error);
+};
+
+/** The folder of one session in the box: the clone, checked, and the installed copy for a review of code. */
+async function prepareBox(run: Run, envelope: Envelope, forbidden: ReadonlySet<string>, made: (folder: Folder) => void): Promise<Prepared> {
+  const { root, ports } = run;
+  const commits = { head: envelope.head, base: envelope.merge_base };
+  let folder: Folder | undefined;
+  try {
+    folder = await makeFolder(ports);
+    made(folder);
+    const pack = await commitPack(root, [commits.head, commits.base]);
+    await cloneInto(ports, folder, "repo", pack, commits);
+    const fault = cloneFault(await inspectClone(ports, folder), forbidden);
+    if (fault !== undefined) throw stop(fault.code, fault.message);
+    const versions = await toolVersions(ports, folder);
+    if (envelope.review_kind !== "code") {
+      return { folder, failure: undefined, installed: false, installFact: "No installed copy: this review is of documents.", versions };
+    }
+    await cloneInto(ports, folder, "installed", pack, commits);
+    const failed = await installDependencies(ports, folder, await kernelFiles(root, "cli/box-install-main.ts"));
+    const installFact = failed === undefined
+      ? "A clone of the head with its dependencies is in ../installed, installed from its lockfile without install scripts."
+      : `Nothing that needs the dependencies can be proved: the install failed. ${failed}`;
+    return { folder, failure: undefined, installed: failed === undefined, installFact, versions };
+  } catch (error) {
+    const failure = reason(error);
+    return { folder, failure, installed: false, installFact: `Nothing that needs the dependencies can be proved: ${failure}`, versions: undefined };
+  }
+}
+
+async function gateFact(root: string, envelope: Envelope): Promise<string> {
+  const records = parseJsonLines<GateRecord>((await blobText(root, envelope.head, GATES_FILE)) ?? "");
+  const gates = lastGates(records, changedRequests(envelope.changed_files.map((file) => file.path)));
+  const texts = new Map<string, string>();
+  for (const path of new Set(gates.flatMap((gate) => Object.keys(gate.fingerprints)))) {
+    const text = await blobText(root, envelope.head, path);
+    if (text !== undefined) texts.set(path, text);
+  }
+  return gateState(gates, texts);
+}
+
+async function collectFacts(run: Run, envelope: Envelope, box: Prepared): Promise<string> {
+  const { root, ports } = run;
+  const rules = sound(await loadSecretRules(root)).rules;
+  const at = (): string => ports.now().toISOString();
+  const facts: Collected[] = [];
+  const add = (name: string, command: string, value: string | undefined, absent = "the command failed"): void => {
+    facts.push({ name, command, at: at(), result: value === undefined ? { absent } : { value } });
+  };
+  add("title", "gh pr view", envelope.title);
+  const range = `${envelope.merge_base}..${envelope.head}`;
+  const log = await git(["--no-replace-objects", "log", "--format=%h %s", range, "--"], root);
+  add("commits", `git log --format='%h %s' ${range}`, log.code === 0 ? log.stdout : undefined);
+  const checks = `repos/{owner}/{repo}/commits/${envelope.head}/check-runs?per_page=100`;
+  add("checks of the head", `gh api --paginate ${checks}`, await ghText(root, ["api", checks, "--paginate", "--jq", '.check_runs[] | "\\(.name): \\(.status) \\(.conclusion)"']));
+  const listed = await ghText(root, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,files"]);
+  add("open pull requests on the same files", "gh pr list --state open --json number,title,files", listed === undefined ? undefined : overlapping(listed, envelope));
+  add("versions of the tools", "git, node, pnpm --version in the box", box.versions, box.failure);
+  add("installed copy", "node box-install-main.ts", box.installFact);
+  add("gate records", `git show ${envelope.head}:${GATES_FILE}`, await gateFact(root, envelope));
+  return factsText(facts, (text) => maskSecrets(text, rules).text);
+}
+
+interface ListedPull {
+  readonly number: number;
+  readonly title: string;
+  readonly files: readonly { readonly path: string }[];
+}
+
+function overlapping(listed: string, envelope: Envelope): string | undefined {
+  const changed = new Set(envelope.changed_files.map((file) => file.path));
+  try {
+    const found = (JSON.parse(listed) as readonly ListedPull[]).filter((pull) => pull.number !== envelope.pr && pull.files.some((file) => changed.has(file.path)));
+    return found.length === 0 ? "none" : found.map((pull) => `#${String(pull.number)} ${pull.title}`).join("\n");
+  } catch {
+    return undefined;
+  }
+}
+
+/** `input/`: the files of `prepare`, the lint and, for a session that continues, what is left. */
+async function sessionInput(run: Run, folder: Folder, inputs: ReviewInputs, left: Left): Promise<{ readonly input: Map<string, Uint8Array>; readonly start: Uint8Array }> {
+  const input = new Map(inputs.files);
+  const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+  if (run.attempts.length > 0) {
+    const start = JSON.parse(Buffer.from(input.get("start.json") ?? new Uint8Array()).toString("utf8")) as Review;
+    input.set("start.json", json(continuedStart(start, run.joined, left)));
+    input.set("left.json", json(left));
+    if (run.joined !== null) input.set("joined.json", json(run.joined));
+  }
+  if (run.kept.length > 0) {
+    input.set("guarantees-kept.json", json(run.kept));
+    input.set("description.md", Buffer.from(inputs.description));
+  }
+  for (const [name, bytes] of await kernelFiles(run.root, "cli/review-lint-main.ts")) input.set(`lib/${name}`, bytes);
+  const entry = posix.join(folder.path, "input/lib/src/cli/review-lint-main.ts").replaceAll("'", "'\\''");
+  const fx = `#!/bin/sh\nif [ "$1 $2" = "review lint" ]; then shift 2; exec node '${entry}' "$@"; fi\necho "only fx review lint is here" >&2\nexit 2\n`;
+  input.set("bin/fx", Buffer.from(fx));
+  return { input, start: input.get("start.json") ?? new Uint8Array() };
+}
+
+interface Session {
+  readonly state: SessionState;
+  readonly model: string | null;
+  readonly cost_usd: number | null;
+  readonly why: string | null;
+  readonly log: string;
+  readonly findings: string | undefined;
+  /** The list kept during this session. */
+  readonly listed: readonly string[];
+}
+
+const notStarted = (why: string): Session => ({ state: "failed", model: null, cost_usd: 0, why, log: "", findings: undefined, listed: [] });
+
+function reviewOf(inputs: ReviewInputs, findings: string | undefined): Review | null {
+  try {
+    const checked = conform(JSON.parse(schemaOf(inputs)), "review", JSON.parse(findings ?? ""));
+    return "problems" in checked ? null : (checked.value as Review);
+  } catch {
+    return null;
+  }
+}
+
+async function session(run: Run, box: Prepared, inputs: ReviewInputs, model: string, left: Left, prefix: string): Promise<Session> {
+  const { ports, input: { effort, limits }, folder: kept } = run;
+  const { folder } = box;
+  if (folder === undefined || box.failure !== undefined) return notStarted(box.failure ?? "there is no folder in the box");
+  let listed: readonly string[] = [];
+  const look = async (send: boolean): Promise<void> => {
+    if (run.kept.length > 0 || run.interrupted) return;
+    const list = guaranteeList((await writtenText(ports, folder, "guarantees.json")) ?? "");
+    if (list === undefined) return;
+    if (kept !== undefined) await keep(kept, `${prefix}guarantees.json`, `${JSON.stringify(list)}\n`);
+    // Kept only once it is sent, so that a delivery that failed is done again.
+    if (send) await putInput(ports, folder, "description.md", inputs.description);
+    listed = list;
+    run.kept = list;
+  };
+  try {
+    const { input, start } = await sessionInput(run, folder, inputs, left);
+    await putSession(ports, folder, input, start);
+    if (run.interrupted) return notStarted("the command was stopped by a signal");
+    const paths = {
+      repo: posix.join(folder.path, "repo"),
+      input: posix.join(folder.path, "input"),
+      cwd: posix.join(folder.path, "cwd"),
+      tmp: posix.join(folder.path, "tmp"),
+      home: folder.home,
+      installed: box.installed ? posix.join(folder.path, "installed") : undefined,
+    };
+    const command = sessionCommand({ model, effort, session_usd: limits.session_usd }, paths);
+    // A look that fails is done again: the end of the session says whether the box answers.
+    const ended = await runSession(ports, folder, command, limits.minutes, () => look(true).catch(() => undefined));
+    let findings: string | undefined;
+    let lost: string | undefined;
+    try {
+      await look(false);
+      findings = await writtenText(ports, folder, "findings.json");
+    } catch (error) {
+      lost = reason(error);
+    }
+    const review = reviewOf(inputs, findings);
+    const end = sessionState({ ...ended, model, not_reviewed: unreadCount(left, review) });
+    const state: Pick<Session, "state" | "why"> = lost === undefined ? end : { state: "failed", why: lost };
+    return { ...end, ...state, log: ended.log, findings, listed };
+  } catch (error) {
+    return notStarted(reason(error));
+  }
+}
+
+/** Looks at the file of a session, joins it when it is given, and says what is left. */
+async function attempted(run: Run, inputs: ReviewInputs, model: string, left: Left, number: number, ended: Session): Promise<void> {
+  const { envelope } = inputs;
+  const state: SessionState = run.interrupted ? "failed" : ended.state;
+  const previous = run.folder === undefined ? [] : earlierRecords(await journalOf(run.folder));
+  let gave = false;
+  run.faults = [];
+  if (state === "finished" || state === "unfinished" || state === "ceiling") {
+    try {
+      const review = shaped(JSON.parse(schemaOf(inputs)), "review", ended.findings ?? "", "findings.json") as Review;
+      await examined(run.root, envelope, review, "findings.json", { previous, answers: answersOf(inputs) });
+      const unkept = state === "finished" ? keptGuaranteeProblems(ended.listed, review) : [];
+      if (unkept.length > 0) run.faults = unkept;
+      else if (gives(state, left, review)) {
+        gave = true;
+        run.joined = run.joined === null ? review : joinReviews(run.joined, review, (previous.at(-1)?.open ?? []).map((item) => item.finding));
+        run.logs.push(ended.log);
+        run.answered = ended.model;
+      }
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      run.faults = error.problems;
+    }
+  }
+  const first = run.first ?? left;
+  run.why = run.interrupted ? "the command was stopped by a signal" : ended.why;
+  run.sessions.push({ pass: 1, attempt: number, state, cost_usd: ended.cost_usd, model: ended.model });
+  run.attempts.push({ attempt: number, state, model, cost_usd: ended.cost_usd, gave, left: leftAfter({ first, joined: run.joined, state, kept: run.kept }) });
+}
+
+/** One attempt: the folder in the box, the lines of the journal around the session, and what it gave. */
+async function attempt(run: Run, model: string, given: Left | undefined): Promise<void> {
+  const { root, ports, folder: kept } = run;
+  const forbidden = sound(await forbiddenObjects(root)).objects;
+  const journal = async (): Promise<Journal | undefined> => (kept === undefined ? undefined : journalOf(kept));
+  const probe = await attemptInputs(run, await journal(), model, factsText([], (text) => text));
+  run.main ??= probe.inputs.envelope.main;
+
+  let made: Folder | undefined;
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  let removing: Promise<void> | undefined;
+  const remove = (): Promise<void> => {
+    if (made !== undefined) removing ??= removeFolder(ports, made).catch(() => undefined);
+    return removing ?? Promise.resolve();
+  };
+  const interrupt = (): void => {
+    run.interrupted = true;
+    void remove();
+  };
+  for (const signal of signals) process.on(signal, interrupt);
+  try {
+    const box = await prepareBox(run, probe.inputs.envelope, forbidden, (folder) => (made = folder));
+    const facts = await collectFacts(run, probe.inputs.envelope, box);
+    const write = async (held: Journal | undefined) => {
+      const built = await attemptInputs(run, held, model, facts);
+      if (held !== undefined) await writeAttempt(held, built.next, built.inputs);
+      return built;
+    };
+    const { next, inputs } = kept === undefined ? await write(undefined) : await writingWhenFree(kept, write);
+    const left = given ?? firstLeft(inputs.envelope.files_to_cover, inputs.envelope.targets, earlierRecords((await journal()) ?? emptyJournal).at(-1), answersOf(inputs));
+    run.first ??= left;
+    run.inputs = inputs;
+
+    const prefix = attemptPrefix(next);
+    const ended = await session(run, box, inputs, model, left, prefix);
+    if (kept !== undefined) {
+      await keep(kept, `${prefix}session.jsonl`, ended.log);
+      if (ended.findings !== undefined) await keep(kept, `${prefix}findings.json`, ended.findings);
+    }
+    await attempted(run, inputs, model, left, next.attempt, ended);
+    if (kept !== undefined) {
+      const { state, cost_usd } = run.attempts.at(-1) ?? { state: "failed", cost_usd: 0 };
+      await writingWhenFree(kept, async (held) => {
+        await appendLine(held, "attempt-end", { ...next, state, cost_usd, model: ended.model });
+        return {};
+      });
+    }
+  } finally {
+    // After a signal, a step of the preparation may have made a part of the folder again.
+    await removing;
+    removing = undefined;
+    await remove();
+    for (const signal of signals) process.off(signal, interrupt);
+  }
+}
+
+const emptyJournal: Journal = { folder: "", entries: [], files: new Map(), ended: true, previous: null };
+
+const BUSY_TRIES = 120;
+
+/** `writing`, after the command that holds the lock is done, for one minute at most. */
+async function writingWhenFree<T extends object>(folder: string, write: (journal: Journal) => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries += 1) {
+    const done = await locked(folder, async () => write(await journalOf(folder)));
+    const busy = "problems" in done && done.problems.some((item) => item.code === "REVIEW_BUSY");
+    if (!busy || tries === BUSY_TRIES) return sound<T>(done);
+    await wait(500);
+  }
+}
+
+const spent = (run: Run): number => run.sessions.reduce((sum, item) => sum + (item.cost_usd ?? 0), 0);
+
+const unrecorded = (run: Run, stopped: string | null, by: "runner" | "review", problems: readonly Problem[]): ReviewOutcome => ({
+  record: null,
+  stopped,
+  stopped_by: by,
+  sessions: run.sessions,
+  cost_usd: spent(run),
+  problems,
+});
+
+/** The record of the joined file, checked as a whole, written when the pull request and the journal have not moved. */
+async function recordOf(run: Run): Promise<ReviewRecord> {
+  const { root, input: { target }, folder: kept, inputs, joined, logs } = run;
+  if (inputs === undefined || joined === null) throw stop("REVIEW_FILE", "no session gave a file");
+  const previous = kept === undefined ? [] : earlierRecords(await journalOf(kept));
+  const judged = await judge(root, inputs, JSON.stringify(joined), "joined.json", () => Promise.resolve(logs), { previous, answers: answersOf(inputs) });
+  const { envelope, review, open, seen } = judged;
+  const asked = { format: 1, envelope, review, open: [...open.values()], seen, made_by: "run", sessions: run.sessions, replays: [], model: run.answered } as const;
+  const computed = decide({ envelope, review, open, seen, decisions: [], previous });
+  if (kept === undefined || "trial" in target) return { ...asked, result: computed };
+  sound(await readPullRequest(root, target.pr, target.head));
+  return writingWhenFree(kept, async (journal) => {
+    const last = journal.entries.findLast((entry) => entry.kind === "attempt");
+    const recorded = journal.entries.some((entry) => entry.kind === "record" && entry.round === envelope.round);
+    if (recorded || last?.round !== envelope.round || last.attempt !== envelope.attempt) {
+      throw stop("REVIEW_ATTEMPT", "another attempt or record was written during the run");
+    }
+    const record: ReviewRecord = { ...asked, result: resultOfNew({ ...asked, result: computed }, journal.entries) };
+    await writeRecord(journal, record, judged);
+    return record;
+  });
+}
+
+async function sessions(run: Run): Promise<ReviewOutcome> {
+  let next: { readonly model: string; readonly left: Left | undefined } = { model: run.input.model, left: undefined };
+  for (;;) {
+    await attempt(run, next.model, next.left);
+    const step = nextAttempt(run.attempts, run.input.limits, "trial" in run.input.target);
+    if ("start" in step && !run.interrupted) {
+      next = step.start;
+      continue;
+    }
+    const stopped = "stop" in step ? [step.stop, run.why].filter((text) => text !== null).join(": ") : null;
+    const last = run.attempts.at(-1)?.state;
+    if (run.interrupted || (stopped !== null && !recordsAfterStop(run.attempts))) {
+      const limit = last !== "declined" && last !== "failed";
+      const unusable = last === "finished" && run.attempts.at(-1)?.gave === false;
+      const problems = unusable || !limit || run.joined === null ? run.faults : await joinedProblems(run);
+      return unrecorded(run, stopped ?? run.why, run.interrupted || last === "failed" ? "runner" : "review", problems);
+    }
+    const record = await recordOf(run);
+    return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: [] };
+  }
+}
+
+async function joinedProblems(run: Run): Promise<readonly Problem[]> {
+  const { root, inputs, joined, folder, logs } = run;
+  if (inputs === undefined || joined === null) return [];
+  const previous = folder === undefined ? [] : earlierRecords(await journalOf(folder));
+  try {
+    await judge(root, inputs, JSON.stringify(joined), "joined.json", () => Promise.resolve(logs), { previous, answers: answersOf(inputs) });
+    return [];
+  } catch (error) {
+    if (error instanceof Stop) return error.problems;
+    throw error;
+  }
+}
+
+/** The whole of one review: its sessions, the check of the joined file and its record. */
+export async function runReview(root: string, input: ReviewInput, ports: ReviewPorts): Promise<ReviewOutcome> {
+  const run: Run = {
+    root, input, ports, folder: undefined, attempts: [], sessions: [], logs: [], kept: [], joined: null, first: undefined, main: undefined,
+    answered: null, inputs: undefined, faults: [], why: null, interrupted: false,
+  };
+  if (input.mode !== "one") return unrecorded(run, null, "runner", [problem("REVIEW_MODE", "the mode of a review is `one`", 1)]);
+  try {
+    const { target } = input;
+    const folder = "trial" in target ? undefined : sound(await pullFolder(process.env["FX_REVIEW_RECORDS"], target.pr)).folder;
+    const started: Run = { ...run, folder };
+    try {
+      await fetchTrial(started);
+      return await sessions(started);
+    } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      return unrecorded(started, error.problems.map(problemText).join("; "), "runner", error.problems);
+    }
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    return unrecorded(run, null, "runner", error.problems);
+  }
+}
+
+/** The settings and limits of a run on a pull request, from `origin/main`; nothing is prepared before they are read. */
+export async function runInput(root: string, pr: number, head: string): Promise<ReviewInput> {
+  const folder = sound(await pullFolder(process.env["FX_REVIEW_RECORDS"], pr)).folder;
+  const { pull } = sound(await readPullRequest(root, pr, head));
+  const text = (await blobText(root, MAIN, PROJECT)) ?? "";
+  let section: unknown;
+  try {
+    section = (parse(text) as { readonly review?: unknown } | null)?.review;
+  } catch {
+    throw stop("REVIEW_SETTINGS", `${PROJECT} of origin/main is not valid YAML`);
+  }
+  const documents = sound(reviewSettings(section, "documents"));
+  const code = sound(reviewSettings(section, "code"));
+  const facts = factsText([], (value) => value);
+  const { inputs } = await nextInputs(root, await journalOf(folder), { pr, head, title: pull.title, description: pull.body, facts, settings: null }).catch((error: unknown) => {
+    throw error instanceof Stop ? new Stop(error.problems) : error;
+  });
+  const [own, other] = inputs.envelope.review_kind === "code" ? [code, documents] : [documents, code];
+  const { model, effort, minutes, session_usd, total_usd } = own;
+  const limits = { minutes, session_usd, total_usd, other_model: other.model === model ? null : other.model };
+  return { target: { pr, head }, model, effort, mode: "one", limits };
+}
