@@ -60,7 +60,7 @@ if [ "$with_ollama" = 1 ]; then
     127.0.0.1:*|localhost:*|"[::1]:"*) ;;
     *) echo "WARNING: host Ollama listens on $bind, not on loopback: it is reachable from your network. Not changed. Set it back to 127.0.0.1." >&2 ;;
   esac
-  printf '%s\n' "$reach" | grep -qx '192.168.5.2:11434' || reach="${reach:+$reach$'\n'}192.168.5.2:11434"
+  grep -qx '192.168.5.2:11434' <<<"$reach" || reach="${reach:+$reach$'\n'}192.168.5.2:11434"
 fi
 
 # --status-token, steps 1 to 4 (REQ-048). Every refusal exits 2 before anything is changed: no pin written, no box
@@ -168,7 +168,9 @@ fi
   sed '1d' "$here/install.sh"
 } > "$work/recipe.sh"
 
-if limactl list -q 2>/dev/null | grep -qx "$name"; then
+started=1
+boxes="$(limactl list -q 2>/dev/null)" || true  # read whole first: a pipe into grep -q could miss a box under pipefail
+if grep -qx "$name" <<<"$boxes"; then
   if [ -n "$ciphertext" ]; then
     # 5. The send, right before the stop and restart that run the provision. Standard input carries the ciphertext only;
     # the 32-hex name is drawn inside the box's shell (in no argv); `set -C` refuses to overwrite an existing name.
@@ -182,11 +184,46 @@ if limactl list -q 2>/dev/null | grep -qx "$name"; then
   script_json="$(jq -Rs . < "$work/recipe.sh")"
   # Also set forwardAgent (false unless --forward-agent) on existing VMs: other template changes (cpus, memory) are not re-applied (edit them with limactl).
   limactl edit --tty=false "$name" --set ".ssh.forwardAgent = $forward_agent | .provision = [{\"mode\": \"system\", \"script\": $script_json}]"
-  limactl start "$name"
+  limactl start "$name" || started=0
 else
   [ -z "$ciphertext" ] || { echo "box '$name' not found; nothing was sent. Run box/host/box-up.sh without --status-token first." >&2; exit 2; }
-  limactl create --tty=false --name "$name" "$work/factory.yaml" --set ".ssh.forwardAgent = $forward_agent"
-  limactl start "$name"
+  # The template is the Mac's: its vmType vz exists there only. On Linux the machine is QEMU, without Lima's host resolver: that one
+  # rewrites the box's DNS (192.168.5.3:53) to a random port of the gateway 192.168.5.2, which the box's firewall refuses. Without it
+  # QEMU's own network answers on 192.168.5.3:53 and asks the resolver of the host; the firewall rules are the same on both.
+  machine=""
+  if [ "$(uname -s)" = Linux ]; then machine=' | .vmType = "qemu" | .hostResolver.enabled = false'; fi
+  limactl create --tty=false --name "$name" "$work/factory.yaml" --set ".ssh.forwardAgent = $forward_agent$machine"
+  limactl start "$name" || started=0
+fi
+# `limactl start` exits 0 even when the recipe failed. The recipe takes its record away first and writes it back at its end only.
+want="$(sed -n 's/^RECIPE_VERSION=//p' "$here/versions.env")"
+got=""
+if [ "$started" = 1 ]; then
+  got="$(limactl shell "$name" cat /var/lib/factory-box/recipe-version </dev/null 2>/dev/null | LC_ALL=C tr -cd '0-9')" || true
+fi
+if [ "$got" != "$want" ]; then
+  if [ "$started" = 1 ]; then
+    echo "box '$name' started, but its recipe did not finish: recipe version ${got:-none}, expected $want." >&2
+  else
+    # Also when limactl only stopped waiting (10 minutes): a slow computer or connection needs longer for the first run.
+    echo "'limactl start $name' failed, or stopped waiting after 10 minutes: the recipe may still be running in the box." >&2
+    echo "Wait a few minutes, then run box/host/box-status.sh: recipe version $want means that it finished. If the box is not running, see $HOME/.lima/$name/ha.stderr.log." >&2
+  fi
+  # What this computer recorded of this boot, as plain text. With QEMU serial.log holds the output of the recipe; on a Mac only the
+  # recipe's own fixed lines leave the box, in serialv.log.
+  dir="$HOME/.lima/$name"; seen=0
+  # Only the lines of cloud-init, which runs the recipe: the boot writes many others after them.
+  output="$(LC_ALL=C tr -cd '[:print:]\n' < "$dir/serial.log" 2>/dev/null | grep -F 'cloud-init[' | tail -n 20)" || true
+  if [ -n "$output" ]; then
+    seen=1; printf 'Last lines of the recipe and its commands in %s:\n%s\n' "$dir/serial.log" "$output" >&2
+  fi
+  recipe_lines="$(LC_ALL=C tr -cd '[:print:]\n' < "$dir/serialv.log" 2>/dev/null | grep '^\[factory-box\]' | tail -n 5)" || true
+  if [ -n "$recipe_lines" ]; then
+    seen=1; printf 'Last steps of the recipe in %s:\n%s\n' "$dir/serialv.log" "$recipe_lines" >&2
+  fi
+  [ "$seen" = 1 ] || echo "This computer recorded no line of the recipe in $dir." >&2
+  echo "The whole log is /var/log/cloud-init-output.log in the box; only root can read it there." >&2
+  exit 1
 fi
 echo "box '$name' is up. Check: box/host/box-status.sh"
 [ -n "$ciphertext" ] && echo "token sent encrypted. The recipe's log in the box shows the installed token's 12-character hash, or names the check that refused."

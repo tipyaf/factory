@@ -38,13 +38,17 @@ Node 26 does not start without `libatomic1`, and it no longer brings `corepack`,
 case "$(uname -m)" in
   aarch64) a=arm64; node_sum=$NODE_SHA256_ARM64; gitleaks_sum=$GITLEAKS_SHA256_ARM64 ;;
   x86_64) a=x64; node_sum=$NODE_SHA256_X64; gitleaks_sum=$GITLEAKS_SHA256_X64 ;;
+  *) a=unsupported; echo "no pinned tools for $(uname -m): stop here" ;;
 esac
+d="$(mktemp -d)"
 mkdir -p ~/.local/opt ~/.local/bin
 f="node-v$NODE_VERSION-linux-$a"
-curl -fsSL -o "/tmp/$f.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$f.tar.xz" &&
-echo "$node_sum  /tmp/$f.tar.xz" | sha256sum --check &&
-tar -xJf "/tmp/$f.tar.xz" -C ~/.local/opt &&
-echo "export PATH=\"\$HOME/.local/bin:\$HOME/.local/opt/$f/bin:\$PATH\"" >> ~/.profile &&
+[ "$a" != unsupported ] &&
+curl -fsSL -o "$d/$f.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$f.tar.xz" &&
+echo "$node_sum  $d/$f.tar.xz" | sha256sum --check &&
+tar -xJf "$d/$f.tar.xz" -C ~/.local/opt &&
+line="export PATH=\"\$HOME/.local/bin:\$HOME/.local/opt/$f/bin:\$PATH\"" &&
+{ grep -qxF "$line" ~/.profile || echo "$line" >> ~/.profile; } &&
 . ~/.profile &&
 npm install -g "pnpm@$PNPM_VERSION"
 ```
@@ -53,17 +57,17 @@ gitleaks:
 
 ```bash
 g="gitleaks_${GITLEAKS_VERSION}_linux_$a.tar.gz"
-curl -fsSL -o "/tmp/$g" "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$g" &&
-echo "$gitleaks_sum  /tmp/$g" | sha256sum --check &&
-tar -xzf "/tmp/$g" -C ~/.local/bin gitleaks
+curl -fsSL -o "$d/$g" "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$g" &&
+echo "$gitleaks_sum  $d/$g" | sha256sum --check &&
+tar -xzf "$d/$g" -C ~/.local/bin gitleaks
 ```
 
 Opengrep, about 160 MB, optional. On Linux, `fx check sast` accepts arm64 only:
 
 ```bash
-curl -fsSL -o /tmp/opengrep "https://github.com/opengrep/opengrep/releases/download/v$OPENGREP_VERSION/opengrep_linux_aarch64" &&
-echo "$OPENGREP_SHA256_ARM64  /tmp/opengrep" | sha256sum --check &&
-install -m 0755 /tmp/opengrep ~/.local/bin/opengrep
+curl -fsSL -o "$d/opengrep" "https://github.com/opengrep/opengrep/releases/download/v$OPENGREP_VERSION/opengrep_linux_aarch64" &&
+echo "$OPENGREP_SHA256_ARM64  $d/opengrep" | sha256sum --check &&
+install -m 0755 "$d/opengrep" ~/.local/bin/opengrep
 ```
 
 Another terminal finds these tools after a new login, which reads `~/.profile`.
@@ -96,7 +100,7 @@ Stop `core serve` first if it runs (`Ctrl-C`). Then remove the clone: the work y
 | Folder | What it is | Size seen on 2026-12-24 |
 |---|---|---|
 | `~/.local/share/factory` | **Data**: the core's database and `checkouts.yaml`, the list you wrote. The database can be made again from the clones; the list cannot | 30 MB |
-| `~/.local/share/pnpm` | Cache: the packages, shared with your other pnpm projects | 647 MB |
+| `~/.local/share/pnpm` on Linux, `~/Library/pnpm` on a Mac | Cache: the packages, shared with your other pnpm projects | 647 MB |
 | `~/.npm` | Cache of npm | 11 MB |
 
 On Linux, the tools installed above are in `~/.local/opt/node-v*` and `~/.local/bin` (`gitleaks`, `opengrep`), with one line in `~/.profile`.
