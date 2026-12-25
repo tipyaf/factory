@@ -5,7 +5,7 @@ import { cleanup, guardCommand } from "../../../src/loop/schedule-guard.ts";
 import { acquireLease, type LeaseView } from "../../../src/loop/schedule-lock.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { COMMANDS, registered } from "../../support/schedule-guard.ts";
-import { codesOf, exists, LEASE, modeOf, mustAcquire, problemsOf, snapshot, UNSAFE, withLeaseRepo, type LeaseRepo } from "../../support/schedule-lease.ts";
+import { codesOf, DARWIN, exists, LEASE, modeOf, mustAcquire, PLATFORM, problemsOf, snapshot, UNSAFE, withLeaseRepo, type LeaseRepo } from "../../support/schedule-lease.ts";
 
 /**
  * Two `fx` commands at the same moment: one ends and removes the empty folders it created (`cleanup`), the other one is
@@ -17,16 +17,17 @@ type Watch = (call: Call, path: string) => void;
 
 const disk = vi.hoisted(() => {
   const none = (): void => undefined;
-  return { before: none as (call: "lstat" | "mkdir", path: string) => void, after: none as (call: "lstat" | "mkdir", path: string) => void, none };
+  const watch: { before: Watch; after: Watch; none: Watch } = { before: none, after: none, none };
+  return watch;
 });
 
 // schedule-guard.ts uses the promises, schedule-lock.ts the callbacks.
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
-  const watched = (call: Call) => async (path: string, ...rest: []) => {
+  const watched = (call: Call) => async (path: string, ...rest: unknown[]) => {
     disk.before(call, path);
     try {
-      return await real[call](path, ...rest);
+      return await (real[call] as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
     } finally {
       disk.after(call, path);
     }
@@ -85,6 +86,19 @@ function once(call: Call, path: string, act: () => void): Watch {
 
 function guard(root: string): Promise<Problem[]> {
   return guardCommand(root, "story", ["start", "REQ-010/S-1"], {}, (): Promise<LeaseView> => Promise.resolve({ kind: "none" }));
+}
+
+/** Runs `fn` with a fresh repository on macOS. Elsewhere nothing prepares the folders: the guard registers nothing, the lease is refused. */
+async function onMac(fn: (repo: LeaseRepo) => Promise<void>): Promise<void> {
+  await withLeaseRepo(async (repo) => {
+    if (DARWIN) {
+      await fn(repo);
+      return;
+    }
+    expect(await guard(repo.real)).toEqual([]);
+    expect(codesOf(problemsOf(await acquireLease(repo.real)))).toEqual([PLATFORM]);
+    expect(await exists(join(repo.real, FX))).toBe(false);
+  });
 }
 
 async function expectRegistered({ real }: LeaseRepo): Promise<void> {
@@ -152,10 +166,10 @@ afterEach(() => {
   cleanup();
 });
 
-describe.runIf(process.platform === "darwin")("a command that ends removes the folders another one is preparing", () => {
+describe("a command that ends removes the folders another one is preparing", () => {
   for (const { name, arrange } of moments(GUARD_FOLDERS)) {
     it(`REQ-033/S-6/AC-8 a guarded command still registers when the folders are removed ${name}`, async () => {
-      await withLeaseRepo(async (repo) => {
+      await onMac(async (repo) => {
         arrange(repo.real);
         await expectRegistered(repo);
       });
@@ -164,7 +178,7 @@ describe.runIf(process.platform === "darwin")("a command that ends removes the f
 
   for (const { name, arrange } of moments(LEASE_FOLDERS)) {
     it(`REQ-033/S-4/AC-3 a scheduler still takes the lease when the folders are removed ${name}`, async () => {
-      await withLeaseRepo(async (repo) => {
+      await onMac(async (repo) => {
         arrange(repo.real);
         await expectLease(repo);
       });
@@ -172,7 +186,7 @@ describe.runIf(process.platform === "darwin")("a command that ends removes the f
   }
 
   it("REQ-033/S-6/AC-8 a guarded command is refused after five tries when the folders are removed every time", async () => {
-    await withLeaseRepo(async ({ real }) => {
+    await onMac(async ({ real }) => {
       let tries = 0;
       disk.after = each("lstat", join(real, COMMANDS), (nth) => {
         tries = nth;
@@ -185,7 +199,7 @@ describe.runIf(process.platform === "darwin")("a command that ends removes the f
   });
 
   it("REQ-033/S-4/AC-3 a scheduler is refused after five tries when the folders are removed every time", async () => {
-    await withLeaseRepo(async ({ real }) => {
+    await onMac(async ({ real }) => {
       let tries = 0;
       disk.after = each("lstat", join(real, SCHEDULER), (nth) => {
         tries = nth;
@@ -208,19 +222,23 @@ describe.runIf(process.platform === "darwin")("a command that ends removes the f
         expect(problems[0]?.message).toContain(".fx/scheduler is a link");
       },
     ]) {
-      await withLeaseRepo(async ({ real, outside }) => {
+      await onMac(async ({ real, outside }) => {
         makeFolders(real, GUARD_FOLDERS);
         const before = await snapshot(outside);
         // The first try finds `.fx/scheduler` and loses it; the link is there when the second one starts.
         disk.after = once("lstat", join(real, SCHEDULER), () => {
           removeFolders(real, GUARD_FOLDERS);
         });
+        let starts = 0;
         disk.before = each("lstat", join(real, FX), (nth) => {
+          starts = nth;
           if (nth !== 2) return;
           mkdirSync(join(real, FX), { mode: 0o700 });
           symlinkSync(outside, join(real, SCHEDULER));
         });
         await refused(real);
+        // A refusal is final: only a folder that went away starts another try.
+        expect(starts).toBe(2);
         expect(await snapshot(outside)).toEqual(before);
       });
     }
