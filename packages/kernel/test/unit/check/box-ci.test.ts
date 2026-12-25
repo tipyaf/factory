@@ -138,6 +138,13 @@ describe("REQ-048/S-5 npm and pnpm config and git attributes", () => {
       "package.json5",
       "patches/a.patch",
       "packages/x/patches/b.patch",
+      // Node loads a hook from a folder too, and a Mac opens a file whatever the case of its name.
+      ".pnpmfile.cjs/index.js",
+      "packages/x/.PNPMFILE.mjs/lib/a.js",
+      "packages/x/.NPMRC",
+      "Package.yaml",
+      "PACKAGE.json5",
+      "PNPM-workspace.yaml",
     ]) {
       expect(plain(plainFile(path)), path).toEqual([{ code: "BOX_CI_INSTALL_CONFIG", message: CONFIG_MESSAGE(path) }]);
     }

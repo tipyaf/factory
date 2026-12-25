@@ -8,6 +8,7 @@ import { levelCommand } from "./commands/level.ts";
 import { planCommand } from "./commands/plan.ts";
 import { redCheckCommand } from "./commands/red-check.ts";
 import { requestCommand } from "./commands/request.ts";
+import { reviewCommand } from "./commands/review.ts";
 import { runsCommand } from "./commands/runs.ts";
 import { scheduleCommand } from "./commands/schedule.ts";
 import { specCommand } from "./commands/spec-check.ts";
@@ -36,5 +37,6 @@ export function defaultRegistry(): Registry {
   registry.register(scheduleCommand);
   registry.register(boxCommand);
   registry.register(redCheckCommand);
+  registry.register(reviewCommand);
   return registry;
 }

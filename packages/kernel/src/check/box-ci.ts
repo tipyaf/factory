@@ -4,6 +4,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { BoxCheck } from "./box-checks.ts";
 import { scopeCheck, type Scope } from "./check-scope.ts";
+import { supplyKind, type SupplyKind } from "./supply-chain.ts";
 
 export type BoxState = "error" | "failure" | "pending" | "success";
 
@@ -132,7 +133,8 @@ export function scriptsProblems(packageFiles: PackageFiles): Problem[] {
 }
 
 const DEPENDENCY_KEYS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
-const CONFIG_FILES = [".npmrc", "pnpm-workspace.yaml", "package.yaml", "package.json5"];
+/** The files that change an install whatever their content, as `fx check supply-chain` knows them: any part of the path, any case. */
+const CONFIG_KINDS: ReadonlySet<SupplyKind | undefined> = new Set(["hook", "npmrc", "otherManifest", "workspace"]);
 
 function packageConfigChanged(files: PackageFiles[string] | undefined): boolean {
   if (files === undefined) return true;
@@ -153,8 +155,8 @@ export function installConfigProblems(changed: readonly string[], packageFiles: 
       continue;
     }
     const config =
-      CONFIG_FILES.includes(last) ||
-      last.startsWith(".pnpmfile.") ||
+      CONFIG_KINDS.has(supplyKind(path)) ||
+      last.toLowerCase() === "pnpm-workspace.yaml" ||
       folders.includes("patches") ||
       mainPatches.includes(path) ||
       (last === "package.json" && packageConfigChanged(packageFiles[path]));

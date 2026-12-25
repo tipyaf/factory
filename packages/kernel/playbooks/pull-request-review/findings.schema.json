@@ -1,0 +1,456 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The files of a review of a pull request",
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "note": { "type": "string", "maxLength": 4000 },
+    "path": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "command": { "type": "string", "minLength": 1, "maxLength": 6000 },
+    "quote": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "sha": { "type": "string", "minLength": 40, "maxLength": 64 },
+    "count": { "type": "integer", "minimum": 1 },
+    "exit": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "version": { "enum": ["head", "base"] },
+    "paths": { "type": "array", "maxItems": 5000, "items": { "$ref": "#/$defs/path" } },
+    "ids": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/title" } },
+
+    "place": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "line", "quote"],
+          "properties": {
+            "file": { "$ref": "#/$defs/path" },
+            "line": { "$ref": "#/$defs/count" },
+            "quote": { "$ref": "#/$defs/quote" },
+            "version": { "$ref": "#/$defs/version" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "whole"],
+          "properties": {
+            "file": { "$ref": "#/$defs/path" },
+            "whole": { "const": true },
+            "version": { "$ref": "#/$defs/version" }
+          }
+        }
+      ]
+    },
+    "proof": {
+      "anyOf": [
+        { "type": "object", "additionalProperties": false, "required": ["read"], "properties": { "read": { "$ref": "#/$defs/text" } } },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "exit", "output"],
+          "properties": {
+            "command": { "$ref": "#/$defs/command" },
+            "exit": { "$ref": "#/$defs/exit" },
+            "output": { "$ref": "#/$defs/note" },
+            "harmless": {
+              "anyOf": [
+                { "type": "object", "additionalProperties": false, "required": ["on"], "properties": { "on": { "const": "base" } } },
+                { "type": "object", "additionalProperties": false, "required": ["after"], "properties": { "after": { "$ref": "#/$defs/command" } } }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "severity", "class", "title", "where", "problem", "proof", "expected", "closed_when", "status"],
+      "properties": {
+        "id": { "$ref": "#/$defs/title" },
+        "severity": { "enum": ["high", "medium", "low"] },
+        "class": {
+          "enum": [
+            "guard-bypass", "fail-open", "private-data", "wider-access", "supply-chain", "record-lost", "regression", "real-run", "left-behind",
+            "race", "unhandled-input", "twin-not-updated", "dangling-reference", "false-statement", "unproven-behaviour", "wrong-logic", "architecture", "other"
+          ]
+        },
+        "title": { "$ref": "#/$defs/title" },
+        "where": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/place" } },
+        "problem": { "$ref": "#/$defs/text" },
+        "criterion": { "$ref": "#/$defs/title" },
+        "rule": { "$ref": "#/$defs/title" },
+        "proof": { "$ref": "#/$defs/proof" },
+        "expected": { "$ref": "#/$defs/text" },
+        "closed_when": { "$ref": "#/$defs/text" },
+        "status": { "enum": ["confirmed", "plausible"] },
+        "origin": { "enum": ["this_round", "missed_before"] }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim", "result"],
+      "properties": {
+        "claim": { "$ref": "#/$defs/text" },
+        "result": { "enum": ["holds", "refuted", "not_checkable"] },
+        "evidence": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["command", "exit", "output"],
+              "properties": { "command": { "$ref": "#/$defs/command" }, "exit": { "$ref": "#/$defs/exit" }, "output": { "$ref": "#/$defs/note" } }
+            },
+            { "$ref": "#/$defs/place" }
+          ]
+        },
+        "finding": { "$ref": "#/$defs/title" }
+      }
+    },
+    "recheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "result", "evidence"],
+      "properties": {
+        "id": { "$ref": "#/$defs/title" },
+        "result": { "enum": ["closed", "open", "withdrawn", "stands", "cannot_tell"] },
+        "evidence": { "$ref": "#/$defs/text" },
+        "where": { "$ref": "#/$defs/place" },
+        "proof": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "exit", "output", "breaks"],
+          "properties": {
+            "command": { "$ref": "#/$defs/command" },
+            "exit": { "const": 0 },
+            "output": { "$ref": "#/$defs/note" },
+            "breaks": { "$ref": "#/$defs/command" }
+          }
+        }
+      }
+    },
+
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "summary", "guarantees", "files", "findings", "test_proofs", "claims", "not_verified"],
+      "properties": {
+        "format": { "const": 1 },
+        "summary": { "$ref": "#/$defs/note" },
+        "guarantees": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["guarantee", "tried"],
+            "properties": {
+              "guarantee": { "$ref": "#/$defs/text" },
+              "tried": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["input", "result"],
+                  "properties": { "input": { "$ref": "#/$defs/text" }, "result": { "$ref": "#/$defs/text" } }
+                }
+              }
+            }
+          }
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "read"],
+            "properties": {
+              "path": { "$ref": "#/$defs/path" },
+              "read": { "enum": ["reviewed", "not_reviewed"] },
+              "result": { "enum": ["no_defect", "reported", "seen_not_reported"] },
+              "why": { "$ref": "#/$defs/text" },
+              "seen": { "$ref": "#/$defs/text" },
+              "earlier_note": { "$ref": "#/$defs/text" }
+            }
+          }
+        },
+        "findings": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/finding" } },
+        "test_proofs": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target", "wrong_build", "caught_by"],
+            "properties": {
+              "target": { "$ref": "#/$defs/path" },
+              "wrong_build": { "$ref": "#/$defs/text" },
+              "caught_by": {
+                "anyOf": [
+                  { "type": "object", "additionalProperties": false, "required": ["test"], "properties": { "test": { "$ref": "#/$defs/path" } } },
+                  { "type": "object", "additionalProperties": false, "required": ["finding"], "properties": { "finding": { "$ref": "#/$defs/title" } } },
+                  { "type": "object", "additionalProperties": false, "required": ["criterion"], "properties": { "criterion": { "$ref": "#/$defs/title" } } }
+                ]
+              }
+            }
+          }
+        },
+        "claims": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/claim" } },
+        "not_verified": { "type": "array", "maxItems": 40, "items": { "$ref": "#/$defs/text" } },
+        "rechecks": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/recheck" } },
+        "missed_low": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["where", "text"],
+            "properties": { "where": { "$ref": "#/$defs/place" }, "text": { "$ref": "#/$defs/text" } }
+          }
+        }
+      }
+    },
+
+    "facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "facts"],
+      "properties": {
+        "format": { "const": 1 },
+        "facts": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "command", "at", "value"],
+                "properties": {
+                  "name": { "$ref": "#/$defs/title" },
+                  "command": { "$ref": "#/$defs/command" },
+                  "at": { "$ref": "#/$defs/title" },
+                  "value": { "type": "string", "maxLength": 80000 }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "command", "at", "value", "absent"],
+                "properties": {
+                  "name": { "$ref": "#/$defs/title" },
+                  "command": { "$ref": "#/$defs/command" },
+                  "at": { "$ref": "#/$defs/title" },
+                  "value": { "type": "null" },
+                  "absent": { "$ref": "#/$defs/text" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+
+    "answers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "answers"],
+      "properties": {
+        "format": { "const": 1 },
+        "answers": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "print", "answer", "commit", "changed"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/title" },
+                  "print": { "$ref": "#/$defs/sha" },
+                  "answer": { "const": "corrected" },
+                  "commit": { "$ref": "#/$defs/sha" },
+                  "changed": { "$ref": "#/$defs/text" },
+                  "test": { "$ref": "#/$defs/path" }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "print", "answer", "evidence"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/title" },
+                  "print": { "$ref": "#/$defs/sha" },
+                  "answer": { "const": "disputed" },
+                  "evidence": { "$ref": "#/$defs/text" }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "print", "answer", "reason"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/title" },
+                  "print": { "$ref": "#/$defs/sha" },
+                  "answer": { "const": "left" },
+                  "reason": { "$ref": "#/$defs/text" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format", "pr", "title", "trial", "round", "attempt", "head", "main", "merge_base", "changed_files", "files_to_cover", "targets",
+        "records_broken", "text_sha256", "schema_sha256", "review_kind", "facts_sha256", "description_sha256", "answers_sha256", "previous"
+      ],
+      "properties": {
+        "format": { "const": 1 },
+        "pr": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/count" }] },
+        "title": { "$ref": "#/$defs/note" },
+        "trial": { "type": "boolean" },
+        "round": { "$ref": "#/$defs/count" },
+        "attempt": { "$ref": "#/$defs/count" },
+        "head": { "$ref": "#/$defs/sha" },
+        "main": { "$ref": "#/$defs/sha" },
+        "merge_base": { "$ref": "#/$defs/sha" },
+        "changed_files": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "kind", "change"],
+            "properties": {
+              "path": { "$ref": "#/$defs/path" },
+              "kind": { "enum": ["code", "document", "record"] },
+              "change": { "enum": ["added", "modified", "deleted", "reverted"] }
+            }
+          }
+        },
+        "files_to_cover": { "$ref": "#/$defs/paths" },
+        "targets": { "$ref": "#/$defs/paths" },
+        "records_broken": { "$ref": "#/$defs/brokenRecords" },
+        "text_sha256": { "$ref": "#/$defs/sha" },
+        "schema_sha256": { "$ref": "#/$defs/sha" },
+        "review_kind": { "enum": ["code", "documents"] },
+        "facts_sha256": { "$ref": "#/$defs/sha" },
+        "description_sha256": { "$ref": "#/$defs/sha" },
+        "answers_sha256": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/sha" }] },
+        "previous": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["head", "record_sha256"],
+              "properties": { "head": { "$ref": "#/$defs/sha" }, "record_sha256": { "$ref": "#/$defs/sha" } }
+            }
+          ]
+        }
+      }
+    },
+
+    "brokenRecords": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "why"],
+        "properties": { "path": { "$ref": "#/$defs/path" }, "why": { "$ref": "#/$defs/text" } }
+      }
+    },
+    "notDisplayed": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "ranges"],
+        "properties": {
+          "path": { "$ref": "#/$defs/path" },
+          "ranges": {
+            "type": "array",
+            "maxItems": 100000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "to"],
+              "properties": { "from": { "$ref": "#/$defs/count" }, "to": { "$ref": "#/$defs/count" } }
+            }
+          }
+        }
+      }
+    },
+
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict", "blocking", "to_settle", "accepted", "decided_by_user", "low", "not_covered", "not_seen", "not_displayed",
+        "records_broken", "unfinished", "undecided", "came_back"
+      ],
+      "properties": {
+        "verdict": { "enum": ["GO", "NO-GO", "DECIDED-BY-USER"] },
+        "blocking": { "$ref": "#/$defs/ids" },
+        "to_settle": { "$ref": "#/$defs/ids" },
+        "accepted": { "$ref": "#/$defs/ids" },
+        "decided_by_user": { "$ref": "#/$defs/paths" },
+        "low": { "$ref": "#/$defs/ids" },
+        "not_covered": { "$ref": "#/$defs/paths" },
+        "not_seen": { "$ref": "#/$defs/paths" },
+        "not_displayed": { "$ref": "#/$defs/notDisplayed" },
+        "records_broken": { "$ref": "#/$defs/brokenRecords" },
+        "unfinished": { "type": "boolean" },
+        "undecided": { "$ref": "#/$defs/ids" },
+        "came_back": { "$ref": "#/$defs/ids" }
+      }
+    },
+
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "envelope", "review", "open", "result", "seen", "made_by"],
+      "properties": {
+        "format": { "const": 1 },
+        "envelope": { "$ref": "#/$defs/envelope" },
+        "review": { "$ref": "#/$defs/review" },
+        "open": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["finding", "since", "result"],
+            "properties": {
+              "finding": { "$ref": "#/$defs/finding" },
+              "since": { "$ref": "#/$defs/count" },
+              "result": { "enum": ["new", "open", "stands", "cannot_tell"] }
+            }
+          }
+        },
+        "result": { "$ref": "#/$defs/result" },
+        "seen": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["finished", "not_seen", "not_displayed"],
+          "properties": {
+            "finished": { "type": "boolean" },
+            "not_seen": { "$ref": "#/$defs/paths" },
+            "not_displayed": { "$ref": "#/$defs/notDisplayed" }
+          }
+        },
+        "made_by": { "const": "hand" }
+      }
+    }
+  }
+}
