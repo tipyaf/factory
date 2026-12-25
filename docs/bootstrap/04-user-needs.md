@@ -72,7 +72,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
 | P-45 | W4 or later, or earlier for an item that blocks a build (orchestrator ruling 2026-12-23) | Kernel follow-ups left out of REQ-043 | to discuss |
 | UN-32 | W2, lot 2.17b | `<family>@latest`, resolved from the pricing table | specified (REQ-052) |
-| UN-33 | W3 | Minimal command that creates a request; a bug with no screen change skips the design step | to specify |
+| UN-33 | W3, lot 3.6 (REQ-066) | Minimal command that creates a request; a bug with no screen change skips the design step | specified (REQ-066) |
 | UN-34 | W5 (deployment, with Postgres); W3 and W4 keep their schemas ready | Gateway and row-level security for an install on another machine ([ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md), proposed) | to specify |
 | UN-35 | W3, lot 3.13, before the repository becomes private | A private address is refused in a commit identity and in the text of a change: git hooks, CI, the box, and `fx` before it commits | specified (REQ-065) |
 | UN-36 | W3, lot 3.14: rehearsal on a blank Linux machine (user decision 2026-12-24), [report](reviews/W3-install-rehearsal.md); its gaps, placed by the orchestrator on 2026-12-24: A1 to A5 and B1 to B4 in lot 3.17 (W3), B5 to B12 and D in the documents at once, C checked in W4 on a real Linux computer | Easy installation on many machines, not only on the Mac where the factory is built | to specify |

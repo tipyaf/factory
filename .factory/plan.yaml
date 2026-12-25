@@ -378,6 +378,7 @@ lots:
     summary: "The core runs the chain (improvement 5; rulings R-A2-2 to R-A2-4; 6 stories, in this order): 1 resume after a crash: work that is committed but not recorded is adopted, never paid again; 2 clean stop: `fx` ends its engine on a signal, a child writes to a file, and a lost child is not a failed one and is retried once; 3 safe lease and state files (P-19, row D-86 of the [W2 debt](reviews/W2-debt.md)): a live process keeps its lease, a torn last line is repaired, a shorter file is refused; 4 an up-to-date checkout (P-11, P-24): fetch at each tick, refuse to start when behind, move `main` under the lease; 5 the service loop, in its own process: it stays up when idle, starts the import and the live state of the core, starts again when the kernel's code changes, and handles a long gap; 6 `main` taken into the integration branch with the union of the state files, then check and acceptance again, and a pull request that already exists is adopted. It ends at an open pull request, not at a merge"
   - id: "3.6"
     wave: W3
+    requests: [REQ-066]
     depends_on: ["3.2", "3.3"]
     estimate: { build_usd: 24, gates_usd: 2 }
     summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; 4 stories). A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite (improvement 7 of the [W2 review](reviews/W2.md#7-rulings-and-decisions))"
