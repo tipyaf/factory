@@ -45,7 +45,7 @@ One rule backs the answer: a component may name the paths of its screens (`scree
 
 **Probe**: probe.md
 
-**Build order.** S-1, S-2, then S-3; S-4 is independent. Built after the merges of the security correction of audit A2 and of REQ-065, which change `src/cli/commands/request.ts`, `spec-check.ts`, `story/config.ts` and `loop/planner.ts`.
+**Build order.** S-1, S-2, then S-3; S-4 is independent. Lot 3.15 works in `packages/kernel/src/loop` at the same time, so the stories put their new code in `src/cli`, `src/state`, `src/story` and `src/gate`. Only S-3 changes files of `src/loop`: `schedule-state.ts`, where the scheduler reads the facts of a request, and `schedule-run.ts`, its loop. Lot 3.15 predicts neither.
 
 **By hand in the pull request** (no agent writes them): `has_screens: false` on `kernel`, `spike` and `core` in `.factory/project.yaml`; in `docs/bootstrap/02-spec-format.md`, the component keys `has_screens` and `screen_paths` and the step `design_skipped`; one amendment line in ADR-0033, whose sentence "design remains the only entry point to execution" is amended by the user's decision of 2026-12-22 (design 07 holds it already).
 
