@@ -17,6 +17,7 @@ import {
   EXTRA_FILE,
   expectNoFolder,
   expectNoVerdict,
+  FAILED_CHECK,
   FILES,
   findings,
   gitWithoutSet,
@@ -24,6 +25,8 @@ import {
   journalInShort,
   lastRecord,
   loseObject,
+  manyChecks,
+  mergeLater,
   MODEL,
   NOTES_FILE,
   OTHER_MODEL,
@@ -165,6 +168,12 @@ describe("REQ-070/S-2 fx review run", () => {
       expect((sessions as Json[]).map(({ attempt, state }) => [attempt, state])).toEqual([[1, "unfinished"], [2, "unfinished"], [3, "unfinished"]]);
       expect([maker, envelope]).toMatchObject(["run", { round: 1, attempt: 3 }]);
     });
+    // Another command that writes for a moment at the end of a session does not lose the review.
+    await withRun({ acts: [SOUND], fault: "busy" }, async (repo) => {
+      const outcome = await repo.start();
+      expect(await journalInShort(repo), outcome.said).toEqual(["attempt 1 1", "attempt-end 1 1 finished", "record 1 1"]);
+      expect(outcome.code, outcome.said).toBe(0);
+    });
   });
 
   it("REQ-070/S-2/AC-2 gives the problems of a finished file that cannot be used, and starts no other session", async () => {
@@ -201,6 +210,7 @@ describe("REQ-070/S-2 fx review run", () => {
       const head = await commitOnBranch(path("author"), { [NOTES_FILE]: "# Notes\nHalve an even number, then an odd one.\n" }, "change", `${subject} ${GITHUB_SECRET}`);
       await git(["push", "-q", "origin", "change", `change:refs/pull/${String(PR)}/head`], path("author"));
       await repo.pull({ headRefOid: head });
+      await manyChecks(repo);
       const outcome = await repo.start({ head });
       expect(outcome.code, outcome.said).toBe(0);
       expect(outcome.json()).toMatchObject({ result: { verdict: "GO" } });
@@ -228,6 +238,8 @@ describe("REQ-070/S-2 fx review run", () => {
       const facts = session.input["facts.json"] ?? "";
       expect(facts).toContain(subject);
       expect(facts).not.toContain(GITHUB_SECRET);
+      // The checks of the head are all there, also after the first page of GitHub.
+      expect.soft(facts).toContain(FAILED_CHECK);
 
       const [sound, refused] = session.lint ?? [];
       expect(sound?.kernel).toMatchObject({ code: 0, stdout: "valid, 0 files not reviewed\n" });
@@ -236,6 +248,14 @@ describe("REQ-070/S-2 fx review run", () => {
       for (const lint of [sound, refused]) expect([lint?.session.code, lint?.session.stdout], lint?.session.stderr).toEqual([lint?.kernel.code, lint?.kernel.stdout]);
       expect(session.fx).not.toContain(repoRoot);
       await expectNoFolder(repo);
+    });
+    // The clone holds the merge base that the session is told, also when `main` moves while the box is prepared.
+    await withRun({ acts: [{ ...SOUND, phrase: PHRASE }], fault: "moved" }, async (repo) => {
+      const before = await git(["rev-parse", "main"], repo.path("origin.git"));
+      await mergeLater(repo);
+      await repo.start();
+      expect(await git(["rev-parse", "main"], repo.path("origin.git"))).not.toBe(before);
+      for (const session of await repo.sessions()) expect(session.clone?.commits.split("\n")).toContain(inputOf(session, "envelope.json")["merge_base"]);
     });
   });
 
@@ -283,6 +303,12 @@ describe("REQ-070/S-2 fx review run", () => {
       await expectNoFolder(repo);
       expect((await journalInShort(repo)).filter((line) => line.startsWith("record"))).toEqual([]);
     });
+    // Nor does a description that was on its way when the connection failed bring the folder back.
+    await withRun({ acts: [{ guarantees: GUARANTEES, end: "gone" }], fault: "dropped" }, async (repo) => {
+      await expectNoVerdict(repo, await repo.start());
+      expect((await repo.calls()).filter((call) => "files" in call && "description.md" in call.files)).not.toEqual([]);
+      await expectNoFolder(repo);
+    });
   });
 
   it("REQ-070/S-2/AC-4 starts nothing inside an agent run, nor without settings on main", async () => {
@@ -307,6 +333,14 @@ describe("REQ-070/S-2 fx review run", () => {
       expect(await repo.sessions()).toEqual([]);
       expect(await journalInShort(repo)).toEqual(["attempt 1 1", "attempt-end 1 1 failed"]);
       expect((await journalLines(repo)).at(-1)).toMatchObject({ cost_usd: 0, model: null });
+    });
+    // A session that ran before the box was lost keeps its cost, its model and its log.
+    await withRun({ acts: [SOUND], fault: "lost" }, async (repo) => {
+      await expectNoVerdict(repo, await repo.start());
+      expect(await repo.sessions()).toHaveLength(1);
+      const end = (await journalLines(repo)).find((line) => line["kind"] === "attempt-end");
+      expect.soft(end).toMatchObject({ attempt: 1, cost_usd: COST, model: MODEL });
+      expect((await keptText(repo)).includes(saidBy(1)), "the log of the session is kept").toBe(true);
     });
   });
 
@@ -344,6 +378,19 @@ describe("REQ-070/S-2 fx review run", () => {
         expect(outcome, mode).toMatchObject({ record: null, sessions: [], cost_usd: 0 });
       }
       expect(started).not.toHaveBeenCalled();
+    });
+  });
+
+  it("REQ-070/S-2/AC-1 accepts a session that does all that is left after a cut one that gave its guarantees and no file", async () => {
+    const first = { guarantees: GUARANTEES, review: triedAll(GUARANTEES), end: "cut" } as const;
+    const second = { files: SOUND.files ?? {}, asked: triedAll(GUARANTEES), end: "finished" } as const;
+    await withRun({ acts: [first, second] }, async (repo) => {
+      const outcome = await repo.start();
+      const sessions = await repo.sessions();
+      expect(sessions).toHaveLength(2);
+      expect([...(inputOf(sessions[1], "left.json")["files"] as string[])].sort()).toEqual([...FILES].sort());
+      expect(outcome.code, outcome.said).toBe(0);
+      expect((await lastRecord(repo))["review"]).toMatchObject(triedAll(GUARANTEES));
     });
   });
 });

@@ -1,13 +1,27 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { createReviewCommand } from "../../src/cli/commands/review.ts";
 
 /**
  * REQ-070/S-2: `fx review` with a box that is a folder of this machine. Run as `node review-run-cli.ts <config> <arguments>`.
  * The scripts are the real ones; only the way to the box is not.
  */
+
+/**
+ * What goes wrong around the session:
+ * - `moved`: `main` of the remote goes to `LATER_MAIN` at the first call of the box;
+ * - `dropped`: the connection of the session fails while the description is on its way, which takes three seconds more;
+ * - `lost`: the box answers no call after the one of the session;
+ * - `busy`: another command holds the lock of the journal for two seconds from the end of the session.
+ */
+export type Fault = "moved" | "dropped" | "lost" | "busy";
+
+/** The ref of the remote that holds the next commit of `main`. */
+export const LATER_MAIN = "refs/later/main";
 
 export interface RunnerConfig {
   readonly claude: string;
@@ -19,6 +33,10 @@ export interface RunnerConfig {
   readonly runner: string;
   /** The box rejects each call. */
   readonly closed: boolean;
+  readonly fault: Fault | null;
+  /** The remote, and the folder that is kept for the pull request. */
+  readonly remote: string;
+  readonly kept: string;
 }
 
 /** One call of `run` (its script and arguments) or `put` (its folder and the text of its files). */
@@ -70,24 +88,63 @@ async function getFile(path: string): Promise<Uint8Array | undefined> {
   return info?.isFile() === true ? new Uint8Array(await readFile(path)) : undefined;
 }
 
-function localPorts({ claude, env, calls, closed }: RunnerConfig): object {
+/** Ends when another process holds the lock of `kept`; it goes on without this one. */
+function holdLock(kept: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [fileURLToPath(new URL("lock-holder.ts", import.meta.url)), kept], { stdio: ["ignore", "pipe", "inherit"] });
+    child.stdout.once("data", () => {
+      resolve();
+    });
+    child.once("close", () => {
+      reject(new Error("no other command could hold the lock"));
+    });
+  });
+}
+
+function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerConfig): object {
+  let [first, lost] = [true, false];
+  const drop = new AbortController();
   const called = (call: BoxCall): void => {
     appendFileSync(calls, `${JSON.stringify(call)}\n`);
   };
   const reach = async <T>(work: () => Promise<T>): Promise<T> => {
-    if (closed) throw new Error("the box does not answer");
+    if (closed || lost) throw new Error("the box does not answer");
     return work();
+  };
+  /** The call that runs the session is the one that names the program. */
+  const session = async (work: () => Promise<Ran>): Promise<Ran> => {
+    if (fault === "dropped") {
+      void work().catch(() => undefined);
+      await new Promise<void>((resolve) => {
+        if (drop.signal.aborted) resolve();
+        else drop.signal.addEventListener("abort", () => { resolve(); });
+      });
+      throw new Error("the box does not answer");
+    }
+    const result = await work();
+    lost = fault === "lost";
+    if (fault === "busy") await holdLock(kept);
+    return result;
   };
   return {
     claude,
     now: () => new Date(),
     run: (script: string, args: readonly string[], seconds: number) => {
       called({ script, args });
-      return reach(() => runScript(env, script, args, seconds));
+      if (first && fault === "moved") execFileSync("git", ["-C", remote, "update-ref", "refs/heads/main", LATER_MAIN]);
+      first = false;
+      const work = (): Promise<Ran> => runScript(env, script, args, seconds);
+      return reach(() => (args.includes(claude) ? session(work) : work()));
     },
     put: (folder: string, files: ReadonlyMap<string, Uint8Array>) => {
       called({ folder, files: Object.fromEntries([...files].map(([name, bytes]) => [name, Buffer.from(bytes).toString("utf8")])) });
-      return reach(() => putFiles(folder, files));
+      return reach(async () => {
+        if (fault === "dropped" && files.has("description.md")) {
+          drop.abort();
+          await wait(3000);
+        }
+        await putFiles(folder, files);
+      });
     },
     get: (path: string) => reach(() => getFile(path)),
     replay: () => Promise.reject(new Error("no proof is run again in this story")),

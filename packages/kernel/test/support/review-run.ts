@@ -6,7 +6,7 @@ import { expect } from "vitest";
 import type { Act, ClaudeConfig, SessionSeen } from "./review-claude.ts";
 import type { Json } from "./review-file.ts";
 import { about, GUIDE_FILE, journalLines, keptJson, prepareArgs, refusal, under, withPull, type PullRepo } from "./review-records.ts";
-import type { BoxCall, RunnerConfig } from "./review-run-cli.ts";
+import { LATER_MAIN, type BoxCall, type Fault, type RunnerConfig } from "./review-run-cli.ts";
 import { git, MAIN, PROJECT_FILES } from "./story-repo.ts";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
 
@@ -60,6 +60,7 @@ interface RunOptions {
   /** The settings of a review of documents; null leaves the section out of `origin/main`. */
   readonly settings?: Json | null;
   readonly closed?: boolean;
+  readonly fault?: Fault;
 }
 
 const projectFile = (settings: Json): string =>
@@ -84,7 +85,7 @@ const jsonLines = async (path: string): Promise<Json[]> => {
   return text.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Json);
 };
 
-export async function withRun({ acts, settings = SETTINGS, closed = false }: RunOptions, fn: (repo: RunRepo) => Promise<void>): Promise<void> {
+export async function withRun({ acts, settings = SETTINGS, closed = false, fault }: RunOptions, fn: (repo: RunRepo) => Promise<void>): Promise<void> {
   await withPull(async (repo) => {
     const { root, path } = repo;
     await kernelOnMain(repo, settings);
@@ -112,7 +113,7 @@ export async function withRun({ acts, settings = SETTINGS, closed = false }: Run
     await writeFile(path("claude"), `#!/bin/sh\nexec "${process.execPath}" "${program}" "${path("claude.json")}" "$@"\n`, { mode: 0o755 });
     // The variables that no session may get.
     const secret = { GH_TOKEN: "planted", FX_REVIEW_RECORDS: repo.records };
-    const runner: RunnerConfig = { claude: path("claude"), env: { ...inBox, ...secret }, calls: path("calls.jsonl"), runner: path("runner.pid"), closed };
+    const runner: RunnerConfig = { claude: path("claude"), env: { ...inBox, ...secret }, calls: path("calls.jsonl"), runner: path("runner.pid"), closed, fault: fault ?? null, remote: path("origin.git"), kept: repo.kept };
     await writeFile(path("runner.json"), JSON.stringify(runner));
 
     const cli = fileURLToPath(new URL("review-run-cli.ts", import.meta.url));
@@ -171,6 +172,34 @@ export async function gitWithoutSet(repo: PullRepo, real: string): Promise<Reado
   const script = ["#!/bin/sh", 'case "$*" in *review-set*) echo "fatal: the remote end hung up unexpectedly" >&2; exit 128;; esac', `exec "${real}" "$@"`, ""];
   await writeFile(repo.path("shim/git"), script.join("\n"), { mode: 0o755 });
   return { PATH: `${repo.path("shim")}${delimiter}${process.env["PATH"] ?? ""}` };
+}
+
+/** Merges the first commit of the change in `main` of the author, and gives it to the remote as `LATER_MAIN`. */
+export async function mergeLater(repo: PullRepo): Promise<void> {
+  const author = repo.path("author");
+  const tree = await git(["merge-tree", "--write-tree", "main", "change~1"], author);
+  const merge = await git(["commit-tree", tree, "-p", "main", "-p", "change~1", "-m", "merge"], author);
+  await git(["push", "-q", "origin", `${merge}:${LATER_MAIN}`], author);
+}
+
+/** The check that fails, the last of the 31 checks of the head. */
+export const FAILED_CHECK = "check-31: completed failure";
+
+/** Makes the stub of `gh` answer for the checks of the head, 30 a page when no other size is asked, as GitHub does. */
+export async function manyChecks(repo: PullRepo): Promise<void> {
+  const start = "const args = process.argv.slice(2);";
+  const api = [
+    start,
+    'if (args[0] === "api" && args.join(" ").includes("check-runs")) {',
+    '  const asked = (name, usual) => Number(new RegExp("\\\\b" + name + "=(\\\\d+)").exec(args.join(" "))?.[1] ?? usual);',
+    '  const [size, page] = [Math.min(asked("per_page", 30), 100), asked("page", 1)];',
+    `  const checks = [...Array(30).keys()].map((index) => "check-" + (index + 1) + ": completed success").concat(${JSON.stringify(FAILED_CHECK)});`,
+    '  console.log((args.includes("--paginate") ? checks : checks.slice((page - 1) * size, page * size)).join("\\n"));',
+    "  process.exit(0);",
+    "}",
+  ].join("\n");
+  const stub = await readFile(repo.path("gh"), "utf8");
+  await writeFile(repo.path("gh"), stub.replace(start, () => api));
 }
 
 /** The text of a sheet of the fixed set. */

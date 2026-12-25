@@ -16,12 +16,14 @@ export interface Act {
   readonly files?: Readonly<Record<string, Json>>;
   /** The other keys that it sets in its `findings.json`. */
   readonly review?: Json;
+  /** Sets the guarantees of its `findings.json` only when `left.json` asks for them. */
+  readonly asked?: Json;
   /** Runs the lint on its file and on this other one, by the command of the session and by that of the kernel. */
   readonly lint?: Json;
   /** Moves the head of the pull request, prepares the next attempt by hand, or stops the command that runs the review. */
   readonly meanwhile?: "head" | "attempt" | "stop";
-  /** `hang` leaves a child and never ends by itself. */
-  readonly end: "finished" | "cut" | "declined" | "hang";
+  /** `hang` leaves a child and never ends by itself; `gone` ends right after the list of guarantees. */
+  readonly end: "finished" | "cut" | "declined" | "hang" | "gone";
 }
 
 export interface ClaudeConfig {
@@ -138,6 +140,7 @@ async function session(config: ClaudeConfig, args: readonly string[]): Promise<n
   }
   if (act.guarantees !== undefined) {
     writeFileSync(join(cwd, "guarantees.json"), JSON.stringify(act.guarantees));
+    if (act.end === "gone") return 1;
     const until = Date.now() + DESCRIPTION_MS;
     const description = join(input, "description.md");
     while (!existsSync(description) && Date.now() < until) await wait(100);
@@ -149,7 +152,9 @@ async function session(config: ClaudeConfig, args: readonly string[]): Promise<n
     const next = act.files?.[String(entry["path"])];
     return next === undefined ? entry : { path: entry["path"], ...next };
   });
-  writeFileSync(join(cwd, "findings.json"), JSON.stringify({ ...seen.findings, ...act.review, files: entries }));
+  const { rest = [] } = JSON.parse(texts["left.json"] ?? "{}") as { rest?: string[] };
+  const asked = rest.includes("guarantees") ? act.asked : {};
+  writeFileSync(join(cwd, "findings.json"), JSON.stringify({ ...seen.findings, ...act.review, ...asked, files: entries }));
 
   if (act.lint !== undefined) {
     seen.fx = read(join(input, "bin", "fx"));
