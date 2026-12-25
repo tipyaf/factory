@@ -1,0 +1,16 @@
+format: 1
+stage: specs
+target: REQ-070
+items:
+  - id: need-described
+    state: covered
+    anchor: .factory/requests/REQ-070/request.md#need
+  - id: scope-covered
+    state: covered
+    anchor: .factory/requests/REQ-070/request.md#scope
+  - id: stories-gated
+    state: covered
+    anchor: .factory/requests/REQ-070/request.md#stories
+  - id: rules-listed
+    state: covered
+    anchor: .factory/requests/REQ-070/stories/S-1.md#S-1
