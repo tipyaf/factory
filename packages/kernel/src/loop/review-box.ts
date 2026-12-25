@@ -193,6 +193,8 @@ export async function runSession(
       await watch();
     }
   })();
+  // Also after a failure: a delivery under way would make the folder again after its removal.
+  await Promise.allSettled([running, watching]);
   const [result] = await Promise.all([running, watching]);
   const trailer = /\nfx-session (\d+) ([01])\n$/.exec(result.stdout);
   if (trailer === null) return { log: result.stdout, exit: null, clone_changed: false };

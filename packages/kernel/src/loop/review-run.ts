@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { parse } from "yaml";
 import { problemText, Stop, stop, examined, shaped, type Earlier } from "../cli/review-lint-main.ts";
 import { keptGuaranteeProblems } from "../check/review-examine.ts";
@@ -102,6 +103,8 @@ export interface Asked {
   readonly description: string;
   readonly facts: string;
   readonly settings: Pick<Envelope, "model" | "effort" | "mode" | "limit_minutes"> | null;
+  /** The commit of `main`; its tip when not given. */
+  readonly main?: string | undefined;
 }
 
 /** The inputs of the next attempt of the journal. */
@@ -111,7 +114,7 @@ export async function nextInputs(root: string, journal: Journal, asked: Asked): 
   await fetchEarlierHeads(root, journal);
   const inputs = sound<ReviewInputs>(
     await buildReview({
-      root, ...asked, trial: false, main: MAIN, text: null, round: next.round, attempt: next.attempt,
+      root, ...asked, trial: false, main: asked.main ?? MAIN, text: null, round: next.round, attempt: next.attempt,
       previous: earlierRecords(journal), answers: answers === null ? null : { format: 1, answers },
     }),
   );
@@ -252,6 +255,8 @@ interface Run {
   kept: readonly string[];
   joined: Review | null;
   first: Left | undefined;
+  /** The commit of `main` of the first attempt: the clone and the envelope have the same merge base. */
+  main: string | undefined;
   answered: string | null;
   inputs: ReviewInputs | undefined;
   /** The problems of the file of the last attempt. */
@@ -273,7 +278,7 @@ async function attemptInputs(run: Run, journal: Journal | undefined, model: stri
   }
   if (journal === undefined) throw new Error("a review of a pull request has a journal");
   const { pull } = sound(await readPullRequest(root, target.pr, target.head));
-  return nextInputs(root, journal, { pr: target.pr, head: target.head, title: pull.title, description: pull.body, facts, settings });
+  return nextInputs(root, journal, { pr: target.pr, head: target.head, title: pull.title, description: pull.body, facts, settings, main: run.main });
 }
 
 async function fetchTrial(run: Run): Promise<void> {
@@ -351,8 +356,8 @@ async function collectFacts(run: Run, envelope: Envelope, box: Prepared): Promis
   const range = `${envelope.merge_base}..${envelope.head}`;
   const log = await git(["--no-replace-objects", "log", "--format=%h %s", range, "--"], root);
   add("commits", `git log --format='%h %s' ${range}`, log.code === 0 ? log.stdout : undefined);
-  const checks = `repos/{owner}/{repo}/commits/${envelope.head}/check-runs`;
-  add("checks of the head", `gh api ${checks}`, await ghText(root, ["api", checks, "--jq", '.check_runs[] | "\\(.name): \\(.status) \\(.conclusion)"']));
+  const checks = `repos/{owner}/{repo}/commits/${envelope.head}/check-runs?per_page=100`;
+  add("checks of the head", `gh api --paginate ${checks}`, await ghText(root, ["api", checks, "--paginate", "--jq", '.check_runs[] | "\\(.name): \\(.status) \\(.conclusion)"']));
   const listed = await ghText(root, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,files"]);
   add("open pull requests on the same files", "gh pr list --state open --json number,title,files", listed === undefined ? undefined : overlapping(listed, envelope));
   add("versions of the tools", "git, node, pnpm --version in the box", box.versions, box.failure);
@@ -383,7 +388,7 @@ async function sessionInput(run: Run, folder: Folder, inputs: ReviewInputs, left
   const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
   if (run.attempts.length > 0) {
     const start = JSON.parse(Buffer.from(input.get("start.json") ?? new Uint8Array()).toString("utf8")) as Review;
-    input.set("start.json", json(continuedStart(start, run.joined)));
+    input.set("start.json", json(continuedStart(start, run.joined, left)));
     input.set("left.json", json(left));
     if (run.joined !== null) input.set("joined.json", json(run.joined));
   }
@@ -450,11 +455,18 @@ async function session(run: Run, box: Prepared, inputs: ReviewInputs, model: str
     const command = sessionCommand({ model, effort, session_usd: limits.session_usd }, paths);
     // A look that fails is done again: the end of the session says whether the box answers.
     const ended = await runSession(ports, folder, command, limits.minutes, () => look(true).catch(() => undefined));
-    await look(false);
-    const findings = await writtenText(ports, folder, "findings.json");
+    let findings: string | undefined;
+    let lost: string | undefined;
+    try {
+      await look(false);
+      findings = await writtenText(ports, folder, "findings.json");
+    } catch (error) {
+      lost = reason(error);
+    }
     const review = reviewOf(inputs, findings);
     const end = sessionState({ ...ended, model, not_reviewed: unreadCount(left, review) });
-    return { ...end, log: ended.log, findings, listed };
+    const state: Pick<Session, "state" | "why"> = lost === undefined ? end : { state: "failed", why: lost };
+    return { ...end, ...state, log: ended.log, findings, listed };
   } catch (error) {
     return notStarted(reason(error));
   }
@@ -496,6 +508,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
   const forbidden = sound(await forbiddenObjects(root)).objects;
   const journal = async (): Promise<Journal | undefined> => (kept === undefined ? undefined : journalOf(kept));
   const probe = await attemptInputs(run, await journal(), model, factsText([], (text) => text));
+  run.main ??= probe.inputs.envelope.main;
 
   let made: Folder | undefined;
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -517,7 +530,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
       if (held !== undefined) await writeAttempt(held, built.next, built.inputs);
       return built;
     };
-    const { next, inputs } = kept === undefined ? await write(undefined) : await writing(kept, write);
+    const { next, inputs } = kept === undefined ? await write(undefined) : await writingWhenFree(kept, write);
     const left = given ?? firstLeft(inputs.envelope.files_to_cover, inputs.envelope.targets, earlierRecords((await journal()) ?? emptyJournal).at(-1), answersOf(inputs));
     run.first ??= left;
     run.inputs = inputs;
@@ -531,7 +544,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
     await attempted(run, inputs, model, left, next.attempt, ended);
     if (kept !== undefined) {
       const { state, cost_usd } = run.attempts.at(-1) ?? { state: "failed", cost_usd: 0 };
-      await writing(kept, async (held) => {
+      await writingWhenFree(kept, async (held) => {
         await appendLine(held, "attempt-end", { ...next, state, cost_usd, model: ended.model });
         return {};
       });
@@ -546,6 +559,18 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
 }
 
 const emptyJournal: Journal = { folder: "", entries: [], files: new Map(), ended: true, previous: null };
+
+const BUSY_TRIES = 120;
+
+/** `writing`, after the command that holds the lock is done, for one minute at most. */
+async function writingWhenFree<T extends object>(folder: string, write: (journal: Journal) => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries += 1) {
+    const done = await locked(folder, async () => write(await journalOf(folder)));
+    const busy = "problems" in done && done.problems.some((item) => item.code === "REVIEW_BUSY");
+    if (!busy || tries === BUSY_TRIES) return sound<T>(done);
+    await wait(500);
+  }
+}
 
 const spent = (run: Run): number => run.sessions.reduce((sum, item) => sum + (item.cost_usd ?? 0), 0);
 
@@ -569,7 +594,7 @@ async function recordOf(run: Run): Promise<ReviewRecord> {
   const computed = decide({ envelope, review, open, seen, decisions: [], previous });
   if (kept === undefined || "trial" in target) return { ...asked, result: computed };
   sound(await readPullRequest(root, target.pr, target.head));
-  return writing(kept, async (journal) => {
+  return writingWhenFree(kept, async (journal) => {
     const last = journal.entries.findLast((entry) => entry.kind === "attempt");
     const recorded = journal.entries.some((entry) => entry.kind === "record" && entry.round === envelope.round);
     if (recorded || last?.round !== envelope.round || last.attempt !== envelope.attempt) {
@@ -619,7 +644,7 @@ async function joinedProblems(run: Run): Promise<readonly Problem[]> {
 /** The whole of one review: its sessions, the check of the joined file and its record. */
 export async function runReview(root: string, input: ReviewInput, ports: ReviewPorts): Promise<ReviewOutcome> {
   const run: Run = {
-    root, input, ports, folder: undefined, attempts: [], sessions: [], logs: [], kept: [], joined: null, first: undefined,
+    root, input, ports, folder: undefined, attempts: [], sessions: [], logs: [], kept: [], joined: null, first: undefined, main: undefined,
     answered: null, inputs: undefined, faults: [], why: null, interrupted: false,
   };
   if (input.mode !== "one") return unrecorded(run, null, "runner", [problem("REVIEW_MODE", "the mode of a review is `one`", 1)]);

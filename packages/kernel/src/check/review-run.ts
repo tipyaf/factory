@@ -47,10 +47,11 @@ export function gives(state: SessionState, given: Left, review: Review): boolean
   return unreadCount(given, review) < given.files.length || given.rest.some(answers);
 }
 
-/** `start.json` of a session that continues: a file read before says so. */
-export function continuedStart(start: Review, joined: Review | null): Review {
+/** `start.json` of a session that continues: a file read before says so, and guarantees that are not left are there. */
+export function continuedStart(start: Review, joined: Review | null, left: Left): Review {
   const read = new Set((joined?.files ?? []).filter((file) => file.read === "reviewed").map((file) => file.path));
-  return { ...start, files: start.files.map((file) => (read.has(file.path) ? { ...file, why: "read by an earlier session" } : file)) };
+  const guarantees = left.rest.includes("guarantees") ? start.guarantees : (joined?.guarantees ?? start.guarantees);
+  return { ...start, guarantees, files: start.files.map((file) => (read.has(file.path) ? { ...file, why: "read by an earlier session" } : file)) };
 }
 
 /** What a run that stopped does: a record only when a limit stopped it, a file was given and a file is left. */
