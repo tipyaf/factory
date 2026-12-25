@@ -72,7 +72,7 @@ Predicted files:
 
 ### S-4 — Each cause of an alert is named once, with figures and proposals
 Component: core
-Depends on: S-3, S-1
+Depends on: S-3, S-1, S-2
 Interfaces: alertsOf, core alerts, groupOf, limitsOf, alertThreshold
 Predicted files:
 - packages/core/src/rules/alerts.ts
@@ -83,7 +83,7 @@ Predicted files:
 
 ### S-5 — Every error stays open until evidence closes it
 Component: core
-Depends on: S-4, S-2
+Depends on: S-4, S-2, S-3
 Interfaces: ledgerOf, core errors, alertsOf, closes
 Predicted files:
 - packages/core/src/rules/ledger.ts
@@ -94,7 +94,7 @@ Predicted files:
 
 ### S-6 — The factory names a model that makes too many errors
 Component: core
-Depends on: S-5
+Depends on: S-5, S-4, S-3
 Interfaces: modelRates, core errors, core alerts, ledgerOf, groupOf
 Predicted files:
 - packages/core/src/rules/model-errors.ts

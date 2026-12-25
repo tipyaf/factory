@@ -79,7 +79,7 @@ The lot also pays one debt of the [W2 review](../../../docs/bootstrap/reviews/W2
 
 **Alert levels.** One formula, the one of `packages/kernel/src/measure/thresholds.ts`, at two levels: immediate (median + 4 × the larger of the median absolute deviation and half the median, as today) and digest (median + 2 × the larger of that deviation and a quarter of the median). The kernel's own alerts do not change.
 
-**Build order.** S-1 and S-2 depend on nothing. S-3 follows S-2, S-4 follows S-3 and S-1, S-5 follows S-4 and S-2, S-6 follows S-5.
+**Build order.** S-1 and S-2 depend on nothing. S-3 follows S-2, S-4 follows S-1, S-2 and S-3, S-5 follows S-2, S-3 and S-4, S-6 follows S-3, S-4 and S-5.
 
 **Mutation score of the core rules** (W2-debt row A2-O-10). Before the first build, a person runs `node_modules/.bin/stryker run --mutate 'packages/core/src/rules/*.ts'` once; it blocks nothing. The score and the survivors go in the pull request of the first story and here. A survivor in a file that a story changes is killed by the tests of that story; the others go to the close-out of W3 (lot 3.11).
 
