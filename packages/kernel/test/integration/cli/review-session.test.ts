@@ -106,6 +106,14 @@ describe("REQ-070/S-1 a review by hand", () => {
       expect(await repo.answered(await prepareArgs(repo, head, "two"))).toMatchObject({ round: 1, attempt: 2 });
       const recorded = await review(await checkArgs(repo, head, "two", refusal()));
       expect([recorded.code, recorded.stdout.split("\n")[0]], said(recorded)).toEqual([1, `VERDICT NO-GO ${head}`]);
+
+      // The next round names the record by the print that the journal keeps.
+      const print = ((await journalLines(repo)).at(-1)?.["record"] as Json)["sha256"];
+      const corrected = await correct(repo);
+      await answer(repo, corrected);
+      await repo.answered(await prepareArgs(repo, corrected, "three"));
+      const envelope = JSON.parse(await readFile(join(outOf(repo, "three"), "envelope.json"), "utf8")) as Json;
+      expect(envelope["previous"]).toEqual({ head, record_sha256: print });
     });
   });
 

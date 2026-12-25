@@ -100,6 +100,8 @@ describe("REQ-070/S-1 sessionState", () => {
     for (const [name, log] of [
       ["a server", started({ mcp_servers: [{ name: "mail", status: "connected" }] })],
       ["a skill", started({ skills: ["pdf"] })],
+      ["servers that are not said", started({ mcp_servers: undefined })],
+      ["skills that are not said", started({ skills: undefined })],
       ["another permission mode", started({ permissionMode: "bypassPermissions" })],
       ["no start event", FINISHED.slice(1)],
       ["an empty log", ""],
@@ -244,6 +246,11 @@ describe("REQ-070/S-1 what follows a session", () => {
     const unknown = attempt("unfinished", { cost_usd: null });
     expect(next([unknown, unknown], { total_usd: 15 })).toEqual(again);
     stopOf([unknown, unknown], { total_usd: 14.99 });
+    // Three times the ceiling is the total, though the sum of the floating numbers is a little above it.
+    for (const [session, total] of [[1.1, 3.3], [2.2, 6.6]] as const) {
+      expect(next([unknown, unknown], { session_usd: session, total_usd: total }), String(total)).toEqual(again);
+      stopOf([unknown, unknown], { session_usd: session, total_usd: total - 0.01 });
+    }
   });
 });
 
@@ -430,6 +437,15 @@ describe("REQ-070/S-1 joinReviews", () => {
     expect([STORY_FILE, TEST_FILE, NOTES_FILE].map((path) => fileOf(review, path)?.["result"])).toEqual(["reported", "reported", "reported"]);
     expect([fileOf(review, GUIDE_FILE), fileOf(review, PLAN_FILE)?.["seen"]]).toEqual([seen, "The same doubt as R1-3."]);
     expect(problemsOf(review, { envelope: covering([STORY_FILE, TEST_FILE, GUIDE_FILE, NOTES_FILE, PLAN_FILE]) })).toEqual([]);
+
+    // The texts of the test proofs and of the claims name the finding by its new number too.
+    const named = joined(first, {
+      ...second,
+      test_proofs: [{ ...ofTest, wrong_build: "half gives 1 for zero, see R1-1", caught_by: { finding: "R1-1" } }],
+      claims: [{ ...refuted, claim: "The notes are right (R1-2 says no)." }],
+    });
+    expect((named["test_proofs"] as Json[]).at(-1)).toEqual({ ...ofTest, wrong_build: "half gives 1 for zero, see R1-3", caught_by: { finding: "R1-3" } });
+    expect((named["claims"] as Json[]).at(-1)).toEqual({ ...refuted, claim: "The notes are right (R1-4 says no).", finding: "R1-4" });
   });
 
   /** Round 2: `R1-1` on the test was corrected, and the high `R1-2` on the story was disputed. */
