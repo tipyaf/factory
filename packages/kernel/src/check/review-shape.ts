@@ -123,6 +123,40 @@ export interface Envelope {
   readonly description_sha256: string;
   readonly answers_sha256: string | null;
   readonly previous: { readonly head: string; readonly record_sha256: string } | null;
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly mode: string | null;
+  readonly limit_minutes: number | null;
+  readonly replays_sha256: string | null;
+  readonly since_sha256: string | null;
+}
+
+export const SESSION_STATES = ["finished", "unfinished", "declined", "ceiling", "failed"] as const;
+export type SessionState = (typeof SESSION_STATES)[number];
+
+export interface SessionSummary {
+  readonly pass: 1 | 2;
+  readonly attempt: number;
+  readonly state: SessionState;
+  readonly cost_usd: number | null;
+  readonly model: string | null;
+}
+
+export interface ReplayRun {
+  readonly result: "still there" | "gone" | "cannot tell";
+  readonly exit: number | null;
+  readonly seconds: number;
+  readonly output: string;
+}
+
+export interface Replay {
+  readonly id: string;
+  readonly print: string;
+  readonly head: string;
+  readonly purpose: "finding" | "correction" | "withdrawal";
+  readonly on_head: ReplayRun;
+  readonly on_other: ReplayRun | null;
+  readonly accepted: boolean;
 }
 
 export interface OpenFinding {
@@ -165,7 +199,11 @@ export interface ReviewRecord {
   readonly open: readonly OpenFinding[];
   readonly result: ReviewResult;
   readonly seen: Seen;
-  readonly made_by: "hand";
+  readonly made_by: "hand" | "run";
+  // Absent in a record kept before these keys.
+  readonly sessions?: readonly SessionSummary[];
+  readonly replays?: readonly Replay[];
+  readonly model?: string | null;
 }
 
 const CODE = "REVIEW_SHAPE";

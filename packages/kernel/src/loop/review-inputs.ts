@@ -28,6 +28,8 @@ export interface BuildInput {
   readonly attempt: number;
   readonly previous: readonly ReviewRecord[];
   readonly answers: Answers | null;
+  /** The settings of a run; null in a review by hand. */
+  readonly settings: Pick<Envelope, "model" | "effort" | "mode" | "limit_minutes"> | null;
 }
 
 export interface ReviewInputs {
@@ -37,6 +39,8 @@ export interface ReviewInputs {
 }
 
 type Refused = { readonly problems: readonly Problem[] };
+
+const BY_HAND = { model: null, effort: null, mode: null, limit_minutes: null } as const;
 
 const refused = (code: string, message: string): Refused => ({ problems: [problem(code, message, 1)] });
 const sha256 = (bytes: string): string => createHash("sha256").update(bytes).digest("hex");
@@ -84,6 +88,13 @@ function factsProblems(schema: unknown, text: string): readonly Problem[] {
   if ("problems" in checked) return checked.problems;
   const names = (value as { facts: { name: string }[] }).facts.map((fact) => fact.name);
   return new Set(names).size === names.length ? [] : [problem("REVIEW_SHAPE", "facts: a name is used twice", 1)];
+}
+
+/** A review text whose schema would refuse the envelope cannot be used: its own lint would refuse it. */
+function envelopeProblems(schemaText: string, source: string, envelope: Envelope): Refused | undefined {
+  const fitted = conform(JSON.parse(schemaText), "envelope", envelope);
+  if (!("problems" in fitted)) return undefined;
+  return refused("REVIEW_SCHEMA", `the envelope does not fit the schema of ${source}: ${fitted.problems.map((item) => item.message).join("; ")}`);
 }
 
 /** The mode and id of each file of a commit. */
@@ -190,7 +201,13 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
     description_sha256: sha256(description),
     answers_sha256: answers === undefined ? null : sha256(answers),
     previous: last === undefined ? null : { head: last.envelope.head, record_sha256: sha256(json(last)) },
+    ...BY_HAND,
+    ...input.settings,
+    replays_sha256: null,
+    since_sha256: null,
   };
+  const unfit = envelopeProblems(schemaText, source, envelope);
+  if (unfit !== undefined) return unfit;
   const prompt = renderPrompt(text, envelope);
   if ("problems" in prompt) return prompt;
   const folder: Readonly<Record<string, string>> = {

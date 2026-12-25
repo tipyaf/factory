@@ -87,6 +87,11 @@ export class JournalBuilder {
     return this.#add("attempt", { round, attempt, head, envelope: this.#keep(`${prefix}-envelope.json`, JSON.stringify(envelope)), inputs });
   }
 
+  /** The end of an attempt whose session was cut. */
+  attemptEnd(round: number, attempt: number): this {
+    return this.#add("attempt-end", { round, attempt, state: "unfinished", cost_usd: 0.5, model: "claude-opus-5-5" });
+  }
+
   record(input: RoundInput): this {
     const { round, attempt = 1, head, review, earlier = [], decisions = [], result = {}, schema = schemaText() } = input;
     const envelope = this.#envelope(input);

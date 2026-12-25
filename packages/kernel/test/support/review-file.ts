@@ -59,6 +59,12 @@ export function reviewEnvelope(changes: Json = {}): Json {
     description_sha256: sha256,
     answers_sha256: null,
     previous: null,
+    model: null,
+    effort: null,
+    mode: null,
+    limit_minutes: null,
+    replays_sha256: null,
+    since_sha256: null,
     ...changes,
   };
 }
@@ -188,6 +194,9 @@ export function reviewRecord(changes: Json = {}): Json {
     result: goResult(),
     seen: { finished: true, not_seen: [], not_displayed: [] },
     made_by: "hand",
+    sessions: [],
+    replays: [],
+    model: null,
     ...changes,
   };
 }

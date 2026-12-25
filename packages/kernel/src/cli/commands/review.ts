@@ -199,6 +199,7 @@ async function built(values: Values): Promise<ReviewInputs> {
     attempt: 1,
     previous: [],
     answers: null,
+    settings: null,
   };
   const result = await buildReview(input);
   if ("problems" in result) throw new Stop(result.problems);
@@ -321,7 +322,7 @@ async function check(values: Values): Promise<Done> {
   if (envelopeSha(inputs) !== expected) throw stop("REVIEW_ENVELOPE", "the inputs changed: the envelope built now has another sha256");
   const { envelope, review, open, seen } = await judge(process.cwd(), inputs, text, path, logPaths, { previous: [], answers: null });
   const result: ReviewResult = decide({ envelope, review, open, seen, decisions: [], previous: [] });
-  const record: ReviewRecord = { format: 1, envelope, review, open: [...open.values()], result, seen, made_by: "hand" };
+  const record: ReviewRecord = { format: 1, envelope, review, open: [...open.values()], result, seen, ...BY_HAND };
   await writeNew([
     [values.record, `${JSON.stringify(record, null, 2)}\n`],
     [values.report, reviewReport(record, result)],
@@ -329,6 +330,9 @@ async function check(values: Values): Promise<Done> {
   // A trial never exits with 0: no caller can take one for a GO.
   return { exit: EXIT.problems, text: `${[verdictLine(envelope, result), ...blockingLines(result)].join("\n")}\n`, keys: { result } };
 }
+
+/** What a record made by hand holds of the sessions. */
+const BY_HAND = { made_by: "hand", sessions: [], replays: [], model: null } as const;
 
 /** What a step gives, or a stop with its problems. */
 function sound<T extends object>(result: T | { readonly problems: readonly Problem[] }, exit: number = EXIT.usage): T {
@@ -400,6 +404,7 @@ async function prepared(values: Values): Promise<Done> {
       await buildReview({
         root, pr, trial: false, main: MAIN, head, text: null, title: pull.title, description: pull.body, facts,
         round: next.round, attempt: next.attempt, previous: earlierRecords(journal), answers: answers === null ? null : { format: 1, answers },
+        settings: null,
       }),
     );
     await writeFolder(out, inputs, async () => {
@@ -429,6 +434,7 @@ async function rebuilt(root: string, journal: Journal, attempt: AttemptEntry): P
       root, pr: envelope.pr, trial: false, main: envelope.main, head: envelope.head, text: null, title: envelope.title,
       description: input("description.md") ?? "", facts: input("facts.json") ?? "", round: attempt.round, attempt: attempt.attempt,
       previous: earlierRecords(journal), answers: answers === undefined ? null : (JSON.parse(answers) as Answers),
+      settings: { model: envelope.model, effort: envelope.effort, mode: envelope.mode, limit_minutes: envelope.limit_minutes },
     }),
   );
   if (envelopeSha(inputs) !== attempt.envelope.sha256) throw stop("REVIEW_ENVELOPE", "the envelope built now is not the one of the attempt");
@@ -454,9 +460,9 @@ async function recorded(values: Values): Promise<Done> {
       answers: answers === undefined ? null : (JSON.parse(Buffer.from(answers).toString("utf8")) as Answers),
     });
     const { envelope, review, open, seen, schemaText } = judged;
-    const asked = { format: 1, envelope, review, open: [...open.values()], seen, made_by: "hand" } as const;
+    const asked = { format: 1, envelope, review, open: [...open.values()], seen, ...BY_HAND } as const;
     const counted = resultOfNew({ ...asked, result: decide({ envelope, review, open, seen, decisions: [], previous }) }, journal.entries);
-    const record: ReviewRecord = { format: 1, envelope, review, open: asked.open, result: counted, seen, made_by: "hand" };
+    const record: ReviewRecord = { ...asked, result: counted };
     const prefix = attemptPrefix(attempt);
     const logs: Kept[] = [];
     for (const [index, log] of judged.logs.entries()) logs.push(await keep(folder, `${prefix}log-${String(index + 1)}.jsonl`, log));

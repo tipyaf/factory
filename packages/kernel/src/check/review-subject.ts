@@ -69,6 +69,7 @@ export function renderPrompt(text: string, envelope: Envelope): { readonly promp
     BASE: envelope.merge_base,
     KIND: envelope.review_kind,
     FILES: String(envelope.files_to_cover.length),
+    MINUTES: envelope.limit_minutes === null ? "no limit" : String(envelope.limit_minutes),
   };
   const unknown = [...text.matchAll(VARIABLE)].map((match) => match[1] ?? "").filter((name) => !Object.hasOwn(values, name));
   if (unknown.length > 0) {
