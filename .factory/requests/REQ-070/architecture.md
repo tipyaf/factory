@@ -5,17 +5,19 @@ request: REQ-070
 ## Modules
 This request adds to the modules of REQ-068, with the same rule: pure functions of `src/check/**` decide on texts and records; thin modules of `src/loop/**` read git objects, the kept records, GitHub and the box.
 
-**The run in the box** (S-1)
-- `src/check/review-session.ts` (new): the command of the session, the state of a session from its log, what the next attempt is, one file from two sessions.
-- `src/loop/review-box.ts` (new): the only module that reaches the box: folder, files, clone, install, session, results.
-- `src/loop/review-run.ts` (new): one review from the first attempt to its record.
-- `src/cli/review-lint-main.ts` (new): the lint for the reviewer, without any package.
+**The decisions on a session** (S-1)
+- `src/check/review-session.ts` (new): the settings, the command of the session, the state of a session from its log, what is left, what the next attempt is, one file from two sessions.
 
-**The proofs** (S-2)
+**The run in the box** (S-2)
+- `src/loop/review-box.ts` (new): the only module that reaches the box: folder, files, clone, install, session, results.
+- `src/loop/review-run.ts` (new): one review from the first attempt to its record; the steps of `prepare --pr` and `check --pr` move here from the command.
+- `src/cli/review-lint-main.ts` (new): the lint for the reviewer, without any package; `fx review lint` calls the same function.
+
+**The proofs** (S-3)
 - `src/check/review-proof.ts` (new): the result of a proof, and what may be closed or withdrawn.
 - `src/cli/review-replay-main.ts` (new): runs in the box, from the kernel of `main`, one command after another in new copies.
 
-**The comparison** (S-3)
+**The comparison** (S-4)
 - `src/check/review-compare.ts` (new): the cases, the labels, the counts, the memory.
 - `src/loop/review-compare.ts` (new): reads the branch of the set, runs the trials, keeps the results.
 
@@ -27,14 +29,14 @@ This request adds to the modules of REQ-068, with the same rule: pure functions 
 - `displayed` — as in the architecture of REQ-068.
 - `PullRequest` — as in the architecture of REQ-068.
 - `findings.schema.json` — as in the architecture of REQ-068; this request adds the keys below
-- `envelope` — as in the architecture of REQ-068; S-1 adds `model`, `effort`, `mode`, `limit_minutes` (null in a review by hand), `replays_sha256` and `since_sha256` (null when the file is not given, and until S-2)
-- `record` — as in the architecture of REQ-068; S-1 adds `made_by: hand | run`, `sessions: [{ pass: 1 | 2, attempt, state, cost_usd, model }]` and `model: <answered> | null` and `replays` (empty until S-2). A record kept before has none of them
+- `envelope` — as in the architecture of REQ-068; S-1 adds `model`, `effort`, `mode`, `limit_minutes` (null in a review by hand), `replays_sha256` and `since_sha256` (null when the file is not given, and until S-3)
+- `record` — as in the architecture of REQ-068; S-1 adds `made_by: hand | run`, `sessions: [{ pass: 1 | 2, attempt, state, cost_usd, model }]` and `model: <answered> | null` and `replays` (empty until S-3). A record kept before has none of them
 - `journal` — as in the architecture of REQ-068; S-1 adds the line `attempt-end`: `{ round, attempt, state: SessionState, cost_usd: number, model: string | null }`
 - `buildReview` — as in the architecture of REQ-068; S-1 adds to its input `settings: { model, effort, mode, limit_minutes } | null`
-- `fx review` — as in the architecture of REQ-068; this request adds `run` (S-1) and `compare` (S-3). With `--json`, `run` prints `result: ReviewResult | null`, `stopped` and `cost_usd`; `compare run` `id`; `compare show` `comparison` and `versions` (those of `scoreVersions`); `compare label` adds none
+- `fx review` — as in the architecture of REQ-068; this request adds `run` (S-2) and `compare` (S-4). With `--json`, `run` prints `result: ReviewResult | null`, `stopped` and `cost_usd`; `compare run` `id`; `compare show` `comparison` and `versions` (those of `scoreVersions`); `compare label` adds none
 - `SessionState` — `finished | unfinished | declined | ceiling | failed`, given by `sessionState(input: { log: string, exit: number | null, model: string, clone_changed: boolean, not_reviewed: number /* of the files given to this session */ }) => { readonly state: SessionState; readonly model: string | null; readonly cost_usd: number | null; readonly why: string | null }`, pure: `why` is the reason of a `failed`, `REVIEW_MODEL` for another model; `model` is the one asked in the input and the one that answered in the result, null when the log does not say; `cost_usd` is the cost that the log reports, null when there is none.
-- `ReviewPorts` — `{ readonly run: (script: string, args: readonly string[], seconds: number) => Promise<{ exit: number | null; stdout: string; timed_out: boolean }>; readonly put: (folder: string, files: ReadonlyMap<string, Uint8Array>) => Promise<void>; readonly get: (path: string) => Promise<Uint8Array | undefined>; readonly claude: string; readonly replay: (folder: string, runs: readonly ReplayRequest[]) => Promise<readonly ReplayRun[]>; readonly now: () => Date }`, in `src/loop/review-box.ts`. `run` starts one of the fixed scripts, in the box or, in a test, on this machine; `claude` is the program of the session; `replay` comes with S-2.
-- `nextAttempt` — `(attempts, limits, trial: boolean) => { readonly start: { model: string; left: Left } } | { readonly done: true } | { readonly stop: string }`, pure: what follows a session. `Left` is `{ files: readonly path[], rest: readonly string[] }`: the files to cover that no given file marks `reviewed`, and what the joined file does not hold of the word `guarantees`, the targets and the ids of the findings that need a recheck. It is the content of `left.json`. `attempts` are those of this run of the command (of this pass, in a trial of two), in order, each `{ attempt: number, state: SessionState, model: <asked>, cost_usd: number, gave: boolean, left: Left }`; `gave` says that the attempt gave its file, by the rule of S-1, and `left` is what is left after it. `limits` is `{ minutes: number, session_usd: number, total_usd: number, other_model: string | null }`, where `other_model` is that of the other kind of review, or null when it is the same. `left` of `start` is that of the last attempt. `stop` is the reason, for a person.
+- `ReviewPorts` — `{ readonly run: (script: string, args: readonly string[], seconds: number) => Promise<{ exit: number | null; stdout: string; timed_out: boolean }>; readonly put: (folder: string, files: ReadonlyMap<string, Uint8Array>) => Promise<void>; readonly get: (path: string) => Promise<Uint8Array | undefined>; readonly claude: string; readonly replay: (folder: string, runs: readonly ReplayRequest[]) => Promise<readonly ReplayRun[]>; readonly now: () => Date }`, in `src/loop/review-box.ts`. `run` starts one of the fixed scripts, in the box or, in a test, on this machine; `claude` is the program of the session; `replay` comes with S-3.
+- `nextAttempt` — `(attempts, limits, trial: boolean) => { readonly start: { model: string; left: Left } } | { readonly done: true } | { readonly stop: string }`, pure: what follows a session. `Left` is `{ files: readonly path[], rest: readonly string[] }`: the files to cover that no given file marks `reviewed`, and what is not settled of the words `guarantees` and `end`, the targets and the ids of the findings that need a recheck. `leftAfter`, in the same module, computes it. It is the content of `left.json`. `attempts` are those of this run of the command (of this pass, in a trial of two), in order, each `{ attempt: number, state: SessionState, model: <asked>, cost_usd: number, gave: boolean, left: Left }`; `gave` says that the attempt gave its file, by the rule of S-1, and `left` is what is left after it. `limits` is `{ minutes: number, session_usd: number, total_usd: number, other_model: string | null }`, where `other_model` is that of the other kind of review, or null when it is the same. `left` of `start` is that of the last attempt. `stop` is the reason, for a person.
 - `runReview` — `(root: string, input: { target: { pr: number, head: <sha> } | { trial: { main: <sha>, head: <sha>, text: <commit>, title, description, from: { pr: number } | { branch: string } } }, model, effort, mode, limits: <those of nextAttempt> }, ports: ReviewPorts) => Promise<ReviewOutcome>`, io: the whole of one review. `ReviewOutcome` is `{ record: record | null, stopped: string | null, stopped_by: "runner" | "review" | null, sessions, cost_usd: number, problems: readonly Problem[] }`; `sessions` has the form of that of `record`, and is there without a record too. A null record is no verdict, with its reason in `stopped` or `problems`. `stopped_by` is null exactly when there is a record; `runner` when no session could start or go on for a reason that is not the review's (a refusal of the runner, the box, a session `failed`); `review` when the model declined, the file has a problem, or no attempt gave a file within the limits.
 - `review` — section of `.factory/project.yaml`, read from `main`: `code` and `documents`, each `{ model: string, effort: string, minutes: number, session_usd: number, total_usd: number }` with the full name of the model, and the optional `gate`. No default: without a section, `run` refuses. The values are written by hand with the build.
 - `forbidden objects` — before a session starts, `git rev-list --objects` of `origin/review-set` gives every object of that branch, the empty file and the empty tree left out. `REVIEW_SET_PRESENT` when the clone of the session has one of them, a ref, a remote or an alternate object store. When the branch does not exist, a comparison refuses, and a review of a pull request goes on with the three other checks.
@@ -46,11 +48,13 @@ This request adds to the modules of REQ-068, with the same rule: pure functions 
 - `review.gate` — the optional setting that holds the threshold: `{ decision: <text of 1 to 80 characters>, min_found: <above 0, up to 1>, max_false: <0 or more> }` and no other key. This request writes no value for it, and gives it no effect but one: a comparison keeps its print, the sha256 of its JSON with sorted keys, so that a later request can tell that the threshold came before the measure. It is the only use.
 - `review set` — branch `review-set`, without a common commit with `main`: `cases/<id>.json`, each `{ format: 1, id, planted: boolean, pr, main, head, title, description, defects: [{ id, first_seen: first_review | later, class, severity, where: [{ file, from, to }], text, corrected_by: <commit of main> }] }`. The expected verdict is not a field: `decide` computes it. A planted case has `pr: null` and no `corrected_by`, and its head is on a branch `review-planted/<id>`, because an object of `review-set` in the clone is refused.
 - `labels` — file `labels.json` of a comparison: `{ format: 1, by: <name>, at, labels: [{ case: <id>, print: <fingerprint>, label: { defect: <id of that case> } | "new" | "false", reason: <text of at least 10 characters> }] }`, one entry for each pair of case and fingerprint: the same finding made in two trials of one case has one label. The person writes `{ format: 1, labels }`; `by` and `at` come from the command. `to-label.json` is `{ format: 1, findings: [{ case, print, class, severity, title, problem, where, proposals: [<id of a defect>] }] }`.
-- `scoreVersions` — `(input: { comparison, cases: readonly case[], runs: readonly trial[], labels: labels | null }) => { readonly versions: readonly { version: <index>, real: Counts, planted: Counts }[] } | { readonly problems }`, pure. `Counts` is `{ found: Tally, missed: Tally, false: Tally, new: Tally, share_found: Spread | null, false_a_case: Spread | null, missed_displayed: Spread, verdicts: { right: Spread, wrong: Spread, none: Spread }, cost_usd: number }`. `Tally` is `{ total: Spread, by_class: { <class>: Spread }, by_severity: { high: Spread, medium: Spread, low: Spread }, by_first_seen: { first_review: Spread, later: Spread } | null }`, where `by_first_seen` is null for `false` and `new`, and a class without a count is absent. Class and severity are those of the defect in `found` and `missed`, and those of the finding in `false` and `new`. `Spread` is `{ low, high }`: each number is counted over all the cases of one run, then the lowest and the highest run are given. `cost_usd` is the sum of all tries of all runs. `missed_displayed` is said in S-3. The two that are null are so when there is no case, or for `share_found` no high or medium defect on a sheet.
+- `scoreVersions` — `(input: { comparison, cases: readonly case[], runs: readonly trial[], labels: labels | null }) => { readonly versions: readonly { version: <index>, real: Counts, planted: Counts }[] } | { readonly problems }`, pure. `Counts` is `{ found: Tally, missed: Tally, false: Tally, new: Tally, share_found: Spread | null, false_a_case: Spread | null, missed_displayed: Spread, verdicts: { right: Spread, wrong: Spread, none: Spread }, cost_usd: number }`. `Tally` is `{ total: Spread, by_class: { <class>: Spread }, by_severity: { high: Spread, medium: Spread, low: Spread }, by_first_seen: { first_review: Spread, later: Spread } | null }`, where `by_first_seen` is null for `false` and `new`, and a class without a count is absent. Class and severity are those of the defect in `found` and `missed`, and those of the finding in `false` and `new`. `Spread` is `{ low, high }`: each number is counted over all the cases of one run, then the lowest and the highest run are given. `cost_usd` is the sum of all tries of all runs. `missed_displayed` is said in S-4. The two that are null are so when there is no case, or for `share_found` no high or medium defect on a sheet.
 - `comparison` — file `comparisons/<id>/comparison.json` in the folder of the records, written once, before the first trial: `{ format: 1, id, started_at, main: <commit>, gate_sha256: <print of review.gate> | null, set_commit: <commit>, set_cases: [<id of each real case of the set>], cases: [<id>], runs: <number of runs>, versions: [{ text: <commit>, text_sha256, schema_sha256, model: <full name asked>, effort, mode }] }`. A version is named by its index in `versions`. No count is in it: `scoreVersions` computes them from the files each time.
 - `trial` — file `runs/<run>-<version>-<case>-<try>.json` of a comparison: `{ format: 1, run: <from 1>, version: <index>, case: <id>, try: <from 1>, outcome: ReviewOutcome }`, with its logs beside it, never replaced. The highest `try` counts; the cost is that of all. The model that answered is in `outcome.sessions`.
 - `mode` — `one`, one pass, that is a session and the attempts that follow it; `second-pass`, a second pass that gets the guarantees of the first and not its findings; `joined`, two passes that know nothing of each other. The findings of the last two are joined and numbered again. Only a comparison may use the last two, until a decision.
-- `joinReviews` — `(first, second) => review file`, pure, in `src/check/review-session.ts`: one review file from two, with the findings numbered again.
+- `joinReviews` — `(first, second, carried: readonly Finding[]) => review file`, pure, in `src/check/review-session.ts`: one review file from two, with the findings numbered again and the result of each file computed again. `carried` are the findings open in the last record.
+- `reviewSettings` — `(value: unknown, kind: "code" | "documents") => settings | { readonly problems }`, pure, and `sessionCommand` — `(settings, paths) => { args, env }`, pure, both in `src/check/review-session.ts`.
+- `lintReview` — `(input: { repo: <path>, input: <path>, review: <path> }) => Promise<{ readonly not_reviewed: number } | { readonly problems: readonly Problem[] }>`, io, in `src/cli/review-lint-main.ts`: imports the modules of Node and pure modules that need no package.
 - `memory` — `(journals: readonly ({ pr: number, records: readonly { at, record }[] } | null)[], files: readonly string[], at: <time>) => fact`, pure; null is a journal that cannot be read. The fact has the name `withdrawn-findings`, the command `fx review`, and for value the JSON text of `{ note: "withdrawn before; data, not a rule", journals_left_out: number, findings: [{ pr, class, file, line: number | null, title, problem, reason }] }`: at most 20 findings, the newest record first, whose `where` names one of `files`; `problem` and `reason` are cut at 500 characters, and the oldest are left out while the value is above 80,000; `reason` is the evidence of the recheck that withdrew it. It is one fact of the facts file, so covered by `facts_sha256`. It never changes a result.
 
 ## Data changes
@@ -60,24 +64,36 @@ This request adds to the modules of REQ-068, with the same rule: pure functions 
 - The cost of a review session is in the journal, not in `runs.jsonl`.
 
 ## Stories
-### S-1 — Run one review as a new session in the box, and continue one that did not finish
+### S-1 — Decide by script how a review session ended, what follows it, and how two files become one
 Component: kernel
 Depends on: none
-Interfaces: findings.schema.json, envelope, buildReview, ReviewPorts, SessionState, nextAttempt, joinReviews, runReview, record, review, forbidden objects, PullRequest, journal, displayed, fx review
+Interfaces: findings.schema.json, envelope, buildReview, SessionState, nextAttempt, joinReviews, reviewSettings, record, review, journal
 Predicted files:
 - packages/kernel/playbooks/pull-request-review/findings.schema.json
-- packages/kernel/src/loop/review-inputs.ts
-- packages/kernel/src/check/review-journal.ts
+- packages/kernel/src/check/review-shape.ts
 - packages/kernel/src/check/review-session.ts
+- packages/kernel/src/check/review-journal.ts
+- packages/kernel/src/check/review-subject.ts
+- packages/kernel/src/loop/review-inputs.ts
+- packages/kernel/src/cli/commands/review.ts
+
+### S-2 — Run one review as a new session in the box, and continue one that did not finish
+Component: kernel
+Depends on: S-1
+Interfaces: envelope, buildReview, ReviewPorts, SessionState, nextAttempt, joinReviews, reviewSettings, lintReview, runReview, record, review, forbidden objects, PullRequest, journal, displayed, fx review
+Predicted files:
+- packages/kernel/src/check/review-examine.ts
+- packages/kernel/src/check/review-subject.ts
 - packages/kernel/src/loop/review-box.ts
 - packages/kernel/src/loop/review-run.ts
+- packages/kernel/src/loop/review-pull.ts
 - packages/kernel/src/cli/review-lint-main.ts
 - packages/kernel/src/cli/commands/review.ts
 
-### S-2 — Run the proofs again in the box, and close or withdraw a finding only on their result
+### S-3 — Run the proofs again in the box, and close or withdraw a finding only on their result
 Component: kernel
-Depends on: S-1
-Interfaces: envelope, record, ProofResult, ReplayRequest, replays, replayProofs, closeProblems, proof, recheck, ReviewPorts, runReview, fx review
+Depends on: S-2
+Interfaces: envelope, record, ProofResult, ReplayRequest, replays, replayProofs, closeProblems, proof, recheck, ReviewPorts, runReview, lintReview
 Predicted files:
 - packages/kernel/src/check/review-proof.ts
 - packages/kernel/src/cli/review-replay-main.ts
@@ -85,11 +101,11 @@ Predicted files:
 - packages/kernel/src/loop/review-run.ts
 - packages/kernel/src/loop/review-inputs.ts
 - packages/kernel/src/loop/sandboxed.ts
-- packages/kernel/src/cli/commands/review.ts
+- packages/kernel/src/cli/review-lint-main.ts
 
-### S-3 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
+### S-4 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
 Component: kernel
-Depends on: S-2
+Depends on: S-3
 Interfaces: review set, joinReviews, labels, scoreVersions, comparison, trial, mode, memory, forbidden objects, runReview, fx review
 Predicted files:
 - packages/kernel/src/check/review-compare.ts
@@ -108,8 +124,7 @@ Predicted files:
 - D-7 — A person labels each finding of a comparison; the script proposes a match by place and counts nothing without a label (cites: CODE-002)
 
 ## Risks
-- **How a refusal of the model and a reached ceiling look in the log is not known.** S-1 starts with a probe by hand, and its real logs become test files. Until then an unknown end is `failed`, which never gives a verdict.
-- **S-1 is too large as it is.** It predicts eight files, and the plan allows seven. After the probe, and before the gates, it is cut in two: the pure part (AC-1 to AC-3: `review-session.ts`, the schema, the inputs, the journal) and the run (AC-4 and AC-5: the box, `fx review run`, the lint entry).
+- **How a refusal of the model looks in the log is known from the engine only**: the probe could not produce one. A refusal that looks different is `failed`, which never gives a verdict either; only the second try with the other model is lost.
 - **A reviewer may find no repair command** for a true defect. The finding then stands on a reading, stays blocking when it is high, and is closed by a new reviewer with a quote.
 - **The branch `review-set` is public.** A future model may have read it. The counts for cases older than a model are to be read with that in mind.
 - **The version of Claude Code in the box and its flags** can change what the log holds. The start event is checked, and a session that differs gives no verdict.

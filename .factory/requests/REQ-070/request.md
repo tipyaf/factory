@@ -8,7 +8,7 @@ components: [kernel]
 rules: [CODE-002, CODE-004, TST-004, TST-005]
 ---
 ## Need
-**DRAFT, 2026-12-24: no gate has passed on this text. Its gates are paid right before its build, after the probe of S-1.** Second part of UN-38 and of lot 3.15. REQ-068 gives a review with a verdict computed by script and its kept records, used by hand. Three things are still missing:
+Second part of UN-38 and of lot 3.15. REQ-068 gives a review with a verdict computed by script and its kept records, used by hand. Three things are still missing:
 - a person starts each session of the reviewer, watches its cost, and starts it again when it was cut off;
 - a finding is closed on what the reviewer wrote: nobody runs its proof again;
 - nobody knows how many defects a version of the review text finds, or whether a new one is better.
@@ -26,16 +26,17 @@ rules: [CODE-002, CODE-004, TST-004, TST-005]
 - Posting a finding on GitHub: never (R-PR-3).
 
 ## Stories
-- S-1 — Run one review as a new session in the box, and continue one that did not finish
-- S-2 — Run the proofs again in the box, and close or withdraw a finding only on their result
-- S-3 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
+- S-1 — Decide by script how a review session ended, what follows it, and how two files become one
+- S-2 — Run one review as a new session in the box, and continue one that did not finish
+- S-3 — Run the proofs again in the box, and close or withdraw a finding only on their result
+- S-4 — Compare two versions of the review on the fixed set, and remember the withdrawn findings
 
 ## Notes
 **Design step skipped**: this request changes no screen.
 
-**Stories in mind** (the planner writes the list, with these three and this numbering; all of component `kernel`): S-1 depends on none, S-2 on S-1, S-3 on S-2. They were S-3, S-4 and S-5 of REQ-068 until the cut of 2026-12-24 (ruling of the orchestrator). Each was refused twice there, for reasons that this text settles; no gate has read the corrections. The refusals are in `.factory/state/gates.jsonl`, under the old numbers.
+**Stories in mind** (the planner writes the list, with these four and this numbering; all of component `kernel`): S-1 depends on none, S-2 on S-1, S-3 on S-2, S-4 on S-3. S-1 and S-2 were S-3 of REQ-068 until the cut of 2026-12-24 (ruling of the orchestrator), and S-3 and S-4 were its S-4 and S-5. The refusals of that time are in `.factory/state/gates.jsonl`, under the old numbers; this text settles each of them.
 
-**Before the gates**: the probe of S-1, by hand; then S-1 is cut in two, since it predicts one file more than the plan allows (`PLAN_FILES_COUNT`, the one known problem of `fx spec check` here), and is read again with the logs of the probe, and the three stories with REQ-068 as it was built.
+**The probe**, by hand in the box on 2026-12-25: how a session that finished, was cut, reached its ceiling or asked for an unknown model looks in its log. S-1 holds the result. No refusal of the model could be produced; its events are known from the engine only.
 
 **Rulings of the orchestrator**, 2026-12-24: the new review is an addition, never a replacement, until a new measure on known pull requests; the threshold is recorded on `main` **before** that measure. It is a named setting without a value here; the comparison keeps its print. Without it, REQ-069 would have to pay for the measure a second time.
 
@@ -43,11 +44,11 @@ rules: [CODE-002, CODE-004, TST-004, TST-005]
 
 | Lesson | Guarantee | Story |
 |---|---|---|
-| T4. It stops after 2 to 5 findings, whatever the size | Measured, not chosen: a second pass that gets the guarantees and not the findings, and two sessions whose findings are joined | S-3 |
-| T6. A normal state of the records was reported as a defect | The runner gives it as a fact | S-1 |
-| T8. No installed copy when the change touches the dependencies | The reviewer is told what it cannot prove, or the copy is installed from the lockfile of the head, confined | S-1 |
-| T9. The sheets could not say what kind of defect was missed | Each defect of a sheet has its origin and its kind; the expected verdict is computed by the rule of the review itself | S-3 |
-| T10. The model that answered was not the one asked | The record holds the model that answered. Two versions are compared on the same one only | S-1, S-3 |
+| T4. It stops after 2 to 5 findings, whatever the size | Measured, not chosen: a second pass that gets the guarantees and not the findings, and two sessions whose findings are joined | S-4 |
+| T6. A normal state of the records was reported as a defect | The runner gives it as a fact | S-2 |
+| T8. No installed copy when the change touches the dependencies | The reviewer is told what it cannot prove, or the copy is installed from the lockfile of the head, confined | S-2 |
+| T9. The sheets could not say what kind of defect was missed | Each defect of a sheet has its origin and its kind; the expected verdict is computed by the rule of the review itself | S-4 |
+| T10. The model that answered was not the one asked | The record holds the model that answered. Two versions are compared on the same one only | S-1, S-2, S-4 |
 
 **No verdict**, beside the cases of REQ-068: a model that declined, a session that failed. It is never a GO, and never a NO-GO that the developer must answer.
 
@@ -62,12 +63,12 @@ rules: [CODE-002, CODE-004, TST-004, TST-005]
 
 Not guarded against:
 - a person or an agent who writes the review text after reading the branch `review-set`: the brief of that work forbids it, no script does;
-- a sentence of the reviewer that is false, and a line displayed but not understood: the measure of S-3 counts them, nothing prevents them.
+- a sentence of the reviewer that is false, and a line displayed but not understood: the measure of S-4 counts them, nothing prevents them.
 
-**Dependencies with other work.** REQ-068 on `main`. S-1 and S-2 use the box functions that PR #220 and then REQ-067 S-3 change (`packages/kernel/src/loop/box-ci.ts`): they start after both merges. Lot 3.5 changes the same folder and comes after this one.
+**Dependencies with other work.** REQ-068 and REQ-067, both on `main`. Lot 3.17 changes the box for Linux and is merged before the build. Lot 3.5 changes the same folder and comes after this one.
 
-**Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the review text with T4 and the variable `MINUTES`, before the first real run of S-1; the section `review` of `.factory/project.yaml`; the branch `review-set` with its cases and sheets, and a branch `review-planted/<id>` for the head of each planted case.
+**Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the four logs of the probe for the tests of S-1, before its build; the review text, before the first real run of S-2: T4, the variable `MINUTES`, the file `guarantees.json` instead of the stop at step 1, `left.json` and `joined.json`, and a clone without history (today it says "the full history", and uses `git log`); the section `review` of `.factory/project.yaml`; the branch `review-set` with its cases and sheets, and a branch `review-planted/<id>` for the head of each planted case.
 
-**Cost.** Kernel runs: 3 stories, at most 18 USD, and gates 2 to 3. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure.
+**Cost.** Kernel runs: 4 stories, at most 20 USD, and gates 4 to 8. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure.
 
 Items this request cites: SEC-001, SEC-011, SEC-012, SEC-061, SEC-089, SEC-092, SEC-093, SEC-095, SEC-098, SEC-135.
