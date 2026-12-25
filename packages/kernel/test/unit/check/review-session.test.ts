@@ -319,6 +319,25 @@ describe("REQ-070/S-1 the settings and the command of a session", () => {
     expect(rules.filter((rule) => /^(?:Write|Edit|WebFetch|WebSearch)\b/.test(rule))).toEqual([]);
   });
 
+  it("REQ-070/S-1/AC-3 has every protection of the review that runs in the box today", () => {
+    const paths = { ...PATHS, installed: "/box/review/installed" };
+    const { args, env } = sessionCommand({ model: MODEL, effort: "high", session_usd: 5 }, paths);
+    expect(args).toEqual(expect.arrayContaining(["--safe-mode", "--restricted", "--no-chrome"]));
+    expect(valuesOf(args, "--permission-prompts")).toEqual(["none"]);
+    expect(valuesOf(args, "--add-dir")).toEqual([paths.repo, paths.input, paths.installed]);
+    expect(valuesOf(command().args, "--add-dir")).toEqual([PATHS.repo, PATHS.input]);
+    expect(env["CLAUDE_CODE_DISABLE_ARTIFACT"]).toBe("1");
+
+    // A session must not read the folder of another one, which lies in the temporary folder of the box too.
+    const { sandbox, permissions } = JSON.parse(args[args.indexOf("--settings") + 1] ?? "{}") as SandboxSettings;
+    const { denyRead, allowRead, allowWrite, denyWrite } = sandbox.filesystem;
+    expect(denyRead).toEqual(expect.arrayContaining(["~/", "/tmp", "/var/tmp"]));
+    expect(allowRead).toEqual(expect.arrayContaining([paths.repo, paths.input, paths.installed]));
+    expect(allowWrite).toEqual([paths.cwd, paths.tmp]);
+    expect(denyWrite).toEqual([paths.repo, paths.input, paths.installed]);
+    expect(permissions?.deny).toEqual(["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent"]);
+  });
+
   it("REQ-070/S-1/AC-3 gives an environment that copies nothing from the caller", () => {
     const { env } = command();
     const others = Object.keys(env).filter((key) => !key.startsWith("CLAUDE_CODE_"));
