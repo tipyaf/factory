@@ -260,7 +260,7 @@ These folders stay on your computer:
 
 Tried on Ubuntu 24.04 arm64. On x86_64, not tried, the QEMU packages have other names (`qemu-system-x86`, `ovmf`).
 
-The computer needs KVM (`ls /dev/kvm` prints the name), about 6 CPUs, 8 GB of RAM and 30 GB of disk free for the box.
+The computer needs KVM (`ls /dev/kvm` prints the name), about 6 CPUs, 8 GB of RAM and 30 GB of disk free for the box. With less memory, see [A smaller box](#a-smaller-box) before step 4.
 
 1. QEMU, its firmware, and `jq`, which `box-up.sh` uses to update a box:
    ```bash
@@ -285,11 +285,29 @@ The computer needs KVM (`ls /dev/kvm` prints the name), about 6 CPUs, 8 GB of RA
    box/host/box-status.sh
    ```
 
-The rest of this page applies as it is: the firewall canary, the sign-in, the daily commands. Two things differ from a Mac, and `box-up.sh` sets both: the machine is QEMU instead of `vz`, and Lima's own name server is off. QEMU then answers the box's DNS at the same address, `192.168.5.3`, and asks the name server of your computer, so the firewall of the box has the same rules on both.
+The rest of this page applies as it is: the firewall canary, the sign-in, the daily commands. One thing does not work from a Linux computer yet: [the token of the CI in the box](#ci-in-the-box). `box-up.sh --status-token` ends with `encrypting the token to the inbox key failed. Nothing was changed.`, because the `base64` of Linux cuts the encrypted text into lines and the script accepts one line only. The token goes nowhere.
+
+Two things differ from a Mac, and `box-up.sh` sets both: the machine is QEMU instead of `vz`, and Lima's own name server is off. QEMU then answers the box's DNS at the same address, `192.168.5.3`, and asks the name server of your computer, so the firewall of the box has the same rules on both.
 
 If `box-up.sh` ends with `its recipe did not finish`, it prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
 
 If it says that `limactl start` stopped waiting after 10 minutes, the computer or its connection is slow and the recipe may still be running: wait, then run `box/host/box-status.sh`. The box is ready when it shows the recipe version of `box/versions.env`.
+
+### A smaller box
+
+With less free memory than the box asks for (8 GB), it does not start, and `~/.lima/factory/ha.stderr.log` says `cannot set up guest memory: Cannot allocate memory`. **Before the first** `box/host/box-up.sh`, put these two lines in `~/.lima/_config/override.yaml` (make the folder and the file if they are missing):
+
+```yaml
+cpus: 2
+memory: "2500MiB"
+```
+
+Two limits:
+
+- Lima applies this file to **every** Lima machine of the computer, not to the box alone.
+- This size is enough to install the box, as tried on a 4 GB machine. It is not enough to run the factory's checks: they need the full size.
+
+To go back to the full size, remove the two lines, then run `box/host/box-up.sh` again.
 
 ## VPS
 
@@ -307,12 +325,12 @@ On a KVM machine with Ubuntu 24.04. Tried on a blank virtual machine, not on a r
    install -d -m 700 -o dev -g dev /home/dev/.ssh
    install -m 600 -o dev -g dev id_ed25519.pub /home/dev/.ssh/authorized_keys
    ```
-   Do not copy root's own `authorized_keys`: on many images its line only prints a message and closes the session. The recipe refuses a key with options for that reason.
+   Do not copy root's own `authorized_keys`: on many images its line only prints a message and closes the session. The recipe refuses a key with options for that reason, and a type of key that Ubuntu 24.04 no longer accepts (`ssh-dss`).
 3. Still as root, run the recipe. **Keep this session open.**
    ```bash
    cd box && set -a && . ./versions.env && set +a && bash ./install.sh
    ```
-   It ends with `recipe version 6 applied`. Without a usable key for `dev`, on a machine never set up, it stops before any change and says what is missing.
+   It ends with `recipe version 7 applied`. Without a usable key for `dev`, on a machine never set up, it stops before any change and says what is missing.
 4. From your computer, in a second terminal, check that you can come back:
    ```bash
    ssh dev@<address> id

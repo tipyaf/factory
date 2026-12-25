@@ -56,6 +56,8 @@ canary() { # name expected actual: the recipe's own root canaries (REQ-048), log
 # user has no key, nobody could log in again. So a machine never set up is refused here, with nothing changed. "Set up" is
 # $SSHD_CONF, a file of root. Later the key is not looked at: authorized_keys belongs to the box user, so an agent could empty
 # it to keep the SSH settings from being written.
+# The key types that the sshd of Ubuntu 24.04 accepts by default (`sshd -T`, pubkeyacceptedalgorithms): not ssh-dss, no certificate.
+ssh_key_types='ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com'
 ssh_key_problem() { # why sshd would let nobody in as the box user; prints nothing when it has a good key
   local home path
   home="$(getent passwd "$BOX_USER" | cut -d: -f6)" || true
@@ -68,8 +70,8 @@ ssh_key_problem() { # why sshd would let nobody in as the box user; prints nothi
       || { echo "$path belongs to another user, or its group or others can write in it"; return 0; }
   done
   # Read as the box user, like sshd. A key with options does not count: the one that cloud images give to root closes the login.
-  runuser -u "$BOX_USER" -- cat "$path" 2>/dev/null | grep -E '^(ssh-|ecdsa-|sk-)' | ssh-keygen -l -f - >/dev/null 2>&1 \
-    || echo "$path holds no valid public key without options that $BOX_USER can read"
+  runuser -u "$BOX_USER" -- cat "$path" 2>/dev/null | grep -E "^($ssh_key_types)[[:blank:]]" | ssh-keygen -l -f - >/dev/null 2>&1 \
+    || echo "$path holds no valid public key without options, of a type that sshd accepts, that $BOX_USER can read"
 }
 if [ ! -e "$SSHD_CONF" ]; then
   key_problem="$(ssh_key_problem)"
@@ -89,7 +91,8 @@ fi
 recipe_stopped() { # exit code
   [ "$1" = 0 ] || evidence "recipe stopped before its end: exit $1, after \"$last_step\""
 }
-trap 'recipe_stopped $?' EXIT
+# A line that cannot be written changes nothing else: not the exit code, nor what a trap does besides.
+trap 'recipe_stopped $? || true' EXIT
 mkdir -p "$STATE" "$CONF"
 # The record is of the last complete provision: taken away here, written back only at the end (step 7). A provision that fails
 # then leaves none and `fx box status` says the box is behind (`limactl start` exits 0 even when this script fails). The old
@@ -519,9 +522,9 @@ fi
 # re-provision always repairs a box whose runs stopped on a leftover. `chmod` and `rm` walk by descriptors and follow no link.
 # The path unit is stopped first, so that no run starts while the recipe works on these folders or rewrites the runner script
 # (REQ-048 N-1); a spool file dropped meanwhile starts a run when the unit starts again, at the end or when the recipe fails.
-path_unit_stopped=0
+path_unit_stopped=0; rc=0
 path_unit_restore() { if [ "$path_unit_stopped" = 1 ]; then path_unit_stopped=0; systemctl start factory-ci.path >/dev/null 2>&1 || true; fi; }
-trap 'recipe_stopped $?; path_unit_restore' EXIT
+trap 'rc=$?; path_unit_restore; recipe_stopped "$rc" || true' EXIT
 if systemctl cat factory-ci.path >/dev/null 2>&1; then
   if systemctl stop factory-ci.path; then path_unit_stopped=1; else log "runner: the path unit could not be stopped"; fi
 fi
