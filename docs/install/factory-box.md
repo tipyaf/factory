@@ -289,6 +289,8 @@ The rest of this page applies as it is: the firewall canary, the sign-in, the da
 
 If `box-up.sh` ends with `its recipe did not finish`, it prints the last lines of `~/.lima/factory/serial.log`, where the whole output of the recipe is.
 
+If it says that `limactl start` stopped waiting after 10 minutes, the computer or its connection is slow and the recipe may still be running: wait, then run `box/host/box-status.sh`. The box is ready when it shows the recipe version of `box/versions.env`.
+
 ## VPS
 
 > **Use a machine made for the box alone, whose console you can open.** The recipe changes the whole machine: only `dev` logs in over SSH, with a key; passwords and root are refused; the user of the provider's image loses `sudo`. After that nobody is root on the machine except through the provider's console.

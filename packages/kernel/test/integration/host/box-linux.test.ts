@@ -31,8 +31,11 @@ interface UpRan {
   readonly template: string;
 }
 
-/** Runs box-up.sh on a host that says it is `system`; the box then answers `version` as its recipe version ("" = no record). */
-async function boxUp(setup: { system: string; version: string; exists?: boolean; logs?: Readonly<Record<string, string>> }): Promise<UpRan> {
+/**
+ * Runs box-up.sh on a host that says it is `system`; the box then answers `version` as its recipe version ("" = no record).
+ * `startFails`: `limactl start` exits 1, as when it stops waiting for the recipe.
+ */
+async function boxUp(setup: { system: string; version: string; exists?: boolean; startFails?: boolean; logs?: Readonly<Record<string, string>> }): Promise<UpRan> {
   const home = await freshDir("fx-box-up-");
   const bin = join(home, "bin");
   const instance = join(home, ".lima", "factory");
@@ -46,6 +49,7 @@ async function boxUp(setup: { system: string; version: string; exists?: boolean;
       'case "$1" in',
       `  list) ${setup.exists === true ? "echo factory" : "true"} ;;`,
       `  create) for a in "$@"; do case "$a" in */factory.yaml) cp "$a" "${home}/template" ;; esac; done ;;`,
+      `  start) exit ${setup.startFails === true ? "1" : "0"} ;;`,
       `  shell) ${setup.version === "" ? "exit 1" : `echo ${setup.version}`} ;;`,
       "esac",
       "exit 0",
@@ -120,6 +124,23 @@ describe("lot 3.17: box-up.sh says when the recipe failed", () => {
         expect(ran.out).not.toContain("boot line");
         expect(ran.out).not.toContain("FACTORY-BOX-INBOX-KEY");
         expect(ran.out).not.toContain("\u001b");
+      }
+    }
+  });
+
+  it("when limactl start gives up, it says that the recipe may go on, prints the logs, and never says up", async () => {
+    // Seen on 2026-12-25 on a busy computer: limactl waits 10 minutes, then "did not receive an event with the `running` status".
+    const logs = { "serial.log": "[  234.1] cloud-init[1335]: [factory-box] apt: installing packages\n" };
+    for (const exists of [false, true]) {
+      for (const version of ["", await repositoryVersion()]) {
+        const ran = await boxUp({ system: "Linux", version, exists, startFails: true, logs });
+        expect(ran.exit, ran.out).toBe(1);
+        expect(ran.out).not.toContain("is up");
+        expect(ran.out).toContain("the recipe may still be running");
+        expect(ran.out).toContain(`recipe version ${await repositoryVersion()}`);
+        expect(ran.out).toContain("ha.stderr.log");
+        expect(ran.out).toContain("[factory-box] apt: installing packages");
+        expect(ran.calls.filter((call) => call.startsWith("shell|"))).toHaveLength(0);
       }
     }
   });
