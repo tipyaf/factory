@@ -3,9 +3,10 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symli
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ReplayRun } from "../../../src/check/review-shape.ts";
 import { replayRuns } from "../../../src/cli/review-replay-main.ts";
+import { removeLocked } from "../../support/locked-folders.ts";
 import { git } from "../../support/story-repo.ts";
 
 /**
@@ -196,5 +197,42 @@ describe("REQ-070/S-3 the proofs of a review, run again", () => {
       expect(refused, name).toMatchObject({ result: "cannot tell" });
       expect(control, control?.output).toMatchObject({ result: "gone" });
     }
+  });
+
+  it("REQ-070/S-3/AC-3 removes the copy and gives a result when a command leaves a folder that is read only", async () => {
+    const { folder, replay } = await cloned("locked");
+    // What a run leaves by mistake is in this folder, so the test can remove it.
+    const own = join(parent, "own");
+    await mkdir(own);
+    vi.stubEnv("TMPDIR", own);
+    try {
+      const [ran] = await replay([{ command: "mkdir -p d/e && touch d/f d/e/f && chmod 555 d/e d && pwd", state: "head" }]);
+      expect(ran, ran?.output).toMatchObject({ result: "gone", exit: 0 });
+      const copy = ran?.output.trimEnd() ?? "";
+      expect(copy).toMatch(/^\//);
+      expect.soft(existsSync(copy), copy).toBe(false);
+
+      const change = 'mkdir "$TMPDIR/d" && touch "$TMPDIR/d/f" && chmod 555 "$TMPDIR/d" && echo repaired > new.txt';
+      const [repaired] = await replay([{ command: '[ -z "$(ls -A "$TMPDIR")" ] && test -f new.txt', state: { change } }]);
+      expect(repaired, repaired?.output).toMatchObject({ result: "gone", exit: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+      for (const place of [own, folder]) removeLocked(place);
+    }
+  });
+
+  it("REQ-070/S-3/AC-1 counts a repair that changes only the mode of a file as one that changes this file", async () => {
+    const { replay } = await cloned("modes");
+    const command = "test -x source.txt";
+    const repair = "chmod +x source.txt";
+    const runs = await replay([
+      { command, state: "head" },
+      { command, state: { change: repair } },
+      { command, state: { change: repair, files: ["source.txt"] } },
+      { command, state: { change: repair, files: ["other.txt"] } },
+      // The mode that the file has already is no change.
+      { command: "true", state: { change: "chmod -x source.txt" } },
+    ]);
+    expect(runs.map((ran: ReplayRun) => ran.result)).toEqual(["still there", "gone", "gone", "cannot tell", "cannot tell"]);
   });
 });

@@ -26,6 +26,7 @@ import {
   SOUND,
   triedAll,
   withRun,
+  type RunRepo,
 } from "../../support/review-run.ts";
 import { git } from "../../support/story-repo.ts";
 
@@ -38,6 +39,8 @@ const REPAIR = `echo "# Guide" > ${GUIDE_FILE}`;
 /** It fails while the defect is there. It prints much, then a secret that its own text does not hold. */
 const COMMAND = `seq 1 3000; printf '%s_%s\\n' ${GITHUB_SECRET.split("_").join(" ")}; ! grep -q "whole or not" ${GUIDE_FILE}`;
 const SOUND_PROOF: Json = { command: COMMAND, exit: 1, output: "", harmless: { after: REPAIR } };
+/** Its harmless state is the merge base. */
+const BASE_PROOF: Json = { command: `! grep -q "whole or not" ${GUIDE_FILE}`, exit: 1, output: "", harmless: { on: "base" } };
 const FALSE_PROOF: Json = { command: "false", exit: 1, output: "", harmless: { after: REPAIR } };
 
 /** Round 1: the high finding `R1-1` on the guide, with this proof. */
@@ -58,6 +61,36 @@ const corrected = (repo: PullRepo, head: string): Promise<string> => answer(repo
 
 const given = (session: SessionSeen | undefined, name: string): Json[] => JSON.parse(session?.input[name] ?? "null") as Json[];
 const records = async (repo: PullRepo): Promise<string[]> => (await journalInShort(repo)).filter((line) => line.startsWith("record"));
+
+/** Gives the pull request a tip that does not hold its earlier commits, as a forced push does. */
+async function leaveOut(repo: PullRepo): Promise<string> {
+  const author = repo.path("author");
+  await git(["branch", "rewritten", "main"], author);
+  const tip = await commitOnBranch(author, guide(DEFECT), "rewritten");
+  await git(["push", "-q", "origin", `+rewritten:refs/pull/${String(PR)}/head`], author);
+  await repo.pull({ headRefOid: tip });
+  return tip;
+}
+
+/** A trial on the head of the pull request, which `move` changes at the end of the session. */
+async function trialMoved(repo: RunRepo, move: (repo: PullRepo) => Promise<string>): ReturnType<typeof runReview> {
+  const { root, head } = repo;
+  await git(["fetch", "-q", "origin", `refs/pull/${String(PR)}/head`], root);
+  const main = await git(["rev-parse", "origin/main"], root);
+  vi.stubEnv("FX_REVIEW_RECORDS", repo.records);
+  vi.stubEnv("FX_GH_BIN", repo.path("gh"));
+  const ports = repo.ports() as Parameters<typeof runReview>[2];
+  const run: typeof ports.run = async (script, args, seconds) => {
+    const ran = await ports.run(script, args, seconds);
+    if (args.includes(ports.claude)) await move(repo);
+    return ran;
+  };
+  const { model, effort, minutes, session_usd: session, total_usd: total } = SETTINGS;
+  const limits = { minutes, session_usd: session, total_usd: total, other_model: OTHER_MODEL };
+  const target = { trial: { main, head, text: main, title: TITLE, description: "Four documents.", from: { pr: PR } } };
+  const input: object = { target, model, effort, mode: "one", limits };
+  return runReview(root, input as Parameters<typeof runReview>[1], { ...ports, run });
+}
 
 beforeEach(() => {
   vi.stubEnv("FX_AGENT_RUN", undefined);
@@ -168,6 +201,24 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
         expect(last["replays"]).toHaveLength(fault === null ? 0 : 1);
       });
     }
+
+    // The correction merges `main`: the proof that was never run still has the merge base of the head where it was written.
+    await withRun({ acts: [finds(BASE_PROOF), SOUND] }, async (repo) => {
+      const outcome = await repo.start({ fault: "no proofs" });
+      expect(outcome.code, outcome.said).toBe(1);
+      const { merge_base: written } = (await lastRecord(repo))["envelope"] as { merge_base: string };
+      await repo.push("main", { "docs/other.md": "# Other\nOf main.\n" });
+      await git(["checkout", "-q", "change"], repo.path("author"));
+      await git(["merge", "-q", "--no-edit", "main"], repo.path("author"));
+      const head = await repo.push("change", guide(FIX));
+      expect(await git(["merge-base", "main", head], repo.path("author"))).not.toBe(written);
+      await corrected(repo, head);
+      const before = (await repo.calls()).length;
+      await repo.start({ head, fault: "no proofs" });
+      // The first merge base that the box gets in round 2 is the one of the old head.
+      const bases = (await repo.calls()).slice(before).flatMap((call) => ("files" in call && call.files["base"] !== undefined ? [call.files["base"].trim()] : []));
+      expect(bases[0]).toBe(written);
+    });
   });
 
   it("REQ-070/S-3/AC-4 replays a list of proofs on a head without a session nor a line in the journal", async () => {
@@ -255,6 +306,20 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
       expect(await repo.sessions()).toHaveLength(1);
       expect(await proofsAsked(repo)).toEqual([]);
     });
+
+    // The pull request of a trial moves during the session: its new tip leaves the head out, or comes after it.
+    for (const [name, move, codes] of [
+      ["a tip without the head", leaveOut, ["REVIEW_FOREIGN"]],
+      ["one more commit", (repo: PullRepo) => repo.push("change", { "docs/later.md": "Later.\n" }), []],
+    ] as const) {
+      await withRun({ acts: [finds(SOUND_PROOF)] }, async (repo) => {
+        const { record, problems } = await trialMoved(repo, move);
+        expect(await repo.sessions(), name).toHaveLength(1);
+        expect(problems.map(({ code }) => code), name).toEqual(codes);
+        if (codes.length > 0) expect([record, await proofsAsked(repo)], name).toEqual([null, []]);
+        else expect(record, name).toMatchObject({ envelope: { trial: true, head: repo.head }, replays: [{ id: "R1-1", head: repo.head, accepted: true }] });
+      });
+    }
   });
 
   it("REQ-070/S-3/AC-4 withdraws a high finding on a proof that breaks a file of the finding, and keeps it open for another one", async () => {
