@@ -40,6 +40,7 @@ const TABLE: Readonly<Record<string, Classified>> = {
   request: { bare: "guarded", first: all("guarded", ["run", "check", "fix", "accept", "pr"]) },
   state: { bare: "guarded", first: all("guarded", ["sync"]) },
   "red-check": { bare: "guarded", first: all("guarded", ["REQ-010/S-1"]) },
+  review: { bare: "guarded", first: all("guarded", ["prepare", "lint", "check"]) },
 };
 
 function classOf(line: string): Class {

@@ -73,6 +73,12 @@ Found by grepping `packages/kernel/src` and `scripts` for every key name at `a47
 - `runner.egress` — the hosts a container run may reach (REQ-061/S-4), read by the same function from the same file: a list of `<host>:<port>`, compared exactly, with no wildcard, no address and no default. The value to write is `["api.anthropic.com:443"]` alone. Another form is `RUNNER_CONFIG_INVALID`; without a list, or with an empty one, a container run is refused with `CONTAINER_EGRESS_EMPTY`. The kernel's proxy is the only way out of a container: it accepts `CONNECT` alone, refuses a name with an address that is not public, does not open TLS, and writes one line per request in `.fx/egress/<run name>.jsonl` of the main checkout (time, run, host, port, allowed, reason; 10,000 lines per run at most, removed after 30 days). A proxy that cannot listen, log or be closed is `CONTAINER_PROXY`. A `direct` run does not use it.
 - `agents.<name>.runner` — `direct` (default) or `container` (REQ-061/S-2), read by the same function from the same file. Another value, an unknown key of an agent, or a `runner` under a name that is not an agent of the kernel is `AGENT_RUNNER_INVALID`; `verifier: container` is `AGENT_RUNNER_VERIFIER`. Any of them starts no agent. An agent set to `container` that cannot start in one is refused with a `CONTAINER_*` code: it is never started `direct` instead. A component whose `path` leaves the worktree (`..`) is one of these refusals (`CONTAINER_WORKDIR`). A run as uid 0 (root) is refused too (`CONTAINER_START`). When the proxy or the run folder of a finished run cannot be cleaned, the run is recorded with its cost first, then the step fails with `CONTAINER_PROXY` or `CONTAINER_LEFTOVER`; after `CONTAINER_LEFTOVER` the next start tries the removal again and starts no agent while it fails.
 
+## Environment variable of the review records
+
+| Variable | Read by | Value |
+|---|---|---|
+| `FX_REVIEW_RECORDS` | `fx review` without `--trial`, but not `lint` (REQ-068) | The absolute path of the folder that keeps the records of the reviews. It has no default. The folder exists already, is not a link, is not inside a git work tree and gives no right to other users (mode `0700`); otherwise the command stops with `REVIEW_RECORDS_FOLDER`, exit code 2. The kernel does not back it up: put it where the backup of the machine reads it. |
+
 ## Appendix — commands
 
 Run at `origin/main` `a47e406` (read-only):
