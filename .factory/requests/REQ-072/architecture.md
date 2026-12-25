@@ -72,7 +72,7 @@ Predicted files:
 
 ### S-4 — Each cause of an alert is named once, with figures and proposals
 Component: core
-Depends on: S-3
+Depends on: S-3, S-1
 Interfaces: alertsOf, core alerts, groupOf, limitsOf, alertThreshold
 Predicted files:
 - packages/core/src/rules/alerts.ts
@@ -89,6 +89,7 @@ Predicted files:
 - packages/core/src/rules/ledger.ts
 - packages/core/src/rules/boundary.ts
 - packages/core/src/import/errors.ts
+- packages/core/src/import/facts.ts
 - packages/core/src/cli/main.ts
 
 ### S-6 — The factory names a model that makes too many errors
@@ -104,7 +105,7 @@ Predicted files:
 - packages/core/src/import/alerts.ts
 
 ## Decisions
-- D-1 — Alerts, the ledger and the rates are computed by pure rules from the records at each call; nothing is stored or closed by hand, except a finding that a correction names (cites: CODE-004, ADR-0028)
+- D-1 — Alerts, the ledger and the rates are computed by pure rules from the records at each call; nothing is stored or closed by hand, except a finding, a gate entry or a correction entry that a correction names (cites: CODE-004, ADR-0028)
 - D-2 — One alert formula in the kernel, used at two levels, and one rule for a usage window; `core` imports both (cites: CODE-002, ADR-0028)
 - D-3 — Runs are compared only in the same project, request type, step, agent, stack and size; a missing fact makes no comparison (cites: ADR-0047)
 - D-4 — An unknown limit is its own answer, never "no limit" (cites: CODE-002)

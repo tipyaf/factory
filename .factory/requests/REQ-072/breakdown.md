@@ -20,7 +20,7 @@ Needs: N-3
 
 ### S-4 — Each cause of an alert is named once, with figures and proposals
 Component: core
-Depends on: S-3
+Depends on: S-3, S-1
 Needs: N-4
 
 ### S-5 — Every error stays open until evidence closes it

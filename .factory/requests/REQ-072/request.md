@@ -62,13 +62,14 @@ The lot also pays one debt of the [W2 review](../../../docs/bootstrap/reviews/W2
 - Anything sent or run on a schedule: lot 3.5 and W4.
 - A usage-limit pause for the gate verifier, the spec writer, the planner, the architect and the designer: today only the story loop writes `paused`.
 
-**Known limit.** A usage limit belongs to an account, but it is read per project from run records. No record names the provider, the plan or the account. No answer is "no limit": a limit that no run reports is unknown.
+**Known limit.** A usage limit belongs to an account, but it is read per project from run records. No record names the provider, the plan or the account. No answer is "no limit": a limit that no run reports is unknown. A refused run with no utilization stays `unknown`; the ledger shows the failed run.
 
 **For the user to decide** (each one is what the stories do, and is recommended):
 - U-1: a person's correction that names the entry and an existing commit closes a finding. Recommended: yes.
 - U-2: the weekly window is `near` at 95 %, not 90 %. Recommended: yes.
 - U-3: limits are known only when the engine reports them, else unknown. Recommended: this is enough for P-13.
 - U-4: a long or costly run is an alert, not an error of its model. Recommended: yes.
+- U-5: unanswered advisory review remarks are kept in the ledger as `advisory`, outside the open list, until a correction names them. Recommended: yes.
 
 **Limits of P-1.** P-1 names "CI red" as a failure signal: hosted CI, box CI and pull request review results enter the ledger only with lot 3.10. The factory warns "on its own" only once the service of lot 3.5 starts the import; until then a person runs `core import` and the command.
 
@@ -78,7 +79,7 @@ The lot also pays one debt of the [W2 review](../../../docs/bootstrap/reviews/W2
 
 **Alert levels.** One formula, the one of `packages/kernel/src/measure/thresholds.ts`, at two levels: immediate (median + 4 × the larger of the median absolute deviation and half the median, as today) and digest (median + 2 × the larger of that deviation and a quarter of the median). The kernel's own alerts do not change.
 
-**Build order.** S-1 and S-2 depend on nothing. S-3 follows S-2, S-4 follows S-3, S-5 follows S-4 and S-2, S-6 follows S-5.
+**Build order.** S-1 and S-2 depend on nothing. S-3 follows S-2, S-4 follows S-3 and S-1, S-5 follows S-4 and S-2, S-6 follows S-5.
 
 **Mutation score of the core rules** (W2-debt row A2-O-10). Before the first build, a person runs `node_modules/.bin/stryker run --mutate 'packages/core/src/rules/*.ts'` once; it blocks nothing. The score and the survivors go in the pull request of the first story and here. A survivor in a file that a story changes is killed by the tests of that story; the others go to the close-out of W3 (lot 3.11).
 
