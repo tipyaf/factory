@@ -3,7 +3,16 @@ import { isDeepStrictEqual } from "node:util";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { Actor } from "../state/records.ts";
-import { conform, type Answer, type Finding, type OpenFinding, type ReviewRecord, type ReviewResult } from "./review-shape.ts";
+import {
+  conform,
+  SESSION_STATES,
+  type Answer,
+  type Finding,
+  type OpenFinding,
+  type ReviewRecord,
+  type ReviewResult,
+  type SessionState,
+} from "./review-shape.ts";
 import { decide, type Decision } from "./review-verdict.ts";
 
 export interface Kept {
@@ -56,7 +65,16 @@ export interface DecisionEntry extends Line, Decision {
   readonly reason: string;
 }
 
-export type Entry = AttemptEntry | RecordEntry | AnswersEntry | DecisionEntry;
+export interface AttemptEndEntry extends Line {
+  readonly kind: "attempt-end";
+  readonly round: number;
+  readonly attempt: number;
+  readonly state: SessionState;
+  readonly cost_usd: number | null;
+  readonly model: string | null;
+}
+
+export type Entry = AttemptEntry | AttemptEndEntry | RecordEntry | AnswersEntry | DecisionEntry;
 
 const REASON_LEAST = 20;
 const NAME_LEAST = 2;
@@ -94,6 +112,13 @@ const isFindingName: Check = (value) => isObject(value) && isText(value["id"]) &
 const COMMON: Readonly<Record<string, Check>> = { format: oneOf(1), seq: isCount, at: isText, kind: isText, previous: orNull(isText) };
 const OF_ROUND: Readonly<Record<string, Check>> = { round: isCount, attempt: isCount, head: isText };
 const SHAPES: Readonly<Record<Entry["kind"], Readonly<Record<string, Check>>>> = {
+  "attempt-end": {
+    round: isCount,
+    attempt: isCount,
+    state: oneOf(...SESSION_STATES),
+    cost_usd: orNull((value) => typeof value === "number" && value >= 0),
+    model: orNull(isText),
+  },
   attempt: { ...OF_ROUND, envelope: isKept, inputs: listOf(isKept) },
   record: { ...OF_ROUND, record: isKept, report: isKept, logs: listOf(isKept), schema: isKept },
   answers: { head: isText, answers: listOf((value) => isFindingName(value) && isObject(value) && oneOf("corrected", "disputed", "left")(value["answer"])) },
@@ -175,6 +200,13 @@ export function resultOfNew(record: ReviewRecord, entries: readonly Entry[]): Re
   return computed(record, record.envelope.head, entries, recordsOf(entries).map((entry) => entry.content));
 }
 
+/** A record kept with an older schema: a key that it has not is an empty list or null. */
+function withNewKeys(record: ReviewRecord): ReviewRecord {
+  const kept: Partial<ReviewRecord> = record;
+  const unset = { model: null, effort: null, mode: null, limit_minutes: null, replays_sha256: null, since_sha256: null };
+  return { ...record, sessions: kept.sessions ?? [], replays: kept.replays ?? [], model: kept.model ?? null, envelope: { ...unset, ...record.envelope } };
+}
+
 /** The record of a `record` line read with its own schema and with its result computed again, else why it is wrong. */
 function recordContent(
   line: Omit<RecordEntry, "content">,
@@ -184,7 +216,7 @@ function recordContent(
   const read = (file: Kept): unknown => parsed(Buffer.from(files.get(file.name) ?? new Uint8Array()).toString("utf8"));
   const checked = conform(read(line.schema), "record", read(line.record));
   if ("problems" in checked) return { why: "its record does not fit its schema" };
-  const content = checked.value as ReviewRecord;
+  const content = withNewKeys(checked.value as ReviewRecord);
   const { round, attempt, head } = content.envelope;
   if (round !== line.round || attempt !== line.attempt || head !== line.head) return { why: "its record is of another attempt" };
   const previous = recordsOf(before).map((entry) => entry.content);
@@ -322,7 +354,11 @@ export function openAttempt(entries: readonly Entry[], head: string): { readonly
   const attempt = entries.findLast((entry) => entry.kind === "attempt");
   if (attempt === undefined) return refused("REVIEW_ATTEMPT", "there is no attempt: run `fx review prepare`");
   if (attempt.head !== head) return refused("REVIEW_ATTEMPT", `the last attempt is for ${attempt.head}: run \`fx review prepare\``);
-  if (entries.slice(entries.indexOf(attempt)).some((entry) => entry.kind === "record")) return refused("REVIEW_ATTEMPT", "the last attempt has its record already");
+  const later = entries.slice(entries.indexOf(attempt));
+  if (later.some((entry) => entry.kind === "record")) return refused("REVIEW_ATTEMPT", "the last attempt has its record already");
+  if (later.some((entry) => entry.kind === "attempt-end" && entry.round === attempt.round && entry.attempt === attempt.attempt)) {
+    return refused("REVIEW_ATTEMPT", "the last attempt has its end already: run `fx review prepare`");
+  }
   return { attempt };
 }
 

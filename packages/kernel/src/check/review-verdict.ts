@@ -56,7 +56,7 @@ type Json = Readonly<Record<string, unknown>>;
 const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The events of one log, and whether its last line is cut; `undefined` when another line is not JSON. */
-function logEvents(log: string): { events: Json[]; cut: boolean } | undefined {
+export function logEvents(log: string): { events: Json[]; cut: boolean } | undefined {
   const lines = log.split("\n").filter((line) => line.trim() !== "");
   const events: Json[] = [];
   for (const [index, line] of lines.entries()) {
