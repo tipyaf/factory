@@ -6,7 +6,8 @@ import { expect } from "vitest";
 import type { Act, ClaudeConfig, SessionSeen } from "./review-claude.ts";
 import type { Json } from "./review-file.ts";
 import { about, GUIDE_FILE, journalLines, keptJson, prepareArgs, refusal, under, withPull, type PullRepo } from "./review-records.ts";
-import { LATER_MAIN, type BoxCall, type Fault, type RunnerConfig } from "./review-run-cli.ts";
+import type { ReplayAsked } from "./review-replay-port.ts";
+import { LATER_MAIN, localPorts, type BoxCall, type Fault, type RunnerConfig } from "./review-run-cli.ts";
 import { git, MAIN, PROJECT_FILES } from "./story-repo.ts";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
 
@@ -47,8 +48,10 @@ interface Outcome extends RunResult {
 export interface RunRepo extends PullRepo {
   /** The head of the pull request, with its four documents. */
   readonly head: string;
-  /** `fx review run` on `head`, the head of the pull request when it is not given. */
-  readonly start: (options?: { readonly head?: string; readonly env?: Readonly<Record<string, string>> }) => Promise<Outcome>;
+  /** `fx review run` on `head`, the head of the pull request when it is not given; `fault` replaces the one of the repository. */
+  readonly start: (options?: { readonly head?: string; readonly env?: Readonly<Record<string, string>>; readonly fault?: Fault | null }) => Promise<Outcome>;
+  /** The ports of `start`, for a function of the kernel that the test calls. */
+  readonly ports: (fault?: Fault) => object;
   /** What each session saw, in order. */
   readonly sessions: () => Promise<SessionSeen[]>;
   /** The calls that the box got. */
@@ -121,10 +124,12 @@ export async function withRun({ acts, settings = SETTINGS, closed = false, fault
       ...repo,
       head,
       start: async (options = {}) => {
+        if (options.fault !== undefined) await writeFile(path("runner.json"), JSON.stringify({ ...runner, fault: options.fault }));
         const args = [cli, path("runner.json"), "run", ...about(options.head ?? head)];
         const result = await run(process.execPath, args, root, { ...usual, ...options.env });
         return { ...result, said: result.stdout + result.stderr, json: () => JSON.parse(result.stdout) as Json };
       },
+      ports: (given) => localPorts({ ...runner, fault: given ?? null }),
       sessions: async () => {
         const names = (await readdir(path("seen")).catch(() => [])).sort((a, b) => Number.parseInt(a) - Number.parseInt(b));
         const seen: SessionSeen[] = [];
@@ -164,6 +169,11 @@ export async function expectNoFolder(repo: RunRepo): Promise<void> {
   expect(folders.filter((folder) => existsSync(folder))).toEqual([]);
   expect(await under(repo.path("box"))).toEqual([]);
   expect((await under(repo.path(""))).filter((name) => /(^|\/)input\/bin(\/|$)/.test(name))).toEqual([]);
+}
+
+/** Every run of a proof that the box was asked, in order. */
+export async function proofsAsked(repo: RunRepo): Promise<ReplayAsked[]> {
+  return (await repo.calls()).flatMap((call) => ("folder" in call ? (call.replays ?? []) : []));
 }
 
 /** A `git` that fails for each call that names the branch `review-set`. */

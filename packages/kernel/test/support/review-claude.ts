@@ -20,8 +20,8 @@ export interface Act {
   readonly asked?: Json;
   /** Runs the lint on its file and on this other one, by the command of the session and by that of the kernel. */
   readonly lint?: Json;
-  /** Moves the head of the pull request, prepares the next attempt by hand, or stops the command that runs the review. */
-  readonly meanwhile?: "head" | "attempt" | "stop";
+  /** Moves the head of the pull request, moves its branch to a fork, prepares the next attempt by hand, or stops the command that runs the review. */
+  readonly meanwhile?: "head" | "fork" | "attempt" | "stop";
   /** `hang` leaves a child and never ends by itself; `gone` ends right after the list of guarantees. */
   readonly end: "finished" | "cut" | "declined" | "hang" | "gone";
 }
@@ -165,6 +165,7 @@ async function session(config: ClaudeConfig, args: readonly string[]): Promise<n
     });
   }
   if (act.meanwhile === "head") writeFileSync(config.pull, JSON.stringify({ ...jsonOf(config.pull), headRefOid: config.moved }));
+  if (act.meanwhile === "fork") writeFileSync(config.pull, JSON.stringify({ ...jsonOf(config.pull), isCrossRepository: true }));
   if (act.meanwhile === "attempt") seen.prepared = ran(process.execPath, [config.main, "review", ...config.prepare], config.root, config.env);
   tell();
 
