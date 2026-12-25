@@ -337,7 +337,8 @@ describe("REQ-070/S-2 fx review run", () => {
       ["a refusal", { end: "declined" }, 2, undefined],
       ["a signal", { meanwhile: "stop", end: "finished" }, 2, undefined],
     ] as const) {
-      await withRun({ acts: [act], fault: "kept" }, async (repo) => {
+      // Nothing kills the session after the signal, for the script that does it fails too: it ends after its minutes.
+      await withRun({ acts: [act], settings: { ...SETTINGS, minutes: 0.25 }, fault: "kept" }, async (repo) => {
         const outcome = await repo.start();
         const folders = [...new Set((await repo.sessions()).map(({ folder }) => folder))];
         // The temporary folder of the test is removed after it, also what the session could not write in.
