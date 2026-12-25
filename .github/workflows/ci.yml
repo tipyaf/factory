@@ -77,6 +77,13 @@ jobs:
       - name: Scan the tree with fx check secrets
         run: node packages/kernel/src/cli/main.ts check secrets
 
+      - name: Scan the commits of the pull request for e-mail addresses
+        # REQ-065. The head of the pull request, not the test merge commit of GitHub. On main there is nothing new to judge.
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node packages/kernel/src/cli/main.ts check emails --commits "$HEAD_SHA" --without origin/main
+
       - run: node packages/kernel/src/cli/main.ts check supply-chain
       - run: node packages/kernel/src/cli/main.ts check audit
 

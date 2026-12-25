@@ -1,4 +1,4 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeClaude, fx, git, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
@@ -38,7 +38,10 @@ describe("red gate lint on the story's test files", () => {
     await withStoryRepo(async (repo) => {
       const temp = join(repo.root, "..", "temp");
       await mkdir(temp);
-      const result = await red(repo.root, [{ [RED_TEST_FILE]: UNUSED }, { [RED_TEST_FILE]: RED_TEST }], { TMPDIR: temp });
+      // The box guard honours FX_BOX_RISK_FILE only under the child's temporary root, and the run's record lies outside this one: the child gets its own.
+      const record = join(temp, "risk-accepted.json");
+      await writeFile(record, `${JSON.stringify({ format: 1, accepted_at: new Date().toISOString() })}\n`, { mode: 0o600 });
+      const result = await red(repo.root, [{ [RED_TEST_FILE]: UNUSED }, { [RED_TEST_FILE]: RED_TEST }], { TMPDIR: temp, FX_BOX_RISK_FILE: record });
       expect(result.code, result.output).toBe(0);
       expect(result.prompts).toHaveLength(2);
       expect((await readdir(temp)).filter((name) => name.startsWith("fx-"))).toEqual([]);

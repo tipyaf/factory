@@ -34,17 +34,16 @@ const GATES = ".factory/state/gates.jsonl";
 const QUESTIONS = ".factory/state/questions.jsonl";
 const CHECKED_WAVES = ["W0", "W1", "W2"];
 
-const STEP_NAMES = [
-  "started", "red", "green", "landed", "discard", "defect", "dispute", "ruling", "review", "review_red", "review_fixed",
-  "review_superseded", "paused", "red_refused", "environment_refused", "request_checked", "acceptance_fix", "pr_opened",
-  "alert", "verify", "spec_written", "spec_gated", "architect_written", "architect_gated", "context_restart",
-  "context_alert", "context_tuned", "restarted", "breakdown_written", "breakdown_gated", "design_written", "design_gated", "design_validated",
-  "scheduled", "schedule_held", "schedule_resumed", "schedule_ended",
-] as const satisfies readonly StepName[];
-
-/** Fails to compile when `StepName` has a name `STEP_NAMES` does not list. */
-type MustBeNever<T extends never> = T;
-export type UnlistedStepNames = MustBeNever<Exclude<StepName, (typeof STEP_NAMES)[number]>>;
+/** Every step name: a name of `StepName` that is missing here, or one too many, does not compile. */
+const STEP_NAMES = Object.keys({
+  started: true, red: true, green: true, landed: true, discard: true, defect: true,
+  dispute: true, ruling: true, review: true, review_red: true, review_fixed: true, review_superseded: true,
+  paused: true, red_refused: true, environment_refused: true, request_checked: true, acceptance_fix: true, pr_opened: true,
+  alert: true, verify: true, spec_written: true, spec_gated: true, architect_written: true, architect_gated: true,
+  context_restart: true, context_alert: true, context_tuned: true, restarted: true, breakdown_written: true, breakdown_gated: true,
+  design_written: true, design_gated: true, design_validated: true, scheduled: true, schedule_held: true, schedule_resumed: true,
+  schedule_ended: true,
+} satisfies Readonly<Record<StepName, true>>);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

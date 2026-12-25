@@ -53,7 +53,7 @@ The kernel lives in [`packages/kernel`](packages/kernel) (TypeScript, Node, stri
 | `fx gate <stage> <REQ-nnn/S-n>` | Run a stage gate (`specs` or `build`): checklist, anchors, fingerprints, gate record. Also `gate status <target>` and `gate override <stage> <target> --reason "<text>" --cause <cause>`, which needs an actor (below). |
 | `fx story start\|red\|green\|land\|arbitrate\|review\|fix\|run\|status <REQ-nnn/S-n>` | Run the story loop: worktree, red step, protected tests, green step, disputes (`arbitrate`), review and its fix round, integrity and commit-order checks, landing. Also `story retry <REQ-nnn/S-n> --reason "<text>" --cause <cause>`, which needs an actor (below). Resumable. Agents run through headless Claude Code. |
 | `fx runs report [--target <id>] [--by agent\|target]` | Report on recorded agent runs: tokens, duration, cost. |
-| `fx state sync` | Update the main checkout after a merged pull request, keeping the local records. |
+| `fx state sync` | Update the main checkout after a merged pull request, keeping the local records. Outside the box it answers `BOX_RISK_NOT_ACCEPTED` until a person accepts that risk ([from-a-clone.md](docs/install/from-a-clone.md#install-the-repository-and-type-fx)); so do `fx schedule run` and others. |
 | `fx level check` | Check the promotion criterion of the autonomy level. |
 | `fx inbox` | List what waits for the human: questions, disputes, defects, overrides. |
 | `fx question answer <Q-id> --text "<answer>"` | Answer a blocking question of an agent. |
@@ -64,23 +64,29 @@ Project configuration is in [`.factory/project.yaml`](.factory/project.yaml); sp
 
 ## Getting started
 
-Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running `fx story` for real also needs the `claude` CLI (Claude Code) on the `PATH`. Commits and pushes need [gitleaks](docs/kernel/secret-guard.md) (`brew install gitleaks`): `pnpm install` turns on git hooks that refuse a commit or push carrying a secret.
+Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running `fx story` for real also needs the `claude` CLI (Claude Code) on the `PATH`. Commits and pushes need [gitleaks](docs/kernel/secret-guard.md) (`brew install gitleaks`; on Linux, [the release with its checksum](docs/install/from-a-clone.md#install-the-tools-on-ubuntu-2404)): `pnpm install` turns on git hooks that refuse a commit or push carrying a secret. `fx check sast` needs Opengrep. Plan 8 GiB of memory (not tried; 4 GiB is too little for `pnpm unused`).
+
+How to install each of these on a Mac or on Ubuntu 24.04, and how to uninstall: [docs/install/from-a-clone.md](docs/install/from-a-clone.md).
 
 ```bash
 pnpm install
-pnpm lint
+pnpm lint          # ESLint and copied code (docs/kernel/code-quality.md)
+pnpm unused        # unused code and import cycles (Knip)
 pnpm typecheck
 pnpm test          # unit and integration suites (all of them; needs macOS)
-pnpm test:linux    # what the pull request CI runs: everything that works off macOS
+pnpm test:linux    # what the pull request CI runs: everything that works off macOS; on Linux, run it in the factory box (it needs bubblewrap 0.12.0 or later)
 pnpm test:macos    # the integration files that need macOS (scripts/macos-integration-tests.txt)
 pnpm mutation      # mutation testing (Stryker)
+pnpm exec fx help  # the fx command, from a clone: pnpm exec fx <command>
 ```
+
+**The core** ([`packages/core`](packages/core)) copies the state files into a database and answers a read-only API on a local socket. How to start it: [docs/core/core-commands.md](docs/core/core-commands.md).
 
 ### Factory box
 
 Factoria is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one idempotent recipe ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)); measurements in [box/MEASUREMENTS.md](box/MEASUREMENTS.md). Installing it and connecting Claude desktop: [docs/install/factory-box.md](docs/install/factory-box.md).
 
-**Works today** (Mac or Linux with [Lima](https://lima-vm.io), from a clone of this repository):
+**Works on a Mac with Apple silicon** (with [Lima](https://lima-vm.io), from a clone of this repository). On Linux the desktop steps and the VPS recipe were tried on a blank Ubuntu 24.04 (arm64) virtual machine only: a real computer, x86_64 and a rented VPS are not tried yet ([what was tried](docs/install/factory-box.md)).
 
 ```bash
 box/host/box-up.sh

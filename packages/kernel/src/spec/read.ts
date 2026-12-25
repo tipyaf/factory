@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { isMap, isScalar, LineCounter, parseDocument, visit } from "yaml";
 
 /** A problem found in a spec file (CODE-002). `line` counts from 1 in the whole file. */
@@ -117,9 +116,4 @@ export function parseSpecText(text: string): ReadResult {
       headings: findHeadings(lines, closing + 1),
     },
   };
-}
-
-/** Reads a spec file from disk; see {@link parseSpecText}. */
-export async function readSpecFile(path: string): Promise<ReadResult> {
-  return parseSpecText(await readFile(path, "utf8"));
 }

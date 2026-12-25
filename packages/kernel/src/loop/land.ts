@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { diffInputs, findSecrets, secretProblems } from "../check/secrets.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runGate } from "../gate/run.ts";
@@ -16,6 +16,7 @@ import { redBaseline } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type StoryCommit } from "../story/land.ts";
 import { runChecks } from "./green.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
+import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -70,9 +71,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
     context.kind === "tests" ? { id: "review-closed" } : reviewItem(config.review === true, reviewClosed(steps, target), target),
   ];
   const [request = "", story = ""] = target.split("/");
-  const checklist = join(root, ".factory", "requests", request, "checklists", `build-${story}.yaml`);
-  await mkdir(dirname(checklist), { recursive: true });
-  await writeFile(checklist, buildChecklist(target, context.storyPath, items));
+  await writeInside(await realpath(root), `.factory/requests/${request}/checklists/build-${story}.yaml`, buildChecklist(target, context.storyPath, items));
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at: clock() });
   if (outcome.kind === "missing-checklist") return [problem("CHECKLIST_MISSING", `checklist not found: ${outcome.checklist}`, 1)];

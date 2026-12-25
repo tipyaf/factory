@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import { commitStateRecords, type StateCommitOutcome } from "./state-commit.ts";
 import { excludeDependencyFolders, linkDependencies } from "./start.ts";
 import { installFailure, installStore } from "../story/sandbox.ts";
 import { inBox } from "./box-host.ts";
+import { entryInside, readTextInside, readTextsInside, removeInside, writeInside } from "./inside.ts";
 import { makeCommandTempDir, removeCommandTempDir, runSandboxed, spawnCommand } from "./sandboxed.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { filesUnder } from "./worktree.ts";
@@ -39,9 +40,9 @@ interface JsonReport {
   readonly testResults?: readonly { readonly name: string; readonly status?: string; readonly assertionResults?: readonly { readonly title?: string; readonly fullName?: string; readonly status: string }[] }[];
 }
 
-/** The failing tests of a runner's JSON report, by path relative to the worktree. */
-async function failedTests(report: string, worktree: string): Promise<FailedTest[]> {
-  const text = await readFile(report, "utf8").catch(() => "{}");
+/** The failing tests of a runner's JSON report, the file `report` of `scratch`, by path relative to the worktree. */
+async function failedTests(scratch: string, report: string, worktree: string): Promise<FailedTest[]> {
+  const text = (await readTextInside(scratch, report)) ?? "{}";
   let parsed: JsonReport;
   try {
     parsed = JSON.parse(text) as JsonReport;
@@ -86,10 +87,10 @@ async function runnerChecks(root: string, worktree: string, config: LoopConfig, 
         checks.push({ name: `${kind} tests`, ok: true, output: "" });
         continue;
       }
-      const report = join(scratch, `report-${String(checks.length)}.json`);
-      const run = await runSandboxed(command.replace("{files}", files.join(" ")), ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`], worktree, { root, scratch });
+      const report = `report-${String(checks.length)}.json`;
+      const run = await runSandboxed(command.replace("{files}", files.join(" ")), ["--reporter=default", "--reporter=json", `--outputFile.json=${join(scratch, report)}`], worktree, { root, scratch });
       checks.push({ name: `${kind} tests`, ok: run.code === 0, output: run.output });
-      failed.push(...(await failedTests(report, worktree)));
+      failed.push(...(await failedTests(scratch, report, worktree)));
     }
   }
   return { checks, failed };
@@ -209,8 +210,8 @@ export async function installChecks(
   // A link to the main checkout's dependencies, committed by mistake, would stand in the install's way.
   if (commands.size > 0) {
     for (const folder of ["", ...(await nodeFs.list(join(worktree, "packages")))]) {
-      const target = join(worktree, folder === "" ? "" : join("packages", folder), "node_modules");
-      if ((await lstat(target).catch(() => undefined))?.isSymbolicLink() === true) await rm(target, { force: true });
+      const target = folder === "" ? "node_modules" : `packages/${folder}/node_modules`;
+      if ((await entryInside(worktree, target)).kind === "link") await removeInside(worktree, target);
     }
   }
   const box = await ports.inBox();
@@ -252,8 +253,8 @@ async function coverageCheck(root: string, worktree: string, request: string, co
   }
   const titles: TestTitle[] = [];
   for (const component of Object.values(config.components)) {
-    for (const file of (await filesUnder(worktree, `${component.path}/test`)).filter((path) => TEST_FILE.test(path))) {
-      const source = await readFile(join(worktree, file), "utf8").catch(() => "");
+    const files = (await filesUnder(worktree, `${component.path}/test`)).filter((path) => TEST_FILE.test(path));
+    for (const [file, source] of await readTextsInside(worktree, files)) {
       titles.push(...testTitles(source).map((title) => ({ file, title })));
     }
   }
@@ -264,9 +265,7 @@ async function coverageCheck(root: string, worktree: string, request: string, co
 
 /** Writes the `acceptance` checklist and records the `acceptance` gate; `pass` or `fail`. */
 async function acceptanceGate(root: string, request: string, checks: readonly RequestCheckReport[], complete: boolean, level: string, clock: () => string): Promise<"pass" | "fail"> {
-  const checklist = join(root, ".factory", "requests", request, "checklists", "acceptance.yaml");
-  await mkdir(dirname(checklist), { recursive: true });
-  await writeFile(checklist, acceptanceChecklist({ request, checks, complete }));
+  await writeInside(await realpath(root), `.factory/requests/${request}/checklists/acceptance.yaml`, acceptanceChecklist({ request, checks, complete }));
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const outcome = await runGate({ root, stage: "acceptance", target: request, fs: nodeFs, records, level, at: clock() });
   if (outcome.kind === "missing-checklist") return "fail";
@@ -299,7 +298,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
     const changed = (await gitOk(["diff", "--name-only", "-z", `${config.mainBranch}...${branch}`], root)).split("\0").filter((path) => path !== "");
     if (installs.some((check) => !check.ok)) {
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: [] });
-      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution }));
+      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks: installs, attribution, platform: process.platform }));
       const acceptance = await acceptanceGate(root, request, installs, false, config.level, clock);
       return { ok: true, run: { head, checks: installs, attribution, acceptance, state: await commitRecords(root, request, head, installs) } };
     }
@@ -315,7 +314,7 @@ export async function checkRequest(root: string, request: string, clock: () => s
         coverage,
       ];
       const attribution = attributeFailures({ request, stories: stories.map((id) => `${request}/${id}`), failed: runners.failed });
-      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution }));
+      await appendStep(root, requestCheckRecord({ at: clock(), level: config.level, request, head, checks, attribution, platform: process.platform }));
       const acceptance = await acceptanceGate(root, request, checks, true, config.level, clock);
       return { ok: true, run: { head, checks, attribution, acceptance, state: await commitRecords(root, request, head, checks) } };
     } finally {

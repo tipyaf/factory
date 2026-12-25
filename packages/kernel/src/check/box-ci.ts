@@ -1,7 +1,10 @@
+import { stripVTControlCharacters } from "node:util";
 import { isAlias, isScalar, parse, parseDocument, visit } from "yaml";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { BoxCheck } from "./box-checks.ts";
+import { scopeCheck, type Scope } from "./check-scope.ts";
+import { supplyKind, type SupplyKind } from "./supply-chain.ts";
 
 export type BoxState = "error" | "failure" | "pending" | "success";
 
@@ -130,7 +133,8 @@ export function scriptsProblems(packageFiles: PackageFiles): Problem[] {
 }
 
 const DEPENDENCY_KEYS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
-const CONFIG_FILES = [".npmrc", "pnpm-workspace.yaml", "package.yaml", "package.json5"];
+/** The files that change an install whatever their content, as `fx check supply-chain` knows them: any part of the path, any case. */
+const CONFIG_KINDS: ReadonlySet<SupplyKind | undefined> = new Set(["hook", "npmrc", "otherManifest", "workspace"]);
 
 function packageConfigChanged(files: PackageFiles[string] | undefined): boolean {
   if (files === undefined) return true;
@@ -151,8 +155,8 @@ export function installConfigProblems(changed: readonly string[], packageFiles: 
       continue;
     }
     const config =
-      CONFIG_FILES.includes(last) ||
-      last.startsWith(".pnpmfile.") ||
+      CONFIG_KINDS.has(supplyKind(path)) ||
+      last.toLowerCase() === "pnpm-workspace.yaml" ||
       folders.includes("patches") ||
       mainPatches.includes(path) ||
       (last === "package.json" && packageConfigChanged(packageFiles[path]));
@@ -352,11 +356,52 @@ export function checkStatus(result: { code: number; timedOut: boolean }, check: 
   return { state: "failure", context, description: "failed" };
 }
 
-export function gateStatus(states: readonly BoxState[], main: string): BoxStatus {
+/** What a failed check leaves in the box: its last characters, and the start of its first failing lines. The commit chooses the output, so each part has a limit. */
+const LOG_TAIL = 65536;
+const LOG_FAILED = 100;
+const LOG_LINE = 500;
+
+/**
+ * The text kept in the box for a check that did not pass (REQ-048): its exit, the lines that name a failed test, then its
+ * last lines. The commit under check chooses this output, so terminal sequences and control characters are removed: a
+ * person reads the file in a terminal. It stays in the box and is never posted: the repository is public.
+ */
+export function checkLog(check: BoxCheck, result: { code: number; timedOut: boolean; output: string }): string {
+  const text = stripVTControlCharacters(result.output).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+  const failed = [...new Set(text.split("\n").filter((line) => /^\s*(?:FAIL|×|✗)\s/u.test(line)).map((line) => line.slice(0, LOG_LINE)))];
+  const cut = text.length > LOG_TAIL;
+  return [
+    `check ${check.id}: ${check.command}`,
+    result.timedOut ? `timed out after ${String(check.timeoutMin)} min` : `exit ${String(result.code)}`,
+    `--- failing lines (${String(failed.length)}${failed.length > LOG_FAILED ? `, the first ${String(LOG_FAILED)}` : ""})`,
+    ...failed.slice(0, LOG_FAILED),
+    cut ? "--- last lines (the start is cut)" : "--- output",
+    text.slice(-LOG_TAIL),
+  ].join("\n");
+}
+
+export function notNeededStatus(id: string, why: string): BoxStatus {
+  return { state: "success", context: `factory-box/${id}`, description: `not needed: ${why}` };
+}
+
+/** The status of each check of `checks` that the scope does not start; none without a scope, so that every check runs. */
+export function notNeededStatuses(read: { readonly scope: Scope } | { readonly problems: readonly Problem[] }, checks: readonly { readonly id: string }[]): ReadonlyMap<string, BoxStatus> {
+  if ("problems" in read) return new Map();
+  return new Map(
+    checks.flatMap(({ id }) => {
+      const { run, why } = scopeCheck(read.scope, id);
+      return run ? [] : [[id, notNeededStatus(id, why)] as const];
+    }),
+  );
+}
+
+/** `states` are those of the checks that ran; `notNeeded` counts the others. */
+export function gateStatus(states: readonly BoxState[], main: string, notNeeded = 0): BoxStatus {
   const context = "factory-box/gate";
   const failed = states.filter((state) => state !== "success").length;
-  if (failed === 0) return { state: "success", context, description: `${String(states.length)} checks passed on main ${main.slice(0, 7)}` };
-  return { state: "failure", context, description: `${String(failed)} of ${String(states.length)} checks failed on main ${main.slice(0, 7)}` };
+  const rest = `${notNeeded > 0 ? `, ${String(notNeeded)} not needed` : ""} on main ${main.slice(0, 7)}`;
+  if (failed === 0) return { state: "success", context, description: `${String(states.length)} checks passed${rest}` };
+  return { state: "failure", context, description: `${String(failed)} of ${String(states.length)} checks failed${rest}` };
 }
 
 export function boxCheckOptions(work: string, check: BoxCheck, projectText: string) {

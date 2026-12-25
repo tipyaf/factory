@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { join, resolve as resolvePath } from "node:path";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
 import { gitSafetyArgs, nestedRepoProblems, worktreeGitProblems, worktreeOf, type DotGitEntry } from "../story/worktree-git.ts";
 
 export interface GitResult {
@@ -23,14 +25,34 @@ async function readDotGit(worktree: string): Promise<{ entry: DotGitEntry; gitDi
 }
 
 /**
+ * One `WORKTREE_GIT_TAMPERED` problem when `path`, a story worktree or a path in one, does not lead to that worktree:
+ * its folder is not a real folder, or a link on the way leads out of it. The folder that holds the worktrees is the
+ * user's own and may be reached through a link. `undefined` for any other path, and for a worktree that does not exist.
+ */
+export async function worktreeFolderProblem(path: string): Promise<Problem | undefined> {
+  const given = resolvePath(path);
+  const place = worktreeOf(given);
+  if (place === undefined) return undefined;
+  const info = await lstat(place.worktree).catch(() => undefined);
+  if (info === undefined) return undefined;
+  const own = join(await realpath(dirname(place.worktree)), basename(place.worktree));
+  const found = await realpath(given).catch(() => undefined);
+  if (info.isDirectory() && (found === undefined || found === own || found.startsWith(`${own}/`))) return undefined;
+  return problem("WORKTREE_GIT_TAMPERED", `${given} does not lead to a real folder of the worktree ${place.worktree}`, 1);
+}
+
+/**
  * Runs git in `cwd`, with `env` added to the environment; never throws on a non-zero exit. In a story worktree, git
- * runs only on the worktree's own repository (`GIT_DIR`), and rejects with `WORKTREE_GIT_TAMPERED` when `.git` was redirected.
+ * runs only on the worktree's own repository (`GIT_DIR`), and rejects with `WORKTREE_GIT_TAMPERED` when `.git` was redirected
+ * or when the worktree folder is no longer a real folder.
  * A git still running at `deadline` (a `Date.now()` value) is killed.
  */
-export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}, deadline?: number): Promise<GitResult> {
+export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}, deadline?: number, encoding: BufferEncoding = "utf8"): Promise<GitResult> {
+  const moved = await worktreeFolderProblem(cwd);
+  if (moved !== undefined) throw new Error(`${moved.code}: ${moved.message}`);
   const place = worktreeOf(await realpath(cwd).catch(() => cwd));
   const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd, deadline));
-  if (place === undefined) return run([...safety, ...args], cwd, env, deadline);
+  if (place === undefined) return run([...safety, ...args], cwd, env, deadline, encoding);
   const found = await readDotGit(place.worktree);
   const problems = worktreeGitProblems({ ...place, dotGit: found.entry, gitDir: found.gitDir, backPointer: found.backPointer });
   if (problems.length > 0 || found.gitDir === undefined) throw new Error(`${problems[0]?.code ?? "WORKTREE_GIT_TAMPERED"}: ${problems[0]?.message ?? place.worktree}`);
@@ -41,7 +63,7 @@ export async function git(args: readonly string[], cwd: string, env: Readonly<Re
     rootGitmodules: await readFile(join(place.root, ".gitmodules"), "utf8").catch(() => undefined),
   });
   if (nested[0] !== undefined) throw new Error(`${nested[0].code}: ${nested[0].message}`);
-  return run([...safety, "-c", "diff.ignoreSubmodules=all", ...args], cwd, { ...env, GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree }, deadline);
+  return run([...safety, "-c", "diff.ignoreSubmodules=all", ...args], cwd, { ...env, GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree }, deadline, encoding);
 }
 
 const hooksDirs = new Map<string, Promise<string>>();
@@ -81,10 +103,10 @@ async function nestedGitPaths(worktree: string): Promise<string[]> {
   return found.sort();
 }
 
-function run(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, deadline?: number): Promise<GitResult> {
+function run(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, deadline?: number, encoding: BufferEncoding = "utf8"): Promise<GitResult> {
   const limit = deadline === undefined ? {} : { timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" as const };
   return new Promise((resolve) => {
-    execFile("git", [...args], { cwd, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, ...limit }, (error, stdout, stderr) => {
+    execFile("git", [...args], { cwd, env: { ...process.env, ...env }, encoding, maxBuffer: 64 * 1024 * 1024, ...limit }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, stdout, stderr });
     });

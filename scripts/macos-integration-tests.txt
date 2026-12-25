@@ -8,6 +8,7 @@
 # A new integration test that fails on Linux for such a reason goes here; the guard rejects a stale or unsorted entry.
 # ADR-0071 will move these files to the Linux box; the list then shrinks.
 # sast-rules-match.test.ts is here for another reason: it runs the real Opengrep, which hosted CI does not install (REQ-062: Linux x64 is not measured).
+# preflight-reuse.test.ts too: a preflight relies on a request check on macOS only.
 packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
@@ -66,6 +67,7 @@ packages/kernel/test/integration/story/amend.test.ts
 packages/kernel/test/integration/story/arbitrate.test.ts
 packages/kernel/test/integration/story/command-refused.test.ts
 packages/kernel/test/integration/story/command-temp-dir.test.ts
+packages/kernel/test/integration/story/commit-identity.test.ts
 packages/kernel/test/integration/story/correct-route.test.ts
 packages/kernel/test/integration/story/correct.test.ts
 packages/kernel/test/integration/story/cost-caps.test.ts
@@ -127,6 +129,7 @@ packages/kernel/test/integration/story/retry-new-review.test.ts
 packages/kernel/test/integration/story/retry-red-kept.test.ts
 packages/kernel/test/integration/story/retry-review.test.ts
 packages/kernel/test/integration/story/retry.test.ts
+packages/kernel/test/integration/story/review-links.test.ts
 packages/kernel/test/integration/story/review-mutation.test.ts
 packages/kernel/test/integration/story/review-replay-isolation.test.ts
 packages/kernel/test/integration/story/review-replay.test.ts
@@ -158,3 +161,4 @@ packages/kernel/test/integration/toolchain/gate-canaries-build.test.ts
 packages/kernel/test/integration/toolchain/gate-canaries-sandbox.test.ts
 packages/kernel/test/integration/toolchain/gate-canaries.test.ts
 packages/kernel/test/integration/toolchain/test-runner.test.ts
+scripts/test/integration/preflight-reuse.test.ts

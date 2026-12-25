@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_INFRA_DELAYS,
   readAgentSettings,
+  readCommitAddresses,
   readCostCaps,
   readGateVerify,
   readLoopConfig,
@@ -10,6 +11,7 @@ import {
   resolveAgentSettings,
   splitPlaybook,
 } from "../../../src/story/config.ts";
+import { PRIVATE_ADDRESS, PRIVATE_PARTS } from "../../support/private-address.ts";
 
 function loopProject(storyLoop: readonly string[]): string {
   return ["format: 1", "project:", "  id: demo", "story_loop:", ...storyLoop, ""].join("\n");
@@ -119,5 +121,24 @@ describe("REQ-018/S-7 loop settings of the project file", () => {
     const none = resolveAgentSettings({}, { model: "m" });
     expect(none).toEqual({ model: "m" });
     expect(Object.keys(none)).not.toContain("effort");
+  });
+});
+
+describe("REQ-065/S-2 the addresses of the commits of the project", () => {
+  const project = (...rows: readonly string[]): string => ["format: 1", "project:", "  id: demo", ...rows, ""].join("\n");
+
+  it("REQ-065/S-2/AC-4 no setting gives no check, and no-reply gives the check", () => {
+    expect(readCommitAddresses(project())).toEqual({ noReply: false, problems: [] });
+    expect(readCommitAddresses(project("  commit_addresses: no-reply"))).toEqual({ noReply: true, problems: [] });
+  });
+
+  it("REQ-065/S-2/AC-4 refuses any other value with a message that names the key and shows no address", () => {
+    for (const value of ["noreply", "No-Reply", '""', "false", "[no-reply]", PRIVATE_ADDRESS]) {
+      const { problems } = readCommitAddresses(project(`  commit_addresses: ${value}`));
+      expect(problems, value).toHaveLength(1);
+      expect(problems[0]?.code, value).toBe("EMAIL_IDENTITY");
+      expect(problems[0]?.message, value).toContain("project.commit_addresses");
+      for (const part of PRIVATE_PARTS) expect(problems[0]?.message).not.toContain(part);
+    }
   });
 });

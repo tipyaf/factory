@@ -6,10 +6,13 @@ runners:
   full_suite:  { command: "pnpm test" }
 mutation: { tool: stryker, command: "pnpm mutation" }
 rules:
-  - { id: CODE-001, check: "pnpm typecheck && pnpm lint" }
+  # The changed files only, all of them when a setting changes; the copied code of all sources. `pnpm lint` reads all files before a merge.
+  - { id: CODE-001, check: "pnpm typecheck && node scripts/lint-changed.ts {changed}" }
   - { id: SEC-001, check: "node packages/kernel/src/cli/main.ts check secrets --files {changed}" }
 forbidden_patterns: ["eslint-disable", "@ts-ignore", "@ts-expect-error", "\\.skip\\(", "\\.only\\(", "\\.todo\\("]
 test_checks:
   - { id: TST-003, check: "node scripts/check-tests.ts" }
 request_checks:
+  # Not in a story: an export made for the next story is still unused there. Knip runs settings files of the project, so here it is in the command sandbox.
+  - { id: UNUSED, check: "pnpm unused" }
   - { id: SAST, check: "node packages/kernel/src/cli/main.ts check sast --tracked {tracked}" }

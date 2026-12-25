@@ -16,6 +16,7 @@ import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { redEnvironment } from "../engine/toolchain.ts";
 import { redEnvironmentProblems } from "../story/toolchain.ts";
 import { discardLeftovers } from "./discard.ts";
+import { readTextInside } from "./inside.ts";
 import { testsRecord } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -43,6 +44,7 @@ export async function loadPlaybook(name: string, project: AgentSetting | undefin
   return { ok: true, body, settings: resolveAgentSettings(header, project) };
 }
 
+const LINT_REPORT = "eslint.json";
 const LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"];
 
 /**
@@ -57,7 +59,7 @@ export async function redLint(worktree: string, changed: readonly string[], test
   if (messages === undefined) return [problem("RED_LINT", `the linter did not run on the story's tests: ${lint.output.trim().split("\n")[0] ?? ""}`, 1)];
   const missing: string[] = [];
   for (const file of files) {
-    const imports = relativeImports(file, await readFile(join(worktree, file), "utf8"));
+    const imports = relativeImports(file, (await readTextInside(worktree, file)) ?? "");
     for (const path of imports) {
       if (!(await exists(join(worktree, path)))) {
         missing.push(file);
@@ -89,9 +91,9 @@ export async function lintFiles(worktree: string, files: readonly string[], root
   if (!configured) return undefined;
   const scratch = await makeCommandTempDir("fx-lint-");
   try {
-    const report = join(scratch, "eslint.json");
+    const report = join(scratch, LINT_REPORT);
     const run = await runSandboxed("pnpm exec eslint --no-warn-ignored --format json --output-file", [report, ...files], worktree, { root, scratch });
-    const messages = parseEslintReport(await readFile(report, "utf8").catch(() => ""), await realpath(worktree));
+    const messages = parseEslintReport((await readTextInside(scratch, LINT_REPORT)) ?? "", await realpath(worktree));
     return run.code === REFUSED_EXIT || messages === undefined ? { output: run.output } : { messages, output: run.output };
   } finally {
     await removeCommandTempDir(scratch);
@@ -110,7 +112,7 @@ export async function redTypeCheck(context: RedContext, changed: readonly string
   if (testFiles.length === 0) return [];
   const extending: string[] = [];
   for (const file of testFiles) {
-    const source = await readFile(join(worktree, file), "utf8");
+    const source = (await readTextInside(worktree, file)) ?? "";
     const imports = relativeImports(file, source);
     if (imports.some((path) => context.predictedFiles.includes(path))) extending.push(file);
   }

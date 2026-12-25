@@ -1,11 +1,13 @@
-import { readdir, readFile, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { gitleaksArgs } from "../../../src/check/box-kernel.ts";
 import { secretFingerprint } from "../../../src/check/secrets.ts";
 import { readTree, runKernelCheck } from "../../../src/loop/box-kernel.ts";
 import { type KernelRepo, withKernelRepo } from "../../support/box-kernel-repo.ts";
+import { realGit } from "../../support/failing-git.ts";
 import { ALLOW_FILE, GITHUB_SECRET, NPM_SECRET } from "../../support/fake-secrets.ts";
+import { PRIVATE_ADDRESS, PRIVATE_PARTS } from "../../support/private-address.ts";
 import { git } from "../../support/story-repo.ts";
 
 const TODAY = "2026-12-23";
@@ -87,10 +89,10 @@ interface Outcome {
 }
 
 /** Runs one check in a folder that no other check used, as `fx box ci` does for each commit. */
-async function runCheck(repo: KernelRepo, id: Id, sha: string, ports = cleanPorts().ports): Promise<Outcome> {
+async function runCheck(repo: KernelRepo, id: Id, sha: string, ports = cleanPorts().ports, timeoutMin = MINUTES): Promise<Outcome> {
   const folder = join(repo.root, "kernel");
   await rm(folder, { recursive: true, force: true });
-  return runKernelCheck({ id, timeoutMin: MINUTES }, { sha, main: repo.main, clone: repo.clone, folder, today: TODAY }, ports);
+  return runKernelCheck({ id, timeoutMin }, { sha, main: repo.main, clone: repo.clone, folder, today: TODAY }, ports);
 }
 
 const MAIN: Readonly<Record<string, string>> = {
@@ -278,6 +280,91 @@ describe("REQ-062/S-3 the checks that start a program", () => {
       );
       const { problems } = await runCheck(repo, "audit", sha, silent.ports);
       expect(problems.map((problem) => problem.code)).toEqual(["AUDIT_UNREADABLE"]);
+    });
+  });
+});
+
+describe("REQ-065/S-2 the secrets check judges the new commits", () => {
+  /** Commits as `repo.commit` does, with a private author. */
+  async function commitAsPrivate(repo: KernelRepo, branch: string, base: string, files: Parameters<KernelRepo["commit"]>[2]): Promise<string> {
+    const seed = join(repo.root, "seed");
+    await git(["config", "author.email", PRIVATE_ADDRESS], seed);
+    try {
+      return await repo.commit(branch, base, files);
+    } finally {
+      await git(["config", "--unset", "author.email"], seed);
+    }
+  }
+
+  function codes(outcome: Outcome): string[] {
+    for (const part of [...PRIVATE_PARTS, GITHUB_SECRET]) expect(JSON.stringify(outcome.problems)).not.toContain(part);
+    for (const { message } of outcome.problems) expect(message).not.toContain("\n");
+    return outcome.problems.map((problem) => problem.code).sort();
+  }
+
+  it("REQ-065/S-2/AC-1 accepts a correct commit on an old private one, and refuses a private author and an added address beside a secret", async () => {
+    await withKernelRepo(MAIN, async (seeded) => {
+      const main = await commitAsPrivate(seeded, "main", seeded.main, { "old.txt": `${PRIVATE_ADDRESS}\n` });
+      const correct = await seeded.commit("fx/a", main, { "new.txt": "write to ada@example.com\n" });
+      const identity = await commitAsPrivate(seeded, "fx/b", correct, { "other.txt": "other\n" });
+      const content = await seeded.commit("fx/c", correct, { "added.txt": `one\n${PRIVATE_ADDRESS}\n`, "leak.txt": `${GITHUB_SECRET}\n` });
+      const bare = join(seeded.root, "bare.git");
+      await git(["clone", "-q", "--bare", join(seeded.root, "O.git"), bare], seeded.root);
+      const repo = { ...seeded, main, clone: bare };
+
+      expect(await runCheck(repo, "secrets", correct)).toEqual({ problems: [], timedOut: false });
+      const byIdentity = await runCheck(repo, "secrets", identity);
+      expect(codes(byIdentity)).toEqual(["EMAIL_IDENTITY"]);
+      expect(byIdentity.problems[0]?.message).toContain(identity.slice(0, 7));
+      const byContent = await runCheck(repo, "secrets", content);
+      expect(codes(byContent)).toEqual(["EMAIL_FOUND", "SECRET_FOUND"]);
+      expect(byContent.problems.find((problem) => problem.code === "EMAIL_FOUND")?.message).toContain("added.txt:2");
+    });
+  });
+
+  it("REQ-065/S-2/AC-1 is not blinded by a later removal, a replace ref or the name of a file", async () => {
+    await withKernelRepo(MAIN, async (repo) => {
+      const clean = await repo.commit("fx/clean", "main", { "clean.txt": "clean\n" });
+      const hidden = await repo.commit("fx/a", "main", { "d\nsecrets passed": `${PRIVATE_ADDRESS}\n` });
+      const checked = await repo.commit("fx/a", hidden, { "d\nsecrets passed": "removed\n" });
+      await git(["replace", hidden, clean], repo.clone);
+      const outcome = await runCheck(repo, "secrets", checked);
+      expect(codes(outcome)).toEqual(["EMAIL_FOUND"]);
+      expect(outcome.problems[0]?.message).toContain(hidden.slice(0, 7));
+    });
+  });
+
+  it("REQ-065/S-2/AC-2 a history with a missing parent is a failure, with no text of git", async () => {
+    await withKernelRepo(MAIN, async (repo) => {
+      const parent = await repo.commit("fx/a", "main", { "one.txt": "one\n" });
+      const checked = await repo.commit("fx/a", parent, { "two.txt": "two\n" });
+      await rm(join(repo.clone, ".git", "objects", parent.slice(0, 2), parent.slice(2)));
+      expect(Object.keys(await readTree(checked, repo.clone, LIMIT_MS))).toEqual(["files"]);
+      const outcome = await runCheck(repo, "secrets", checked);
+      expect([...new Set(codes(outcome))]).toEqual(["EMAIL_SCAN_FAILED"]);
+      // The error of git names the whole sha of the missing commit, in any language.
+      expect(JSON.stringify(outcome.problems)).not.toContain(parent);
+      expect(JSON.stringify(outcome.problems)).not.toMatch(/fatal|error:/i);
+    });
+  });
+
+  it("REQ-065/S-2/AC-2 a read of the history that passes the time limit of the check is a failure", async () => {
+    await withKernelRepo(MAIN, async (repo) => {
+      const checked = await repo.commit("fx/a", "main", { "one.txt": "one\n" });
+      const bin = join(repo.root, "slow");
+      await mkdir(bin);
+      const script = ["#!/bin/sh", 'for item in "$@"; do [ "$item" = "rev-list" ] && exec sleep 60; done', `exec "${realGit()}" "$@"`, ""].join("\n");
+      await writeFile(join(bin, "git"), script, { mode: 0o755 });
+      vi.stubEnv("PATH", `${bin}${delimiter}${process.env["PATH"] ?? ""}`);
+      try {
+        const started = Date.now();
+        // 3 seconds: enough for each other read of the check.
+        const outcome = await runCheck(repo, "secrets", checked, cleanPorts().ports, 0.05);
+        expect([...new Set(codes(outcome))]).toEqual(["EMAIL_SCAN_FAILED"]);
+        expect(Date.now() - started).toBeLessThan(50_000);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

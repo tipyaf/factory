@@ -25,6 +25,8 @@ Format version: **1**. Every file below carries `format: 1`; the validator rejec
   security/                  accepted exceptions, each with a reason and an expiry date (REQ-057)
     secret-scan-allow.yaml   false positives of `fx check secrets`
     audit-allow.yaml         advisories of `fx check audit`, 30 days at most
+  quality/accepted.yaml      why a list of accepted code quality findings grew (REQ-067)
+  check-scope.yaml           which checks a change needs, read from the base commit (REQ-067)
   plan.yaml                  the plan of the waves: lots, requests, dependencies, estimates (REQ-044)
   state/                     L0–L2 only: run, gate and override records (JSON Lines)
 ```

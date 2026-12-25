@@ -110,6 +110,7 @@ function toolsOf(args: readonly string[]): readonly string[] {
       return ["git"];
     case "box":
       return sub === "ci" ? ["git", "pnpm"] : [];
+    case undefined:
     default:
       return [];
   }

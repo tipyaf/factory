@@ -19,7 +19,7 @@ async function git(args: readonly string[], cwd: string, env: Readonly<Record<st
  * Adds `files` to `branch` in one commit, without a checkout: a temporary index read from the tip, the blobs written,
  * a tree and a commit on top of the tip, then the ref moved (the pattern of `commitState`). Returns the new tip.
  */
-export async function commitOnBranch(root: string, files: Readonly<Record<string, string>>, branch = INTEGRATION, message = "fix: a hand fix on the integration branch"): Promise<string> {
+export async function commitOnBranch(root: string, files: Readonly<Record<string, string | Uint8Array>>, branch = INTEGRATION, message = "fix: a hand fix on the integration branch"): Promise<string> {
   const scratch = await mkdtemp(join(tmpdir(), "fx-commit-"));
   try {
     const env = { GIT_INDEX_FILE: join(scratch, "index") };

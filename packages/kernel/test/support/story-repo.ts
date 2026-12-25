@@ -152,7 +152,8 @@ export function withoutTestChecks(profile: string): string {
     else if (dropping && !/^\s/.test(line)) dropping = false;
     if (!dropping) kept.push(line);
   }
-  return kept.join("\n").replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`);
+  // The small project has its own `lint` script, and not the scripts of this repository.
+  return kept.join("\n").replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`).replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint");
 }
 
 /**

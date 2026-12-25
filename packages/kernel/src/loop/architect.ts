@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
@@ -18,6 +18,7 @@ import { ARCHITECT_POLICY, pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { amendSpec } from "./amend.ts";
+import { writeInside } from "./inside.ts";
 import { loadPlaybook } from "./red.ts";
 import { linkDependencies } from "./start.ts";
 import { copyStaged } from "./spec-copy.ts";
@@ -162,8 +163,7 @@ async function runInSandbox(input: ArchitectInput, before: string, breakdownText
     await removeWorktree(root, worktree, branch);
     await gitOk(["worktree", "add", "--quiet", "-b", branch, worktree, config.mainBranch], root);
     await linkDependencies(root, worktree);
-    await mkdir(join(worktree, ".factory", "requests", request), { recursive: true });
-    await writeFile(join(worktree, ".factory", "requests", request, "request.md"), before);
+    await writeInside(worktree, `.factory/requests/${request}/request.md`, before);
     return await runInWorktree(input, before, breakdownText, worktree);
   } catch (error) {
     return { written: [], problems: [failure("ARCH_WRITE_FAILED", error instanceof Error ? error.message : String(error))] };

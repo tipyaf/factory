@@ -32,6 +32,7 @@ A command that records a decision says who made it (REQ-056). Write the actor in
 | `fx spec amend` | before any write or agent run | `amendments.jsonl` |
 | `fx spec breakdown`, `architect`, `write` (not with `--no-gate`) | before any agent run | `amendments.jsonl` |
 | `fx design <REQ-nnn>` (not with `--no-gate`, not `validate`) | before the terminal check and any agent run | `amendments.jsonl` |
+| `fx review accept`, `decide` (`decide`: `user` only) | before the journal is changed | the journal of the review, outside the repository |
 | `fx schedule run` | before the lease; its children inherit the value | none of its own |
 
 Every other command needs no actor, `fx story run` and `fx request run` included. A refusal exits 1 and writes nothing:
@@ -43,6 +44,19 @@ Every other command needs no actor, `fx story run` and `fx request run` included
 | `ACTOR_AGENT_RUN` | `FX_AGENT_RUN` is set: the command runs inside an agent run, where no decision is made. An agent run never receives `FX_ACTOR`. |
 
 The actor is a declaration, not a proof, and the refusal inside an agent run stops a mistake, not an attack: the sandbox of the run is what denies the write to the main checkout.
+
+## Commands that check the identity of git
+
+When `.factory/project.yaml` holds `project.commit_addresses: no-reply` (REQ-065, [configuration.md](configuration.md)), each command that can end in a commit reads the author and committer identities of git (`git var`, in the main checkout) before anything else:
+
+| Command | Subcommands |
+|---|---|
+| `fx story` | `red`, `green`, `review`, `fix`, `land`, `run`, `retry`, `correct`, `arbitrate` |
+| `fx request` | `run`, `check`, `fix`, `accept`, `pr` |
+| `fx spec` | `amend`, `write`, `architect`, `breakdown` |
+| `fx design` | `<REQ-nnn>` (`validate` commits nothing) |
+
+An identity that is not [accepted](secret-guard.md#the-accepted-addresses), or cannot be read, ends the command with code 1 and `EMAIL_IDENTITY`: no agent is run, no record is written, no commit is made and nothing is pushed. A value of the key other than `no-reply` ends it the same way, with a message that names the key. Without the key there is no check. The other commands, `status` among them, do not change.
 
 ## `fx help`
 
@@ -73,20 +87,20 @@ usage: fx box status [--json] | fx box ci <sha> [--json] | fx box up | fx box up
 
 ## `fx check`
 
-- Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:83`).
-- Usage (captured 2026-12-23, `check.ts:27`):
+- Summary (captured): "Check test coverage of the ACs: check coverage [<REQ-nnn> ...]" (`packages/kernel/src/cli/commands/check.ts:282`).
+- Usage (captured 2026-12-24, `check.ts:28`):
 
 ```
-usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] [--json]
+usage: fx check coverage [<REQ-nnn> ...] | fx check impacted <file> ... | fx check debt <REQ-nnn> | fx check secrets [--staged | --stdin | --files [<path> ...]] | fx check supply-chain | fx check audit | fx check sast [--tracked <file>] | fx check emails (--staged | --commits <head> [--without <rev>]... [--without-remote <name>]) | fx check scope --base <commit> [--head <commit>] [--json] | fx check accepted --base <commit> [--head <commit>] [--json]
 ```
 
 | Subcommand | Arguments | Purpose | Source |
 |---|---|---|---|
-| `coverage` | `[<REQ-nnn> ...]` — zero or more request ids; with none, every request of the project is checked (`check.ts:109`) | "every AC is named by a test title, within the budget (REQ-008/S-2)" | `check.ts:80` |
-| `impacted` | `<file> ...` — one or more files; errors with the usage line when none given (`check.ts:31-34`) | "the test files that import, directly or not, the given files (REQ-015/S-3)" | `check.ts:29` |
-| `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:56-59`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:53` |
+| `coverage` | `[<REQ-nnn> ...]` — zero or more request ids; with none, every request of the project is checked (`check.ts:312`) | "every AC is named by a test title, within the budget (REQ-008/S-2)" | `check.ts:279` |
+| `impacted` | `<file> ...` — one or more files; errors with the usage line when none given (`check.ts:46-49`) | "the test files that import, directly or not, the given files (REQ-015/S-3)" | `check.ts:44` |
+| `debt` | `<REQ-nnn>` — exactly one request id (`check.ts:70-74`) | "the advisory findings of the request's latest reviews (REQ-016/S-1)" | `check.ts:68` |
 
-Options: `--json` is accepted in the command arguments (`check.ts:85`) as well as globally.
+Options: `--json` is accepted in the command arguments (`check.ts:284`) as well as globally.
 
 Three more subcommands come from REQ-057 (added 2026-12-23):
 
@@ -110,7 +124,20 @@ It refuses rather than pass when the scan did not happen or was reported partial
 
 Two analyses are partial and still pass. A chain of calls longer than 3 from a source to a sink is not followed: Opengrep says so per rule, the command prints the `note:` line, and the exit code does not change. A flow through a function with a very large number of branches is lost with no warning at all (seen at 1,000 and 1,200 branches, verification of PR #213).
 
+One more subcommand comes from REQ-065 (added 2026-12-24):
+
+| Subcommand | Purpose | Exit codes |
+|---|---|---|
+| `emails --staged` \| `emails --commits <head> [--without <rev>]... [--without-remote <name>]` | Refuses a private e-mail address ([secret-guard.md](secret-guard.md#e-mail-addresses-fx-check-emails)). `--staged` judges the identities that git would give a commit now and the lines that the index adds. `--commits` judges each commit reachable from `<head>` and from no `--without` revision and no remote branch of `--without-remote`: its identities, names, message and added lines. No output holds a refused address. With `--json` as the other subcommands. | 0; 1 on `EMAIL_FOUND`, `EMAIL_IDENTITY` or `EMAIL_SCAN_FAILED` (an unknown revision, a value that starts with `-` and a git failure included); 2 on wrong usage |
+
 A finding (`SAST_FINDING`) is accepted only through `.factory/security/sast-baseline.yaml`: `format: 1` and `accept`, a list of `{ rule, path, text, count, reason }`. `text` is the lines of the finding, each without the white space at its ends, joined by one space; `count` is the number of findings with this rule, path and text, so a new unsafe caller of an accepted helper needs a new review. An entry that matches nothing or another number is refused (`SAST_BASELINE_STALE`, `SAST_BASELINE_COUNT`, `SAST_BASELINE_INVALID`). Inline ignore comments and ignore files of the repository are not read.
+
+Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code-quality.md)). `--head` is `HEAD` when it is not given; both read commits, never the files of the checkout.
+
+| Subcommand | Purpose | Exit codes |
+|---|---|---|
+| `scope --base <commit> [--head <commit>]` | Says what a change is (`document`, `tested-document` or `code`) and which checks it needs, each with its reason, by the table `.factory/check-scope.yaml` of the base commit. No table, a table or a list of changes it cannot read: `code`, and every check. | 0; 1 on `SCOPE_TABLE_INVALID` (the change breaks the table); 2 on wrong usage, or when `<base>` is not an ancestor of `<head>` or one of them is not a commit |
+| `accepted --base <commit> [--head <commit>]` | Refuses a list of accepted findings (`eslint-suppressions.json`, `.knip-suppressions.json`, `.jscpd-baseline.json`) with a new entry or a higher count and no reason in `.factory/quality/accepted.yaml`. | 0; 1 on a problem (`ACCEPTED_...`); 2 on wrong usage, or when `<base>` is not an ancestor of `<head>` or one of them is not a commit |
 
 ## `fx context`
 
@@ -264,6 +291,82 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
 | `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
+
+### The preflight and the kind of the change
+
+`scripts/preflight.sh` asks `fx check scope` what the change is, by the table of `origin/main`, and starts only the checks it needs.
+
+- The step `scope` gives the kind and the reason. It fails only when the change breaks the table.
+- `typecheck`, `lint`, `unused`, `sast`, `flaky`, `shellcheck` and `npx` follow the table; the other steps before the tests always run, `accepted` (`fx check accepted`) included.
+- `sast` is `fx check sast`. It runs beside the light steps, and the tests start after its end. It fails where that command refuses, so a change it is needed for has no passing preflight on a machine without the pinned Opengrep.
+- `test-linux` runs everything for code, the tests that read the document for a tested document, and nothing for another document. `test-macos` runs for code only.
+- A step that is not needed is written `skip not needed for this change`. `scripts/preflight-check.ts` accepts that for the two test steps only when the step `scope` names a kind of document. For the seven steps that follow the table it accepts that skip whatever the kind, `code` included: a change of shell files only is code and needs no `sast`. So the script that writes the block applies the table, and the reviewer reads in the block which steps were skipped. A block whose `sast` step is missing, failed or skipped for any other reason is refused.
+- On macOS, `test-macos` counts what it ran: `pnpm test:macos exit 0, <n> test files and <n> tests passed`. It fails when no test passed, because Vitest exits 0 when it finds none.
+
+### The preflight after a request check
+
+`fx request check` records `request_checked` in `.factory/state/steps.jsonl`, with the commit it checked and the platform it ran on. On macOS, `scripts/preflight.sh` does not run again the component tests that this record already passed.
+
+It relies on the record only when all of this holds; in any other case it runs everything and prints the reason:
+
+- the record passed on macOS, ran the unit and the integration tests of each component, and is the latest one for this code;
+- the checked commit is an ancestor of the head, and the two differ only in `.factory/state/*.jsonl` and in the request's `checklists/acceptance.yaml`;
+- `origin/main` was merged before the check;
+- every test of a package is in the `test/unit` or `test/integration` folder of a component that `origin/main` declares in `.factory/project.yaml`, the only tests a request check runs.
+
+It then runs the host tests (`test/integration/host/`) and the tests of `scripts/`, once each, after the same first checks as `test:linux` and `test:macos` (test files, toolchain pins, platform tests, gate canaries). Type check, lint and the other steps are the same, and `flaky` still runs every changed test file 3 times.
+
+The block names the record (`relies request-check REQ-nnn <sha>`). The reliance serves the preflight only: it is never a proof for a merge. The record is a file of the branch, so `scripts/merge.ts` takes as the proof of the macOS tests only the log of a full `pnpm test:macos`, or the log of a preflight of that head whose `test-macos` step ran the whole list; each must count test files and tests that passed. A request pull request whose preflight was reduced still needs the separate `pnpm test:macos`. No hosted check reads the block: only `scripts/merge.ts` does.
+
+`scripts/merge.ts` also refuses every pull request, documentation included, that has no review of the head it merges. The report is `verify-pr-<number>.md` in a folder of `FACTORY_PROOF_DIRS`, and its first line is exactly `VERDICT GO <full 40-character head sha>`. It refuses a missing or unreadable report, a NO-GO, another or a short sha, and a report with a second, different line that starts with `VERDICT`. When several folders hold the report, each one must pass. A new commit on the branch needs a new review.
+
+It also refuses its own code (the script, `check-records.sh` and what it imports) unless it is a commit of `main`, as the read clone knows `main`, with no uncommitted change, and `scripts/` and `packages/kernel/src` are the same as `main` has now: a pull request is never judged by its own version of the gate, nor by an old one. The kernel of the read clone, which judges, is held to the same rule; when the script answers `update that checkout`, pull `main` there. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of `main`.
+
+Whether a pull request is code comes from `fx check scope`: the kernel of the read clone and the table `main` has now, on the result of the merge ([code-quality.md](code-quality.md#which-checks-a-change-needs)). Without a clear answer it is code.
+
+What the reliance on a request check gives up:
+
+- The request check runs inside the command sandbox, where the kernel applies no profile of its own. A test outside `test/integration/host/` that starts a command has not run with that profile applied. The host tests, which prove the sandbox, still run.
+- The record is a file of the branch. Who can write the branch can write the record, as they can write the block. The preflight may then be reduced for no reason; the merge gate asks the full run all the same.
+- Only a record written by a main checkout that holds this change has a platform. An older one gives a full run.
+
+## `fx review`
+
+- Source: `packages/kernel/src/cli/commands/review.ts`. Added 2026-12-24 (REQ-068, lot 3.15).
+- Purpose: the review of a pull request, with a verdict computed by a script. A person or a session writes a file of findings; `fx` chooses what must be read, checks each statement of the file, computes the verdict and keeps the record. The text that the reviewer follows is `packages/kernel/playbooks/pull-request-review/review.md`, read from `main`; the form of the file is `findings.schema.json` beside it.
+- Not built yet: the session that reviews, the proofs run again and the measure (REQ-070), and the use of the result (REQ-069). Both requests are drafts: each one enters the repository with its own pull request, right before its build. Until then a person starts the session, and the merge gate reads no record of `fx review`. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
+
+| Action | Effect |
+|---|---|
+| `prepare --pr <n> --head <sha> --facts <file> --out <new folder>` | Computes the round, writes the inputs of the review in the new folder and `description.md` beside it, and adds the attempt to the journal. |
+| `lint --repo <clone> --input <folder> --review <file>` | Checks the form of the file and each quote, for the reviewer. It gives no verdict. |
+| `check --pr <n> --head <sha> --review <file> --log <file>` | Checks the file for the last attempt, computes the verdict and adds the record. One attempt gives one record at most. |
+| `answer --pr <n> --head <sha> --file <file>` | One answer for each open finding of a NO-GO: `corrected`, `disputed` or `left`. |
+| `accept --pr <n> --head <sha> --finding <id> --print <fingerprint> --changed-by-me yes\|no --reason <text>` | Accepts a medium or low finding. |
+| `decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> \| --file <path> \| --one-more-round) --name <name> --reason <text>` | The user lets a finding or an unread file pass, or allows a fourth round. |
+| `status --pr <n> [--head <sha>]` | The rounds, the verdict of now, and each open finding with its fingerprint. |
+| `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. |
+
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr` and `answer` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+
+**The verdict** is `GO`, `NO-GO` or `DECIDED-BY-USER`. Five reasons give a NO-GO: an open finding above `low`, a file left unread, a file that no log shows, a broken state record, and a session that did not finish or whose log was not given. No decision lifts the last two. What the user let pass gives `DECIDED-BY-USER`, never `GO`.
+
+**The records** are outside the repository, in the folder that `FX_REVIEW_RECORDS` names ([configuration.md](configuration.md)). `pr-<n>/journal.jsonl` holds one line for each attempt, record, answer and decision, each with the sha256 of the line before; every command stops on a changed line (`REVIEW_JOURNAL_BROKEN`). The files that a line names are beside it. The small `lock` files stay there, one more for each command that writes: do not remove them while a command runs. Known limits: someone who can write in the folder can write a whole new chain, and nothing shows that the last line was changed or removed.
+
+| Exit code | When |
+|---|---|
+| 0 | `check` and `status` with GO or DECIDED-BY-USER; any other action that did its work |
+| 1 | `check` and `status` with NO-GO; `lint` on a file with a fault; `REVIEW_ANSWER`, `REVIEW_PRINT`, `REVIEW_DECISION`, `REVIEW_USER_ONLY`, `REVIEW_ACCEPT_OWN`, `REVIEW_DONE`, `REVIEW_ROUNDS_USED` and the codes of the actor |
+| 2 | every other code, a file that `check` cannot use, and `status` when there is no verdict |
+
+| Code | Cause |
+|---|---|
+| `REVIEW_RECORDS_FOLDER` | `FX_REVIEW_RECORDS` is absent, not absolute, a link, inside a git work tree, or open to other users |
+| `REVIEW_BUSY` | another command writes for the same pull request |
+| `REVIEW_PULL`, `REVIEW_FOREIGN` | the pull request is not open, not for `main`, or has another head; its branch is in another repository |
+| `REVIEW_ATTEMPT` | no attempt waits for a record at this head: run `prepare` |
+| `REVIEW_ANSWER` | an open finding has no answer for this head, or an answer does not hold |
+| `REVIEW_DONE`, `REVIEW_ROUNDS_USED` | this head has its GO already; the three rounds are used |
 
 ## `fx runs`
 

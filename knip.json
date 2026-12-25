@@ -1,0 +1,53 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "include": [
+    "files",
+    "dependencies",
+    "unlisted",
+    "binaries",
+    "unresolved",
+    "exports",
+    "types",
+    "nsExports",
+    "nsTypes",
+    "enumMembers",
+    "duplicates",
+    "cycles"
+  ],
+  "rules": {
+    "cycles": "error"
+  },
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.{ts,mjs}",
+        "scripts/test/**/*.test.ts"
+      ],
+      "project": [
+        "*.{ts,js}",
+        "scripts/**/*.{ts,mjs}",
+        "!scripts/canaries/fixtures/**"
+      ],
+      "ignoreDependencies": ["@factory/kernel", "jscpd"],
+      "ignoreBinaries": [
+        "shellcheck"
+      ]
+    },
+    "packages/core": {
+      "entry": [
+        "src/cli/main.ts",
+        "src/import/{live,rehearsal}.ts",
+        "test/support/{hold,race}-lock.ts"
+      ]
+    },
+    "packages/kernel": {
+      "entry": [
+        "test/support/fake-claude.ts"
+      ],
+      "ignoreBinaries": [
+        "shasum"
+      ]
+    }
+  }
+}

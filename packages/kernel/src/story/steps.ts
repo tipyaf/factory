@@ -66,6 +66,8 @@ export interface StepRecord {
   readonly findings?: readonly ClassifiedFinding[];
   /** `request_checked`: the integration tip, the result and each check's outcome. */
   readonly head?: string;
+  /** `request_checked`: the system the checks ran on (`process.platform`). */
+  readonly platform?: string;
   readonly result?: "pass" | "fail";
   readonly checks?: readonly { readonly name: string; readonly ok: boolean }[];
   /** `review_red`: the existing tests the round changed and the support files it changed; each present only when not empty. */

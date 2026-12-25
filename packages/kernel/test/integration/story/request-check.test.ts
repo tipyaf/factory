@@ -72,6 +72,8 @@ describe("REQ-022/S-2 fx request check", () => {
       expect(lines(result.stdout)).toContain("request check REQ-010: passed");
       const last = (await jsonLines(repo.root, STEPS)).at(-1);
       expect(last).toMatchObject({ step: "request_checked", target: "REQ-010", result: "pass", head });
+      // A preflight relies on this record only when it says it ran on macOS (scripts/request-reuse.ts).
+      expect(last).toHaveProperty("platform", process.platform);
       expect(await exists(join(repo.worktrees, "REQ-010"))).toBe(false);
     }, files);
   });
@@ -189,10 +191,13 @@ describe("REQ-022/S-3 fx request check attributes its failing tests", () => {
 });
 
 describe("REQ-026/S-4 the factory's request checks", () => {
-  // REQ-062 adds the one request check of the factory, `fx check sast`; the mutation dry run that REQ-026 took out stays out.
-  it("REQ-026/S-4/AC-3 the factory's profile has one request check, check sast, and no mutation dry run", async () => {
+  // REQ-062 adds `fx check sast` and REQ-067 the unused code; the mutation dry run that REQ-026 took out stays out.
+  it("REQ-026/S-4/AC-3 the factory's profile has two request checks, the unused code and check sast, and no mutation dry run", async () => {
     const checks = readProfileChecks(parse(await readFile(PROFILE, "utf8")));
-    expect(checks.requestChecks).toEqual([{ id: "SAST", check: "node packages/kernel/src/cli/main.ts check sast --tracked {tracked}" }]);
+    expect(checks.requestChecks).toEqual([
+      { id: "UNUSED", check: "pnpm unused" },
+      { id: "SAST", check: "node packages/kernel/src/cli/main.ts check sast --tracked {tracked}" },
+    ]);
   });
 });
 

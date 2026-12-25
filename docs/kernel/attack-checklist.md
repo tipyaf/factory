@@ -10,6 +10,8 @@ Canary: a test that places a symbolic link or a `..` path, or swaps the path aft
 ## Fallback paths
 Try: another spelling of the same target, another tool that does the same job, a default branch, an older code path that skips the protection.
 
+Try also: give each value that ends in a command, a path, a pattern or a line of a file a form that its reader takes for syntax.
+
 Canary: a test that reaches the same action by each other spelling, tool or path, and expects the refusal.
 
 ## Overrides
@@ -24,6 +26,8 @@ Canary: a test that plants a secret and expects it absent from what an agent can
 
 ## Fail-open
 Try: an error, a timeout, a missing tool or input that lets the action through.
+
+Try also: end each child process in every way: an error, a signal, a timeout while its own children are alive, an output cut in the middle.
 
 Canary: a test that causes each failure and expects the action to be refused.
 

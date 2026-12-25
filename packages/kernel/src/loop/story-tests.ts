@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
@@ -11,6 +11,7 @@ import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
 import { readTestReport } from "../story/test-report.ts";
 import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
+import { entryInside, readTextsInside } from "./inside.ts";
 import type { StoryContext } from "./story-context.ts";
 import { makeCommandTempDir, removeCommandTempDir, runSandboxed, spawnCommand, type CommandResult } from "./sandboxed.ts";
 import { isEntry } from "./util.ts";
@@ -74,17 +75,11 @@ export async function profileMutation(context: StoryContext): Promise<MutationSe
   }
 }
 
-/** Test runner command lines of the story's component, from its stack profile. */
-export async function testRunners(context: StoryContext): Promise<string[]> {
-  return (await namedTestRunners(context)).map((runner) => runner.command);
-}
-
 /** Test files of the component that name the story, relative to the worktree, with their text. */
 export async function storyTestSources(context: StoryContext, worktree: string): Promise<Record<string, string>> {
   const sources: Record<string, string> = {};
-  for (const path of await filesUnder(worktree, `${context.componentPath}/test`)) {
-    if (!/\.test\.[cm]?[jt]sx?$/.test(path)) continue;
-    const text = await readFile(join(worktree, path), "utf8").catch(() => "");
+  const paths = (await filesUnder(worktree, `${context.componentPath}/test`)).filter((path) => /\.test\.[cm]?[jt]sx?$/.test(path));
+  for (const [path, text] of await readTextsInside(worktree, paths)) {
     if (text.includes(`${context.target}/AC-`)) sources[path] = text;
   }
   return sources;
@@ -140,7 +135,8 @@ export async function readStoryRun(
   const scratch = await makeCommandTempDir("fx-tests-");
   try {
     for (const [index, { name, command: line }] of (await namedTestRunners(context)).entries()) {
-      const report = join(scratch, `report-${String(index)}.json`);
+      const reportName = `report-${String(index)}.json`;
+      const report = join(scratch, reportName);
       const command = withoutCoverageSetting(line).replace("{files}", files.join(" "));
       const run = await runSandboxed(command, ["--reporter=default", "--reporter=json", `--outputFile.json=${report}`, "--coverage.enabled=false"], worktree, { root: context.root, scratch });
       output += run.output;
@@ -148,7 +144,8 @@ export async function readStoryRun(
         refused.push(testRunRefused(name, run.output));
         continue;
       }
-      const text = await readFile(report, "utf8").catch((error: unknown) => ((error as NodeJS.ErrnoException).code === "ENOENT" ? "{}" : undefined));
+      const written = await entryInside(scratch, reportName);
+      const text = written.kind === "file" ? written.bytes.toString("utf8") : written.kind === "absent" ? "{}" : undefined;
       const parsed = text === undefined ? undefined : readTestReport(text);
       if (parsed === undefined) {
         unreadable.push(name);
@@ -186,11 +183,8 @@ export async function runStoryTests(
 export async function componentImports(componentPath: string, worktree: string): Promise<Record<string, string[]>> {
   const imports: Record<string, string[]> = {};
   for (const folder of ["src", "test"]) {
-    for (const path of await filesUnder(worktree, `${componentPath}/${folder}`)) {
-      if (!path.endsWith(".ts")) continue;
-      const text = await readFile(join(worktree, path), "utf8").catch(() => "");
-      imports[path] = relativeImports(path, text);
-    }
+    const paths = (await filesUnder(worktree, `${componentPath}/${folder}`)).filter((path) => path.endsWith(".ts"));
+    for (const [path, text] of await readTextsInside(worktree, paths)) imports[path] = relativeImports(path, text);
   }
   return imports;
 }
