@@ -13,6 +13,7 @@ packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
 packages/kernel/test/integration/cli/sast-rules-match.test.ts
+packages/kernel/test/integration/cli/schedule-folders-race.test.ts
 packages/kernel/test/integration/cli/schedule-guard-run.test.ts
 packages/kernel/test/integration/cli/schedule-guard.test.ts
 packages/kernel/test/integration/cli/schedule-hold.test.ts

@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, existsSync } from "node:fs";
-import { lstat, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, open, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { folderOpenFlags, openFolderPath, removalWarning, unlockMayHelp } from "../story/run-folder.ts";
 import { bwrapBaseArgs, tempParent, type LinuxFacts, type SandboxFactsInput, type ToolFacts } from "../story/sandbox.ts";
 import { agentEnv, proofEnv, sandboxPath } from "./env.ts";
 
@@ -180,9 +181,44 @@ async function remember(folder: string): Promise<string> {
   return folder;
 }
 
-export async function removeTempDir(path: string): Promise<void> {
+/** Gives the folder at `path`, then each folder below it, the mode 0700; a folder that refuses is passed over. */
+async function unlockFolders(path: string): Promise<void> {
+  const handle = await open(path, folderOpenFlags(process.platform)).catch(() => null);
+  if (handle === null) return;
+  try {
+    // through the handle: the path may lead elsewhere by now
+    await handle.chmod(0o700);
+    const folder = openFolderPath(process.platform, handle.fd, path);
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      if (entry.isDirectory()) await unlockFolders(join(folder, entry.name));
+    }
+  } catch {
+    // the removal that follows reports what stays
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+async function removalFailure(path: string): Promise<{ code: string | undefined } | null> {
+  try {
+    await rm(path, { recursive: true, force: true });
+    return null;
+  } catch (error) {
+    return { code: (error as NodeJS.ErrnoException).code };
+  }
+}
+
+/** Removes a run folder, locked folders included; never rejects, so the result of the run is kept: `warn` gets what stays. */
+export async function removeTempDir(path: string, warn: (text: string) => void = (text) => void process.stderr.write(text)): Promise<void> {
   if (lastFolder === (await realpath(path).catch(() => path))) lastFolder = undefined;
-  await rm(path, { recursive: true, force: true });
+  let failure = await removalFailure(path);
+  if (failure !== null && unlockMayHelp(failure.code)) {
+    // the real parent, then the name: the agent can replace its run folder with a link, not the parent
+    const parent = await realpath(dirname(path)).catch(() => null);
+    if (parent !== null) await unlockFolders(join(parent, basename(path)));
+    failure = await removalFailure(path);
+  }
+  if (failure !== null) warn(removalWarning(path, failure.code));
 }
 
 /** The variable that names one more folder whose entries are hidden like those of `/private/tmp/claude-<uid>` (FIX-88). */

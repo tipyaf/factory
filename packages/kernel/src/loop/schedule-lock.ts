@@ -43,6 +43,8 @@ const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW_ANY | constants.O_NONBLOCK;
 const PRIVATE_FILE = 0o600;
 const PRIVATE_FOLDER = 0o700;
 const MAX_ATTEMPTS = 3;
+/** An `fx` command that ends removes up to three empty folders one by one, and each removal can make one try fail. */
+const FOLDER_TRIES = 5;
 
 const FX = ".fx";
 const SCHEDULER = ".fx/scheduler";
@@ -240,6 +242,20 @@ async function checkFolders(real: string, uid: number, create: boolean): Promise
     if (verdict !== "ok") return { missing: false, problems: [folderRefusal(verdict, rel, abs)] };
   }
   return { missing: false, problems: [] };
+}
+
+/**
+ * Runs `work`, which prepares the folders and creates a file in them, again from its start when a folder went away in
+ * between: an `fx` command that ends removes the empty folders it created. Any other error, and the last one, is thrown.
+ */
+export async function retryOnMissingFolder<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      if (codeOf(error) !== "ENOENT" || attempt === FOLDER_TRIES) throw error;
+    }
+  }
 }
 
 type Prepared =
@@ -452,13 +468,15 @@ export async function acquireLease(root: string, hooks: LeaseHooks = {}): Promis
   const resolved = resolve(hooks);
   if (!(await resolved.flagSupported())) return failed(platformProblem());
   try {
-    const prepared = await prepare(root, resolved, true);
-    if (prepared.kind === "refused") return failed(...prepared.problems);
-    if (prepared.kind === "missing") return failed(unsafe(SCHEDULER, `${SCHEDULER} is missing`));
-    const { ctx } = prepared;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      const created = await createLease(ctx);
+      const { prepared, created } = await retryOnMissingFolder(async () => {
+        const folders = await prepare(root, resolved, true);
+        return { prepared: folders, created: folders.kind === "ready" ? await createLease(folders.ctx) : undefined };
+      });
+      if (prepared.kind === "refused") return failed(...prepared.problems);
+      if (prepared.kind === "missing") return failed(unsafe(SCHEDULER, `${SCHEDULER} is missing`));
       if (created !== undefined) return created;
+      const { ctx } = prepared;
       const seen = await readExisting(ctx, LEASE_FILE);
       if (seen.kind === "missing") continue;
       if (seen.kind === "refused") return failed(...seen.problems);

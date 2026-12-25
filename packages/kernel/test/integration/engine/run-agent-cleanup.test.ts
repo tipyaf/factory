@@ -2,8 +2,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { problem } from "../../../src/spec/common.ts";
+import type { Problem } from "../../../src/spec/read.ts";
 import type { RunLimitCode } from "../../../src/story/run-limits.ts";
-import { fakeClaude, jsonLines, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { removeSessionFolders } from "../../support/locked-folders.ts";
+import { fakeClaude, jsonLines, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const change: { limit: RunLimitCode | null } = { limit: null };
 
@@ -43,5 +45,31 @@ describe("REQ-061/S-3 an agent run whose clean-up fails", () => {
         expect(runs[0]?.["cost_reported"]).toBeGreaterThan(0);
       });
     }
+  });
+});
+
+/** The problems of a run ended at the memory limit, whose session plays `run`. */
+async function limitedProblems(run: FakeRun): Promise<readonly Problem[]> {
+  change.limit = "RUN_MEMORY_LIMIT";
+  return withStoryRepo(async ({ root }) => {
+    const fake = await fakeClaude(join(root, "..", "fake"), [run]);
+    Object.assign(process.env, fake.env);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const input = { agent: "developer", playbook: "You write code.", prompt: "Write the code.", writablePaths: ["packages/kernel/src/**"], readOnlyPaths: [], target: TARGET, step: "green", attempt: 1 };
+      const result = await runAgentOnce({ ...input, root, workdir: root });
+      return result.ok ? [] : result.problems;
+    } finally {
+      stderr.mockRestore();
+      await removeSessionFolders(fake);
+    }
+  });
+}
+
+describe("REQ-071/S-1 a run ended at a limit whose folder cannot be removed", () => {
+  it("REQ-071/S-1/AC-5 has the same problems as without the locked folder", async () => {
+    const expected = await limitedProblems({});
+    expect(expected.map((item) => item.code)).toEqual(["RUN_MEMORY_LIMIT", "CONTAINER_PROXY"]);
+    expect(await limitedProblems({ closedFolder: "closed" })).toEqual(expected);
   });
 });
