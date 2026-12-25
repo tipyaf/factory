@@ -64,7 +64,7 @@ Project configuration is in [`.factory/project.yaml`](.factory/project.yaml); sp
 
 ## Getting started
 
-Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running `fx story` for real also needs the `claude` CLI (Claude Code) on the `PATH`. Commits and pushes need [gitleaks](docs/kernel/secret-guard.md) (`brew install gitleaks`; on Linux, a release with its checksum): `pnpm install` turns on git hooks that refuse a commit or push carrying a secret. `fx check sast` needs Opengrep. Plan 8 GiB of memory (not tried; 4 GiB is too little for `pnpm unused`).
+Requirements: Node `>=26.14.0 <27` (see [`.nvmrc`](.nvmrc)) and pnpm 10. Running `fx story` for real also needs the `claude` CLI (Claude Code) on the `PATH`. Commits and pushes need [gitleaks](docs/kernel/secret-guard.md) (`brew install gitleaks`; on Linux, [the release with its checksum](docs/install/from-a-clone.md#install-the-tools-on-ubuntu-2404)): `pnpm install` turns on git hooks that refuse a commit or push carrying a secret. `fx check sast` needs Opengrep. Plan 8 GiB of memory (not tried; 4 GiB is too little for `pnpm unused`).
 
 How to install each of these on a Mac or on Ubuntu 24.04, and how to uninstall: [docs/install/from-a-clone.md](docs/install/from-a-clone.md).
 
@@ -86,7 +86,7 @@ pnpm exec fx help  # the fx command, from a clone: pnpm exec fx <command>
 
 Factoria is moving its agents, tests and CI checks into a Linux sandbox machine, the **factory box**: a VM on your computer or a VPS, built by one idempotent recipe ([ADR-0071](docs/decisions/ADR-0071-factory-box-linux-sandbox.md)); measurements in [box/MEASUREMENTS.md](box/MEASUREMENTS.md). Installing it and connecting Claude desktop: [docs/install/factory-box.md](docs/install/factory-box.md).
 
-**Works today on a Mac with Apple silicon only** (with [Lima](https://lima-vm.io), from a clone of this repository). Linux does not work yet: it is lot 3.17 of [the waves](docs/bootstrap/03-waves.md). Do not run the VPS recipe: it closes SSH to everybody ([why](docs/install/factory-box.md#vps-do-not-use-yet)).
+**Works on a Mac with Apple silicon** (with [Lima](https://lima-vm.io), from a clone of this repository). On Linux the desktop steps and the VPS recipe were tried on a blank Ubuntu 24.04 (arm64) virtual machine only: a real computer, x86_64 and a rented VPS are not tried yet ([what was tried](docs/install/factory-box.md)).
 
 ```bash
 box/host/box-up.sh

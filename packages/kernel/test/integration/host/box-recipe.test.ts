@@ -98,7 +98,9 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
     }
     const install = (await read("install.sh"))
       .replace(/^STATE=\/var\/lib\/factory-box$/m, `STATE="${state}"`)
-      .replace(/^CONF=\/etc\/factory-box$/m, `CONF="${conf}"`);
+      .replace(/^CONF=\/etc\/factory-box$/m, `CONF="${conf}"`)
+      // A machine already set up: the recipe looks at the box user's key only before the first setup (lot 3.17).
+      .replace(/^SSHD_CONF=\/etc\/ssh\/.*$/m, `SSHD_CONF="${conf}"`);
     expect(install).toContain(`STATE="${state}"`);
     expect(install).toContain(`CONF="${conf}"`);
     const recipe = join(work, "recipe.sh");
