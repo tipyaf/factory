@@ -67,7 +67,7 @@ Not guarded against:
 
 **Dependencies with other work.** REQ-068 and REQ-067, both on `main`. Lot 3.17 changes the box for Linux and is merged before the build. Lot 3.5 changes the same folder and comes after this one.
 
-**Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the four logs of the probe for the tests of S-1, before its build; the review text, before the first real run of S-2: T4, the variable `MINUTES`, the file `guarantees.json` instead of the stop at step 1, `left.json` and `joined.json`, and a clone without history (today it says "the full history", and uses `git log`); the section `review` of `.factory/project.yaml`; the branch `review-set` with its cases and sheets, and a branch `review-planted/<id>` for the head of each planted case.
+**Committed by hand, outside the stories**, because a story writes only under `packages/kernel`: `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`; the four logs of the probe for the tests of S-1, before its build; the review text, before the first real run of S-2: T4, the variable `MINUTES`, the file `guarantees.json` instead of the stop at step 1, `left.json` and `joined.json`, `guarantees-before.json` of a second pass, and a clone without history (today it says "the full history", and uses `git log`); the section `review` of `.factory/project.yaml`; the branch `review-set` with its cases and sheets, and a branch `review-planted/<id>` for the head of each planted case.
 
 **Cost.** Kernel runs: 4 stories, at most 20 USD, and gates 4 to 8. The runs on the fixed set are paid apart: the trial cost 2.24 USD a case. They need an amount agreed before each measure.
 
