@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isBuiltin, stripTypeScriptTypes } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
@@ -55,5 +56,12 @@ describe("REQ-070/S-2 the kept guarantees and the lint of the box", () => {
     expect(others.filter((name) => !isBuiltin(name))).toEqual([]);
     // The same walk finds the package that another entry needs.
     expect(reached(join(SOURCES, "cli/main.ts")).others).toContain("yaml");
+  });
+
+  it("REQ-070/S-2/AC-3 answers a wrong option in the box with the usage and exit code 2", () => {
+    for (const args of [["--reviw", "findings.json"], ["findings.json"], ["--repo"], []]) {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [join(SOURCES, "cli/review-lint-main.ts"), ...args], { encoding: "utf8" });
+      expect([status, stdout, stderr], args.join(" ")).toEqual([2, "", "usage: fx review lint --repo <clone> --input <folder> --review <file>\n"]);
+    }
   });
 });

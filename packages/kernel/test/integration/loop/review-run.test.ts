@@ -6,6 +6,7 @@ import { sessionCommand } from "../../../src/check/review-session.ts";
 import { conform } from "../../../src/check/review-shape.ts";
 import { runReview } from "../../../src/loop/review-run.ts";
 import type { Problem } from "../../../src/spec/read.ts";
+import { GATES_FILE } from "../../../src/state/records.ts";
 import { realGit } from "../../support/failing-git.ts";
 import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
 import { commitOnBranch } from "../../support/integration-commit.ts";
@@ -41,7 +42,7 @@ import {
   withRun,
 } from "../../support/review-run.ts";
 import { git } from "../../support/story-repo.ts";
-import { repoRoot } from "../../support/temp-workspace.ts";
+import { repoRoot, run } from "../../support/temp-workspace.ts";
 
 /** A phrase of the description of the pull request, which `withPull` writes. */
 const PHRASE = "nothing can break";
@@ -185,6 +186,16 @@ describe("REQ-070/S-2 fx review run", () => {
     });
   });
 
+  it("REQ-070/S-2/AC-2 gives the problems of a finished file that names a path no file can have, and ends its attempt", async () => {
+    const wrong = edited(findings().guide, "where[0].file", "docs/\0guide.md");
+    await withRun({ acts: [{ ...SOUND, files: { ...SOUND.files, [GUIDE_FILE]: REPORTED }, review: { ...SOUND.review, findings: [wrong] } }] }, async (repo) => {
+      const outcome = await repo.start();
+      expect(await journalInShort(repo), outcome.said).toEqual(["attempt 1 1", "attempt-end 1 1 finished"]);
+      await expectNoVerdict(repo, outcome);
+      expect((outcome.json()["problems"] as Problem[]).map(({ code }) => code)).toContain("REVIEW_QUOTE");
+    });
+  });
+
   it("REQ-070/S-2/AC-2 ends a session and what it started after its minutes, and stops before the total is passed", async () => {
     await withRun({ acts: [{ end: "hang" }], settings: { ...SETTINGS, minutes: 0.1, total_usd: 5 } }, async (repo) => {
       const outcome = await repo.start();
@@ -311,6 +322,36 @@ describe("REQ-070/S-2 fx review run", () => {
     });
   });
 
+  it("REQ-070/S-2/AC-3 removes the folder at the second try, without a word", async () => {
+    await withRun({ acts: [SOUND], fault: "kept once" }, async (repo) => {
+      const outcome = await repo.start();
+      expect(outcome.code, outcome.said).toBe(0);
+      await expectNoFolder(repo);
+      expect(outcome.json()).toMatchObject({ result: { verdict: "GO" }, problems: [] });
+    });
+  });
+
+  it("REQ-070/S-2/AC-3 says which folder stays in the box, with a verdict, without one and after a signal", async () => {
+    for (const [name, act, code, verdict] of [
+      ["a verdict", SOUND, 0, "GO"],
+      ["a refusal", { end: "declined" }, 2, undefined],
+      ["a signal", { meanwhile: "stop", end: "finished" }, 2, undefined],
+    ] as const) {
+      await withRun({ acts: [act], fault: "kept" }, async (repo) => {
+        const outcome = await repo.start();
+        const folders = [...new Set((await repo.sessions()).map(({ folder }) => folder))];
+        // The temporary folder of the test is removed after it, also what the session could not write in.
+        for (const folder of folders) await run("chmod", ["-R", "u+rwX", folder], repo.root);
+        expect(outcome.code, `${name}: ${outcome.said}`).toBe(code);
+        const { problems, result } = outcome.json() as { readonly problems?: readonly Problem[]; readonly result: Json | null };
+        expect(result?.["verdict"], name).toBe(verdict);
+        const left = (problems ?? []).filter((item) => item.code === "REVIEW_LEFT").map(({ message }) => message);
+        expect(folders, name).not.toEqual([]);
+        expect(left, name).toEqual(folders.map((folder) => `the folder ${folder} of the review stays in the box; remove it by hand`));
+      });
+    }
+  });
+
   it("REQ-070/S-2/AC-4 starts nothing inside an agent run, nor without settings on main", async () => {
     for (const [settings, env, code] of [
       [SETTINGS, { FX_AGENT_RUN: "1" }, "ACTOR_AGENT_RUN"],
@@ -342,6 +383,23 @@ describe("REQ-070/S-2 fx review run", () => {
       expect.soft(end).toMatchObject({ attempt: 1, cost_usd: COST, model: MODEL });
       expect((await keptText(repo)).includes(saidBy(1)), "the log of the session is kept").toBe(true);
     });
+  });
+
+  it("REQ-070/S-2/AC-4 reviews a head whose gate records have a bad line, and leaves out only that fact", async () => {
+    for (const [line, code, broken] of [["<<<<<<< HEAD", 1, [GATES_FILE]], ["{}", 0, []]] as const) {
+      await withRun({ acts: [SOUND] }, async (repo) => {
+        const head = await repo.push("change", { [GATES_FILE]: `${line}\n` });
+        const outcome = await repo.start({ head });
+        const [session, ...others] = await repo.sessions();
+        expect(session, `${line}: ${outcome.said}`).toBeDefined();
+        expect(others).toEqual([]);
+        const fact = (inputOf(session, "facts.json")["facts"] as Json[]).find(({ name }) => name === "gate records");
+        expect(fact, line).toMatchObject({ value: null, absent: `${GATES_FILE} of the head has a line that is not a gate record` });
+        expect(outcome.code, outcome.said).toBe(code);
+        const result = (await lastRecord(repo))["result"] as Json;
+        expect((result["records_broken"] as Json[]).map(({ path }) => path), line).toEqual(broken);
+      });
+    }
   });
 
   it("REQ-070/S-2/AC-4 records nothing for a head that moved during the session", async () => {

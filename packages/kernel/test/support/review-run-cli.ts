@@ -16,9 +16,13 @@ import { createReviewCommand } from "../../src/cli/commands/review.ts";
  * - `moved`: `main` of the remote goes to `LATER_MAIN` at the first call of the box;
  * - `dropped`: the connection of the session fails while the description is on its way, which takes three seconds more;
  * - `lost`: the box answers no call after the one of the session;
- * - `busy`: another command holds the lock of the journal for two seconds from the end of the session.
+ * - `busy`: another command holds the lock of the journal for two seconds from the end of the session;
+ * - `kept once`, `kept`: the first call that removes the folder of the review fails, or each one.
  */
-export type Fault = "moved" | "dropped" | "lost" | "busy";
+export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept";
+
+/** The line of the script that removes the whole folder of the review. */
+const REMOVES = 'rm -rf -- "$1"\n';
 
 /** The ref of the remote that holds the next commit of `main`. */
 export const LATER_MAIN = "refs/later/main";
@@ -102,7 +106,7 @@ function holdLock(kept: string): Promise<void> {
 }
 
 function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerConfig): object {
-  let [first, lost] = [true, false];
+  let [first, lost, stays] = [true, false, fault === "kept" || fault === "kept once"];
   const drop = new AbortController();
   const called = (call: BoxCall): void => {
     appendFileSync(calls, `${JSON.stringify(call)}\n`);
@@ -133,6 +137,10 @@ function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerC
       called({ script, args });
       if (first && fault === "moved") execFileSync("git", ["-C", remote, "update-ref", "refs/heads/main", LATER_MAIN]);
       first = false;
+      if (stays && script.endsWith(REMOVES)) {
+        stays = fault === "kept";
+        return Promise.reject(new Error("the box does not answer"));
+      }
       const work = (): Promise<Ran> => runScript(env, script, args, seconds);
       return reach(() => (args.includes(claude) ? session(work) : work()));
     },
