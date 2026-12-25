@@ -52,6 +52,8 @@ interface FakeRun {
   readonly append?: Readonly<Record<string, string>>;
   /** Absolute path of a folder whose mode and entry names are logged as soon as the run starts; nothing is logged when it is missing. */
   readonly inspect?: string;
+  /** Name of a folder of mode 0000, with a file in it, to leave under `CLAUDE_CODE_TMPDIR`. */
+  readonly closedFolder?: string;
 }
 
 interface Scenario {
@@ -114,6 +116,12 @@ for (const [path, target] of Object.entries(run.hardLinks ?? {})) {
   linkSync(target, full);
 }
 for (const [path, text] of Object.entries(run.append ?? {})) appendFileSync(path, text);
+if (run.closedFolder !== undefined) {
+  const closed = join(process.env["CLAUDE_CODE_TMPDIR"] ?? "", run.closedFolder);
+  mkdirSync(closed);
+  writeFileSync(join(closed, "file"), "");
+  chmodSync(closed, 0o000);
+}
 if (run.stage === true) execFileSync("git", ["add", "-A"], { stdio: "ignore" });
 if (run.commit !== undefined) {
   execFileSync("git", ["add", "--", ...Object.keys(run.write ?? {}), ...(run.delete ?? [])], { stdio: "ignore" });
