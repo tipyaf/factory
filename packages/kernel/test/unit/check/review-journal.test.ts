@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerProblems, findingPrint, nextReview, readJournal, stateNow } from "../../../src/check/review-journal.ts";
+import { answerProblems, findingPrint, nextReview, openAttempt, readJournal, stateNow } from "../../../src/check/review-journal.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { cleanReview, edited, HEAD, reviewSchema, STORY_FILE, TEST_FILE, type Json } from "../../support/review-file.ts";
 import { chained, HIGH, JournalBuilder, linesOf, LOW, MEDIUM, type RoundInput } from "../../support/review-journal.ts";
@@ -386,5 +386,21 @@ describe("REQ-068/S-2 decisions and answers", () => {
       // A high one may be left only when its last recheck could not tell.
       expect(faults([left(MEDIUM), left(LOW), left(HIGH)], asked), result).toEqual(result === "cannot_tell" ? [] : ["REVIEW_ANSWER"]);
     }
+  });
+});
+
+describe("REQ-070/S-1 the end of an attempt", () => {
+  it("REQ-070/S-1/AC-5 reads the line attempt-end, and leaves no attempt to record until the next one", () => {
+    const input: RoundInput = { round: 1, head: HEAD, review: cleanReview() };
+    /** The number of the attempt that `check` may record, or the codes of the refusal. */
+    const opened = (journal: JournalBuilder): unknown => {
+      const read = readJournal(journal.text, journal.files);
+      if ("problems" in read) return codesOf(read);
+      const answer = openAttempt(read.entries, HEAD);
+      return "problems" in answer ? codesOf(answer) : answer.attempt.attempt;
+    };
+    expect(opened(new JournalBuilder().attempt(input))).toBe(1);
+    expect(opened(new JournalBuilder().attempt(input).attemptEnd(1, 1))).toEqual(["REVIEW_ATTEMPT"]);
+    expect(opened(new JournalBuilder().attempt(input).attemptEnd(1, 1).attempt({ ...input, attempt: 2 }))).toBe(2);
   });
 });
