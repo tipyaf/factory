@@ -22,13 +22,13 @@ request: REQ-072
 - `alertThreshold` — `(values: readonly number[], level: "immediate" | "digest") => number | null`, pure, exported with `median` and the sample sizes.
 - `closes` — optional field of a correction record: the id of a ledger entry; `fx story correct --closes <entry id>`.
 - `groupOf` — `(run, facts) => { project, type, step, agent, stack, size, comparable }`, pure.
-- `limitsOf` — `(runs, now) => { project, known, state, windows }[]`, pure.
-- `core usage` — `[--data <folder>] [--json]`; `{ groups, limits, facts, unread, problems }`.
-- `alertsOf` — `({ runs, facts, imports, limits, models, now, digest }) => { causes, not_compared }`, pure.
-- `core alerts` — `[--digest [--since <ISO>]] [--data <folder>] [--json]`.
-- `ledgerOf` — `({ runs, gates, overrides, corrections, steps, causes, facts }) => entry[]`, pure; an entry is `{ id, project, target, source, code, at, owner: { agent, model, run }, state, evidence }`.
+- `limitsOf` — `(runs, now) => { project, known, state, windows: { window, utilization, resets_at, at, state }[] }[]`, pure; the `state` of a window and of a project is `near`, `below` or `unknown`.
+- `core usage` — `[--data <folder>] [--json]`; prints `{ groups, limits, facts, unread, problems }`; exit 0 when it could compute, else refused like the other commands of `core`.
+- `alertsOf` — `({ runs, facts, imports, limits, models, now, digest }) => { causes, not_compared }`, pure. `not_compared` is the number of runs not judged because their group is not comparable. `causes` holds the causes, active and cleared; each has `cause`, `level` (`immediate` or `digest`), `state` (`active` or `cleared`) and the fields of its kind. Cause `runs`: `project, type, step, agent, stack, size, first, last, run, cleared_by, measures, finding, proposals`, a measure being `{ metric, count, run, model, value, median, threshold, sample, mixed_models }`, a proposal `{ code, effect }`, its identity its name, group and level. Cause `secret-found`: `first, last, count, cleared_by`. Cause `usage-near`: `project, window, utilization, resets_at`. Cause `model-errors` (S-6): `agent, model, runs, errors, rate, replacement, proposals`.
+- `core alerts` — `[--digest [--since <ISO>]] [--data <folder>] [--json]`; prints `{ causes, not_compared, problems }`, the causes being those of `alertsOf` that the rule of S-4 keeps, with or without `--digest`. It exits 0 whether or not there is a cause; a wrong option exits 2 with `USAGE`.
+- `ledgerOf` — `({ runs, gates, overrides, corrections, steps, causes, facts }) => entry[]`, pure; an entry is `{ id, project, target, source, code, at, owner: { agent, model, run }, state, evidence }`. `source` is `run`, `gate`, `defect`, `finding`, `correction` or `alert`; `state` is `open`, `advisory`, `closed`, `overridden`, `superseded` or `dropped`; `evidence` is null or `{ kind, at, record, run, commit }`, a closed alert holding `runs` too.
 - `modelRates` — `({ runs, groups, entries, now }) => { agent, model, runs, errors, rate, faulty, replacement, why }[]`, pure.
-- `core errors` — `[--open | --by-model] [--data <folder>] [--json]`.
+- `core errors` — `[--open | --by-model] [--data <folder>] [--json]`; prints `{ entries, advisory, problems }`, `--open` keeping the `open` entries only; with `--by-model`, `{ agents, problems }`, `agents` being the rows of `modelRates`. It exits 0 whether or not there is an entry; `--by-model` with `--open` exits 2 with `USAGE`.
 
 ## Data changes
 - Run records gain the optional field `rate_limit`; older records have none.
