@@ -113,25 +113,4 @@ export function hunkLines(diff: string): ChangedLines {
   return { added, removed };
 }
 
-/** The files whose text `examine` asks for, each once. */
-export function namedTexts(review: Review): { readonly version: "head" | "base"; readonly file: string }[] {
-  const places = [
-    ...review.findings.flatMap((finding) => finding.where),
-    ...(review.rechecks ?? []).flatMap(({ where }) => (where === undefined ? [] : [where])),
-    ...(review.missed_low ?? []).map(({ where }) => where),
-    ...review.claims.flatMap((claim) => (claim.evidence !== undefined && "file" in claim.evidence ? [claim.evidence] : [])),
-  ];
-  const named = [
-    ...places.map(({ file, version = "head" }) => ({ version, file })),
-    ...review.test_proofs.flatMap((proof) => ("test" in proof.caught_by ? [{ version: "head" as const, file: proof.caught_by.test }] : [])),
-  ];
-  return [...new Map(named.map((item) => [`${item.version}\0${item.file}`, item])).values()];
-}
-
-/** The lines of a file as a place counts them; a binary file has none. */
-export function textLines(text: string): string[] {
-  if (text === "" || text.includes("\0")) return [];
-  const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
-  if (lines.at(-1) === "") lines.pop();
-  return lines;
-}
+export { namedTexts, textLines } from "./review-examine.ts";

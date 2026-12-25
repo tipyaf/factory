@@ -257,3 +257,32 @@ export function examine(input: ExamineInput): { readonly problems: readonly Prob
   roundProblems(input, report);
   return { problems, open };
 }
+
+/** The files whose text `examine` asks for, each once. */
+export function namedTexts(review: Review): { readonly version: "head" | "base"; readonly file: string }[] {
+  const places = [
+    ...review.findings.flatMap((finding) => finding.where),
+    ...(review.rechecks ?? []).flatMap(({ where }) => (where === undefined ? [] : [where])),
+    ...(review.missed_low ?? []).map(({ where }) => where),
+    ...review.claims.flatMap((claim) => (claim.evidence !== undefined && "file" in claim.evidence ? [claim.evidence] : [])),
+  ];
+  const named = [
+    ...places.map(({ file, version = "head" }) => ({ version, file })),
+    ...review.test_proofs.flatMap((proof) => ("test" in proof.caught_by ? [{ version: "head" as const, file: proof.caught_by.test }] : [])),
+  ];
+  return [...new Map(named.map((item) => [`${item.version}\0${item.file}`, item])).values()];
+}
+
+/** The lines of a file as a place counts them; a binary file has none. */
+export function textLines(text: string): string[] {
+  if (text === "" || text.includes("\0")) return [];
+  const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/** One problem for each kept guarantee that the file does not hold, letter for letter. */
+export function keptGuaranteeProblems(kept: readonly string[], review: { readonly guarantees: readonly { readonly guarantee: string }[] }): readonly Problem[] {
+  const held = new Set(review.guarantees.map((item) => item.guarantee));
+  return kept.filter((text) => !held.has(text)).map((text) => problem("REVIEW_GUARANTEE", `the kept guarantee is not in the file: ${text}`, 1));
+}
