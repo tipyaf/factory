@@ -52,7 +52,13 @@ export interface SessionPaths {
   readonly cwd: string;
   readonly tmp: string;
   readonly home: string;
+  /** The clone with its dependencies, when there is one: read only. */
+  readonly installed?: string | undefined;
 }
+
+/** Where the folders of the other sessions of the box lie. */
+const SHARED_FOLDERS = ["/tmp", "/var/tmp"];
+const CLOSED_TOOLS = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent"];
 
 export interface SessionCommand {
   readonly args: readonly string[];
@@ -61,10 +67,12 @@ export interface SessionCommand {
 
 /** The arguments and the whole environment of the `claude` of one review session; nothing comes from the caller. */
 export function sessionCommand(settings: Pick<ReviewSettings, "model" | "effort" | "session_usd">, paths: SessionPaths): SessionCommand {
-  const { repo, input, cwd, tmp, home } = paths;
-  const sandbox = sandboxSettings({ workdir: cwd, root: repo, hiddenPaths: [], readablePaths: [repo, input, tmp], protectedPaths: [input], platform: "linux", uid: undefined });
-  const filesystem = { ...(sandbox["filesystem"] as Json), allowWrite: [cwd, tmp] };
-  const readable = [repo, input, cwd, tmp].map((path) => `Read(/${posix.join(path, "**")})`);
+  const { repo, input, cwd, tmp, home, installed } = paths;
+  const given = installed === undefined ? [input] : [input, installed];
+  const sandbox = sandboxSettings({ workdir: cwd, root: repo, hiddenPaths: [], readablePaths: [repo, ...given, tmp], protectedPaths: given, platform: "linux", uid: undefined });
+  const policy = sandbox["filesystem"] as Json & { readonly denyRead: readonly string[] };
+  const filesystem = { ...policy, denyRead: [...policy.denyRead, ...SHARED_FOLDERS], allowWrite: [cwd, tmp] };
+  const readable = [repo, ...given, cwd, tmp].map((path) => `Read(/${posix.join(path, "**")})`);
   const user = posix.basename(home);
   return {
     args: [
@@ -72,11 +80,19 @@ export function sessionCommand(settings: Pick<ReviewSettings, "model" | "effort"
       "--output-format",
       "stream-json",
       "--verbose",
+      "--safe-mode",
+      "--restricted",
+      "--no-chrome",
       "--no-session-persistence",
       "--permission-mode",
       "dontAsk",
+      "--permission-prompts",
+      "none",
+      "--add-dir",
+      repo,
+      ...given,
       "--settings",
-      JSON.stringify({ sandbox: { ...sandbox, filesystem }, permissions: { defaultMode: "dontAsk", allow: ["Bash", ...readable] } }),
+      JSON.stringify({ sandbox: { ...sandbox, filesystem }, permissions: { defaultMode: "dontAsk", allow: ["Bash", ...readable], deny: CLOSED_TOOLS } }),
       "--setting-sources",
       "",
       "--strict-mcp-config",
@@ -105,6 +121,7 @@ export function sessionCommand(settings: Pick<ReviewSettings, "model" | "effort"
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+      CLAUDE_CODE_DISABLE_ARTIFACT: "1",
     },
   };
 }
