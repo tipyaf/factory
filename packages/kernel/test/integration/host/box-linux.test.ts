@@ -163,11 +163,22 @@ interface RecipeRan {
   readonly home: string;
 }
 
+interface RecipeSetup {
+  /** The machine already has the box's SSH settings. */
+  readonly setUp?: boolean;
+  /** Whether the box user exists. */
+  readonly account?: boolean;
+  /** The box user, when it is not the owner of the files. */
+  readonly user?: string;
+  /** Stub tools in place of the ones below. */
+  readonly tools?: Readonly<Record<string, string>>;
+}
+
 /**
  * Runs a copy of the recipe as "root" up to its first `openssl`, made to fail. `prepare` fills the home of the box user, who is the
- * current user here (the check looks at the owner of the files). `setUp`: the machine already has the box's SSH settings.
+ * current user here (the check looks at the owner of the files).
  */
-async function recipe(prepare: (home: string) => Promise<void>, setUp = false, account = true): Promise<RecipeRan> {
+async function recipe(prepare: (home: string) => Promise<void>, { setUp = false, account = true, user = userInfo().username, tools = {} }: RecipeSetup = {}): Promise<RecipeRan> {
   const work = await freshDir("fx-recipe-key-");
   const home = join(work, "home");
   const bin = join(work, "bin");
@@ -183,6 +194,7 @@ async function recipe(prepare: (home: string) => Promise<void>, setUp = false, a
     openssl: "exit 1",
     getent: account ? `echo "$2:x:1000:1000::${home}:/bin/bash"` : "exit 2",
     runuser: 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"',
+    ...tools,
   });
   let script = await readFile(join(boxDir, "install.sh"), "utf8");
   for (const [name, path] of [["STATE", join(work, "state")], ["CONF", join(work, "conf")], ["SSHD_CONF", sshd]] as const) {
@@ -190,7 +202,7 @@ async function recipe(prepare: (home: string) => Promise<void>, setUp = false, a
     script = script.replace(new RegExp(`^${name}=/.*$`, "m"), `${name}="${path}"`);
   }
   await writeFile(join(work, "recipe.sh"), script);
-  const ran = spawnSync("bash", [join(work, "recipe.sh")], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, RECIPE_VERSION: "6", BOX_USER: userInfo().username } });
+  const ran = spawnSync("bash", [join(work, "recipe.sh")], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, RECIPE_VERSION: await repositoryVersion(), BOX_USER: user } });
   const changed = await lstat(join(work, "state")).then(() => true, () => false);
   return { exit: ran.status, out: `${ran.stdout}${ran.stderr}`, changed, home };
 }
@@ -239,10 +251,49 @@ describe("lot 3.17: the recipe never locks everybody out of SSH", () => {
   }
 
   it("stops before any change when the box user does not exist", async () => {
-    const ran = await recipe(() => Promise.resolve(), false, false);
+    const ran = await recipe(() => Promise.resolve(), { account: false });
     expect(ran.exit, ran.out).toBe(1);
     expect(ran.changed).toBe(false);
     expect(ran.out).toContain("Nothing was changed");
+  });
+
+  it("stops before any change when another user owns the key file: sshd ignores it (StrictModes)", async () => {
+    // `nobody` exists on Linux and on a Mac, and owns none of these files.
+    const ran = await recipe((home) => keys(home, `${KEY}\n`), { user: "nobody" });
+    expect(ran.exit, ran.out).toBe(1);
+    expect(ran.changed).toBe(false);
+    expect(ran.out).toContain("belongs to another user");
+  });
+
+  it("stops before any change when the box user cannot read the key file, which root can", async () => {
+    const ran = await recipe((home) => keys(home, `${KEY}\n`), { tools: { runuser: "echo 'cat: Permission denied' >&2; exit 1" } });
+    expect(ran.exit, ran.out).toBe(1);
+    expect(ran.changed).toBe(false);
+    expect(ran.out).toContain("holds no valid public key");
+  });
+
+  // OpenSSH names its own types after its domain. Written so that `fx check emails` does not read an address.
+  const openssh = (name: string): string => `${name}@openssh.com`;
+  // The types behind `pubkeyacceptedalgorithms` of `sshd -T` on Ubuntu 24.04 (OpenSSH 9.6). An RSA key signs with rsa-sha2 there.
+  const accepted = ["ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", openssh("sk-ssh-ed25519"), openssh("sk-ecdsa-sha2-nistp256")];
+  // A certificate in authorized_keys opens nothing by itself.
+  const ignored = ["ssh-dss", openssh("ssh-ed25519-cert-v01"), openssh("ssh-xmss"), "ecdsa-sha2-nistp256k1", "sk-ssh-ed25519"];
+  // `ssh-keygen` accepts any line here: it depends on the version (it reads a DSA key on Ubuntu 24.04), and the type alone must decide.
+  const readsAll = { "ssh-keygen": "grep -q ." };
+  for (const type of ignored) {
+    it(`stops before any change when the only key has a type that sshd does not accept: ${type}`, async () => {
+      const ran = await recipe((home) => keys(home, `${type} AAAA newcomer\n`), { tools: readsAll });
+      expect(ran.exit, ran.out).toBe(1);
+      expect(ran.changed).toBe(false);
+      expect(ran.out).toContain("holds no valid public key");
+    });
+  }
+
+  it("goes on with a key of each type that sshd accepts", async () => {
+    for (const type of accepted) {
+      const ran = await recipe((home) => keys(home, `ssh-dss AAAA old\n${type} AAAA newcomer\n`), { tools: readsAll });
+      expect(ran.changed, `${type}: ${ran.out}`).toBe(true);
+    }
   });
 
   it("goes on with one good key, among comments", async () => {
@@ -252,7 +303,7 @@ describe("lot 3.17: the recipe never locks everybody out of SSH", () => {
   });
 
   it("goes on without any key on a machine already set up: the box user cannot stop the recipe by emptying the file", async () => {
-    const ran = await recipe((home) => keys(home, ""), true);
+    const ran = await recipe((home) => keys(home, ""), { setUp: true });
     expect(ran.changed, ran.out).toBe(true);
     expect(ran.out).not.toContain("Nothing was changed");
   });
@@ -265,6 +316,27 @@ describe("lot 3.17: the recipe never locks everybody out of SSH", () => {
     const traps = (await readFile(join(boxDir, "install.sh"), "utf8")).split("\n").filter((line) => /^trap .* EXIT$/.test(line));
     expect(traps).toHaveLength(2);
     for (const trap of traps) expect(trap).toContain("recipe_stopped");
+  });
+
+  it("when the line of a stopped recipe cannot be written, the path unit still starts again and the exit code stays", async () => {
+    const script = await readFile(join(boxDir, "install.sh"), "utf8");
+    const stopped = /^recipe_stopped\(\) \{[\s\S]*?^\}$/m.exec(script)?.[0] ?? "";
+    const restore = /^path_unit_restore\(\) .*$/m.exec(script)?.[0] ?? "";
+    const traps = script.split("\n").filter((line) => /^trap .* EXIT$/.test(line));
+    expect([stopped, restore].every((part) => part !== "")).toBe(true);
+    expect(traps).toHaveLength(2);
+    for (const trap of traps) {
+      const work = await freshDir("fx-recipe-trap-");
+      await stubs(join(work, "bin"), { systemctl: `echo "$*" >> "${work}/systemctl"` });
+      // Standard output is closed: every `echo` of the recipe fails.
+      const lines = ["set -euo pipefail", "last_step=apt", "path_unit_stopped=1", 'evidence() { echo "$*"; }', stopped, restore, trap, "exec >&-", "exit 3"];
+      await writeFile(join(work, "stop.sh"), `${lines.join("\n")}\n`);
+      const ran = spawnSync("bash", [join(work, "stop.sh")], { encoding: "utf8", env: { PATH: `${join(work, "bin")}:/usr/bin:/bin` } });
+      expect(ran.stderr, trap).toContain("echo:");
+      expect(ran.status, trap).toBe(3);
+      if (trap.includes("path_unit_restore")) expect(await readFile(join(work, "systemctl"), "utf8").catch(() => "")).toBe("start factory-ci.path\n");
+    }
+    expect(traps[1]).toContain("path_unit_restore");
   });
 
   it("always writes the SSH settings again, with no condition: password, keyboard and root logins stay refused", async () => {
