@@ -384,9 +384,10 @@ lots:
     summary: "Intake command, and no design step for a bug with no screen change (after checkpoint A2; user, UN-33; 4 stories). A request that touches the operating system, a terminal or an outside tool starts with a short probe that its specs cite (improvement 7 of the [W2 review](reviews/W2.md#7-rulings-and-decisions))"
   - id: "3.7"
     wave: W3
+    requests: [REQ-072]
     depends_on: ["3.2"]
     estimate: { build_usd: 22, gates_usd: 2 }
-    summary: "Error ledger with flaky-test detection (UN-5, P-1; ADR-0043), alerts (ADR-0028), measurement and comparability groups (ADR-0047), usage limits and usage-aware scheduling (UN-11, P-13), read from the copy (after checkpoint A2; user; about 5 stories). Since A2: the status route no longer blocks the server, one bad checkout no longer stops the copy of the others, and one mutation run on the core comes first"
+    summary: "Error ledger (UN-5, P-1), alerts (ADR-0028), measurement and comparability groups (ADR-0047) and known usage limits (UN-11, P-13), read from the copy (after checkpoint A2; user; 6 stories). Flaky-test detection (ADR-0043) and usage-aware scheduling go to a later request. Since A2: one bad checkout no longer stops the copy of the others, and one mutation run on the core comes first; the status route that blocks the server stays an open debt"
   - id: "3.8"
     wave: W3
     depends_on: ["3.5"]
