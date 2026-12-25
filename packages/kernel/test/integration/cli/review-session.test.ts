@@ -13,7 +13,7 @@ const TEXT = "Review {{PR}}, round {{ROUND}}, {{HEAD}} on {{BASE}}, kind {{KIND}
 
 const ENVELOPE_KEYS = ["model", "effort", "mode", "limit_minutes", "replays_sha256", "since_sha256"];
 const RECORD_KEYS = ["sessions", "replays", "model"];
-const NO_SETTINGS = Object.fromEntries(ENVELOPE_KEYS.map((key) => [key, null]));
+const NO_SETTINGS = { model: null, effort: null, mode: null, limit_minutes: null };
 
 const without = (value: Json, keys: readonly string[]): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 
@@ -80,6 +80,9 @@ describe("REQ-070/S-1 a review by hand", () => {
       expect(JSON.parse(await inputOf("previous-1.json"))).toMatchObject(earlier);
       const envelope = JSON.parse(await inputOf("envelope.json")) as Json;
       expect(envelope).toMatchObject({ round: 2, attempt: 1, ...NO_SETTINGS });
+      // From round 2 on, the two other keys cover the files of the proofs (S-3).
+      expect(await under(outOf(repo, "two"))).toEqual(expect.arrayContaining(["replays.json", "since.json"]));
+      expect(envelope).toMatchObject({ replays_sha256: sha256(await inputOf("replays.json")), since_sha256: sha256(await inputOf("since.json")) });
       expect(await inputOf("prompt.md")).toContain("time: no limit.");
 
       const passed = await repo.review(await checkArgs(repo, corrected, "two", closing()));
