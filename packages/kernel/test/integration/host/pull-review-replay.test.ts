@@ -68,7 +68,7 @@ afterAll(async () => {
 });
 
 describe("REQ-070/S-3 the proofs of a review run confined", () => {
-  it("REQ-070/S-3/AC-3 a proof writes in its temporary folder, and neither outside its copy nor in the clone", async () => {
+  it("REQ-070/S-3/AC-3 a proof writes in its temporary folder only, not outside its copy nor in the clone, reads nothing of the home folder and opens no connection", async () => {
     const own = await confined('echo kept > "$TMPDIR/file" && cat "$TMPDIR/file"');
     expect(own, own.output).toMatchObject({ result: "gone", output: "kept\n" });
 
@@ -79,9 +79,7 @@ describe("REQ-070/S-3 the proofs of a review run confined", () => {
     expect(await readFile(clone, "utf8")).toBe("the text\n");
     free(`echo written > ${shellQuote(join(outside, "file"))}`);
     expect(existsSync(join(outside, "file"))).toBe(true);
-  });
 
-  it("REQ-070/S-3/AC-3 a proof reads nothing of the home folder and opens no connection", async () => {
     const read = `cat ${shellQuote(join(home, "canary"))}`;
     const ran = await confined(read);
     expect(ran.result, ran.output).toBe("still there");
@@ -92,9 +90,8 @@ describe("REQ-070/S-3 the proofs of a review run confined", () => {
     const called = await confined(connect);
     expect(called.result, called.output).toBe("still there");
     expect(connections).toBe(0);
-  });
 
-  it("REQ-070/S-3/AC-3 the test server answers a command that nothing confines", async () => {
+    // The control: the server answers a command that nothing confines.
     // Without a wait of this process, which holds the server.
     execFile("bash", ["-c", `echo x > /dev/tcp/127.0.0.1/${String(port)}`]);
     await expect.poll(() => connections).toBe(1);

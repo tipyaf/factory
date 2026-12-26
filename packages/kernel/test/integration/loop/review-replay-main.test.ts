@@ -110,7 +110,7 @@ afterAll(async () => {
 });
 
 describe("REQ-070/S-3 the proofs of a review, run again", () => {
-  it("REQ-070/S-3/AC-3 ends a command that prints without end or takes too long, and leaves no child of any run", async () => {
+  it("REQ-070/S-3/AC-3 ends a command that prints without end or takes too long, leaves no child of any run, and removes a copy with a folder that is read only", async () => {
     const { replay } = await cloned("limits");
     const started = Date.now();
     const [endless] = await replay([{ command: "yes without end", state: "head" }], { seconds: 60, bytes: 100_000 });
@@ -135,6 +135,27 @@ describe("REQ-070/S-3 the proofs of a review, run again", () => {
     expect(left, left?.output).toMatchObject({ result: "gone", exit: 0 });
     await expectEnded(left?.output, 1);
     expect(after, after?.output).toMatchObject({ result: "gone", exit: 0, output: "still runs\n" });
+
+    // A command that leaves a folder that is read only gives a result too.
+    const { folder, replay: replayLocked } = await cloned("locked");
+    // What a run leaves by mistake is in this folder, so the test can remove it.
+    const own = join(parent, "own");
+    await mkdir(own);
+    vi.stubEnv("TMPDIR", own);
+    try {
+      const [ran] = await replayLocked([{ command: "mkdir -p d/e && touch d/f d/e/f && chmod 555 d/e d && pwd", state: "head" }]);
+      expect(ran, ran?.output).toMatchObject({ result: "gone", exit: 0 });
+      const copy = ran?.output.trimEnd() ?? "";
+      expect(copy).toMatch(/^\//);
+      expect.soft(existsSync(copy), copy).toBe(false);
+
+      const change = 'mkdir "$TMPDIR/d" && touch "$TMPDIR/d/f" && chmod 555 "$TMPDIR/d" && echo repaired > new.txt';
+      const [repaired] = await replayLocked([{ command: '[ -z "$(ls -A "$TMPDIR")" ] && test -f new.txt', state: { change } }]);
+      expect(repaired, repaired?.output).toMatchObject({ result: "gone", exit: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+      for (const place of [own, folder]) removeLocked(place);
+    }
   });
 
   it("REQ-070/S-3/AC-3 gives each run its own copy of the installed head and its own empty temporary folder, and changes nothing of the clone", async () => {
@@ -196,28 +217,6 @@ describe("REQ-070/S-3 the proofs of a review, run again", () => {
       ]);
       expect(refused, name).toMatchObject({ result: "cannot tell" });
       expect(control, control?.output).toMatchObject({ result: "gone" });
-    }
-  });
-
-  it("REQ-070/S-3/AC-3 removes the copy and gives a result when a command leaves a folder that is read only", async () => {
-    const { folder, replay } = await cloned("locked");
-    // What a run leaves by mistake is in this folder, so the test can remove it.
-    const own = join(parent, "own");
-    await mkdir(own);
-    vi.stubEnv("TMPDIR", own);
-    try {
-      const [ran] = await replay([{ command: "mkdir -p d/e && touch d/f d/e/f && chmod 555 d/e d && pwd", state: "head" }]);
-      expect(ran, ran?.output).toMatchObject({ result: "gone", exit: 0 });
-      const copy = ran?.output.trimEnd() ?? "";
-      expect(copy).toMatch(/^\//);
-      expect.soft(existsSync(copy), copy).toBe(false);
-
-      const change = 'mkdir "$TMPDIR/d" && touch "$TMPDIR/d/f" && chmod 555 "$TMPDIR/d" && echo repaired > new.txt';
-      const [repaired] = await replay([{ command: '[ -z "$(ls -A "$TMPDIR")" ] && test -f new.txt', state: { change } }]);
-      expect(repaired, repaired?.output).toMatchObject({ result: "gone", exit: 0 });
-    } finally {
-      vi.unstubAllEnvs();
-      for (const place of [own, folder]) removeLocked(place);
     }
   });
 

@@ -177,18 +177,17 @@ describe("REQ-070/S-2 fx review run", () => {
     });
   });
 
-  it("REQ-070/S-2/AC-2 gives the problems of a finished file that cannot be used, and starts no other session", async () => {
-    const wrong = edited(findings().guide, "where[0].quote", "Halve no number at all.");
-    await withRun({ acts: [{ ...SOUND, files: { ...SOUND.files, [GUIDE_FILE]: REPORTED }, review: { ...SOUND.review, findings: [wrong] } }] }, async (repo) => {
+  it("REQ-070/S-2/AC-2 gives the problems of a finished file that cannot be used or names a path no file can have, ends its attempt, and starts no other session", async () => {
+    const badQuote = edited(findings().guide, "where[0].quote", "Halve no number at all.");
+    await withRun({ acts: [{ ...SOUND, files: { ...SOUND.files, [GUIDE_FILE]: REPORTED }, review: { ...SOUND.review, findings: [badQuote] } }] }, async (repo) => {
       await expectNoVerdict(repo, await repo.start(), "REVIEW_QUOTE");
       expect(await repo.sessions()).toHaveLength(1);
       expect(await journalInShort(repo)).toEqual(["attempt 1 1", "attempt-end 1 1 finished"]);
     });
-  });
 
-  it("REQ-070/S-2/AC-2 gives the problems of a finished file that names a path no file can have, and ends its attempt", async () => {
-    const wrong = edited(findings().guide, "where[0].file", "docs/\0guide.md");
-    await withRun({ acts: [{ ...SOUND, files: { ...SOUND.files, [GUIDE_FILE]: REPORTED }, review: { ...SOUND.review, findings: [wrong] } }] }, async (repo) => {
+    // So it is for a path that no file can have.
+    const badPath = edited(findings().guide, "where[0].file", "docs/\0guide.md");
+    await withRun({ acts: [{ ...SOUND, files: { ...SOUND.files, [GUIDE_FILE]: REPORTED }, review: { ...SOUND.review, findings: [badPath] } }] }, async (repo) => {
       const outcome = await repo.start();
       expect(await journalInShort(repo), outcome.said).toEqual(["attempt 1 1", "attempt-end 1 1 finished"]);
       await expectNoVerdict(repo, outcome);
@@ -270,7 +269,7 @@ describe("REQ-070/S-2 fx review run", () => {
     });
   });
 
-  it("REQ-070/S-2/AC-3 starts no session when the clone holds one object of the fixed set", async () => {
+  it("REQ-070/S-2/AC-3 starts no session when the clone holds one object of the fixed set, the remote does not answer for this set, or its fetch fails", async () => {
     await withRun({ acts: [SOUND] }, async (repo) => {
       await pushSet(repo);
       // The change holds the content of a sheet under another name, so the clone has the same object.
@@ -279,19 +278,8 @@ describe("REQ-070/S-2 fx review run", () => {
       expect(await repo.sessions()).toEqual([]);
       await expectNoFolder(repo);
     });
-  });
 
-  it("REQ-070/S-2/AC-3 gives no verdict for a final file that leaves out a guarantee of the list", async () => {
-    await withRun({ acts: [{ ...SOUND, guarantees: GUARANTEES, review: triedAll(GUARANTEES.slice(0, 1)) }] }, async (repo) => {
-      const outcome = await repo.start();
-      await expectNoVerdict(repo, outcome, "REVIEW_GUARANTEE");
-      expect(outcome.said).toContain(GUARANTEES[1]);
-      expect((await repo.sessions()).map(({ described }) => described)).toEqual([true]);
-      await expectNoFolder(repo);
-    });
-  });
-
-  it("REQ-070/S-2/AC-3 starts no session when the remote does not answer for the fixed set, or its fetch fails", async () => {
+    // Nor when the set cannot be compared with the clone.
     for (const fault of ["no answer", "no fetch"]) {
       await withRun({ acts: [SOUND] }, async (repo) => {
         const sheet = await pushSet(repo);
@@ -305,7 +293,17 @@ describe("REQ-070/S-2 fx review run", () => {
     }
   });
 
-  it("REQ-070/S-2/AC-3 removes the folder of the review when the command is stopped by a signal", async () => {
+  it("REQ-070/S-2/AC-3 gives no verdict for a final file that leaves out a guarantee of the list", async () => {
+    await withRun({ acts: [{ ...SOUND, guarantees: GUARANTEES, review: triedAll(GUARANTEES.slice(0, 1)) }] }, async (repo) => {
+      const outcome = await repo.start();
+      await expectNoVerdict(repo, outcome, "REVIEW_GUARANTEE");
+      expect(outcome.said).toContain(GUARANTEES[1]);
+      expect((await repo.sessions()).map(({ described }) => described)).toEqual([true]);
+      await expectNoFolder(repo);
+    });
+  });
+
+  it("REQ-070/S-2/AC-3 removes the folder of the review after a signal and at the second try, and says which folder stays in the box", async () => {
     await withRun({ acts: [{ meanwhile: "stop", end: "finished" }] }, async (repo) => {
       const outcome = await repo.start();
       expect(outcome.code, outcome.said).not.toBe(0);
@@ -320,18 +318,16 @@ describe("REQ-070/S-2 fx review run", () => {
       expect((await repo.calls()).filter((call) => "files" in call && "description.md" in call.files)).not.toEqual([]);
       await expectNoFolder(repo);
     });
-  });
 
-  it("REQ-070/S-2/AC-3 removes the folder at the second try, without a word", async () => {
+    // One failed try is not told: the second removes the folder.
     await withRun({ acts: [SOUND], fault: "kept once" }, async (repo) => {
       const outcome = await repo.start();
       expect(outcome.code, outcome.said).toBe(0);
       await expectNoFolder(repo);
       expect(outcome.json()).toMatchObject({ result: { verdict: "GO" }, problems: [] });
     });
-  });
 
-  it("REQ-070/S-2/AC-3 says which folder stays in the box, with a verdict, without one and after a signal", async () => {
+    // A folder that stays is named with a verdict, without one and after a signal.
     for (const [name, act, code, verdict] of [
       ["a verdict", SOUND, 0, "GO"],
       ["a refusal", { end: "declined" }, 2, undefined],
@@ -353,7 +349,7 @@ describe("REQ-070/S-2 fx review run", () => {
     }
   });
 
-  it("REQ-070/S-2/AC-4 starts nothing inside an agent run, nor without settings on main", async () => {
+  it("REQ-070/S-2/AC-4 starts nothing inside an agent run, without settings on main, or for another mode than one", async () => {
     for (const [settings, env, code] of [
       [SETTINGS, { FX_AGENT_RUN: "1" }, "ACTOR_AGENT_RUN"],
       [null, {}, "REVIEW_SETTINGS"],
@@ -367,6 +363,24 @@ describe("REQ-070/S-2 fx review run", () => {
         expect([await repo.sessions(), await repo.calls(), await under(repo.records)], code).toEqual([[], [], []]);
       });
     }
+
+    // The last part, for it changes the environment of this process until the end of the test.
+    await withRun({ acts: [SOUND] }, async (repo) => {
+      vi.stubEnv("FX_AGENT_RUN", undefined);
+      vi.stubEnv("FX_ACTOR", "user");
+      vi.stubEnv("FX_REVIEW_RECORDS", repo.records);
+      vi.stubEnv("FX_GH_BIN", repo.path("gh"));
+      const started = vi.fn(() => Promise.reject(new Error("the box may not be reached")));
+      const ports: object = { claude: repo.path("claude"), now: () => new Date(), run: started, put: started, get: started, replay: started };
+      const { model, effort, minutes, session_usd: session, total_usd: total } = SETTINGS;
+      for (const mode of ["second-pass", "joined"]) {
+        const input: object = { target: { pr: PR, head: repo.head }, model, effort, mode, limits: { minutes, session_usd: session, total_usd: total, other_model: OTHER_MODEL } };
+        const outcome = await runReview(repo.root, input as Parameters<typeof runReview>[1], ports as Parameters<typeof runReview>[2]);
+        expect(outcome.problems.map((item: Problem) => item.code), mode).toEqual(["REVIEW_MODE"]);
+        expect(outcome, mode).toMatchObject({ record: null, sessions: [], cost_usd: 0 });
+      }
+      expect(started).not.toHaveBeenCalled();
+    });
   });
 
   it("REQ-070/S-2/AC-4 ends the attempt as failed when the box does not answer", async () => {
@@ -403,14 +417,13 @@ describe("REQ-070/S-2 fx review run", () => {
     }
   });
 
-  it("REQ-070/S-2/AC-4 records nothing for a head that moved during the session", async () => {
+  it("REQ-070/S-2/AC-4 records nothing for a head that moved during the session, nor after the attempt of another command, which may write meanwhile", async () => {
     await withRun({ acts: [{ ...SOUND, meanwhile: "head" }] }, async (repo) => {
       await expectNoVerdict(repo, await repo.start(), "REVIEW_PULL");
       expect(await repo.sessions()).toHaveLength(1);
     });
-  });
 
-  it("REQ-070/S-2/AC-4 lets another command write during the session, and records nothing after its attempt", async () => {
+    // Another command is not kept from its own attempt.
     await withRun({ acts: [{ ...SOUND, meanwhile: "attempt" }] }, async (repo) => {
       const outcome = await repo.start();
       const [session, ...others] = await repo.sessions();
@@ -418,25 +431,6 @@ describe("REQ-070/S-2 fx review run", () => {
       expect(session?.prepared?.code, JSON.stringify(session?.prepared)).toBe(0);
       expect(await journalInShort(repo)).toEqual(expect.arrayContaining(["attempt 1 1", "attempt 1 2"]));
       await expectNoVerdict(repo, outcome, "REVIEW_ATTEMPT");
-    });
-  });
-
-  it("REQ-070/S-2/AC-4 refuses another mode than one before any session", async () => {
-    await withRun({ acts: [SOUND] }, async (repo) => {
-      vi.stubEnv("FX_AGENT_RUN", undefined);
-      vi.stubEnv("FX_ACTOR", "user");
-      vi.stubEnv("FX_REVIEW_RECORDS", repo.records);
-      vi.stubEnv("FX_GH_BIN", repo.path("gh"));
-      const started = vi.fn(() => Promise.reject(new Error("the box may not be reached")));
-      const ports: object = { claude: repo.path("claude"), now: () => new Date(), run: started, put: started, get: started, replay: started };
-      const { model, effort, minutes, session_usd: session, total_usd: total } = SETTINGS;
-      for (const mode of ["second-pass", "joined"]) {
-        const input: object = { target: { pr: PR, head: repo.head }, model, effort, mode, limits: { minutes, session_usd: session, total_usd: total, other_model: OTHER_MODEL } };
-        const outcome = await runReview(repo.root, input as Parameters<typeof runReview>[1], ports as Parameters<typeof runReview>[2]);
-        expect(outcome.problems.map((item: Problem) => item.code), mode).toEqual(["REVIEW_MODE"]);
-        expect(outcome, mode).toMatchObject({ record: null, sessions: [], cost_usd: 0 });
-      }
-      expect(started).not.toHaveBeenCalled();
     });
   });
 
