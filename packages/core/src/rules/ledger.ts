@@ -132,7 +132,7 @@ function ownerOf(agent: string | undefined, record: Place, records: LedgerRecord
   const run = records.runs
     .filter((one) => one.project === record.project && one.agent === agent && one.at <= record.at)
     .filter((one) => one.target === record.target || one.target === request)
-    .sort((a, b) => a.at.localeCompare(b.at) || a.run_id.localeCompare(b.run_id))
+    .sort((a, b) => a.at.localeCompare(b.at) || (a.run_id ?? "").localeCompare(b.run_id ?? ""))
     .at(-1);
   return { agent, model: run?.model ?? UNKNOWN, run: run?.run_id ?? null };
 }
@@ -145,7 +145,7 @@ function entryOf(source: Source, record: Place, code: string, owner: Owner, suff
 function runEntry(run: LedgerRun, records: LedgerRecords): LedgerEntry {
   const owner = { agent: run.agent, model: run.model ?? UNKNOWN, run: run.run_id };
   const reruns = records.runs
-    .filter((one) => one.step === run.step && one.status === "success" && isLater(one, run))
+    .filter((one) => run.step !== null && one.step === run.step && one.status === "success" && isLater(one, run))
     .map((one) => proof("run", one, one.run_id));
   const passes = targetOf(run.target)?.story == null ? [] : buildPasses(run, records);
   return { ...entryOf("run", run, run.code ?? run.status, owner), ...(verdict("closed", [...reruns, ...passes]) ?? OPEN) };

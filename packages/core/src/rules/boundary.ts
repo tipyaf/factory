@@ -567,8 +567,9 @@ interface LedgerRecord {
 }
 
 export interface LedgerRun extends LedgerRecord {
-  readonly run_id: string;
-  readonly step: string;
+  readonly run_id: string | null;
+  /** As written, only to be compared: it is never printed. */
+  readonly step: string | null;
   readonly agent: string;
   readonly model: string | null;
   readonly status: string;
@@ -635,17 +636,24 @@ function ledgerList<T>(rows: readonly LedgerRow[], parseFields: (row: RecordRow,
 /** The fields of the records that the ledger reads; no free text. */
 export function parseLedger(rows: LedgerRows): LedgerRecords {
   return {
-    runs: ledgerList(rows.runs, (row) => {
-      const run = parseUsageRun(row);
-      if (run === null) return null;
-      const { run_id, step, agent, status } = run;
-      return { run_id, step, agent, status, model: run.requested_model ?? null, code: run.reason?.code ?? null };
+    // A run or a gate is an error also without the measures and lists that the views need.
+    runs: ledgerList(rows.runs, (_, fields) => {
+      const { step, reason } = fields;
+      return {
+        run_id: shaped(fields["run_id"], RUN_ID),
+        step: isText(step) ? step : null,
+        agent: nameOf(fields["agent"]) ?? "unknown",
+        status: nameOf(fields["status"]) ?? "unknown",
+        model: word(fields["requested_model"]),
+        code: isMap(reason) ? word(reason["code"]) : null,
+      };
     }),
-    gates: ledgerList(rows.gates, (row, fields) => {
-      const gate = parseGate(row);
-      if (gate === null) return null;
-      const { stage, result, overridden } = gate;
-      return { stage, result, overridden, code: firstCode(fields["problems"]) };
+    gates: ledgerList(rows.gates, (_, fields) => {
+      const stage = word(fields["stage"]);
+      const result = word(fields["result"]);
+      const { overridden, problems } = fields;
+      if (stage === null || result === null || typeof overridden !== "boolean") return null;
+      return { stage, result, overridden, code: firstCode(problems) };
     }),
     overrides: ledgerList(rows.overrides, (_, fields) => {
       const stage = word(fields["stage"]);
