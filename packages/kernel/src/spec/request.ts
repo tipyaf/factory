@@ -15,8 +15,9 @@ import { parseSpecText, type Problem, type SpecFile } from "./read.ts";
 
 export const REQUEST_ID = /^REQ-\d{3,}$/;
 export const REQUEST_TYPES = ["new_app", "feature", "bug", "improvement", "consultation"] as const;
+export const SCREENS_VALUES = ["changed", "unchanged"] as const;
 
-const KEYS = { required: ["format", "id", "type", "title", "wave", "components"], optional: ["rules"] };
+const KEYS = { required: ["format", "id", "type", "title", "wave", "components"], optional: ["rules", "screens"] };
 const SECTIONS = { required: ["Need", "Scope", "Stories"], optional: ["Out of scope", "Notes"] };
 const STORY_ITEM = /^[-*] (S-\d+) — \S.*$/;
 const LIST_ITEM = /^[-*] /;
@@ -75,6 +76,13 @@ function checkStoryList(file: SpecFile, storyFiles: readonly string[]): Problem[
   return problems;
 }
 
+/** `screens` is a key of a bug only. */
+function checkScreens(file: SpecFile): Problem[] {
+  const bug = file.frontMatter["type"] === "bug";
+  const valid = (value: unknown): boolean => bug && (SCREENS_VALUES as readonly unknown[]).includes(value);
+  return checkValue(file, "screens", valid, `${SCREENS_VALUES.join(" or ")}, on a request of type bug only`);
+}
+
 /** Checks the text of a `request.md` against format 1. Pure: the caller supplies the folder listing. */
 export function checkRequestSource(source: RequestSource): RequestCheck {
   const read = parseSpecText(source.text);
@@ -89,6 +97,7 @@ export function checkRequestSource(source: RequestSource): RequestCheck {
     ...checkValue(file, "wave", isNonEmptyString, "a non-empty text"),
     ...checkValue(file, "components", isStringList, "a list of component names"),
     ...checkValue(file, "rules", isStringList, "a list of rule IDs"),
+    ...checkScreens(file),
     ...checkSections(file, SECTIONS),
     ...checkStoryList(file, source.storyFiles),
   ];

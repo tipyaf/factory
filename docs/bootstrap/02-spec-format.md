@@ -88,6 +88,10 @@ What is not.
 - S-2 — …
 ```
 
+A heading inside a fenced code block is not a heading; fences are read as CommonMark reads them (indented by up to three spaces, closed by the same sign at least as many times, with no info text).
+
+The optional key `screens`, `changed` or `unchanged`, is for a request of type `bug` only (REQ-066); on another type, or with another value, it is `VALUE_INVALID`.
+
 Required sections, in this order: `Need`, `Scope`, `Stories`. Optional: `Out of scope`, `Notes`. The `Stories` list must match the files in `stories/` exactly.
 
 A request of W3, W4 or W5 names its security items in `Notes` (REQ-057), with one of these two lines. The ids are those of the checklist that `paths.security_checklist` of `.factory/project.yaml` names; an id from `SEC-150` up is a process item and is not enough alone.

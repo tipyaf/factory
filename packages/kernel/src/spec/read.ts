@@ -34,7 +34,9 @@ export type ReadResult =
 
 const DELIMITER = "---";
 const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*$/;
-const FENCE = /^(```|~~~)/;
+// CommonMark: a backtick fence has no backtick in its info text.
+const FENCE_OPEN = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 function failure(code: string, message: string, line: number): ReadResult {
   return { ok: false, problems: [{ code, message, line }] };
@@ -46,13 +48,12 @@ export function findHeadings(lines: readonly string[], fromIndex: number): Headi
   let fence: string | undefined;
   for (let index = fromIndex; index < lines.length; index++) {
     const line = lines[index] ?? "";
-    const fenceMatch = FENCE.exec(line);
-    if (fenceMatch !== null) {
-      const marker = fenceMatch[1];
-      if (fence === undefined) fence = marker;
-      else if (fence === marker) fence = undefined;
+    if (fence !== undefined) {
+      // Only the same sign, at least as many times, closes the block.
+      if (FENCE_CLOSE.exec(line)?.[1]?.startsWith(fence) === true) fence = undefined;
       continue;
     }
+    fence = FENCE_OPEN.exec(line)?.[1];
     if (fence !== undefined) continue;
     const match = HEADING.exec(line);
     if (match?.[1] !== undefined && match[2] !== undefined) {
