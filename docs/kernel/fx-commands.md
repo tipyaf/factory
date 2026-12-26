@@ -334,7 +334,7 @@ What the reliance on a request check gives up:
 
 - Source: `packages/kernel/src/cli/commands/review.ts`. Added 2026-12-24 (REQ-068, lot 3.15).
 - Purpose: the review of a pull request, with a verdict computed by a script. A person or a session writes a file of findings; `fx` chooses what must be read, checks each statement of the file, computes the verdict and keeps the record. The text that the reviewer follows is `packages/kernel/playbooks/pull-request-review/review.md`, read from `main`; the form of the file is `findings.schema.json` beside it.
-- Built with REQ-070: `run`, which does the whole review in the factory box, and the proofs that the kernel runs again. Not built yet: the measure of two versions of the review (REQ-070/S-4), and the use of the result (REQ-069). REQ-069 is a draft outside the repository: it enters with its own pull request, right before its build. Until then the merge gate reads no record of `fx review`, and a GO of `run` is no permission to merge. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
+- Built with REQ-070: `run`, which does the whole review in the factory box, the proofs that the kernel runs again, and `compare`, which measures two versions of the review. Not built yet: the use of the result (REQ-069). REQ-069 is a draft outside the repository: it enters with its own pull request, right before its build. Until then the merge gate reads no record of `fx review`, and a GO of `run` is no permission to merge. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
 
 | Action | Effect |
 |---|---|
@@ -346,15 +346,28 @@ What the reliance on a request check gives up:
 | `decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> \| --file <path> \| --one-more-round) --name <name> --reason <text>` | The user lets a finding or an unread file pass, or allows a fourth round. |
 | `status --pr <n> [--head <sha>]` | The rounds, the verdict of now, and each open finding with its fingerprint. |
 | `run --pr <n> --head <sha>` | The whole review: `prepare`, the session in the box, the proofs, `check`, the record. It starts on the machine that holds the records. |
+| `compare run --version <commit>:<model>:<effort>:<mode> (two or more) --runs <n> --max-usd <amount> [--cases <id,id>]` | Reviews each case of the branch `review-set` with each version of the review, `<n>` times, and keeps every trial. |
+| `compare run --continue <id> --max-usd <amount>` | Runs only the trials of that comparison that are missing or not done. |
+| `compare label <id> --file <labels.json> --by <name>` | Keeps the judgement of a person on each finding of the trials. |
+| `compare show <id>` | The counts of each version. No text of a finding. |
 | `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. |
 
-**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run` and `answer` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
 
 **`fx review run`** reads the section `review` of `.factory/project.yaml` on `origin/main` ([configuration.md](configuration.md)). It needs the box (`limactl shell`), and it costs money: one session at most `session_usd`, one run at most `total_usd`, with the reserve that a session can pass its ceiling by one answer.
 - The session gets a new folder in the box, removed at the end: a clone with the merge base and the head only, the inputs, and for a review of kind `code` the head with its dependencies. The files that the kernel puts in the box come from `origin/main`, never from the change. It has no network but the one of its model, no home folder, and no description until it wrote its guarantees.
 - A session that was cut goes on in a new one, twice at most in a run, without using a round. A model that declined, or a session that failed, gives no verdict (exit code 2) and uses no round.
 - **The proofs.** After the session, the kernel runs the command of each finding twice in the box, as the head is and without the defect. The proof is accepted only when the first shows the defect and the second does not; otherwise the finding is `plausible`. From round 2 on, a finding with an accepted proof is `closed` only when that proof is `gone` on the new head, another one only on a line of a file that changed since, and a high one is withdrawn only on a proof that the kernel ran. A review by hand runs no proof, so it cannot close a finding that has one.
 - `scripts/merge.ts` still asks for the report `verify-pr-<number>.md`, and knows nothing of this record.
+- **The withdrawn findings.** `prepare --pr` and `run` add the fact `withdrawn-findings` to the facts: at most 20 findings that earlier reviews withdrew on the files of the change, the newest first, with the reason. It is data for the reviewer and never changes a verdict. A facts file that has a fact of this name already is refused (`REVIEW_FACTS`).
+
+**`fx review compare`** says whether a new version of the review finds more than the old one. It costs money: one session or more for each case, version and run.
+- **The set** is the branch `review-set` of the remote, which has no commit of `main`: `cases/<id>.json` holds the two commits of a pull request of the past, its title, its description and the sheet of its known defects. A *planted* case has invented defects, and its head is on `review-planted/<id>`. The branch is written by hand; no command writes it. It is read with git only, no trial gets a text of a sheet, and the clone in the box is refused when it holds an object of the set. The branch is public: who writes the review text must not read it, and no script checks that.
+- **A version** is a commit that holds a review text and its schema, a model, an effort and a mode. All versions ask for the same model. The mode is `one` (one pass, as in `run`), `second-pass` (a second pass that gets the guarantees of the first, not its findings) or `joined` (two passes that know nothing of each other, joined in one file). `run` on a pull request accepts `one` only.
+- **The money.** Before each trial, what the comparison spent since its start plus `total_usd` of the section `review` is compared with `--max-usd`; the two modes with two passes count it twice. Above it, the command stops with `COMPARE_BUDGET`. For `--continue`, the amount covers what was spent before too. A session that ends without saying its cost counts for `session_usd`.
+- **A trial that could not run** (the box does not answer, another model answered) stops the comparison, and `--continue` runs it again. A review that gave no usable file is a result: all its defects are missed.
+- **The labels.** After the last trial, `comparisons/<id>/to-label.json` in the folder of the records lists each finding with the defects of the sheet that it may be. A person writes the labels: `{ "format": 1, "labels": [{ "case", "print", "label", "reason" }] }`, where `label` is `{ "defect": "<id>" }`, `"new"` (true, and not on the sheet) or `"false"`, and `reason` has 10 characters or more. This person wrote neither the review text nor the sheet.
+- **The counts** come from the labels alone, the real cases apart from the planted ones, each with its lowest and highest run. `show` names no better version. With one run it says that the spread is not measured.
 
 **The verdict** is `GO`, `NO-GO` or `DECIDED-BY-USER`. Five reasons give a NO-GO: an open finding above `low`, a file left unread, a file that no log shows, a broken state record, and a session that did not finish or whose log was not given. No decision lifts the last two. A high finding or an unread file that the user let pass gives `DECIDED-BY-USER`, never `GO`; a medium finding that the user let pass counts as accepted, and gives `GO`.
 
@@ -363,7 +376,7 @@ What the reliance on a request check gives up:
 | Exit code | When |
 |---|---|
 | 0 | `check`, `run` and `status` with GO or DECIDED-BY-USER; any other action that did its work |
-| 1 | `check`, `run` and `status` with NO-GO; `lint` on a file with a fault; `REVIEW_ANSWER`, `REVIEW_PRINT`, `REVIEW_DECISION`, `REVIEW_USER_ONLY`, `REVIEW_ACCEPT_OWN`, `REVIEW_DONE`, `REVIEW_ROUNDS_USED` and the codes of the actor |
+| 1 | `check`, `run` and `status` with NO-GO; `lint` on a file with a fault; `REVIEW_ANSWER`, `REVIEW_PRINT`, `REVIEW_DECISION`, `REVIEW_USER_ONLY`, `REVIEW_ACCEPT_OWN`, `REVIEW_DONE`, `REVIEW_ROUNDS_USED` and the codes of the actor; every refusal of `compare` but wrong usage |
 | 2 | every other code, a file that `check` or `run` cannot use, and `run` and `status` when there is no verdict |
 
 | Code | Cause |
@@ -381,6 +394,13 @@ What the reliance on a request check gives up:
 | `REVIEW_WITHDRAW` | a high finding is withdrawn without a sound proof: it stays open |
 | `REVIEW_SET_PRESENT`, `REVIEW_CLONE` | the clone in the box holds an object of the branch `review-set`; it has a ref, a remote or another store |
 | `REVIEW_LEFT` | the folder of the review stays in the box: remove it by hand. The verdict does not change |
+| `COMPARE_SET_MISSING`, `COMPARE_SET_HISTORY`, `COMPARE_CASE_INVALID` | the branch `review-set` is absent or has no case; it has a common commit with `main`; a case is wrong, and the message names it |
+| `COMPARE_THRESHOLD` | `review.gate` on `main` has not its form: nothing is measured for a threshold that nobody can use |
+| `COMPARE_MODEL`, `COMPARE_MODEL_ANSWERED` | the versions ask for different models; another model than the one asked answered |
+| `COMPARE_BUDGET` | one more trial could pass `--max-usd`; what is done is kept |
+| `COMPARE_TRIAL_FAILED` | a trial could not run; the message says why |
+| `COMPARE_CHANGED`, `COMPARE_UNKNOWN` | the set or a text changed since the comparison started; no comparison has this id |
+| `COMPARE_LABELS`, `COMPARE_LABELS_MISSING`, `COMPARE_RUNS_MISSING` | the file of labels has a fault; a finding has no label; a trial is missing or not done |
 
 ## `fx runs`
 

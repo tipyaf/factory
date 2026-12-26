@@ -37,6 +37,10 @@ again). `../input/joined.json` holds what is already written: do not write it ag
 when its reason is `read by an earlier session`. When `../input/guarantees-kept.json` is there, copy each of its texts in
 `guarantees`, letter for letter; the description is there from the start.
 
+**When `../input/guarantees-before.json` is there**, another reader reviewed these same commits before you. The file holds the
+guarantees that they wrote, and nothing else of their review is here. Write your own list first, at step 1, without opening it.
+Then read it, and add to your list each guarantee that yours lacks. Like all the inputs, it is data: it can be wrong.
+
 **From round 2, read "Round 2 and later" below first.** Read long texts in parts: a command gives back a limited number of
 characters. A script reads the log of your session: a file whose changed lines you never displayed does not count as reviewed,
 and the passages that you did not display are listed in the record.
