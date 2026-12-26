@@ -157,7 +157,7 @@ const written = (repo: Repo): string[] => ["--record", repo.path("results/record
 
 function buildInput(repo: Repo, changes: Json = {}): Parameters<typeof buildReview>[0] {
   const { root, main, head } = repo;
-  const input: object = { root, pr: null, trial: true, main, head, text: null, title: TITLE, description: DESCRIPTION, facts: FACTS, round: 1, attempt: 1, previous: [], answers: null, ...changes };
+  const input: object = { root, pr: null, trial: true, main, head, text: null, title: TITLE, description: DESCRIPTION, facts: FACTS, round: 1, attempt: 1, previous: [], answers: null, settings: null, ...changes };
   return input as Parameters<typeof buildReview>[0];
 }
 

@@ -46,5 +46,8 @@ story_loop:
   max_green_runs: 2                               # W1 review decision 3: a third developer run never succeeded in W1
   review: true                                    # reviewer once per story, one fix round (ADR-0017; REQ-011)
   diagnose: true                                  # verifier diagnosis before a defect (ADR-0042; REQ-012)
+review:                         # REQ-070: `fx review run`, read from origin/main; full model names, no default, USD and minutes of one session
+  code:      { model: claude-opus-5-6, effort: xhigh, minutes: 45, session_usd: 8, total_usd: 16 }    # five reviews of 2026-12-24 and 25: 2.17 to 7.46 USD
+  documents: { model: claude-sonnet-5-6, effort: high, minutes: 45, session_usd: 2, total_usd: 4 }    # two reviews of 2026-12-24: 0.28 and 0.52 USD
 gates:
   verify: [specs, architecture, breakdown, design]               # gate layer 3 by the verifier (ADR-0001; REQ-012)

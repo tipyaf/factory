@@ -12,6 +12,16 @@ accept:
     count: 4
     reason: "Test support: the script holds only a block count and the PASSED_n names made here; every path and argument goes through the environment, so the shell reads none of them."
   - rule: secret-to-fast-hash
+    path: packages/kernel/src/check/review-journal.ts
+    text: "export const sha256 = (bytes: string | Uint8Array): string => createHash(\"sha256\").update(bytes).digest(\"hex\");"
+    count: 2
+    reason: "Hashes the kept files and the lines of the journal of a review, to see whether they changed. The flow comes from the mask of a secret in the text of a fact: what is hashed is the text after the mask."
+  - rule: secret-to-fast-hash
+    path: packages/kernel/src/cli/commands/review.ts
+    text: "const envelopeSha = (inputs: ReviewInputs): string => createHash(\"sha256\").update(envelopeBytes(inputs)).digest(\"hex\");"
+    count: 2
+    reason: "Hashes the envelope of a review to name it. The flow comes from the mask of a secret in the fact of the withdrawn findings: what is hashed is the text after the mask."
+  - rule: secret-to-fast-hash
     path: packages/kernel/src/gate/fingerprint.ts
     text: "return `sha256:${createHash(\"sha256\").update(text.replace(/\\r\\n/g, \"\\n\")).digest(\"hex\")}`;"
     count: 2
@@ -41,11 +51,16 @@ accept:
     text: "const run = await ports.run(\"sh\", [\"-c\", command], worktree, { root, ...options });"
     count: 3
     reason: "Runs the install command written in the repository profile, in the command sandbox; no value is put into the line."
+  - rule: secret-to-fast-hash
+    path: packages/kernel/src/loop/review-inputs.ts
+    text: "const sha256 = (bytes: string): string => createHash(\"sha256\").update(bytes).digest(\"hex\");"
+    count: 2
+    reason: "Hashes the inputs of a review to name them in its envelope. The flow comes from the mask of a secret in the text of a fact: what is hashed is the text after the mask."
   - rule: shell-through-helper
     path: packages/kernel/src/loop/sandboxed.ts
-    text: "const child = spawn(command, args, { cwd, stdio: [\"ignore\", \"pipe\", \"pipe\"], detached: timeoutMs !== undefined, ...(env === undefined ? {} : { env }) });"
+    text: "const child = spawn(command, args, { cwd, stdio: [\"ignore\", \"pipe\", \"pipe\"], detached: timeoutMs !== undefined || limit !== undefined, ...(env === undefined ? {} : { env }) });"
     count: 5
-    reason: "spawnCommand uses no shell option; where sh is started, the caller asks for it on purpose through runSandboxed, to run check commands of the repository profile. One source is not one of them: request-pr.ts starts gh through sh on the host, outside the sandbox; the shell text is a constant and every value is an argument, so no value is read as shell."
+    reason: "spawnCommand uses no shell option; where sh is started, the caller asks for it on purpose through runSandboxed, to run check commands of the repository profile. One source is not one of them: request-pr.ts starts gh through sh on the host, outside the sandbox; the shell text is a constant and every value is an argument, so no value is read as shell. Not counted by the rule: review-replay-main.ts runs the proof commands of a reviewer with bash -c, on purpose, in the box and in the command sandbox."
   - rule: secret-to-fast-hash
     path: packages/kernel/src/story/live-run.ts
     text: "const prefix = createHash(\"sha256\").update(input.checkout).digest(\"hex\").slice(0, 12);"
@@ -121,3 +136,13 @@ accept:
     text: "const result = spawnSync(command, args, { encoding: \"utf8\", env: { ...inherited, ...env } });"
     count: 11
     reason: "Test helper without a shell option; the tests give it bash on purpose, to run the shell scripts under test with arguments written in the test."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/host/pull-review-replay.test.ts
+    text: "const free = (command: string): string => execFileSync(\"bash\", [\"-c\", command], { cwd: join(folder, \"repo\"), encoding: \"utf8\" });"
+    count: 5
+    reason: "Test: runs without the sandbox the commands that this file writes itself, from the paths of its own temporary folder, quoted, to show that they do what the sandbox stops."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/host/pull-review-replay.test.ts
+    text: "execFile(\"bash\", [\"-c\", `echo x > /dev/tcp/127.0.0.1/${String(port)}`]);"
+    count: 1
+    reason: "Test: the only value in the line is the port number of the server that the test started."
