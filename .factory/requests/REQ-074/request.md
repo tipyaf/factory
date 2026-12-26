@@ -60,7 +60,7 @@ Every state here is computed from commits, processes and records. None is declar
 - *A pull request of somebody else with the name of our branch.* Only one of the same repository, on our branch, to `main`, at our own head, is adopted.
 - *Kernel code that changes under a running child.* `main` moves only when no child runs, and a scheduler whose own code changed ends.
 - Not guarded: another process of the same user, which can write the lease, the records and `.git`. This is accepted: the agents are held by the command sandbox. `direct` on the Mac has no container, so no secret of value may be on that Mac (SEC-091, ruling R-A2-4).
-- Not guarded: `SIGKILL` of an `fx` command leaves its engine alive. S-4 then keeps a second command away while the listed child lives; the engine ends at its own time limit.
+- Not guarded: `SIGKILL` of an `fx` command leaves its engine alive until its own time limit. The scheduler sends it only 10 seconds after SIGTERM, when S-2 has ended everything. After a `SIGKILL` from outside, a second engine can run beside the first.
 
 **Trial before the paid gates** (R-A2-4: one small real request through `fx schedule run`, with a person who watches). To observe:
 1. each stage goes from `scheduled` to `schedule_ended` with the reason `done`;
@@ -81,7 +81,7 @@ Points 4 to 7 should show the defects that S-2, S-3, S-8 and S-6 correct. If one
 - One reading of the plan took 11 seconds of processor time for 64 requests, on a busy Mac. This is why S-7 does not start the scheduler more often than it must.
 - `process.execve` of Node 26.14 keeps the pid (S-7).
 
-**Build order.** One story after another, in their order. The lot starts after REQ-066 (its S-3 changes `schedule-state.ts` and `schedule-run.ts`, and its pull request corrects the times that the core refuses) and after REQ-072 (it changes `main.ts` of the core). REQ-069 is never built beside it.
+**Build order.** One story after another, in their order. The lot starts after REQ-066 (its S-3 changes `schedule-state.ts` and `schedule-run.ts`, and its pull request corrects the times that the core refuses) and after REQ-072 (it changes `boundary.ts` and `main.ts` of the core). REQ-069 is never built beside it.
 
 **If the lot must be smaller**: S-8, then S-7 can leave. S-1 to S-6 are useful alone; a person then starts `fx schedule run` and takes `main` by hand.
 
@@ -90,4 +90,4 @@ Points 4 to 7 should show the defects that S-2, S-3, S-8 and S-6 correct. If one
 - U-2: when known records are missing, the scheduler stops, and a person accepts the new state with `--accept-state`. Recommended: yes.
 - U-3: once a pull request is open, the scheduler never takes `main` into its branch by itself. Recommended: yes, so that a branch under review does not move.
 
-**By hand in the pull request** (no agent writes them): in `docs/kernel/fx-commands.md`, `fx request sync`, `--accept-state`, the outcome `updated` and the reason `lost`; in `docs/core/core-commands.md`, `core service`, and that a closed lid on battery still stops it; where step records are documented, the reason `lost`; the rows of `W2-debt.md` that this lot closes.
+**By hand in the pull request** (no agent writes them): in `docs/kernel/fx-commands.md`, `fx request sync`, `--accept-state`, the refusal `SYNC_UNFINISHED`, the outcome `updated` and the reason `lost`; in `docs/core/core-commands.md`, `core service`, and that a closed lid on battery still stops it; where step records are documented, the reason `lost`; the rows of `W2-debt.md` that this lot closes.
