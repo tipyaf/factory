@@ -8,6 +8,7 @@ import {
   dataFolder,
   documentOf,
   git,
+  heldOf,
   type ImportDocument,
   type ImportedPair,
   importPair,
@@ -155,13 +156,25 @@ const BAD: readonly BadSource[] = [
   },
 ];
 
-/** Runs a refused import: the copy stays, and one `failed` row says how many problems there are and the first of them. */
+/** The values of an import that wrote the sound checkouts of a pair, which did not change. */
+function unchangedValues(home: string): Omit<ImportDocument, "problems"> {
+  return { added: 0, removed: 0, records: 4, epoch: String(rowsOf(home, "SELECT epoch FROM copy")[0]?.["epoch"]) };
+}
+
+/** What the copy holds, without the ids of checkouts and sources, which an import may write again. */
+function heldValues(home: string): unknown {
+  const paths = rowsOf(home, "SELECT path FROM checkouts ORDER BY path").map((row) => String(row["path"]));
+  const { records, copy } = copyOf(home);
+  return { records, copy, checkouts: paths.map((path) => heldOf(home, path)) };
+}
+
+/** Runs an import that finds problems and no change in the sound checkouts: the copy stays, and one `failed` row says how many problems there are and the first of them. */
 async function expectRemembered(home: string, name: string): Promise<ImportDocument> {
-  const [copy, imports] = [copyOf(home), importsOf(home)];
+  const [held, imports] = [heldValues(home), importsOf(home)];
   const run = await core(home, ["--json", "import"]);
   const document = documentOf(run);
   expect(run.status, name).toBe(1);
-  expect(copyOf(home), name).toEqual(copy);
+  expect(heldValues(home), name).toEqual(held);
   const after = importsOf(home);
   expect(after.slice(0, -1), name).toEqual(imports);
   const [first] = document.problems;
@@ -180,11 +193,12 @@ afterEach(() => {
 });
 
 describe("REQ-059/S-4 an import refuses and remembers", () => {
-  it("REQ-059/S-4/AC-3 a list with one source that cannot be taken whole is refused, and the copy stays", async () => {
+  it("REQ-059/S-4/AC-3 a source that cannot be taken whole is refused and adds nothing, and the others are imported", async () => {
     const pair = await importedPair();
     for (const { name, code, make, quotes } of BAD) {
       writeList(dataFolder(pair.home), [pair.one, pair.two, make(pair)]);
-      const { problems } = await expectRemembered(pair.home, name);
+      const { problems, ...values } = await expectRemembered(pair.home, name);
+      expect(values, name).toEqual(unchangedValues(pair.home));
       expect(problems[0]?.code, name).toBe(code);
       if (quotes !== undefined) expect(problems[0]?.message, name).toContain(quotes);
     }
@@ -198,7 +212,8 @@ describe("REQ-059/S-4 an import refuses and remembers", () => {
     const { home, one } = await importedPair();
     const epoch = rowsOf(home, "SELECT epoch FROM copy")[0]?.["epoch"];
     appendFileSync(join(one, statePath("steps")), "not json\nnor this\n");
-    const { problems } = await expectRemembered(home, "two malformed lines");
+    const { problems, ...values } = await expectRemembered(home, "two malformed lines");
+    expect(values).toEqual(unchangedValues(home));
     expect(problems.map((problem) => problem.code)).toEqual(["RECORD_MALFORMED", "RECORD_MALFORMED"]);
 
     const failed = await core(home, ["--json", "status"]);
@@ -218,6 +233,7 @@ describe("REQ-059/S-4 an import refuses and remembers", () => {
 
   it("REQ-059/S-4/AC-4 a refusal of the list and a write that fails halfway are remembered too", async () => {
     const { home, one, two } = await importedPair();
+    const before = copyOf(home);
     rmSync(join(dataFolder(home), "checkouts.yaml"));
     const list = await expectRemembered(home, "no list");
     expect(list.problems.map((problem) => problem.code)).toEqual(["LIST_MISSING"]);
@@ -228,6 +244,7 @@ describe("REQ-059/S-4 an import refuses and remembers", () => {
     });
     const write = await expectRemembered(home, "a failing insert");
     expect(write.problems.map((problem) => problem.code)).toEqual(["DATABASE_FAILED"]);
+    expect(copyOf(home)).toEqual(before);
   });
 
   it("REQ-059/S-4/AC-3 a state folder whose name on disk has another case is taken whole or refused", async () => {
