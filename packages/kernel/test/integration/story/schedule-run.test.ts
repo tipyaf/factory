@@ -20,8 +20,9 @@ import {
   toPr,
   withRunRepo,
 } from "../../support/schedule-run.ts";
-import { put, stepLine } from "../../support/schedule-state.ts";
-import { appendLine } from "../../support/story-repo.ts";
+import { OTHER_REQUEST_TEXT, put, stepLine } from "../../support/schedule-state.ts";
+import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
+import { appendLine, fx } from "../../support/story-repo.ts";
 
 const BUILD_010 = ["request", "run", "REQ-010"];
 
@@ -326,4 +327,46 @@ describe("runSchedule: the bound, a later problem and the deferral", () => {
       { others: ["REQ-011"], ceiling: 2 },
     );
   });
+});
+
+/** The output of a `fx` command that ends well. */
+async function printed(root: string, args: readonly string[]): Promise<string> {
+  const result = await fx(args, root);
+  expect(result.code, result.stdout + result.stderr).toBe(0);
+  return result.stdout;
+}
+
+describe("runSchedule: a bug in doubt", () => {
+  it("REQ-066/S-3/AC-5 a bug written by hand is asked about once, starts nothing, and goes on after the answer", async () => {
+    await withRunRepo(async ({ root }) => {
+      await toPr(root, "REQ-010");
+      const bug = OTHER_REQUEST_TEXT.replace("type: feature", "type: bug").replace(/\n- S-\d.*/g, "\nNone yet.");
+      await put(root, ".factory/requests/REQ-011/request.md", bug);
+      // Not in the backlog and with no record: the scheduler ignores it, and asks nothing about it.
+      await put(root, ".factory/requests/REQ-012/request.md", bug.replace("id: REQ-011", "id: REQ-012"));
+      await put(root, BACKLOG, "format: 1\norder: [REQ-011]\n");
+
+      expect(await printed(root, ["schedule", "status", "REQ-011"])).toContain("REQ-011: design open -> waiting for the person: screen answer");
+      expect(await askedQuestions(root)).toEqual([]);
+
+      for (const time of ["first", "second"]) {
+        const h = fakePorts(root, {
+          onSpawn: (child) => {
+            child.end({ exit: 1 });
+          },
+        });
+        const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+        expect(h.spawns, time).toEqual([]);
+        expect(result.outcome, time).toBe("idle");
+        expect(scheduleExit(result), time).toBe(0);
+        expect(await askedQuestions(root), time).toEqual([screenQuestion("REQ-011")]);
+      }
+
+      await printed(root, ["question", "answer", "Q-REQ-011-1", "--text", "unchanged"]);
+      expect(await printed(root, ["schedule", "status", "REQ-011"])).toContain("  stages: design=skipped ");
+      const plan = await printed(root, ["schedule", "plan"]);
+      expect(plan).toContain("REQ-011 breakdown start -> fx spec breakdown REQ-011");
+      expect(plan).not.toContain("blocked");
+    });
+  }, 60_000);
 });

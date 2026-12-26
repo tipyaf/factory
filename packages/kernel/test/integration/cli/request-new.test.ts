@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
 import { fx, git, stateFiles } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
@@ -288,4 +289,18 @@ describe("REQ-066/S-1 fx request new", () => {
       }
     });
   });
+});
+
+describe("REQ-066/S-3 fx request new for a bug in doubt", () => {
+  it("REQ-066/S-3/AC-1 only a bug that says nothing about screens leaves a question", async () => {
+    await withRepo(["REQ-001"], async (root) => {
+      const commands = [["bug", ...options()], ["bug", ...options({ screens: "unchanged" })], ["feature", ...options()]];
+      for (const args of commands) {
+        const result = await create(root, args);
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        expect(await askedQuestions(root), args.join(" ")).toEqual([screenQuestion("REQ-002")]);
+      }
+      expect((await readdir(join(root, REQUESTS))).sort()).toEqual(["REQ-001", "REQ-002", "REQ-003", "REQ-004"]);
+    });
+  }, 60_000);
 });
