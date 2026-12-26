@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, open, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   answerProblems,
@@ -20,6 +21,7 @@ import { blockingLines, decide, harmless, reviewReport, verdictLine } from "../.
 import { declaredActor } from "../../gate/override.ts";
 import { blobText, buildReview, SCHEMA_PATH, type BuildInput, type ReviewInputs } from "../../loop/review-inputs.ts";
 import { compareContinue, compareLabel, compareRun, compareShow } from "../../loop/review-compare.ts";
+import { keepGo } from "../../loop/review-join.ts";
 import { appendLine, pullFolder, withdrawnFact } from "../../loop/review-journal.ts";
 import { commitsBetween, MAIN, readPullRequest } from "../../loop/review-pull.ts";
 import {
@@ -60,6 +62,7 @@ const USAGE = [
   "       fx review decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> | --file <path> | --one-more-round) --name <name> --reason <text>",
   "       fx review status --pr <n> [--head <sha>]",
   "       fx review run --pr <n> --head <sha>",
+  "       fx review keep --pr <n> --head <sha>",
   "       fx review compare run --version <commit>:<model>:<effort>:<mode> (two or more) --runs <n> --max-usd <amount> [--cases <id,id>]",
   "       fx review compare run --continue <id> --max-usd <amount>",
   "       fx review compare label <id> --file <labels.json> --by <name>",
@@ -398,8 +401,16 @@ async function status(values: Values): Promise<Done> {
   return { exit: state.verdict === "NO-GO" ? EXIT.problems : EXIT.ok, text: `${lines.join("\n")}\n`, keys: { rounds, result: state, open } };
 }
 
+async function kept(values: Values, ports: ReviewPorts, kernel: string): Promise<Done> {
+  outsideAgentRun();
+  const [pr, head] = [pullNumber(values), required(values, "head")];
+  const result = await keepGo(process.cwd(), { pr, head }, kernel, ports);
+  if ("problems" in result) throw new Stop(result.problems.map((item) => ({ ...item, message: harmless(item.message) })), EXIT.problems);
+  return { exit: EXIT.ok, text: `kept GO ${head} from ${result.from}\n`, keys: { head, from: result.from, joined: result.joined } };
+}
+
 /** The actions on the kept records, with the options that each takes. */
-const RECORD_ACTIONS: Readonly<Record<string, { readonly options: readonly string[]; readonly run: (values: Values, context: CommandContext, ports: ReviewPorts) => Promise<Done> }>> = {
+const RECORD_ACTIONS: Readonly<Record<string, { readonly options: readonly string[]; readonly run: (values: Values, context: CommandContext, ports: ReviewPorts, kernel: string) => Promise<Done> }>> = {
   prepare: { options: ["pr", "head", "facts", "out"], run: prepared },
   check: { options: ["pr", "head", "review", "log"], run: recorded },
   answer: { options: ["pr", "head", "file"], run: answered },
@@ -407,6 +418,7 @@ const RECORD_ACTIONS: Readonly<Record<string, { readonly options: readonly strin
   decide: { options: ["pr", "head", "finding", "print", "file", "one-more-round", "name", "reason"], run: (values, context) => asActor(values, context, letPass) },
   status: { options: ["pr", "head"], run: status },
   run: { options: ["pr", "head"], run: (values, _context, ports) => reviewed(values, ports) },
+  keep: { options: ["pr", "head"], run: (values, _context, ports, kernel) => kept(values, ports, kernel) },
 };
 
 async function asActor(values: Values, context: CommandContext, action: (values: Values, actor: Actor) => Promise<Done>): Promise<Done> {
@@ -482,12 +494,12 @@ async function compare(args: readonly string[], ports: ReviewPorts): Promise<Don
 
 const TRIAL_ACTIONS: Readonly<Record<string, (values: Values) => Promise<Done>>> = { prepare, lint, check };
 
-async function run(context: CommandContext, ports: ReviewPorts): Promise<Done> {
+async function run(context: CommandContext, ports: ReviewPorts, kernel: string): Promise<Done> {
   const [action = "", ...rest] = context.args;
   if (action === "compare") return compare(rest, ports);
   const trial = Object.hasOwn(TRIAL_ACTIONS, action) ? TRIAL_ACTIONS[action] : undefined;
-  const kept = Object.hasOwn(RECORD_ACTIONS, action) ? RECORD_ACTIONS[action] : undefined;
-  if (trial === undefined && kept === undefined) throw stop("REVIEW_USAGE", "the action is prepare, lint, check, answer, accept, decide, status, run or compare");
+  const onRecords = Object.hasOwn(RECORD_ACTIONS, action) ? RECORD_ACTIONS[action] : undefined;
+  if (trial === undefined && onRecords === undefined) throw stop("REVIEW_USAGE", "the action is prepare, lint, check, answer, accept, decide, status, run, keep or compare");
   let values: Values;
   try {
     values = parseArgs({ args: rest, options: OPTIONS }).values;
@@ -495,11 +507,11 @@ async function run(context: CommandContext, ports: ReviewPorts): Promise<Done> {
     throw stop("REVIEW_USAGE", error instanceof Error ? error.message : String(error));
   }
   if (trial !== undefined && (action === "lint" || values.trial === true)) return trial(values);
-  if (kept === undefined) throw stop("REVIEW_USAGE", `${action} takes no --trial`);
+  if (onRecords === undefined) throw stop("REVIEW_USAGE", `${action} takes no --trial`);
   required(values, "pr");
-  const extra = Object.keys(values).find((name) => !kept.options.includes(name));
+  const extra = Object.keys(values).find((name) => !onRecords.options.includes(name));
   if (extra !== undefined) throw stop("REVIEW_USAGE", `${action} takes no --${extra} with --pr`);
-  return kept.run(values, context, ports);
+  return onRecords.run(values, context, ports, kernel);
 }
 
 function stopped(context: CommandContext, error: Stop): number {
@@ -512,14 +524,17 @@ function stopped(context: CommandContext, error: Stop): number {
   return error.exit;
 }
 
-/** `fx review` (REQ-068, REQ-070): the inputs, the check, the verdict, the run, the records and the comparisons of reviews. */
-export function createReviewCommand(ports: ReviewPorts): Command {
+/** The folder of the kernel that runs. */
+const OWN_KERNEL = fileURLToPath(new URL("../../..", import.meta.url));
+
+/** `fx review` (REQ-068, REQ-069, REQ-070): the inputs, the check, the verdict, the run, the records and the comparisons of reviews. */
+export function createReviewCommand(ports: ReviewPorts, kernel: string = OWN_KERNEL): Command {
   return {
     name: "review",
-    summary: "Review a change with a verdict computed by script: review prepare|lint|check|answer|accept|decide|status|run|compare",
+    summary: "Review a change with a verdict computed by script: review prepare|lint|check|answer|accept|decide|status|run|keep|compare",
     async run(context) {
       try {
-        const done = await run(context, ports);
+        const done = await run(context, ports, kernel);
         if (done.printed === true) return done.exit;
         if (context.json) context.stdout(`${JSON.stringify({ ok: done.exit === EXIT.ok, problems: [], ...done.keys })}\n`);
         else context.stdout(done.text);
