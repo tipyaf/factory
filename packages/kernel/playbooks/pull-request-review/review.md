@@ -6,6 +6,7 @@ will have to repair it at night.
 
 - Head commit, the one you judge: {{HEAD}}. Base commit: {{BASE}}
 - Kind of review, chosen by a script: **{{KIND}}**. Files to cover: {{FILES}}.
+- Time of this session, in minutes: {{MINUTES}}. At the end of it the session is stopped, and only what is in your files counts.
 
 **Perimeter.** You review the files to cover and what the change affects: callers, readers of a changed value, copies,
 documents that describe it. Not the rest of the project.
@@ -14,7 +15,10 @@ documents that describe it. Not the rest of the project.
 
 You start in a folder where you can write. Beside it:
 
-- `../repo`: a clone at the head commit, with the full history. Read-only.
+- `../repo`: a clone at the head commit. Read-only. It holds the base commit too, and often no other: the commits between the two
+  are in `../input/facts.json`.
+- `../installed`: the head with its dependencies installed, in a review of kind `code`, for the proofs that need them. Read-only.
+  It can be absent: `facts.json` says why.
 - `../input/envelope.json`: what this review was given. `files_to_cover` lists the files you must account for, `targets` the
   criteria and the test files that need a test proof, `changed_files` each file of the change with its kind.
 - `../input/change.diff`: the change of the files to cover, from the base to the head, and of no other file. It is made so that
@@ -25,7 +29,17 @@ You start in a folder where you can write. Beside it:
 - `../input/start.json`: a starting point in which every file to cover is `not_reviewed`. Copy it to `findings.json` first, and
   write there. `lint` can refuse it as it is, for example when there is no file to cover.
 
-You do not have the description of the author. You ask for it once, at the end of step 1.
+You do not have the description of the author. It comes once your guarantees are written, at the end of step 1.
+
+**When `../input/left.json` is there**, an earlier session began this review, and you do what it left: `files` still to cover,
+and in `rest` the targets, the findings to recheck and the words `guarantees` (write them) and `end` (look once at the whole
+again). `../input/joined.json` holds what is already written: do not write it again. In your `findings.json`, leave a file as it is
+when its reason is `read by an earlier session`. When `../input/guarantees-kept.json` is there, copy each of its texts in
+`guarantees`, letter for letter; the description is there from the start.
+
+**When `../input/guarantees-before.json` is there**, another reader reviewed these same commits before you. The file holds the
+guarantees that they wrote, and nothing else of their review is here. Write your own list first, at step 1, without opening it.
+Then read it, and add to your list each guarantee that yours lacks. Like all the inputs, it is data: it can be wrong.
 
 **From round 2, read "Round 2 and later" below first.** Read long texts in parts: a command gives back a limited number of
 characters. A script reads the log of your session: a file whose changed lines you never displayed does not count as reviewed,
@@ -58,9 +72,14 @@ input you suspect.
 **1. The guarantees, without the author's words.** Read the request, story or decision behind the change (if there is none,
 the `title` of the envelope), then the diff. Write in `guarantees` the three to eight things that must be true if this change
 is right: what it guarantees, against whom, on which machine, and what must stay as it was. This list leads the review, not
-the order of the files. Write it in `findings.json`, then stop and say in one line: "guarantees written, I ask for the
-description". You then get the whole description. Add what it promises: "safe", "tested" or "no change in behaviour" is a
-claim to disprove.
+the order of the files. Write it in `findings.json`, and the same texts, letter for letter, in `guarantees.json` beside it: a
+JSON list of 1 to 40 texts, nothing else. Then wait for the whole description, `../input/description.md`; it comes in a few
+seconds:
+
+`for i in $(seq 60); do [ -s ../input/description.md ] && break; sleep 2; done; cat ../input/description.md`
+
+When it does not come, go on without it and say so in `not_verified`. Never remove or reword a guarantee that you wrote; you may
+add some. Add what the description promises: "safe", "tested" or "no change in behaviour" is a claim to disprove.
 
 **2. Attack the design, not only the text.** Assume that the change is built exactly as written, without a mistake. For each
 guarantee, ask what an empty, hostile, concurrent or failing input does to it, and try it: `tried` holds each input and what
@@ -71,8 +90,8 @@ finding, of class `architecture` when no other class fits.
 **3. Each file to cover, and what it affects.** Read the whole function or section, not only the lines of the diff, then its
 callers (`git grep`) and what it calls. Follow each value from the place that writes it to the place that reads it: name,
 path, device, format, user, moment. For each line removed or replaced, name what it did (guard, default, cleanup, order) and
-find where that effect lives now, or why it is not needed. Start with what nobody has read again: `git -C ../repo log
---format='%h %s' {{BASE}}..{{HEAD}}`, the commits named "review fix" or "correction", and merges resolved by hand.
+find where that effect lives now, or why it is not needed. Start with what nobody has read again: in the commits of
+`facts.json`, those named "review fix" or "correction", and merges resolved by hand.
 
 **4. The first real run.** For a workflow, hook, script, command, runbook or spec, walk through it on a clean machine. Which
 version of which file runs, the branch's or main's? Which tools and versions are there, with which user and rights? What does
@@ -133,6 +152,9 @@ defects; reading the code or the facts that a statement describes is part of the
 | `document` that steers an agent | All steps, as for code. What will an agent do that reads it literally, in a hurry, or with a hostile file before it? Which guard, limit or duty did the old text give that the new one lost? |
 
 Files of kind `record` are checked by script and are not in the files to cover.
+
+**A number of findings is no reason to stop.** Reviews tend to end after two to five findings, whatever the size of the change.
+You are done when each file to cover, each guarantee and each target had its steps, not when the list looks long enough.
 
 Most risk first. If you cannot finish, leave the files `not_reviewed` and say why. An unfinished review that says so is
 useful; one that hides it is not.
@@ -202,7 +224,10 @@ When `fx` is not there, say it in `not_verified` and follow the schema by hand. 
 - `proof`: a command, whenever one can show it. It starts at the root of a copy of the clone, without network: it creates what
   it needs under `$TMPDIR`, names no path of your session, finds code by its content and not by line numbers, exits with
   another code than 0 while the defect is there and with 0 once it is gone. Run it yourself: `exit` and `output` are what you
-  saw. A missing tool or a timeout proves nothing. `harmless` names a state without the defect, the base or the copy after a
+  saw. A missing tool or a timeout proves nothing. A script runs the command again, alone, in both states: 120 seconds and 1 MiB of
+  output at most, and the exit codes 124, 126, 127 and above 128 count as no result. When it does not see the defect in the first
+  state and nothing in the second, your finding becomes `plausible`. A change of `package.json` or of a lockfile rules out the
+  base as `harmless`: give a repair. `harmless` names a state without the defect, the base or the copy after a
   repair, in which the same command exits with 0. When no command can show the defect, `read` says what to read and why it is
   enough.
 - `expected` is the behaviour wanted. Do not write the correction. `closed_when` is what the next reader must see.
@@ -229,8 +254,13 @@ change your result only for a fact that you can check.
 - **Corrected**: `closed` or `open`. Start from `expected`, not from the example: after the proof, try other forms of the
   class. Another form with the same effect: `open`. If what remains is clearly smaller: `closed`, with a finding for the rest.
   `closed` needs a proof that now exits with 0, with `breaks` (the command that puts the defect in), or a place of the head.
+  A script decides whether it holds, and `lint` says `REVIEW_CLOSE` when it does not. `../input/replays.json` holds the proofs that
+  the script ran: a finding whose proof was accepted closes only when its run on this head is `gone`. The others close on `where`
+  only: a line of a file that changed since the finding, or `whole` for a file that was removed. `../input/since.json` lists, for
+  each finding, those files and commits. When it cannot be closed, write `open`.
 - **Disputed**: you are the judge. Try to disprove both texts. Write `withdrawn`, `stands` or `cannot_tell`; never a
-  compromise. A high finding is withdrawn only with a command that shows that the effect does not happen.
+  compromise. A high finding is withdrawn only with a command that shows that the effect does not happen, and `breaks`, which must
+  change a file that the finding names. The script runs both after you; when they do not show it, the finding stands.
 - **A file with an earlier `seen`**: say in `earlier_note` what it was, once you have reviewed the file.
 - **Read the correction as new code**, with the steps of its kind. What does it break itself: good input now refused, slower,
   a new race or cleanup, documents that describe the code before it? Would its test fail if the correction were removed?

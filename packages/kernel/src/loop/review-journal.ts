@@ -1,6 +1,8 @@
 import { constants } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { memory, type PastJournal } from "../check/review-compare.ts";
+import type { Fact } from "../check/review-run.ts";
 import { folderProblems, keptNames, lockHolder, lockName, newestLock, readJournal, sha256, type Entry, type FolderFacts, type Kept } from "../check/review-journal.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -23,6 +25,12 @@ async function folderFacts(value: string | undefined): Promise<FolderFacts> {
   const kind = info === undefined ? "none" : info.isSymbolicLink() ? "link" : info.isDirectory() ? "folder" : "other";
   const inside = absolute && kind === "folder" && (await inWorkTree(await realpath(path)));
   return { value, absolute, kind, mode: info?.mode ?? 0, in_work_tree: inside };
+}
+
+/** The folder of the records. */
+export async function recordsFolder(records: string | undefined): Promise<{ readonly folder: string } | Refused> {
+  const problems = folderProblems(await folderFacts(records));
+  return problems.length > 0 || records === undefined ? { problems } : { folder: resolve(records) };
 }
 
 /** The folder of one pull request in the folder of the records; it may not exist yet. */
@@ -129,3 +137,22 @@ export async function appendLine(journal: Journal, kind: Entry["kind"], fields: 
   const line = { format: 1, seq: journal.entries.length + 1, at: new Date().toISOString(), kind, previous: journal.previous, ...fields };
   await writeKept(join(journal.folder, JOURNAL), `${journal.ended ? "" : "\n"}${JSON.stringify(line)}\n`, constants.O_APPEND);
 }
+
+async function pastJournal(folder: string, pr: number): Promise<PastJournal> {
+  const journal = await loadJournal(folder).catch(() => undefined);
+  if (journal === undefined || "problems" in journal) return null;
+  return { pr, records: journal.entries.flatMap((entry) => (entry.kind === "record" ? [{ at: entry.at, record: entry.content }] : [])) };
+}
+
+/** The memory of the journals of `records` about these files. */
+export async function withdrawnFact(records: string, files: readonly string[], at: string): Promise<Fact & { readonly value: string }> {
+  const journals: PastJournal[] = [];
+  for (const entry of await readdir(records, { withFileTypes: true })) {
+    const pr = /^pr-([1-9]\d*)$/.exec(entry.name)?.[1];
+    if (pr !== undefined && entry.isDirectory()) journals.push(await pastJournal(join(records, entry.name), Number(pr)));
+  }
+  return memory(journals, files, at);
+}
+
+/** Writes a file of the records that is never replaced. */
+export const keepNew = (path: string, content: string): Promise<void> => writeKept(path, content, constants.O_EXCL);

@@ -18,8 +18,15 @@ All notable changes to this project are documented here. The format follows [Kee
   - `fx review prepare` chooses what a review must read and writes its inputs; `lint` and `check` compare each statement of the reviewer's file with the repository and the log of the session, and a script computes the verdict. Five reasons refuse: an open finding above `low`, a file left unread, a file that was not displayed, a broken state record, and a session that did not finish or whose log was not given.
   - A later round reads again only what the correction can touch, and answers for each earlier finding: a reason of a refusal never goes away because a round has nothing to read.
   - Every attempt, record, answer and decision is a line of a chained journal outside the repository, in the folder of `FX_REVIEW_RECORDS`. Only the user lets a high finding or an unread file pass.
-  - The text of the review is `packages/kernel/playbooks/pull-request-review/review.md`. The session that reviews (REQ-070) and the use of the result (REQ-069) come next.
+  - The text of the review is `packages/kernel/playbooks/pull-request-review/review.md`. The session that reviews is REQ-070; the use of the result (REQ-069) comes next.
   - By hand: the box refuses a package manager hook folder before its install, not only a hook file.
+- **REQ-070 One review runs as a session in the box, and its proofs run again** (lot 3.15, second of three requests, 4 stories; [`fx review run`](docs/kernel/fx-commands.md#fx-review)):
+  - `fx review run` does a whole review in the factory box: the inputs, a new session with a limit of time and of cost, the proofs, the verdict and the record. The session has no home folder and no network but the one of its model, and it gets the description of the author only after it wrote its guarantees.
+  - A session that was cut goes on in a new one, twice at most, without using a round.
+  - The kernel runs the command of each finding again, on the head and without the defect. A finding with an accepted proof is closed, and a high one is withdrawn, only on what such a run showed.
+  - The models and the limits are in the section `review` of `.factory/project.yaml`, read from `origin/main`. The merge gate does not read the result yet.
+  - `fx review compare` measures two versions of the review on a fixed set of past pull requests with known defects, kept on a branch of its own that no session sees. It stops at the amount given, goes on later where it stopped, and counts only from the labels of a person. The set itself is still to write, by hand.
+  - A review gets the findings that earlier reviews withdrew on the same files, as data that never changes a verdict.
 - **REQ-067 Code quality checked by script, and each check only where it is useful** (lot 3.16, 3 stories and settings by hand; [docs/kernel/code-quality.md](docs/kernel/code-quality.md)):
   - `pnpm lint` refuses a function above complexity 25 or longer than 100 lines, copied code (jscpd) and four kinds of plain mistakes. `pnpm unused` (Knip) refuses unused files, exports, types and dependencies, and import cycles. What was there before is in three lists of accepted findings, and the unused code was removed.
   - `fx check accepted` refuses a list that grew without a reason in `.factory/quality/accepted.yaml`.

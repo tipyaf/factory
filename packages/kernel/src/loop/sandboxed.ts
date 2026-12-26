@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { lstat, mkdtemp, readdir, readFile, readlink, realpath, rm, unlink } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { constants, homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { git, hooksDirOf, worktreeFolderProblem } from "../git/git.ts";
@@ -17,24 +17,50 @@ export interface CommandResult {
   readonly code: number;
   readonly output: string;
   readonly timedOut?: boolean;
+  /** The output passed the limit, and the process group was ended. */
+  readonly overLimit?: boolean;
+  /** The sandbox refused the command, which did not run or whose result does not count. */
+  readonly refused?: boolean;
 }
 
 const EXIT_GRACE_MS = 200;
 
-/** Runs `command` with `args` in `cwd`, without a shell; `env` is the process's own when not given. */
-export function spawnCommand(command: string, args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>, timeoutMs?: number): Promise<CommandResult> {
+/**
+ * Runs `command` with `args` in `cwd`, without a shell; `env` is the process's own when not given. With `limit`, in bytes of
+ * output, the process group is ended above it and when the command ends, and a command ended by a signal exits above 128.
+ */
+export function spawnCommand(command: string, args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>, timeoutMs?: number, limit?: number): Promise<CommandResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], detached: timeoutMs !== undefined, ...(env === undefined ? {} : { env }) });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], detached: timeoutMs !== undefined || limit !== undefined, ...(env === undefined ? {} : { env }) });
     let timedOut = false;
-    const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
-      timedOut = true;
+    let overLimit = false;
+    const endGroup = (): void => {
       try {
         if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
       } catch {
-        // The group has exited since the timer fired.
+        // The group has exited already.
       }
+    };
+    const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+      timedOut = true;
+      endGroup();
     }, timeoutMs);
     let output = "";
+    let size = 0;
+    const read = (chunk: Buffer): void => {
+      if (limit === undefined) {
+        output += chunk.toString();
+        return;
+      }
+      if (overLimit) return;
+      output += chunk.subarray(0, limit - size).toString();
+      size += chunk.length;
+      if (size <= limit) return;
+      overLimit = true;
+      endGroup();
+    };
+    const exitCode = (code: number | null, signal: NodeJS.Signals | null): number =>
+      code ?? (limit === undefined || signal === null ? 1 : 128 + constants.signals[signal]);
     let settled = false;
     const finish = (code: number): void => {
       if (settled) return;
@@ -42,10 +68,10 @@ export function spawnCommand(command: string, args: readonly string[], cwd: stri
       clearTimeout(timer);
       child.stdout.destroy();
       child.stderr.destroy();
-      resolve({ code, output, ...(timeoutMs === undefined ? {} : { timedOut }) });
+      resolve({ code, output, ...(timeoutMs === undefined ? {} : { timedOut }), ...(limit === undefined ? {} : { overLimit }) });
     };
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.stdout.on("data", read);
+    child.stderr.on("data", read);
     child.on("error", (error) => {
       clearTimeout(timer);
       if (settled) return;
@@ -53,15 +79,16 @@ export function spawnCommand(command: string, args: readonly string[], cwd: stri
       resolve({ code: 127, output: output + error.message });
     });
     // With a timeout, a child left in another process group may hold the pipes open: the command is over when its process exits, after a short grace to read the output.
-    child.on("exit", (code) => {
+    child.on("exit", (code, signal) => {
+      if (limit !== undefined) endGroup();
       if (timeoutMs === undefined) return;
       clearTimeout(timer);
       setTimeout(() => {
-        finish(code ?? 1);
+        finish(exitCode(code, signal));
       }, EXIT_GRACE_MS);
     });
-    child.on("close", (code) => {
-      finish(code ?? 1);
+    child.on("close", (code, signal) => {
+      finish(exitCode(code, signal));
     });
   });
 }
@@ -248,9 +275,9 @@ export async function removeCommandTempDir(path: string): Promise<void> {
  * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command,
  * and so does a worktree folder that is no longer a real folder.
  */
-export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string }): Promise<CommandResult> {
+export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string; readonly limit?: number }): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
-  const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
+  const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, refused: true, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
   const root = (options as { readonly root?: unknown }).root;
   if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
   const moved = await worktreeFolderProblem(worktree);
@@ -260,7 +287,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
   const hiddenPaths = options.hidden ?? [];
   const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
   if (unsupported.length > 0) return refuse(unsupported);
-  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs);
+  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs, options.limit);
   // A worktree that does not exist starts no process: the spawn fails with code 127.
   if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
   const extraWritable = await Promise.all((options.writable ?? []).map(real));
@@ -307,7 +334,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    const result = await spawnCommand(program, rest, worktree, commandEnv(sandbox.env, options.env ?? {}), options.timeoutMs);
+    const result = await spawnCommand(program, rest, worktree, commandEnv(sandbox.env, options.env ?? {}), options.timeoutMs, options.limit);
     if (!onLinux) return result;
     const change = protectedChange(before, await protectedState(protectedPaths, writable));
     if (change.problems.length === 0) return result;

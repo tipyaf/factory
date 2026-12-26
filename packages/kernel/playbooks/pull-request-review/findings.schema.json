@@ -310,7 +310,8 @@
       "additionalProperties": false,
       "required": [
         "format", "pr", "title", "trial", "round", "attempt", "head", "main", "merge_base", "changed_files", "files_to_cover", "targets",
-        "records_broken", "text_sha256", "schema_sha256", "review_kind", "facts_sha256", "description_sha256", "answers_sha256", "previous"
+        "records_broken", "text_sha256", "schema_sha256", "review_kind", "facts_sha256", "description_sha256", "answers_sha256", "previous",
+        "model", "effort", "mode", "limit_minutes", "replays_sha256", "since_sha256"
       ],
       "properties": {
         "format": { "const": 1 },
@@ -355,7 +356,55 @@
               "properties": { "head": { "$ref": "#/$defs/sha" }, "record_sha256": { "$ref": "#/$defs/sha" } }
             }
           ]
-        }
+        },
+        "model": { "$ref": "#/$defs/nullableTitle" },
+        "effort": { "$ref": "#/$defs/nullableTitle" },
+        "mode": { "$ref": "#/$defs/nullableTitle" },
+        "limit_minutes": { "$ref": "#/$defs/nullableAmount" },
+        "replays_sha256": { "$ref": "#/$defs/nullableSha" },
+        "since_sha256": { "$ref": "#/$defs/nullableSha" }
+      }
+    },
+
+    "nullableTitle": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/title" }] },
+    "nullableSha": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/sha" }] },
+    "nullableAmount": { "anyOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }, { "type": "number", "minimum": 0 }] },
+    "sessionState": { "enum": ["finished", "unfinished", "declined", "ceiling", "failed"] },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pass", "attempt", "state", "cost_usd", "model"],
+      "properties": {
+        "pass": { "enum": [1, 2] },
+        "attempt": { "$ref": "#/$defs/count" },
+        "state": { "$ref": "#/$defs/sessionState" },
+        "cost_usd": { "$ref": "#/$defs/nullableAmount" },
+        "model": { "$ref": "#/$defs/nullableTitle" }
+      }
+    },
+    "replayRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["result", "exit", "seconds", "output"],
+      "properties": {
+        "result": { "enum": ["still there", "gone", "cannot tell"] },
+        "exit": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/exit" }] },
+        "seconds": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "number", "minimum": 0 }] },
+        "output": { "$ref": "#/$defs/note" }
+      }
+    },
+    "replay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "print", "head", "purpose", "on_head", "on_other", "accepted"],
+      "properties": {
+        "id": { "$ref": "#/$defs/title" },
+        "print": { "$ref": "#/$defs/sha" },
+        "head": { "$ref": "#/$defs/sha" },
+        "purpose": { "enum": ["finding", "correction", "withdrawal"] },
+        "on_head": { "$ref": "#/$defs/replayRun" },
+        "on_other": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/replayRun" }] },
+        "accepted": { "type": "boolean" }
       }
     },
 
@@ -419,7 +468,7 @@
     "record": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["format", "envelope", "review", "open", "result", "seen", "made_by"],
+      "required": ["format", "envelope", "review", "open", "result", "seen", "made_by", "sessions", "replays", "model"],
       "properties": {
         "format": { "const": 1 },
         "envelope": { "$ref": "#/$defs/envelope" },
@@ -449,7 +498,10 @@
             "not_displayed": { "$ref": "#/$defs/notDisplayed" }
           }
         },
-        "made_by": { "const": "hand" }
+        "made_by": { "enum": ["hand", "run"] },
+        "sessions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/session" } },
+        "replays": { "type": "array", "maxItems": 5000, "items": { "$ref": "#/$defs/replay" } },
+        "model": { "$ref": "#/$defs/nullableTitle" }
       }
     }
   }
