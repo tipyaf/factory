@@ -12,6 +12,16 @@ accept:
     count: 4
     reason: "Test support: the script holds only a block count and the PASSED_n names made here; every path and argument goes through the environment, so the shell reads none of them."
   - rule: secret-to-fast-hash
+    path: packages/kernel/src/check/review-journal.ts
+    text: "export const sha256 = (bytes: string | Uint8Array): string => createHash(\"sha256\").update(bytes).digest(\"hex\");"
+    count: 2
+    reason: "Hashes the kept files and the lines of the journal of a review, to see whether they changed. The flow comes from the mask of a secret in the text of a fact: what is hashed is the text after the mask."
+  - rule: secret-to-fast-hash
+    path: packages/kernel/src/cli/commands/review.ts
+    text: "const envelopeSha = (inputs: ReviewInputs): string => createHash(\"sha256\").update(envelopeBytes(inputs)).digest(\"hex\");"
+    count: 2
+    reason: "Hashes the envelope of a review to name it. The flow comes from the mask of a secret in the fact of the withdrawn findings: what is hashed is the text after the mask."
+  - rule: secret-to-fast-hash
     path: packages/kernel/src/gate/fingerprint.ts
     text: "return `sha256:${createHash(\"sha256\").update(text.replace(/\\r\\n/g, \"\\n\")).digest(\"hex\")}`;"
     count: 2
