@@ -33,8 +33,11 @@ This request adds to the modules of REQ-068 and REQ-070. Pure functions are in `
 - `recordJoinFault` — `(ours: Uint8Array | undefined, theirs: Uint8Array | undefined, joined: Uint8Array) => string | undefined`, pure: why a joined state record is not exactly the lines of both sides, each in its order.
 - `joinFault` — `(root, from: <sha>, head: <sha>) => Promise<{ readonly joined: readonly path[] } | { readonly fault: string }>`, io, git objects only: whether the commits between two heads are automatic merges of `main`, but for state records that `recordJoinFault` accepts. An error of git is a fault.
 - `sameChange` — `(before, after) => string | undefined`, pure: why two heads do not hold the same change. `before` and `after` are `ReadonlyMap<path, { kind, added: readonly string[], removed: readonly string[], other: string | null }>`; `other` is the mode and the id of the new content when the diff of the file shows no line, as for a binary file, else null. The lines of a `record` are left to `recordJoinFault`.
-- `measured` — what the gate knows of one comparison: `{ comparison, counts: <versions of scoreVersions> | null /* a run or a label is missing */, kinds: readonly (code | documents)[] /* review_kind of the reviews of its real cases with a high or medium defect */ }`.
-- `gateAnswer` — `(input: { setting: <section review of main>, version: { text_sha256, schema_sha256, model, effort } | null, kind: code | documents, comparisons: readonly measured[], state: ReviewResult | { none: string }, record: record | undefined, kept: kept entry | undefined, join: { joined } | { fault } | undefined, head: <sha> }) => { readonly answer: "closed" | "pass" | "refused"; readonly why: string }`, pure. `version` is null only when no threshold is decided. `fx review gate --pr <n> --head <sha>` prints `REVIEW GATE <answer> <why>` as its only line, with exit code 0 for `pass` alone.
+- `joinProof` — `(root, from: <sha>, head: <sha>) => Promise<{ readonly joined: readonly path[] } | { readonly fault: string }>`, io, in `src/loop/review-join.ts`: `joinFault`, then `sameChange` on the change of each head against its own merge base with `origin/main`. `keep` and `gate` call it.
+- `dueProofs` — `(records: readonly record[]) => readonly ReplayProof[]`, pure, in `src/check/review-join.ts`: the proofs, of purpose `correction`, that a kept head needs: one for each closed finding that has an accepted replay of purpose `finding`. `ReplayProof` is the type of `src/check/review-proof.ts`.
+- `measureOf` — `(comparisons: readonly comparison[], version: { text_sha256, schema_sha256, model, effort }) => readonly comparison[]`, pure: the full comparisons of this version with the print and the `set_commit` of the newest one, the newest first; empty when there is none.
+- `measured` — what the gate knows of one comparison: `{ comparison, all: <versions of scoreVersions over all its cases> | null, of_kind: <the same over the cases of the kind of the change> | null }`. Both are null when a run or a label is missing, and for a comparison outside `measureOf`, that is not counted.
+- `gateAnswer` — `(input: { setting: <section review of main>, version: { text_sha256, schema_sha256, model, effort } | null, comparisons: readonly measured[], state: <stateNow for the head of the last record>, records: readonly record[] <all of the journal, in order>, kept: kept entry | undefined <the last one after the last record that names the head>, join: <answer of joinProof> | undefined, head: <sha> }) => { readonly answer: "closed" | "pass" | "refused"; readonly why: string }`, pure. `version` is null only when no threshold is decided. What could not be read is `refused` before this function is called. `fx review gate --pr <n> --head <sha>` prints `REVIEW GATE <answer> <why>` as its only line, with exit code 0 for `pass` alone. `closed` means that today's report decides; `refused` stops the merge.
 
 ## Data changes
 - The journal of REQ-068 gets the kind `kept`. A kernel older than S-1 cannot read a journal that has one: it says that the journal is broken.
@@ -43,7 +46,7 @@ This request adds to the modules of REQ-068 and REQ-070. Pure functions are in `
 ### S-1 — Keep a GO when only `main` was joined, state records included, proved by script
 Component: kernel
 Depends on: none
-Interfaces: kept entry, keepGo, changedFiles, recordJoinFault, joinFault, sameChange, replayProofs, ReviewPorts, stateNow, record, PullRequest, journal, fx review
+Interfaces: kept entry, keepGo, changedFiles, recordJoinFault, joinFault, sameChange, joinProof, dueProofs, replayProofs, ReviewPorts, stateNow, record, PullRequest, journal, fx review
 Predicted files:
 - packages/kernel/src/check/review-join.ts
 - packages/kernel/src/check/review-journal.ts
@@ -54,7 +57,7 @@ Predicted files:
 ### S-2 — Let the merge ask for the record of a review, closed until the threshold is decided and reached
 Component: kernel
 Depends on: S-1
-Interfaces: review.gate, gateAnswer, measured, scoreVersions, changedFiles, kept entry, joinFault, comparison, record, stateNow, journal, fx review
+Interfaces: review.gate, gateAnswer, measureOf, measured, scoreVersions, changedFiles, kept entry, joinProof, dueProofs, comparison, record, stateNow, journal, fx review
 Predicted files:
 - packages/kernel/src/check/review-gate.ts
 - packages/kernel/src/loop/review-gate.ts
@@ -64,6 +67,7 @@ Predicted files:
 ## Decisions
 - D-1 — A GO is kept when each new commit is the automatic merge of `main`, computed again with `git merge-tree` in an empty repository of its own, so that no file of attributes changes it: a line resolved by hand gives another tree. State records alone may differ, when they hold exactly the lines of both parents; the proof is made by the kernel of `main`, and made again by `gate` (cites: CODE-002)
 - D-2 — The measure is every comparison of the whole set made with the version of now, the setting of now and the newest set, read at its worst run: another try can only make the answer stricter, and a bad run is never left aside (cites: CODE-002)
+- D-3 — A GO that the measured review did not give in every round is neither passed nor refused: today's report decides, because the new review cannot be asked again for a head that has its GO (cites: CODE-002)
 
 ## Risks
 - **The measure can stay under the threshold.** Then the gate stays closed and the merge asks for today's report, as before; S-1 is worth its price only once the gate opens.
