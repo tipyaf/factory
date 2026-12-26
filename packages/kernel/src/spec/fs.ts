@@ -5,4 +5,6 @@ export interface SpecFs {
   /** Names of the entries of a folder, in any order; empty when the folder cannot be read. */
   list(dir: string): Promise<readonly string[]>;
   isDirectory(path: string): Promise<boolean>;
+  /** Whether the path is a symbolic link; absent on a file system that has none. */
+  isLink?(path: string): Promise<boolean>;
 }

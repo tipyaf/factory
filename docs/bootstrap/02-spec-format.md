@@ -108,7 +108,7 @@ A request of W3 to W6 also names its probe in `Notes` (REQ-066), with one of the
 No probe: it changes the text of one page only.
 ```
 
-`Probe: <file>` names a file of the request folder that is not blank, without `/`, `\` or `..` (`PROBE_FILE_MISSING`). `No probe: <reason>` holds at least 10 characters. With neither line, or a reason too short, the specs gate of the request reports `PROBE_LINE_MISSING`; the specs verifier judges whether the reason holds.
+`Probe: <file>` names a file of the request folder that is not blank, without `/`, `\` or `..`, and not a symbolic link (`PROBE_FILE_MISSING`). `No probe: <reason>` holds at least 10 characters. With neither line, or a reason too short, the specs gate of the request reports `PROBE_LINE_MISSING`; the specs verifier judges whether the reason holds.
 
 ## Story file
 

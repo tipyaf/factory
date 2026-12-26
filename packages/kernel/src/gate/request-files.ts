@@ -237,7 +237,10 @@ export async function requestProbe(root: string, request: string, fs: SpecFs): P
   const folder = join(root, ".factory/requests", request);
   const requestText = (await readable(fs, join(folder, "request.md"))) ?? "";
   const name = probeFileName(requestText);
-  return probeProblems({ request, requestText, probeText: name === undefined ? undefined : await readable(fs, join(folder, name)) });
+  const path = name === undefined ? undefined : join(folder, name);
+  const probeText = path === undefined ? undefined : await readable(fs, path);
+  const probeIsLink = path !== undefined && (await fs.isLink?.(path)) === true;
+  return probeProblems({ request, requestText, probeText, probeIsLink });
 }
 
 function textItems(value: unknown): string[] {

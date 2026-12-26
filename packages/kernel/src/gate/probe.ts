@@ -9,6 +9,8 @@ export interface ProbeInput {
   readonly requestText: string;
   /** Text of the file `probeFileName` gives; `undefined` when it is absent or cannot be read. */
   readonly probeText: string | undefined;
+  /** A link can lead outside the request folder, so it is never a probe. */
+  readonly probeIsLink: boolean;
 }
 
 const CHECKED_WAVE = /^W[3-6]$/;
@@ -47,8 +49,8 @@ export function probeProblems(input: ProbeInput): RecordedProblem[] {
   const path = `.factory/requests/${input.request}/request.md`;
   const named = probeLine(file);
   if (named !== undefined) {
-    if (inFolder(named.name) && (input.probeText ?? "").trim() !== "") return [];
-    const message = `\`${PROBE_FORM} ${named.name}\` must name a file of the request folder that is not blank`;
+    if (inFolder(named.name) && !input.probeIsLink && (input.probeText ?? "").trim() !== "") return [];
+    const message = `\`${PROBE_FORM} ${named.name}\` must name a file of the request folder that is not blank and not a symbolic link`;
     return [{ path, line: named.line, code: "PROBE_FILE_MISSING", message }];
   }
   const reasoned = notesLines(file).some(({ text }) => text.startsWith(REASON_FORM) && text.slice(REASON_FORM.length).trim().length >= MIN_REASON);
