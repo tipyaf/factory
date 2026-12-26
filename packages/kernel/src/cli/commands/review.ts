@@ -13,11 +13,14 @@ import {
   type DecisionAsk,
   type JournalAnswer,
 } from "../../check/review-journal.ts";
+import { comparisonText, namesMemory, tellsSomething, withFact } from "../../check/review-compare.ts";
+import { maskSecrets } from "../../check/secrets.ts";
 import { conform, type ReviewRecord, type ReviewResult } from "../../check/review-shape.ts";
 import { blockingLines, decide, harmless, reviewReport, verdictLine } from "../../check/review-verdict.ts";
 import { declaredActor } from "../../gate/override.ts";
 import { blobText, buildReview, SCHEMA_PATH, type BuildInput, type ReviewInputs } from "../../loop/review-inputs.ts";
-import { appendLine, pullFolder } from "../../loop/review-journal.ts";
+import { compareContinue, compareLabel, compareRun, compareShow } from "../../loop/review-compare.ts";
+import { appendLine, pullFolder, withdrawnFact } from "../../loop/review-journal.ts";
 import { commitsBetween, MAIN, readPullRequest } from "../../loop/review-pull.ts";
 import {
   answersOf,
@@ -40,6 +43,7 @@ import { isEntry } from "../../loop/util.ts";
 import { problem } from "../../spec/common.ts";
 import type { Problem } from "../../spec/read.ts";
 import type { Actor } from "../../state/records.ts";
+import { loadSecretRules } from "../../state/secret-rules.ts";
 import { commandActor } from "../actor.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { inputText, lintLine, lintReview, parsedJson, problemText, reviewerText, Stop, stop } from "../review-lint-main.ts";
@@ -56,6 +60,10 @@ const USAGE = [
   "       fx review decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> | --file <path> | --one-more-round) --name <name> --reason <text>",
   "       fx review status --pr <n> [--head <sha>]",
   "       fx review run --pr <n> --head <sha>",
+  "       fx review compare run --version <commit>:<model>:<effort>:<mode> (two or more) --runs <n> --max-usd <amount> [--cases <id,id>]",
+  "       fx review compare run --continue <id> --max-usd <amount>",
+  "       fx review compare label <id> --file <labels.json> --by <name>",
+  "       fx review compare show <id>",
   "",
 ].join("\n");
 
@@ -234,6 +242,15 @@ async function writeFolder(out: string, inputs: ReviewInputs, before: () => Prom
   if (!(await isEntry(description))) await writeFile(description, inputs.description, { flag: "wx" });
 }
 
+/** The facts of the caller, with what was withdrawn before on the files of the change. */
+async function withMemory(root: string, folder: string, inputs: ReviewInputs, facts: string): Promise<string> {
+  const files = inputs.envelope.changed_files.map((file) => file.path);
+  const past = await withdrawnFact(dirname(folder), files, new Date().toISOString());
+  if (!tellsSomething(past.value)) return facts;
+  const { rules } = sound(await loadSecretRules(root));
+  return withFact(facts, { ...past, value: maskSecrets(past.value, rules).text });
+}
+
 async function prepared(values: Values): Promise<Done> {
   outsideAgentRun();
   const [pr, head, out] = [pullNumber(values), required(values, "head"), resolve(required(values, "out"))];
@@ -241,8 +258,12 @@ async function prepared(values: Values): Promise<Done> {
   const folder = await folderOf(pr);
   const root = process.cwd();
   const { pull } = sound(await readPullRequest(root, pr, head));
+  if (namesMemory(facts)) throw stop("REVIEW_FACTS", "only `fx review` writes the fact `withdrawn-findings`");
   return writing(folder, async (journal) => {
-    const { next, inputs } = await nextInputs(root, journal, { pr, head, title: pull.title, description: pull.body, facts, settings: null });
+    const asked = { pr, head, title: pull.title, description: pull.body, settings: null };
+    const probe = await nextInputs(root, journal, { ...asked, facts });
+    const remembered = await withMemory(root, folder, probe.inputs, facts);
+    const { next, inputs } = remembered === facts ? probe : await nextInputs(root, journal, { ...asked, facts: remembered });
     await writeFolder(out, inputs, () => writeAttempt(journal, next, inputs));
     const sha = envelopeSha(inputs);
     return { exit: EXIT.ok, text: `${sha}\n`, keys: { envelope_sha256: sha, ...next } };
@@ -394,13 +415,79 @@ async function asActor(values: Values, context: CommandContext, action: (values:
   return actor === undefined ? { exit: EXIT.problems, text: "", keys: {}, printed: true } : action(values, actor);
 }
 
+const COMPARE_OPTIONS = {
+  version: { type: "string", multiple: true },
+  runs: { type: "string" },
+  "max-usd": { type: "string" },
+  cases: { type: "string" },
+  continue: { type: "string" },
+  file: { type: "string" },
+  by: { type: "string" },
+} as const;
+
+type CompareValues = ReturnType<typeof parseArgs<{ options: typeof COMPARE_OPTIONS }>>["values"];
+
+function amount(values: CompareValues): number {
+  const value = Number(values["max-usd"]);
+  if (!Number.isFinite(value) || value <= 0) throw stop("REVIEW_USAGE", "--max-usd is an amount above 0");
+  return value;
+}
+
+/** Refuses an option that this form does not take. */
+function only(values: CompareValues, options: readonly string[]): void {
+  const extra = Object.keys(values).find((name) => !options.includes(name));
+  if (extra !== undefined) throw stop("REVIEW_USAGE", `this form of compare takes no --${extra}`);
+}
+
+async function comparing(values: CompareValues, ports: ReviewPorts): Promise<string> {
+  outsideAgentRun();
+  if (values.continue !== undefined) {
+    only(values, ["continue", "max-usd"]);
+    return compareContinue(process.cwd(), values.continue, amount(values), ports);
+  }
+  only(values, ["version", "runs", "max-usd", "cases"]);
+  const { version: versions = [], runs = "" } = values;
+  if (versions.length < 2 || new Set(versions).size !== versions.length) throw stop("REVIEW_USAGE", "give two different versions or more");
+  if (!/^[1-9]\d{0,2}$/.test(runs)) throw stop("REVIEW_USAGE", "--runs is a number of runs");
+  return compareRun(process.cwd(), { versions, runs: Number(runs), maxUsd: amount(values), cases: values.cases?.split(",") }, ports);
+}
+
+async function compare(args: readonly string[], ports: ReviewPorts): Promise<Done> {
+  const [form = "", ...rest] = args;
+  let parsed: { readonly values: CompareValues; readonly positionals: readonly string[] };
+  try {
+    parsed = parseArgs({ args: rest, options: COMPARE_OPTIONS, allowPositionals: true });
+  } catch (error) {
+    throw stop("REVIEW_USAGE", error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  const [id, ...more] = positionals;
+  if (form === "run" && id === undefined) {
+    const made = await comparing(values, ports);
+    return { exit: EXIT.ok, text: `comparison ${made}: every trial is done\n`, keys: { id: made } };
+  }
+  if ((form !== "label" && form !== "show") || id === undefined || more.length > 0) throw stop("REVIEW_USAGE", "compare is run, label <id> or show <id>");
+  if (form === "show") {
+    only(values, []);
+    const { comparison, versions } = await compareShow(process.cwd(), id);
+    return { exit: EXIT.ok, text: comparisonText(comparison, versions), keys: { comparison, versions } };
+  }
+  outsideAgentRun();
+  only(values, ["file", "by"]);
+  const { file, by = "" } = values;
+  if (file === undefined || by.trim() === "") throw stop("REVIEW_USAGE", "label takes --file and --by");
+  await compareLabel(process.cwd(), id, await inputText(file, "COMPARE_LABELS"), by.trim());
+  return { exit: EXIT.ok, text: "labels kept\n", keys: {} };
+}
+
 const TRIAL_ACTIONS: Readonly<Record<string, (values: Values) => Promise<Done>>> = { prepare, lint, check };
 
 async function run(context: CommandContext, ports: ReviewPorts): Promise<Done> {
   const [action = "", ...rest] = context.args;
+  if (action === "compare") return compare(rest, ports);
   const trial = Object.hasOwn(TRIAL_ACTIONS, action) ? TRIAL_ACTIONS[action] : undefined;
   const kept = Object.hasOwn(RECORD_ACTIONS, action) ? RECORD_ACTIONS[action] : undefined;
-  if (trial === undefined && kept === undefined) throw stop("REVIEW_USAGE", "the action is prepare, lint, check, answer, accept, decide, status or run");
+  if (trial === undefined && kept === undefined) throw stop("REVIEW_USAGE", "the action is prepare, lint, check, answer, accept, decide, status, run or compare");
   let values: Values;
   try {
     values = parseArgs({ args: rest, options: OPTIONS }).values;
@@ -425,11 +512,11 @@ function stopped(context: CommandContext, error: Stop): number {
   return error.exit;
 }
 
-/** `fx review` (REQ-068, REQ-070): the inputs of a review, the check of its file, its verdict, its run and the records of a pull request. */
+/** `fx review` (REQ-068, REQ-070): the inputs, the check, the verdict, the run, the records and the comparisons of reviews. */
 export function createReviewCommand(ports: ReviewPorts): Command {
   return {
     name: "review",
-    summary: "Review a change with a verdict computed by script: review prepare|lint|check|answer|accept|decide|status|run",
+    summary: "Review a change with a verdict computed by script: review prepare|lint|check|answer|accept|decide|status|run|compare",
     async run(context) {
       try {
         const done = await run(context, ports);
