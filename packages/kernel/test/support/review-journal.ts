@@ -48,6 +48,14 @@ export class JournalBuilder {
   readonly files = new Map<string, Uint8Array>();
   readonly #lines: Json[] = [];
   readonly #contents = new Map<number, Json>();
+  readonly #pr: number;
+  readonly #day: number;
+
+  /** The journal of the pull request `pr`, written on this day of December 2026. */
+  constructor({ pr = 7, day = 24 }: { readonly pr?: number; readonly day?: number } = {}) {
+    this.#pr = pr;
+    this.#day = day;
+  }
 
   #keep(name: string, text: string): Json {
     this.files.set(name, Buffer.from(text));
@@ -55,7 +63,7 @@ export class JournalBuilder {
   }
 
   #add(kind: string, fields: Json): this {
-    const at = new Date(Date.UTC(2026, 11, 24, 10, this.#lines.length)).toISOString();
+    const at = new Date(Date.UTC(2026, 11, this.#day, 10, this.#lines.length)).toISOString();
     this.#lines.push({ format: 1, at, kind, ...fields });
     return this;
   }
@@ -69,7 +77,7 @@ export class JournalBuilder {
     const answers = this.#answersFor(head);
     const previous = last === undefined || round === 1 ? null : { head: last["head"], record_sha256: (last["record"] as Json)["sha256"] };
     const answered = round === 1 || answers === undefined ? null : sha256(answers);
-    return reviewEnvelope({ pr: 7, trial: false, round, attempt, head, facts_sha256: sha256("facts"), schema_sha256: sha256(schema), answers_sha256: answered, previous });
+    return reviewEnvelope({ pr: this.#pr, trial: false, round, attempt, head, facts_sha256: sha256("facts"), schema_sha256: sha256(schema), answers_sha256: answered, previous });
   }
 
   #answersFor(head: string): string | undefined {

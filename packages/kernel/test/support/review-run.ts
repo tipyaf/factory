@@ -38,7 +38,7 @@ export function findings(): { readonly guide: Json; readonly notes: Json } {
 }
 
 /** The end of one command. */
-interface Outcome extends RunResult {
+export interface Outcome extends RunResult {
   /** All that it printed. */
   readonly said: string;
   /** The object of `--json`. */
@@ -50,6 +50,8 @@ export interface RunRepo extends PullRepo {
   readonly head: string;
   /** `fx review run` on `head`, the head of the pull request when it is not given; `fault` replaces the one of the repository. */
   readonly start: (options?: { readonly head?: string; readonly env?: Readonly<Record<string, string>>; readonly fault?: Fault | null }) => Promise<Outcome>;
+  /** `fx review compare <args>` with the same box, the fault as in `start`. */
+  readonly compare: (args: readonly string[], options?: { readonly env?: Readonly<Record<string, string>>; readonly fault?: Fault | null }) => Promise<Outcome>;
   /** The ports of `start`, for a function of the kernel that the test calls. */
   readonly ports: (fault?: Fault) => object;
   /** What each session saw, in order. */
@@ -58,7 +60,7 @@ export interface RunRepo extends PullRepo {
   readonly calls: () => Promise<BoxCall[]>;
 }
 
-interface RunOptions {
+export interface RunOptions {
   readonly acts: readonly Act[];
   /** The settings of a review of documents; null leaves the section out of `origin/main`. */
   readonly settings?: Json | null;
@@ -66,8 +68,9 @@ interface RunOptions {
   readonly fault?: Fault;
 }
 
-const projectFile = (settings: Json): string =>
-  `${PROJECT_FILES[".factory/project.yaml"] ?? ""}review: ${JSON.stringify({ code: { ...SETTINGS, model: OTHER_MODEL }, documents: settings })}\n`;
+/** The text of `.factory/project.yaml` with these settings of a review of documents, and `more` in the section `review`. */
+export const projectFile = (settings: Json, more: Json = {}): string =>
+  `${PROJECT_FILES[".factory/project.yaml"] ?? ""}review: ${JSON.stringify({ code: { ...SETTINGS, model: OTHER_MODEL }, documents: settings, ...more })}\n`;
 
 /** Puts the kernel and the settings on `main`, as they are in the factory, without a dependency. */
 async function kernelOnMain(repo: PullRepo, settings: Json | null): Promise<void> {
@@ -120,15 +123,16 @@ export async function withRun({ acts, settings = SETTINGS, closed = false, fault
     await writeFile(path("runner.json"), JSON.stringify(runner));
 
     const cli = fileURLToPath(new URL("review-run-cli.ts", import.meta.url));
+    const command = async (args: readonly string[], options: { readonly env?: Readonly<Record<string, string>>; readonly fault?: Fault | null }): Promise<Outcome> => {
+      if (options.fault !== undefined) await writeFile(path("runner.json"), JSON.stringify({ ...runner, fault: options.fault }));
+      const result = await run(process.execPath, [cli, path("runner.json"), ...args], root, { ...usual, ...options.env });
+      return { ...result, said: result.stdout + result.stderr, json: () => JSON.parse(result.stdout) as Json };
+    };
     await fn({
       ...repo,
       head,
-      start: async (options = {}) => {
-        if (options.fault !== undefined) await writeFile(path("runner.json"), JSON.stringify({ ...runner, fault: options.fault }));
-        const args = [cli, path("runner.json"), "run", ...about(options.head ?? head)];
-        const result = await run(process.execPath, args, root, { ...usual, ...options.env });
-        return { ...result, said: result.stdout + result.stderr, json: () => JSON.parse(result.stdout) as Json };
-      },
+      start: (options = {}) => command(["run", ...about(options.head ?? head)], options),
+      compare: (args, options = {}) => command(["compare", ...args], options),
       ports: (given) => localPorts({ ...runner, fault: given ?? null }),
       sessions: async () => {
         const names = (await readdir(path("seen")).catch(() => [])).sort((a, b) => Number.parseInt(a) - Number.parseInt(b));

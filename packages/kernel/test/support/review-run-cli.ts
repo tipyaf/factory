@@ -20,9 +20,10 @@ import { replayInCopies, type ReplayAsked } from "./review-replay-port.ts";
  * - `busy`: another command holds the lock of the journal for two seconds from the end of the session;
  * - `kept once`, `kept`: the first call that removes the folder of the review fails, or each one;
  * - `no proofs`: the box rejects each call that runs proofs, and no other;
+ * - `one session`: the box rejects each call that starts a session after the first one of this command;
  * - `stopped proofs`: a signal stops this command while the box runs its proofs, which end all the same.
  */
-export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept" | "no proofs" | "stopped proofs";
+export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept" | "no proofs" | "one session" | "stopped proofs";
 
 /** The line of the script that removes the whole folder of the review. */
 const REMOVES = 'rm -rf -- "$1"\n';
@@ -112,6 +113,7 @@ function holdLock(kept: string): Promise<void> {
 
 export function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerConfig): object {
   let [first, lost, stays] = [true, false, fault === "kept" || fault === "kept once"];
+  let started = 0;
   const drop = new AbortController();
   const called = (call: BoxCall): void => {
     appendFileSync(calls, `${JSON.stringify(call)}\n`);
@@ -122,6 +124,8 @@ export function localPorts({ claude, env, calls, closed, fault, remote, kept }: 
   };
   /** The call that runs the session is the one that names the program. */
   const session = async (work: () => Promise<Ran>): Promise<Ran> => {
+    started += 1;
+    if (fault === "one session" && started > 1) throw new Error("the box does not answer");
     if (fault === "dropped") {
       void work().catch(() => undefined);
       await new Promise<void>((resolve) => {

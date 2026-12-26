@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { conform } from "../../../src/check/review-shape.ts";
 import { buildReview } from "../../../src/loop/review-inputs.ts";
-import { reviewSchema, SCHEMA_PATH, schemaText, type Json } from "../../support/review-file.ts";
+import { ENVELOPE_KEYS, olderSchema, RECORD_KEYS, reviewSchema, SCHEMA_PATH, schemaText, without, type Json } from "../../support/review-file.ts";
 import { chained, sha256 } from "../../support/review-journal.ts";
 import { about, chainFaults, checkArgs, closing, correct, journalLines, keptJson, outOf, prepareArgs, printsOf, refusal, said, TITLE, under, withPull, type PullRepo } from "../../support/review-records.ts";
 import { git } from "../../support/story-repo.ts";
@@ -11,24 +11,7 @@ import { git } from "../../support/story-repo.ts";
 const TEXT_FILE = "packages/kernel/playbooks/pull-request-review/review.md";
 const TEXT = "Review {{PR}}, round {{ROUND}}, {{HEAD}} on {{BASE}}, kind {{KIND}}, {{FILES}} files, time: {{MINUTES}}.\n";
 
-const ENVELOPE_KEYS = ["model", "effort", "mode", "limit_minutes", "replays_sha256", "since_sha256"];
-const RECORD_KEYS = ["sessions", "replays", "model"];
 const NO_SETTINGS = { model: null, effort: null, mode: null, limit_minutes: null };
-
-const without = (value: Json, keys: readonly string[]): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
-
-/** The schema as it was before this story. */
-function olderSchema(): string {
-  const schema = reviewSchema();
-  const definitions = schema["$defs"] as Record<string, Json>;
-  const older = (name: string, keys: readonly string[]): Json => {
-    const { required, properties, ...others } = definitions[name] as { required: string[]; properties: Json };
-    return { ...others, required: required.filter((key) => !keys.includes(key)), properties: without(properties, keys) };
-  };
-  const record = older("record", RECORD_KEYS);
-  record["properties"] = { ...(record["properties"] as Json), made_by: { const: "hand" } };
-  return JSON.stringify({ ...schema, $defs: { ...definitions, envelope: older("envelope", ENVELOPE_KEYS), record } });
-}
 
 /** Writes the kept files and the journal of round 1 again, as they were before this story. Returns the record. */
 async function makeOlder(repo: PullRepo): Promise<Json> {
