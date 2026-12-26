@@ -17,11 +17,63 @@ checkouts:
 | Command | What it does |
 |---|---|
 | `migrate` | Creates the database, or brings its schema to the version of the code. The only command that does either |
-| `import` | Reads every checkout of the list again and replaces the copy |
+| `import` | Reads every checkout of the list again and replaces the copy of each one that is sound (below) |
 | `status` | Says whether the copy is up to date with the checkouts, and which commit of each one it holds |
+| `usage` | Sums the runs in groups that can be compared, and shows the known usage limits (below) |
+| `alerts` | Names each cause of an alert once, with its figures and its proposals (below) |
+| `errors` | Lists every error with its owner and what closed it (below) |
 | `export <folder>`, `compare <folder>` | Rehearsal of the switch of authority: writes the state files from the copy, then compares them with the checkouts |
 | `live` | Copies the runs in progress (below) |
 | `serve` | Answers the read-only API on a Unix socket, until it is stopped (below) |
+
+## `core import` and a checkout with a problem
+
+A checkout with a problem keeps what the copy held from it (nothing, when it was never imported); the others are imported (REQ-072/S-1). The import then reports every problem, exits 1 and is recorded as `failed` with the numbers added and removed; `core status` stays `failed` until an import succeeds. When every checkout has a problem, or the list or the database is refused, nothing is written and the four values are `null`.
+
+`usage`, `alerts` and `errors` read the copy and the spec files of the listed checkouts, compute their answer each time and write nothing. Run `core import` first: nothing does it for you yet. They print ids, codes, numbers, times and names, never a title, a message or another free text of a record.
+
+## `core usage`
+
+- **Groups**: the runs are put together by project, request type, step, agent, stack and size. The size is `S` (at most 2 predicted files and 3 criteria), `M` (at most 4 and 5) or `L`. A group whose type, stack or size is `unknown` is shown with `comparable: false` and is never compared.
+- **Sums** of each group: runs, `cost_computed`, `duration_ms` and `turns`; `cost_unknown` is the number of runs with no computed cost.
+- **Limits** of each project: the last known usage windows, each `near`, `below` or `unknown`. A window is `near` from 90 % of use, the weekly one from 95 %, and `unknown` once its reset time has passed. A project whose runs report no limit has `known: false`: that is not "no limit".
+- **Facts**: `facts` says for each request where its spec files were read (`from`), and `unread` why they were not: `link`, `too-large`, `invalid` or `unreadable`.
+
+## `core alerts [--digest [--since <ISO time>]]`
+
+Prints `causes` and `not_compared`, the number of runs of groups that cannot be compared. It exits 0 with or without a cause.
+
+| Cause | When | Level |
+|---|---|---|
+| `runs` | The cost, the duration, the number of turns or the context peak of a run of a comparable group is above the threshold of its earlier successful runs ([ADR-0028](../decisions/ADR-0028-alert-thresholds-from-history.md)). At least 10 of them are needed | `immediate`, or `digest` for a smaller deviation in 3 of the last 10 runs |
+| `secret-found` | An import refused a record that holds a secret | `immediate` |
+| `usage-near` | A usage window is `near` | `immediate` |
+| `model-errors` | An agent makes too many errors with one model (`core errors --by-model`) | `immediate` |
+
+- A cause of runs is one group at one level, with its measures, a finding and proposals. It is `cleared` once 3 later successful runs are under the threshold for each of its measures. `secret-found` is cleared by the next successful import.
+- **Without `--digest`**: the active causes only.
+- **With `--digest`**: only causes of runs, those whose last occurrence is after `--since` (24 hours before now without it): the active ones of level `digest`, and every `immediate` one, active or cleared.
+- `--since` needs `--digest` and an ISO time with its zone, else `USAGE`.
+
+## `core errors [--open | --by-model]`
+
+Prints `entries`, sorted by time then id, and `advisory`, the number of advisory remarks with no answer. The ledger is computed from the records each time: nobody writes or closes an entry by hand. `--open` keeps the open entries only.
+
+| Source | Record | Closed by |
+|---|---|---|
+| `run` | A run that did not succeed | A later successful run of the same step on the target or, for a story, a later `build` pass |
+| `gate` | A gate that failed and was not overridden | A later pass of the stage, or a correction that names it |
+| `defect` | A `defect` step | A later `build` pass |
+| `finding` | Each finding of a `review` step | A correction that names it or, for the class `fix`, a later `review_fixed` step |
+| `correction` | A correction with no `closes` | Its own commit, or a later correction that names it |
+| `alert` | An `immediate` cause of `core alerts`, `usage-near` and `model-errors` left out | The runs, or the import, that cleared the cause |
+
+- **States**: `open`, `advisory` (a remark of the class `advisory`, outside the open list), `closed`, `overridden` (a gate or a defect that a person passed over; a later real pass closes it), `superseded` (a finding whose review was replaced) and `dropped` (its story is in no listed checkout any more).
+- **Evidence**: each closed, overridden or superseded entry names the record, the run or the commit that gave its state. A pass that was overridden is never evidence.
+- **To close an entry by a correction**: `fx story correct <story> --reason "<text>" --cause <cause> --commit <commit> --closes <entry id>`. Without `--commit` it closes nothing.
+- **Owner**: the agent, the model and the run behind the error, each `unknown` (or `null` for the run) when the records do not give it.
+
+`--by-model` prints `agents` instead: for each agent and model, the runs of comparable groups, those with an error, the rate from 0 to 1, whether the model is `faulty`, and a `replacement`. Runs refused for a usage limit are left out, and so are the groups where only one model of the agent ran, when the agent has several. A model is faulty with at least 10 runs and a rate at least 0.20 above the median of the other models of the agent that have at least 10 runs too. `why` says why there is no comparison or no replacement. It is a proposal: nothing is changed. `--by-model` with `--open` is `USAGE`.
 
 ## `core live`
 
