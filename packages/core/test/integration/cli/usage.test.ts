@@ -1,11 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runUsage } from "../../../src/import/usage.ts";
-import { commitToMain, core, dataFolder, git, makeCheckout, makeHome, MARKER, statePath, write, writeList, writeState } from "../../support/import-home.ts";
+import { commitToMain, core, dataFolder, git, makeCheckout, makeHome, MARKER, statePath, treeOf, write, writeList, writeState } from "../../support/import-home.ts";
 import { lineOf, runRecord, type StateRecord } from "../../support/read-records.ts";
 import {
   importCheckouts,
@@ -52,17 +51,6 @@ function groupOfStep({ groups }: UsageDocument, step: string): UsageGroup | unde
   const found = groups.filter((group) => group.step === step);
   expect(found, step).toHaveLength(1);
   return found[0];
-}
-
-/** Every path below a folder with what it holds. */
-function treeOf(root: string): Readonly<Record<string, string>> {
-  const held = (path: string): string => {
-    const entry = lstatSync(path);
-    if (entry.isSymbolicLink()) return `link ${readlinkSync(path)}`;
-    return entry.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex") : "folder";
-  };
-  const paths = readdirSync(root, { recursive: true, encoding: "utf8" }).sort();
-  return Object.fromEntries(paths.map((path) => [path, held(join(root, path))]));
 }
 
 /** Runs `core import` in another process as soon as the first read transaction of this process ends; gives its exit code, once it ran. */
