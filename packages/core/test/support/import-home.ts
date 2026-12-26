@@ -195,6 +195,21 @@ export function copyOf(home: string): Readonly<Record<string, Row[]>> {
   return Object.fromEntries(tables.map((table) => [table, rowsOf(home, `SELECT * FROM ${table} ORDER BY rowid`)]));
 }
 
+/** What the copy holds from one checkout: its row, its sources, and its records with their sightings, without the ids of the first two. */
+export function heldOf(home: string, checkout: string): Readonly<Record<string, Row[]>> {
+  const from = "FROM checkouts JOIN projects ON projects.id = checkouts.project_id";
+  const sources = "JOIN sources ON sources.checkout_id = checkouts.id";
+  const queries = {
+    checkouts: `SELECT projects.key, path, main_branch, main_commit ${from} WHERE path = ?`,
+    sources: `SELECT origin, kind, size, sha256 ${from} ${sources} WHERE path = ? ORDER BY origin, kind`,
+    records: `SELECT origin, line_number, records.* ${from} ${sources} JOIN sightings ON sightings.source_id = sources.id
+      JOIN records ON records.id = sightings.record_id WHERE path = ? ORDER BY origin, records.kind, line_number`,
+  };
+  return withDatabase(join(dataFolder(home), "factory.db"), (database) =>
+    Object.fromEntries(Object.entries(queries).map(([name, sql]) => [name, database.prepare(sql).all(checkout).map((row) => ({ ...row }))])),
+  );
+}
+
 export function importsOf(home: string): Row[] {
   return rowsOf(home, "SELECT * FROM imports ORDER BY id");
 }
