@@ -3507,3 +3507,9 @@
 {"at":"2026-12-26T11:31:58.770Z","level":"L1","target":"REQ-072/S-5","step":"review_red","tests":{"fingerprint":"sha256:c1f44863dae98dd546240230f6bfd93e85157b47ad04716ad76109c1c6fa4383","commit":"33a3aeaf14e23bcf4cff63ea5be2e9de30711d1f"},"changedTests":[{"file":"packages/core/test/unit/rules/ledger.test.ts","title":"REQ-072/S-5/AC-3 records that do not fit leave every entry open"}]}
 {"at":"2026-12-26T11:33:21.222Z","level":"L1","target":"REQ-072/S-5","step":"review_fixed"}
 {"at":"2026-12-26T11:33:42.086Z","level":"L1","target":"REQ-072/S-5","step":"landed"}
+{"at":"2026-12-26T12:50:11.221Z","level":"L1","target":"REQ-072/S-6","step":"started"}
+{"at":"2026-12-26T12:52:38.659Z","level":"L1","target":"REQ-072/S-6","step":"red","tests":{"fingerprint":"sha256:eb2e32e186717bbbe40a27397100149f7b110380b15062d1cff52198819905ea","commit":"4bd1782c953b26c2ebe62dcb686b0a4a07bc59c3"},"story":"sha256:95196fc2b7a70005d3adf12a2aeb7181855a874f6c8e05c08cc9773df1a91d4c"}
+{"at":"2026-12-26T12:55:21.419Z","level":"L1","target":"REQ-072/S-6","step":"green"}
+{"at":"2026-12-26T12:58:14.950Z","level":"L1","step":"context_alert","target":"REQ-072/S-6","agent":"reviewer","agent_step":"review","alert":"hard_band","detail":"run run-20261226T125814839Z-0000, turn 5, size 93510"}
+{"at":"2026-12-26T12:58:15.015Z","level":"L1","target":"REQ-072/S-6","step":"review","findings":[]}
+{"at":"2026-12-26T12:58:34.328Z","level":"L1","target":"REQ-072/S-6","step":"landed"}
