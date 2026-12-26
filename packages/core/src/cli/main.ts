@@ -2,17 +2,26 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { serve } from "../api/serve.ts";
 import { openDatabase } from "../db/database.ts";
+import { NO_ALERTS, runAlerts } from "../import/alerts.ts";
+import { NO_ERRORS, runErrors } from "../import/errors.ts";
 import { NO_IMPORT, runImport } from "../import/importer.ts";
 import { NO_LIVE, runLive } from "../import/live.ts";
 import { NO_EXPORT, NOT_COMPARED, runCompare, runExport } from "../import/rehearsal.ts";
 import { runStatus, UNKNOWN_STATUS } from "../import/status.ts";
-import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
+import { NO_USAGE, runUsage } from "../import/usage.ts";
+import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Digest, type Outcome, type Output } from "../rules/boundary.ts";
 
 interface Folders {
   readonly folder: string;
   readonly home: string;
   /** The arguments of the command. */
   readonly args: readonly string[];
+  /** Null without `--digest`. */
+  readonly digest: Digest | null;
+  /** True with `--open`. */
+  readonly open: boolean;
+  /** True with `--by-model`. */
+  readonly byModel: boolean;
 }
 
 interface CoreCommand extends Command {
@@ -77,6 +86,9 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "status", arguments: [], unknown: UNKNOWN_STATUS, run: runStatus },
   { name: "export", arguments: ["folder"], unknown: NO_EXPORT, run: runExport },
   { name: "compare", arguments: ["folder"], unknown: NOT_COMPARED, run: runCompare },
+  { name: "usage", arguments: [], unknown: NO_USAGE, run: runUsage },
+  { name: "alerts", arguments: [], digest: true, unknown: NO_ALERTS, run: runAlerts },
+  { name: "errors", arguments: [], open: true, byModel: true, unknown: NO_ERRORS, run: runErrors },
   { name: "live", arguments: [], unknown: NO_LIVE, run: runLive },
   { name: "serve", arguments: [], unknown: NO_SOCKET, run: runServe },
 ];
@@ -91,7 +103,7 @@ async function run(argv: readonly string[]): Promise<Output> {
     const home = homedir();
     const folder = line.data ?? join(home, ".local", "share", "factory");
     if (command === undefined) throw new Error(`no code for ${line.name}`);
-    return outputOf(line.json, await command.run({ folder, home, args: line.values }));
+    return outputOf(line.json, await command.run({ folder, home, args: line.values, digest: line.digest ?? null, open: line.open === true, byModel: line.byModel === true }));
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
     return outputOf(line.json, { values, text: "", problems: [internalProblem(code)] });
