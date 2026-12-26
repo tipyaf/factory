@@ -121,6 +121,8 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = reviewPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, diff, problems, component: context.componentPath, runners });
+    // A crash, or the run before this one, may have left a review: only the file of this run counts.
+    await clearHandoff(worktree, REVIEW_FILE);
     const before = await takeSnapshot(worktree);
     const run = await runAgent({ root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
     if (!run.ok) {
