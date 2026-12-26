@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { dirname, posix } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parse } from "yaml";
 import { closing, problemText, Stop, stop, examined, shaped, type Earlier } from "../cli/review-lint-main.ts";
@@ -21,6 +21,8 @@ import {
   withdrawalProofs,
   type ReplayProof,
 } from "../check/review-proof.ts";
+import { tellsSomething } from "../check/review-compare.ts";
+import { MODES } from "../check/review-set.ts";
 import {
   changedRequests,
   cloneFault,
@@ -83,7 +85,7 @@ import {
   type ReviewPorts,
 } from "./review-box.ts";
 import { blobText, buildReview, changeDiff, type ReviewInputs } from "./review-inputs.ts";
-import { appendLine, keep, loadJournal, locked, pullFolder, type Journal } from "./review-journal.ts";
+import { appendLine, keep, loadJournal, locked, pullFolder, withdrawnFact, type Journal } from "./review-journal.ts";
 import { commitPack, fetchMissing, forbiddenObjects, ghText, kernelFiles, MAIN, readPullRequest } from "./review-pull.ts";
 
 const PROJECT = ".factory/project.yaml";
@@ -306,6 +308,10 @@ interface Run {
   readonly stays: Problem[];
   /** The proofs run before the first session. */
   before: readonly Replay[] | undefined;
+  readonly pass: 1 | 2;
+  /** The guarantees of the first pass, for a second pass that gets them. */
+  readonly guarantees: readonly string[] | undefined;
+  readonly onLog: (log: string) => void;
 }
 
 /** The inputs of an attempt with these facts; in a trial they come from its target, else from the journal. */
@@ -401,13 +407,20 @@ async function collectFacts(run: Run, envelope: Envelope, box: Prepared): Promis
   const range = `${envelope.merge_base}..${envelope.head}`;
   const log = await git(["--no-replace-objects", "log", "--format=%h %s", range, "--"], root);
   add("commits", `git log --format='%h %s' ${range}`, log.code === 0 ? log.stdout : undefined);
-  const checks = `repos/{owner}/{repo}/commits/${envelope.head}/check-runs?per_page=100`;
-  add("checks of the head", `gh api --paginate ${checks}`, await ghText(root, ["api", checks, "--paginate", "--jq", '.check_runs[] | "\\(.name): \\(.status) \\(.conclusion)"']));
-  const listed = await ghText(root, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,files"]);
-  add("open pull requests on the same files", "gh pr list --state open --json number,title,files", listed === undefined ? undefined : overlapping(listed, envelope));
+  // A trial gets the facts that git alone gives: what GitHub says now could tell how a case ended.
+  if (!("trial" in run.input.target)) {
+    const checks = `repos/{owner}/{repo}/commits/${envelope.head}/check-runs?per_page=100`;
+    add("checks of the head", `gh api --paginate ${checks}`, await ghText(root, ["api", checks, "--paginate", "--jq", '.check_runs[] | "\\(.name): \\(.status) \\(.conclusion)"']));
+    const listed = await ghText(root, ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,files"]);
+    add("open pull requests on the same files", "gh pr list --state open --json number,title,files", listed === undefined ? undefined : overlapping(listed, envelope));
+  }
   add("versions of the tools", "git, node, pnpm --version in the box", box.versions, box.failure);
   add("installed copy", "node box-install-main.ts", box.installFact);
   add("gate records", `git show ${envelope.head}:${GATES_FILE}`, await gateFact(root, envelope), `${GATES_FILE} of the head has a line that is not a gate record`);
+  if (run.folder !== undefined) {
+    const past = await withdrawnFact(dirname(run.folder), envelope.changed_files.map((file) => file.path), at());
+    if (tellsSomething(past.value)) add(past.name, past.command, past.value);
+  }
   return factsText(facts, (text) => maskSecrets(text, rules).text);
 }
 
@@ -437,6 +450,7 @@ async function sessionInput(run: Run, folder: Folder, inputs: ReviewInputs, left
     input.set("left.json", json(left));
     if (run.joined !== null) input.set("joined.json", json(run.joined));
   }
+  if (run.guarantees !== undefined && run.attempts.length === 0) input.set("guarantees-before.json", json(run.guarantees));
   if (run.kept.length > 0) {
     input.set("guarantees-kept.json", json(run.kept));
     input.set("description.md", Buffer.from(inputs.description));
@@ -546,7 +560,7 @@ async function attempted(run: Run, inputs: ReviewInputs, model: string, left: Le
   }
   const first = run.first ?? left;
   run.why = run.interrupted ? SIGNAL : ended.why;
-  run.sessions.push({ pass: 1, attempt: number, state, cost_usd: ended.cost_usd, model: ended.model });
+  run.sessions.push({ pass: run.pass, attempt: number, state, cost_usd: ended.cost_usd, model: ended.model });
   run.attempts.push({ attempt: number, state, model, cost_usd: ended.cost_usd, gave, left: leftAfter({ first, joined: run.joined, state, kept: run.kept }) });
 }
 
@@ -720,6 +734,7 @@ async function attempt(run: Run, model: string, given: Left | undefined): Promis
 
     const prefix = attemptPrefix(next);
     const ended = await session(run, box, inputs, model, left, prefix);
+    run.onLog(ended.log);
     if (kept !== undefined) {
       await keep(kept, `${prefix}session.jsonl`, ended.log);
       if (ended.findings !== undefined) await keep(kept, `${prefix}findings.json`, ended.findings);
@@ -755,7 +770,11 @@ async function writingWhenFree<T extends object>(folder: string, write: (journal
   }
 }
 
-const spent = (run: Run): number => run.sessions.reduce((sum, item) => sum + (item.cost_usd ?? 0), 0);
+/** A session of a trial that says no cost counts for its limit, so a comparison reaches its amount. */
+const spent = ({ input, sessions }: Run): number => {
+  const unsaid = "trial" in input.target ? input.limits.session_usd : 0;
+  return sessions.reduce((sum, item) => sum + (item.cost_usd ?? unsaid), 0);
+};
 
 const unrecorded = (run: Run, stopped: string | null, by: "runner" | "review", problems: readonly Problem[]): ReviewOutcome => ({
   record: null,
@@ -797,7 +816,8 @@ async function recordOf(run: Run): Promise<Recorded | undefined> {
   });
 }
 
-async function sessions(run: Run): Promise<ReviewOutcome> {
+/** The sessions of one pass: how it ends without a record, else why it stopped with its file given. */
+async function onePass(run: Run): Promise<{ readonly outcome: ReviewOutcome } | { readonly stopped: string | null }> {
   let next: { readonly model: string; readonly left: Left | undefined } = { model: run.input.model, left: undefined };
   for (;;) {
     await attempt(run, next.model, next.left);
@@ -812,13 +832,39 @@ async function sessions(run: Run): Promise<ReviewOutcome> {
       const limit = last !== "declined" && last !== "failed";
       const unusable = last === "finished" && run.attempts.at(-1)?.gave === false;
       const problems = unusable || !limit || run.joined === null ? run.faults : await joinedProblems(run);
-      return unrecorded(run, stopped ?? run.why, run.interrupted || last === "failed" ? "runner" : "review", problems);
+      return { outcome: unrecorded(run, stopped ?? run.why, run.interrupted || last === "failed" ? "runner" : "review", problems) };
     }
-    const recorded = await recordOf(run);
-    if (recorded === undefined) return unrecorded(run, SIGNAL, "runner", []);
-    const { record, withdrawn } = recorded;
-    return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: [...withdrawn, ...run.stays] };
+    // In a trial, a refused file is a result of the review text, and no second pass follows it.
+    const faults = "trial" in run.input.target ? await joinedProblems(run) : [];
+    if (faults.length > 0) return { outcome: unrecorded(run, faults.map(problemText).join("; "), "review", faults) };
+    return { stopped };
   }
+}
+
+async function outcomeOf(run: Run, stopped: string | null): Promise<ReviewOutcome> {
+  const recorded = await recordOf(run);
+  if (recorded === undefined) return unrecorded(run, SIGNAL, "runner", []);
+  const { record, withdrawn } = recorded;
+  return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: [...withdrawn, ...run.stays] };
+}
+
+async function sessions(run: Run): Promise<ReviewOutcome> {
+  const first = await onePass(run);
+  if ("outcome" in first) return first.outcome;
+  if (run.input.mode === "one") return outcomeOf(run, first.stopped);
+  // The sessions and the folders that stay are those of both passes; all else starts again.
+  const second: Run = {
+    ...run, pass: 2, attempts: [], logs: [], kept: [], joined: null, first: undefined, answered: null, inputs: undefined, faults: [], why: null,
+    guarantees: run.input.mode === "second-pass" ? (run.joined?.guarantees ?? []).map((item) => item.guarantee) : undefined,
+  };
+  const other = await onePass(second);
+  if ("outcome" in other) return other.outcome;
+  if (run.joined === null || second.joined === null) throw stop("REVIEW_FILE", "a pass gave no file");
+  const both: Run = { ...run, joined: joinReviews(run.joined, second.joined, []), logs: [...run.logs, ...second.logs], answered: second.answered ?? run.answered };
+  const stopped = [first.stopped, other.stopped].filter((text) => text !== null).join("; ") || null;
+  const problems = await joinedProblems(both);
+  if (problems.length > 0) return unrecorded(both, problems.map(problemText).join("; "), "review", problems);
+  return outcomeOf(both, stopped);
 }
 
 async function joinedProblems(run: Run): Promise<readonly Problem[]> {
@@ -835,12 +881,15 @@ async function joinedProblems(run: Run): Promise<readonly Problem[]> {
 }
 
 /** The whole of one review: its sessions, the check of the joined file and its record. */
-export async function runReview(root: string, input: ReviewInput, ports: ReviewPorts): Promise<ReviewOutcome> {
+export async function runReview(root: string, input: ReviewInput, ports: ReviewPorts, onLog: (log: string) => void = () => undefined): Promise<ReviewOutcome> {
   const run: Run = {
     root, input, ports, folder: undefined, attempts: [], sessions: [], logs: [], kept: [], joined: null, first: undefined, main: undefined,
     answered: null, inputs: undefined, faults: [], why: null, interrupted: false, stays: [], before: undefined,
+    pass: 1, guarantees: undefined, onLog,
   };
-  if (input.mode !== "one") return unrecorded(run, null, "runner", [problem("REVIEW_MODE", "the mode of a review is `one`", 1)]);
+  // Until a decision, only a trial of a comparison has two passes.
+  const modes: readonly string[] = "trial" in input.target ? MODES : ["one"];
+  if (!modes.includes(input.mode)) return unrecorded(run, null, "runner", [problem("REVIEW_MODE", "the mode of the review of a pull request is `one`", 1)]);
   try {
     const { target } = input;
     const folder = "trial" in target ? undefined : sound(await pullFolder(process.env["FX_REVIEW_RECORDS"], target.pr)).folder;

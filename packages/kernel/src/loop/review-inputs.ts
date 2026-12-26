@@ -12,7 +12,7 @@ import { objects, readScope } from "./check-scope.ts";
 import { commitsBetween } from "./review-pull.ts";
 
 const FOLDER = "packages/kernel/playbooks/pull-request-review";
-const TEXT_PATH = `${FOLDER}/review.md`;
+export const TEXT_PATH = `${FOLDER}/review.md`;
 export const SCHEMA_PATH = `${FOLDER}/findings.schema.json`;
 
 export interface BuildInput {

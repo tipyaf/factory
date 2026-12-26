@@ -24,6 +24,8 @@ export interface Act {
   readonly meanwhile?: "head" | "fork" | "attempt" | "stop";
   /** `hang` leaves a child and never ends by itself; `gone` ends right after the list of guarantees. */
   readonly end: "finished" | "cut" | "declined" | "hang" | "gone";
+  /** The model that answers, when it is not the one asked. */
+  readonly model?: string;
 }
 
 export interface ClaudeConfig {
@@ -115,14 +117,15 @@ async function session(config: ClaudeConfig, args: readonly string[]): Promise<n
   };
   tell();
 
-  const model = args[args.indexOf("--model") + 1] ?? "";
+  const asked = args[args.indexOf("--model") + 1] ?? "";
+  const model = act.model ?? asked;
   const say = (event: Json): void => {
     process.stdout.write(`${JSON.stringify({ ...event, session_id: "id-0" })}\n`);
   };
   const assistant = (block: Json): void => {
     say({ type: "assistant", message: { model, id: "msg_1", type: "message", role: "assistant", content: [block], stop_reason: null }, parent_tool_use_id: null });
   };
-  say({ type: "system", subtype: "init", cwd, tools: ["Bash", "Glob", "Grep", "Read"], mcp_servers: [], skills: [], slash_commands: [], permissionMode: "dontAsk", model });
+  say({ type: "system", subtype: "init", cwd, tools: ["Bash", "Glob", "Grep", "Read"], mcp_servers: [], skills: [], slash_commands: [], permissionMode: "dontAsk", model: asked });
   assistant({ type: "text", text: saidBy(number) });
 
   const { phrase } = act;
@@ -153,8 +156,8 @@ async function session(config: ClaudeConfig, args: readonly string[]): Promise<n
     return next === undefined ? entry : { path: entry["path"], ...next };
   });
   const { rest = [] } = JSON.parse(texts["left.json"] ?? "{}") as { rest?: string[] };
-  const asked = rest.includes("guarantees") ? act.asked : {};
-  writeFileSync(join(cwd, "findings.json"), JSON.stringify({ ...seen.findings, ...act.review, ...asked, files: entries }));
+  const wanted = rest.includes("guarantees") ? act.asked : {};
+  writeFileSync(join(cwd, "findings.json"), JSON.stringify({ ...seen.findings, ...act.review, ...wanted, files: entries }));
 
   if (act.lint !== undefined) {
     seen.fx = read(join(input, "bin", "fx"));

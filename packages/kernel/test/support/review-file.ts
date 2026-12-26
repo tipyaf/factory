@@ -20,6 +20,25 @@ export function reviewSchema(): Json {
   return JSON.parse(schemaText()) as Json;
 }
 
+/** The keys that REQ-070/S-1 added to the envelope and to the record. */
+export const ENVELOPE_KEYS = ["model", "effort", "mode", "limit_minutes", "replays_sha256", "since_sha256"];
+export const RECORD_KEYS = ["sessions", "replays", "model"];
+
+export const without = (value: Json, keys: readonly string[]): Json => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+
+/** The schema as it was before REQ-070/S-1. */
+export function olderSchema(): string {
+  const schema = reviewSchema();
+  const definitions = schema["$defs"] as Record<string, Json>;
+  const older = (name: string, keys: readonly string[]): Json => {
+    const { required, properties, ...others } = definitions[name] as { required: string[]; properties: Json };
+    return { ...others, required: required.filter((key) => !keys.includes(key)), properties: without(properties, keys) };
+  };
+  const record = older("record", RECORD_KEYS);
+  record["properties"] = { ...(record["properties"] as Json), made_by: { const: "hand" } };
+  return JSON.stringify({ ...schema, $defs: { ...definitions, envelope: older("envelope", ENVELOPE_KEYS), record } });
+}
+
 /** A copy of `value` with `next` at `path`, for example `findings[0].title`; `undefined` removes the key. */
 export function edited(value: Json, path: string, next: unknown): Json {
   const copy = structuredClone(value);
