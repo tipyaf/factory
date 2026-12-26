@@ -7,7 +7,9 @@ import { readDecisionsPath, readSecurityChecklistPath } from "../spec/project.ts
 import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
-import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
+import { screenDecision, screenFileProblem, screenRefusal, type ScreenSkip } from "../story/bug-design.ts";
+import { readLoopConfig } from "../story/config.ts";
 import { designReadiness, designReadinessProblem } from "../story/design.ts";
 import type { DesignReadiness } from "../story/design.ts";
 import type { StepRecord } from "../story/steps.ts";
@@ -228,4 +230,51 @@ export async function requestSecurity(root: string, request: string, fs: SpecFs)
     checklistPath,
     checklistText: checklistPath === undefined ? undefined : await readable(fs, resolve(root, checklistPath)),
   });
+}
+
+function textItems(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+async function frontMatter(fs: SpecFs, path: string): Promise<Readonly<Record<string, unknown>>> {
+  const read = parseSpecText((await fs.readText(path)) ?? "");
+  return read.ok ? read.file.frontMatter : {};
+}
+
+/** The screen rules of a bug without a dossier: the breakdown gate's decision, or the specs gate's predicted screen files. */
+export async function bugDesign(input: {
+  readonly root: string;
+  readonly folder: string;
+  readonly request: string;
+  readonly stage: string;
+  readonly stories: readonly string[];
+  readonly fs: SpecFs;
+}): Promise<{ readonly problems: RecordedProblem[]; readonly skip?: ScreenSkip }> {
+  const { root, folder, request, stage, stories, fs } = input;
+  const none = { problems: [] };
+  if (stage !== "breakdown" && stage !== "specs") return none;
+  const front = await frontMatter(fs, join(root, folder, "request.md"));
+  if (front["type"] !== "bug" || (await fs.isDirectory(join(root, folder, "dossier")))) return none;
+  const declared = readLoopConfig((await fs.readText(join(root, ".factory/project.yaml"))) ?? "").components;
+  if (stage === "specs") {
+    const problems: RecordedProblem[] = [];
+    for (const story of stories) {
+      const path = `${folder}/stories/${story}.md`;
+      const predictedFiles = textItems((await frontMatter(fs, join(root, path)))["predicted_files"]);
+      const found = screenFileProblem({ request, story, predictedFiles, declared });
+      if (found !== undefined) problems.push(recorded(found, path));
+    }
+    return { problems };
+  }
+  const screens = front["screens"];
+  const decision = screenDecision({
+    request,
+    ...(screens === "changed" || screens === "unchanged" ? { screens } : {}),
+    components: textItems(front["components"]),
+    declared,
+    questions: parseJsonLines<Record<string, unknown>>((await fs.readText(join(root, ".factory/state/questions.jsonl"))) ?? ""),
+  });
+  if (decision.decision === "skip") return { problems: [], skip: { source: decision.source, reason: decision.reason } };
+  const refusal = screenRefusal(request, decision);
+  return { problems: refusal === undefined ? [] : [recorded(refusal, `${folder}/request.md`)] };
 }
