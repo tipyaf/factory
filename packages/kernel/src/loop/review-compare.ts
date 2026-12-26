@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
 import { problemText, Stop } from "../cli/review-lint-main.ts";
@@ -152,7 +152,14 @@ async function ownFolder(path: string): Promise<void> {
 async function keptTrials(folder: string): Promise<Trial[]> {
   const names = await readdir(join(folder, "runs")).catch(() => []);
   const trials: Trial[] = [];
-  for (const name of names.filter((item) => item.endsWith(".json"))) trials.push(JSON.parse(await readFile(join(folder, "runs", name), "utf8")) as Trial);
+  for (const name of names.filter((item) => item.endsWith(".json"))) {
+    const text = await readFile(join(folder, "runs", name), "utf8");
+    try {
+      trials.push(JSON.parse(text) as Trial);
+    } catch {
+      throw refusal("COMPARE_RECORD", `${basename(folder)}/runs/${name} is not a whole record (a run cut off while writing it): delete it, then run compare again with --continue; its cost is then no longer counted`);
+    }
+  }
   return trials;
 }
 

@@ -373,9 +373,9 @@ What the reliance on a request check gives up:
 | `compare run --continue <id> --max-usd <amount>` | Runs only the trials of that comparison that are missing or not done. |
 | `compare label <id> --file <labels.json> --by <name>` | Keeps the judgement of a person on each finding of the trials. |
 | `compare show <id>` | The counts of each version. No text of a finding. |
-| `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. |
+| `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. A review text older than REQ-070 is refused (`REVIEW_SCHEMA`). |
 
-**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only. An attempt prepared before REQ-070 cannot be checked (`REVIEW_SCHEMA`): run `prepare` again, which uses no round.
 
 **`fx review run`** reads the section `review` of `.factory/project.yaml` on `origin/main` ([configuration.md](configuration.md)). It needs the box (`limactl shell`), and it costs money: one session at most `session_usd`, one run at most `total_usd`, with the reserve that a session can pass its ceiling by one answer.
 - The session gets a new folder in the box, removed at the end: a clone with the merge base and the head only, the inputs, and for a review of kind `code` the head with its dependencies. The files that the kernel puts in the box come from `origin/main`, never from the change. It has no network but the one of its model, no home folder, and no description until it wrote its guarantees.
@@ -411,6 +411,9 @@ What the reliance on a request check gives up:
 | `REVIEW_ANSWER` | an open finding has no answer for this head, or an answer does not hold |
 | `REVIEW_DONE`, `REVIEW_ROUNDS_USED` | this head has its GO already; the three rounds are used |
 | `REVIEW_SETTINGS` | the section `review` of `.factory/project.yaml` on `origin/main` is absent or wrong; nothing was prepared |
+| `REVIEW_COMMIT` | a commit that was asked for is not in the repository, or the head and `main` have no merge base |
+| `REVIEW_TEXT` | the commit of the review text has none, or the text names a variable that does not exist |
+| `REVIEW_SCHEMA` | the commit of the review text has no schema, or one too old: the envelope does not fit it (also `compare`, and `prepare` or `check` with `--trial` and an older `--text`) |
 | `REVIEW_MODEL` | another model than the one asked answered: the session does not count |
 | `REVIEW_GUARANTEE` | the file lacks a guarantee that the session wrote before it saw the description |
 | `REVIEW_CLOSE` | a finding is `closed` without a proof that is `gone` on this head |
@@ -422,6 +425,7 @@ What the reliance on a request check gives up:
 | `COMPARE_MODEL`, `COMPARE_MODEL_ANSWERED` | the versions ask for different models; another model than the one asked answered |
 | `COMPARE_BUDGET` | one more trial could pass `--max-usd`; what is done is kept |
 | `COMPARE_TRIAL_FAILED` | a trial could not run; the message says why |
+| `COMPARE_RECORD` | a file of `runs/` is not a whole record, after a run cut off while writing it: delete it, then run `compare run --continue`; its cost is then no longer counted |
 | `COMPARE_CHANGED`, `COMPARE_UNKNOWN` | the set or a text changed since the comparison started; no comparison has this id |
 | `COMPARE_LABELS`, `COMPARE_LABELS_MISSING`, `COMPARE_RUNS_MISSING` | the file of labels has a fault; a finding has no label; a trial is missing or not done |
 

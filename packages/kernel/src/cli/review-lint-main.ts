@@ -32,9 +32,9 @@ export function problemText(item: Problem): string {
   return harmless(`${place}${item.code} ${item.message}`);
 }
 
-export async function inputText(path: string, code = "REVIEW_INPUT"): Promise<string> {
+export async function inputText(path: string, code = "REVIEW_INPUT", exit: number = EXIT.usage): Promise<string> {
   return readFile(path, "utf8").catch(() => {
-    throw stop(code, `cannot read ${path}`);
+    throw new Stop([problem(code, `cannot read ${path}`, 1)], exit);
   });
 }
 

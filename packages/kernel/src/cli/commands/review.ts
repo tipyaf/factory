@@ -476,7 +476,7 @@ async function compare(args: readonly string[], ports: ReviewPorts): Promise<Don
   only(values, ["file", "by"]);
   const { file, by = "" } = values;
   if (file === undefined || by.trim() === "") throw stop("REVIEW_USAGE", "label takes --file and --by");
-  await compareLabel(process.cwd(), id, await inputText(file, "COMPARE_LABELS"), by.trim());
+  await compareLabel(process.cwd(), id, await inputText(file, "COMPARE_LABELS", EXIT.problems), by.trim());
   return { exit: EXIT.ok, text: "labels kept\n", keys: {} };
 }
 

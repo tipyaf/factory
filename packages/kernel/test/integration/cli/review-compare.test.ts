@@ -311,6 +311,18 @@ describe("REQ-070/S-4 fx review compare", () => {
         expect(notRefused(await label(items), "COMPARE_LABELS"), name).toEqual([]);
         expect(await under(kept.folder), name).not.toContain("labels.json");
       }
+      const absent = asRefusal(await repo.review(["compare", "label", kept.id, "--file", path("given/none.json"), "--by", "Ada"]));
+      expect(notRefused(absent, "COMPARE_LABELS"), "a file that cannot be read").toEqual([]);
+
+      // A run cut off while it wrote a record leaves half of it.
+      const [first = ""] = await kept.tries();
+      const record = join(kept.folder, "runs", first);
+      const whole = await readFile(record, "utf8");
+      await writeFile(record, whole.slice(0, whole.length / 2));
+      expect(notRefused(asRefusal(await repo.review(show)), "COMPARE_RECORD"), "show").toEqual([]);
+      expect(notRefused(await label(labels), "COMPARE_RECORD"), "label").toEqual([]);
+      await writeFile(record, whole);
+
       const labelled = await label(labels);
       expect(labelled.code, labelled.said).toBe(0);
       expect(await kept.json("labels.json")).toMatchObject({ format: 1, by: "Ada", labels });
