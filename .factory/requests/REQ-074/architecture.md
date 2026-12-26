@@ -19,7 +19,7 @@ request: REQ-074
 - `adoptStory` — `(context, clock) => { adopted, problems }`: writes the missing records and finishes a landing; `fx story run` calls it first.
 - `toEnd` — `({ table, known, self }) => ProcessRow[]`, pure: the processes to signal.
 - `endStarted` — `(signal) => Promise<void>`: ends them within 8 seconds.
-- `ending` — `() => Promise<void> | undefined`: once the end has begun, a promise that never settles; `appendRecord`, `git`, `execute` and `spawnCommand` wait for it.
+- `ending` — `() => Promise<void> | undefined`: once the end has begun, a promise that never settles; `appendRecord`, `git`, `execute` and `spawnCommand` wait for it before they start, and the last three before they settle.
 - `EndReason` — gains `lost`.
 - `requestHold` — `(steps, request) => { held, blocked? }`, as today; two `lost` ends in a row block.
 - `Holder` — `{ pid, start }`: the field `start` is optional in the lease, the command files and `children.json`.
@@ -28,7 +28,7 @@ request: REQ-074
 - `appendRecord` — as today, but heals the end of the file first; error `STATE_TORN_LINE` when it cannot.
 - `seenLines` — `{ missing(root), remember(root), accept(root) }` on `.fx/scheduler/seen.json`.
 - `keepMain` — `(root, main, { mayMove }) => { moved, ownCode, problems, warnings }`.
-- `syncState` — as today; saves the local texts in `.fx/sync/` and puts them back after a kill.
+- `syncState` — as today; heals torn files, saves the local texts in `.fx/sync/` with the pid and start time of the sync, and puts them back after a kill.
 - `mergeRecords` — `(local, remote) => string | undefined`, pure: the text of `remote`, then the lines that only `local` has.
 - `outcome updated` — a new outcome of `fx schedule run`, exit 0: its own code changed.
 - `nextAction` — `(facts) => { kind: "schedule" | "import" | "restart" | "install" | "wait", until? }`, pure.
@@ -119,6 +119,7 @@ Predicted files:
 - packages/kernel/src/story/sync.ts
 - packages/kernel/src/story/schedule-stop.ts
 - packages/kernel/src/loop/schedule-guard.ts
+- packages/kernel/src/git/git.ts
 
 ### S-7 — The service keeps the chain going
 Component: core
@@ -152,7 +153,7 @@ Predicted files:
 - D-6 — What a kill can leave is finished or put back by the next start, never by a person (cites: CODE-004)
 
 ## Risks
-- **Eight stories.** At 6.0 USD a story, the average of W3, about 48 USD, and 5 for the gates. The red team added files to five stories: S-2 and S-5 now have seven.
+- **Eight stories.** At 6.0 USD a story, the average of W3, about 48 USD, and 5 for the gates. The red team added files to five stories: S-2, S-5 and S-6 now have seven.
 - **S-8 and S-1 are the likeliest to pass their forecast**: seven files each, and states that must be built by hand.
 - **`schedule-run.ts` changes in four stories** (S-3 to S-6), and also in S-3 of REQ-066: one after another only.
 - **The trial of R-A2-4 has not been done.** It can change S-2, S-3, S-6 or S-8 before their gates.
