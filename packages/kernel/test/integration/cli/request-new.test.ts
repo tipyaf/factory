@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
+import { askedQuestions, QUESTIONS, screenQuestion } from "../../support/screen-question.ts";
 import { fx, git, stateFiles } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
@@ -302,5 +302,17 @@ describe("REQ-066/S-3 fx request new for a bug in doubt", () => {
       }
       expect((await readdir(join(root, REQUESTS))).sort()).toEqual(["REQ-001", "REQ-002", "REQ-003", "REQ-004"]);
     });
+  }, 60_000);
+
+  it("REQ-066/S-3/AC-1 a questions file that cannot be read leaves no request behind a failure", async () => {
+    const questions = "<<<<<<< HEAD\n";
+    await withRepo(["REQ-001"], async (root) => {
+      const result = await create(root, ["bug", ...options()]);
+      const printed = `exit ${String(result.code)}: ${result.stdout}${result.stderr}`;
+      const created = result.code === 0;
+      expect((await readdir(join(root, REQUESTS))).sort(), printed).toEqual(created ? ["REQ-001", "REQ-002"] : ["REQ-001"]);
+      expect(result.stdout.includes(`${REQUESTS}/REQ-002/request.md`), printed).toBe(created);
+      expect((await readFile(join(root, QUESTIONS), "utf8")).startsWith(questions), printed).toBe(true);
+    }, { [QUESTIONS]: questions });
   }, 60_000);
 });

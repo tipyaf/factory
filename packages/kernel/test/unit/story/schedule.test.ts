@@ -567,4 +567,21 @@ describe("REQ-066/S-3 the design stage of a bug", () => {
     expect(gated.states.design).toBe("skipped");
     expect(gated.reasons.design).toBe("later stages have evidence");
   });
+
+  it("REQ-066/S-3/AC-4 an architecture.md with no passing gate is not later evidence, and one that passed is", () => {
+    for (const outputs of [{ architecture: true }, { breakdown: true, architecture: true }]) {
+      for (const [screen, what] of [[ask, "screen answer"], [design, "design session"]] as const) {
+        const result = standing(REQ, bugFacts(screen, { outputs }));
+        expect(result.states.design, what).toBe("open");
+        expect(result.current, what).toBe("design");
+        expect(result.unit, what).toBeNull();
+        expect(result.wait, what).toEqual({ kind: "human", what });
+      }
+      expect(standing(REQ, bugFacts(skip, { outputs })).reasons.design).toBe(reason);
+    }
+
+    const gated = standing(REQ, bugFacts(ask, { outputs: { breakdown: true, architecture: true }, gates: { architecture: passing } }));
+    expect(gated.states.design).toBe("skipped");
+    expect(gated.reasons.design).toBe("later stages have evidence");
+  });
 });
