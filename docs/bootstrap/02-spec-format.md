@@ -341,6 +341,13 @@ check: "fx test-names"   # optional executable check (ADR-0022)
 Every test names the full ID of the AC it proves at the start of its title.
 ```
 
+## Screen keys of a component (`project.yaml`, REQ-066)
+
+Two optional keys of a component of `.factory/project.yaml` say what it shows. They are read for a request of type `bug` with no `dossier/`.
+
+- `has_screens`: `true` or `false`; any other value declares nothing. When every component of such a bug has `false` and neither the request nor an answer says otherwise, design is skipped.
+- `screen_paths`: a list of globs, relative to the component, of its screens. Only its texts are read, and a value that is not a list declares no path. A story of such a bug that predicts a file under one of them is refused (`SCREEN_FILE_PREDICTED`).
+
 ## State records (L0–L2)
 
 JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`) and `questions.jsonl` (the question inbox). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
@@ -356,6 +363,8 @@ Two fields come from REQ-072, both present only when there is something to say:
 
 - `rate_limit`, in a record of `runs.jsonl`: the usage windows that the engine reported during the run, a list of `{ "window", "utilization", "resets_at" }`. `utilization` and `resets_at` may be `null`. A run without the field says nothing about the limits: they are unknown, not absent.
 - `closes`, in a record of `corrections.jsonl`: the id of the entry of the error ledger that the correction closes (`fx story correct --closes`).
+
+One step comes from REQ-066: `design_skipped`, in `steps.jsonl`, when the breakdown gate lets a bug go on without design. Its `target` is the request, `reason` says why no screen changes, and `screen_source` says where that comes from: `request` (the `screens` key), `answer` (the user's answer to the screen question) or `component` (no component of the request has a screen). It is appended only when it differs from the last one of the request.
 
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored, has mode `0700`, and loses its files older than 30 days when an agent run starts.
 
