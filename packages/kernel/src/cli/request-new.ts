@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
@@ -71,7 +71,13 @@ export async function requestNewRun(context: CommandContext, args: readonly stri
   );
   if (!made) return report(context, [problem("REQUEST_EXISTS", `${REQUESTS}/${id} already exists`, 1)], EXIT.problems);
   await writeFile(join(root, path), text, { flag: "wx" });
-  await askScreenQuestion(root, id);
+  if (read.input.type === "bug") {
+    // An error must leave nothing written, so that a second try does not make a second request.
+    await askScreenQuestion(root, id).catch(async (error: unknown) => {
+      await rm(join(root, REQUESTS, id), { recursive: true, force: true });
+      throw error;
+    });
+  }
   context.stdout(context.json ? JSON.stringify({ ok: true, request: id, path }) + "\n" : `${id} ${path}\n`);
   return EXIT.ok;
 }

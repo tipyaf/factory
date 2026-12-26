@@ -48,6 +48,18 @@ function answeredScreenQuestion(input: ScreenInput): { id: string; by: string; t
   return answered.at(-1);
 }
 
+/** Whether a screen question was answered after a gate refused the request for the doubt. Pure. */
+export function answeredSinceRefusal(input: {
+  readonly request: string;
+  readonly refusal: { readonly at: string; readonly problems: readonly { readonly code: string }[] };
+  readonly questions: ScreenInput["questions"];
+}): boolean {
+  const { request, refusal, questions } = input;
+  if (!refusal.problems.some((item) => item.code === "BREAKDOWN_SCREEN_UNKNOWN")) return false;
+  const ids = new Set(screenQuestionIds(request, questions));
+  return questions.some((item) => item["record"] === "answer" && ids.has(String(item["id"])) && String(item["at"]) > refusal.at);
+}
+
 /** Whether a bug's fix goes through design: the request, then the user's answer, then its components. Pure. */
 export function screenDecision(input: ScreenInput): ScreenDecision {
   if (input.screens === "changed") return { decision: "design", source: "request" };

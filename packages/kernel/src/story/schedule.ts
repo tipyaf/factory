@@ -151,12 +151,13 @@ function skipsDesignChain(request: string, facts: Facts): Readonly<Record<"desig
   const hasStories = stories.length > 0;
   const moved = (stage: "design" | "breakdown" | "architecture"): boolean =>
     onlyRequestMd(gates[stage]) && (storyPassing || passingAfter[stage].some((g) => g.state === "passing"));
-  // A bug with no dossier may have a breakdown written before its screen decision: only a passing gate makes it evidence.
-  const breakdownEvidence = outputs.breakdown && (facts.screen === undefined || gates.breakdown.state === "passing");
+  // A bug with no dossier may have documents written before its screen decision: only a passing gate makes one evidence.
+  const written = (stage: "breakdown" | "architecture"): boolean =>
+    outputs[stage] && (facts.screen === undefined || gates[stage].state === "passing");
   return {
     design:
       moved("design") ||
-      (gates.design.state === "none" && !outputs.dossier && (breakdownEvidence || outputs.architecture || hasStories)),
+      (gates.design.state === "none" && !outputs.dossier && (written("breakdown") || written("architecture") || hasStories)),
     breakdown:
       moved("breakdown") ||
       (gates.breakdown.state === "none" && !outputs.breakdown && (outputs.architecture || hasStories)),

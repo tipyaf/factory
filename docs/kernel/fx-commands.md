@@ -312,7 +312,7 @@ For a bug with no `dossier/`, the screen decision is `design` (a screen changes)
 |---|---|
 | `fx request new` | `ask`: appends the question. |
 | `fx spec breakdown` (with `--no-gate` too) | Right after its own checks and before any agent run. `design`: `BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED`. `ask`: appends the question, then `BREAKDOWN_WRITE_SCREEN_UNKNOWN`. `skip`: goes on. |
-| `fx schedule status`, `plan` | `design` stage: `skip` is `skipped` with its reason; `ask` waits for the `screen answer`; `design` waits for the `design session`. A request with later evidence stays `skipped`; for a bug, a `breakdown.md` with no passing breakdown gate and no story is not such evidence. |
+| `fx schedule status`, `plan` | `design` stage: `skip` is `skipped` with its reason; `ask` waits for the `screen answer`; `design` waits for the `design session`. A request with later evidence stays `skipped`; for a bug, a `breakdown.md` or an `architecture.md` with no passing gate of its stage and no story is not such evidence. A breakdown gate refused with `BREAKDOWN_SCREEN_UNKNOWN` is stale once a screen question is answered after it. |
 | `fx schedule run` | As above, and appends the question of each request it does not ignore that waits for the `screen answer`. It starts nothing for it. |
 
 ### The preflight and the kind of the change
