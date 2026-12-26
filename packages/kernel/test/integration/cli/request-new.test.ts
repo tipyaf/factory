@@ -231,6 +231,7 @@ describe("REQ-066/S-1 fx request new", () => {
         ["a need that adds a section", ["bug", ...options({ need: "Text.\n## Scope\n- Mine." })], /need/i],
         ["a need with an open fence", ["bug", ...options({ need: "Text.\n```\ncode" })], /need/i],
         ["no title", ["bug", ...options({ title: null })], /title/i],
+        ["a repeated --json", ["bug", ...options(), "--json", "--json"], /--json/],
       ]);
     });
   });
@@ -244,6 +245,9 @@ describe("REQ-066/S-1 fx request new", () => {
         ["an empty need", ["bug", ...options({ need: "" })], /need/i],
         ["an open tilde fence", ["bug", ...options({ need: "Text.\n~~~\ncode" })], /need/i],
         ["a fence closed by the other sign", ["bug", ...options({ need: "Text.\n```\ncode\n~~~" })], /need/i],
+        ["an indented fence", ["bug", ...options({ need: "Text.\n  ```\ncode" })], /need/i],
+        ["a fence of four signs followed by three", ["bug", ...options({ need: "Text.\n````\n```\ncode" })], /need/i],
+        ["a fence followed by a line with an info text", ["bug", ...options({ need: "Text.\n```\ncode\n```js" })], /need/i],
         ["a repeated option", ["bug", ...options(), "--wave", "W4"], /wave/i],
         ["an unknown option", ["bug", ...options({ colour: "red" })], /colour/i],
         ["no component", ["bug", ...options({ component: null })], /component/i],
@@ -252,6 +256,9 @@ describe("REQ-066/S-1 fx request new", () => {
       const valid = await create(root, ["bug", ...options({ need })]);
       expect(valid.code, valid.stdout + valid.stderr).toBe(0);
       expect((await readRequest(root, "REQ-002")).sections[0]).toEqual(["Need", need]);
+      // An indented fence is closed by a longer line of the same sign; the shorter line between them is code.
+      const nested = await create(root, ["bug", ...options({ need: "Text.\n  ````js\n```\n `````\nMore." })]);
+      expect(nested.code, nested.stdout + nested.stderr).toBe(0);
     });
   });
 
@@ -263,6 +270,22 @@ describe("REQ-066/S-1 fx request new", () => {
       const found = [/type/i, /wave/i, /component/i].map((fault) => lines.findIndex((line) => fault.test(line)));
       expect(found, lines.join("\n")).not.toContain(-1);
       expect(new Set(found).size, lines.join("\n")).toBe(3);
+    });
+  });
+
+  it("REQ-066/S-1/AC-1 writes the request on a computer that is not a box and never accepted the risk", async () => {
+    await withRepo(["REQ-001"], async (root) => {
+      const riskDir = await mkdtemp(join(tmpdir(), "fx-request-new-risk-"));
+      try {
+        // The named record does not exist: a guarded command is refused.
+        const env = { ...BARE_ENV, FX_BOX_RISK_FILE: join(riskDir, "risk-accepted.json") };
+        const result = await fx(["request", "new", "bug", ...options()], root, env);
+        expect(result.stdout + result.stderr).not.toContain("BOX_RISK_NOT_ACCEPTED");
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        expect((await readRequest(root, "REQ-002")).sections[0]).toEqual(["Need", "A need."]);
+      } finally {
+        await rm(riskDir, { recursive: true, force: true });
+      }
     });
   });
 });
