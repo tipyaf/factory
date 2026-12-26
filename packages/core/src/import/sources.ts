@@ -5,7 +5,7 @@ import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { parseCheckoutList, parseProject, RECORD_KINDS, refState, type RecordKind } from "../rules/boundary.ts";
 import { holdsSecret, mainPath, type Checkout, type Origin } from "../rules/copy.ts";
 import { checkoutProblems, treeEntryKind, type CheckoutFacts, type StateEntry } from "../rules/sources.ts";
-import { readGit } from "./git.ts";
+import { readGit, treeRows } from "./git.ts";
 
 const LIST_FILE = "checkouts.yaml";
 const PROJECT_FILE = ".factory/project.yaml";
@@ -85,17 +85,7 @@ interface Entry {
 function listCommit(root: string, commit: string, path: string): Map<string, Entry> | undefined {
   const output = readGit(root, ["ls-tree", "-z", commit, "--", path]);
   if (output.status !== 0) return undefined;
-  return new Map(
-    output.stdout
-      .toString()
-      .split("\0")
-      .filter((row) => row !== "")
-      .map((row) => {
-        const tab = row.indexOf("\t");
-        const [mode = "", type = "", object = ""] = row.slice(0, tab).split(" ");
-        return [row.slice(tab + 1), { mode, type, object }];
-      }),
-  );
+  return new Map(treeRows(output.stdout).map(({ words: [mode = "", type = "", object = ""], path: found }) => [found, { mode, type, object }]));
 }
 
 function readBlob(root: string, entry: Entry, path: string): Found {

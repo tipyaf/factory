@@ -6,6 +6,7 @@ import { NO_IMPORT, runImport } from "../import/importer.ts";
 import { NO_LIVE, runLive } from "../import/live.ts";
 import { NO_EXPORT, NOT_COMPARED, runCompare, runExport } from "../import/rehearsal.ts";
 import { runStatus, UNKNOWN_STATUS } from "../import/status.ts";
+import { NO_USAGE, runUsage } from "../import/usage.ts";
 import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Outcome, type Output } from "../rules/boundary.ts";
 
 interface Folders {
@@ -77,6 +78,7 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "status", arguments: [], unknown: UNKNOWN_STATUS, run: runStatus },
   { name: "export", arguments: ["folder"], unknown: NO_EXPORT, run: runExport },
   { name: "compare", arguments: ["folder"], unknown: NOT_COMPARED, run: runCompare },
+  { name: "usage", arguments: [], unknown: NO_USAGE, run: runUsage },
   { name: "live", arguments: [], unknown: NO_LIVE, run: runLive },
   { name: "serve", arguments: [], unknown: NO_SOCKET, run: runServe },
 ];
