@@ -11,6 +11,7 @@ import {
   dataFolder,
   documentOf,
   git,
+  heldOf,
   makeCheckout,
   makeHome,
   MARKER,
@@ -34,9 +35,19 @@ interface World {
 
 interface Refusal {
   readonly name: string;
+  /** The one checkout that the change breaks: the other is imported. Without it, nothing is written. */
+  readonly broken?: "one" | "two";
   /** Changes the world after its first import and gives the expected problems, as `<code> <path>:<line>`, `<code>` or `ANY_CODE`. */
   readonly change: (world: World) => readonly string[];
   readonly also?: (world: World, problems: readonly Problem[]) => void;
+}
+
+/** What the copy held before the change. */
+interface Before {
+  readonly copy: ReturnType<typeof copyOf>;
+  readonly epoch: unknown;
+  readonly one: ReturnType<typeof heldOf>;
+  readonly two: ReturnType<typeof heldOf>;
 }
 
 const TOKEN = ["ghp", "c3D4".repeat(9)].join("_");
@@ -72,10 +83,20 @@ async function importedWorld(): Promise<World> {
   return { home, one, two };
 }
 
-/** The refused import, in both forms of output, keeps the copy, says why and shows no record and no secret. */
-async function expectRefused({ name, change, also }: Refusal): Promise<void> {
+/** The copy after an import of the sound checkout alone, whose records did not change. */
+function expectOthersImported(world: World, { name, broken, before }: { readonly name: string; readonly broken: "one" | "two"; readonly before: Before }): void {
+  const sound = world[broken === "one" ? "two" : "one"];
+  expect(heldOf(world.home, world[broken]), name).toEqual(before[broken]);
+  expect(copyOf(world.home)["records"], name).toEqual(before.copy["records"]);
+  expect(rowsOf(world.home, "SELECT epoch FROM copy"), name).toEqual([{ epoch: before.epoch }]);
+  expect(heldOf(world.home, sound)["checkouts"]?.[0]?.["main_commit"], name).toBe(git(sound, "rev-parse", "refs/remotes/origin/main"));
+}
+
+/** The import, in both forms of output, keeps the copy of a broken checkout, says why and shows no record and no secret. */
+async function expectRefused({ name, broken, change, also }: Refusal): Promise<void> {
   const world = await importedWorld();
-  const before = copyOf(world.home);
+  const copy = copyOf(world.home);
+  const before: Before = { copy, epoch: copy["copy"]?.[0]?.["epoch"], one: heldOf(world.home, world.one), two: heldOf(world.home, world.two) };
   const expected = change(world);
   const json = await core(world.home, ["--json", "import"]);
   const { problems, ...values } = documentOf(json);
@@ -87,7 +108,9 @@ async function expectRefused({ name, change, also }: Refusal): Promise<void> {
   const codes = [...new Set(problems.map(({ code }) => code))];
   expect({ status: json.status, problems: shown.length }, `${name}: ${codes.join(" ")}`).toEqual({ status: 1, problems: expected.length });
   expect(shown.sort(), name).toEqual([...expected].sort());
-  expect(values, name).toEqual({ added: null, removed: null, records: null, epoch: null });
+  expect(values, name).toEqual(
+    broken === undefined ? { added: null, removed: null, records: null, epoch: null } : { added: 0, removed: 0, records: 5, epoch: before.epoch },
+  );
   const text = await core(world.home, ["import"]);
   expect([json.status, text.status], name).toEqual([1, 1]);
   for (const code of codes) expect(text.stderr, name).toContain(code);
@@ -95,7 +118,8 @@ async function expectRefused({ name, change, also }: Refusal): Promise<void> {
   expect(output, name).not.toContain(TOKEN);
   expect(output, name).not.toContain(MARKER);
   also?.(world, problems);
-  expect(copyOf(world.home), name).toEqual(before);
+  if (broken === undefined) expect(copyOf(world.home), name).toEqual(copy);
+  else expectOthersImported(world, { name, broken, before });
 }
 
 function append(checkout: string, text: string): void {
@@ -143,6 +167,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "a secret allowed only by an uncommitted file and by another project",
+    broken: "one",
     change: ({ one, two }) => {
       append(one, `${record(TOKEN)}\n`);
       write(one, ALLOW_FILE, allowFile(TOKEN));
@@ -153,6 +178,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "a record file with no read permission",
+    broken: "one",
     change: ({ one }) => {
       chmodSync(join(one, STEPS), 0o000);
       return [`SOURCE_UNREADABLE ${join(one, STEPS)}:1`];
@@ -160,6 +186,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "a missing blob in a partial clone",
+    broken: "one",
     change: ({ home, one }) => {
       loseBlob(one, join(home, "marker"));
       return [`SOURCE_UNREADABLE ${one}@origin/main:${STEPS}:1`];
@@ -170,6 +197,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "an allow file with one fault, for two kinds of records",
+    broken: "one",
     change: ({ one }) => {
       write(one, ALLOW_FILE, allowFile(TOKEN, "too short"));
       commitToMain(one);
@@ -181,6 +209,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "a secret under an unknown tag of the working project.yaml",
+    broken: "two",
     change: ({ one, two }) => {
       appendFileSync(join(one, ".factory/project.yaml"), `other: !custom ${TOKEN}\n`);
       append(two, "not json\n");
@@ -189,6 +218,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "a file with very many malformed lines",
+    broken: "one",
     change: ({ one }) => {
       // Every line ends with a carriage return.
       writeFileSync(join(one, STEPS), `${record("a")}\r\n`.repeat(MANY));
@@ -197,6 +227,7 @@ const SOURCES: readonly Refusal[] = [
   },
   {
     name: "a file with very many secrets",
+    broken: "one",
     change: ({ one }) => {
       writeFileSync(join(one, STEPS), `${record(TOKEN)}\n`.repeat(MANY));
       return Array.from({ length: MANY }, (_, index) => `RECORD_SECRET ${join(one, STEPS)}:${String(index + 1)}`);
@@ -207,6 +238,7 @@ const SOURCES: readonly Refusal[] = [
 const PLACES: readonly Refusal[] = [
   {
     name: "no origin/main",
+    broken: "one",
     change: ({ one }) => {
       git(one, "update-ref", "-d", "refs/remotes/origin/main");
       return ["MAIN_UNREADABLE"];
@@ -214,6 +246,7 @@ const PLACES: readonly Refusal[] = [
   },
   {
     name: "a working project.yaml that names another main branch",
+    broken: "one",
     change: ({ one }) => {
       git(one, "update-ref", "refs/remotes/origin/develop", "refs/remotes/origin/main");
       writeProject(one, "alpha", "develop");
@@ -222,6 +255,7 @@ const PLACES: readonly Refusal[] = [
   },
   {
     name: "a main branch name that is a secret (REQ-060, verify-pr-207 L-2)",
+    broken: "one",
     change: ({ one }) => {
       writeProject(one, "alpha", TOKEN);
       return [`MAIN_UNREADABLE ${join(one, ".factory/project.yaml")}:1`];
@@ -244,6 +278,7 @@ const PLACES: readonly Refusal[] = [
   },
   {
     name: "a git configuration that git cannot parse",
+    broken: "one",
     change: ({ one }) => {
       appendFileSync(join(one, ".git", "config"), "[broken\n");
       return ["SOURCE_UNREADABLE"];
@@ -272,11 +307,11 @@ afterEach(() => {
 });
 
 describe("REQ-059/S-3 core import refused", () => {
-  it("REQ-059/S-3/AC-5 a record that is malformed, secret or unreadable stops the import of every checkout", async () => {
+  it("REQ-059/S-3/AC-5 a record that is malformed, secret or unreadable is refused, and only a checkout without one is imported", async () => {
     for (const refusal of SOURCES) await expectRefused(refusal);
   });
 
-  it("REQ-059/S-3/AC-5 a main commit or a list that cannot be trusted stops the import", async () => {
+  it("REQ-059/S-3/AC-5 a main commit that cannot be trusted stops the import of its checkout, and such a list that of all", async () => {
     for (const refusal of PLACES) await expectRefused(refusal);
   });
 

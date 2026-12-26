@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { RunStatus, Tokens } from "@factory/kernel/src/measure/claude-code-output.ts";
-import type { RunRecord } from "@factory/kernel/src/measure/record.ts";
-import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import type { RateWindow, RunStatus, Tokens } from "@factory/kernel/src/measure/claude-code-output.ts";
+import type { RunContext, RunRecord } from "@factory/kernel/src/measure/record.ts";
+import { findHeadings, type Problem } from "@factory/kernel/src/spec/read.ts";
 import { readLoopConfig } from "@factory/kernel/src/story/config.ts";
 import { parse } from "yaml";
 import { isNormalizedAbsolute } from "./data-path.ts";
@@ -9,10 +9,21 @@ import { isNormalizedAbsolute } from "./data-path.ts";
 export interface Command {
   readonly name: string;
   readonly arguments: readonly string[];
+  /** True for a command that takes `--digest` and `--since`. */
+  readonly digest?: boolean;
+  /** True for a command that takes `--open`. */
+  readonly open?: boolean;
+  /** True for a command that takes `--by-model`. */
+  readonly byModel?: boolean;
+}
+
+export interface Digest {
+  /** Null without `--since`. */
+  readonly since: string | null;
 }
 
 export type CommandLine =
-  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[] }
+  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[]; readonly digest?: Digest; readonly open?: true; readonly byModel?: true }
   | { readonly ok: false; readonly json: boolean; readonly problem: Problem };
 
 export interface Outcome {
@@ -32,19 +43,40 @@ export interface Output {
 /** The codes of wrong usage and of an internal error (CODE-002). */
 const STATUS_TWO = new Set(["USAGE", "INTERNAL"]);
 
+const OPTIONS = new Set(["--json", "--data", "--digest", "--since", "--open", "--by-model"]);
+/** The options that the next argument belongs to. */
+const VALUED = new Set(["--data", "--since"]);
+const ISO_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** A date and a time with its zone; `Date.parse` alone would take 30 February as a day of March. */
+function isIsoTime(value: string): boolean {
+  const day = ISO_TIME.exec(value)?.[1];
+  return day !== undefined && !Number.isNaN(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
+}
+
+/** Why the command takes not these options; null when it does. */
+function optionRefusal({ name, digest, open, byModel }: Command, seen: ReadonlySet<string>): string | null {
+  if ((seen.has("--digest") || seen.has("--since")) && digest !== true) return `${name} takes no --digest and no --since`;
+  if (seen.has("--since") && !seen.has("--digest")) return "--since needs --digest";
+  if (seen.has("--open") && open !== true) return `${name} takes no --open`;
+  if (seen.has("--by-model") && byModel !== true) return `${name} takes no --by-model`;
+  return seen.has("--by-model") && seen.has("--open") ? "--by-model takes no --open" : null;
+}
+
 export function parseCommandLine(argv: readonly string[], commands: readonly Command[]): CommandLine {
   const json = argv.includes("--json");
   const usage = (message: string): CommandLine => ({ ok: false, json, problem: { code: "USAGE", message, line: 1 } });
   const words: string[] = [];
   const seen = new Set<string>();
   let data: string | null = null;
+  let since: string | null = null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] ?? "";
     if (!argument.startsWith("-")) {
       words.push(argument);
       continue;
     }
-    if (argument !== "--json" && argument !== "--data") return usage(`unknown option ${argument}`);
+    if (!OPTIONS.has(argument)) return usage(`unknown option ${argument}`);
     if (seen.has(argument)) return usage(`${argument} is given twice`);
     seen.add(argument);
     if (argument === "--data") {
@@ -52,6 +84,12 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
       const value = argv[index];
       if (value === undefined || value === "" || value.startsWith("-")) return usage("--data needs a folder");
       data = value;
+    }
+    if (argument === "--since") {
+      index += 1;
+      const value = argv[index];
+      if (value === undefined || !isIsoTime(value)) return usage("--since needs an ISO time, such as 2026-01-31T00:00:00Z");
+      since = value;
     }
   }
   const [name, ...values] = words;
@@ -61,12 +99,17 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
   if (values.length !== command.arguments.length) {
     return usage(`${name} takes ${String(command.arguments.length)} arguments, not ${String(values.length)}`);
   }
-  return { ok: true, name, json, data, values };
+  const refusal = optionRefusal(command, seen);
+  if (refusal !== null) return usage(refusal);
+  const digest = seen.has("--digest") ? { digest: { since } } : {};
+  const open = seen.has("--open") ? { open: true as const } : {};
+  const byModel = seen.has("--by-model") ? { byModel: true as const } : {};
+  return { ok: true, name, json, data, values, ...digest, ...open, ...byModel };
 }
 
 /** The command an argument list names, also when the list is refused. */
 export function namedCommand<C extends Command>(argv: readonly string[], commands: readonly C[]): C | undefined {
-  const name = argv.find((argument, index) => !argument.startsWith("-") && argv[index - 1] !== "--data");
+  const name = argv.find((argument, index) => !argument.startsWith("-") && !VALUED.has(argv[index - 1] ?? ""));
   return commands.find((command) => command.name === name);
 }
 
@@ -76,7 +119,7 @@ export function internalProblem(errorCode: unknown): Problem {
 }
 
 /** Text from outside, such as a file name, as one line that cannot drive a terminal. */
-function printable(text: string): string {
+export function printable(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`);
 }
 
@@ -334,13 +377,42 @@ function tokensOf(value: unknown): Tokens | null {
   return { input, cache_write_5m, cache_write_1h, cache_read, output };
 }
 
+/** Only the peak is read; the other fields hold nothing. */
+function contextOf(value: unknown): RunContext | null {
+  const peak = isMap(value) ? count(value["peak"]) : null;
+  return peak === null ? null : { window: null, turns: 0, peak, peak_turn: null, drops: 0, compact_events: 0, series: [], series_step: 1 };
+}
+
+function rateLimitOf(value: unknown): RateWindow[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown) => {
+    if (!isMap(item)) return [];
+    const { window, utilization, resets_at } = item;
+    return [{ window: word(window) ?? "unknown", utilization: amount(utilization), resets_at: isTime(resets_at) ? resets_at : null }];
+  });
+}
+
+/** A name of a run that is not a word is still one: it reads as `unknown`. */
+function nameOf(value: unknown): string | null {
+  return isText(value) ? (word(value) ?? "unknown") : null;
+}
+
 /** The fields of a run that the report and the views read; no free text. */
 export function parseRun(row: RecordRow): RunRecord | null {
+  return runOf(row, word);
+}
+
+/** A run of the usage report, which counts it also when its step or agent is not a word. */
+export function parseUsageRun(row: RecordRow): RunRecord | null {
+  return runOf(row, nameOf);
+}
+
+function runOf(row: RecordRow, name: (value: unknown) => string | null): RunRecord | null {
   const fields = fieldsOfRow(row);
   const { at, target } = row;
   const run_id = shaped(fields["run_id"], RUN_ID);
-  const step = word(fields["step"]);
-  const agent = word(fields["agent"]);
+  const step = name(fields["step"]);
+  const agent = name(fields["agent"]);
   const attempt = count(fields["attempt"]);
   const tokens = tokensOf(fields["tokens"]);
   const status = word(fields["status"]);
@@ -351,6 +423,8 @@ export function parseRun(row: RecordRow): RunRecord | null {
   if (cost_computed === undefined || cost_reported === undefined || duration_ms === undefined) return null;
   const reason = fields["reason"];
   const code = isMap(reason) ? word(reason["code"]) : null;
+  const context = contextOf(fields["context"]);
+  const rate_limit = rateLimitOf(fields["rate_limit"]);
   return {
     run_id,
     at,
@@ -372,6 +446,8 @@ export function parseRun(row: RecordRow): RunRecord | null {
     status: status as RunStatus,
     raw_ref: "",
     ...(code === null ? {} : { reason: { code, message: "" } }),
+    ...(context === null ? {} : { context }),
+    ...(rate_limit.length === 0 ? {} : { rate_limit }),
   };
 }
 
@@ -411,5 +487,208 @@ export function parseStep(row: RecordRow): StepDetail | null {
     n: count(fields["n"]),
     attempt: count(fields["attempt"]),
     run_id: shaped(fields["run_id"], RUN_ID),
+  };
+}
+
+export type UnreadReason = "link" | "too-large" | "invalid" | "unreadable";
+
+/** What a path of a spec file is, its last link not followed. */
+export type SpecEntry = { readonly kind: "file" | "folder" | "link" | "other"; readonly size: number } | { readonly kind: "unreadable" };
+
+/** Why a path cannot be taken as the file or folder that is wanted; null when it can. */
+export function specRefusal(entry: SpecEntry, wanted: "file" | "folder"): UnreadReason | null {
+  if (entry.kind === "unreadable" || entry.kind === "link") return entry.kind;
+  if (entry.kind !== wanted) return "invalid";
+  return wanted === "file" && entry.size > MAXIMUM_BYTES ? "too-large" : null;
+}
+
+function frontMatterOf(text: string): { readonly fields: Json; readonly body: string } | null {
+  const lines = text.split(/\r?\n/);
+  const closing = lines.indexOf("---", 1);
+  if (lines[0] !== "---" || closing === -1) return null;
+  const fields = yamlOf(lines.slice(1, closing).join("\n"));
+  return isMap(fields) ? { fields, body: lines.slice(closing + 1).join("\n") } : null;
+}
+
+export interface RequestFields {
+  readonly type: string | null;
+  readonly components: readonly string[];
+}
+
+/** The fields of a `request.md` that the groups use; null when it is not front matter. */
+export function parseRequestFile(text: string): RequestFields | null {
+  const file = frontMatterOf(text);
+  if (file === null) return null;
+  const { type, components } = file.fields;
+  return { type: word(type), components: Array.isArray(components) ? components.map((name: unknown) => word(name) ?? "unknown") : [] };
+}
+
+export interface StoryFields {
+  readonly component: string | null;
+  readonly files: number | null;
+  readonly criteria: number | null;
+}
+
+export function parseStoryFile(text: string): StoryFields | null {
+  const file = frontMatterOf(text);
+  if (file === null) return null;
+  const { component, predicted_files } = file.fields;
+  return {
+    component: word(component),
+    files: Array.isArray(predicted_files) ? predicted_files.length : null,
+    criteria: findHeadings(file.body.split("\n"), 0).filter(({ level, text }) => level === 3 && /^AC-\d+\b/.test(text)).length,
+  };
+}
+
+/** The stack of each component of a project file; null when it is not a YAML mapping. */
+export function parseStacks(text: string): Readonly<Record<string, string>> | null {
+  const document = yamlOf(text);
+  if (!isMap(document)) return null;
+  const components = document["components"];
+  if (!isMap(components)) return {};
+  return Object.fromEntries(
+    Object.entries(components).flatMap(([name, component]) => {
+      const profile = isMap(component) ? component["stack_profile"] : undefined;
+      const stack = typeof profile === "string" ? word(/([^/]*)\.yaml$/.exec(profile)?.[1]) : null;
+      return word(name) === null || stack === null ? [] : [[name, stack]];
+    }),
+  );
+}
+
+/** A line of the copy with its project. */
+export interface LedgerRow {
+  readonly project: string;
+  readonly text: string;
+}
+
+export interface LedgerRows {
+  readonly runs: readonly LedgerRow[];
+  readonly gates: readonly LedgerRow[];
+  readonly overrides: readonly LedgerRow[];
+  readonly corrections: readonly LedgerRow[];
+  readonly steps: readonly LedgerRow[];
+}
+
+interface LedgerRecord {
+  readonly project: string;
+  /** The first 12 characters of the sha256 of the line. */
+  readonly hash: string;
+  readonly at: string;
+  readonly target: string;
+}
+
+export interface LedgerRun extends LedgerRecord {
+  readonly run_id: string | null;
+  /** As written, only to be compared: it is never printed. */
+  readonly step: string | null;
+  readonly agent: string;
+  readonly model: string | null;
+  readonly status: string;
+  readonly code: string | null;
+}
+
+export interface LedgerGate extends LedgerRecord {
+  readonly stage: string;
+  readonly result: string;
+  readonly overridden: boolean;
+  readonly code: string | null;
+}
+
+export interface LedgerOverride extends LedgerRecord {
+  readonly stage: string;
+}
+
+export interface LedgerCorrection extends LedgerRecord {
+  readonly cause: string;
+  readonly commit: string | null;
+  /** Null without `closes`. */
+  readonly closes: string | null;
+}
+
+export interface LedgerStep extends LedgerRecord {
+  readonly step: string;
+  readonly kind: string | null;
+  readonly code: string | null;
+  readonly run_id: string | null;
+  /** The class of each finding, in their order. */
+  readonly findings: readonly string[];
+}
+
+export interface LedgerRecords {
+  readonly runs: readonly LedgerRun[];
+  readonly gates: readonly LedgerGate[];
+  readonly overrides: readonly LedgerOverride[];
+  readonly corrections: readonly LedgerCorrection[];
+  readonly steps: readonly LedgerStep[];
+}
+
+const COMMIT_NAME = /^[0-9a-f]{7,64}$/i;
+
+function firstCode(problems: unknown): string | null {
+  if (!Array.isArray(problems)) return null;
+  for (const item of problems as readonly unknown[]) {
+    const code = isMap(item) ? shaped(item["code"], CODE) : null;
+    if (code !== null) return code;
+  }
+  return null;
+}
+
+function ledgerList<T>(rows: readonly LedgerRow[], parseFields: (row: RecordRow, fields: Json) => T | null): (LedgerRecord & T)[] {
+  return rows.flatMap(({ project, text }) => {
+    const fields = fieldsOfRow({ id: 0, at: "", target: null, text, onMain: false });
+    const { at, target } = fields;
+    if (!isTime(at) || !isText(target)) return [];
+    const parsed = parseFields({ id: 0, at, target, text, onMain: false }, fields);
+    const hash = createHash("sha256").update(text).digest("hex").slice(0, 12);
+    return parsed === null ? [] : [{ ...parsed, project, hash, at, target }];
+  });
+}
+
+/** The fields of the records that the ledger reads; no free text. */
+export function parseLedger(rows: LedgerRows): LedgerRecords {
+  return {
+    // A run or a gate is an error also without the measures and lists that the views need.
+    runs: ledgerList(rows.runs, (_, fields) => {
+      const { step, reason } = fields;
+      return {
+        run_id: shaped(fields["run_id"], RUN_ID),
+        step: isText(step) ? step : null,
+        agent: nameOf(fields["agent"]) ?? "unknown",
+        status: nameOf(fields["status"]) ?? "unknown",
+        model: word(fields["requested_model"]),
+        code: isMap(reason) ? word(reason["code"]) : null,
+      };
+    }),
+    gates: ledgerList(rows.gates, (_, fields) => {
+      const stage = word(fields["stage"]);
+      const result = word(fields["result"]);
+      const { overridden, problems } = fields;
+      if (stage === null || result === null || typeof overridden !== "boolean") return null;
+      return { stage, result, overridden, code: firstCode(problems) };
+    }),
+    overrides: ledgerList(rows.overrides, (_, fields) => {
+      const stage = word(fields["stage"]);
+      return stage === null ? null : { stage };
+    }),
+    corrections: ledgerList(rows.corrections, (_, fields) => {
+      const { closes } = fields;
+      return {
+        cause: word(fields["cause"]) ?? "unknown",
+        commit: shaped(fields["commit"], COMMIT_NAME),
+        closes: closes === undefined || closes === null ? null : typeof closes === "string" ? closes : "",
+      };
+    }),
+    steps: ledgerList(rows.steps, (row, fields) => {
+      const step = parseStep(row);
+      if (step === null) return null;
+      const { findings } = fields;
+      return {
+        step: step.step,
+        kind: step.kind,
+        run_id: step.run_id,
+        code: firstCode(fields["problems"]),
+        findings: Array.isArray(findings) ? findings.map((item: unknown) => (isMap(item) ? word(item["class"]) : null) ?? "unknown") : [],
+      };
+    }),
   };
 }

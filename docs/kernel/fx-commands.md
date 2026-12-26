@@ -525,6 +525,13 @@ Options: `--json` is global only (`story.ts:37` reads `context.json`).
 
 `correct`, `retry` and `restart` need [a declared actor](#commands-that-need-a-declared-actor).
 
+Options of `fx story correct` (REQ-072/S-2):
+
+- `--commit <commit>`: 7 to 64 hexadecimal characters that name a commit of the checkout, else `CORRECT_COMMIT`.
+- `--closes <entry id>`: the entry of the error ledger that the correction closes, as `core errors` prints it: `E-` and 12 hexadecimal characters, with an optional `-<number>`, else `CORRECT_CLOSES`. The kernel does not check that the entry exists. The entry is closed only when the correction also has `--commit`.
+
+A refused command writes nothing and exits 1.
+
 ### The check of the tests after red
 
 The latest `red`, `review_red` or accepted `ruling` record of the story decides alone, and never an earlier one. It holds one sha256 fingerprint of the files under the component's `test/` folder (host tests left out) and the commit that holds them (REQ-056). A record written before REQ-056 holds one hash per file and is still read.
