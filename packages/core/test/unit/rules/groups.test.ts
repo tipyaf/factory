@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseStoryFile } from "../../../src/rules/boundary.ts";
 import { groupOf } from "../../../src/rules/groups.ts";
 import { runRecord } from "../../support/read-records.ts";
 
@@ -59,5 +60,10 @@ describe("REQ-072/S-3 groupOf", () => {
     };
     expect(groupFor("REQ-010", mixed)).toMatchObject({ stack: "node-ts+react", size: "S", comparable: true });
     expect(groupFor("REQ-010/S-1", mixed)).toMatchObject({ stack: "react", size: "S", comparable: true });
+
+    // The headings of an example in a fenced code block are no criteria: the story keeps its one criterion.
+    const example = ["```markdown", "### AC-1 — an example", "### AC-2 — an example", "### AC-3 — an example", "```"];
+    const text = ["---", "component: kernel", "predicted_files: [a.ts]", "---", "## Acceptance criteria", "### AC-1 — the only one", "Given a text", "## Notes", ...example, ""].join("\n");
+    expect(parseStoryFile(text)).toEqual({ component: "kernel", files: 1, criteria: 1 });
   });
 });

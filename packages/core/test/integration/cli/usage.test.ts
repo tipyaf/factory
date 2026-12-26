@@ -1,8 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { commitToMain, core, git, makeCheckout, makeHome, MARKER, write, writeState } from "../../support/import-home.ts";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runUsage } from "../../../src/import/usage.ts";
+import { commitToMain, core, dataFolder, git, makeCheckout, makeHome, MARKER, statePath, write, writeList, writeState } from "../../support/import-home.ts";
 import { lineOf, runRecord, type StateRecord } from "../../support/read-records.ts";
 import {
   importCheckouts,
@@ -62,7 +65,25 @@ function treeOf(root: string): Readonly<Record<string, string>> {
   return Object.fromEntries(paths.map((path) => [path, held(join(root, path))]));
 }
 
+/** Runs `core import` in another process as soon as the first read transaction of this process ends; gives its exit code, once it ran. */
+function importAfterFirstRead(home: string): () => number | null | undefined {
+  const main = join(import.meta.dirname, "..", "..", "..", "src", "cli", "main.ts");
+  const exec = Reflect.get<DatabaseSync, "exec">(DatabaseSync.prototype, "exec");
+  let reading = false;
+  let status: number | null | undefined;
+  vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+    Reflect.apply(exec, this, [sql]);
+    if (sql.startsWith("BEGIN")) reading = true;
+    else if (reading && status === undefined && ["COMMIT", "ROLLBACK"].includes(sql)) {
+      status = spawnSync(process.execPath, [main, "import"], { env: { ...process.env, HOME: home } }).status;
+    }
+  });
+  return () => status;
+}
+
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
@@ -208,6 +229,15 @@ describe("REQ-072/S-3 core usage", () => {
       { project: "alpha", request: "REQ-9002", reason: "link" },
     ]);
     for (const step of ["folder", "story"]) expect(groupOfStep(document, step), step).toMatchObject({ comparable: false });
+
+    // After the import, the listed checkout itself becomes a link to an unlisted folder, where the first request is sound.
+    const unlisted = join(home, "unlisted");
+    renameSync(one, unlisted);
+    rmSync(join(unlisted, requestFolder("REQ-9001")));
+    writeRequest(unlisted, "REQ-9001", SMALL);
+    symlinkSync(unlisted, one);
+    const { facts, groups } = usageOf(await core(home, ["--json", "usage"]));
+    expect({ facts, comparable: groups.filter((group) => group.comparable) }).toEqual({ facts: [], comparable: [] });
   });
 
   it("REQ-072/S-3/AC-5 a file that git cannot read makes its request unreadable, with no fall back to the working tree", async () => {
@@ -222,5 +252,47 @@ describe("REQ-072/S-3 core usage", () => {
     const document = await usage(home);
     expect(document.unread).toEqual([{ project: "alpha", request: "REQ-010", reason: "unreadable" }]);
     expect(groupOfStep(document, "green")).toMatchObject({ comparable: false });
+  });
+
+  it("REQ-072/S-3/AC-3 counts every run it reads: one whose agent is not a word, and none without the checkout of its project", async () => {
+    const home = newHome();
+    const rate_limit = [{ window: "five_hour" as const, utilization: 0.99, resets_at: "2999-01-01T00:00:00.000Z" }];
+    const runs = [runRecord("REQ-010/S-1", 1), runRecord("REQ-010/S-1", 2, { agent: "Code Reviewer", rate_limit })];
+    const one = checkoutWith(home, { name: "one", project: "alpha", runs });
+    const two = checkoutWith(home, { name: "two", project: "beta", runs: [runRecord("REQ-010/S-1", 1)] });
+    for (const checkout of [one, two]) {
+      writeRequest(checkout, "REQ-010", SMALL);
+      commitToMain(checkout);
+    }
+    await importCheckouts(home, [one]);
+
+    const { groups, limits } = await usage(home);
+    expect.soft(groups.map(({ agent, runs: count, cost_computed }) => [agent, count, cost_computed]).sort()).toEqual([["developer", 1, 0.125], ["unknown", 1, 0.25]]);
+    expect.soft(limits.map(({ project, state }) => [project, state])).toEqual([["alpha", "near"]]);
+
+    // The import of `beta` lands while the command reads: its runs come with its checkout, or not at all.
+    writeList(dataFolder(home), [one, two]);
+    // The git commands of this process read the settings of the test home, not those of the user.
+    vi.stubEnv("HOME", home);
+    const imported = importAfterFirstRead(home);
+    const { values, problems } = runUsage({ folder: dataFolder(home), home });
+    expect([imported(), problems]).toEqual([0, []]);
+    const during = values as unknown as UsageDocument;
+    expect(during.groups.filter((group) => !group.comparable)).toEqual([]);
+  });
+
+  it("REQ-072/S-3/AC-4 the first listed checkout is read first, also after an import that keeps its last copy", async () => {
+    const home = newHome();
+    const [one, two] = ["one", "two"].map((name) => checkoutWith(home, { name, project: "alpha", runs: [runRecord("REQ-010/S-1", 1)] })) as [string, string];
+    writeRequest(one, "REQ-010", SMALL);
+    writeRequest(two, "REQ-010", MIDDLE);
+    for (const checkout of [one, two]) commitToMain(checkout);
+    await importCheckouts(home, [one, two]);
+    expect(groupOfStep(await usage(home), "green")).toMatchObject({ size: "S" });
+
+    appendFileSync(join(one, statePath("runs")), "not json\n");
+    await core(home, ["import"]);
+    const { groups } = usageOf(await core(home, ["--json", "usage"]));
+    expect(groups.map((group) => group.size)).toEqual(["S"]);
   });
 });
