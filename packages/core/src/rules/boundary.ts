@@ -9,10 +9,17 @@ import { isNormalizedAbsolute } from "./data-path.ts";
 export interface Command {
   readonly name: string;
   readonly arguments: readonly string[];
+  /** True for a command that takes `--digest` and `--since`. */
+  readonly digest?: boolean;
+}
+
+export interface Digest {
+  /** Null without `--since`. */
+  readonly since: string | null;
 }
 
 export type CommandLine =
-  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[] }
+  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[]; readonly digest?: Digest }
   | { readonly ok: false; readonly json: boolean; readonly problem: Problem };
 
 export interface Outcome {
@@ -32,19 +39,31 @@ export interface Output {
 /** The codes of wrong usage and of an internal error (CODE-002). */
 const STATUS_TWO = new Set(["USAGE", "INTERNAL"]);
 
+const OPTIONS = new Set(["--json", "--data", "--digest", "--since"]);
+/** The options that the next argument belongs to. */
+const VALUED = new Set(["--data", "--since"]);
+const ISO_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** A date and a time with its zone; `Date.parse` alone would take 30 February as a day of March. */
+function isIsoTime(value: string): boolean {
+  const day = ISO_TIME.exec(value)?.[1];
+  return day !== undefined && !Number.isNaN(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
+}
+
 export function parseCommandLine(argv: readonly string[], commands: readonly Command[]): CommandLine {
   const json = argv.includes("--json");
   const usage = (message: string): CommandLine => ({ ok: false, json, problem: { code: "USAGE", message, line: 1 } });
   const words: string[] = [];
   const seen = new Set<string>();
   let data: string | null = null;
+  let since: string | null = null;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] ?? "";
     if (!argument.startsWith("-")) {
       words.push(argument);
       continue;
     }
-    if (argument !== "--json" && argument !== "--data") return usage(`unknown option ${argument}`);
+    if (!OPTIONS.has(argument)) return usage(`unknown option ${argument}`);
     if (seen.has(argument)) return usage(`${argument} is given twice`);
     seen.add(argument);
     if (argument === "--data") {
@@ -52,6 +71,12 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
       const value = argv[index];
       if (value === undefined || value === "" || value.startsWith("-")) return usage("--data needs a folder");
       data = value;
+    }
+    if (argument === "--since") {
+      index += 1;
+      const value = argv[index];
+      if (value === undefined || !isIsoTime(value)) return usage("--since needs an ISO time, such as 2026-01-31T00:00:00Z");
+      since = value;
     }
   }
   const [name, ...values] = words;
@@ -61,12 +86,15 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
   if (values.length !== command.arguments.length) {
     return usage(`${name} takes ${String(command.arguments.length)} arguments, not ${String(values.length)}`);
   }
-  return { ok: true, name, json, data, values };
+  const digest = seen.has("--digest");
+  if ((digest || since !== null) && command.digest !== true) return usage(`${name} takes no --digest and no --since`);
+  if (since !== null && !digest) return usage("--since needs --digest");
+  return { ok: true, name, json, data, values, ...(digest ? { digest: { since } } : {}) };
 }
 
 /** The command an argument list names, also when the list is refused. */
 export function namedCommand<C extends Command>(argv: readonly string[], commands: readonly C[]): C | undefined {
-  const name = argv.find((argument, index) => !argument.startsWith("-") && argv[index - 1] !== "--data");
+  const name = argv.find((argument, index) => !argument.startsWith("-") && !VALUED.has(argv[index - 1] ?? ""));
   return commands.find((command) => command.name === name);
 }
 

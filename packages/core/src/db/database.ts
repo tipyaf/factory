@@ -1,6 +1,7 @@
 import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import { recordedProblem, type ImportRow } from "../rules/alerts.ts";
 import type { CopyView, ProjectRow, TargetRow } from "../rules/answers.ts";
 import type { RecordKind, RecordRow } from "../rules/boundary.ts";
 import { buildCopy, copyChange, recordKey, type Checkout, type Content, type SourceFile, type SourceLines } from "../rules/copy.ts";
@@ -122,6 +123,8 @@ export interface CoreDatabase {
   recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
   /** Each project of the copy with its runs and its checkouts, read in one transaction. */
   usageRows(): Read<{ readonly projects: readonly UsageProject[] }>;
+  /** The rows of `usageRows` with those of `imports`, read in one transaction. */
+  alertRows(): Read<{ readonly projects: readonly UsageProject[]; readonly imports: readonly ImportRow[] }>;
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
   applyLive(change: LiveChange): ApplyLiveResult;
@@ -332,12 +335,13 @@ function readHeld(database: DatabaseSync, paths: readonly string[]): Content {
 }
 
 function addImport(database: DatabaseSync, at: string, change: { added: number; removed: number }, problems: readonly Problem[]): void {
+  const kept = recordedProblem(problems);
   database
     .prepare(
       `INSERT INTO imports (company_id, at, result, added, removed, problem_count, problem_code, problem_message)
         SELECT id, ?, ?, ?, ?, ?, ?, ? FROM companies`,
     )
-    .run(at, problems.length > 0 ? "failed" : "done", change.added, change.removed, problems.length, problems[0]?.code ?? null, problems[0]?.message ?? null);
+    .run(at, problems.length > 0 ? "failed" : "done", change.added, change.removed, problems.length, kept?.code ?? null, kept?.message ?? null);
 }
 
 function heldContent(database: DatabaseSync, path: string, paths: readonly string[]): ReturnType<CoreDatabase["heldContent"]> {
@@ -577,10 +581,21 @@ function readUsage(database: DatabaseSync): UsageProject[] {
   }));
 }
 
-function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows"> {
+function readImports(database: DatabaseSync): ImportRow[] {
+  // The schema holds these types.
+  return database
+    .prepare("SELECT id, at, result, problem_code AS code FROM imports ORDER BY id")
+    .all()
+    .map((row) => ({ ...row }) as unknown as ImportRow);
+}
+
+type ReadOperation = "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows" | "alertRows";
+
+function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, ReadOperation> {
   return {
     copyView: () => reading(database, path, (view) => view),
     usageRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database) })),
+    alertRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database), imports: readImports(database) })),
     projectRows: () => reading(database, path, (view) => ({ view, projects: readProjects(database) })),
     targetRows: ({ project }) => reading(database, path, (view) => ({ view, targets: readTargets(database, project) })),
     recordRows: (query) => reading(database, path, (view) => ({ view, records: readRecords(database, query) })),
