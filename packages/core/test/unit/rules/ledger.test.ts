@@ -149,6 +149,21 @@ describe("REQ-072/S-5 ledgerOf", () => {
     }
   });
 
+  it("REQ-072/S-5/AC-1 a failed run without its measures and a failed gate without its problems still give their entries", () => {
+    const measures = { tokens: undefined, cost_reported: undefined, cost_computed: undefined, duration_ms: undefined, turns: undefined };
+    const run = { ...runRecord(STORY, 1, { requested_model: "model-a", status: "error" }), ...measures };
+    const gate = gateRecord(STORY, 2, { result: "fail", problems: undefined });
+    const entries = ledger({ runs: [run], gates: [gate] });
+
+    const owner = { agent: "developer", model: "model-a", run: run.run_id };
+    const open = { project: "alpha", target: STORY, owner, state: "open", evidence: null };
+    const expected = [
+      { ...open, id: entryId(run), source: "run", code: "error", at: at(1) },
+      { ...open, id: entryId(gate), source: "gate", code: "fail", at: at(2) },
+    ];
+    expect(byId(entries)).toEqual(byId(expected));
+  });
+
   it("REQ-072/S-5/AC-2 a retried defect is one overridden entry, and a real pass closes it", () => {
     const defect = stepRecord(STORY, 1, "defect", { kind: "stuck" });
     const override = overrideRecord(STORY, 2);
@@ -214,6 +229,12 @@ describe("REQ-072/S-5 ledgerOf", () => {
       beta: { runs: [runRecord(STORY, 30)], gates: [gateRecord(STORY, 30), gateRecord(STORY, 30, { stage: "specs" })], steps: [stepRecord(STORY, 30, "review_fixed")] },
     });
     for (const id of FOUR_IDS) expect(entryOf(entries, id), id).toMatchObject({ state: "open", evidence: null });
+
+    // A step name that is not a lower-case word is still a name of its own.
+    const spaced = runRecord(STORY, 1, { step: "Fix round", status: "error" });
+    const stateAfter = (step: string) => statesOf(ledger({ runs: [spaced, runRecord(STORY, 2, { step })] }), [entryId(spaced)])[0];
+    expect(stateAfter("Write docs")).toBe("open");
+    expect(stateAfter("Fix round")).toBe("closed");
   });
 
   it("REQ-072/S-5/AC-3 records that fit close each entry with their evidence, and a correction closes the named one alone", () => {
