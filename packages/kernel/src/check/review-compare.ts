@@ -99,6 +99,15 @@ export function plannedTrials(comparison: Comparison, runs: readonly Trial[]): r
 
 export const moneySpent = (runs: readonly Trial[]): number => runs.reduce((sum, trial) => sum + trial.outcome.cost_usd, 0);
 
+/** The number of the next try; a stop may have left the logs of a try without its outcome. */
+export function nextTry(names: readonly string[], trial: string): number {
+  const numbers = names.flatMap((name) => {
+    const found = name.startsWith(`${trial}-`) ? /^(\d+)(?:-log-\d+\.jsonl|\.json)$/.exec(name.slice(trial.length + 1)) : null;
+    return found === null ? [] : [Number(found[1])];
+  });
+  return Math.max(0, ...numbers) + 1;
+}
+
 /** Amounts are compared without the rounding error of their sum. */
 const billionths = (usd: number): number => Math.round(usd * 1e9);
 

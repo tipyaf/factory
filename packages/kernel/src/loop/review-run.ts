@@ -770,7 +770,11 @@ async function writingWhenFree<T extends object>(folder: string, write: (journal
   }
 }
 
-const spent = (run: Run): number => run.sessions.reduce((sum, item) => sum + (item.cost_usd ?? 0), 0);
+/** A session of a trial that says no cost counts for its limit, so a comparison reaches its amount. */
+const spent = ({ input, sessions }: Run): number => {
+  const unsaid = "trial" in input.target ? input.limits.session_usd : 0;
+  return sessions.reduce((sum, item) => sum + (item.cost_usd ?? unsaid), 0);
+};
 
 const unrecorded = (run: Run, stopped: string | null, by: "runner" | "review", problems: readonly Problem[]): ReviewOutcome => ({
   record: null,
@@ -830,6 +834,9 @@ async function onePass(run: Run): Promise<{ readonly outcome: ReviewOutcome } | 
       const problems = unusable || !limit || run.joined === null ? run.faults : await joinedProblems(run);
       return { outcome: unrecorded(run, stopped ?? run.why, run.interrupted || last === "failed" ? "runner" : "review", problems) };
     }
+    // In a trial, a refused file is a result of the review text, and no second pass follows it.
+    const faults = "trial" in run.input.target ? await joinedProblems(run) : [];
+    if (faults.length > 0) return { outcome: unrecorded(run, faults.map(problemText).join("; "), "review", faults) };
     return { stopped };
   }
 }

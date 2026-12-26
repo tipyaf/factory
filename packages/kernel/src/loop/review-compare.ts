@@ -7,6 +7,7 @@ import { problemText, Stop } from "../cli/review-lint-main.ts";
 import {
   checkedLabels,
   moneySpent,
+  nextTry,
   overAmount,
   plannedTrials,
   scoreVersions,
@@ -213,8 +214,9 @@ async function oneTrial(root: string, kept: Kept, settings: Settings, set: SetCa
   }
   const logs: string[] = [];
   const outcome = await runReview(root, input, ports, (log) => logs.push(log));
-  const number = (planned.last?.try ?? 0) + 1;
-  const name = `${String(planned.run)}-${String(planned.version)}-${planned.case}-${String(number)}`;
+  const prefix = `${String(planned.run)}-${String(planned.version)}-${planned.case}`;
+  const number = nextTry(await readdir(join(folder, "runs")), prefix);
+  const name = `${prefix}-${String(number)}`;
   for (const [index, log] of logs.entries()) await keepNew(join(folder, "runs", `${name}-log-${String(index + 1)}.jsonl`), log);
   const trial: Trial = { format: 1, run: planned.run, version: planned.version, case: planned.case, try: number, outcome };
   await keepNew(join(folder, "runs", `${name}.json`), json(trial));
