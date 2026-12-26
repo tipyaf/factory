@@ -8,7 +8,7 @@ import { parseSpecText } from "../spec/read.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import type { Problem } from "../spec/read.ts";
 import { parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
-import { screenDecision, screenFileProblem, screenRefusal, type ScreenSkip } from "../story/bug-design.ts";
+import { requestScreen, screenFileProblem, screenRefusal, type ScreenSkip } from "../story/bug-design.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { designReadiness, designReadinessProblem } from "../story/design.ts";
 import type { DesignReadiness } from "../story/design.ts";
@@ -266,14 +266,9 @@ export async function bugDesign(input: {
     }
     return { problems };
   }
-  const screens = front["screens"];
-  const decision = screenDecision({
-    request,
-    ...(screens === "changed" || screens === "unchanged" ? { screens } : {}),
-    components: textItems(front["components"]),
-    declared,
-    questions: parseJsonLines<Record<string, unknown>>((await fs.readText(join(root, ".factory/state/questions.jsonl"))) ?? ""),
-  });
+  const questions = parseJsonLines<Record<string, unknown>>((await fs.readText(join(root, ".factory/state/questions.jsonl"))) ?? "");
+  const decision = requestScreen({ request, front, dossier: false, declared, questions });
+  if (decision === undefined) return none;
   if (decision.decision === "skip") return { problems: [], skip: { source: decision.source, reason: decision.reason } };
   const refusal = screenRefusal(request, decision);
   return { problems: refusal === undefined ? [] : [recorded(refusal, `${folder}/request.md`)] };

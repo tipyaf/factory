@@ -296,12 +296,24 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 
 ### A new request
 
-`fx request new` needs no `FX_ACTOR` and no identity of git, starts no agent, commits nothing and writes no state record. It runs no project code, so it needs no box and no accepted risk.
+`fx request new` needs no `FX_ACTOR` and no identity of git, starts no agent, commits nothing and writes no state record but the screen question below. It runs no project code, so it needs no box and no accepted risk.
 
 - `--component` may be repeated; every other option appears once. `--screens` is for the type `bug` only.
 - The number is the one after the highest `REQ-nnn` found in `.factory/requests` of the working tree, in the same folder of every local and remote-tracking ref (no fetch), and in the text of `.factory/plan.yaml`. `REQ-010` is skipped: it is reserved for test fixtures.
 - Exit code 2, one line per problem and nothing written: a missing, repeated or unknown option; an unknown type; a title that is empty or holds a line break; a wave that is not `W0` to `W6`; a component that `.factory/project.yaml` does not declare; a need that is empty, has a line that starts with `#` or leaves a code fence open; a text that `fx spec check` would refuse.
 - Exit code 1: the folder of the number already exists, or `.factory/project.yaml` is invalid.
+- A bug in doubt leaves [the screen question](#the-screen-question-of-a-bug) in `questions.jsonl`.
+
+### The screen question of a bug
+
+For a bug with no `dossier/`, the screen decision is `design` (a screen changes), `skip` (none does) or `ask` (nothing says). On `ask`, the kernel appends `Does the bug of REQ-nnn change a screen? Answer changed or unchanged.` (id `Q-REQ-nnn-<n>`, recommended `changed`) unless one is already open. Answer it with `fx question answer`; `fx inbox` lists it. An answer other than `changed` or `unchanged` leaves the doubt, and the next ask appends a new question.
+
+| Command | On the decision |
+|---|---|
+| `fx request new` | `ask`: appends the question. |
+| `fx spec breakdown` (with `--no-gate` too) | Right after its own checks and before any agent run. `design`: `BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED`. `ask`: appends the question, then `BREAKDOWN_WRITE_SCREEN_UNKNOWN`. `skip`: goes on. |
+| `fx schedule status`, `plan` | `design` stage: `skip` is `skipped` with its reason; `ask` waits for the `screen answer`; `design` waits for the `design session`. A request with later evidence stays `skipped`; for a bug, a `breakdown.md` with no passing breakdown gate and no story is not such evidence. |
+| `fx schedule run` | As above, and appends the question of each request it does not ignore that waits for the `screen answer`. It starts nothing for it. |
 
 ### The preflight and the kind of the change
 

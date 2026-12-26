@@ -7,6 +7,7 @@ import { gateStatus, latestRecord } from "../gate/run.ts";
 import type { Stage } from "../gate/required-items.ts";
 import { requestStatus, type StatusFacts } from "../measure/status.ts";
 import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
+import { readScreen } from "../state/screen-question.ts";
 import { STEPS_FILE } from "../state/steps.ts";
 import { designReadiness } from "../story/design.ts";
 import { gateFact, standing, type Facts, type GateFact, type Standing, type StoryFact } from "../story/schedule.ts";
@@ -143,6 +144,7 @@ export async function readStanding(root: string, request: string): Promise<Stand
   const folder = `.factory/requests/${request}`;
   const records = await readRecords<GateRecord>(root, GATES_FILE, isGateRecord, problems);
   const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
+  const questions = await readRecords<Record<string, unknown>>(root, ".factory/state/questions.jsonl", isObject, problems);
   if (!(await exists(root, `${folder}/request.md`))) problems.push(invalid(`${folder}/request.md`, 1, "request.md not found"));
   let ids: string[] = [];
   try {
@@ -166,7 +168,9 @@ export async function readStanding(root: string, request: string): Promise<Stand
   const listed = await nodeFs.list(join(root, folder, "dossier"));
   const dossier = await nodeFs.isDirectory(join(root, folder, "dossier"));
   const present = DOSSIER_FILES.filter((name) => listed.includes(name)).map((name) => `${folder}/dossier/${name}`);
+  const screen = await readScreen(root, request, questions);
   const facts: Facts = {
+    ...(screen === undefined ? {} : { screen }),
     gates: { design: await gate("design"), breakdown: await gate("breakdown"), architecture: await gate("architecture"), specs: await gate("specs"), acceptance: await gate("acceptance") },
     designValidated: designReadiness({ gate: status["design"] ?? null, steps, request, present }).ready,
     outputs: {

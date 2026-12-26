@@ -1,3 +1,5 @@
+import type { ScreenDecision } from "./bug-design.ts";
+
 export const SCHEDULE_STAGES = ["design", "breakdown", "architecture", "specs", "build", "acceptance", "pr"] as const;
 
 export type ScheduleStage = (typeof SCHEDULE_STAGES)[number];
@@ -32,6 +34,8 @@ export interface Facts {
   };
   readonly stories: readonly StoryFact[];
   readonly prOpened: boolean;
+  /** The screen decision of a bug with no dossier; absent for any other request. */
+  readonly screen?: ScreenDecision;
 }
 
 export interface Unit {
@@ -42,7 +46,7 @@ export interface Unit {
 }
 
 export type Wait =
-  | { readonly kind: "human"; readonly what: "design validation" | "design session" }
+  | { readonly kind: "human"; readonly what: "design validation" | "design session" | "screen answer" }
   | { readonly kind: "failed"; readonly stage: ScheduleStage; readonly target: string }
   | { readonly kind: "merge" };
 
@@ -147,10 +151,12 @@ function skipsDesignChain(request: string, facts: Facts): Readonly<Record<"desig
   const hasStories = stories.length > 0;
   const moved = (stage: "design" | "breakdown" | "architecture"): boolean =>
     onlyRequestMd(gates[stage]) && (storyPassing || passingAfter[stage].some((g) => g.state === "passing"));
+  // A bug with no dossier may have a breakdown written before its screen decision: only a passing gate makes it evidence.
+  const breakdownEvidence = outputs.breakdown && (facts.screen === undefined || gates.breakdown.state === "passing");
   return {
     design:
       moved("design") ||
-      (gates.design.state === "none" && !outputs.dossier && (outputs.breakdown || outputs.architecture || hasStories)),
+      (gates.design.state === "none" && !outputs.dossier && (breakdownEvidence || outputs.architecture || hasStories)),
     breakdown:
       moved("breakdown") ||
       (gates.breakdown.state === "none" && !outputs.breakdown && (outputs.architecture || hasStories)),
@@ -173,11 +179,17 @@ function stageStates(request: string, facts: Facts): { states: Record<ScheduleSt
     reasons[stage] = LATER_EVIDENCE;
     return "skipped";
   };
+  let design = pick("design", designState(facts));
+  const { screen } = facts;
+  if (design === "open" && facts.gates.design.state === "none" && screen?.decision === "skip") {
+    design = "skipped";
+    reasons.design = screen.reason;
+  }
   const specs = specsState(facts);
   if (specs === "skipped") reasons.specs = NO_CHECKLIST;
   const { stories } = facts;
   const states: Record<ScheduleStage, StageState> = {
-    design: pick("design", designState(facts)),
+    design,
     breakdown: pick("breakdown", fromGate(facts.gates.breakdown)),
     architecture: pick("architecture", fromGate(facts.gates.architecture)),
     specs,
@@ -204,7 +216,7 @@ function designAction(request: string, facts: Facts): { unit: Unit | null; wait:
     return { unit: null, wait: { kind: "human", what: "design validation" } };
   }
   if (gate.state === "none" && !facts.outputs.dossier) {
-    return { unit: null, wait: { kind: "human", what: "design session" } };
+    return { unit: null, wait: { kind: "human", what: facts.screen?.decision === "ask" ? "screen answer" : "design session" } };
   }
   return { unit: makeUnit(request, "design", STAGE_COMMANDS["design:gate"](request)), wait: null };
 }

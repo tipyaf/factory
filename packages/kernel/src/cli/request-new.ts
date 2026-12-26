@@ -5,6 +5,7 @@ import { problem } from "../spec/common.ts";
 import { findFactoryRoot, readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import { checkRequestSource } from "../spec/request.ts";
+import { askScreenQuestion } from "../state/screen-question.ts";
 import { newRequestText, nextRequestId, readNewRequest, REQUEST_NEW_USAGE } from "../story/request-new.ts";
 import { nodeFs } from "./node-fs.ts";
 import { EXIT, type CommandContext } from "./registry.ts";
@@ -35,7 +36,7 @@ function report(context: CommandContext, problems: readonly Problem[], code: num
   return code;
 }
 
-/** `fx request new`: writes the `request.md` of the next unused id; starts no agent and commits nothing. */
+/** `fx request new`: writes the `request.md` of the next unused id; starts no agent, commits nothing and asks about a bug in doubt. */
 export async function requestNewRun(context: CommandContext, args: readonly string[]): Promise<number> {
   const root = await findFactoryRoot(process.cwd(), nodeFs);
   if (root === undefined) {
@@ -70,6 +71,7 @@ export async function requestNewRun(context: CommandContext, args: readonly stri
   );
   if (!made) return report(context, [problem("REQUEST_EXISTS", `${REQUESTS}/${id} already exists`, 1)], EXIT.problems);
   await writeFile(join(root, path), text, { flag: "wx" });
+  await askScreenQuestion(root, id);
   context.stdout(context.json ? JSON.stringify({ ok: true, request: id, path }) + "\n" : `${id} ${path}\n`);
   return EXIT.ok;
 }
