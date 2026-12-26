@@ -625,13 +625,15 @@ async function ownCode(root: string, target: ReviewInput["target"]): Promise<voi
   }
   const listed = await git(["ls-remote", "origin", ref], root);
   const tip = listed.stdout.split("\t")[0] ?? "";
+  // The pull request may have moved since the last fetch: without its tip, git cannot say what it holds.
+  if ("pr" in from) await git(["fetch", "--quiet", "--no-tags", "origin", ref], root);
   const commit = (await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${head}^{commit}`], root)).stdout.trim();
   const own = "pr" in from ? (await git(["merge-base", "--is-ancestor", commit, tip], root)).code === 0 : commit === tip;
   if (listed.code !== 0 || tip === "" || commit === "" || !own) throw foreign(`${head} is not a commit of ${ref}`);
 }
 
-/** The proofs of one head, when there are any: the code is looked at again first. */
-async function proofsOf(run: Run, envelope: Envelope, head: string, proofs: readonly ReplayProof[]): Promise<readonly Replay[]> {
+/** The proofs on the head of an envelope, when there are any: the code is looked at again first. */
+async function proofsOf(run: Run, envelope: Envelope, proofs: readonly ReplayProof[]): Promise<readonly Replay[]> {
   if (proofs.length === 0 || run.interrupted) return [];
   await ownCode(run.root, run.input.target);
   const stop = (): void => {
@@ -640,7 +642,7 @@ async function proofsOf(run: Run, envelope: Envelope, head: string, proofs: read
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, stop);
   try {
-    const input = { base: envelope.merge_base, head, proofs, install: envelope.review_kind === "code" };
+    const input = { base: envelope.merge_base, head: envelope.head, proofs, install: envelope.review_kind === "code" };
     const { replays, left } = await proofsRun(run.root, input, run.ports, () => run.interrupted);
     if (left !== undefined) run.stays.push(leftProblem(left));
     return replays;
@@ -658,9 +660,13 @@ async function proofsBefore(run: Run, inputs: ReviewInputs): Promise<readonly Re
   const earlier = previous.flatMap((record) => record.replays ?? []);
   const written = new Map(previous.map((record) => [record.envelope.round, record.envelope.head]));
   const ran: Replay[] = [];
-  for (const [head, proofs] of neverRun(open, written, earlier)) ran.push(...(await proofsOf(run, envelope, head, proofs)));
+  for (const [head, proofs] of neverRun(open, written, earlier)) {
+    // The merge base is that of the old head: the correction may have merged `main`.
+    const then = previous.find((record) => record.envelope.head === head)?.envelope;
+    if (then !== undefined) ran.push(...(await proofsOf(run, then, proofs)));
+  }
   const corrections = correctionProofs(open, answersOf(inputs), [...earlier, ...ran], envelope.head);
-  return [...ran, ...(await proofsOf(run, envelope, envelope.head, corrections))];
+  return [...ran, ...(await proofsOf(run, envelope, corrections))];
 }
 
 /** After the sessions: the proofs of the new findings and of the withdrawals, on this head. */
@@ -669,7 +675,7 @@ async function proofsAfter(run: Run, inputs: ReviewInputs, review: Review, previ
   const found = review.findings.flatMap((finding) => findingProof(finding) ?? []);
   const earlier = [...previous.flatMap((record) => record.replays ?? []), ...(run.before ?? [])];
   const withdrawals = withdrawalProofs(previous.at(-1)?.open ?? [], review.rechecks ?? [], earlier);
-  return proofsOf(run, envelope, envelope.head, [...found, ...withdrawals]);
+  return proofsOf(run, envelope, [...found, ...withdrawals]);
 }
 
 /** One attempt: the folder in the box, the lines of the journal around the session, and what it gave. */

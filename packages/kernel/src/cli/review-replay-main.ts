@@ -2,11 +2,12 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { baseCanRun, proofResult, type ReplayRequest } from "../check/review-proof.ts";
 import type { ReplayRun } from "../check/review-shape.ts";
+import { removeTempDir } from "../engine/sandbox-paths.ts";
 import { makeCommandTempDir, removeCommandTempDir, runSandboxed } from "../loop/sandboxed.ts";
 
 export interface ReplayLimits {
@@ -54,14 +55,20 @@ async function putBack(copy: string, base: string, paths: readonly string[]): Pr
   }
 }
 
-/** Each file and link of the copy with what it holds, but for the dependencies and what git keeps. */
+/** What a file holds, and whether its owner may run it: the only part of a mode that a commit keeps. */
+async function fileState(path: string): Promise<string> {
+  const { mode } = await lstat(path);
+  return `${(mode & 0o100) === 0 ? "file" : "program"} ${createHash("sha256").update(await readFile(path)).digest("hex")}`;
+}
+
+/** Each file and link of the copy with its state, but for the dependencies and what git keeps. */
 async function contents(copy: string, folder = copy, found = new Map<string, string>()): Promise<Map<string, string>> {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     if (entry.name === ".git" || entry.name === "node_modules") continue;
     const path = join(folder, entry.name);
     if (entry.isDirectory()) await contents(copy, path, found);
     else if (entry.isSymbolicLink()) found.set(relative(copy, path), `-> ${await readlink(path)}`);
-    else if (entry.isFile()) found.set(relative(copy, path), createHash("sha256").update(await readFile(path)).digest("hex"));
+    else if (entry.isFile()) found.set(relative(copy, path), await fileState(path));
   }
   return found;
 }
@@ -73,10 +80,16 @@ interface Ran {
   readonly over_limit: boolean;
 }
 
+/** Removes what a command wrote, also when it left a process that still writes or a folder that is read only. */
+async function removeWritten(path: string): Promise<void> {
+  await removeCommandTempDir(path);
+  await removeTempDir(path);
+}
+
 /** One command at the root of the copy, with an empty `$TMPDIR`. A sandbox that refuses it is a failure of the box. */
 async function shell(command: string, copy: string, parent: string, limits: ReplayLimits): Promise<Ran> {
   const tmp = join(parent, "tmp");
-  await rm(tmp, { recursive: true, force: true });
+  await removeWritten(tmp);
   await mkdir(tmp);
   const options = { root: CHECKOUT, noGit: true, timeoutMs: limits.seconds * 1000, limit: limits.bytes, scratch: tmp, env: { TMPDIR: tmp } } as const;
   const result = await runSandboxed("bash -c", [command], copy, options);
@@ -99,7 +112,8 @@ async function inCopy({ folder, base, limits = LIMITS }: ReplayInput, { command,
   } else if (state !== "head") {
     const before = await contents(copy);
     const repaired = await shell(state.change, copy, parent, limits);
-    const after = await contents(copy);
+    const after = await contents(copy).catch(() => undefined);
+    if (after === undefined) return notRun(`the change of the state left a file or a folder that cannot be read\n${repaired.output}`);
     const changed = [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path));
     const { files = changed } = state;
     if (repaired.exit !== 0 || repaired.timed_out || repaired.over_limit || !changed.some((path) => files.includes(path))) {
@@ -121,7 +135,7 @@ export async function replayRuns(input: ReplayInput): Promise<readonly ReplayRun
     try {
       results.push(await inCopy(input, run, parent));
     } finally {
-      await removeCommandTempDir(parent);
+      await removeWritten(parent);
     }
   }
   return results;
