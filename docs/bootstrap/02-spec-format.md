@@ -339,6 +339,11 @@ Two fields come from REQ-056:
 
 One field comes from REQ-057: `warnings`, in a record of `gates.jsonl`, present only when not empty. It has the form of `problems` and never changes `result`.
 
+Two fields come from REQ-072, both present only when there is something to say:
+
+- `rate_limit`, in a record of `runs.jsonl`: the usage windows that the engine reported during the run, a list of `{ "window", "utilization", "resets_at" }`. `utilization` and `resets_at` may be `null`. A run without the field says nothing about the limits: they are unknown, not absent.
+- `closes`, in a record of `corrections.jsonl`: the id of the entry of the error ledger that the correction closes (`fx story correct --closes`).
+
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored, has mode `0700`, and loses its files older than 30 days when an agent run starts.
 
 ## Scheduler files (from lot 2.11)
