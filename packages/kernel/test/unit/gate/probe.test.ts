@@ -1,5 +1,10 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { nodeFs } from "../../../src/cli/node-fs.ts";
 import { runGate } from "../../../src/gate/run.ts";
+import type { SpecFs } from "../../../src/spec/fs.ts";
 import type { RecordedProblem } from "../../../src/state/records.ts";
 import { memoryFs } from "../../support/memory-fs.ts";
 
@@ -48,23 +53,45 @@ function checklist(stage: string, items: readonly string[]): string {
   return ["format: 1", `stage: ${stage}`, "target: REQ-010", "items:", ...items.flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${REQ}/request.md#stories`]), ""].join("\n");
 }
 
-/** The problems the probe rule adds to the request's gate; the security ones have their own tests. */
-async function probeProblems(request: Request): Promise<RecordedProblem[]> {
-  const files = {
+function requestFiles(request: Request): Record<string, string> {
+  return {
     ".factory/project.yaml": "format: 1\ncomponents:\n  kernel: {}\n",
     [`${REQ}/request.md`]: requestText(request),
     [`${REQ}/checklists/specs.yaml`]: checklist("specs", SPECS_ITEMS),
     [`${REQ}/checklists/acceptance.yaml`]: checklist("acceptance", ACCEPTANCE_ITEMS),
     ...request.files,
   };
-  const fs = memoryFs(Object.fromEntries(Object.entries(files).map(([path, text]) => [`${ROOT}/${path}`, text])));
-  const outcome = await runGate({ root: ROOT, stage: request.stage ?? "specs", target: "REQ-010", fs, records: [], level: "L1", at: "2026-12-26T10:00:00.000Z" });
+}
+
+/** The problems the probe rule adds to the request's gate; the security ones have their own tests. */
+async function gateProblems(root: string, fs: SpecFs, stage: "specs" | "acceptance" = "specs"): Promise<RecordedProblem[]> {
+  const outcome = await runGate({ root, stage, target: "REQ-010", fs, records: [], level: "L1", at: "2026-12-26T10:00:00.000Z" });
   if (outcome.kind !== "done") throw new Error(`no checklist: ${outcome.checklist}`);
   return outcome.record.problems.filter((problem) => problem.code.startsWith("PROBE_"));
 }
 
+async function probeProblems(request: Request): Promise<RecordedProblem[]> {
+  const files = Object.entries(requestFiles(request)).map(([path, text]) => [`${ROOT}/${path}`, text]);
+  return gateProblems(ROOT, memoryFs(Object.fromEntries(files) as Record<string, string>), request.stage);
+}
+
 async function codes(request: Request): Promise<string[]> {
   return (await probeProblems(request)).map((problem) => problem.code);
+}
+
+/** The codes of a request on the real disk, where `probe.md` can be a symbolic link to `linkTo`. */
+async function diskCodes(request: Request, linkTo?: string): Promise<string[]> {
+  const root = await mkdtemp(join(tmpdir(), "fx-probe-"));
+  try {
+    for (const [path, text] of Object.entries(requestFiles(request))) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+    if (linkTo !== undefined) await symlink(linkTo, join(root, PROBE));
+    return (await gateProblems(root, nodeFs)).map((problem) => problem.code);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }
 
 describe("REQ-066/S-4 the probe of a request", () => {
@@ -98,6 +125,11 @@ describe("REQ-066/S-4 the probe of a request", () => {
       { notes: "Probe: probe..md", files: { [`${REQ}/probe..md`]: "It works.\n" } },
     ];
     for (const request of cases) expect(await codes(request), JSON.stringify(request)).toEqual(["PROBE_FILE_MISSING"]);
+
+    const notes = "**Probe**: probe.md";
+    expect(await diskCodes({ notes, files: { [PROBE]: "It works.\n" } }), "a real file on the disk").toEqual([]);
+    const linked = await diskCodes({ notes, files: { [`${REQUESTS}/probe.md`]: "Notes of another request.\n" } }, "../probe.md");
+    expect(linked, "probe.md is a link to ../probe.md").toEqual(["PROBE_FILE_MISSING"]);
   });
 
   it("REQ-066/S-4/AC-1 a good file or a good reason passes, and only the specs stage of W3 to W6 is checked", async () => {
