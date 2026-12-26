@@ -154,3 +154,11 @@ export function readFacts(checkouts: readonly FactsCheckout[], project: string, 
   }
   return undefined;
 }
+
+/** Those of these stories that no listed checkout has, in a request whose facts are read. */
+export function missingStories(checkouts: readonly FactsCheckout[], project: string, request: string, stories: readonly string[]): string[] {
+  const read = readFacts(checkouts, project, request);
+  if (read === undefined || "reason" in read || checkouts.some(({ path }) => pathLinks(path).length > 0)) return [];
+  const trees = checkouts.flatMap((checkout) => [commitTree(checkout), workingTree(checkout)]);
+  return stories.filter((story) => trees.every((tree) => tree.entry(`.factory/requests/${request}/stories/${story}.md`) === undefined));
+}

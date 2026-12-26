@@ -17,6 +17,7 @@ import {
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
+import type { LedgerRows } from "../rules/boundary.ts";
 import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
 import { lockProblems } from "../rules/socket.ts";
@@ -125,6 +126,8 @@ export interface CoreDatabase {
   usageRows(): Read<{ readonly projects: readonly UsageProject[] }>;
   /** The rows of `usageRows` with those of `imports`, read in one transaction. */
   alertRows(): Read<{ readonly projects: readonly UsageProject[]; readonly imports: readonly ImportRow[] }>;
+  /** The rows of `alertRows` with the records of the error ledger, read in one transaction. */
+  errorRows(): Read<{ readonly projects: readonly UsageProject[]; readonly imports: readonly ImportRow[]; readonly records: LedgerRows }>;
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
   applyLive(change: LiveChange): ApplyLiveResult;
@@ -581,6 +584,20 @@ function readUsage(database: DatabaseSync): UsageProject[] {
   }));
 }
 
+function readLedger(database: DatabaseSync, projects: readonly UsageProject[]): LedgerRows {
+  const rows = (kind: RecordKind) =>
+    projects.flatMap(({ project }) =>
+      (readRecords(database, { project, kind, target: null, before: null, limit: null }) ?? []).map(({ text }) => ({ project, text })),
+    );
+  return {
+    runs: projects.flatMap(({ project, runs }) => runs.map(({ text }) => ({ project, text }))),
+    gates: rows("gates"),
+    overrides: rows("overrides"),
+    corrections: rows("corrections"),
+    steps: rows("steps"),
+  };
+}
+
 function readImports(database: DatabaseSync): ImportRow[] {
   // The schema holds these types.
   return database
@@ -589,13 +606,18 @@ function readImports(database: DatabaseSync): ImportRow[] {
     .map((row) => ({ ...row }) as unknown as ImportRow);
 }
 
-type ReadOperation = "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows" | "alertRows";
+type ReadOperation = "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows" | "alertRows" | "errorRows";
 
 function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, ReadOperation> {
   return {
     copyView: () => reading(database, path, (view) => view),
     usageRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database) })),
     alertRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database), imports: readImports(database) })),
+    errorRows: () =>
+      reading(database, path, (view) => {
+        const projects = readUsage(database);
+        return { view, projects, imports: readImports(database), records: readLedger(database, projects) };
+      }),
     projectRows: () => reading(database, path, (view) => ({ view, projects: readProjects(database) })),
     targetRows: ({ project }) => reading(database, path, (view) => ({ view, targets: readTargets(database, project) })),
     recordRows: (query) => reading(database, path, (view) => ({ view, records: readRecords(database, query) })),

@@ -11,6 +11,8 @@ export interface Command {
   readonly arguments: readonly string[];
   /** True for a command that takes `--digest` and `--since`. */
   readonly digest?: boolean;
+  /** True for a command that takes `--open`. */
+  readonly open?: boolean;
 }
 
 export interface Digest {
@@ -19,7 +21,7 @@ export interface Digest {
 }
 
 export type CommandLine =
-  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[]; readonly digest?: Digest }
+  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[]; readonly digest?: Digest; readonly open?: true }
   | { readonly ok: false; readonly json: boolean; readonly problem: Problem };
 
 export interface Outcome {
@@ -39,7 +41,7 @@ export interface Output {
 /** The codes of wrong usage and of an internal error (CODE-002). */
 const STATUS_TWO = new Set(["USAGE", "INTERNAL"]);
 
-const OPTIONS = new Set(["--json", "--data", "--digest", "--since"]);
+const OPTIONS = new Set(["--json", "--data", "--digest", "--since", "--open"]);
 /** The options that the next argument belongs to. */
 const VALUED = new Set(["--data", "--since"]);
 const ISO_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -89,7 +91,9 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
   const digest = seen.has("--digest");
   if ((digest || since !== null) && command.digest !== true) return usage(`${name} takes no --digest and no --since`);
   if (since !== null && !digest) return usage("--since needs --digest");
-  return { ok: true, name, json, data, values, ...(digest ? { digest: { since } } : {}) };
+  const open = seen.has("--open");
+  if (open && command.open !== true) return usage(`${name} takes no --open`);
+  return { ok: true, name, json, data, values, ...(digest ? { digest: { since } } : {}), ...(open ? { open } : {}) };
 }
 
 /** The command an argument list names, also when the list is refused. */
@@ -104,7 +108,7 @@ export function internalProblem(errorCode: unknown): Problem {
 }
 
 /** Text from outside, such as a file name, as one line that cannot drive a terminal. */
-function printable(text: string): string {
+export function printable(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`);
 }
 
@@ -538,4 +542,142 @@ export function parseStacks(text: string): Readonly<Record<string, string>> | nu
       return word(name) === null || stack === null ? [] : [[name, stack]];
     }),
   );
+}
+
+/** A line of the copy with its project. */
+export interface LedgerRow {
+  readonly project: string;
+  readonly text: string;
+}
+
+export interface LedgerRows {
+  readonly runs: readonly LedgerRow[];
+  readonly gates: readonly LedgerRow[];
+  readonly overrides: readonly LedgerRow[];
+  readonly corrections: readonly LedgerRow[];
+  readonly steps: readonly LedgerRow[];
+}
+
+interface LedgerRecord {
+  readonly project: string;
+  /** The first 12 characters of the sha256 of the line. */
+  readonly hash: string;
+  readonly at: string;
+  readonly target: string;
+}
+
+export interface LedgerRun extends LedgerRecord {
+  readonly run_id: string | null;
+  /** As written, only to be compared: it is never printed. */
+  readonly step: string | null;
+  readonly agent: string;
+  readonly model: string | null;
+  readonly status: string;
+  readonly code: string | null;
+}
+
+export interface LedgerGate extends LedgerRecord {
+  readonly stage: string;
+  readonly result: string;
+  readonly overridden: boolean;
+  readonly code: string | null;
+}
+
+export interface LedgerOverride extends LedgerRecord {
+  readonly stage: string;
+}
+
+export interface LedgerCorrection extends LedgerRecord {
+  readonly cause: string;
+  readonly commit: string | null;
+  /** Null without `closes`. */
+  readonly closes: string | null;
+}
+
+export interface LedgerStep extends LedgerRecord {
+  readonly step: string;
+  readonly kind: string | null;
+  readonly code: string | null;
+  readonly run_id: string | null;
+  /** The class of each finding, in their order. */
+  readonly findings: readonly string[];
+}
+
+export interface LedgerRecords {
+  readonly runs: readonly LedgerRun[];
+  readonly gates: readonly LedgerGate[];
+  readonly overrides: readonly LedgerOverride[];
+  readonly corrections: readonly LedgerCorrection[];
+  readonly steps: readonly LedgerStep[];
+}
+
+const COMMIT_NAME = /^[0-9a-f]{7,64}$/i;
+
+function firstCode(problems: unknown): string | null {
+  if (!Array.isArray(problems)) return null;
+  for (const item of problems as readonly unknown[]) {
+    const code = isMap(item) ? shaped(item["code"], CODE) : null;
+    if (code !== null) return code;
+  }
+  return null;
+}
+
+function ledgerList<T>(rows: readonly LedgerRow[], parseFields: (row: RecordRow, fields: Json) => T | null): (LedgerRecord & T)[] {
+  return rows.flatMap(({ project, text }) => {
+    const fields = fieldsOfRow({ id: 0, at: "", target: null, text, onMain: false });
+    const { at, target } = fields;
+    if (!isTime(at) || !isText(target)) return [];
+    const parsed = parseFields({ id: 0, at, target, text, onMain: false }, fields);
+    const hash = createHash("sha256").update(text).digest("hex").slice(0, 12);
+    return parsed === null ? [] : [{ ...parsed, project, hash, at, target }];
+  });
+}
+
+/** The fields of the records that the ledger reads; no free text. */
+export function parseLedger(rows: LedgerRows): LedgerRecords {
+  return {
+    // A run or a gate is an error also without the measures and lists that the views need.
+    runs: ledgerList(rows.runs, (_, fields) => {
+      const { step, reason } = fields;
+      return {
+        run_id: shaped(fields["run_id"], RUN_ID),
+        step: isText(step) ? step : null,
+        agent: nameOf(fields["agent"]) ?? "unknown",
+        status: nameOf(fields["status"]) ?? "unknown",
+        model: word(fields["requested_model"]),
+        code: isMap(reason) ? word(reason["code"]) : null,
+      };
+    }),
+    gates: ledgerList(rows.gates, (_, fields) => {
+      const stage = word(fields["stage"]);
+      const result = word(fields["result"]);
+      const { overridden, problems } = fields;
+      if (stage === null || result === null || typeof overridden !== "boolean") return null;
+      return { stage, result, overridden, code: firstCode(problems) };
+    }),
+    overrides: ledgerList(rows.overrides, (_, fields) => {
+      const stage = word(fields["stage"]);
+      return stage === null ? null : { stage };
+    }),
+    corrections: ledgerList(rows.corrections, (_, fields) => {
+      const { closes } = fields;
+      return {
+        cause: word(fields["cause"]) ?? "unknown",
+        commit: shaped(fields["commit"], COMMIT_NAME),
+        closes: closes === undefined || closes === null ? null : typeof closes === "string" ? closes : "",
+      };
+    }),
+    steps: ledgerList(rows.steps, (row, fields) => {
+      const step = parseStep(row);
+      if (step === null) return null;
+      const { findings } = fields;
+      return {
+        step: step.step,
+        kind: step.kind,
+        run_id: step.run_id,
+        code: firstCode(fields["problems"]),
+        findings: Array.isArray(findings) ? findings.map((item: unknown) => (isMap(item) ? word(item["class"]) : null) ?? "unknown") : [],
+      };
+    }),
+  };
 }
