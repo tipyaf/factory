@@ -334,7 +334,7 @@ What the reliance on a request check gives up:
 
 - Source: `packages/kernel/src/cli/commands/review.ts`. Added 2026-12-24 (REQ-068, lot 3.15).
 - Purpose: the review of a pull request, with a verdict computed by a script. A person or a session writes a file of findings; `fx` chooses what must be read, checks each statement of the file, computes the verdict and keeps the record. The text that the reviewer follows is `packages/kernel/playbooks/pull-request-review/review.md`, read from `main`; the form of the file is `findings.schema.json` beside it.
-- Not built yet: the session that reviews, the proofs run again and the measure (REQ-070), and the use of the result (REQ-069). REQ-070 is specified, in `.factory/requests/REQ-070/`. REQ-069 is a draft outside the repository: it enters with its own pull request, right before its build. Until then a person starts the session, and the merge gate reads no record of `fx review`. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
+- Built with REQ-070: `run`, which does the whole review in the factory box, and the proofs that the kernel runs again. Not built yet: the measure of two versions of the review (REQ-070/S-4), and the use of the result (REQ-069). REQ-069 is a draft outside the repository: it enters with its own pull request, right before its build. Until then the merge gate reads no record of `fx review`, and a GO of `run` is no permission to merge. The script `review-in-box.sh`, named by the request, lives outside the repository, with the notes of the orchestrator.
 
 | Action | Effect |
 |---|---|
@@ -345,9 +345,16 @@ What the reliance on a request check gives up:
 | `accept --pr <n> --head <sha> --finding <id> --print <fingerprint> --changed-by-me yes\|no --reason <text>` | Accepts a medium or low finding. |
 | `decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> \| --file <path> \| --one-more-round) --name <name> --reason <text>` | The user lets a finding or an unread file pass, or allows a fourth round. |
 | `status --pr <n> [--head <sha>]` | The rounds, the verdict of now, and each open finding with its fingerprint. |
+| `run --pr <n> --head <sha>` | The whole review: `prepare`, the session in the box, the proofs, `check`, the record. It starts on the machine that holds the records. |
 | `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. |
 
-**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr` and `answer` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run` and `answer` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+
+**`fx review run`** reads the section `review` of `.factory/project.yaml` on `origin/main` ([configuration.md](configuration.md)). It needs the box (`limactl shell`), and it costs money: one session at most `session_usd`, one run at most `total_usd`, with the reserve that a session can pass its ceiling by one answer.
+- The session gets a new folder in the box, removed at the end: a clone with the merge base and the head only, the inputs, and for a review of kind `code` the head with its dependencies. The files that the kernel puts in the box come from `origin/main`, never from the change. It has no network but the one of its model, no home folder, and no description until it wrote its guarantees.
+- A session that was cut goes on in a new one, twice at most in a run, without using a round. A model that declined, or a session that failed, gives no verdict (exit code 2) and uses no round.
+- **The proofs.** After the session, the kernel runs the command of each finding twice in the box, as the head is and without the defect. The proof is accepted only when the first shows the defect and the second does not; otherwise the finding is `plausible`. From round 2 on, a finding with an accepted proof is `closed` only when that proof is `gone` on the new head, another one only on a line of a file that changed since, and a high one is withdrawn only on a proof that the kernel ran. A review by hand runs no proof, so it cannot close a finding that has one.
+- `scripts/merge.ts` still asks for the report `verify-pr-<number>.md`, and knows nothing of this record.
 
 **The verdict** is `GO`, `NO-GO` or `DECIDED-BY-USER`. Five reasons give a NO-GO: an open finding above `low`, a file left unread, a file that no log shows, a broken state record, and a session that did not finish or whose log was not given. No decision lifts the last two. A high finding or an unread file that the user let pass gives `DECIDED-BY-USER`, never `GO`; a medium finding that the user let pass counts as accepted, and gives `GO`.
 
@@ -355,9 +362,9 @@ What the reliance on a request check gives up:
 
 | Exit code | When |
 |---|---|
-| 0 | `check` and `status` with GO or DECIDED-BY-USER; any other action that did its work |
-| 1 | `check` and `status` with NO-GO; `lint` on a file with a fault; `REVIEW_ANSWER`, `REVIEW_PRINT`, `REVIEW_DECISION`, `REVIEW_USER_ONLY`, `REVIEW_ACCEPT_OWN`, `REVIEW_DONE`, `REVIEW_ROUNDS_USED` and the codes of the actor |
-| 2 | every other code, a file that `check` cannot use, and `status` when there is no verdict |
+| 0 | `check`, `run` and `status` with GO or DECIDED-BY-USER; any other action that did its work |
+| 1 | `check`, `run` and `status` with NO-GO; `lint` on a file with a fault; `REVIEW_ANSWER`, `REVIEW_PRINT`, `REVIEW_DECISION`, `REVIEW_USER_ONLY`, `REVIEW_ACCEPT_OWN`, `REVIEW_DONE`, `REVIEW_ROUNDS_USED` and the codes of the actor |
+| 2 | every other code, a file that `check` or `run` cannot use, and `run` and `status` when there is no verdict |
 
 | Code | Cause |
 |---|---|
@@ -367,6 +374,13 @@ What the reliance on a request check gives up:
 | `REVIEW_ATTEMPT` | no attempt waits for a record at this head: run `prepare` |
 | `REVIEW_ANSWER` | an open finding has no answer for this head, or an answer does not hold |
 | `REVIEW_DONE`, `REVIEW_ROUNDS_USED` | this head has its GO already; the three rounds are used |
+| `REVIEW_SETTINGS` | the section `review` of `.factory/project.yaml` on `origin/main` is absent or wrong; nothing was prepared |
+| `REVIEW_MODEL` | another model than the one asked answered: the session does not count |
+| `REVIEW_GUARANTEE` | the file lacks a guarantee that the session wrote before it saw the description |
+| `REVIEW_CLOSE` | a finding is `closed` without a proof that is `gone` on this head |
+| `REVIEW_WITHDRAW` | a high finding is withdrawn without a sound proof: it stays open |
+| `REVIEW_SET_PRESENT`, `REVIEW_CLONE` | the clone in the box holds an object of the branch `review-set`; it has a ref, a remote or another store |
+| `REVIEW_LEFT` | the folder of the review stays in the box: remove it by hand. The verdict does not change |
 
 ## `fx runs`
 
