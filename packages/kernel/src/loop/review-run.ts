@@ -88,6 +88,7 @@ import { commitPack, fetchMissing, forbiddenObjects, ghText, kernelFiles, MAIN, 
 
 const PROJECT = ".factory/project.yaml";
 const REMOVE_TRIES = 2;
+const SIGNAL = "the command was stopped by a signal";
 
 /** What a step gives, or a stop with its problems. */
 export function sound<T extends object>(result: T | { readonly problems: readonly Problem[] }, exit: number = 2): T {
@@ -181,6 +182,8 @@ export interface Judged {
   readonly schemaText: string;
   readonly review: Review;
   readonly open: ReadonlyMap<string, OpenFinding>;
+  /** A problem for each finding withdrawn without a sound proof; the review counts all the same. */
+  readonly withdrawn: readonly Problem[];
   readonly logs: readonly string[];
   readonly seen: Seen;
 }
@@ -214,19 +217,22 @@ export async function judge(root: string, inputs: ReviewInputs, text: string, pa
   const schemaText = schemaOf(inputs);
   let review: Review;
   let open: ReadonlyMap<string, OpenFinding>;
+  let stands: readonly string[];
   try {
     review = shaped(JSON.parse(schemaText), "review", text, path) as Review;
     open = await examined(root, envelope, review, path, earlier);
     const closed = closingOf(inputs, review, earlier, after);
     if (closed !== undefined && closed.problems.length > 0) throw new Stop(closed.problems.map((item) => ({ ...item, path })));
-    open = settledOpen(open, earlier.previous.at(-1)?.open ?? [], closed?.stands ?? [], closed?.replays ?? after);
+    stands = closed?.stands ?? [];
+    open = settledOpen(open, earlier.previous.at(-1)?.open ?? [], stands, closed?.replays ?? after);
   } catch (error) {
     throw error instanceof Stop ? new Stop(error.problems) : error;
   }
   const logs = await readLogs();
   const seen = displayed({ logs, files: review.files, changed: await changedLines(root, envelope) });
   if ("problems" in seen) throw new Stop(seen.problems);
-  return { envelope, schemaText, review, open, logs, seen };
+  const withdrawn = stands.map((id) => problem("REVIEW_WITHDRAW", `${id}: a high finding is withdrawn without a sound proof: it stays open`, 1));
+  return { envelope, schemaText, review, open, withdrawn, logs, seen };
 }
 
 /** Keeps a record, its report, its logs and its schema, and writes its line. */
@@ -482,7 +488,7 @@ async function session(run: Run, box: Prepared, inputs: ReviewInputs, model: str
   try {
     const { input, start } = await sessionInput(run, folder, inputs, left);
     await putSession(ports, folder, input, start);
-    if (run.interrupted) return notStarted("the command was stopped by a signal");
+    if (run.interrupted) return notStarted(SIGNAL);
     const paths = {
       repo: posix.join(folder.path, "repo"),
       input: posix.join(folder.path, "input"),
@@ -539,7 +545,7 @@ async function attempted(run: Run, inputs: ReviewInputs, model: string, left: Le
     }
   }
   const first = run.first ?? left;
-  run.why = run.interrupted ? "the command was stopped by a signal" : ended.why;
+  run.why = run.interrupted ? SIGNAL : ended.why;
   run.sessions.push({ pass: 1, attempt: number, state, cost_usd: ended.cost_usd, model: ended.model });
   run.attempts.push({ attempt: number, state, model, cost_usd: ended.cost_usd, gave, left: leftAfter({ first, joined: run.joined, state, kept: run.kept }) });
 }
@@ -760,18 +766,24 @@ const unrecorded = (run: Run, stopped: string | null, by: "runner" | "review", p
   problems: [...problems, ...run.stays],
 });
 
-/** The record of the joined file, checked as a whole, written when the pull request and the journal have not moved. */
-async function recordOf(run: Run): Promise<ReviewRecord> {
+interface Recorded {
+  readonly record: ReviewRecord;
+  readonly withdrawn: readonly Problem[];
+}
+
+/** The record of the joined file, checked as a whole, written when the pull request and the journal have not moved; `undefined` after a signal during its proofs. */
+async function recordOf(run: Run): Promise<Recorded | undefined> {
   const { root, input: { target }, folder: kept, inputs, joined, logs } = run;
   if (inputs === undefined || joined === null) throw stop("REVIEW_FILE", "no session gave a file");
   const previous = kept === undefined ? [] : earlierRecords(await journalOf(kept));
   const after = await proofsAfter(run, inputs, joined, previous);
+  if (run.interrupted) return undefined;
   const judged = await judge(root, inputs, JSON.stringify(joined), "joined.json", () => Promise.resolve(logs), { previous, answers: answersOf(inputs) }, after);
-  const { envelope, review, open, seen } = judged;
+  const { envelope, review, open, withdrawn, seen } = judged;
   const replays = [...(run.before ?? []), ...after];
   const asked = { format: 1, envelope, review, open: [...open.values()], seen, made_by: "run", sessions: run.sessions, replays, model: run.answered } as const;
   const computed = decide({ envelope, review, open, seen, decisions: [], previous });
-  if (kept === undefined || "trial" in target) return { ...asked, result: computed };
+  if (kept === undefined || "trial" in target) return { record: { ...asked, result: computed }, withdrawn };
   sound(await readPullRequest(root, target.pr, target.head));
   return writingWhenFree(kept, async (journal) => {
     const last = journal.entries.findLast((entry) => entry.kind === "attempt");
@@ -781,7 +793,7 @@ async function recordOf(run: Run): Promise<ReviewRecord> {
     }
     const record: ReviewRecord = { ...asked, result: resultOfNew({ ...asked, result: computed }, journal.entries) };
     await writeRecord(journal, record, judged);
-    return record;
+    return { record, withdrawn };
   });
 }
 
@@ -802,8 +814,10 @@ async function sessions(run: Run): Promise<ReviewOutcome> {
       const problems = unusable || !limit || run.joined === null ? run.faults : await joinedProblems(run);
       return unrecorded(run, stopped ?? run.why, run.interrupted || last === "failed" ? "runner" : "review", problems);
     }
-    const record = await recordOf(run);
-    return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: run.stays };
+    const recorded = await recordOf(run);
+    if (recorded === undefined) return unrecorded(run, SIGNAL, "runner", []);
+    const { record, withdrawn } = recorded;
+    return { record, stopped, stopped_by: null, sessions: run.sessions, cost_usd: spent(run), problems: [...withdrawn, ...run.stays] };
   }
 }
 
@@ -859,9 +873,7 @@ export async function runInput(root: string, pr: number, head: string): Promise<
   const documents = sound(reviewSettings(section, "documents"));
   const code = sound(reviewSettings(section, "code"));
   const facts = factsText([], (value) => value);
-  const { inputs } = await nextInputs(root, await journalOf(folder), { pr, head, title: pull.title, description: pull.body, facts, settings: null }).catch((error: unknown) => {
-    throw error instanceof Stop ? new Stop(error.problems) : error;
-  });
+  const { inputs } = await nextInputs(root, await journalOf(folder), { pr, head, title: pull.title, description: pull.body, facts, settings: null });
   const [own, other] = inputs.envelope.review_kind === "code" ? [code, documents] : [documents, code];
   const { model, effort, minutes, session_usd, total_usd } = own;
   const limits = { minutes, session_usd, total_usd, other_model: other.model === model ? null : other.model };

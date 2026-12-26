@@ -263,19 +263,19 @@ async function recorded(values: Values): Promise<Done> {
     const inputs = await rebuilt(root, journal, attempt);
     const previous = earlierRecords(journal);
     const judged = await judge(root, inputs, text, path, () => logTexts(logPaths), { previous, answers: answersOf(inputs) });
-    const { envelope, review, open, seen } = judged;
+    const { envelope, review, open, withdrawn, seen } = judged;
     const asked = { format: 1, envelope, review, open: [...open.values()], seen, ...BY_HAND } as const;
     const counted = resultOfNew({ ...asked, result: decide({ envelope, review, open, seen, decisions: [], previous }) }, journal.entries);
     await writeRecord(journal, { ...asked, result: counted }, judged);
-    return verdictDone(envelope, counted);
+    return verdictDone(envelope, counted, withdrawn);
   });
 }
 
-function verdictDone(envelope: ReviewRecord["envelope"], result: ReviewResult, keys: Readonly<Record<string, unknown>> = {}): Done {
+function verdictDone(envelope: ReviewRecord["envelope"], result: ReviewResult, problems: readonly Problem[] = [], keys: Readonly<Record<string, unknown>> = {}): Done {
   return {
     exit: result.verdict === "NO-GO" ? EXIT.problems : EXIT.ok,
-    text: `${[verdictLine(envelope, result), ...blockingLines(result)].join("\n")}\n`,
-    keys: { result, ...keys },
+    text: `${[verdictLine(envelope, result), ...blockingLines(result), ...problems.map(problemText)].join("\n")}\n`,
+    keys: { problems, result, ...keys },
   };
 }
 
@@ -284,12 +284,8 @@ async function reviewed(values: Values, ports: ReviewPorts): Promise<Done> {
   const [pr, head] = [pullNumber(values), required(values, "head")];
   const root = process.cwd();
   const { record, stopped, cost_usd, problems } = await runReview(root, await runInput(root, pr, head), ports);
-  const said = problems.map(problemText);
-  if (record !== null) {
-    const done = verdictDone(record.envelope, record.result, { problems, stopped, cost_usd });
-    return { ...done, text: [done.text, ...said.map((line) => `${line}\n`)].join("") };
-  }
-  const lines = [...said, `no verdict${stopped === null ? "" : `: ${harmless(stopped)}`}`];
+  if (record !== null) return verdictDone(record.envelope, record.result, problems, { stopped, cost_usd });
+  const lines = [...problems.map(problemText), `no verdict${stopped === null ? "" : `: ${harmless(stopped)}`}`];
   return { exit: EXIT.usage, text: `${lines.join("\n")}\n`, keys: { problems, result: null, stopped, cost_usd } };
 }
 

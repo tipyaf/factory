@@ -197,13 +197,15 @@ export const FAILED_CHECK = "check-31: completed failure";
 
 /** Makes the stub of `gh` answer for the checks of the head, 30 a page when no other size is asked, as GitHub does. */
 export async function manyChecks(repo: PullRepo): Promise<void> {
+  const checks = [...Array.from({ length: 30 }, (_, index) => `check-${String(index + 1)}: completed success`), FAILED_CHECK];
+  await writeFile(repo.path("checks.json"), JSON.stringify(checks));
   const start = "const args = process.argv.slice(2);";
   const api = [
     start,
     'if (args[0] === "api" && args.join(" ").includes("check-runs")) {',
     '  const asked = (name, usual) => Number(new RegExp("\\\\b" + name + "=(\\\\d+)").exec(args.join(" "))?.[1] ?? usual);',
     '  const [size, page] = [Math.min(asked("per_page", 30), 100), asked("page", 1)];',
-    `  const checks = [...Array(30).keys()].map((index) => "check-" + (index + 1) + ": completed success").concat(${JSON.stringify(FAILED_CHECK)});`,
+    '  const checks = JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "checks.json"), "utf8"));',
     '  console.log((args.includes("--paginate") ? checks : checks.slice((page - 1) * size, page * size)).join("\\n"));',
     "  process.exit(0);",
     "}",

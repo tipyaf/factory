@@ -19,9 +19,10 @@ import { replayInCopies, type ReplayAsked } from "./review-replay-port.ts";
  * - `lost`: the box answers no call after the one of the session;
  * - `busy`: another command holds the lock of the journal for two seconds from the end of the session;
  * - `kept once`, `kept`: the first call that removes the folder of the review fails, or each one;
- * - `no proofs`: the box rejects each call that runs proofs, and no other.
+ * - `no proofs`: the box rejects each call that runs proofs, and no other;
+ * - `stopped proofs`: a signal stops this command while the box runs its proofs, which end all the same.
  */
-export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept" | "no proofs";
+export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept" | "no proofs" | "stopped proofs";
 
 /** The line of the script that removes the whole folder of the review. */
 const REMOVES = 'rm -rf -- "$1"\n';
@@ -161,7 +162,16 @@ export function localPorts({ claude, env, calls, closed, fault, remote, kept }: 
     get: (path: string) => reach(() => getFile(path)),
     replay: (folder: string, runs: readonly ReplayAsked[]) => {
       called({ folder, files: {}, replays: runs });
-      return reach(() => (fault === "no proofs" ? Promise.reject(new Error("the box does not answer")) : replayInCopies(env, folder, runs)));
+      return reach(async () => {
+        if (fault === "no proofs") throw new Error("the box does not answer");
+        if (fault === "stopped proofs") {
+          const arrived = new Promise((resolve) => process.once("SIGTERM", resolve));
+          process.kill(process.pid, "SIGTERM");
+          // A listener of a signal does not keep the process alive; the timer does.
+          await Promise.all([arrived, wait(200)]);
+        }
+        return replayInCopies(env, folder, runs);
+      });
     },
   };
 }

@@ -169,10 +169,16 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
       expect(last["envelope"]).toMatchObject(prints);
       expect(await chainFaults(repo)).toEqual([]);
       await expectNoFolder(repo);
+
+      // This head has its GO: a refusal of the journal, and no failure of the run.
+      const done = await repo.start({ head });
+      expect(done.code, done.said).toBe(1);
+      expect(done.said).toMatch(/\bREVIEW_DONE\b/);
+      expect(await repo.sessions()).toHaveLength(3);
     });
   });
 
-  it("REQ-070/S-3/AC-4 makes a finding plausible when its proof is refused, but not when the box fails at the proofs, and runs that proof in the next round", async () => {
+  it("REQ-070/S-3/AC-4 makes a finding plausible when its proof is refused, but not when the box fails at the proofs, and records nothing when a signal stops them", async () => {
     const ran = { purpose: "finding", on_head: { result: "still there" }, on_other: { result: "still there" }, accepted: false };
     for (const [fault, status, replays] of [
       [null, "plausible", [ran]],
@@ -218,6 +224,18 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
       // The first merge base that the box gets in round 2 is the one of the old head.
       const bases = (await repo.calls()).slice(before).flatMap((call) => ("files" in call && call.files["base"] !== undefined ? [call.files["base"].trim()] : []));
       expect(bases[0]).toBe(written);
+    });
+
+    // A signal during the proofs: no verdict, and the round is not used.
+    await withRun({ acts: [finds(SOUND_PROOF), finds(SOUND_PROOF)] }, async (repo) => {
+      const outcome = await repo.start({ fault: "stopped proofs" });
+      expect(await proofsAsked(repo)).toContainEqual({ command: COMMAND, state: "head" });
+      await expectNoVerdict(repo, outcome);
+      expect(outcome.json()).toMatchObject({ result: null, stopped: "the command was stopped by a signal" });
+      await expectNoFolder(repo);
+      const again = await repo.start({ fault: null });
+      expect(again.code, again.said).toBe(1);
+      expect(await journalInShort(repo)).toEqual(["attempt 1 1", "attempt-end 1 1 finished", "attempt 1 2", "attempt-end 1 2 finished", "record 1 2"]);
     });
   });
 
@@ -324,13 +342,13 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
 
   it("REQ-070/S-3/AC-4 withdraws a high finding on a proof that breaks a file of the finding, and keeps it open for another one", async () => {
     const command = `grep -q Halve ${GUIDE_FILE}`;
+    const reading = findings().guide["proof"] as Json;
     for (const [broken, code, accepted] of [
       [NOTES_FILE, 1, false],
       [GUIDE_FILE, 0, true],
     ] as const) {
       const breaks = `echo "# Nothing" > ${broken}`;
       const recheck = { result: "withdrawn", proof: { command, exit: 0, output: "", breaks } };
-      const reading = findings().guide["proof"] as Json;
       await withRun({ acts: [finds(reading), rechecks(recheck)] }, async (repo) => {
         const refused = await repo.start();
         expect(refused.code, refused.said).toBe(1);
@@ -343,6 +361,8 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
         // The run of the break is asked for the files that the finding names.
         const asked = await proofsAsked(repo);
         expect(asked).toEqual(expect.arrayContaining([{ command, state: "head" }, { command, state: { change: breaks, files: [GUIDE_FILE] } }]));
+        const problems = outcome.json()["problems"] as Json[];
+        expect(problems.map((item) => item["code"])).toEqual(accepted ? [] : ["REVIEW_WITHDRAW"]);
         const record = await lastRecord(repo);
         expect(record).toMatchObject({
           envelope: { round: 2 },
@@ -354,5 +374,20 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
         expect(await chainFaults(repo)).toEqual([]);
       });
     }
+
+    // A check by hand runs no proof: it says the same.
+    await withRun({ acts: [finds(reading)] }, async (repo) => {
+      await repo.start();
+      const { head } = repo;
+      await answer(repo, head, { answer: "disputed", evidence: "The guide is about whole numbers." });
+      await repo.review(await prepareArgs(repo, head, "hand"));
+      const start = JSON.parse(await readFile(join(outOf(repo, "hand"), "start.json"), "utf8")) as Json;
+      const recheck = { result: "withdrawn", proof: { command, exit: 0, output: "", breaks: `echo "# Nothing" > ${GUIDE_FILE}` } };
+      const file = { ...start, ...rechecks(recheck).review, summary: "Withdrawn.", files: (start["files"] as Json[]).map(({ path }) => ({ path, ...READ })) };
+      const byHand = await repo.review(await checkArgs(repo, head, "hand", file));
+      expect(byHand.code, said(byHand)).toBe(1);
+      expect(said(byHand)).toMatch(/\bREVIEW_WITHDRAW R1-1\b/);
+      expect(await lastRecord(repo)).toMatchObject({ open: [{ finding: { id: "R1-1" }, result: "stands" }] });
+    });
   });
 });
