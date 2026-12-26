@@ -24,7 +24,7 @@ const disk = vi.hoisted(() => {
 // schedule-guard.ts uses the promises, schedule-lock.ts the callbacks.
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
-  const watched = (call: Call) => async (path: string, ...rest: unknown[]) => {
+  const watched = (call: Exclude<Call, "rmdirSync">) => async (path: string, ...rest: unknown[]) => {
     disk.before(call, path);
     try {
       return await (real[call] as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
@@ -37,7 +37,7 @@ vi.mock("node:fs/promises", async (original) => {
 
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
-  const watched = (call: Call) => (path: string, ...rest: unknown[]) => {
+  const watched = (call: Exclude<Call, "rmdirSync">) => (path: string, ...rest: unknown[]) => {
     const done = rest.pop() as (...answer: unknown[]) => void;
     disk.before(call, path);
     (real[call] as (...args: unknown[]) => void)(path, ...rest, (...answer: unknown[]) => {
