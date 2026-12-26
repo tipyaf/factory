@@ -112,5 +112,3 @@ export function hunkLines(diff: string): ChangedLines {
   }
   return { added, removed };
 }
-
-export { namedTexts, textLines } from "./review-examine.ts";

@@ -46,6 +46,7 @@
         "test/support/fake-claude.ts"
       ],
       "ignoreBinaries": [
+        "limactl",
         "shasum"
       ]
     }
