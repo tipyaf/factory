@@ -14,7 +14,7 @@ This request adds to the modules of REQ-068 and REQ-070. Pure functions are in `
 **The merge** (S-2)
 - `src/check/review-gate.ts` (new): which comparisons count, whether the gate is open, its answer.
 - `src/loop/review-gate.ts` (new): reads the setting from `main`, the records and the commits.
-- `src/loop/review-compare.ts`: exports its readers of a comparison, of the section `review` and of the two sha256 of a version; no copy of them is made.
+- `src/loop/review-compare.ts`: exports its readers of a comparison, of the section `review` and of the two sha256 of a version; no copy of them is made. Its readers of files take only a missing file for an absence.
 
 ## Interfaces
 - `replayProofs` — as in the architecture of REQ-070, with the optional `install` that its code has
@@ -65,7 +65,7 @@ Predicted files:
 - packages/kernel/src/cli/commands/review.ts
 
 ## Decisions
-- D-1 — A GO is kept when each new commit is the automatic merge of `main`, computed again with `git merge-tree` in an empty repository of its own, so that no file of attributes changes it: a line resolved by hand gives another tree. State records alone may differ, when they hold exactly the lines of both parents; the proof is made by the kernel of `main`, and made again by `gate` (cites: CODE-002)
+- D-1 — A GO is kept when each new commit is the automatic merge of `main`, computed again with `git merge-tree` in an empty repository of its own, with the attributes and the configuration of the machine, of the user and of the environment closed: a line resolved by hand gives another tree. State records alone may differ, when they hold exactly the lines of both parents; the proof is made by the kernel of `main`, and made again by `gate` (cites: CODE-002)
 - D-2 — The measure is every comparison of the whole set made with the version of now, the setting of now and the newest set, read at its worst run: another try can only make the answer stricter, and a bad run is never left aside (cites: CODE-002)
 - D-3 — A GO that the measured review did not give in every round is neither passed nor refused: today's report decides, because the new review cannot be asked again for a head that has its GO (cites: CODE-002)
 
