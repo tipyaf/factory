@@ -53,3 +53,7 @@ It is not applied back to the first measure. Known limit, said here so that nobo
 **Pinned lines.** `.factory/mutation/equivalent.yaml` pins no line of a file of these stories, and `.jscpd-baseline.json` names none of them (checked on 2026-12-26). A story that needs to move a pinned line stops and says so.
 
 **Cost.** 2 stories, forecast 13 USD (9 to 18), gates 1 to 1.5.
+
+Items this request cites: SEC-061, SEC-098.
+- SEC-061: an invalid setting is refused (S-2 AC-1), and an entry `kept` with a key more breaks the journal (S-2 AC-5). The files of a comparison are written by the kernel and read by the readers of REQ-070, that check no shape: one that cannot be used is an error, so `refused`.
+- SEC-098: `keep` runs nothing for a pull request of another repository (S-1 AC-5); `gate` runs no code of a change.
