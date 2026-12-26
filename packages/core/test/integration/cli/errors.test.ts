@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { commitToMain, core, makeCheckout, makeHome, MARKER, treeOf, write, writeState } from "../../support/import-home.ts";
@@ -116,6 +116,18 @@ describe("REQ-072/S-5 core errors", () => {
     ]);
     // The defects have one time, so their ids give the order.
     expect(entries.map(({ id }) => id)).toEqual(defects.map((record) => entryId(record)).sort());
+  });
+
+  it("REQ-066 drops no story of a checkout whose .factory is a link: a file outside it decides nothing", async () => {
+    const home = newHome();
+    const checkout = checkoutWith(home, "one", { steps: [stepRecord("REQ-010/S-9", 1, "defect", { kind: "stuck" })] });
+    commitToMain(checkout);
+    await importCheckouts(home, [checkout]);
+    expect((await errors(home)).entries.map(({ state }) => state)).toEqual(["dropped"]);
+
+    renameSync(join(checkout, ".factory"), join(home, "outside"));
+    symlinkSync(join(home, "outside"), join(checkout, ".factory"));
+    expect((await errors(home)).entries.map(({ target, state }) => [target, state])).toEqual([["REQ-010/S-9", "open"]]);
   });
 
   it("REQ-072/S-5/AC-5 --open is an option of this command alone, and an extra argument is USAGE", async () => {
