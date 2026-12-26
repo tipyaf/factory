@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { isUnderGlobs } from "../check/decisions.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -65,6 +66,9 @@ export function screenRefusal(request: string, decision: ScreenDecision): Proble
   return undefined;
 }
 
+// Rooted, so that every spelling of a path, the root component `.` included, compares alike.
+const rooted = (path: string): string => posix.join("/", path).replace(/\/$/, "");
+
 /** `SCREEN_FILE_PREDICTED` when a story predicts a file under the screen paths of a declared component. Pure. */
 export function screenFileProblem(input: {
   readonly request: string;
@@ -74,7 +78,7 @@ export function screenFileProblem(input: {
 }): Problem | undefined {
   const { request, story, predictedFiles, declared } = input;
   for (const file of predictedFiles) {
-    const found = Object.entries(declared).find(([, component]) => isUnderGlobs(file, component.path, component.screenPaths ?? []));
+    const found = Object.entries(declared).find(([, component]) => isUnderGlobs(rooted(file), rooted(component.path), component.screenPaths ?? []));
     if (found === undefined) continue;
     const message = `${story} predicts \`${file}\`, a screen file of component \`${found[0]}\`: correct \`predicted_files\`; or, if the bug changes a screen, set \`screens: changed\` in request.md, move aside breakdown.md, architecture.md, adr/, stories/ and the checklists of design, breakdown and architecture, and run fx design ${request}`;
     return problem("SCREEN_FILE_PREDICTED", message, 1);
