@@ -76,26 +76,27 @@ function refused(problems: readonly Problem[]): Imported {
 }
 
 function importInto(database: CoreDatabase, folder: string): Imported {
+  let problems: readonly Problem[] = [];
   for (let reading = 0; reading < READINGS; reading += 1) {
     // Read before the sources: an import that ends during the reading supersedes this one.
     const lastDone = database.lastDone();
     if (typeof lastDone === "object" && lastDone !== null) return refused(lastDone.problems);
     const sources = readSources(folder);
-    const problems = "problems" in sources ? sources.problems : [];
+    problems = "problems" in sources ? sources.problems : [];
     const sound = "problems" in sources ? sources.sound : { content: sources.content, broken: [] };
     if (sound === undefined) return refused(problems);
     const held = database.heldContent(sound.broken);
-    if ("problems" in held) return refused(held.problems);
+    if ("problems" in held) return refused([...held.problems, ...problems]);
     const content = keepCheckouts(sound.content, held);
     const written = database.replaceCopy({ content, lastDone, at: new Date().toISOString(), problems });
-    if ("problems" in written) return refused(written.problems);
+    if ("problems" in written) return refused([...written.problems, ...problems]);
     if ("superseded" in written) continue;
     const { added, removed, epoch } = written;
     const records = content.records.length;
     const text = `added ${String(added)}, removed ${String(removed)}, records ${String(records)}, epoch ${epoch}`;
     return { values: { added, removed, records, epoch }, text, problems, recorded: true };
   }
-  return refused([{ code: "IMPORT_SUPERSEDED", message: `other imports ended during ${String(READINGS)} readings`, line: 1 }]);
+  return refused([{ code: "IMPORT_SUPERSEDED", message: `other imports ended during ${String(READINGS)} readings`, line: 1 }, ...problems]);
 }
 
 export function runImport({ folder, home }: { readonly folder: string; readonly home: string }): Outcome {
