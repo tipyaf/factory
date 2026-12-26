@@ -14,6 +14,7 @@ import { designReadiness, designReadinessProblem } from "../story/design.ts";
 import type { DesignReadiness } from "../story/design.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { checkGateRecord, fingerprintAll } from "./fingerprint.ts";
+import { probeFileName, probeProblems } from "./probe.ts";
 import { storiesGated } from "./request-specs.ts";
 import { securityItems } from "./security-items.ts";
 import type { SecurityItemsResult } from "./security-items.ts";
@@ -230,6 +231,16 @@ export async function requestSecurity(root: string, request: string, fs: SpecFs)
     checklistPath,
     checklistText: checklistPath === undefined ? undefined : await readable(fs, resolve(root, checklistPath)),
   });
+}
+
+export async function requestProbe(root: string, request: string, fs: SpecFs): Promise<RecordedProblem[]> {
+  const folder = join(root, ".factory/requests", request);
+  const requestText = (await readable(fs, join(folder, "request.md"))) ?? "";
+  const name = probeFileName(requestText);
+  const path = name === undefined ? undefined : join(folder, name);
+  const probeText = path === undefined ? undefined : await readable(fs, path);
+  const probeIsLink = path !== undefined && (await fs.isLink?.(path)) === true;
+  return probeProblems({ request, requestText, probeText, probeIsLink });
 }
 
 function textItems(value: unknown): string[] {

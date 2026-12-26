@@ -12,7 +12,7 @@ import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
 import { decisionWithoutUnit, predictedInTestFolder } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
-import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, requestSecurity, storyFiles, bugDesign } from "./request-files.ts";
+import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, requestSecurity, requestProbe, storyFiles, bugDesign } from "./request-files.ts";
 import { stagesOf, targetKind } from "./required-items.ts";
 import type { Stage } from "./required-items.ts";
 
@@ -157,6 +157,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
   problems.push(...bug.problems);
   const security = isRequest && stage === "specs" ? await requestSecurity(root, request, fs) : undefined;
   problems.push(...(security?.problems ?? []));
+  if (isRequest && stage === "specs") problems.push(...(await requestProbe(root, request, fs)));
   const warnings = security?.warnings ?? [];
   const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors, extra });
   const record: GateRecord = {
