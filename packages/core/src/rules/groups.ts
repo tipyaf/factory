@@ -79,10 +79,12 @@ export function listedOrder<C extends { readonly path: string }>(checkouts: read
   return listed.flatMap((path) => checkouts.filter((checkout) => checkout.path === path));
 }
 
-export function groupTotals(
-  projects: readonly { readonly project: string; readonly runs: readonly RunRecord[] }[],
-  requests: readonly RequestFacts[],
-): GroupTotals[] {
+export interface ProjectRuns {
+  readonly project: string;
+  readonly runs: readonly RunRecord[];
+}
+
+export function runsByGroup(projects: readonly ProjectRuns[], requests: readonly RequestFacts[]): { readonly group: Group; readonly runs: RunRecord[] }[] {
   const groups = new Map<string, { group: Group; runs: RunRecord[] }>();
   for (const { project, runs } of projects) {
     for (const run of runs) {
@@ -93,7 +95,11 @@ export function groupTotals(
       groups.set(key, held);
     }
   }
-  return [...groups.values()].map(({ group, runs }) => ({
+  return [...groups.values()];
+}
+
+export function groupTotals(projects: readonly ProjectRuns[], requests: readonly RequestFacts[]): GroupTotals[] {
+  return runsByGroup(projects, requests).map(({ group, runs }) => ({
     ...group,
     runs: runs.length,
     cost_computed: sum(runs.map((run) => run.cost_computed)),

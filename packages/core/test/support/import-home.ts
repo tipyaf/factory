@@ -1,7 +1,8 @@
 /** A temporary home with a data folder, git checkouts that hold state files, and the core command run in it. */
 import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -208,6 +209,17 @@ export function heldOf(home: string, checkout: string): Readonly<Record<string, 
   return withDatabase(join(dataFolder(home), "factory.db"), (database) =>
     Object.fromEntries(Object.entries(queries).map(([name, sql]) => [name, database.prepare(sql).all(checkout).map((row) => ({ ...row }))])),
   );
+}
+
+/** Every path below a folder with what it holds. */
+export function treeOf(root: string): Readonly<Record<string, string>> {
+  const held = (path: string): string => {
+    const entry = lstatSync(path);
+    if (entry.isSymbolicLink()) return `link ${readlinkSync(path)}`;
+    return entry.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex") : "folder";
+  };
+  const paths = readdirSync(root, { recursive: true, encoding: "utf8" }).sort();
+  return Object.fromEntries(paths.map((path) => [path, held(join(root, path))]));
 }
 
 export function importsOf(home: string): Row[] {
