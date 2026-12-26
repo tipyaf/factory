@@ -14,10 +14,11 @@ import { attributionTitles, requestCheckLines } from "../../story/request.ts";
 import { limitStop } from "../../story/run-limits.ts";
 import { identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
+import { requestNewRun } from "../request-new.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 import { printRun, stateFields, stateLines } from "./story.ts";
 
-const USAGE = "usage: fx request run|check|fix|accept|pr <REQ-nnn>\n";
+const USAGE = "usage: fx request run|check|fix|accept|pr <REQ-nnn>\n       fx request new <type> ... (fx request new prints its options)\n";
 
 interface StoryReport {
   readonly target: string;
@@ -153,12 +154,13 @@ async function prCommandRun(context: CommandContext, root: string, request: stri
   return EXIT.ok;
 }
 
-/** `fx request run <REQ-nnn>`: runs the stories of a request in dependency order (REQ-022). */
+/** `fx request`: runs the stories of a request in dependency order (REQ-022), or creates one (REQ-066). */
 export const requestCommand: Command = {
   name: "request",
-  summary: "Run the stories of a request in dependency order, or its checks: request run|check|fix|accept|pr <REQ-nnn>",
+  summary: "Run the stories of a request in dependency order, or its checks, or create one: request run|check|fix|accept|pr <REQ-nnn>, request new <type>",
   async run(given) {
     const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
+    if (context.args[0] === "new") return requestNewRun(context, context.args.slice(1));
     const [name, request, ...rest] = context.args;
     if ((name !== "run" && name !== "check" && name !== "fix" && name !== "accept" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);

@@ -280,9 +280,10 @@ usage: fx red-check <REQ-nnn/S-n> --root <main checkout> [--stop-hook]
 
 ```
 usage: fx request run|check|fix|accept|pr <REQ-nnn>
+       fx request new <type> --title <text> --wave <W0..W6> --component <id> --need <text> [--screens changed|unchanged] [--json]
 ```
 
-- Purpose: run the stories of a request in dependency order, or its checks (REQ-022, REQ-027).
+- Purpose: run the stories of a request in dependency order, or its checks (REQ-022, REQ-027), or create a request (REQ-066).
 
 | Subcommand or option | Effect |
 |---|---|
@@ -291,6 +292,16 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
 | `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
+| `new` | Creates `.factory/requests/REQ-nnn/request.md` and prints the id and the path (`--json`: `{ ok, request, path }`). See [A new request](#a-new-request). |
+
+### A new request
+
+`fx request new` needs no `FX_ACTOR` and no identity of git, starts no agent, commits nothing and writes no state record.
+
+- `--component` may be repeated; every other option appears once. `--screens` is for the type `bug` only.
+- The number is the one after the highest `REQ-nnn` found in `.factory/requests` of the working tree, in the same folder of every local and remote-tracking ref (no fetch), and in the text of `.factory/plan.yaml`. `REQ-010` is skipped: it is reserved for test fixtures.
+- Exit code 2, one line per problem and nothing written: a missing, repeated or unknown option; an unknown type; a title that is empty or holds a line break; a wave that is not `W0` to `W6`; a component that `.factory/project.yaml` does not declare; a need that is empty, has a line that starts with `#` or leaves a code fence open; a text that `fx spec check` would refuse.
+- Exit code 1: the folder of the number already exists, or `.factory/project.yaml` is invalid.
 
 ### The preflight and the kind of the change
 
