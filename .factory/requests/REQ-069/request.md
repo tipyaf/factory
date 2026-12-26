@@ -2,40 +2,54 @@
 format: 1
 id: REQ-069
 type: feature
-title: Use of the new review of a pull request, at the merge and for its correction
+title: Use of the new review of a pull request at the merge
 wave: W3
 components: [kernel]
 rules: [CODE-002, CODE-004, TST-004, TST-005]
 ---
 ## Need
-**DRAFT, 2026-12-24: no gate has run. Read it again with the result of the measure of REQ-070 before any payment.** Third part of UN-38 and of lot 3.15. REQ-068 gives a review with a computed verdict and its records, REQ-070 its automatic run, its proofs and its measure. This request lets the factory use them: the merge asks for the record, a new developer run corrects a refused pull request, and a GO is not lost each time `main` is joined.
+Third part of UN-38 and of lot 3.15. REQ-068 gives a review with a computed verdict and its records, REQ-070 its automatic run, its proofs and its measure. Nothing uses them yet: the merge asks for a report written by hand, and a GO is lost each time `main` is joined. This request lets the merge ask for the record of the new review, once a measure allows it, and keeps a GO when only `main` was joined.
 
 ## Scope
 - A GO is kept when only `main` was joined, when a script of `main` proves it.
 - The merge can ask for a record of the new review in place of today's report. This part stays closed until a threshold is decided and reached.
-- A new developer run corrects the findings of a refused pull request, never the reviewer.
 
 ## Out of scope
-- The value of the threshold: a decision of the user, on `main` before the measure of REQ-070.
+- The correction of a refused pull request by a new developer run: a later request of W3, once real refused pull requests have gone through `fx review`. Until then a session corrects, and gives its answers with `fx review answer`.
+- The value of the threshold, and the labels of a measure: decisions of a person.
 - Automatic merge, and a service that starts the reviews by itself (lot 3.10).
 - Posting a finding on GitHub: never (R-PR-3).
 
 ## Stories
 - S-1 — Keep a GO when only `main` was joined, state records included, proved by script
 - S-2 — Let the merge ask for the record of a review, closed until the threshold is decided and reached
-- S-3 — Correct a refused pull request with a new developer run
 
 ## Notes
 **Design step skipped**: this request changes no screen.
 
-**Depends on** REQ-068 and REQ-070 on `main`, PR #218, and for S-2 the result of the measure. If the threshold is not reached, S-2 is not built; S-1 and S-3 may be, and the user decides.
+**Depends on** REQ-068, REQ-070, REQ-072 and PR #218, all on `main`. It is built after REQ-066 and before REQ-074. No story here writes in `src/gate` or `src/story`, that REQ-066 changes; `src/cli/commands/review.ts` is read again once REQ-066 is on `main`.
 
 **Rulings of the orchestrator**, 2026-12-24: *R-PR-2*: a GO is kept when only `main` was joined, without conflict, and a script proves that the change is identical. Extended the same day, because the state records conflict at almost each join: a conflict in the append-only files `.factory/state/*.jsonl` alone keeps the GO too, when a script of `main` proves that each holds exactly the lines of both sides, in their order, and that every other path is the automatic merge. Anything else, or a proof that cannot be made, drops the GO.
 
+**What it is worth**, tried on 2026-12-26 with a prototype of S-1 on the 150 commits of the history of `main` that join `main` into a branch: 57 are the automatic merge, 55 differ in state records alone and hold the lines of both sides, 35 have another file joined by hand, 3 have a state line that is on neither side. The first two groups pass the comparison of the change too: 112 of 150 would have kept their GO.
+
 **How the new record replaces today's report.** `scripts/merge.ts` (PR #218) refuses a pull request without `verify-pr-<number>.md`, whose first line is `VERDICT GO <full head sha>`. S-2 adds a kernel command that answers for a pull request and a head, from the kept records, with the kernel of `main`. While the gate is closed, the command says so, and the script asks for today's report as before. Once it is open, a GO or a DECIDED-BY-USER of that exact head, or a GO kept after a join of `main` (R-PR-2), takes the place of the report. No file with the name of today's report is ever written by the new review, so one can never pass for the other.
 
-**Threat model.** Those of REQ-068 and REQ-070 hold. Added: an entry `kept` written by hand, a proof made by the copy of the kernel in the pull request, a file of git attributes that hides a conflict, a measure on a few easy cases that opens the gate, a correction that changes its own tests or files outside the findings.
+**The measure.** The first one is the comparison `20261226T175827Z-d8ef8929`: one run of three pull requests, with 12 high or medium defects. Whether it reaches the threshold is computed by S-2 from its labels, and one label is a decision of the user; nothing in these specs depends on the answer. Its three cases hold code. So documentation pull requests keep today's report until a set with documents is measured.
 
-**Committed by hand, outside the stories**: the change of `scripts/merge.ts`, in a second pull request after the merge of S-2; `docs/kernel/fx-commands.md` and `docs/kernel/configuration.md`.
+**The second condition**, that the new review finds at least as many high and medium defects as today's review on the same cases, has no code. Today's review is outside the kernel and leaves no record to count; a new key would make `review.gate` invalid, and a new text of `decision` would change its print and void the measure. It is a dated text in `measures.md` of this request: the date, the id of the comparison, both counts and who counted. A person checks it before the second pull request, and again only when the set changes. On the set of now it adds nothing: today's review found 1 of the 12, less than the threshold asks.
 
-**Cost.** 3 stories, at most 18 USD, gates 1 to 2.
+**Rule for the labels, from the next measure on.**
+1. One label for each finding. A finding that states two defects gets the more severe one; its reason names the other, which stays missed.
+2. Before the measure, each defect of a sheet states one fault, and one that states several is split. A finding gets the label of a defect only when it states that fault. A finding that states a part of a defect that was not split is `new`, and its reason names the defect.
+3. `false` only when the finding is shown wrong. A true finding that the sheet does not hold is `new`.
+
+It is not applied back to the first measure. Known limit, said here so that nobody finds it later: with this rule in force, the defect K11 of the case of PR 195 would have been split in its three faults, one of them found. That gives 4 of 14 with no other sheet split, a share of 0.286, under the `min_found` of 0.3. Other defects of the sheets name two things as well, so the exact share under this rule is not known.
+
+**Threat model.** Those of REQ-068 and REQ-070 hold. Added: an entry `kept` written by hand, a proof made by the copy of the kernel in the pull request, a file of git attributes that hides a conflict, a measure on a few easy cases or on another kind of change that opens the gate, a second measure that hides a bad first one.
+
+**Committed by hand, outside the stories**: the change of `scripts/merge.ts`, in a second pull request after the merge of S-2; `docs/kernel/fx-commands.md`, with the rule for the labels; `docs/kernel/configuration.md`; `measures.md` of this request. The folder of the comparison is copied by hand, no byte and no right changed, into the folder that `FX_REVIEW_RECORDS` names, under `comparisons/`. A label changes only through `fx review compare label`.
+
+**Pinned lines.** `.factory/mutation/equivalent.yaml` pins no line of a file of these stories, and `.jscpd-baseline.json` names none of them (checked on 2026-12-26). A story that needs to move a pinned line stops and says so.
+
+**Cost.** 2 stories, forecast 11.5 USD (8 to 16), gates 1 to 1.5.

@@ -12,8 +12,3 @@ Needs: N-1
 Component: kernel
 Depends on: S-1
 Needs: N-2
-
-### S-3 — Correct a refused pull request with a new developer run
-Component: kernel
-Depends on: none
-Needs: N-3
