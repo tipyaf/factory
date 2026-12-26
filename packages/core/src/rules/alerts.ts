@@ -2,6 +2,7 @@ import type { RunRecord } from "@factory/kernel/src/measure/record.ts";
 import { alertThreshold, median, SAMPLE_MAX, SAMPLE_MIN, type AlertLevel } from "@factory/kernel/src/measure/thresholds.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { runsByGroup, type Group, type ProjectRuns, type RequestFacts } from "./groups.ts";
+import type { ModelRate } from "./model-errors.ts";
 import type { ProjectLimits } from "./usage.ts";
 
 const DIGEST_WINDOW = 10;
@@ -85,7 +86,20 @@ export interface UsageCause {
   readonly resets_at: string | null;
 }
 
-export type Cause = RunsCause | SecretCause | UsageCause;
+export interface ModelCause {
+  readonly cause: "model-errors";
+  readonly level: "immediate";
+  readonly state: "active";
+  readonly agent: string;
+  readonly model: string;
+  readonly runs: number;
+  readonly errors: number;
+  readonly rate: number | null;
+  readonly replacement: string | null;
+  readonly proposals: readonly { readonly code: "other-model"; readonly effect: string }[];
+}
+
+export type Cause = RunsCause | SecretCause | UsageCause | ModelCause;
 
 export interface ImportRow {
   readonly id: number;
@@ -247,6 +261,14 @@ function usageCauses(limits: readonly ProjectLimits[]): UsageCause[] {
   );
 }
 
+function modelCauses(models: readonly ModelRate[]): ModelCause[] {
+  return models.map(({ agent, model, runs, errors, rate, replacement }) => {
+    const proposals: ModelCause["proposals"] =
+      replacement === null ? [] : [{ code: "other-model", effect: `model ${replacement} has a lower error rate for this agent` }];
+    return { cause: "model-errors", level: "immediate", state: "active", agent, model, runs, errors, rate, replacement, proposals };
+  });
+}
+
 /** Only causes of runs are in a digest; a cleared one only when it is immediate. */
 function inDigest(cause: Cause, after: number): boolean {
   if (cause.cause !== "runs") return false;
@@ -259,14 +281,14 @@ export function alertsOf(input: {
   readonly facts: readonly RequestFacts[];
   readonly imports: readonly ImportRow[];
   readonly limits: readonly ProjectLimits[];
-  /** Empty until the proposal of another model (REQ-072/S-6). */
-  readonly models: readonly unknown[];
+  /** The faulty ones only. */
+  readonly models: readonly ModelRate[];
   readonly now: string;
   /** `since` is null for the last 24 hours. */
   readonly digest: { readonly since: string | null } | null;
 }): { readonly causes: readonly Cause[]; readonly not_compared: number } {
   const judged = runsCauses(input.runs, input.facts);
-  const causes = [...judged.causes, ...secretCauses(input.imports), ...usageCauses(input.limits)];
+  const causes = [...judged.causes, ...secretCauses(input.imports), ...usageCauses(input.limits), ...modelCauses(input.models)];
   const { digest, now } = input;
   if (digest === null) return { causes, not_compared: judged.not_compared };
   const after = digest.since === null ? Date.parse(now) - DIGEST_HOURS * 60 * 60 * 1000 : Date.parse(digest.since);
@@ -277,6 +299,10 @@ function causeLine(cause: Cause): string {
   const head = `${cause.level} ${cause.state} ${cause.cause}`;
   if (cause.cause === "secret-found") return `${head}: ${String(cause.count)} imports found a secret, the last at ${cause.last}`;
   if (cause.cause === "usage-near") return `${head}: ${cause.project} ${cause.window} ${String(cause.utilization)}`;
+  if (cause.cause === "model-errors") {
+    const other = cause.replacement === null ? "" : ` Proposal: ${cause.replacement}`;
+    return `${head}: ${cause.agent} ${cause.model} ${String(cause.errors)} errors in ${String(cause.runs)} runs.${other}`;
+  }
   const proposals = cause.proposals.map(({ code }) => code).join(", ");
   return `${head}: ${cause.project} ${cause.type} ${cause.stack} ${cause.size}: ${cause.finding} Proposals: ${proposals}`;
 }

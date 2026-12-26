@@ -20,6 +20,8 @@ interface Folders {
   readonly digest: Digest | null;
   /** True with `--open`. */
   readonly open: boolean;
+  /** True with `--by-model`. */
+  readonly byModel: boolean;
 }
 
 interface CoreCommand extends Command {
@@ -86,7 +88,7 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "compare", arguments: ["folder"], unknown: NOT_COMPARED, run: runCompare },
   { name: "usage", arguments: [], unknown: NO_USAGE, run: runUsage },
   { name: "alerts", arguments: [], digest: true, unknown: NO_ALERTS, run: runAlerts },
-  { name: "errors", arguments: [], open: true, unknown: NO_ERRORS, run: runErrors },
+  { name: "errors", arguments: [], open: true, byModel: true, unknown: NO_ERRORS, run: runErrors },
   { name: "live", arguments: [], unknown: NO_LIVE, run: runLive },
   { name: "serve", arguments: [], unknown: NO_SOCKET, run: runServe },
 ];
@@ -101,7 +103,7 @@ async function run(argv: readonly string[]): Promise<Output> {
     const home = homedir();
     const folder = line.data ?? join(home, ".local", "share", "factory");
     if (command === undefined) throw new Error(`no code for ${line.name}`);
-    return outputOf(line.json, await command.run({ folder, home, args: line.values, digest: line.digest ?? null, open: line.open === true }));
+    return outputOf(line.json, await command.run({ folder, home, args: line.values, digest: line.digest ?? null, open: line.open === true, byModel: line.byModel === true }));
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
     return outputOf(line.json, { values, text: "", problems: [internalProblem(code)] });

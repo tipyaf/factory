@@ -264,8 +264,8 @@ export function ledgerOf(
     ...records.steps.filter(({ step }) => step === "review").flatMap((step) => findingEntries(step, records)),
     ...records.corrections.filter(({ closes }) => closes === null).map((correction) => correctionEntry(correction, records)),
     ...input.causes
-      .filter((cause) => cause.cause !== "usage-near" && cause.level === "immediate")
-      .map((cause) => alertEntry(cause as RunsCause | SecretCause, records)),
+      .filter((cause): cause is RunsCause | SecretCause => (cause.cause === "runs" || cause.cause === "secret-found") && cause.level === "immediate")
+      .map((cause) => alertEntry(cause, records)),
   ];
   return entries.map((entry) => withDropped(entry, input.facts)).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
 }
