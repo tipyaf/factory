@@ -149,3 +149,21 @@ describe("REQ-002/S-2 check request files", () => {
     expect(brief(check(lines))).toEqual([`18 VALUE_INVALID ${item}`, `19 VALUE_INVALID ${item}`, "20 VALUE_INVALID S-1 is listed twice"]);
   });
 });
+
+describe("REQ-066/S-1 the key `screens`", () => {
+  /** The codes for a request of `type` that holds the line `screens: <value>`. */
+  function codes(type: string, value: string): string[] {
+    const lines = replace(BASE, "type: feature", `type: ${type}`);
+    return check([...lines.slice(0, 7), `screens: ${value}`, ...lines.slice(7)]).map((problem) => problem.code);
+  }
+
+  it("REQ-066/S-1/AC-4 a bug takes `unchanged` and `changed`", () => {
+    expect(codes("bug", "unchanged")).toEqual([]);
+    expect(codes("bug", "changed")).toEqual([]);
+  });
+
+  it("REQ-066/S-1/AC-4 another type and another value are invalid values, not an unknown key", () => {
+    expect(codes("feature", "changed")).toEqual(["VALUE_INVALID"]);
+    expect(codes("bug", "maybe")).toEqual(["VALUE_INVALID"]);
+  });
+});

@@ -26,6 +26,7 @@ You turn a request into stories that a test author and a developer can build see
 - Write each AC with a `Given`, one `When`, and a `Then` that states an observable result (a value, a code, a file, an exit code), then its `Level`.
 - Apply the `fail-before-code` rule: every AC must fail once the stories in its `depends_on` have landed and before the story's own code exists. Check each AC against the current code and write under `Notes`, "How each AC fails today", one line per AC.
 - Cite the rules the story must follow.
+- For a request of W3 to W6, check that the `Notes` of `request.md` hold `Probe: <file>` (a file of the request folder, not blank, not a symbolic link) or `No probe: <reason of at least 10 characters>`: a probe is due when the request touches the operating system, a terminal or an outside tool. You do not change `Notes`; when the line is missing, say so.
 - When a story relies on a part of `request.md`, list that `##` heading in `request_sections`: the verifier of the story gets its text.
 - List `predicted_files` and `depends_on`.
 - Put decisions in `business_logic` folders, and give each story that touches such a folder at least one `unit` AC (CODE-004).

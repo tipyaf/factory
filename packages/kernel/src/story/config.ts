@@ -17,7 +17,7 @@ export interface LoopConfig {
   readonly components: Readonly<Record<string, ComponentConfig>>;
 }
 
-export interface ComponentConfig {
+export interface ComponentConfig extends ScreenKeys {
   readonly path: string;
   readonly profile?: string;
   /** Globs (relative to the component) of decision files. */
@@ -64,7 +64,7 @@ export function readLoopConfig(text: string): LoopConfig {
     const path = record(value)["path"];
     const profile = record(value)["stack_profile"];
     if (typeof path !== "string") continue;
-    const lists = { businessLogic: textList(record(value)["business_logic"]), io: textList(record(value)["io"]) };
+    const lists = { businessLogic: textList(record(value)["business_logic"]), io: textList(record(value)["io"]), ...screenKeys(record(value)) };
     components[id] = typeof profile === "string" ? { path, profile, ...lists } : { path, ...lists };
   }
   return {
@@ -261,4 +261,17 @@ export function readCommitAddresses(text: string): CommitAddresses {
   if (!("commit_addresses" in project)) return { noReply: false, problems: [] };
   if (project["commit_addresses"] === "no-reply") return { noReply: true, problems: [] };
   return { noReply: false, problems: [problem("EMAIL_IDENTITY", "project.commit_addresses of .factory/project.yaml must be `no-reply` or absent", 1)] };
+}
+
+interface ScreenKeys {
+  /** `has_screens` of a component; absent when it declares nothing. */
+  readonly hasScreens?: boolean;
+  /** `screen_paths`: globs (relative to the component) of its screens. */
+  readonly screenPaths?: readonly string[];
+}
+
+function screenKeys(value: Record<string, unknown>): ScreenKeys {
+  const has = value["has_screens"];
+  const paths = textList(value["screen_paths"]);
+  return { ...(typeof has === "boolean" ? { hasScreens: has } : {}), ...(paths.length === 0 ? {} : { screenPaths: paths }) };
 }

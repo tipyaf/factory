@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { secretFingerprint, secretRules } from "@factory/kernel/src/check/secrets.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
 import { describe, expect, it } from "vitest";
-import { parseStateFile } from "../../../src/rules/boundary.ts";
+import { parseStateFile, RECORD_KINDS } from "../../../src/rules/boundary.ts";
 import { scanProblems } from "../../../src/rules/copy.ts";
 
 const MIB = 1024 * 1024;
@@ -85,7 +87,7 @@ describe("REQ-059/S-3 parseStateFile and scanProblems", () => {
       ],
       "not an object": [`["${MARKER}"]`, `"${MARKER}"`, "null", "7"],
       at: [
-        ...[MARKER, "2026-12-23T10:00:00Z", "2026-12-23T10:00:00.000+00:00", "2026-02-30T10:00:00.000Z", "2026-12-23", 7, null].map((at) => step({ at, note: MARKER })),
+        ...[MARKER, "2026-12-23T10:00:00+00:00", "2026-12-23T10:00:00", "2026-12-23T10:00:00.00Z", "2026-12-23T10:00:00.000+00:00", "2026-02-30T10:00:00.000Z", "2026-02-30T10:00:00Z", "2026-12-23T24:00:00Z", "2026-12-23", 7, null].map((at) => step({ at, note: MARKER })),
         JSON.stringify({ level: "L1", target: "REQ-010/S-1", note: MARKER }),
       ],
       level: ["", 7, null, [MARKER]].map((level) => step({ level, note: MARKER })),
@@ -154,5 +156,22 @@ describe("REQ-059/S-3 parseStateFile and scanProblems", () => {
     const rules = secretRules({ env: {}, allowText: faulty, today: TODAY });
     expect("problems" in rules).toBe(true);
     expect(scan(faulty)).toEqual("problems" in rules ? rules.problems : []);
+  });
+});
+
+/** A record written by hand may give whole seconds (`pr_opened` of REQ-070 and REQ-072); the line is never rewritten. */
+describe("REQ-066 a time in whole seconds", () => {
+  it("REQ-066 reads a time in whole seconds as .000Z and keeps the text of the line", () => {
+    const line = step({ at: "2026-12-23T10:00:05Z", step: "pr_opened" });
+    const read = parseStateFile({ kind: "steps", path: STEPS, bytes: bytesOf(line) });
+    expect(read.problems).toEqual([]);
+    expect(read.lines).toEqual([{ sha256: sha256(line), text: line, line: 1, at: "2026-12-23T10:00:05.000Z", level: "L1", target: "REQ-010/S-1" }]);
+  });
+
+  it("REQ-066 reads the state files of this repository with no problem", () => {
+    const folder = join(import.meta.dirname, "..", "..", "..", "..", "..", ".factory", "state");
+    const files = RECORD_KINDS.map((kind) => ({ kind, path: join(folder, `${kind}.jsonl`) })).filter(({ path }) => existsSync(path));
+    expect(files.map(({ kind }) => kind)).toContain("steps");
+    expect(files.flatMap(({ kind, path }) => parseStateFile({ kind, path, bytes: readFileSync(path) }).problems)).toEqual([]);
   });
 });

@@ -7,7 +7,9 @@ import { gateStatus, latestRecord } from "../gate/run.ts";
 import type { Stage } from "../gate/required-items.ts";
 import { requestStatus, type StatusFacts } from "../measure/status.ts";
 import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
+import { readScreen } from "../state/screen-question.ts";
 import { STEPS_FILE } from "../state/steps.ts";
+import { answeredSinceRefusal } from "../story/bug-design.ts";
 import { designReadiness } from "../story/design.ts";
 import { gateFact, standing, type Facts, type GateFact, type Standing, type StoryFact } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
@@ -39,6 +41,7 @@ export interface StandingRead {
 }
 
 const CODE = "SCHEDULE_STATE_INVALID";
+const QUESTIONS_FILE = ".factory/state/questions.jsonl";
 
 function invalid(path: string, line: number, message: string): ScheduleProblem {
   return { path, line, code: CODE, message };
@@ -106,6 +109,7 @@ async function gateFactOf(
   target: string,
   stage: Stage,
   status: Partial<Record<Stage, GateRecord | null>>,
+  questions: readonly Readonly<Record<string, unknown>>[],
 ): Promise<GateFact> {
   const latest = latestRecord(records, stage, target);
   const passing = (status[stage] ?? null) !== null;
@@ -115,6 +119,7 @@ async function gateFactOf(
     const request = target.split("/")[0] ?? target;
     const dossier = stage === "design" || (stage === "breakdown" && (await nodeFs.isDirectory(join(root, `.factory/requests/${request}/dossier`))));
     if (dossier) changed.push(...(await unrecorded(root, request, latest)));
+    if (answeredSinceRefusal({ request, refusal: latest, questions })) changed.push(QUESTIONS_FILE);
   }
   return gateFact({ result: latest?.result, passing, changed });
 }
@@ -143,6 +148,7 @@ export async function readStanding(root: string, request: string): Promise<Stand
   const folder = `.factory/requests/${request}`;
   const records = await readRecords<GateRecord>(root, GATES_FILE, isGateRecord, problems);
   const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
+  const questions = await readRecords<Record<string, unknown>>(root, QUESTIONS_FILE, isObject, problems);
   if (!(await exists(root, `${folder}/request.md`))) problems.push(invalid(`${folder}/request.md`, 1, "request.md not found"));
   let ids: string[] = [];
   try {
@@ -156,17 +162,19 @@ export async function readStanding(root: string, request: string): Promise<Stand
   if (problems.length > 0) return { standing: undefined, problems };
 
   const status = await gateStatus(records, request, root, nodeFs);
-  const gate = (stage: Stage): Promise<GateFact> => gateFactOf(root, records, request, stage, status);
+  const gate = (stage: Stage): Promise<GateFact> => gateFactOf(root, records, request, stage, status, questions);
   const { landed, prOpened } = landedFacts(request, ids, steps, records);
   const stories: StoryFact[] = [];
   for (const id of ids) {
     const target = `${request}/${id}`;
-    stories.push({ id, gate: await gateFactOf(root, records, target, "specs", await gateStatus(records, target, root, nodeFs)), landed: landed(id) });
+    stories.push({ id, gate: await gateFactOf(root, records, target, "specs", await gateStatus(records, target, root, nodeFs), questions), landed: landed(id) });
   }
   const listed = await nodeFs.list(join(root, folder, "dossier"));
   const dossier = await nodeFs.isDirectory(join(root, folder, "dossier"));
   const present = DOSSIER_FILES.filter((name) => listed.includes(name)).map((name) => `${folder}/dossier/${name}`);
+  const screen = await readScreen(root, request, questions);
   const facts: Facts = {
+    ...(screen === undefined ? {} : { screen }),
     gates: { design: await gate("design"), breakdown: await gate("breakdown"), architecture: await gate("architecture"), specs: await gate("specs"), acceptance: await gate("acceptance") },
     designValidated: designReadiness({ gate: status["design"] ?? null, steps, request, present }).ready,
     outputs: {

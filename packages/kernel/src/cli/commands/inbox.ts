@@ -1,9 +1,9 @@
-import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { git } from "../../git/git.ts";
 import { problem } from "../../spec/common.ts";
 import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../../state/records.ts";
+import { withQuestionsLock } from "../../state/questions-lock.ts";
 import { readSteps } from "../../state/steps.ts";
 import { checkAnswerable, inboxItems, type InboxItem } from "../../story/question.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -19,28 +19,6 @@ async function factoryRoot(context: CommandContext): Promise<string | undefined>
   const root = await findFactoryRoot(process.cwd(), nodeFs);
   if (root === undefined) context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
   return root;
-}
-
-const LOCK_WAIT_MS = 10_000;
-
-/** Runs `action` while holding an exclusive lock directory (mkdir is atomic). */
-async function withLock<T>(lock: string, action: () => Promise<T>): Promise<T> {
-  await mkdir(join(lock, ".."), { recursive: true });
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      await mkdir(lock);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() > deadline) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
-  try {
-    return await action();
-  } finally {
-    await rm(lock, { recursive: true, force: true });
-  }
 }
 
 function oneLine(text: string): string {
@@ -89,7 +67,7 @@ export const questionCommand: Command = {
     }
     const root = await factoryRoot(context);
     if (root === undefined) return EXIT.usage;
-    const failure = await withLock(join(root, ".factory", "state", "questions.lock"), async () => {
+    const failure = await withQuestionsLock(root, async () => {
       const check = checkAnswerable(await readQuestions(root), id);
       if (!check.ok) return check;
       const by = (await git(["config", "user.name"], root)).stdout.trim();

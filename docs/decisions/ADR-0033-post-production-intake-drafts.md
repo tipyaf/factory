@@ -10,4 +10,5 @@
 
 ## Consequences
 - Design remains the only entry point to execution.
+- Amendment 2026-12-22 (user decision, REQ-066): a bug that changes no screen skips design and goes to breakdown; the reason is recorded ([design 07](../design/07-request-types.md)).
 - High-severity drafts are flagged in the user's inbox.

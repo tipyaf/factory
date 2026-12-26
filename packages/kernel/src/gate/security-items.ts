@@ -41,7 +41,8 @@ function only(path: string, code: string, message: string, line = 1): SecurityIt
   return { problems: [{ path, line, code, message }], warnings: [] };
 }
 
-function notesLines(file: SpecFile): { readonly text: string; readonly line: number }[] {
+/** The lines of `Notes` without their bold marks and list dash. */
+export function notesLines(file: SpecFile): { readonly text: string; readonly line: number }[] {
   const section = findSection(file, "Notes");
   if (section === undefined) return [];
   return section.lines.map((text, index) => ({ text: text.replaceAll("*", "").replace(/^- /, ""), line: section.startLine + index }));

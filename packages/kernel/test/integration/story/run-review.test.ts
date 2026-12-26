@@ -74,4 +74,19 @@ describe("REQ-011/S-5 fx story run with the review", () => {
       expect(item?.anchor).toMatch(/^\.factory\/project\.yaml(#|$)/);
     });
   });
+
+  it("REQ-011/S-3 a review file left in the worktree before the reviewer runs is not taken for its review", async () => {
+    await withStoryRepo(async (repo) => {
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [
+        { write: { [RED_TEST_FILE]: RED_TEST } },
+        { write: { [MATH_FILE]: MATH_GOOD, ".fx/review.yaml": "format: 1\nfindings: []\n" } },
+        { write: {} },
+        { write: {} },
+      ]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(result.stdout + result.stderr).toContain(".fx/review.yaml was not written");
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout).not.toMatch(line("land"));
+    }, REVIEW_ON);
+  });
 });

@@ -12,7 +12,7 @@ import { resolveAnchor } from "./anchor.ts";
 import { checkChecklistText } from "./checklist.ts";
 import { decisionWithoutUnit, predictedInTestFolder } from "./decisions.ts";
 import { checkGateRecord, fingerprintAll, upstreamSet } from "./fingerprint.ts";
-import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, requestSecurity, storyFiles } from "./request-files.ts";
+import { dossierRecorded, missingStageFile, ownProblems, planRecordProblems, recorded, requestUpstream, STORY_FILE, requestSecurity, requestProbe, storyFiles, bugDesign } from "./request-files.ts";
 import { stagesOf, targetKind } from "./required-items.ts";
 import type { Stage } from "./required-items.ts";
 
@@ -33,7 +33,7 @@ export interface GateInput {
 
 export type GateOutcome =
   | { readonly kind: "missing-checklist"; readonly checklist: string }
-  | { readonly kind: "done"; readonly record: GateRecord };
+  | { readonly kind: "done"; readonly record: GateRecord; readonly skip?: import("../story/bug-design.ts").ScreenSkip };
 
 /** The latest record of a stage for a target, if any. */
 export function latestRecord(records: readonly GateRecord[], stage: Stage, target: string): GateRecord | undefined {
@@ -153,8 +153,11 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     dependsOn = summary?.dependsOn.map((cited) => cited.id) ?? [];
     rules = summary?.rules.map((cited) => cited.id) ?? [];
   }
+  const bug = await bugDesign({ root, folder, request, stage, stories, fs });
+  problems.push(...bug.problems);
   const security = isRequest && stage === "specs" ? await requestSecurity(root, request, fs) : undefined;
   problems.push(...(security?.problems ?? []));
+  if (isRequest && stage === "specs") problems.push(...(await requestProbe(root, request, fs)));
   const warnings = security?.warnings ?? [];
   const upstream = upstreamSet({ request, stories, dependsOn, rules, anchors, extra });
   const record: GateRecord = {
@@ -168,7 +171,7 @@ export async function runGate(input: GateInput): Promise<GateOutcome> {
     fingerprints: await fingerprintAll(root, upstream, fs),
     overridden: false,
   };
-  return { kind: "done", record };
+  return { kind: "done", record, ...(bug.skip === undefined ? {} : { skip: bug.skip }) };
 }
 
 /** For each stage, the latest record of the target when it passed and its upstream files are unchanged. */

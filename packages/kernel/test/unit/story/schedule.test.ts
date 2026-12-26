@@ -6,6 +6,7 @@ import {
   type Facts,
   type GateFact,
 } from "../../../src/story/schedule.ts";
+import type { ScreenDecision } from "../../../src/story/bug-design.ts";
 
 const REQ = "REQ-010";
 const REQUEST_MD = ".factory/requests/REQ-010/request.md";
@@ -514,5 +515,73 @@ describe("REQ-033/S-2 only a change of request.md alone is ignored", () => {
     expect(result.reasons).not.toHaveProperty("architecture");
     expect(result.current).toBe("architecture");
     expect(result.unit).toStrictEqual(unit("architecture", ["gate", "architecture", REQ], true));
+  });
+});
+
+/** The facts of a bug with no dossier: `screen` is the decision of `screenDecision`, absent for any other request. */
+function bugFacts(screen: ScreenDecision, o: Overrides = {}): Facts & { readonly screen: ScreenDecision } {
+  return { ...facts(o), screen };
+}
+
+describe("REQ-066/S-3 the design stage of a bug", () => {
+  const reason = "the request declares that no screen changes";
+  const skip: ScreenDecision = { decision: "skip", source: "request", reason };
+  const design: ScreenDecision = { decision: "design", source: "request" };
+  const ask: ScreenDecision = { decision: "ask" };
+
+  it("REQ-066/S-3/AC-4 design is skipped, waits for the screen answer or waits for the design session, as the decision says", () => {
+    const skipped = standing(REQ, bugFacts(skip));
+    expect(skipped.states.design).toBe("skipped");
+    expect(skipped.reasons).toStrictEqual({ design: reason });
+    expect(skipped.current).toBe("breakdown");
+    expect(skipped.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ], true));
+
+    for (const [screen, what] of [[ask, "screen answer"], [design, "design session"]] as const) {
+      const result = standing(REQ, bugFacts(screen));
+      expect(result.states.design, what).toBe("open");
+      expect(result.reasons, what).toStrictEqual({});
+      expect(result.current, what).toBe("design");
+      expect(result.unit, what).toBeNull();
+      expect(result.wait, what).toEqual({ kind: "human", what });
+    }
+
+    for (const screen of [skip, design, ask]) {
+      const landed = standing(REQ, bugFacts(screen, { stories: [story("S-1", passing, true)] }));
+      expect(landed.states.design, screen.decision).toBe("skipped");
+      expect(landed.reasons.design, screen.decision).toBe("later stages have evidence");
+    }
+  });
+
+  it("REQ-066/S-3/AC-4 a breakdown with no passing gate is not later evidence, and one that passed is", () => {
+    const outputs = { breakdown: true };
+    for (const breakdown of [none, failed, stale()]) {
+      const asked = standing(REQ, bugFacts(ask, { outputs, gates: { breakdown } }));
+      expect(asked.current, breakdown.state).toBe("design");
+      expect(asked.unit, breakdown.state).toBeNull();
+      expect(asked.wait, breakdown.state).toEqual({ kind: "human", what: "screen answer" });
+    }
+    expect(standing(REQ, bugFacts(design, { outputs })).wait).toEqual({ kind: "human", what: "design session" });
+    expect(standing(REQ, bugFacts(skip, { outputs })).reasons.design).toBe(reason);
+
+    const gated = standing(REQ, bugFacts(ask, { outputs, gates: { breakdown: passing } }));
+    expect(gated.states.design).toBe("skipped");
+    expect(gated.reasons.design).toBe("later stages have evidence");
+  });
+
+  it("REQ-066/S-3/AC-4 an architecture.md with no passing gate is not later evidence, and one that passed is", () => {
+    for (const outputs of [{ architecture: true }, { breakdown: true, architecture: true }]) {
+      for (const [screen, what] of [[ask, "screen answer"], [design, "design session"]] as const) {
+        const result = standing(REQ, bugFacts(screen, { outputs }));
+        expect(result.states.design, what).toBe("open");
+        expect(result.current, what).toBe("design");
+        expect(result.unit, what).toBeNull();
+        expect(result.wait, what).toEqual({ kind: "human", what });
+      }
+      expect(standing(REQ, bugFacts(skip, { outputs })).reasons.design).toBe(reason);
+    }
+
+    const gated = standing(REQ, bugFacts(ask, { outputs: { breakdown: true, architecture: true }, gates: { architecture: passing } }));
+    expect(gated.states.design).toBe("skipped");
+    expect(gated.reasons.design).toBe("later stages have evidence");
   });
 });

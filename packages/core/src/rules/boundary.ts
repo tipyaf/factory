@@ -226,7 +226,7 @@ const MALFORMED = {
   encoding: "the line is not UTF-8",
   json: "the line is not JSON",
   object: "the line is not a JSON object",
-  at: "`at` is not a time as toISOString() writes it",
+  at: "`at` is not a UTC time as toISOString() writes it, or in whole seconds",
   level: "`level` is not a non-empty text",
   target: "`target` is not a non-empty text",
   record: "`record` is not `question` or `answer`",
@@ -242,6 +242,11 @@ function isTime(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const time = new Date(value);
   return !Number.isNaN(time.getTime()) && time.toISOString() === value;
+}
+
+/** A record written by hand may give whole seconds: every reader gets the form of toISOString(), the line keeps its text. */
+function withMilliseconds(at: unknown): unknown {
+  return typeof at === "string" ? at.replace(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z$/, "$1.000Z") : at;
 }
 
 function fieldsOf(kind: RecordKind, bytes: Uint8Array): Fields | keyof typeof MALFORMED {
@@ -261,7 +266,8 @@ function fieldsOf(kind: RecordKind, bytes: Uint8Array): Fields | keyof typeof MA
     return "json";
   }
   if (!isMap(value)) return "object";
-  const { at, level, record } = value;
+  const { level, record } = value;
+  const at = withMilliseconds(value["at"]);
   if (!isTime(at)) return "at";
   if (!isText(level)) return "level";
   if (kind === "questions" && record !== "question" && record !== "answer") return "record";

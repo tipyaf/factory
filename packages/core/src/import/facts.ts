@@ -159,6 +159,10 @@ export function readFacts(checkouts: readonly FactsCheckout[], project: string, 
 export function missingStories(checkouts: readonly FactsCheckout[], project: string, request: string, stories: readonly string[]): string[] {
   const read = readFacts(checkouts, project, request);
   if (read === undefined || "reason" in read || checkouts.some(({ path }) => pathLinks(path).length > 0)) return [];
-  const trees = checkouts.flatMap((checkout) => [commitTree(checkout), workingTree(checkout)]);
-  return stories.filter((story) => trees.every((tree) => tree.entry(`.factory/requests/${request}/stories/${story}.md`) === undefined));
+  const folder = `.factory/requests/${request}/stories`;
+  // lstat follows a link in a folder of the path, so each folder is checked: a tree that hides its stories drops none.
+  const trees = checkouts
+    .flatMap((checkout) => [commitTree(checkout), workingTree(checkout)])
+    .map((tree) => ({ tree, found: findFolder(tree, folder) }));
+  return stories.filter((story) => trees.every(({ tree, found }) => found === false || (found === true && tree.entry(`${folder}/${story}.md`) === undefined)));
 }
