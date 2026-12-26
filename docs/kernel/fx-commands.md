@@ -296,7 +296,7 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 
 ### A new request
 
-`fx request new` needs no `FX_ACTOR` and no identity of git, starts no agent, commits nothing and writes no state record.
+`fx request new` needs no `FX_ACTOR` and no identity of git, starts no agent, commits nothing and writes no state record. It runs no project code, so it needs no box and no accepted risk.
 
 - `--component` may be repeated; every other option appears once. `--screens` is for the type `bug` only.
 - The number is the one after the highest `REQ-nnn` found in `.factory/requests` of the working tree, in the same folder of every local and remote-tracking ref (no fetch), and in the text of `.factory/plan.yaml`. `REQ-010` is skipped: it is reserved for test fixtures.

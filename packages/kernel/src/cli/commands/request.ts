@@ -160,7 +160,8 @@ export const requestCommand: Command = {
   summary: "Run the stories of a request in dependency order, or its checks, or create one: request run|check|fix|accept|pr <REQ-nnn>, request new <type>",
   async run(given) {
     const context = { ...given, json: given.json || given.args.includes("--json"), args: given.args.filter((arg) => arg !== "--json") };
-    if (context.args[0] === "new") return requestNewRun(context, context.args.slice(1));
+    // `new` gets every `--json`, to refuse a repeated one.
+    if (context.args[0] === "new") return requestNewRun(context, given.args.toSpliced(given.args.indexOf("new"), 1));
     const [name, request, ...rest] = context.args;
     if ((name !== "run" && name !== "check" && name !== "fix" && name !== "accept" && name !== "pr") || request === undefined || !/^REQ-\d{3,}$/.test(request) || rest.length > 0) {
       context.stderr(USAGE);

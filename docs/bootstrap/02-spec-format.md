@@ -88,6 +88,8 @@ What is not.
 - S-2 — …
 ```
 
+A heading inside a fenced code block is not a heading; fences are read as CommonMark reads them (indented by up to three spaces, closed by the same sign at least as many times, with no info text).
+
 The optional key `screens`, `changed` or `unchanged`, is for a request of type `bug` only (REQ-066); on another type, or with another value, it is `VALUE_INVALID`.
 
 Required sections, in this order: `Need`, `Scope`, `Stories`. Optional: `Out of scope`, `Notes`. The `Stories` list must match the files in `stories/` exactly.

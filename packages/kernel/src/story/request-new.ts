@@ -111,9 +111,10 @@ function screensProblems(screens: string | undefined, type: string | undefined):
 
 /** Judges the arguments of `fx request new` against the components the project declares. Pure. */
 export function readNewRequest(args: readonly string[], declared: readonly string[]): NewRequestArgs {
-  const [first, ...others] = args;
+  const line = args.filter((arg) => arg !== "--json");
+  const [first, ...others] = line;
   const type = first === undefined || first.startsWith("--") ? undefined : first;
-  const { values, problems: shape } = readOptions(type === undefined ? args : others);
+  const { values, problems: shape } = readOptions(type === undefined ? line : others);
   const title = values.get("title")?.[0];
   const wave = values.get("wave")?.[0];
   const components = [...new Set(values.get("component") ?? [])];
@@ -121,6 +122,7 @@ export function readNewRequest(args: readonly string[], declared: readonly strin
   const screens = values.get("screens")?.[0];
   const problems = [
     ...shape,
+    ...(args.length - line.length > 1 ? [refused("--json is given more than once")] : []),
     ...typeProblems(type),
     ...titleProblems(title),
     ...waveProblems(wave),
