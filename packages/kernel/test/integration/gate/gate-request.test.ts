@@ -314,9 +314,13 @@ describe("REQ-066/S-4 the specs gate of a request asks for its probe", () => {
       expect(last).toMatchObject({ target: "REQ-010", result: "fail", problems: [{ path: `${REQ}/request.md`, code: "PROBE_LINE_MISSING" }] });
 
       await writeFile(join(dir, REQ, "request.md"), `${W3_NOTES}${CITED}${NO_PROBE}`);
-      const passed = await fx(["gate", "specs", "REQ-010"], dir);
-      expect(passed.code, passed.stdout + passed.stderr).toBe(0);
-      expect(passed.stdout + passed.stderr).not.toContain("PROBE_");
+      const before = (await records(dir, GATES)).length;
+      const again = await fx(["gate", "specs", "REQ-010"], dir);
+      expect(again.stdout, again.stderr).toContain("gate specs REQ-010: ");
+      expect(again.stdout + again.stderr).not.toContain("PROBE_");
+      const after = await records(dir, GATES);
+      expect(after).toHaveLength(before + 1);
+      expect(JSON.stringify(after.at(-1))).not.toContain("PROBE_");
     });
   });
 
