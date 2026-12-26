@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "id": "pr-212",
+  "planted": false,
+  "pr": 212,
+  "main": "5b84f680b27034cc358a3817da1e9568eb2effb0",
+  "head": "cd457616e13fa12818bb3d8f1679a8f873a4ac47",
+  "title": "REQ-064 The red and green gates refuse a faulty test run, and send a fault of a support file back",
+  "description": "### What this pull request does\n\nIt makes two gates of the story loop stricter, and stops the loop from losing a story on a fault it can send back by itself. All in `packages/kernel`.\n\n- **S-1, hidden failures** (debt rows V210-1 and V210-2). A run of the story tests counts at green, and at red for a test-only story, only when no file is reported failed, the command ended well and each story test file has a result. New codes: `TEST_FILE_FAILED`, `TEST_RUN_FAILED`, `TEST_FILE_NO_RESULT`. At red, `RED_NO_RESULT` now names each story test file with no result, not only the case where none has one.\n- **S-2, a fault in a support file** (found by REQ-060/S-4, which lost one run of 1.62 USD). A linter or type fault in a file under `test/` that the story's own red wrote opens a dispute, as one in a test file does. A support file that the story did not change still stops with `CHECK_OUT_OF_REACH`.\n\n### What stays accepted, and why\n\n- **A runner that no test file matches** can end with code 1. The kernel gives every story test file to every runner, so such a run is not a failure by itself.\n- **A coverage threshold.** A story runs a part of the tests, so the kernel adds `--coverage.enabled=false` to the story runs. The request check still applies the threshold.\n- **An impacted test file with no result**, unless a runner crashed: a project may leave a file out of its runners, and the developer cannot change that.\n\n**One accepted case is refused from now on:** at red, two story test files of which one has no result. `test/unit/story/red.test.ts` stated the opposite (REQ-055/S-1) and is changed: a story test that never ran proves nothing.\n\n### Limits\n\n- **The exit code of a coverage threshold that is not met was not measured**: no coverage package (`@vitest/coverage-v8`) is installed in this repository. AC-5 proves that the kernel turns coverage off with the real vitest, not what vitest does with an unmet threshold.\n- A `TEST_RUN_FAILED` problem holds the last 5,000 characters of the runner's text. Measured with vitest 5.1.2, the message of an unhandled rejection starts up to 2,209 characters before the end; an error with a longer text after it can lose its first lines.\n- **Left out: fault 3**, the unsafe-type message that the linter leaves out at red. After S-2 it costs a dispute and no longer the story; its debt row (C-3) stays open.\n- **S-1, one low advisory of the review left as it is**: the choice of `fileError` (a file reported failed while each of its tests passed) is made in `loop/story-tests.ts`, not in a pure function.\n- **S-2, the test that the dispute names can belong to another story** (found by hand, measured, debt row C-6). For a support file the dispute takes the first AC title of the first test file that uses it, as the story says. When the red added its tests to an older file, that title and its criterion are those of the older story. The claim and the evidence still name the right file and line. In the worst case the arbitration is rejected and the story stops, as it did before this pull request.\n- **S-2, not covered on purpose**: a support file that no story test file imports, such as a set-up file of the runner, still stops with `CHECK_OUT_OF_REACH`.\n\n### Changed by hand, after the stories\n\n- The comment of `readStoryRun` names `runs`.\n- The list of equivalent mutants (`.factory/mutation/equivalent.yaml`) and the table that checks it: S-2 moved the same fallback text of two functions into one, so two entries become one (69 to 68). The unit test that checks the list was red after S-2: the loop runs the tests that import a changed file, and this one reads it by path.\n- `scripts/macos-integration-tests.txt` lists the two new integration tests. The first request check (on `9b156d17`) failed on 6 tests of 1129: five read this list, one still counted 69 equivalent mutants. No product code changed after it. The second one (on `f5b8e5d8`) gave no verdict: the lid of the Mac was closed 6 minutes after its start, and the check then stopped on `ENOTEMPTY` while it removed its temporary folder. That fault is older than this request (`loop/sandboxed.ts`, `rm` without retries): debt row C-10, not corrected here.\n- `docs/bootstrap/reviews/W2-debt.md`: V210-1, V210-2 and C-4 fixed by REQ-064, C-3 stays open, C-6 and C-10 added.\n\n### Cost of the specs gate\n\n4.04 USD: 5 calls at about 0.8, of which 3 refusals (S-1 twice, S-2 once), each for a real fault of the text. The forecast (5.3 to 7.6 USD for the two stories) did not count it; the next ones should.\n\n## REQ-064 The red and green gates refuse a faulty test run, and send a fault of a support file back\n\n### Stories\n\n| Story | Title | Landed |\n| --- | --- | --- |\n| REQ-064/S-1 | A test run with a hidden failure or a missing file is refused | 9ffbff2e |\n| REQ-064/S-2 | A fault in a support file of the red opens a dispute | d50b5956 |\n\n### Cost\n\n| Step | Runs | USD |\n| --- | --- | --- |\n| red | 2 | 1.20 |\n| green | 2 | 0.53 |\n| review | 2 | 2.51 |\n| review_red | 2 | 0.39 |\n| review_fixed | 2 | 0.36 |\n| specs gate (verify) | 5 | 4.04 |\n| total | 15 | 9.03 |\n\n### Test support changed in fix rounds\n\n- REQ-064/S-1: packages/kernel/test/integration/story/green-test-run.test.ts\n- REQ-064/S-2: packages/kernel/test/integration/story/green-support-dispute.test.ts\n\n### Checks\n\n- install: pass\n- unit tests: pass\n- integration tests: pass\n- unit tests: pass\n- integration tests: pass\n- unit tests: pass\n- integration tests: pass\n- test check TST-003: pass\n- rule CODE-001: pass\n- rule SEC-001: pass\n- coverage: pass\n\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+  "defects": [
+    {
+      "id": "K1",
+      "first_seen": "first_review",
+      "class": "regression",
+      "severity": "medium",
+      "where": [
+        {
+          "file": "packages/kernel/src/story/red.ts",
+          "from": 100,
+          "to": 110
+        },
+        {
+          "file": "packages/kernel/src/loop/story-tests.ts",
+          "from": 107,
+          "to": 120
+        },
+        {
+          "file": "packages/kernel/src/loop/red.ts",
+          "from": 133,
+          "to": 143
+        }
+      ],
+      "text": "A red or a ruling that moves or deletes a test file is now always refused (RED_NO_RESULT): the deleted path stays among the story's test files and can have no result. Main accepted it.",
+      "corrected_by": "aa874b1bb420fd6d6cfab225c7e4661cfd022b73"
+    },
+    {
+      "id": "K2",
+      "first_seen": "first_review",
+      "class": "wrong-logic",
+      "severity": "medium",
+      "where": [
+        {
+          "file": "packages/kernel/src/loop/green.ts",
+          "from": 142,
+          "to": 142
+        },
+        {
+          "file": "packages/kernel/src/loop/green.ts",
+          "from": 250,
+          "to": 278
+        },
+        {
+          "file": "packages/kernel/src/story/dispute.ts",
+          "from": 258,
+          "to": 279
+        }
+      ],
+      "text": "A type fault in the product code can open a dispute on a support file: the check does not look where the failed check points, and the developer's work is discarded.",
+      "corrected_by": "0739590746b8dad1cf86b927155b0a5110a84b04"
+    },
+    {
+      "id": "K3",
+      "first_seen": "first_review",
+      "class": "fail-open",
+      "severity": "medium",
+      "where": [
+        {
+          "file": "packages/kernel/src/story/test-run.ts",
+          "from": 50,
+          "to": 61
+        },
+        {
+          "file": "docs/bootstrap/reviews/W2-debt.md",
+          "from": 155,
+          "to": 155
+        }
+      ],
+      "text": "A runner whose global set-up crashes gives an empty report that reads as no matching file: impacted tests are hidden at green, although the text and debt row V210-2 say this is refused.",
+      "corrected_by": "aed7f03f50fd93f5551ac92d890aef0eb39d90d4"
+    },
+    {
+      "id": "K7",
+      "first_seen": "first_review",
+      "class": "twin-not-updated",
+      "severity": "low",
+      "where": [
+        {
+          "file": "packages/kernel/playbooks/test-author.md",
+          "from": 54,
+          "to": 58
+        }
+      ],
+      "text": "The test author's playbook does not know a dispute on a support file and would make it reject.",
+      "corrected_by": "f4c2cbcf6548e60d0c4559189b500fc6a4459e07"
+    }
+  ]
+}

@@ -1,0 +1,237 @@
+{
+  "format": 1,
+  "id": "pr-199",
+  "planted": false,
+  "pr": 199,
+  "main": "a8ea9ec0e56ad5a069529c4d2bd2a42442a618a3",
+  "head": "f06cb47776c45c2c7cc9ca511150be0c86cf94e2",
+  "title": "specs(REQ-059): database as a copy of the state files (lot 3.1)",
+  "description": "Specs of lot 3.1 (REQ-059): the database as a copy of the state files. 5 stories. No runtime code.\n\n**In this PR**\n- Request, architecture, stories S-1 to S-5 and their specs gates (all pass).\n- By hand, because a story may not write them: `packages/core` (package.json, tsconfig.json, one empty source file, an empty lint block list), its two lines in `eslint.config.js`, the lockfile entry, the component `core`, and lot 3.1 pointed at REQ-059 in the plan. `yaml` 2.9.1 was already in the lockfile.\n\n**Decision taken at the architecture step** (P-1, accepted): `node:sqlite` behind one module, no query library, no new dependency.\n\n**Review before this PR**: one read of the stories and one hostile review of the specs. Its 3 high findings are fixed (git reads could run a command and fetch; an unreadable file counted as absent; `core status` could say current while an import would fail).\n\n**Stated limits** are in the Risks of architecture.md: the rehearsal proves the set of lines, not their order; the epoch and record ids cover the presence of records only; a database file is never restored.\n\n**Order**: S-3 calls the secret scan of REQ-057 (specs merged, code not built). The build starts after REQ-057 is merged.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+  "defects": [
+    {
+      "id": "K1",
+      "first_seen": "later",
+      "class": "regression",
+      "severity": "high",
+      "where": [
+        {
+          "file": "pnpm-lock.yaml",
+          "from": 50,
+          "to": 52
+        },
+        {
+          "file": "packages/kernel/src/check/box-ci.ts",
+          "from": 183,
+          "to": 190
+        },
+        {
+          "file": "packages/core/package.json",
+          "from": 18,
+          "to": 18
+        },
+        {
+          "file": "packages/kernel/test/integration/box/box-ci-flow.test.ts",
+          "from": 549,
+          "to": 551
+        }
+      ],
+      "text": "The new package adds version: link:../kernel to the lockfile, which the box CI rule refuses (any .. segment): the Linux test REQ-048/S-5/AC-8 on the repository's own lockfile fails and the box would refuse every commit after the merge.",
+      "corrected_by": "15a8266fb3d9dbaf5934f3a487df741eb243f6ee"
+    },
+    {
+      "id": "K2",
+      "first_seen": "first_review",
+      "class": "twin-not-updated",
+      "severity": "medium",
+      "where": [
+        {
+          "file": "docs/bootstrap/03-waves.md",
+          "from": 209,
+          "to": 209
+        },
+        {
+          "file": ".factory/plan.yaml",
+          "from": 338,
+          "to": 343
+        }
+      ],
+      "text": "The plan table of lot 3.1 was rendered before the stories ('at specs' against 5): fx plan check and fx status check fail, so the exit check on main goes red after the merge.",
+      "corrected_by": "93e815e063808036c38fca5d4970b262676d1887"
+    },
+    {
+      "id": "K3",
+      "first_seen": "first_review",
+      "class": "unproven-behaviour",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-059/stories/S-4.md",
+          "from": 47,
+          "to": 53
+        }
+      ],
+      "text": "No criterion has a file added or gone, or one checkout fewer: a one-sided comparison passes everything and reports current after a record file is deleted.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K4",
+      "first_seen": "first_review",
+      "class": "race",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-059/stories/S-3.md",
+          "from": 34,
+          "to": 34
+        },
+        {
+          "file": ".factory/requests/REQ-059/architecture.md",
+          "from": 58,
+          "to": 59
+        }
+      ],
+      "text": "The story does not say lastDone is read before the sources; read after, a newer import is never protected and the criteria still pass.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K5",
+      "first_seen": "first_review",
+      "class": "guard-bypass",
+      "severity": "low",
+      "where": [
+        {
+          "file": "eslint.config.js",
+          "from": 4,
+          "to": 4
+        },
+        {
+          "file": "eslint.config.js",
+          "from": 71,
+          "to": 71
+        },
+        {
+          "file": "packages/core/lint.config.js",
+          "from": 1,
+          "to": 1
+        },
+        {
+          "file": ".factory/requests/REQ-059/stories/S-1.md",
+          "from": 37,
+          "to": 37
+        },
+        {
+          "file": ".factory/requests/REQ-059/stories/S-1.md",
+          "from": 78,
+          "to": 86
+        }
+      ],
+      "text": "packages/core/lint.config.js is applied last to the whole repository and a story can write it: it can turn any rule off everywhere, and no criterion forbids it.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K6",
+      "first_seen": "first_review",
+      "class": "false-statement",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/plan.yaml",
+          "from": 343,
+          "to": 343
+        },
+        {
+          "file": "docs/bootstrap/03-waves.md",
+          "from": 209,
+          "to": 209
+        }
+      ],
+      "text": "The lot summary gives the key as record kind plus hash of the line; the ruling puts the project in the key.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K7",
+      "first_seen": "first_review",
+      "class": "unproven-behaviour",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-059/stories/S-3.md",
+          "from": 73,
+          "to": 79
+        },
+        {
+          "file": ".factory/requests/REQ-059/stories/S-2.md",
+          "from": 30,
+          "to": 32
+        }
+      ],
+      "text": "No criterion for core import on an unmigrated database (it may create tables) or for an import stopped midway.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K8",
+      "first_seen": "first_review",
+      "class": "other",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-059/stories/S-3.md",
+          "from": 28,
+          "to": 28
+        },
+        {
+          "file": ".factory/requests/REQ-059/architecture.md",
+          "from": 54,
+          "to": 54
+        }
+      ],
+      "text": "SECRET_ALLOW_INVALID problems are returned as they are: with several checkouts the operator cannot tell whose allow file is bad.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K9",
+      "first_seen": "later",
+      "class": "false-statement",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-059/request.md",
+          "from": 67,
+          "to": 67
+        },
+        {
+          "file": "eslint.config.js",
+          "from": 4,
+          "to": 4
+        },
+        {
+          "file": "eslint.config.js",
+          "from": 71,
+          "to": 71
+        }
+      ],
+      "text": "The Notes of request.md say that eslint.config.js is written by S-1, while this pull request already writes its lines by hand.",
+      "corrected_by": "294c5e0a77813e6fb92e06a3e1c8aac8b5fbf042"
+    },
+    {
+      "id": "K10",
+      "first_seen": "later",
+      "class": "private-data",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-059/stories/S-3.md",
+          "from": 28,
+          "to": 28
+        },
+        {
+          "file": ".factory/requests/REQ-059/architecture.md",
+          "from": 54,
+          "to": 54
+        }
+      ],
+      "text": "The designed scan reads the raw text of each line while the copy stores decoded fields: a token written with a JSON escape passes and is stored in clear.",
+      "corrected_by": "b6eb7f58d08aa23eeeff4477b5c17a17388c35a7"
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+{
+  "format": 1,
+  "id": "pr-195",
+  "planted": false,
+  "pr": 195,
+  "main": "50b14973ca24a7c8c7c066640574fc59b609ed4e",
+  "head": "4063e95342b873a796d57a12410795f8229cd787",
+  "title": "spec(REQ-057): security foundations, lot 3.0",
+  "description": "## Specs of REQ-057 (lot 3.0, security foundations)\n\nSpecs only: no kernel code, no build.\n\nFour stories:\n- S-1: `fx check secrets` scans what leaves the machine\n- S-2: supply-chain checks refuse what the baseline forbids\n- S-3: a W3 to W5 request names a security item and the reviewer checks it\n- S-4: raw engine outputs are private and pruned after 30 days\n\nAlso in this PR: lot 3.0 lists `REQ-057` in `.factory/plan.yaml` (tables rendered), and one line in ADR-0068 section 6 takes zizmor as the workflow linter.\n\nOne red-team round: its two High findings and the others are applied to the specs.\n\n## For the build\n- Results outside `packages/kernel` are committed by hand on the build branch (request.md, Notes, \"Committed by hand\").\n- The `.github/` steps are committed by hand after the build PR is opened.\n- The box CI will ask the user for the `pnpm-workspace.yaml` change.\n- Files shared with REQ-056: `loop/land.ts`, `loop/amend.ts`, `cli/commands/gate.ts`, `cli/commands/spec-check.ts`. The build starts after REQ-056 is merged.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
+  "defects": [
+    {
+      "id": "K1",
+      "first_seen": "first_review",
+      "class": "unproven-behaviour",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 54,
+          "to": 61
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 89,
+          "to": 105
+        }
+      ],
+      "text": "The requirement that binary files are scanned (git diff --text) is proved only for --staged, not for the landing or the pull request, and no criterion makes a git failure refuse: the existing storyDiff would meet every criterion and let a secret through.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K2",
+      "first_seen": "first_review",
+      "class": "fail-open",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-3.md",
+          "from": 20,
+          "to": 29
+        },
+        {
+          "file": ".factory/requests/REQ-057/architecture.md",
+          "from": 149,
+          "to": 149
+        }
+      ],
+      "text": "The security-item gate checks only the exact waves W3 to W5: w3, W3.0, a trailing space, or a missing or unreadable plan give two empty lists and the gate passes silently.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K4",
+      "first_seen": "first_review",
+      "class": "record-lost",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 58,
+          "to": 59
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 89,
+          "to": 95
+        }
+      ],
+      "text": "Putting steps.jsonl back as before the command, read literally, erases the verify records of paid runs made by the amendment.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K5",
+      "first_seen": "first_review",
+      "class": "supply-chain",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 27,
+          "to": 31
+        }
+      ],
+      "text": "The install-setting check does not read .npmrc, where dangerously-allow-all-builds and release-age exclusions stay active.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K6",
+      "first_seen": "first_review",
+      "class": "unproven-behaviour",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 89,
+          "to": 98
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-3.md",
+          "from": 70,
+          "to": 75
+        }
+      ],
+      "text": "The criteria that run fx spec amend or gate override do not declare FX_ACTOR, so the tests would get ACTOR_MISSING.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K7",
+      "first_seen": "first_review",
+      "class": "private-data",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 23,
+          "to": 24
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 44,
+          "to": 47
+        }
+      ],
+      "text": "SUPPLY_VERSION_RANGE prints the specifier, so a git URL holding a token is repeated in the public CI log.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K8",
+      "first_seen": "first_review",
+      "class": "false-statement",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 62,
+          "to": 63
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 103,
+          "to": 103
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 35,
+          "to": 35
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-3.md",
+          "from": 29,
+          "to": 29
+        }
+      ],
+      "text": "Ambiguous wording: distinct finding against per finding, holds none, in such a lot.",
+      "corrected_by": "03c253152aaad985a334a61433a12348c6d6a979"
+    },
+    {
+      "id": "K9",
+      "first_seen": "first_review",
+      "class": "unhandled-input",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 40,
+          "to": 45
+        }
+      ],
+      "text": "With diff.noprefix or a non-ASCII name the reported path of a finding is wrong: prefixes and core.quotePath are not pinned.",
+      "corrected_by": "c853c1115c9c81a53893eb2876937a2482ffa70b"
+    },
+    {
+      "id": "K10",
+      "first_seen": "later",
+      "class": "private-data",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 36,
+          "to": 41
+        },
+        {
+          "file": ".factory/requests/REQ-057/architecture.md",
+          "from": 32,
+          "to": 32
+        }
+      ],
+      "text": "The design puts an unsalted SHA-256 of the matched text in messages and committed state records: for a database URL with a chosen password, the password can be guessed from a public record.",
+      "corrected_by": "1ba2660016420a0794d4ba92d7ac7426ccb67545"
+    },
+    {
+      "id": "K11",
+      "first_seen": "later",
+      "class": "guard-bypass",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 22,
+          "to": 35
+        },
+        {
+          "file": ".factory/requests/REQ-057/architecture.md",
+          "from": 30,
+          "to": 30
+        }
+      ],
+      "text": "The patterns as specified miss common real secrets: any ${...} counts as a placeholder, so a default password inside it passes; private keys with header lines and URLs like postgresql+driver:// are not found.",
+      "corrected_by": "48dcc86c039ac8ffde3442d0c76341d26e586b19"
+    },
+    {
+      "id": "K12",
+      "first_seen": "later",
+      "class": "guard-bypass",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 27,
+          "to": 31
+        },
+        {
+          "file": ".factory/requests/REQ-057/architecture.md",
+          "from": 51,
+          "to": 51
+        }
+      ],
+      "text": "The install-setting check is a short deny-list: a release-age exclusion written !name turns the age off for every package, and pnpm hook files and the pnpmfile, configDependencies or registries settings are not looked at.",
+      "corrected_by": "48dcc86c039ac8ffde3442d0c76341d26e586b19"
+    },
+    {
+      "id": "K13",
+      "first_seen": "later",
+      "class": "twin-not-updated",
+      "severity": "medium",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/request.md",
+          "from": 58,
+          "to": 62
+        },
+        {
+          "file": "box/checks.yaml",
+          "from": 1,
+          "to": 24
+        }
+      ],
+      "text": "The plan adds the supply-chain check and the dependency audit to the CI job suite by hand without box/checks.yaml, which must hold the same commands (a test enforces it) and runs without network or git, where both checks fail.",
+      "corrected_by": "ee1940b9af7002e22028eb98a36dc0e5a564c8fe"
+    },
+    {
+      "id": "K14",
+      "first_seen": "later",
+      "class": "supply-chain",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 23,
+          "to": 24
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-2.md",
+          "from": 33,
+          "to": 33
+        }
+      ],
+      "text": "The version check reads package.json only; workspace packages described by package.yaml or package.json5 are not read.",
+      "corrected_by": "48dcc86c039ac8ffde3442d0c76341d26e586b19"
+    },
+    {
+      "id": "K19",
+      "first_seen": "later",
+      "class": "private-data",
+      "severity": "low",
+      "where": [
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 36,
+          "to": 37
+        },
+        {
+          "file": ".factory/requests/REQ-057/stories/S-1.md",
+          "from": 79,
+          "to": 79
+        }
+      ],
+      "text": "The allow-file messages name the entry and the key: an unknown key that itself holds a secret is printed in clear.",
+      "corrected_by": "e94fddd70bf31888b3c3eb12699c5d7565ffe21d"
+    }
+  ]
+}
