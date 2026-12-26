@@ -59,6 +59,8 @@ export interface CorrectionRecord {
   readonly reason: string;
   readonly cause: OverrideCause;
   readonly commit?: string;
+  /** The id of the entry this correction closes (REQ-072/S-2). */
+  readonly closes?: string;
   readonly actor?: Actor;
 }
 

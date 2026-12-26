@@ -1,6 +1,6 @@
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import type { RunOutput, RunReason, RunStatus, Tokens } from "./claude-code-output.ts";
+import type { RateWindow, RunOutput, RunReason, RunStatus, Tokens } from "./claude-code-output.ts";
 import { sampleSeries, type ContextMeasure } from "./context.ts";
 
 export const RAW_DIR = ".factory/state/raw/";
@@ -57,6 +57,8 @@ export interface RunRecord {
   readonly context?: RunContext;
   /** Present on a failed run; absent from records written before REQ-025/S-2. */
   readonly reason?: RunReason;
+  /** Absent from records written before REQ-072/S-2, and from runs that named no limit. */
+  readonly rate_limit?: readonly RateWindow[];
 }
 
 export interface RunContext {
@@ -157,6 +159,7 @@ export function buildRunRecord(input: RunRecordInput, context: RunRecordContext)
     raw_ref: input.rawRef,
     ...(output.context.turns > 0 ? { context: runContext(output.context, input.stopped === true) } : {}),
     ...(output.reason === null ? {} : { reason: { code: output.reason.code, message: output.reason.message } }),
+    ...(output.rateLimit === undefined ? {} : { rate_limit: output.rateLimit }),
   };
   return { record, problems };
 }
