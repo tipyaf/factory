@@ -76,12 +76,12 @@ Every state here is computed from commits, processes and records. None is declar
 Points 4 to 7 should show the defects that S-2, S-3, S-8 and S-6 correct. If one does not, its story is corrected before its gate.
 
 **Facts measured on `main` `4f49eeb7`** (2026-12-26, macOS):
-- `core import` is refused on the real records: line 3522 of `steps.jsonl` has a time without milliseconds, written by hand. Records are never rewritten, so S-7 makes the core accept that form.
+- `core import` is refused on the real records: line 3522 of `steps.jsonl` has a time without milliseconds, written by hand. Records are never rewritten. Lot 3.6 (the pull request of REQ-066) makes the core accept that form, not this lot; S-7 needs it on `main`.
 - 36 of 3,522 lines of `steps.jsonl` and 43 of 1,764 of `gates.jsonl` are earlier than the line before: a union sorted by time changes the order of `main` (S-6).
 - One reading of the plan took 11 seconds of processor time for 64 requests, on a busy Mac. This is why S-7 does not start the scheduler more often than it must.
 - `process.execve` of Node 26.14 keeps the pid (S-7).
 
-**Build order.** One story after another, in their order. The lot starts after S-3 of REQ-066 (it changes `schedule-state.ts` and `schedule-run.ts`) and after REQ-072 (it changes `boundary.ts` and `main.ts` of the core). REQ-069 is never built beside it.
+**Build order.** One story after another, in their order. The lot starts after REQ-066 (its S-3 changes `schedule-state.ts` and `schedule-run.ts`, and its pull request corrects the times that the core refuses) and after REQ-072 (it changes `main.ts` of the core). REQ-069 is never built beside it.
 
 **If the lot must be smaller**: S-8, then S-7 can leave. S-1 to S-6 are useful alone; a person then starts `fx schedule run` and takes `main` by hand.
 

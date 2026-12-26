@@ -122,7 +122,6 @@ Predicted files:
 - packages/core/src/rules/service.ts
 - packages/core/src/service/loop.ts
 - packages/core/src/cli/main.ts
-- packages/core/src/rules/boundary.ts
 
 ### S-8 — main is taken into the integration branch and an open pull request is adopted
 Component: kernel
