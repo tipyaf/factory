@@ -19,6 +19,7 @@ import {
   rowsOf,
   statePath,
   statusOf,
+  withDatabase,
   writeList,
   writeState,
 } from "../../support/import-home.ts";
@@ -210,5 +211,28 @@ describe("REQ-072/S-1 an import with a broken checkout", () => {
     // A reader that has seen `lastEvent` misses nothing: the epoch stays and the numbers go on from there.
     expect(epochOf(home)).toBe(epoch);
     expect(events[0]?.["n"]).toBe(lastEvent + 1);
+  });
+
+  it("REQ-072/S-1/AC-1 a partial import whose write fails still reports the problems of the broken checkout", async () => {
+    const { home, one, two } = await importedPair();
+    const [copy, imports] = [copyOf(home), importsOf(home)];
+    appendFileSync(join(one, STEPS), "not json\n");
+    writeState(two, "steps", ["a", "b", "new"].map(record));
+    withDatabase(join(dataFolder(home), "factory.db"), (database) => {
+      database.exec("CREATE TRIGGER stop BEFORE INSERT ON sightings BEGIN SELECT RAISE(ABORT, 'stop'); END;");
+    });
+
+    const imported = await core(home, ["--json", "import"]);
+    const { problems, ...values } = documentOf(imported);
+    expect(imported.status).toBe(1);
+    expect(problems.map(({ code }) => code).sort()).toEqual(["DATABASE_FAILED", "RECORD_MALFORMED"]);
+    expect(problems.filter(({ code }) => code === "RECORD_MALFORMED").map(({ path, line }) => ({ path, line }))).toEqual([{ path: join(one, STEPS), line: 3 }]);
+    expect(values).toEqual(NO_VALUES);
+    expect(copyOf(home)).toEqual(copy);
+
+    const after = importsOf(home);
+    expect(after.slice(0, -1)).toEqual(imports);
+    const { result, problem_count } = after.at(-1) ?? {};
+    expect({ result, problem_count }).toEqual({ result: "failed", problem_count: 2 });
   });
 });
