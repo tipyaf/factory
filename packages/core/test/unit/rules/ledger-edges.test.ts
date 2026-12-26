@@ -1,4 +1,4 @@
-/** Written by hand: what the mutation run of REQ-072 showed that no other unit test holds (request.md, "Mutation score"). */
+/** Written by hand: what the mutation run of REQ-072 showed that no other unit test holds (measures.md of the request). */
 import { describe, expect, it } from "vitest";
 import { outputOf, parseCommandLine, parseLedger, parseStoryFile } from "../../../src/rules/boundary.ts";
 import { ledgerOf, openStories } from "../../../src/rules/ledger.ts";
