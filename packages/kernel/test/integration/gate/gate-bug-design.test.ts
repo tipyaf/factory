@@ -224,3 +224,34 @@ describe("REQ-066/S-2 the specs gate of a bug", () => {
     });
   }, 60_000);
 });
+
+/** The exit code of the specs gate of S-1, and how many screen files it refuses, with the component at `path` and S-1 predicting `predicted`. */
+async function gateSpelling(path: string, predicted: string): Promise<[number | null, number]> {
+  const files = {
+    ...WITH_STORIES,
+    [PROJECT_FILE]: project('screen_paths: ["src/ui/**"]').replace("path: packages/kernel", `path: ${path}`),
+    [`${REQ}/stories/S-1.md`]: story("S-1", predicted),
+  };
+  let found: [number | null, number] = [null, 0];
+  await withWorkspace(files, async (root) => {
+    const result = await fx(["gate", "specs", "REQ-010/S-1"], root);
+    found = [result.code, (await screenMessages(root)).length];
+  });
+  return found;
+}
+
+describe("REQ-066/S-2 the specs gate of a bug whose paths are spelled another way", () => {
+  it("REQ-066/S-2/AC-4 a screen file is refused however its predicted path is spelled", async () => {
+    for (const predicted of [`./${SCREEN_FILE}`, "packages//kernel/src/ui/page.ts", "packages/kernel/src/lib/../ui/page.ts"]) {
+      expect.soft(await gateSpelling("packages/kernel", predicted), predicted).toEqual([1, 1]);
+    }
+    const outside = "./packages/kernel/src/ui/../sum.ts";
+    expect.soft(await gateSpelling("packages/kernel", outside), outside).toEqual([0, 0]);
+  }, 60_000);
+
+  it("REQ-066/S-2/AC-4 a screen file is refused however the path of its component is spelled", async () => {
+    for (const path of ["packages/kernel/", "./packages/kernel", "packages//kernel"]) {
+      expect.soft(await gateSpelling(path, SCREEN_FILE), path).toEqual([1, 1]);
+    }
+  }, 60_000);
+});
