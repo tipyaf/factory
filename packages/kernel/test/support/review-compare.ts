@@ -5,7 +5,7 @@ import type { Act } from "./review-claude.ts";
 import { cleanReview, HEAD, type Json } from "./review-file.ts";
 import { JournalBuilder } from "./review-journal.ts";
 import { GUIDE_FILE, PR, TITLE, type PullRepo } from "./review-records.ts";
-import { findings, MODEL, NOTES_FILE, READ, REPORTED, SETTINGS, SOUND, withRun, type Outcome, type RunOptions, type RunRepo } from "./review-run.ts";
+import { FILES, findings, MODEL, NOTES_FILE, READ, REPORTED, SETTINGS, SOUND, withRun, type Outcome, type RunOptions, type RunRepo } from "./review-run.ts";
 import { git } from "./story-repo.ts";
 
 /** REQ-070/S-4: an invented fixed set of one real and one planted case, for `fx review compare`, and journals with withdrawn findings. */
@@ -25,6 +25,16 @@ export const TWO_TRIALS = "1.4";
 
 /** A session that reports the defect of the guide, in the real case and in the planted one. */
 export const FINDS: Act = { files: { ...SOUND.files, [GUIDE_FILE]: REPORTED, [NOTES_FILE]: READ }, review: { ...SOUND.review, findings: [findings().guide] }, end: "finished" };
+
+const partly = (files: readonly string[], from: number): Json => ({
+  files: Object.fromEntries(files.map((path) => [path, READ])),
+  review: { ...SOUND.review, not_verified: Array.from({ length: 25 }, (_, index) => `Not verified ${String(from + index)}`) },
+});
+/** Two sessions of one pass, each with a sound file: the one joined from them has 50 entries in `not_verified`, above the limit of 40. */
+export const JOINED_ABOVE_LIMIT: readonly [Act, Act] = [
+  { ...partly(FILES.slice(0, 2), 0), end: "cut" },
+  { ...partly(FILES.slice(2), 100), end: "finished" },
+];
 
 export interface CompareRepo extends RunRepo {
   /** The commits of `main` in their order: the one of the real case, the one that corrected its defects, and the tip. */

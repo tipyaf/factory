@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { examine, textLines } from "../../../src/check/review-examine.ts";
@@ -12,6 +12,7 @@ import {
   comparisons,
   DEFECT,
   FINDS,
+  JOINED_ABOVE_LIMIT,
   keepJournal,
   keepWithdrawn,
   medium,
@@ -166,6 +167,17 @@ describe("REQ-070/S-4 two passes", () => {
       const first = await reviewed(repo, "joined", head);
       expect(first).toMatchObject({ record: null, stopped_by: "review", cost_usd: COST, sessions: [{ pass: 1, state: "declined" }] });
       expect(await repo.sessions()).toHaveLength(3);
+    });
+  });
+
+  it("REQ-070/S-4/AC-2 starts no second pass when the joined file of the first one has a problem", async () => {
+    await withRun({ acts: [...JOINED_ABOVE_LIMIT, ...JOINED_ABOVE_LIMIT] }, async (repo) => {
+      for (const [index, mode] of ["joined", "second-pass"].entries()) {
+        const { record, stopped, stopped_by: by, sessions } = await reviewed(repo, mode, repo.head);
+        expect([record, by], `${mode}: ${String(stopped)}`).toEqual([null, "review"]);
+        expect(sessions.map(({ pass, state }) => [pass, state]), mode).toEqual([[1, "unfinished"], [1, "finished"]]);
+        expect(await repo.sessions(), mode).toHaveLength(2 * (index + 1));
+      }
     });
   });
 });
@@ -330,6 +342,17 @@ describe("REQ-070/S-4 fx review compare", () => {
       expect(await later?.tries()).toEqual([`1-0-${PLANTED}-1.json`, `1-1-${PLANTED}-1.json`]);
       expect(await kept.json("comparison.json")).toEqual(comparison);
     });
+
+    // A trial whose joined file has a problem is a result: it is kept, and the comparison goes on.
+    await withCases({ acts: [...JOINED_ABOVE_LIMIT, FINDS], settings: { ...CHEAP, total_usd: 5 } }, async (repo) => {
+      await pushCases(repo, setFiles([repo.real]));
+      const outcome = await repo.compare(compareArgs(repo.versions, ENOUGH));
+      expect(outcome.code, outcome.said).toBe(0);
+      const kept = await onlyComparison(repo);
+      expect(await kept.json(`runs/1-0-${REAL}-1.json`)).toMatchObject({ outcome: { record: null, stopped_by: "review" } });
+      expect(await kept.json(`runs/1-1-${REAL}-1.json`)).toMatchObject({ outcome: { stopped_by: null } });
+      expect(await repo.sessions()).toHaveLength(3);
+    });
   });
 
   it("REQ-070/S-4/AC-4 stops before the trial that could pass its amount, and goes on with the missing trials of the same set only", async () => {
@@ -362,6 +385,14 @@ describe("REQ-070/S-4 fx review compare", () => {
       const joined = [repo.main, repo.tip].map((text) => versionOf(text, { mode: "joined" }));
       expect(notRefused(await repo.compare(compareArgs(joined, "1.9")), "COMPARE_BUDGET")).toEqual([]);
       expect(await repo.sessions()).toHaveLength(4);
+    });
+
+    // A session that is cut says no cost: it counts for its limit, 0.5 USD, and a trial has two of them.
+    await withCases({ acts: [{ files: {}, end: "cut" }] }, async (repo) => {
+      await pushCases(repo, setFiles([repo.real]));
+      expect(notRefused(await repo.compare(compareArgs(repo.versions, TWO_TRIALS)), "COMPARE_BUDGET")).toEqual([]);
+      expect(await (await onlyComparison(repo)).tries()).toEqual([`1-0-${REAL}-1.json`]);
+      expect(await repo.sessions()).toHaveLength(2);
     });
   });
 
@@ -423,6 +454,25 @@ describe("REQ-070/S-4 fx review compare", () => {
       expect(notRefused(outcome, "COMPARE_TRIAL_FAILED")).toEqual([]);
       expect(outcome.said).toMatch(/\bREVIEW_SET_PRESENT\b/);
       expect(await repo.sessions()).toEqual([]);
+    });
+
+    // A command that was stopped while it kept a try leaves the log of it, without its outcome.
+    await withCases({ acts: [FINDS] }, async (repo) => {
+      await pushCases(repo, setFiles([repo.real]));
+      const outcome = await repo.compare(compareArgs(repo.versions, ENOUGH));
+      expect(outcome.code, outcome.said).toBe(0);
+      const kept = await onlyComparison(repo);
+      await rm(join(kept.folder, `runs/1-1-${REAL}-1.json`));
+      const left = (await readdir(join(kept.folder, "runs"))).map((name) => `runs/${name}`);
+      expect(left.filter((name) => name.startsWith(`runs/1-1-${REAL}-1-`))).not.toEqual([]);
+      const texts = (): Promise<string[]> => Promise.all(left.map((name) => kept.text(name)));
+      const before = await texts();
+
+      const ended = await repo.compare(["run", "--continue", kept.id, "--max-usd", ENOUGH]);
+      expect(ended.code, ended.said).toBe(0);
+      expect(await kept.tries()).toHaveLength(2);
+      expect(await texts()).toEqual(before);
+      expect(await repo.sessions()).toHaveLength(3);
     });
   });
 });
