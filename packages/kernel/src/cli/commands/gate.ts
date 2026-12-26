@@ -17,6 +17,7 @@ import { readPlan } from "../../spec/architecture.ts";
 import { readDossier } from "../../spec/dossier.ts";
 import { parseSpecText } from "../../spec/read.ts";
 import { readGateVerify } from "../../story/config.ts";
+import { skipStep } from "../../story/bug-design.ts";
 import { requestSections } from "../../spec/request-sections.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
@@ -244,19 +245,24 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
 /** Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record; the missing checklist path when there is none. */
 export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean; readonly fresh?: boolean } = {}): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
   const text = (await nodeFs.readText(join(root, GATES_FILE))) ?? "";
+  const steps = await readSteps(root);
   const outcome = await runGate({
     root,
     stage,
     target,
     fs: nodeFs,
     records: parseJsonLines<GateRecord>(text),
-    steps: await readSteps(root),
+    steps,
     level: await projectLevel(root),
     at: new Date().toISOString(),
   });
   if (outcome.kind === "missing-checklist") return { missing: outcome.checklist };
   const { record, runId } = await verify(root, stage, target, outcome.record, options.verify ?? true, options.fresh ?? false);
   if (runId !== undefined) await appendStep(root, verifyStep({ at: new Date().toISOString(), level: record.level, target, runId, stage, result: record.result }));
+  if (outcome.skip !== undefined) {
+    const step = skipStep({ steps, at: record.at, level: record.level, request: target, skip: outcome.skip });
+    if (step !== undefined) await appendStep(root, step);
+  }
   await appendRecord(join(root, GATES_FILE), record);
   return { record };
 }
