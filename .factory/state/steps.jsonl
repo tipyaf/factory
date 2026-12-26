@@ -3573,3 +3573,16 @@
 {"at":"2026-12-26T12:58:34.328Z","level":"L1","target":"REQ-072/S-6","step":"landed"}
 {"at":"2026-12-26T16:51:11.555Z","level":"L1","target":"REQ-072","step":"request_checked","head":"68b1e9e164029b26a8e8b3564a5694c42d0b40a0","platform":"darwin","result":"pass","checks":[{"name":"install","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"unit tests","ok":true},{"name":"integration tests","ok":true},{"name":"test check TST-003","ok":true},{"name":"rule CODE-001","ok":true},{"name":"rule SEC-001","ok":true},{"name":"request check UNUSED","ok":true},{"name":"request check SAST","ok":true},{"name":"coverage","ok":true}]}
 {"at":"2026-12-26T16:52:12Z","level":"L1","target":"REQ-072","step":"pr_opened","head":"15ec78a533f1925c3c7cc0ea534d4d9d1c554c89","url":"https://github.com/tipyaf/factory/pull/233"}
+{"at":"2026-12-26T19:52:09.570Z","level":"L1","target":"REQ-069","step":"verify","run_id":"run-20261226T195209407Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-26T19:52:40.587Z","level":"L1","target":"REQ-069","step":"verify","run_id":"run-20261226T195240367Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-26T19:54:41.413Z","level":"L1","step":"context_alert","target":"REQ-069/S-2","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261226T195441304Z-0000, turn 4, size 101418"}
+{"at":"2026-12-26T19:54:41.416Z","level":"L1","target":"REQ-069/S-2","step":"verify","run_id":"run-20261226T195441304Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-26T19:55:15.406Z","level":"L1","step":"context_alert","target":"REQ-069/S-1","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261226T195515286Z-0000, turn 5, size 100104"}
+{"at":"2026-12-26T19:55:15.410Z","level":"L1","target":"REQ-069/S-1","step":"verify","run_id":"run-20261226T195515286Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-26T19:56:54.737Z","level":"L1","step":"context_alert","target":"REQ-069/S-2","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261226T195654587Z-0000, turn 4, size 92133"}
+{"at":"2026-12-26T19:56:54.741Z","level":"L1","target":"REQ-069/S-2","step":"verify","run_id":"run-20261226T195654587Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-26T19:57:21.489Z","level":"L1","target":"REQ-069/S-1","step":"verify","run_id":"run-20261226T195721344Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-26T19:57:47.249Z","level":"L1","target":"REQ-069","step":"verify","run_id":"run-20261226T195747098Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-26T19:58:47.648Z","level":"L1","target":"REQ-069","step":"verify","run_id":"run-20261226T195847431Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-26T19:59:17.798Z","level":"L1","target":"REQ-069","step":"verify","run_id":"run-20261226T195917626Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-26T19:59:36.226Z","level":"L1","target":"REQ-069","step":"verify","run_id":"run-20261226T195936041Z-0000","stage":"specs","result":"pass"}

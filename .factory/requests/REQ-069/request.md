@@ -8,7 +8,13 @@ components: [kernel]
 rules: [CODE-002, CODE-004, TST-004, TST-005]
 ---
 ## Need
-Third part of UN-38 and of lot 3.15. REQ-068 gives a review with a computed verdict and its records, REQ-070 its automatic run, its proofs and its measure. Nothing uses them yet: the merge asks for a report written by hand, and a GO is lost each time `main` is joined. This request lets the merge ask for the record of the new review, once a measure allows it, and keeps a GO when only `main` was joined.
+Third part of UN-38 and of lot 3.15. REQ-068 gives a review with a computed verdict and its records, REQ-070 its automatic run, its proofs and its measure. Nothing uses them yet: the merge asks for a report written by hand, and a GO is lost each time `main` is joined.
+
+Who bears it today: the user, who pays for each review and trusts the merge to it, and the orchestrator, the session that merges for the user and has the report written.
+- The report by hand: `scripts/merge.ts` refuses a pull request without `verify-pr-<number>.md`. On the three cases of the first measure, the review behind that report found 1 of the 12 serious defects, the new one 4 (`measures.md`).
+- The lost GO: after each join of `main`, the change is reviewed and paid again. Of the 150 joins of `main` in the history of this repository, 112 brought nothing but `main` and would have kept their GO (Notes, "What it is worth").
+
+This request lets the merge ask for the record of the new review, once a measure allows it, and keeps a GO when only `main` was joined.
 
 ## Scope
 - A GO is kept when only `main` was joined, when a script of `main` proves it.
