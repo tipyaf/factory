@@ -29,16 +29,35 @@ export interface ScreenInput {
   readonly questions: readonly Readonly<Record<string, unknown>>[];
 }
 
+/** The IDs of the screen questions of a request, oldest first. */
+function screenQuestionIds(request: string, questions: ScreenInput["questions"]): string[] {
+  const ownId = new RegExp(`^Q-${request}-[1-9]\\d*$`);
+  return questions.flatMap((item) => {
+    const id = String(item["id"]);
+    const own = item["record"] === "question" && item["agent"] === "kernel" && item["target"] === request && item["blocks"] === "design";
+    return own && ownId.test(id) ? [id] : [];
+  });
+}
+
 function answeredScreenQuestion(input: ScreenInput): { id: string; by: string; text: string } | undefined {
   const { request, questions } = input;
-  const ownId = new RegExp(`^Q-${request}-[1-9]\\d*$`);
-  const answered = questions.flatMap((item) => {
-    const id = String(item["id"]);
-    if (item["record"] !== "question" || item["agent"] !== "kernel" || item["target"] !== request || item["blocks"] !== "design" || !ownId.test(id)) return [];
+  const answered = screenQuestionIds(request, questions).flatMap((id) => {
     const answer = questions.findLast((other) => other["record"] === "answer" && other["id"] === id);
     return answer === undefined ? [] : [{ id, by: String(answer["by"]), text: String(answer["text"]).trim().toLowerCase() }];
   });
   return answered.at(-1);
+}
+
+/** Whether a screen question was answered after a gate refused the request for the doubt. Pure. */
+export function answeredSinceRefusal(input: {
+  readonly request: string;
+  readonly refusal: { readonly at: string; readonly problems: readonly { readonly code: string }[] };
+  readonly questions: ScreenInput["questions"];
+}): boolean {
+  const { request, refusal, questions } = input;
+  if (!refusal.problems.some((item) => item.code === "BREAKDOWN_SCREEN_UNKNOWN")) return false;
+  const ids = new Set(screenQuestionIds(request, questions));
+  return questions.some((item) => item["record"] === "answer" && ids.has(String(item["id"])) && String(item["at"]) > refusal.at);
 }
 
 /** Whether a bug's fix goes through design: the request, then the user's answer, then its components. Pure. */
@@ -54,6 +73,48 @@ export function screenDecision(input: ScreenInput): ScreenDecision {
   return { decision: "ask" };
 }
 
+/** The screen decision of a request from its front matter; none for anything but a bug with no dossier. Pure. */
+export function requestScreen(input: {
+  readonly request: string;
+  readonly front: Readonly<Record<string, unknown>>;
+  readonly dossier: boolean;
+  readonly declared: Readonly<Record<string, ComponentConfig>>;
+  readonly questions: ScreenInput["questions"];
+}): ScreenDecision | undefined {
+  const { request, front, dossier, declared, questions } = input;
+  if (front["type"] !== "bug" || dossier) return undefined;
+  const screens = front["screens"];
+  const components = Array.isArray(front["components"]) ? front["components"].filter((item): item is string => typeof item === "string") : [];
+  return screenDecision({ request, ...(screens === "changed" || screens === "unchanged" ? { screens } : {}), components, declared, questions });
+}
+
+/** The screen question to append; none unless the decision is `ask` and every screen question of the request is answered. Pure. */
+export function screenQuestion(input: {
+  readonly request: string;
+  readonly decision: ScreenDecision | undefined;
+  readonly questions: ScreenInput["questions"];
+  readonly at: string;
+  readonly level: string;
+}): Record<string, string> | undefined {
+  const { request, decision, questions, at, level } = input;
+  if (decision?.decision !== "ask") return undefined;
+  const asked = screenQuestionIds(request, questions);
+  const answered = new Set(questions.filter((item) => item["record"] === "answer").map((item) => String(item["id"])));
+  if (asked.some((id) => !answered.has(id))) return undefined;
+  return {
+    record: "question",
+    at,
+    level,
+    id: `Q-${request}-${String(asked.length + 1)}`,
+    target: request,
+    agent: "kernel",
+    blocks: "design",
+    question: `Does the bug of ${request} change a screen? Answer changed or unchanged.`,
+    recommended: "changed",
+    why: "nothing says whether the bug changes a screen, and a design session is the safe answer",
+  };
+}
+
 /** Why the breakdown gate refuses a bug on this decision; undefined when it goes on. Pure. */
 export function screenRefusal(request: string, decision: ScreenDecision): Problem | undefined {
   if (decision.decision === "design") {
@@ -64,6 +125,13 @@ export function screenRefusal(request: string, decision: ScreenDecision): Proble
     return problem("BREAKDOWN_SCREEN_UNKNOWN", message, 1);
   }
   return undefined;
+}
+
+/** Why `fx spec breakdown` refuses a bug before anything else: the gate's reason, under the command's code. Pure. */
+export function breakdownWriteRefusal(request: string, decision: ScreenDecision | undefined): Problem | undefined {
+  const refusal = decision === undefined ? undefined : screenRefusal(request, decision);
+  if (refusal === undefined) return undefined;
+  return { ...refusal, code: refusal.code.replace("BREAKDOWN_", "BREAKDOWN_WRITE_"), path: `.factory/requests/${request}/request.md` };
 }
 
 // Rooted, so that every spelling of a path, the root component `.` included, compares alike.
