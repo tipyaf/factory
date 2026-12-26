@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { RunStatus, Tokens } from "@factory/kernel/src/measure/claude-code-output.ts";
-import type { RunRecord } from "@factory/kernel/src/measure/record.ts";
-import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import type { RateWindow, RunStatus, Tokens } from "@factory/kernel/src/measure/claude-code-output.ts";
+import type { RunContext, RunRecord } from "@factory/kernel/src/measure/record.ts";
+import { findHeadings, type Problem } from "@factory/kernel/src/spec/read.ts";
 import { readLoopConfig } from "@factory/kernel/src/story/config.ts";
 import { parse } from "yaml";
 import { isNormalizedAbsolute } from "./data-path.ts";
@@ -334,13 +334,42 @@ function tokensOf(value: unknown): Tokens | null {
   return { input, cache_write_5m, cache_write_1h, cache_read, output };
 }
 
+/** Only the peak is read; the other fields hold nothing. */
+function contextOf(value: unknown): RunContext | null {
+  const peak = isMap(value) ? count(value["peak"]) : null;
+  return peak === null ? null : { window: null, turns: 0, peak, peak_turn: null, drops: 0, compact_events: 0, series: [], series_step: 1 };
+}
+
+function rateLimitOf(value: unknown): RateWindow[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown) => {
+    if (!isMap(item)) return [];
+    const { window, utilization, resets_at } = item;
+    return [{ window: word(window) ?? "unknown", utilization: amount(utilization), resets_at: isTime(resets_at) ? resets_at : null }];
+  });
+}
+
+/** A name of a run that is not a word is still one: it reads as `unknown`. */
+function nameOf(value: unknown): string | null {
+  return isText(value) ? (word(value) ?? "unknown") : null;
+}
+
 /** The fields of a run that the report and the views read; no free text. */
 export function parseRun(row: RecordRow): RunRecord | null {
+  return runOf(row, word);
+}
+
+/** A run of the usage report, which counts it also when its step or agent is not a word. */
+export function parseUsageRun(row: RecordRow): RunRecord | null {
+  return runOf(row, nameOf);
+}
+
+function runOf(row: RecordRow, name: (value: unknown) => string | null): RunRecord | null {
   const fields = fieldsOfRow(row);
   const { at, target } = row;
   const run_id = shaped(fields["run_id"], RUN_ID);
-  const step = word(fields["step"]);
-  const agent = word(fields["agent"]);
+  const step = name(fields["step"]);
+  const agent = name(fields["agent"]);
   const attempt = count(fields["attempt"]);
   const tokens = tokensOf(fields["tokens"]);
   const status = word(fields["status"]);
@@ -351,6 +380,8 @@ export function parseRun(row: RecordRow): RunRecord | null {
   if (cost_computed === undefined || cost_reported === undefined || duration_ms === undefined) return null;
   const reason = fields["reason"];
   const code = isMap(reason) ? word(reason["code"]) : null;
+  const context = contextOf(fields["context"]);
+  const rate_limit = rateLimitOf(fields["rate_limit"]);
   return {
     run_id,
     at,
@@ -372,6 +403,8 @@ export function parseRun(row: RecordRow): RunRecord | null {
     status: status as RunStatus,
     raw_ref: "",
     ...(code === null ? {} : { reason: { code, message: "" } }),
+    ...(context === null ? {} : { context }),
+    ...(rate_limit.length === 0 ? {} : { rate_limit }),
   };
 }
 
@@ -412,4 +445,69 @@ export function parseStep(row: RecordRow): StepDetail | null {
     attempt: count(fields["attempt"]),
     run_id: shaped(fields["run_id"], RUN_ID),
   };
+}
+
+export type UnreadReason = "link" | "too-large" | "invalid" | "unreadable";
+
+/** What a path of a spec file is, its last link not followed. */
+export type SpecEntry = { readonly kind: "file" | "folder" | "link" | "other"; readonly size: number } | { readonly kind: "unreadable" };
+
+/** Why a path cannot be taken as the file or folder that is wanted; null when it can. */
+export function specRefusal(entry: SpecEntry, wanted: "file" | "folder"): UnreadReason | null {
+  if (entry.kind === "unreadable" || entry.kind === "link") return entry.kind;
+  if (entry.kind !== wanted) return "invalid";
+  return wanted === "file" && entry.size > MAXIMUM_BYTES ? "too-large" : null;
+}
+
+function frontMatterOf(text: string): { readonly fields: Json; readonly body: string } | null {
+  const lines = text.split(/\r?\n/);
+  const closing = lines.indexOf("---", 1);
+  if (lines[0] !== "---" || closing === -1) return null;
+  const fields = yamlOf(lines.slice(1, closing).join("\n"));
+  return isMap(fields) ? { fields, body: lines.slice(closing + 1).join("\n") } : null;
+}
+
+export interface RequestFields {
+  readonly type: string | null;
+  readonly components: readonly string[];
+}
+
+/** The fields of a `request.md` that the groups use; null when it is not front matter. */
+export function parseRequestFile(text: string): RequestFields | null {
+  const file = frontMatterOf(text);
+  if (file === null) return null;
+  const { type, components } = file.fields;
+  return { type: word(type), components: Array.isArray(components) ? components.map((name: unknown) => word(name) ?? "unknown") : [] };
+}
+
+export interface StoryFields {
+  readonly component: string | null;
+  readonly files: number | null;
+  readonly criteria: number | null;
+}
+
+export function parseStoryFile(text: string): StoryFields | null {
+  const file = frontMatterOf(text);
+  if (file === null) return null;
+  const { component, predicted_files } = file.fields;
+  return {
+    component: word(component),
+    files: Array.isArray(predicted_files) ? predicted_files.length : null,
+    criteria: findHeadings(file.body.split("\n"), 0).filter(({ level, text }) => level === 3 && /^AC-\d+\b/.test(text)).length,
+  };
+}
+
+/** The stack of each component of a project file; null when it is not a YAML mapping. */
+export function parseStacks(text: string): Readonly<Record<string, string>> | null {
+  const document = yamlOf(text);
+  if (!isMap(document)) return null;
+  const components = document["components"];
+  if (!isMap(components)) return {};
+  return Object.fromEntries(
+    Object.entries(components).flatMap(([name, component]) => {
+      const profile = isMap(component) ? component["stack_profile"] : undefined;
+      const stack = typeof profile === "string" ? word(/([^/]*)\.yaml$/.exec(profile)?.[1]) : null;
+      return word(name) === null || stack === null ? [] : [[name, stack]];
+    }),
+  );
 }
