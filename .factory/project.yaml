@@ -13,16 +13,19 @@ components:
   kernel:
     path: packages/kernel
     stack_profile: profiles/node-ts.yaml
+    has_screens: false
     business_logic: ["src/spec/**", "src/gate/**", "src/story/**", "src/measure/**", "src/check/**"]   # pure decisions, mutated (CODE-004)
     io: ["src/loop/**", "src/cli/**", "src/engine/**", "src/state/**", "src/git/**", "src/index.ts"]    # orchestration and I/O (CODE-004)
   spike:                        # W1 lot 1.5, spike ADR-0046; the package is set up by hand before its stories run
     path: packages/spike
     stack_profile: profiles/node-ts.yaml
+    has_screens: false
     business_logic: ["src/compare/**"]
     io: ["src/providers/**", "src/cli.ts"]
   core:                         # W3 lot 3.1, REQ-059; the package is set up by hand before its stories run
     path: packages/core
     stack_profile: profiles/node-ts.yaml
+    has_screens: false
     business_logic: ["src/rules/**"]
     io: ["src/db/**", "src/import/**", "src/api/**", "src/cli/**", "src/index.ts"]
 agents:                         # ADR-0063: model and effort per agent; playbook headers give the defaults

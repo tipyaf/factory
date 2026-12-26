@@ -3,6 +3,7 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { RUNS_FILE, readRunRecords } from "../state/runs.ts";
+import { askScreenQuestion } from "../state/screen-question.ts";
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
 import { readCostCaps, readLoopConfig } from "../story/config.ts";
 import { pausedUntil } from "../story/run.ts";
@@ -316,6 +317,9 @@ class Scheduler {
       if (first || this.live.length === 0) return this.finish("refused", problems, false);
       this.halt = problems;
       return undefined;
+    }
+    for (const { request, ignored, standing } of input.world.requests) {
+      if (!ignored && standing.wait?.kind === "human" && standing.wait.what === "screen answer") await askScreenQuestion(this.root, request);
     }
     this.personWait = commands.persons[0];
     for (const person of commands.persons) {

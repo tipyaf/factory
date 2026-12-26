@@ -231,8 +231,10 @@ describe("REQ-027/S-2 fx gate takes a request target", () => {
 const SIX = ["S-1", "S-2", "S-3", "S-4", "S-5", "S-6"];
 const SECURITY_CHECKLIST = "docs/security-checklist.md";
 const PLAN = ".factory/plan.yaml";
-const CITED = "\n## Notes\n**Items this request cites**: SEC-001\n";
-const W3_REQUEST = (PROJECT[`${REQ}/request.md`] ?? "").replace("wave: W0", "wave: W3").replace("- S-1 — First", SIX.map((id) => `- ${id} — First`).join("\n"));
+const CITED = "**Items this request cites**: SEC-001\n";
+const NO_PROBE = "No probe: it changes one message.\n";
+const W3_NOTES = `${(PROJECT[`${REQ}/request.md`] ?? "").replace("wave: W0", "wave: W3").replace("- S-1 — First", SIX.map((id) => `- ${id} — First`).join("\n"))}\n## Notes\n`;
+const W3_REQUEST = `${W3_NOTES}${NO_PROBE}`;
 
 /** A W3 request of six stories that cites no security item, with the plan, the security checklist and every specs checklist. */
 const SECURITY_FILES: Readonly<Record<string, string>> = {
@@ -262,7 +264,7 @@ async function gateStories(dir: string): Promise<void> {
   for (const id of SIX) {
     const result = await fx(["gate", "specs", `REQ-010/${id}`], dir);
     expect(result.code, result.stdout + result.stderr).toBe(0);
-    expect(result.stdout + result.stderr).not.toMatch(/SECURITY_|warning:/);
+    expect(result.stdout + result.stderr).not.toMatch(/SECURITY_|PROBE_|warning:/);
   }
 }
 
@@ -297,6 +299,38 @@ describe("REQ-057/S-3 the specs gate of a request checks its security items", ()
       const stories = (await records(dir, GATES)).filter((record) => record["target"] !== "REQ-010");
       expect(stories).toHaveLength(SIX.length);
       for (const story of stories) expect(story).not.toHaveProperty("warnings");
+    });
+  });
+});
+
+describe("REQ-066/S-4 the specs gate of a request asks for its probe", () => {
+  it("REQ-066/S-4/AC-2 a W3 request with the security line only fails, and no longer once it gives its reason", async () => {
+    await withWorkspace({ ...SECURITY_FILES, [`${REQ}/request.md`]: `${W3_NOTES}${CITED}` }, async (dir) => {
+      await gateStories(dir);
+      const refused = await fx(["gate", "specs", "REQ-010"], dir);
+      expect(refused.code, refused.stdout + refused.stderr).toBe(1);
+      expect(refused.stdout).toContain("PROBE_LINE_MISSING");
+      const last = (await records(dir, GATES)).at(-1);
+      expect(last).toMatchObject({ target: "REQ-010", result: "fail", problems: [{ path: `${REQ}/request.md`, code: "PROBE_LINE_MISSING" }] });
+
+      await writeFile(join(dir, REQ, "request.md"), `${W3_NOTES}${CITED}${NO_PROBE}`);
+      const before = (await records(dir, GATES)).length;
+      const again = await fx(["gate", "specs", "REQ-010"], dir);
+      expect(again.stdout, again.stderr).toContain("gate specs REQ-010: ");
+      expect(again.stdout + again.stderr).not.toContain("PROBE_");
+      const after = await records(dir, GATES);
+      expect(after).toHaveLength(before + 1);
+      expect(JSON.stringify(after.at(-1))).not.toContain("PROBE_");
+    });
+  });
+
+  it("REQ-066/S-4/AC-2 a probe that is a folder on the disk is a problem of the gate, not a crash", async () => {
+    const files = { ...SECURITY_FILES, [`${REQ}/request.md`]: `${W3_NOTES}${CITED}**Probe**: probe.md\n`, [`${REQ}/probe.md/notes.md`]: "It works.\n" };
+    await withWorkspace(files, async (dir) => {
+      await gateStories(dir);
+      const result = await fx(["gate", "specs", "REQ-010"], dir);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout).toContain("PROBE_FILE_MISSING");
     });
   });
 });

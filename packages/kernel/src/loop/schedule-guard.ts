@@ -99,7 +99,8 @@ export function release(): void {
 /** `release`, and the folders this process created when they are empty: for the end of the process, so that a command leaves nothing in a repository that never ran a scheduler. */
 export function cleanup(): void {
   release();
-  for (const path of createdFolders.splice(0).reverse()) {
+  // A retry records a folder it creates again: each one once, the deepest first.
+  for (const path of [...new Set(createdFolders.splice(0))].sort((a, b) => b.length - a.length)) {
     try {
       rmdirSync(path);
     } catch {

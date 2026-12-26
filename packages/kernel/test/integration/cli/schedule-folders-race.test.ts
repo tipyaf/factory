@@ -12,7 +12,7 @@ import { codesOf, DARWIN, exists, LEASE, modeOf, mustAcquire, PLATFORM, problems
  * preparing them. Nothing sleeps: what the ending command does happens right before or right after one chosen system call.
  */
 
-type Call = "lstat" | "mkdir";
+type Call = "lstat" | "mkdir" | "rmdirSync";
 type Watch = (call: Call, path: string) => void;
 
 const disk = vi.hoisted(() => {
@@ -24,7 +24,7 @@ const disk = vi.hoisted(() => {
 // schedule-guard.ts uses the promises, schedule-lock.ts the callbacks.
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
-  const watched = (call: Call) => async (path: string, ...rest: unknown[]) => {
+  const watched = (call: Exclude<Call, "rmdirSync">) => async (path: string, ...rest: unknown[]) => {
     disk.before(call, path);
     try {
       return await (real[call] as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
@@ -37,7 +37,7 @@ vi.mock("node:fs/promises", async (original) => {
 
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
-  const watched = (call: Call) => (path: string, ...rest: unknown[]) => {
+  const watched = (call: Exclude<Call, "rmdirSync">) => (path: string, ...rest: unknown[]) => {
     const done = rest.pop() as (...answer: unknown[]) => void;
     disk.before(call, path);
     (real[call] as (...args: unknown[]) => void)(path, ...rest, (...answer: unknown[]) => {
@@ -45,7 +45,11 @@ vi.mock("node:fs", async (original) => {
       done(...answer);
     });
   };
-  return { ...real, lstat: watched("lstat"), mkdir: watched("mkdir") };
+  const removing = (path: string, ...rest: unknown[]): void => {
+    disk.before("rmdirSync", path);
+    (real.rmdirSync as (...args: unknown[]) => void)(path, ...rest);
+  };
+  return { ...real, lstat: watched("lstat"), mkdir: watched("mkdir"), rmdirSync: removing };
 });
 
 const FX = ".fx";
@@ -242,5 +246,21 @@ describe("a command that ends removes the folders another one is preparing", () 
         expect(await snapshot(outside)).toEqual(before);
       });
     }
+  });
+
+  it("REQ-033/S-6/AC-8 a command that made a folder twice removes each of its folders once, deepest first", async () => {
+    await onMac(async ({ real }) => {
+      disk.after = once("lstat", join(real, SCHEDULER), () => {
+        removeFolders(real, GUARD_FOLDERS);
+      });
+      await expectRegistered({ real } as LeaseRepo);
+      const removed: string[] = [];
+      disk.before = (call, path) => {
+        if (call === "rmdirSync") removed.push(path);
+      };
+      cleanup();
+      expect(removed).toEqual([...GUARD_FOLDERS].reverse().map((rel) => join(real, rel)));
+      expect(await exists(join(real, FX))).toBe(false);
+    });
   });
 });

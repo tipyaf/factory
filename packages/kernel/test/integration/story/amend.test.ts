@@ -331,7 +331,7 @@ const SIX_STORIES: Readonly<Record<string, string>> = {
   [SECURITY_CHECKLIST]: "| Id | Requirement |\n|---|---|\n| SEC-001 | No secret |\n",
   [REQUEST_FILE]: `${(PROJECT_FILES[REQUEST_FILE] ?? "")
     .replace("wave: W0", "wave: W3")
-    .replace("- S-2 — Square", SIX.slice(1).map((id) => `- ${id} — Square`).join("\n"))}\n## Notes\n**Items this request cites**: SEC-001\n`,
+    .replace("- S-2 — Square", SIX.slice(1).map((id) => `- ${id} — Square`).join("\n"))}\n## Notes\n**Items this request cites**: SEC-001\nNo probe: it changes one message.\n`,
   ...Object.fromEntries(
     SIX.slice(2).flatMap((id) => [
       [`${REQ}/stories/${id}.md`, (PROJECT_FILES[`${REQ}/stories/S-2.md`] ?? "").replace("id: S-2", `id: ${id}`)],

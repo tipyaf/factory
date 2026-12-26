@@ -280,9 +280,10 @@ usage: fx red-check <REQ-nnn/S-n> --root <main checkout> [--stop-hook]
 
 ```
 usage: fx request run|check|fix|accept|pr <REQ-nnn>
+       fx request new <type> --title <text> --wave <W0..W6> --component <id> --need <text> [--screens changed|unchanged] [--json]
 ```
 
-- Purpose: run the stories of a request in dependency order, or its checks (REQ-022, REQ-027).
+- Purpose: run the stories of a request in dependency order, or its checks (REQ-022, REQ-027), or create a request (REQ-066).
 
 | Subcommand or option | Effect |
 |---|---|
@@ -291,6 +292,28 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
 | `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
+| `new` | Creates `.factory/requests/REQ-nnn/request.md` and prints the id and the path (`--json`: `{ ok, request, path }`). See [A new request](#a-new-request). |
+
+### A new request
+
+`fx request new` needs no `FX_ACTOR` and no identity of git, starts no agent, commits nothing and writes no state record but the screen question below. It runs no project code, so it needs no box and no accepted risk.
+
+- `--component` may be repeated; every other option appears once. `--screens` is for the type `bug` only.
+- The number is the one after the highest `REQ-nnn` found in `.factory/requests` of the working tree, in the same folder of every local and remote-tracking ref (no fetch), and in the text of `.factory/plan.yaml`. `REQ-010` is skipped: it is reserved for test fixtures.
+- Exit code 2, one line per problem and nothing written: a missing, repeated or unknown option; an unknown type; a title that is empty or holds a line break; a wave that is not `W0` to `W6`; a component that `.factory/project.yaml` does not declare; a need that is empty, has a line that starts with `#` or leaves a code fence open; a text that `fx spec check` would refuse.
+- Exit code 1: the folder of the number already exists, or `.factory/project.yaml` is invalid.
+- A bug in doubt leaves [the screen question](#the-screen-question-of-a-bug) in `questions.jsonl`.
+
+### The screen question of a bug
+
+For a bug with no `dossier/`, the screen decision is `design` (a screen changes), `skip` (none does) or `ask` (nothing says). On `ask`, the kernel appends `Does the bug of REQ-nnn change a screen? Answer changed or unchanged.` (id `Q-REQ-nnn-<n>`, recommended `changed`) unless one is already open. Answer it with `fx question answer`; `fx inbox` lists it. An answer other than `changed` or `unchanged` leaves the doubt, and the next ask appends a new question.
+
+| Command | On the decision |
+|---|---|
+| `fx request new` | `ask`: appends the question. |
+| `fx spec breakdown` (with `--no-gate` too) | Right after its own checks and before any agent run. `design`: `BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED`. `ask`: appends the question, then `BREAKDOWN_WRITE_SCREEN_UNKNOWN`. `skip`: goes on. |
+| `fx schedule status`, `plan` | `design` stage: `skip` is `skipped` with its reason; `ask` waits for the `screen answer`; `design` waits for the `design session`. A request with later evidence stays `skipped`; for a bug, a `breakdown.md` or an `architecture.md` with no passing gate of its stage and no story is not such evidence. A breakdown gate refused with `BREAKDOWN_SCREEN_UNKNOWN` is stale once a screen question is answered after it. |
+| `fx schedule run` | As above, and appends the question of each request it does not ignore that waits for the `screen answer`. It starts nothing for it. |
 
 ### The preflight and the kind of the change
 
@@ -350,9 +373,9 @@ What the reliance on a request check gives up:
 | `compare run --continue <id> --max-usd <amount>` | Runs only the trials of that comparison that are missing or not done. |
 | `compare label <id> --file <labels.json> --by <name>` | Keeps the judgement of a person on each finding of the trials. |
 | `compare show <id>` | The counts of each version. No text of a finding. |
-| `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. |
+| `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. A review text older than REQ-070 is refused (`REVIEW_SCHEMA`). |
 
-**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only.
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only. An attempt prepared before REQ-070 cannot be checked (`REVIEW_SCHEMA`): run `prepare` again, which uses no round.
 
 **`fx review run`** reads the section `review` of `.factory/project.yaml` on `origin/main` ([configuration.md](configuration.md)). It needs the box (`limactl shell`), and it costs money: one session at most `session_usd`, one run at most `total_usd`, with the reserve that a session can pass its ceiling by one answer.
 - The session gets a new folder in the box, removed at the end: a clone with the merge base and the head only, the inputs, and for a review of kind `code` the head with its dependencies. The files that the kernel puts in the box come from `origin/main`, never from the change. It has no network but the one of its model, no home folder, and no description until it wrote its guarantees.
@@ -388,6 +411,9 @@ What the reliance on a request check gives up:
 | `REVIEW_ANSWER` | an open finding has no answer for this head, or an answer does not hold |
 | `REVIEW_DONE`, `REVIEW_ROUNDS_USED` | this head has its GO already; the three rounds are used |
 | `REVIEW_SETTINGS` | the section `review` of `.factory/project.yaml` on `origin/main` is absent or wrong; nothing was prepared |
+| `REVIEW_COMMIT` | a commit that was asked for is not in the repository, or the head and `main` have no merge base |
+| `REVIEW_TEXT` | the commit of the review text has none, or the text names a variable that does not exist |
+| `REVIEW_SCHEMA` | the commit of the review text has no schema, or one too old: the envelope does not fit it (also `compare`, and `prepare` or `check` with `--trial` and an older `--text`) |
 | `REVIEW_MODEL` | another model than the one asked answered: the session does not count |
 | `REVIEW_GUARANTEE` | the file lacks a guarantee that the session wrote before it saw the description |
 | `REVIEW_CLOSE` | a finding is `closed` without a proof that is `gone` on this head |
@@ -399,6 +425,7 @@ What the reliance on a request check gives up:
 | `COMPARE_MODEL`, `COMPARE_MODEL_ANSWERED` | the versions ask for different models; another model than the one asked answered |
 | `COMPARE_BUDGET` | one more trial could pass `--max-usd`; what is done is kept |
 | `COMPARE_TRIAL_FAILED` | a trial could not run; the message says why |
+| `COMPARE_RECORD` | a file of `runs/` is not a whole record, after a run cut off while writing it: delete it, then run `compare run --continue`; its cost is then no longer counted |
 | `COMPARE_CHANGED`, `COMPARE_UNKNOWN` | the set or a text changed since the comparison started; no comparison has this id |
 | `COMPARE_LABELS`, `COMPARE_LABELS_MISSING`, `COMPARE_RUNS_MISSING` | the file of labels has a fault; a finding has no label; a trial is missing or not done |
 

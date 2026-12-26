@@ -5,6 +5,7 @@ const ALLOWED_COMMANDS: ReadonlySet<string> = new Set(["check", "context", "inbo
 
 const ALLOWED_FIRST: Readonly<Record<string, ReadonlySet<string>>> = {
   gate: new Set(["status", "override"]),
+  request: new Set(["new"]),
   story: new Set(["status", "retry", "restart", "correct"]),
   spec: new Set(["check"]),
   design: new Set(["validate"]),

@@ -36,6 +36,7 @@ packages/kernel/test/integration/engine/run-agent.test.ts
 packages/kernel/test/integration/engine/stop-hook-command.test.ts
 packages/kernel/test/integration/gate/decision-unit.test.ts
 packages/kernel/test/integration/gate/design-marker.test.ts
+packages/kernel/test/integration/gate/gate-bug-design.test.ts
 packages/kernel/test/integration/gate/gate-command.test.ts
 packages/kernel/test/integration/gate/gate-request.test.ts
 packages/kernel/test/integration/gate/override-actor.test.ts
