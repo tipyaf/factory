@@ -13,6 +13,8 @@ export interface Command {
   readonly digest?: boolean;
   /** True for a command that takes `--open`. */
   readonly open?: boolean;
+  /** True for a command that takes `--by-model`. */
+  readonly byModel?: boolean;
 }
 
 export interface Digest {
@@ -21,7 +23,7 @@ export interface Digest {
 }
 
 export type CommandLine =
-  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[]; readonly digest?: Digest; readonly open?: true }
+  | { readonly ok: true; readonly name: string; readonly json: boolean; readonly data: string | null; readonly values: readonly string[]; readonly digest?: Digest; readonly open?: true; readonly byModel?: true }
   | { readonly ok: false; readonly json: boolean; readonly problem: Problem };
 
 export interface Outcome {
@@ -41,7 +43,7 @@ export interface Output {
 /** The codes of wrong usage and of an internal error (CODE-002). */
 const STATUS_TWO = new Set(["USAGE", "INTERNAL"]);
 
-const OPTIONS = new Set(["--json", "--data", "--digest", "--since", "--open"]);
+const OPTIONS = new Set(["--json", "--data", "--digest", "--since", "--open", "--by-model"]);
 /** The options that the next argument belongs to. */
 const VALUED = new Set(["--data", "--since"]);
 const ISO_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -50,6 +52,15 @@ const ISO_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:
 function isIsoTime(value: string): boolean {
   const day = ISO_TIME.exec(value)?.[1];
   return day !== undefined && !Number.isNaN(Date.parse(value)) && new Date(day).toISOString().startsWith(day);
+}
+
+/** Why the command takes not these options; null when it does. */
+function optionRefusal({ name, digest, open, byModel }: Command, seen: ReadonlySet<string>): string | null {
+  if ((seen.has("--digest") || seen.has("--since")) && digest !== true) return `${name} takes no --digest and no --since`;
+  if (seen.has("--since") && !seen.has("--digest")) return "--since needs --digest";
+  if (seen.has("--open") && open !== true) return `${name} takes no --open`;
+  if (seen.has("--by-model") && byModel !== true) return `${name} takes no --by-model`;
+  return seen.has("--by-model") && seen.has("--open") ? "--by-model takes no --open" : null;
 }
 
 export function parseCommandLine(argv: readonly string[], commands: readonly Command[]): CommandLine {
@@ -88,12 +99,12 @@ export function parseCommandLine(argv: readonly string[], commands: readonly Com
   if (values.length !== command.arguments.length) {
     return usage(`${name} takes ${String(command.arguments.length)} arguments, not ${String(values.length)}`);
   }
-  const digest = seen.has("--digest");
-  if ((digest || since !== null) && command.digest !== true) return usage(`${name} takes no --digest and no --since`);
-  if (since !== null && !digest) return usage("--since needs --digest");
-  const open = seen.has("--open");
-  if (open && command.open !== true) return usage(`${name} takes no --open`);
-  return { ok: true, name, json, data, values, ...(digest ? { digest: { since } } : {}), ...(open ? { open } : {}) };
+  const refusal = optionRefusal(command, seen);
+  if (refusal !== null) return usage(refusal);
+  const digest = seen.has("--digest") ? { digest: { since } } : {};
+  const open = seen.has("--open") ? { open: true as const } : {};
+  const byModel = seen.has("--by-model") ? { byModel: true as const } : {};
+  return { ok: true, name, json, data, values, ...digest, ...open, ...byModel };
 }
 
 /** The command an argument list names, also when the list is refused. */

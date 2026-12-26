@@ -124,9 +124,7 @@ export interface CoreDatabase {
   recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
   /** Each project of the copy with its runs and its checkouts, read in one transaction. */
   usageRows(): Read<{ readonly projects: readonly UsageProject[] }>;
-  /** The rows of `usageRows` with those of `imports`, read in one transaction. */
-  alertRows(): Read<{ readonly projects: readonly UsageProject[]; readonly imports: readonly ImportRow[] }>;
-  /** The rows of `alertRows` with the records of the error ledger, read in one transaction. */
+  /** The rows of `usageRows` with those of `imports` and the records of the error ledger, read in one transaction. */
   errorRows(): Read<{ readonly projects: readonly UsageProject[]; readonly imports: readonly ImportRow[]; readonly records: LedgerRows }>;
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
@@ -606,13 +604,12 @@ function readImports(database: DatabaseSync): ImportRow[] {
     .map((row) => ({ ...row }) as unknown as ImportRow);
 }
 
-type ReadOperation = "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows" | "alertRows" | "errorRows";
+type ReadOperation = "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows" | "errorRows";
 
 function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, ReadOperation> {
   return {
     copyView: () => reading(database, path, (view) => view),
     usageRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database) })),
-    alertRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database), imports: readImports(database) })),
     errorRows: () =>
       reading(database, path, (view) => {
         const projects = readUsage(database);
