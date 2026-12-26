@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createReviewCommand } from "../../src/cli/commands/review.ts";
+import { replayInCopies, type ReplayAsked } from "./review-replay-port.ts";
 
 /**
  * REQ-070/S-2: `fx review` with a box that is a folder of this machine. Run as `node review-run-cli.ts <config> <arguments>`.
@@ -17,9 +18,10 @@ import { createReviewCommand } from "../../src/cli/commands/review.ts";
  * - `dropped`: the connection of the session fails while the description is on its way, which takes three seconds more;
  * - `lost`: the box answers no call after the one of the session;
  * - `busy`: another command holds the lock of the journal for two seconds from the end of the session;
- * - `kept once`, `kept`: the first call that removes the folder of the review fails, or each one.
+ * - `kept once`, `kept`: the first call that removes the folder of the review fails, or each one;
+ * - `no proofs`: the box rejects each call that runs proofs, and no other.
  */
-export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept";
+export type Fault = "moved" | "dropped" | "lost" | "busy" | "kept once" | "kept" | "no proofs";
 
 /** The line of the script that removes the whole folder of the review. */
 const REMOVES = 'rm -rf -- "$1"\n';
@@ -43,8 +45,10 @@ export interface RunnerConfig {
   readonly kept: string;
 }
 
-/** One call of `run` (its script and arguments) or `put` (its folder and the text of its files). */
-export type BoxCall = { readonly script: string; readonly args: readonly string[] } | { readonly folder: string; readonly files: Readonly<Record<string, string>> };
+/** One call of `run` (its script and arguments), `put` (its folder and the text of its files) or `replay` (its folder and its runs, without a file). */
+export type BoxCall =
+  | { readonly script: string; readonly args: readonly string[] }
+  | { readonly folder: string; readonly files: Readonly<Record<string, string>>; readonly replays?: readonly ReplayAsked[] };
 
 interface Ran {
   readonly exit: number | null;
@@ -105,7 +109,7 @@ function holdLock(kept: string): Promise<void> {
   });
 }
 
-function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerConfig): object {
+export function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerConfig): object {
   let [first, lost, stays] = [true, false, fault === "kept" || fault === "kept once"];
   const drop = new AbortController();
   const called = (call: BoxCall): void => {
@@ -155,7 +159,10 @@ function localPorts({ claude, env, calls, closed, fault, remote, kept }: RunnerC
       });
     },
     get: (path: string) => reach(() => getFile(path)),
-    replay: () => Promise.reject(new Error("no proof is run again in this story")),
+    replay: (folder: string, runs: readonly ReplayAsked[]) => {
+      called({ folder, files: {}, replays: runs });
+      return reach(() => (fault === "no proofs" ? Promise.reject(new Error("the box does not answer")) : replayInCopies(env, folder, runs)));
+    },
   };
 }
 

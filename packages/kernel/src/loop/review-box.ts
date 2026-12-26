@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
 import { posix } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import type { ReplayRequest } from "../check/review-proof.ts";
 import type { CloneFacts } from "../check/review-run.ts";
 import type { SessionCommand } from "../check/review-session.ts";
 import type { ReplayRun } from "../check/review-shape.ts";
+import { git } from "../git/git.ts";
+import { commitPack, kernelFiles, MAIN } from "./review-pull.ts";
 
 export interface ScriptRun {
   readonly exit: number | null;
@@ -16,8 +19,8 @@ export interface ReviewPorts {
   readonly put: (folder: string, files: ReadonlyMap<string, Uint8Array>) => Promise<void>;
   readonly get: (path: string) => Promise<Uint8Array | undefined>;
   readonly claude: string;
-  /** Comes with the proofs (REQ-070/S-3). */
-  readonly replay: (folder: string, runs: readonly unknown[]) => Promise<readonly ReplayRun[]>;
+  /** Runs the proofs on the clones of `folder`, one after another. */
+  readonly replay: (folder: string, runs: readonly ReplayRequest[]) => Promise<readonly ReplayRun[]>;
   readonly now: () => Date;
 }
 
@@ -56,9 +59,9 @@ git cat-file --batch-all-objects --batch-check='object %(objectname)'
 `;
 
 const INSTALL = `export TMPDIR="$1/tmp" NODE_DISABLE_COMPILE_CACHE=1
-node "$1/kernel/src/cli/box-install-main.ts" "$1/installed" "$1/store" 2>&1
+node "$1/kernel/src/cli/box-install-main.ts" "$1/\${2:-installed}" "$1/store" 2>&1
 code=$?
-if [ "$code" -ne 0 ]; then rm -rf -- "$1/installed" "$1/store"; fi
+if [ "$code" -ne 0 ]; then rm -rf -- "$1/\${2:-installed}" "$1/store"; fi
 exit "$code"
 `;
 
@@ -130,7 +133,7 @@ export interface Commits {
 }
 
 /** A clone `name` of the two commits, without their history, from the pack of their objects. */
-export async function cloneInto(ports: ReviewPorts, folder: Folder, name: "repo" | "installed", pack: Uint8Array, { head, base }: Commits): Promise<void> {
+export async function cloneInto(ports: ReviewPorts, folder: Folder, name: "repo" | "installed" | "main", pack: Uint8Array, { head, base }: Commits): Promise<void> {
   await ports.put(posix.join(folder.path, "pack"), new Map([["objects.pack", pack]]));
   await ran(ports, CLONE, [folder.path, name, head, base]);
 }
@@ -142,9 +145,9 @@ export async function inspectClone(ports: ReviewPorts, folder: Folder): Promise<
 }
 
 /** Installs the dependencies of `installed/` with the kernel of `files`; why it failed, else `undefined`. */
-export async function installDependencies(ports: ReviewPorts, folder: Folder, files: ReadonlyMap<string, Uint8Array>): Promise<string | undefined> {
+export async function installDependencies(ports: ReviewPorts, folder: Folder, files: ReadonlyMap<string, Uint8Array>, name: "installed" | "main" = "installed"): Promise<string | undefined> {
   await ports.put(posix.join(folder.path, "kernel"), files);
-  const result = await ports.run(INSTALL, [folder.path], INSTALL_SECONDS);
+  const result = await ports.run(INSTALL, name === "installed" ? [folder.path] : [folder.path, name], INSTALL_SECONDS);
   if (result.exit === 0) return undefined;
   return result.stdout.trim() || `the install ended with exit code ${String(result.exit)}`;
 }
@@ -250,6 +253,24 @@ function inBox(input: string | Uint8Array, args: readonly string[], seconds: num
   });
 }
 
+const REPLAY = `export NODE_DISABLE_COMPILE_CACHE=1
+node "$1/main/packages/kernel/src/cli/review-replay-main.ts" "$1"
+`;
+/** Two states and their change, each of 120 seconds at most, with the copies. */
+const RUN_SECONDS = 600;
+
+/** A checkout of `main` with its dependencies in `main/` of the folder of the proofs, which no session reads. */
+async function mainApart(ports: ReviewPorts, folder: string): Promise<void> {
+  const found = await ports.run(`test -d "$1/main/node_modules"\n`, [folder], SHORT_SECONDS);
+  if (found.exit === 0) return;
+  const root = process.cwd();
+  const main = (await git(["rev-parse", "--verify", MAIN], root)).stdout.trim();
+  const apart: Folder = { path: folder, home: "" };
+  await cloneInto(ports, apart, "main", await commitPack(root, [main]), { head: main, base: main });
+  const failed = await installDependencies(ports, apart, await kernelFiles(root, "cli/box-install-main.ts"), "main");
+  if (failed !== undefined) throw new Error(`main cannot be installed apart: ${failed}`);
+}
+
 export const boxPorts: ReviewPorts = {
   run: inBox,
   async put(folder, files) {
@@ -264,6 +285,10 @@ export const boxPorts: ReviewPorts = {
     return Buffer.from(result.stdout, "base64");
   },
   claude: "claude",
-  replay: () => Promise.reject(new Error("no proof is run again yet")),
+  async replay(folder, runs) {
+    await mainApart(boxPorts, folder);
+    await boxPorts.put(folder, new Map([["runs.json", Buffer.from(JSON.stringify(runs))]]));
+    return JSON.parse(await ran(boxPorts, REPLAY, [folder], runs.length * RUN_SECONDS)) as readonly ReplayRun[];
+  },
   now: () => new Date(),
 };

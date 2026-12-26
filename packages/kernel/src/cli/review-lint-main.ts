@@ -5,7 +5,8 @@ import { open, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { examine, namedTexts, textLines, type ReadVersion } from "../check/review-examine.ts";
-import { conform, type Answers, type Envelope, type OpenFinding, type Review, type ReviewRecord } from "../check/review-shape.ts";
+import { closeProblems, type Since } from "../check/review-proof.ts";
+import { conform, type Answers, type Envelope, type OpenFinding, type Replay, type Review, type ReviewRecord } from "../check/review-shape.ts";
 import { harmless } from "../check/review-verdict.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -152,6 +153,20 @@ export async function examined(
   return result.open;
 }
 
+/** `closeProblems` of the file, with the texts of `replays.json` and `since.json`; `after` are the proofs run after the session. */
+export function closing(
+  envelope: Envelope,
+  review: Review,
+  earlier: Earlier,
+  files: { readonly replays: string; readonly since: string },
+  after: readonly Replay[] = [],
+): ReturnType<typeof closeProblems> & { readonly replays: readonly Replay[] } {
+  const replays = [...(JSON.parse(files.replays) as readonly Replay[]), ...after];
+  const since = new Map((JSON.parse(files.since) as readonly ({ readonly id: string } & Since)[]).map((item) => [item.id, item]));
+  const open = earlier.previous.at(-1)?.open ?? [];
+  return { ...closeProblems({ envelope, rechecks: review.rechecks ?? [], open, answers: earlier.answers, replays, since }), replays };
+}
+
 export interface LintInput {
   readonly repo: string;
   readonly input: string;
@@ -173,7 +188,13 @@ async function linted({ repo, input, review: path }: LintInput): Promise<number>
   if ("problems" in checked) throw new Stop(checked.problems);
   const review = shaped(schema, "review", text, path) as Review;
   const read = checked.value as Envelope;
-  await examined(repo, read, review, path, await earlierRounds(input, schema, read));
+  const earlier = await earlierRounds(input, schema, read);
+  await examined(repo, read, review, path, earlier);
+  if (read.since_sha256 !== null) {
+    const files = { replays: await inputText(join(input, "replays.json")), since: await inputText(join(input, "since.json")) };
+    const { problems } = closing(read, review, earlier, files);
+    if (problems.length > 0) throw new Stop(problems.map((item) => ({ ...item, path })), EXIT.problems);
+  }
   return review.files.filter((file) => file.read === "not_reviewed").length;
 }
 
