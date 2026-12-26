@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { RateWindow, RunStatus, Tokens } from "@factory/kernel/src/measure/claude-code-output.ts";
 import type { RunContext, RunRecord } from "@factory/kernel/src/measure/record.ts";
-import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import { findHeadings, type Problem } from "@factory/kernel/src/spec/read.ts";
 import { readLoopConfig } from "@factory/kernel/src/story/config.ts";
 import { parse } from "yaml";
 import { isNormalizedAbsolute } from "./data-path.ts";
@@ -349,13 +349,27 @@ function rateLimitOf(value: unknown): RateWindow[] {
   });
 }
 
+/** A name of a run that is not a word is still one: it reads as `unknown`. */
+function nameOf(value: unknown): string | null {
+  return isText(value) ? (word(value) ?? "unknown") : null;
+}
+
 /** The fields of a run that the report and the views read; no free text. */
 export function parseRun(row: RecordRow): RunRecord | null {
+  return runOf(row, word);
+}
+
+/** A run of the usage report, which counts it also when its step or agent is not a word. */
+export function parseUsageRun(row: RecordRow): RunRecord | null {
+  return runOf(row, nameOf);
+}
+
+function runOf(row: RecordRow, name: (value: unknown) => string | null): RunRecord | null {
   const fields = fieldsOfRow(row);
   const { at, target } = row;
   const run_id = shaped(fields["run_id"], RUN_ID);
-  const step = word(fields["step"]);
-  const agent = word(fields["agent"]);
+  const step = name(fields["step"]);
+  const agent = name(fields["agent"]);
   const attempt = count(fields["attempt"]);
   const tokens = tokensOf(fields["tokens"]);
   const status = word(fields["status"]);
@@ -479,7 +493,7 @@ export function parseStoryFile(text: string): StoryFields | null {
   return {
     component: word(component),
     files: Array.isArray(predicted_files) ? predicted_files.length : null,
-    criteria: file.body.match(/^### AC-\d+\b/gm)?.length ?? 0,
+    criteria: findHeadings(file.body.split("\n"), 0).filter(({ level, text }) => level === 3 && /^AC-\d+\b/.test(text)).length,
   };
 }
 

@@ -72,6 +72,12 @@ type Refused = { readonly problems: readonly Problem[] };
 /** A read with the view of its own transaction. */
 export type Read<T> = ({ readonly view: CopyView } & T) | Refused;
 
+export interface UsageProject {
+  readonly project: string;
+  readonly runs: readonly RecordRow[];
+  readonly checkouts: readonly { readonly path: string; readonly mainCommit: string }[];
+}
+
 export interface RecordQuery {
   readonly project: string;
   readonly kind: RecordKind;
@@ -114,6 +120,8 @@ export interface CoreDatabase {
   targetRows(query: { readonly project: string }): Read<{ readonly targets: readonly TargetRow[] | null }>;
   recordRows(query: RecordQuery): Read<{ readonly records: readonly RecordRow[] | null }>;
   recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
+  /** Each project of the copy with its runs and its checkouts, read in one transaction. */
+  usageRows(): Read<{ readonly projects: readonly UsageProject[] }>;
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
   applyLive(change: LiveChange): ApplyLiveResult;
@@ -560,9 +568,19 @@ function readRecord(database: DatabaseSync, project: string, kind: RecordKind, r
   return row === undefined ? null : recordOf(row);
 }
 
-function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow"> {
+function readUsage(database: DatabaseSync): UsageProject[] {
+  const checkouts = database.prepare("SELECT path, main_commit AS mainCommit FROM checkouts WHERE project_id = ?");
+  return readProjects(database).map(({ key }) => ({
+    project: key,
+    runs: readRecords(database, { project: key, kind: "runs", target: null, before: null, limit: null }) ?? [],
+    checkouts: checkouts.all(projectId(database, key)).map((row) => ({ path: String(row["path"]), mainCommit: String(row["mainCommit"]) })),
+  }));
+}
+
+function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows"> {
   return {
     copyView: () => reading(database, path, (view) => view),
+    usageRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database) })),
     projectRows: () => reading(database, path, (view) => ({ view, projects: readProjects(database) })),
     targetRows: ({ project }) => reading(database, path, (view) => ({ view, targets: readTargets(database, project) })),
     recordRows: (query) => reading(database, path, (view) => ({ view, records: readRecords(database, query) })),

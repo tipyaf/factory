@@ -74,6 +74,11 @@ export function groupOf({ project, run, requests }: { readonly project: string; 
   return { project, type, step: run.step, agent: run.agent, stack, size, comparable };
 }
 
+/** The checkouts that the list still names, in its order, which an import does not keep. */
+export function listedOrder<C extends { readonly path: string }>(checkouts: readonly C[], listed: readonly string[]): C[] {
+  return listed.flatMap((path) => checkouts.filter((checkout) => checkout.path === path));
+}
+
 export function groupTotals(
   projects: readonly { readonly project: string; readonly runs: readonly RunRecord[] }[],
   requests: readonly RequestFacts[],

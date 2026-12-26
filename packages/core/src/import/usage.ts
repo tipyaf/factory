@@ -1,35 +1,19 @@
-import type { RunRecord } from "@factory/kernel/src/measure/record.ts";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
-import { type CoreDatabase, openCopy } from "../db/database.ts";
-import { parseRun, type Outcome, type UnreadReason } from "../rules/boundary.ts";
-import { groupTotals, targetOf, type RequestFacts } from "../rules/groups.ts";
+import { openCopy, type UsageProject } from "../db/database.ts";
+import { parseUsageRun, type Outcome, type UnreadReason } from "../rules/boundary.ts";
+import { groupTotals, listedOrder, targetOf, type RequestFacts } from "../rules/groups.ts";
 import { limitsOf, usageText } from "../rules/usage.ts";
-import { readFacts, type FactsCheckout } from "./facts.ts";
+import { readFacts } from "./facts.ts";
+import { readList } from "./sources.ts";
 
 export const NO_USAGE = { groups: null, limits: null, facts: null, unread: null };
 
-interface Project {
-  readonly project: string;
-  readonly runs: readonly RunRecord[];
-  readonly checkouts: readonly FactsCheckout[];
-}
-
-function readCopy(database: CoreDatabase): { readonly projects: readonly Project[] } | { readonly problems: readonly Problem[] } {
-  const copy = database.copyState();
-  if ("problems" in copy) return copy;
-  const listed = database.projectRows();
-  if ("problems" in listed) return listed;
-  const projects: Project[] = [];
-  for (const { key } of listed.projects) {
-    const read = database.recordRows({ project: key, kind: "runs", target: null, before: null, limit: null });
-    if ("problems" in read) return read;
-    const runs = (read.records ?? []).flatMap((row) => parseRun(row) ?? []);
-    projects.push({ project: key, runs, checkouts: copy.checkouts.filter((checkout) => checkout.project === key) });
-  }
-  return { projects };
-}
-
-function report(projects: readonly Project[]): Outcome {
+function report(copied: readonly UsageProject[], listed: readonly string[]): Outcome {
+  const projects = copied.map(({ project, runs, checkouts }) => ({
+    project,
+    runs: runs.flatMap((row) => parseUsageRun(row) ?? []),
+    checkouts: listedOrder(checkouts, listed),
+  }));
   const requests: RequestFacts[] = [];
   const facts: { project: string; request: string; from: string }[] = [];
   const unread: { project: string; request: string; reason: UnreadReason }[] = [];
@@ -53,13 +37,15 @@ export function runUsage({ folder, home }: { readonly folder: string; readonly h
   const refused = (problems: readonly Problem[]): Outcome => ({ values: NO_USAGE, text: "", problems });
   const opened = openCopy({ folder, home });
   if (!opened.ok) return refused(opened.problems);
-  let read: ReturnType<typeof readCopy>;
+  let read: ReturnType<typeof opened.database.usageRows>;
   let closing: Problem[];
   try {
-    read = readCopy(opened.database);
+    read = opened.database.usageRows();
   } finally {
     closing = opened.database.close();
   }
   if ("problems" in read) return refused([...read.problems, ...closing]);
-  return closing.length > 0 ? refused(closing) : report(read.projects);
+  if (closing.length > 0) return refused(closing);
+  const list = readList(folder);
+  return "problems" in list ? refused(list.problems) : report(read.projects, list.paths);
 }

@@ -4,6 +4,7 @@ import { parseRequestFile, parseStacks, parseStoryFile, specRefusal, type SpecEn
 import type { RequestFacts } from "../rules/groups.ts";
 import { treeEntryKind } from "../rules/sources.ts";
 import { readGit, treeRows } from "./git.ts";
+import { pathLinks } from "./sources.ts";
 
 export interface FactsCheckout {
   readonly path: string;
@@ -141,6 +142,8 @@ export function readFacts(checkouts: readonly FactsCheckout[], project: string, 
   const folder = `.factory/requests/${request}`;
   for (const [from, treeOf] of [["main", commitTree], ["working", workingTree]] as const) {
     for (const checkout of checkouts) {
+      // Git and the file system would both follow a link to a folder that is not listed.
+      if (pathLinks(checkout.path).length > 0) return { reason: "link" };
       const tree = treeOf(checkout);
       const found = findFolder(tree, folder);
       if (found === false) continue;

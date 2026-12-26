@@ -200,11 +200,18 @@ function isLink(path: string): boolean {
   }
 }
 
-function diskLinks(root: string): string[] {
+/** The parts of a checkout path, itself included, that are symbolic links. */
+export function pathLinks(root: string): string[] {
   const names = root.split(sep);
-  const parts = names.slice(1).map((_, index) => names.slice(0, index + 2).join(sep));
+  return names
+    .slice(1)
+    .map((_, index) => names.slice(0, index + 2).join(sep))
+    .filter(isLink);
+}
+
+function diskLinks(root: string): string[] {
   const inside = [".factory", PROJECT_FILE, STATE_FOLDER].map((file) => join(root, file));
-  return [...parts, ...inside].filter(isLink);
+  return [...pathLinks(root), ...inside.filter(isLink)];
 }
 
 /** A folder that cannot be listed gives no entry: reading its record files reports it. */
