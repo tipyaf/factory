@@ -53,7 +53,9 @@ export function isAcceptedAddress(address: string): boolean {
 }
 
 export function isAcceptedIdentity(email: string | undefined): boolean {
-  return email !== undefined && email.lastIndexOf("@") > 0 && isAcceptedAddress(email);
+  if (email === undefined) return false;
+  const at = email.indexOf("@");
+  return at > 0 && at === email.lastIndexOf("@") && isAcceptedAddress(email);
 }
 
 export function maskAddresses(text: string): string {
