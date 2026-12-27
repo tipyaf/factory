@@ -3658,3 +3658,13 @@
 {"at":"2026-12-27T21:35:26.017Z","level":"L1","target":"REQ-075/S-1","step":"verify","run_id":"run-20261227T213525935Z-0000","stage":"specs","result":"fail"}
 {"at":"2026-12-27T21:36:14.336Z","level":"L1","target":"REQ-075/S-1","step":"verify","run_id":"run-20261227T213614263Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-27T21:36:23.156Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213623080Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-27T21:36:36.022Z","level":"L1","target":"REQ-075","step":"schedule_resumed","by":"tipyaf"}
+{"at":"2026-12-27T21:37:43.186Z","level":"L1","target":"REQ-075","step":"scheduled","stage":"build","command":["request","run","REQ-075"]}
+{"at":"2026-12-27T21:37:43.942Z","level":"L1","target":"REQ-075/S-1","step":"started"}
+{"at":"2026-12-27T21:38:26.479Z","level":"L1","target":"REQ-075","step":"schedule_ended","stage":"build","command":["request","run","REQ-075"],"exit":null,"reason":"stopped"}
+{"at":"2026-12-27T21:39:47.666Z","level":"L1","target":"REQ-075","step":"scheduled","stage":"build","command":["request","run","REQ-075"]}
+{"at":"2026-12-27T21:39:48.264Z","level":"L1","target":"REQ-075/S-1","step":"discard","paths":["packages/kernel/test/unit/check/emails.test.ts"],"reason":"leftovers of an interrupted run"}
+{"at":"2026-12-27T21:40:37.603Z","level":"L1","target":"REQ-075/S-1","step":"red","tests":{"fingerprint":"sha256:35bfd5fe43956d5ae9da2a898307b69c65553a2777a69cc4bb6116c313e8c194","commit":"a9229f80306e81627525354224653d039175310d"},"story":"sha256:49dea9df95d164d8fec3e598d6f5f281fcb924e7fa7ff2a56314cac855efccd1"}
+{"at":"2026-12-27T21:44:40.445Z","level":"L1","target":"REQ-075/S-1","step":"green"}
+{"at":"2026-12-27T21:45:57.441Z","level":"L1","target":"REQ-075/S-1","step":"review","findings":[]}
+{"at":"2026-12-27T21:49:24.607Z","level":"L1","target":"REQ-075/S-1","step":"landed"}
