@@ -404,7 +404,10 @@ async function status(values: Values): Promise<Done> {
 async function kept(values: Values, ports: ReviewPorts, kernel: string): Promise<Done> {
   outsideAgentRun();
   const [pr, head] = [pullNumber(values), required(values, "head")];
-  const result = await keepGo(process.cwd(), { pr, head }, kernel, ports);
+  // Every refusal of `keep` is exit code 1, also one of a step that gives 2 elsewhere.
+  const result = await keepGo(process.cwd(), { pr, head }, kernel, ports).catch((error: unknown) => {
+    throw error instanceof Stop ? new Stop(error.problems, EXIT.problems) : error;
+  });
   if ("problems" in result) throw new Stop(result.problems.map((item) => ({ ...item, message: harmless(item.message) })), EXIT.problems);
   return { exit: EXIT.ok, text: `kept GO ${head} from ${result.from}\n`, keys: { head, from: result.from, joined: result.joined } };
 }

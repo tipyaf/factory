@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { treeEntries } from "../check/box-kernel.ts";
@@ -7,6 +7,7 @@ import {
   diffLines,
   dueProofs,
   handJoinFault,
+  isBlob,
   keepable,
   keptReport,
   recordJoinFault,
@@ -135,9 +136,18 @@ export async function joinFault(root: string, from: string, head: string): Promi
   }
 }
 
-/** The change of `head` against its merge base with `main`, file by file. */
-async function changeOf(root: string, head: string): Promise<ReadonlyMap<string, FileChange>> {
-  const base = await read(root, ["merge-base", MAIN, head]);
+/**
+ * The last commit of the own history of `main` that `head` holds. A commit of the branch that `main` merged later is not
+ * on its first parents, so the change of a reviewed head stays the one that was reviewed.
+ */
+async function reviewBase(root: string, head: string): Promise<string> {
+  const later = await read(root, ["rev-list", "--first-parent", MAIN, `^${head}`, "--"]);
+  const oldest = later.split("\n").at(-1) ?? "";
+  return read(root, ["rev-parse", "--verify", oldest === "" ? MAIN : `${oldest}^`]);
+}
+
+/** The change of `head` against `base`, file by file. */
+async function changeOf(root: string, base: string, head: string): Promise<ReadonlyMap<string, FileChange>> {
   const listed = await changedFiles(root, base, head);
   if ("problems" in listed) throw new Error(listed.problems.map((item) => item.message).join("; "));
   const contents = await identities(root, head);
@@ -155,11 +165,27 @@ export async function joinProof(root: string, from: string, head: string): Promi
   const joined = await joinFault(root, from, head);
   if ("fault" in joined) return joined;
   try {
-    const fault = sameChange(await changeOf(root, from), await changeOf(root, head));
+    const before = await changeOf(root, await reviewBase(root, from), from);
+    const after = await changeOf(root, await read(root, ["merge-base", MAIN, head]), head);
+    const fault = sameChange(before, after);
     return fault === undefined ? joined : { fault };
   } catch (error) {
     return { fault: `${head}: ${reason(error)}` };
   }
+}
+
+/** Whether each file of the commit checked out has its bytes in `folder`; a clean filter can hide a change from the status. */
+async function holdsItsFiles(folder: string): Promise<boolean> {
+  const listed = await objects(["ls-tree", "-r", "-z", "HEAD", "--", "."], folder);
+  const entries = listed.code === 0 ? treeEntries(listed.stdout) : undefined;
+  if (entries === undefined) return false;
+  for (const { path, mode, oid } of entries) {
+    if (mode === "160000") continue;
+    const file = join(folder, path);
+    const bytes = await (mode === "120000" ? readlink(file, "buffer") : readFile(file)).catch(() => undefined);
+    if (bytes === undefined || !isBlob(bytes, oid)) return false;
+  }
+  return true;
 }
 
 /** Why the kernel of `folder` is not the one of `main`. */
@@ -172,7 +198,8 @@ async function kernelFault(root: string, folder: string): Promise<string | undef
   // A file that the index is told not to look at would not show in the status.
   const listed = await objects(["ls-files", "-v", "-z", "--", "."], folder);
   const hidden = listed.stdout.split("\0").some((line) => line !== "" && !line.startsWith("H "));
-  return status.code === 0 && status.stdout === "" && listed.code === 0 && !hidden ? undefined : `${folder} has a changed or a new file`;
+  const clean = status.code === 0 && status.stdout === "" && listed.code === 0 && !hidden && (await holdsItsFiles(folder));
+  return clean ? undefined : `${folder} has a changed or a new file`;
 }
 
 interface Asked {

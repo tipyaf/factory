@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { findingPrint, stateNow, type Entry, type RecordEntry } from "./review-journal.ts";
 import { findingProof, type ReplayProof } from "./review-proof.ts";
 import type { Finding, Replay, ReviewFile, ReviewRecord } from "./review-shape.ts";
@@ -30,6 +31,11 @@ export function sameChange(before: ReadonlyMap<string, FileChange>, after: Reado
     if (why !== undefined) return `${path}: ${why}`;
   }
   return undefined;
+}
+
+/** Whether `bytes` are the content of the blob `oid`, with no filter of git between them. */
+export function isBlob(bytes: Uint8Array, oid: string): boolean {
+  return createHash(oid.length === 40 ? "sha1" : "sha256").update(`blob ${String(bytes.length)}\0`).update(bytes).digest("hex") === oid;
 }
 
 /** The added and removed lines of the diff of one file. */
@@ -82,14 +88,25 @@ function countFault(sides: readonly (readonly string[])[], joined: readonly stri
   return lost === undefined ? undefined : `a line is lost: ${shown(lost[0])}`;
 }
 
-function orderFault(side: readonly string[], joined: readonly string[]): string | undefined {
+/** The number of the first joined line after which the lines left cannot give the side its order. */
+function firstOutOfOrder(side: readonly string[], joined: readonly string[]): number | undefined {
+  const left = counted(joined);
+  const needed = counted(side);
   let at = 0;
-  for (const line of side) {
-    const found = joined.indexOf(line, at);
-    if (found < 0) return `line ${String(joined.indexOf(line) + 1)} is not in the order of a side`;
-    at = found + 1;
+  for (const [index, line] of joined.entries()) {
+    left.set(line, (left.get(line) ?? 0) - 1);
+    if (side[at] === line) {
+      needed.set(line, (needed.get(line) ?? 0) - 1);
+      at += 1;
+    }
+    if ((needed.get(line) ?? 0) > (left.get(line) ?? 0)) return index + 1;
   }
   return undefined;
+}
+
+function orderFault(sides: readonly (readonly string[])[], joined: readonly string[]): string | undefined {
+  const wrong = sides.flatMap((side) => firstOutOfOrder(side, joined) ?? []);
+  return wrong.length === 0 ? undefined : `line ${String(Math.min(...wrong))} is not in the order of a side`;
 }
 
 /** Why a joined state record is not exactly the lines of both sides, each in its order. */
@@ -98,7 +115,7 @@ export function recordJoinFault(ours: Uint8Array | undefined, theirs: Uint8Array
   const open = named.find(([, file]) => !file.ended);
   if (open !== undefined) return `line ${String(open[1].lines.length)} of ${open[0]} does not end with a line feed`;
   const [left, right, both] = [named[0][1].lines, named[1][1].lines, named[2][1].lines];
-  return countFault([left, right], both) ?? orderFault(left, both) ?? orderFault(right, both);
+  return countFault([left, right], both) ?? orderFault([left, right], both);
 }
 
 /** The proofs that a kept head needs: one for each closed finding whose proof was accepted. */
