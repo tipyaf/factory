@@ -79,6 +79,7 @@ Predicted files:
 - packages/kernel/src/cli/commands/inbox.ts
 - packages/kernel/src/story/prompts.ts
 - packages/kernel/src/state/records.ts
+- packages/kernel/src/story/stage-question.ts
 - packages/kernel/playbooks/prompts/breakdown-rule-need-described.md
 
 ## Decisions
