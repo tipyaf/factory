@@ -14,7 +14,7 @@ The kernel only. New pure files: `gate/notes-items.ts` (which items the two `Not
 - `spec_correction` — a step record written before a correction run: target, stage, round, problems
 - `roundsLeft` — (steps, questions, target, stage) => number, of at most 2 since the latest answer
 - `stageQuestion` — ({ request, stage, topic, problems, questions }) => question record with `stage` and `topic` ("correction" | "need")
-- `--ask` — option of `fx spec write`, `fx spec breakdown`, `fx spec architecture` and `fx gate`: a refusal that no round can correct becomes a question and the command exits 0
+- `--ask` — option of `fx spec write` and `fx spec breakdown`: a refusal that no round can correct becomes a question and the command exits 0
 - `appendNeed` — (requestText: string, answer: string) => { text: string, problems: Problem[] }
 - `verifier.need` — the fingerprint of the Need text a `need-described` verdict judged, a field of the gate record
 
@@ -68,8 +68,9 @@ Predicted files:
 - packages/kernel/src/story/schedule.ts
 - packages/kernel/src/loop/schedule-state.ts
 - packages/kernel/src/loop/spec-write.ts
-- packages/kernel/src/cli/commands/gate.ts
+- packages/kernel/src/story/spec-write.ts
 - packages/kernel/src/cli/commands/spec-check.ts
+- packages/kernel/playbooks/prompts/spec-correct.md
 
 ### S-5 — The Need is judged at the first stage
 Component: kernel
