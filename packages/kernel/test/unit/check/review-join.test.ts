@@ -102,4 +102,11 @@ describe("REQ-069/S-1 the lines of both sides", () => {
     expect(recordJoinFault(twice, bytes([SHARED]), bytes([SHARED]))).toMatch(/lost/);
     expect(recordJoinFault(twice, twice, bytes([SHARED, SHARED, SHARED]))).toMatch(/doubled/);
   });
+
+  it("REQ-069/S-1/AC-2 names the first line out of order, also when a line is there twice or when both sides are turned round", () => {
+    const letters = (text: string): Uint8Array => bytes(text.split(" "));
+    const doubled = recordJoinFault(letters("A B A C"), undefined, letters("A A B C"));
+    const turned = recordJoinFault(letters("a b"), letters("c d"), letters("d c b a"));
+    expect([doubled, turned]).toEqual([expect.stringMatching(/\b[23]\b.*order/), expect.stringMatching(/\b[12]\b.*order/)]);
+  });
 });

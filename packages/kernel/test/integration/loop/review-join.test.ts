@@ -13,6 +13,7 @@ import {
   GATES_FILE,
   goJournal,
   JOINED_GATES,
+  KERNEL_FILE,
   OTHER_FILE,
   otherKernels,
   OURS_END,
@@ -268,6 +269,58 @@ describe("REQ-069/S-1 fx review keep", () => {
       const journal = join(repo.kept, "journal.jsonl");
       await writeFile(journal, (await readFile(journal, "utf8")).replace('"round":1', '"round":2'));
       await expectRefused(repo, "a changed journal", head, "REVIEW_JOURNAL_BROKEN");
+    });
+  });
+
+  it("REQ-069/S-1/AC-5 refuses a changed kernel file that a clean filter of git hides", async () => {
+    await withKeep(async (repo) => {
+      const head = await wellJoined(repo);
+      const clone = repo.path("kernel");
+      const file = join(clone, KERNEL_FILE);
+      const committed = await readFile(file, "utf8");
+      await writeFile(join(clone, ".git/info/attributes"), "*.ts filter=hide\n");
+      await git(["config", "filter.hide.clean", "git show HEAD:%f"], clone);
+      await writeFile(file, committed.replace("n / 2", "n * 2"));
+      expect(await readFile(file, "utf8")).not.toBe(committed);
+      // git itself sees no change.
+      expect(await git(["status", "--porcelain"], clone)).toBe("");
+      await expectRefused(repo, "a hidden change", head, "REVIEW_KERNEL");
+      expect(await repo.calls()).toEqual([]);
+    });
+  });
+
+  it("REQ-069/S-1/AC-6 drops the GO when main merged the first commits of the change, even reverted, and with exit code 1 when the proofs cannot start", async () => {
+    await withKeep(async (repo) => {
+      const { main, reviewed } = repo;
+      const author = repo.path("author");
+      const taken = await repo.joinMain(await git(["rev-parse", `${reviewed}^`], author), {}, main);
+      const reverted = await git(["commit-tree", `${main}^{tree}`, "-p", taken, "-m", "revert"], author);
+      /** What `keep` did with a new journal: every case is seen, also after one that fails. */
+      const outcome = async (head: string): Promise<Json> => {
+        await repo.journal();
+        const before = await repo.keptFiles();
+        const result = await repo.keep(head);
+        const same = JSON.stringify(await repo.keptFiles()) === JSON.stringify(before);
+        return { exit: result.code, notKept: said(result).includes("REVIEW_NOT_KEPT "), kept: result.stdout.includes("kept GO"), same };
+      };
+      const outcomes: Record<string, Json> = {};
+      for (const [name, tip] of [["merged", taken], ["reverted", reverted]] as const) {
+        const head = await repo.joinMain(tip);
+        await repo.publish(head, tip);
+        outcomes[name] = await outcome(head);
+      }
+
+      const { head } = await automatic(repo);
+      await mkdir(join(repo.root, ".factory/security"), { recursive: true });
+      await writeFile(join(repo.root, ".factory/security/secret-scan-allow.yaml"), "format: [\n");
+      // The story gives no code for this refusal, only its exit code.
+      const { exit, kept, same } = await outcome(head);
+      const refused = { exit: 1, kept: false, same: true };
+      expect({ ...outcomes, "a bad list of allowed secrets": { exit, kept, same } }).toEqual({
+        merged: { ...refused, notKept: true },
+        reverted: { ...refused, notKept: true },
+        "a bad list of allowed secrets": refused,
+      });
     });
   });
 });
