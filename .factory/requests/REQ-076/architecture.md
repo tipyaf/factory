@@ -16,10 +16,10 @@ The kernel only. New pure files: `gate/notes-items.ts` (which items the two `Not
 - `stageQuestion` — ({ request, stage, topic, problems, questions }) => question record with `stage` and `topic` ("correction" | "need")
 - `--ask` — option of `fx spec write` and `fx spec breakdown`: a refusal that no round can correct becomes a question and the command exits 0
 - `appendNeed` — (requestText: string, answer: string) => { text: string, problems: Problem[] }
-- `verifier.need` — the fingerprint of the Need text a `need-described` verdict judged, a field of the gate record
+- `need_judged` — a step record: result, verifier run, and `need`, the fingerprint of the Need text judged
 
 ## Data changes
-New optional fields of state records: `notes` (step `spec_written`), `stage` and `topic` (question), `actor` (answer of a Need question), `verifier.need` (gate). One new step name, `spec_correction`. Older records stay valid.
+New optional fields of state records: `notes` (step `spec_written`), `stage` and `topic` (question), `actor` (answer of a Need question). Two new step names, `spec_correction` and `need_judged`. Older records stay valid.
 
 ## Stories
 ### S-1 — The verifier judges the security and probe lines
@@ -72,18 +72,18 @@ Predicted files:
 - packages/kernel/src/cli/commands/spec-check.ts
 - packages/kernel/playbooks/prompts/spec-correct.md
 
-### S-5 — The Need is judged at the first stage
+### S-5 — The Need is judged before the planner is paid
 Component: kernel
 Depends on: S-4
-Interfaces: appendNeed, verifier.need, stageQuestion
+Interfaces: appendNeed, need_judged, stageQuestion
 Predicted files:
 - packages/kernel/src/story/need.ts
+- packages/kernel/src/loop/planner.ts
+- packages/kernel/src/story/steps.ts
+- packages/kernel/src/cli/commands/spec-check.ts
 - packages/kernel/src/cli/commands/gate.ts
 - packages/kernel/src/cli/commands/inbox.ts
-- packages/kernel/src/story/prompts.ts
-- packages/kernel/src/state/records.ts
-- packages/kernel/src/story/stage-question.ts
-- packages/kernel/playbooks/prompts/breakdown-rule-need-described.md
+- packages/kernel/playbooks/prompts/need-verdict.md
 
 ## Decisions
 - D-1 — The two lines are judged by items that only the verifier knows, not by new checklist items: an agent cannot mark its own excuse as covered (cites: ADR-0001, CODE-004)
