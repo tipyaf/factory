@@ -7,6 +7,7 @@ The kernel only. New pure files: `gate/notes-items.ts` (which items the two `Not
 
 ## Interfaces
 - `noteItems` — (requestText: string, checklist: boolean) => ("security-line-true" | "probe-line-true")[]
+- `requestAsJudged` — (requestText: string, { written: boolean, lines: string[] }) => string, the `request.md` the breakdown and architecture verdicts read
 - `notesAddition` — ({ before, after, demanded: { security, probe }, judged: boolean, own?: string[] }) => { added: string[], problems: Problem[] }; code `SPEC_WRITE_NOTES`
 - `spec_written.notes` — the lines the writer added, a field of the step record
 - `correctionClass` — ({ stage, problems, judged, own }) => "writer" | "person" | "none"
@@ -29,6 +30,7 @@ Predicted files:
 - packages/kernel/src/gate/notes-items.ts
 - packages/kernel/src/cli/commands/gate.ts
 - packages/kernel/src/story/prompts.ts
+- packages/kernel/src/story/steps.ts
 - packages/kernel/playbooks/prompts/request-verdict.md
 - packages/kernel/playbooks/prompts/rule-security-line-true.md
 - packages/kernel/playbooks/prompts/rule-probe-line-true.md
@@ -41,7 +43,6 @@ Predicted files:
 - packages/kernel/src/story/notes-lines.ts
 - packages/kernel/src/story/spec-write.ts
 - packages/kernel/src/loop/spec-write.ts
-- packages/kernel/src/story/steps.ts
 - packages/kernel/playbooks/spec-writer.md
 - packages/kernel/playbooks/prompts/spec-write.md
 
