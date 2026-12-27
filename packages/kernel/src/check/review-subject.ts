@@ -4,7 +4,7 @@ import type { Change, ScopeFile } from "./check-scope.ts";
 import type { ChangedLine, ChangedLines } from "./review-verdict.ts";
 import type { Envelope, Review, ReviewFile } from "./review-shape.ts";
 
-const STATE_RECORD = /^\.factory\/state\/[^/]+\.jsonl$/;
+export const STATE_RECORD = /^\.factory\/state\/[^/]+\.jsonl$/;
 const STORY_FILE = /^\.factory\/requests\/(REQ-\d+)\/stories\/(S-\d+)\.md$/;
 const CRITERION = /^(AC-\d+)\b/;
 const VARIABLE = /\{\{([^{}]*)\}\}/g;

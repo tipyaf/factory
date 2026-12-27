@@ -24,6 +24,10 @@ export interface RoundInput {
   readonly result?: Json;
   /** The schema kept with the record. */
   readonly schema?: string;
+  /** Alters the envelope. */
+  readonly envelope?: Json;
+  /** Keys of the record that say how it was made, as `made_by` and `replays`. */
+  readonly made?: Json;
 }
 
 /** The text of a journal of `lines`, whose `seq` and `previous` are computed again. */
@@ -72,12 +76,12 @@ export class JournalBuilder {
     return [...this.#contents.values()];
   }
 
-  #envelope({ round, attempt = 1, head, schema = schemaText() }: RoundInput): Json {
+  #envelope({ round, attempt = 1, head, schema = schemaText(), envelope = {} }: RoundInput): Json {
     const last = this.#lines.findLast((line) => line["kind"] === "record");
     const answers = this.#answersFor(head);
     const previous = last === undefined || round === 1 ? null : { head: last["head"], record_sha256: (last["record"] as Json)["sha256"] };
     const answered = round === 1 || answers === undefined ? null : sha256(answers);
-    return reviewEnvelope({ pr: this.#pr, trial: false, round, attempt, head, facts_sha256: sha256("facts"), schema_sha256: sha256(schema), answers_sha256: answered, previous });
+    return reviewEnvelope({ pr: this.#pr, trial: false, round, attempt, head, facts_sha256: sha256("facts"), schema_sha256: sha256(schema), answers_sha256: answered, previous, ...envelope });
   }
 
   #answersFor(head: string): string | undefined {
@@ -101,7 +105,7 @@ export class JournalBuilder {
   }
 
   record(input: RoundInput): this {
-    const { round, attempt = 1, head, review, earlier = [], decisions = [], result = {}, schema = schemaText() } = input;
+    const { round, attempt = 1, head, review, earlier = [], decisions = [], result = {}, schema = schemaText(), made = {} } = input;
     const envelope = this.#envelope(input);
     const open = [...earlier, ...(review["findings"] as Json[]).map((finding) => ({ finding, since: round, result: "new" }))];
     const seen = { finished: true, not_seen: [], not_displayed: [] };
@@ -114,7 +118,7 @@ export class JournalBuilder {
       previous: this.#records(),
     };
     const computed: object = decide(asked as Parameters<typeof decide>[0]);
-    const content = reviewRecord({ envelope, review, open, seen, result: goResult({ ...computed, ...result }) });
+    const content = reviewRecord({ envelope, review, open, seen, result: goResult({ ...computed, ...result }), ...made });
     const prefix = `round-${String(round)}-attempt-${String(attempt)}`;
     this.#contents.set(this.#lines.length, content);
     return this.#add("record", {

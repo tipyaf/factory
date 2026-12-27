@@ -9,6 +9,7 @@ import {
   type Answer,
   type Finding,
   type OpenFinding,
+  type Replay,
   type ReviewRecord,
   type ReviewResult,
   type SessionState,
@@ -74,7 +75,18 @@ export interface AttemptEndEntry extends Line {
   readonly model: string | null;
 }
 
-export type Entry = AttemptEntry | AttemptEndEntry | RecordEntry | AnswersEntry | DecisionEntry;
+/** The GO of the record of `from`, kept for `head`, which only joined `main`. */
+export interface KeptEntry extends Line {
+  readonly kind: "kept";
+  readonly from: string;
+  readonly head: string;
+  readonly main: string;
+  readonly joined: readonly string[];
+  readonly replays: readonly Replay[];
+  readonly report: Kept;
+}
+
+export type Entry = AttemptEntry | AttemptEndEntry | RecordEntry | AnswersEntry | DecisionEntry | KeptEntry;
 
 const REASON_LEAST = 20;
 const NAME_LEAST = 2;
@@ -109,6 +121,11 @@ const isKept: Check = (value) =>
   isObject(value) && typeof value["name"] === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(value["name"]) && isText(value["sha256"]);
 const isFindingName: Check = (value) => isObject(value) && isText(value["id"]) && isText(value["print"]);
 
+const isRun: Check = (value) => isObject(value) && oneOf("still there", "gone", "cannot tell")(value["result"]);
+const isReplay: Check = (value) =>
+  isFindingName(value) && isObject(value) && isText(value["head"]) && oneOf("finding", "correction", "withdrawal")(value["purpose"]) &&
+  isRun(value["on_head"]) && orNull(isRun)(value["on_other"]) && oneOf(true, false)(value["accepted"]);
+
 const COMMON: Readonly<Record<string, Check>> = { format: oneOf(1), seq: isCount, at: isText, kind: isText, previous: orNull(isText) };
 const OF_ROUND: Readonly<Record<string, Check>> = { round: isCount, attempt: isCount, head: isText };
 const SHAPES: Readonly<Record<Entry["kind"], Readonly<Record<string, Check>>>> = {
@@ -132,6 +149,7 @@ const SHAPES: Readonly<Record<Entry["kind"], Readonly<Record<string, Check>>>> =
     changed_by_me: oneOf(true, false, null),
     reason: isText,
   },
+  kept: { from: isText, head: isText, main: isText, joined: listOf(isText), replays: listOf(isReplay), report: isKept },
 };
 
 function parsed(text: string): unknown {
@@ -149,6 +167,8 @@ function parsedLine(text: string): Entry | undefined {
   const kind = value["kind"];
   if (typeof kind !== "string" || !Object.hasOwn(SHAPES, kind)) return undefined;
   const shape = { ...COMMON, ...SHAPES[kind as Entry["kind"]] };
+  // A kept GO is read with its own keys only.
+  if (kind === "kept" && !Object.keys(value).every((key) => Object.hasOwn(shape, key))) return undefined;
   return Object.entries(shape).every(([key, check]) => check(value[key])) ? (value as unknown as Entry) : undefined;
 }
 
@@ -161,7 +181,7 @@ const journalLines = (text: string): string[] => {
 function keptBy(entry: Entry): readonly Kept[] {
   if (entry.kind === "attempt") return [entry.envelope, ...entry.inputs];
   if (entry.kind === "record") return [entry.record, entry.report, ...entry.logs, entry.schema];
-  return [];
+  return entry.kind === "kept" ? [entry.report] : [];
 }
 
 /** The names of the files that the journal keeps beside it. */
