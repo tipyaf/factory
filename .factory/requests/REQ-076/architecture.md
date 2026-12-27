@@ -8,9 +8,10 @@ The kernel only. New pure files: `gate/notes-items.ts` (which items the two `Not
 ## Interfaces
 - `noteItems` — (requestText: string, checklist: boolean) => ("security-line-true" | "probe-line-true")[]
 - `requestAsJudged` — (requestText: string, { written: boolean, lines: string[] }) => string, the `request.md` the breakdown and architecture verdicts read
-- `notesAddition` — ({ before, after, demanded: { security, probe }, judged: boolean, own?: string[] }) => { added: string[], problems: Problem[] }; code `SPEC_WRITE_NOTES`
+- `notesAddition` — ({ before, after, demanded: { security, probe }, judged: boolean, own?: string[], refused?: ("security" | "probe")[] }) => { added: string[], problems: Problem[] }; code `SPEC_WRITE_NOTES`
 - `spec_written.notes` — the lines the writer added, a field of the step record
 - `correctionClass` — ({ stage, problems, judged, own, written, answered }) => "writer" | "person" | "none"
+- `refusedFamilies` — (gateRecords, steps) => ("security" | "probe")[], the families whose `No …` line of the writer the verifier refused
 - `spec_correction` — a step record written before a correction run: target, stage, round, problems
 - `roundsLeft` — (steps, questions, target, stage) => number, of at most 2 since the latest answer
 - `stageQuestion` — ({ request, stage, topic, problems, questions }) => question record with `stage` and `topic` ("correction" | "need")
@@ -25,7 +26,7 @@ New optional fields of state records: `notes` (step `spec_written`), `stage` and
 ### S-1 — The verifier judges the security and probe lines
 Component: kernel
 Depends on: none
-Interfaces: noteItems
+Interfaces: noteItems, requestAsJudged
 Predicted files:
 - packages/kernel/src/gate/notes-items.ts
 - packages/kernel/src/cli/commands/gate.ts
@@ -49,7 +50,7 @@ Predicted files:
 ### S-3 — A refused specs stage goes back to the writer
 Component: kernel
 Depends on: S-2
-Interfaces: correctionClass, roundsLeft, spec_correction, notesAddition
+Interfaces: correctionClass, roundsLeft, refusedFamilies, spec_correction, notesAddition
 Predicted files:
 - packages/kernel/src/story/spec-correct.ts
 - packages/kernel/src/story/spec-write.ts
