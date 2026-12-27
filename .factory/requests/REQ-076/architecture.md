@@ -10,7 +10,7 @@ The kernel only. New pure files: `gate/notes-items.ts` (which items the two `Not
 - `requestAsJudged` — (requestText: string, { written: boolean, lines: string[] }) => string, the `request.md` the breakdown and architecture verdicts read
 - `notesAddition` — ({ before, after, demanded: { security, probe }, judged: boolean, own?: string[] }) => { added: string[], problems: Problem[] }; code `SPEC_WRITE_NOTES`
 - `spec_written.notes` — the lines the writer added, a field of the step record
-- `correctionClass` — ({ stage, problems, judged, own }) => "writer" | "person" | "none"
+- `correctionClass` — ({ stage, problems, judged, own, written, answered }) => "writer" | "person" | "none"
 - `spec_correction` — a step record written before a correction run: target, stage, round, problems
 - `roundsLeft` — (steps, questions, target, stage) => number, of at most 2 since the latest answer
 - `stageQuestion` — ({ request, stage, topic, problems, questions }) => question record with `stage` and `topic` ("correction" | "need")
@@ -56,6 +56,7 @@ Predicted files:
 - packages/kernel/src/story/notes-lines.ts
 - packages/kernel/src/loop/spec-write.ts
 - packages/kernel/src/story/steps.ts
+- packages/kernel/src/cli/commands/gate.ts
 - packages/kernel/playbooks/prompts/spec-correct.md
 
 ### S-4 — What no round corrects becomes a question and a wait
