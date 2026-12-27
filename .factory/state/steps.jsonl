@@ -3641,3 +3641,20 @@
 {"at":"2026-12-27T21:29:34.966Z","level":"L1","target":"REQ-075","step":"scheduled","stage":"architecture","command":["spec","architect","REQ-075"]}
 {"at":"2026-12-27T21:30:41.695Z","level":"L1","target":"REQ-075","step":"architect_written","result":"pass","files":[".factory/requests/REQ-075/architecture.md",".factory/requests/REQ-075/checklists/architecture.yaml"]}
 {"at":"2026-12-27T21:30:53.249Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213053159Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-27T21:30:54.050Z","level":"L1","target":"REQ-075","step":"architect_gated","result":"pass"}
+{"at":"2026-12-27T21:30:54.158Z","level":"L1","target":"REQ-075","step":"schedule_ended","stage":"architecture","command":["spec","architect","REQ-075"],"exit":0,"reason":"done"}
+{"at":"2026-12-27T21:31:01.423Z","level":"L1","target":"REQ-075","step":"scheduled","stage":"specs","command":["spec","write","REQ-075"]}
+{"at":"2026-12-27T21:32:02.674Z","level":"L1","target":"REQ-075","step":"spec_written","result":"pass","files":[".factory/requests/REQ-075/checklists/specs-S-1.yaml",".factory/requests/REQ-075/checklists/specs.yaml",".factory/requests/REQ-075/request.md",".factory/requests/REQ-075/stories/S-1.md"]}
+{"at":"2026-12-27T21:32:13.009Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213212932Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-27T21:32:25.352Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213225268Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-27T21:32:57.568Z","level":"L1","target":"REQ-075/S-1","step":"verify","run_id":"run-20261227T213257484Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-27T21:32:57.675Z","level":"L1","target":"REQ-075","step":"spec_gated","result":"fail","problems":[{"path":".factory/requests/REQ-075/request.md","line":1,"code":"SECURITY_ITEM_MISSING","message":"cite a security item below SEC-150 in Notes with `Items this request cites: SEC-nnn`, or write `No security item: <reason>`"},{"path":".factory/requests/REQ-075/request.md","line":1,"code":"PROBE_LINE_MISSING","message":"write `Probe: <file>` or `No probe: <reason of at least 10 characters>` in Notes; a probe is due when the request touches the operating system, a terminal or an outside tool"}]}
+{"at":"2026-12-27T21:33:03.380Z","level":"L1","target":"REQ-075","step":"schedule_ended","stage":"specs","command":["spec","write","REQ-075"],"exit":1,"reason":"failed"}
+{"at":"2026-12-27T21:33:48.888Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213348811Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-27T21:34:01.016Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213400943Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-27T21:34:13.881Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213413797Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-27T21:34:35.536Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213435463Z-0000","stage":"breakdown","result":"pass"}
+{"at":"2026-12-27T21:34:48.675Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213448603Z-0000","stage":"architecture","result":"pass"}
+{"at":"2026-12-27T21:35:26.017Z","level":"L1","target":"REQ-075/S-1","step":"verify","run_id":"run-20261227T213525935Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-27T21:36:14.336Z","level":"L1","target":"REQ-075/S-1","step":"verify","run_id":"run-20261227T213614263Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-27T21:36:23.156Z","level":"L1","target":"REQ-075","step":"verify","run_id":"run-20261227T213623080Z-0000","stage":"specs","result":"pass"}
