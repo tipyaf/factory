@@ -1,9 +1,9 @@
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { dataFolder, MARKER, treeOf } from "../../support/import-home.ts";
-import { addRecord, type Answer, cleanServices, fxEvents, IDLE, isAlive, linesWith, namesOf, planOf, resultOf, runsEnded, serviceHome, soon, startService } from "../../support/service-home.ts";
+import { dataFolder, MARKER, treeOf, writeList } from "../../support/import-home.ts";
+import { addRecord, type Answer, cleanServices, fxEvents, IDLE, isAlive, linesWith, namesOf, planOf, release, resultOf, runsEnded, serviceHome, soon, startService } from "../../support/service-home.ts";
 
 const WAITS = "waits for a person: ";
 
@@ -124,5 +124,36 @@ describe("REQ-074/S-7 core service", () => {
     expect(service.output()).not.toContain("REQ-902");
     expect(service.output()).not.toContain("\u001b");
     expect(isAlive(service.pid), service.output()).toBe(true);
+  });
+
+  it("REQ-074/S-7/AC-6 refuses a data folder inside the checkout, and writes nothing there", async () => {
+    const home = await serviceHome({ answers: [IDLE] });
+    const data = join(home.one, "data");
+    mkdirSync(data, { mode: 0o700 });
+    writeList(data, [home.one]);
+    const before = treeOf(home.home);
+    const service = startService(home, [home.one, "--data", data]);
+    await soon(service, () => { expect(service.child.exitCode).toBe(1); });
+    // The code `core import` gives for the same folder.
+    await soon(service, () => { expect(service.output()).toMatch(/\bDATA_PATH_IN_GIT\b/); });
+    expect(treeOf(home.home)).toEqual(before);
+    expect(fxEvents(home)).toEqual([]);
+  });
+
+  it("REQ-074/S-7/AC-7 names the request of its own run when a second service on the same data folder is refused meanwhile", async () => {
+    const home = await serviceHome({ answers: [answer([entry("REQ-901", "build", "held")])], hold: true });
+    const first = startService(home);
+    await soon(first, () => { expect(namesOf(home)).toEqual(["start"]); });
+    const second = startService(home);
+    // The second service either ends at once or has its run refused for the lease.
+    await soon(second, () => { expect(second.child.exitCode !== null || namesOf(home).includes("end")).toBe(true); });
+    await pause(1_000);
+    release(home);
+    const firstRun = fxEvents(home)[0]?.pid;
+    await soon(first, () => { expect(fxEvents(home).filter(({ event, pid }) => event === "end" && pid === firstRun)).toHaveLength(1); });
+    await pause(2_000);
+
+    expect(waitsIn(first.output()), first.output()).toEqual(["REQ-901 build held"]);
+    expect(first.output()).not.toContain("SCHEDULE_LOCK");
   });
 });

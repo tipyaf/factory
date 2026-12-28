@@ -34,6 +34,8 @@ describe("REQ-074/S-7 nextAction", () => {
       ["the start of the service", { scheduler: FIRST }, "schedule"],
       ["a changed file", { scheduler: { changed: true } }, "schedule"],
       ["the end of a pause", { now: END + 2 * MINUTE, scheduler: { pausedUntil: END + 2 * MINUTE } }, "schedule"],
+      // The computer slept between the end of the pause and the time the end of the run was seen.
+      ["a pause that was over when the end of the run was seen", { now: END, scheduler: { pausedUntil: END - SECOND } }, "schedule"],
       ["the outcome updated", { now: END, scheduler: { outcome: "updated" } }, "schedule"],
       ["5 minutes after the last end", { now: END + 5 * MINUTE }, "schedule"],
       ["a changed file after a refusal", { scheduler: { outcome: "refused", refusals: 5, changed: true } }, "schedule"],
