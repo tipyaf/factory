@@ -95,10 +95,17 @@ export async function landOnBranch(root: string, request: string): Promise<void>
   for (const id of storiesOf(request)) await appendLine(root, STEPS, stepLine(`${request}/${id}`, "landed"));
 }
 
-/** The effect of a stage that moves a request to `pr` (it then waits with `needs-open-pr`): built, and a passing `acceptance` gate record. */
+/** The effect of an acceptance that passes: a check of the request at the head of its integration branch, and its `acceptance` gate record. */
+export async function acceptAtHead(root: string, request: string): Promise<void> {
+  const head = await git(["rev-parse", `refs/heads/fx/${request}/integration`], root);
+  await appendLine(root, STEPS, stepLine(request, "request_checked", { result: "pass", head }));
+  await appendLine(root, GATES, gateLine("acceptance", request, "pass"));
+}
+
+/** The effect of a stage that moves a request to `pr` (it then waits with `needs-open-pr`): built, and accepted at its head. */
 export async function toPr(root: string, request: string): Promise<void> {
   await landOnBranch(root, request);
-  await appendLine(root, GATES, gateLine("acceptance", request, "pass"));
+  await acceptAtHead(root, request);
 }
 
 /** A run record of `cost` spent on `target` (the shape of `runs.jsonl`). */

@@ -1,10 +1,14 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { fakeGh, type FakeGh, type Pull } from "../../support/fake-gh.ts";
 import { failingGit } from "../../support/failing-git.ts";
 import { GITHUB_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
+import { linesOf, onCall, scriptedGit } from "../../support/origin-repo.ts";
 import { run } from "../../support/temp-workspace.ts";
-import { changedPaths, commitOnto, setBranch, stateFiles, tipOf, type TreeEdit } from "../../support/state-branch.ts";
+import { commitFile } from "../../support/schedule-world.ts";
+import { tableEnv } from "../../support/signals.ts";
+import { changedPaths, commitOnto, mergeOnto, setBranch, stateFiles, tipOf, type TreeEdit } from "../../support/state-branch.ts";
 import { appendLine, fx, git, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, REQ, STEPS, STORY, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
@@ -23,48 +27,6 @@ const ACCEPTANCE: Readonly<Record<string, string>> = {
     ...["stories-landed", "tests-green", "profile-checks-pass", "coverage-complete"].flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${REQ}/request.md#stories`]),
   ].join("\n") + "\n",
 };
-
-interface FakeGh {
-  readonly env: Readonly<Record<string, string>>;
-  /** The arguments of each call so far, in order. */
-  calls(): Promise<string[][]>;
-  /** The body file of the last call. */
-  body(): Promise<string>;
-}
-
-/** Writes a fake `gh` that logs its arguments, copies its body file to `body.md` and prints `output`, then exits with `exit`. */
-async function fakeGh(dir: string, output: string, exit = 0): Promise<FakeGh> {
-  await mkdir(dir, { recursive: true });
-  const log = join(dir, "gh-calls.jsonl");
-  const body = join(dir, "body.md");
-  const bin = join(dir, "gh");
-  const logger = [
-    'const fs = require("node:fs");',
-    "const args = process.argv.slice(3);",
-    'fs.appendFileSync(process.argv[1], JSON.stringify(args) + "\\n");',
-    'const at = args.indexOf("--body-file");',
-    "if (at >= 0) fs.copyFileSync(args[at + 1], process.argv[2]);",
-  ].join(" ");
-  const script = [
-    "#!/bin/sh",
-    `"${process.execPath}" -e '${logger}' "${log}" "${body}" "$@"`,
-    `printf '%s\\n' '${output}'`,
-    `exit ${String(exit)}`,
-    "",
-  ].join("\n");
-  await writeFile(bin, script, { mode: 0o755 });
-  return {
-    env: { FX_GH_BIN: bin },
-    calls: async () => {
-      const text = await readFile(log, "utf8").catch(() => "");
-      return text
-        .split("\n")
-        .filter((line) => line !== "")
-        .map((line) => JSON.parse(line) as string[]);
-    },
-    body: () => readFile(body, "utf8"),
-  };
-}
 
 /** Gives the main checkout a bare `origin` holding `main` only; returns its path. */
 async function bareOrigin(repo: StoryRepo): Promise<string> {
@@ -125,6 +87,13 @@ async function accepted(repo: StoryRepo): Promise<void> {
   if (gate.code !== 0) throw new Error(`acceptance gate failed: ${gate.stdout}${gate.stderr}`);
 }
 
+/** The branch on `origin` is the local one: `head`, then the state commit that records the pull request (REQ-074/S-8/AC-6). */
+async function expectPushed(repo: StoryRepo, bare: string, head: string): Promise<void> {
+  const tip = await git(["rev-parse", `refs/heads/${INTEGRATION}`], repo.root);
+  expect(await originBranch(bare)).toBe(tip);
+  expect(await git(["rev-parse", `${tip}^`], repo.root)).toBe(head);
+}
+
 async function originBranch(bare: string): Promise<string | null> {
   // `--git-dir` names the bare repository: a git configured with `safe.bareRepository=explicit` (the desktop terminal's environment) refuses one found from the working folder.
   const result = await run("git", ["--git-dir", bare, "rev-parse", "--verify", "-q", `refs/heads/${INTEGRATION}`], bare);
@@ -146,8 +115,8 @@ describe("REQ-022/S-4 fx request pr", () => {
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(lines(result.stdout)).toContain(URL);
-      expect(await originBranch(bare)).toBe(head);
-      const calls = await gh.calls();
+      await expectPushed(repo, bare, head);
+      const calls = await gh.creates();
       expect(calls).toHaveLength(1);
       expect(calls[0]?.slice(0, 8)).toEqual(["pr", "create", "--base", "main", "--head", INTEGRATION, "--title", "REQ-010 Arithmetic"]);
       expect(calls[0]).toContain("--body-file");
@@ -284,9 +253,7 @@ describe("REQ-027/S-4 fx request pr needs a valid acceptance gate", () => {
       const opened = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(opened.code, opened.stdout + opened.stderr).toBe(0);
       expect(lines(opened.stdout)).toContain(URL);
-      const calls = await gh.calls();
-      expect(calls).toHaveLength(1);
-      expect(calls[0]?.slice(0, 2)).toEqual(["pr", "create"]);
+      expect(await gh.creates()).toHaveLength(1);
     }, ACCEPTANCE);
   });
 
@@ -339,7 +306,7 @@ describe("REQ-034/S-1 fx request pr on a tip that holds the check", () => {
       const first = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(first.code, first.stdout + first.stderr).toBe(0);
       expect(lines(first.stdout)).toContain(URL);
-      expect(await originBranch(bare)).toBe(t);
+      await expectPushed(repo, bare, t);
       const opened = prOpened(await jsonLines(repo.root, STEPS));
       expect(opened).toHaveLength(1);
       expect(opened[0]).toMatchObject({ target: "REQ-010", head: t, url: URL });
@@ -347,7 +314,8 @@ describe("REQ-034/S-1 fx request pr on a tip that holds the check", () => {
       expect(parent).toBe(t);
       expect(subject).toBe(`state(REQ-010): pr opened at ${t.slice(0, 7)}`);
       expect(await changedPaths(repo.root, tip)).toEqual([`M\t${STEPS}`]);
-      expect(lines(first.stdout)).toContain(`state committed: ${tip.slice(0, 7)} (not pushed)`);
+      expect(first.stdout).toContain(`state committed: ${tip.slice(0, 7)}`);
+      expect(first.stdout).not.toContain("not pushed");
 
       const before = await readFile(join(repo.root, STEPS), "utf8");
       const second = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
@@ -388,7 +356,7 @@ describe("REQ-034/S-1 fx request pr on a tip that holds the check", () => {
       await setBranch(repo.root, INTEGRATION, t);
       const opened = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(opened.code, opened.stdout + opened.stderr).toBe(0);
-      expect(await originBranch(bare)).toBe(t);
+      await expectPushed(repo, bare, t);
     }, ACCEPTANCE);
   });
 });
@@ -429,15 +397,15 @@ async function expectNoPr(repo: StoryRepo, bare: string, message: string, code =
   expect(prOpened(await jsonLines(repo.root, STEPS))).toEqual([]);
 }
 
-/** Gives origin's `main` one more commit writing `text` at `path`, from another clone. */
-async function advanceMain(repo: StoryRepo, bare: string, path: string, text: string): Promise<void> {
+/** Gives origin's `main`, or its `branch`, one more commit writing `text` at `path`, from another clone. */
+async function advanceMain(repo: StoryRepo, bare: string, path: string, text: string, branch = "main"): Promise<void> {
   const other = join(repo.root, "..", "other");
-  await git(["clone", "-q", bare, other], repo.root);
+  await git(["clone", "-q", "-b", branch, bare, other], repo.root);
   await mkdir(dirname(join(other, path)), { recursive: true });
   await writeFile(join(other, path), text);
   await git(["add", "-A"], other);
-  await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a commit on main"], other);
-  await git(["push", "-q", "origin", "HEAD:refs/heads/main"], other);
+  await git(["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", `a commit on ${branch}`], other);
+  await git(["push", "-q", "origin", `HEAD:refs/heads/${branch}`], other);
 }
 
 const workflowsMessage = (path: string): string => `${path} changes a file under .github/; needs the user`;
@@ -459,7 +427,7 @@ describe("REQ-048/S-5 fx request pr pushes no branch that changes a file under .
       const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
-      expect(await originBranch(bare)).toBe(head);
+      await expectPushed(repo, bare, head);
       expect(head).not.toBe(await git(["rev-parse", "refs/heads/main"], repo.root));
     }, ACCEPTANCE);
   });
@@ -560,7 +528,7 @@ describe("REQ-057/S-2 fx request pr shows the dependencies the branch adds", () 
       const gh = await fakeGh(join(repo.root, "..", "fake-gh"), URL);
       const result = await fx(["request", "pr", "REQ-010"], repo.root, gh.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
-      expect(await originBranch(bare)).toBe(head);
+      await expectPushed(repo, bare, head);
       const body = lines(await gh.body());
       const section = body.indexOf("### Dependencies added to the lockfile");
       expect(section).toBeGreaterThanOrEqual(0);
@@ -574,5 +542,219 @@ describe("REQ-057/S-2 fx request pr shows the dependencies the branch adds", () 
       const { bare } = await readyBranch(repo, { [LOCKFILE]: "not a lockfile\n" });
       await expectNoPr(repo, bare, "PR_LOCKFILE", "PR_LOCKFILE");
     }, { ...ACCEPTANCE, [LOCKFILE]: lockfile(["alpha@1.0.0"]) });
+  });
+});
+
+const OTHER_URL = "https://example.test/pr/2";
+
+/** An open pull request of this repository, from the integration branch to `main`, at `head`. */
+function pull(head: string, fields: Partial<Pull> = {}): Pull {
+  return { number: 1, url: OTHER_URL, state: "OPEN", headRefName: INTEGRATION, baseRefName: "main", headRefOid: head, isCrossRepository: false, late: 0, ...fields };
+}
+
+interface Ready {
+  readonly repo: StoryRepo;
+  readonly bare: string;
+  readonly head: string;
+}
+
+/** Runs `fn` with a request ready for its pull request, whose branch `origin` does not have. */
+function withReady(fn: (ready: Ready) => Promise<void>): Promise<void> {
+  return withStoryRepo(async (repo) => fn({ repo, ...(await readyBranch(repo, { "NOTES.md": "notes\n" })) }), ACCEPTANCE);
+}
+
+function ghOf({ repo }: Ready, pulls: readonly Pull[] = []): Promise<FakeGh> {
+  return fakeGh(join(repo.root, "..", "fake-gh"), URL, 0, pulls);
+}
+
+async function openPr(repo: StoryRepo, gh: FakeGh, code: number, what = "", env: Readonly<Record<string, string>> = {}): Promise<string> {
+  const result = await fx(["request", "pr", "REQ-010"], repo.root, { ...gh.env, ...env });
+  expect(result.code, `${what}: ${result.stdout}${result.stderr}`).toBe(code);
+  return result.stdout + result.stderr;
+}
+
+async function openedRecords(repo: StoryRepo): Promise<{ head: unknown; url: unknown }[]> {
+  return prOpened(await jsonLines(repo.root, STEPS)).map((record) => ({ head: record["head"], url: record["url"] }));
+}
+
+function localBranch(repo: StoryRepo): Promise<string> {
+  return git(["rev-parse", `refs/heads/${INTEGRATION}`], repo.root);
+}
+
+describe("fx request pr when GitHub already has a pull request", () => {
+  it("REQ-074/S-8/AC-5 adopts the one at our head, also when GitHub answers late, and creates one beside a fork's or a closed one", async () => {
+    const cases = [
+      { what: "at our head", pushed: "head", fields: {}, creates: 0, url: OTHER_URL },
+      { what: "our head only at the second look", pushed: "older", fields: { late: 1 }, creates: 0, url: OTHER_URL },
+      { what: "of a fork", pushed: "none", fields: { isCrossRepository: true }, creates: 1, url: URL },
+      { what: "closed", pushed: "none", fields: { state: "CLOSED" }, creates: 1, url: URL },
+    ] as const;
+    for (const { what, pushed, fields, creates, url } of cases) {
+      await withReady(async (ready) => {
+        const { repo, bare, head } = ready;
+        const at = pushed === "older" ? await git(["rev-parse", `${head}~1`], repo.root) : head;
+        if (pushed !== "none") await git(["push", "-q", "origin", `${at}:refs/heads/${INTEGRATION}`], repo.root);
+        const gh = await ghOf(ready, [pull(at, fields)]);
+
+        expect(await openPr(repo, gh, 0, what), what).toContain(url);
+
+        expect(await gh.creates(), what).toHaveLength(creates);
+        expect(await openedRecords(repo), what).toEqual([{ head, url }]);
+        await expectPushed(repo, bare, head);
+      });
+    }
+  });
+
+  it("REQ-074/S-8/AC-5 one merged at our head is printed, and nothing is pushed, created or recorded", async () => {
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const gh = await ghOf(ready, [pull(head, { state: "MERGED" })]);
+      const before = await stateFiles(repo.root);
+
+      expect(await openPr(repo, gh, 0)).toContain(OTHER_URL);
+
+      expect(await gh.creates()).toEqual([]);
+      expect(await originBranch(bare)).toBeNull();
+      expect(await stateFiles(repo.root)).toEqual(before);
+      expect(await localBranch(repo)).toBe(head);
+    });
+  });
+
+  it("REQ-074/S-8/AC-5 one that stays at another head, and two, are refused with their URLs and record nothing", { timeout: 120_000 }, async () => {
+    const third = "https://example.test/pr/3";
+    const cases = [
+      { what: "another head", make: (older: string) => [pull(older, { late: 1000 })], urls: [OTHER_URL] },
+      { what: "two", make: (_older: string, head: string) => [pull(head), pull(head, { number: 2, url: third })], urls: [OTHER_URL, third] },
+    ];
+    for (const { what, make, urls } of cases) {
+      await withReady(async (ready) => {
+        const { repo, head } = ready;
+        const gh = await ghOf(ready, make(await git(["rev-parse", `${head}~1`], repo.root), head));
+
+        const said = await openPr(repo, gh, 1, what);
+
+        expect(said, what).toContain("PR_EXISTS");
+        for (const url of urls) expect(said, what).toContain(url);
+        expect(await gh.creates(), what).toEqual([]);
+        expect(await openedRecords(repo), what).toEqual([]);
+        expect(await localBranch(repo), what).toBe(head);
+      });
+    }
+  });
+});
+
+const PUSH = '*" push "*';
+
+/** `fx request pr` whose second push fails: the pull request exists, its record is only here. */
+async function recordNotPushed(ready: Ready): Promise<FakeGh> {
+  const { repo, bare, head } = ready;
+  const gh = await ghOf(ready);
+  const pushes = join(repo.root, "..", "pushes");
+  const env = await scriptedGit(join(repo.root, "..", "push-git"), { before: onCall(PUSH, `echo x >> '${pushes}'; [ "$(wc -l < '${pushes}')" -eq 2 ] && { echo 'push refused' >&2; exit 1; }`) });
+  expect(await openPr(repo, gh, 1, "the second push fails", env)).toContain("PR_RECORD_NOT_PUSHED");
+  expect(linesOf(await readFile(pushes, "utf8"))).toHaveLength(2);
+  expect(await originBranch(bare)).toBe(head);
+  expect(await openedRecords(repo)).toEqual([{ head, url: URL }]);
+  return gh;
+}
+
+/** Merges the pull requests on GitHub: `main` of `origin` becomes a merge of what `origin` has of the branch. */
+async function mergeOnGitHub(repo: StoryRepo, bare: string, gh: FakeGh): Promise<void> {
+  const [main, branch] = [await git(["rev-parse", "refs/heads/main"], repo.root), (await originBranch(bare)) ?? ""];
+  const merge = await mergeOnto(repo.root, main, branch, "Merge pull request #1");
+  await git(["push", "-q", "origin", `${merge}:refs/heads/main`], repo.root);
+  await gh.mergeAll();
+}
+
+describe("fx request pr pushes the record of the pull request", () => {
+  it("REQ-074/S-8/AC-6 origin has the pr_opened record and the same head as the local branch", async () => {
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      await openPr(repo, await ghOf(ready), 0);
+
+      await expectPushed(repo, bare, head);
+      const pushed = await git(["--git-dir", bare, "show", `refs/heads/${INTEGRATION}:${STEPS}`], bare);
+      const records = prOpened(linesOf(pushed).map((line) => JSON.parse(line) as Record<string, unknown>));
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ target: "REQ-010", head, url: URL });
+    });
+  });
+
+  it("REQ-074/S-8/AC-6 when the second push fails the exit is 1, and the next run finishes it with one pull request and one record", async () => {
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const gh = await recordNotPushed(ready);
+
+      expect(await openPr(repo, gh, 0, "again")).toContain(URL);
+
+      await expectPushed(repo, bare, head);
+      expect(await gh.creates()).toHaveLength(1);
+      expect(await openedRecords(repo)).toEqual([{ head, url: URL }]);
+    });
+  });
+
+  it("REQ-074/S-8/AC-6 merged after the first run alone, the request is delivered, and the command creates no other pull request", async () => {
+    await withReady(async (ready) => {
+      const { repo, bare } = ready;
+      const gh = await recordNotPushed(ready);
+      await mergeOnGitHub(repo, bare, gh);
+      const sync = await fx(["state", "sync"], repo.root, tableEnv());
+      expect(sync.code, sync.stdout + sync.stderr).toBe(0);
+
+      const plan = await fx(["--json", "schedule", "plan"], repo.root);
+      expect(plan.code, plan.stdout + plan.stderr).toBe(0);
+      expect((JSON.parse(plan.stdout) as { delivered: unknown }).delivered).toEqual(["REQ-010"]);
+
+      expect(await openPr(repo, gh, 0, "after the merge")).toContain(URL);
+      expect(await gh.creates()).toHaveLength(1);
+      expect(await openedRecords(repo)).toHaveLength(1);
+    });
+  });
+});
+
+/** A recorded pull request, then a commit on `main`, a sync, and a check and an acceptance of the new head. */
+async function syncedAfterPr(ready: Ready): Promise<{ gh: FakeGh; synced: string }> {
+  const { repo } = ready;
+  const gh = await ghOf(ready);
+  await openPr(repo, gh, 0, "the first time");
+  await commitFile(repo.root, "docs/x.md", "# X\n");
+  await git(["push", "-q", "origin", "main"], repo.root);
+  const sync = await fx(["request", "sync", "REQ-010"], repo.root);
+  expect(sync.code, sync.stdout + sync.stderr).toBe(0);
+  const synced = await localBranch(repo);
+  await checked(repo, synced, "pass");
+  await accepted(repo);
+  return { gh, synced };
+}
+
+describe("fx request pr when the pull request was recorded at an older head", () => {
+  it("REQ-074/S-8/AC-7 the push brings it to the new head, recorded with the same URL", async () => {
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const { gh, synced } = await syncedAfterPr(ready);
+      expect(synced).not.toBe(head);
+
+      expect(await openPr(repo, gh, 0, "after the sync")).toContain(URL);
+
+      await expectPushed(repo, bare, synced);
+      expect(await gh.creates()).toHaveLength(1);
+      expect(await openedRecords(repo)).toEqual([{ head, url: URL }, { head: synced, url: URL }]);
+    });
+  });
+
+  it("REQ-074/S-8/AC-7 a commit of origin that we lack is never overwritten: PR_FAILED, and origin stays", async () => {
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const { gh, synced } = await syncedAfterPr(ready);
+      await advanceMain(repo, bare, "REVIEW.md", "a commit of somebody else\n", INTEGRATION);
+      const there = await originBranch(bare);
+
+      expect(await openPr(repo, gh, 1, "origin is ahead")).toContain("PR_FAILED");
+
+      expect(await originBranch(bare)).toBe(there);
+      expect(await localBranch(repo)).toBe(synced);
+      expect(await gh.creates()).toHaveLength(1);
+      expect(await openedRecords(repo)).toEqual([{ head, url: URL }]);
+    });
   });
 });

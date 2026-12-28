@@ -10,6 +10,7 @@ import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { scheduleExit, type ScheduleResult } from "../../../src/story/schedule-stop.ts";
 import { exists, makeSchedulerFolder, modeOf, snapshot } from "../../support/schedule-lease.ts";
 import {
+  acceptAtHead,
   age,
   BACKLOG,
   blockedOf,
@@ -25,16 +26,18 @@ import {
   requestOf,
   runRecord,
   scheduleRecords,
+  startClock,
   STEPS,
   toPr,
   withRunRepo,
 } from "../../support/schedule-run.ts";
 import { linesOf, notOnce, type Origin, refOf, refsOf, withOrigin } from "../../support/origin-repo.ts";
 import { gateLine, OTHER_REQUEST_TEXT, put, stepLine, text } from "../../support/schedule-state.ts";
-import { leftAfter, until } from "../../support/signals.ts";
+import { leftAfter, tableEnv, until } from "../../support/signals.ts";
 import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
-import { commitOnto, setBranch } from "../../support/state-branch.ts";
-import { appendLine, fx, git } from "../../support/story-repo.ts";
+import { commitFile, INTEGRATION_010 } from "../../support/schedule-world.ts";
+import { commitOnto, mergeOnto, setBranch } from "../../support/state-branch.ts";
+import { appendLine, fx, git, MATH_FILE, MATH_GOOD } from "../../support/story-repo.ts";
 
 const BUILD_010 = ["request", "run", "REQ-010"];
 
@@ -948,6 +951,144 @@ describe("runSchedule: main while a child runs", () => {
       } finally {
         await origin.become("up");
       }
+    });
+  });
+});
+
+const SYNC_010 = ["request", "sync", "REQ-010"];
+const BRANCH_REF = `refs/heads/${INTEGRATION_010}`;
+
+/** The effect of `fx request sync REQ-010`: its integration branch is a merge that has `main`. */
+async function takeMain(root: string): Promise<void> {
+  await setBranch(root, INTEGRATION_010, await mergeOnto(root, BRANCH_REF, "refs/heads/main", "main is taken"));
+}
+
+/** The effect of `fx request pr REQ-010`: a pull request recorded at the head of the integration branch. */
+async function recordPr(root: string): Promise<void> {
+  await appendLine(root, STEPS, stepLine("REQ-010", "pr_opened", { url: PR_URL, head: await git(["rev-parse", BRANCH_REF], root) }));
+}
+
+interface RealRun {
+  readonly started: readonly { readonly command: readonly string[] }[];
+  readonly ended: readonly { readonly reason: string }[];
+}
+
+/** One start of the real `fx schedule run`; no agent can start. */
+async function realRun(root: string): Promise<{ readonly code: number; readonly commands: readonly (readonly string[])[]; readonly reasons: readonly string[]; readonly said: string }> {
+  const result = await fx(["--json", "schedule", "run", "--max-starts", "1"], root, { FX_CLAUDE_BIN: "/nonexistent/claude", ...tableEnv() });
+  const said = result.stdout + result.stderr;
+  expect(result.stdout, said).toMatch(/^\{/);
+  const document = JSON.parse(result.stdout) as RealRun;
+  return { code: result.code, commands: document.started.map((unit) => unit.command), reasons: document.ended.map((unit) => unit.reason), said };
+}
+
+async function planOf(root: string): Promise<string> {
+  const plan = await fx(["schedule", "plan"], root);
+  expect(plan.code, plan.stdout + plan.stderr).toBe(0);
+  return plan.stdout;
+}
+
+describe("runSchedule: main changed a file of a request that is not merged", () => {
+  it("REQ-074/S-8/AC-3 it takes main, accepts the new head, only then opens the pull request, and never moves that branch again", async () => {
+    await withRunRepo(async ({ root }) => {
+      await toPr(root, "REQ-010");
+      await commitFile(root, MATH_FILE, MATH_GOOD);
+      let recorded = "";
+      const effects: Readonly<Record<string, () => Promise<void>>> = {
+        sync: () => takeMain(root),
+        accept: () => acceptAtHead(root, "REQ-010"),
+        pr: async () => {
+          await recordPr(root);
+          recorded = await git(["rev-parse", BRANCH_REF], root);
+          await commitFile(root, MATH_FILE, `${MATH_GOOD}// again\n`);
+        },
+      };
+      const h = fakePorts(root, {
+        onSpawn: (child) => {
+          const effect = effects[child.call.argv[1] ?? ""];
+          if (effect === undefined) child.end({ exit: 1 });
+          else child.end({ exit: 0 }, effect);
+        },
+      });
+
+      const result: ScheduleResult = await runSchedule(root, h.options({ openPr: true }), h.ports, h.print);
+
+      expect(h.spawns.map((call) => call.argv), JSON.stringify(result.problems)).toEqual([SYNC_010, ["request", "accept", "REQ-010"], ["request", "pr", "REQ-010"]]);
+      expect(result.ended.map((unit) => unit.reason)).toEqual(["done", "done", "done"]);
+      expect(result.outcome).toBe("idle");
+      expect(result.plan?.entries).toMatchObject([{ request: "REQ-010", decision: "wait", reasons: [{ code: "merge" }] }]);
+      expect(await git(["rev-parse", BRANCH_REF], root)).toBe(recorded);
+    });
+  });
+
+  it("REQ-074/S-8/AC-3 the real command ends done for a file of the footprint or of .github, not for another, and blocks on a conflict", { timeout: 120_000 }, async () => {
+    for (const path of [MATH_FILE, ".github/workflows/ci.yml"]) {
+      await withRunRepo(async ({ root }) => {
+        await age(root, GATES);
+        await toPr(root, "REQ-010");
+        await commitFile(root, "docs/x.md", "# X\n");
+        expect(await planOf(root), "a document of main asks for nothing").toMatch(/REQ-010 pr wait: needs-open-pr/);
+        await commitFile(root, path, "export {};\n");
+
+        const { commands, reasons, said } = await realRun(root);
+
+        expect(commands, `${path}: ${said}`).toEqual([SYNC_010]);
+        expect(reasons, `${path}: ${said}`).toEqual(["done"]);
+        await git(["merge-base", "--is-ancestor", "refs/heads/main", BRANCH_REF], root);
+        const plan = await planOf(root);
+        expect(plan, path).toContain("fx request accept REQ-010");
+        expect(plan, path).not.toContain("request pr");
+      });
+    }
+
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      await toPr(root, "REQ-010");
+      const tip = await commitOnto(root, BRANCH_REF, { [MATH_FILE]: MATH_GOOD }, "math of the branch");
+      await setBranch(root, INTEGRATION_010, tip);
+      await acceptAtHead(root, "REQ-010");
+      await commitFile(root, MATH_FILE, "export const pi = 3;\n");
+
+      const conflict = await realRun(root);
+
+      expect(conflict.commands, conflict.said).toEqual([SYNC_010]);
+      expect(conflict.reasons, conflict.said).toEqual(["failed"]);
+      expect(conflict.said).toContain("REQUEST_SYNC_CONFLICT");
+      expect(await git(["rev-parse", BRANCH_REF], root)).toBe(tip);
+      expect(await planOf(root)).toMatch(/REQ-010 .*wait: .*blocked/);
+      expect((await realRun(root)).commands).toEqual([]);
+    });
+  });
+
+  it("REQ-074/S-8/AC-3 with an open pull request it starts nothing and waits for the merge, also after a person took main", async () => {
+    await withRunRepo(async ({ root }) => {
+      await toPr(root, "REQ-010");
+      await recordPr(root);
+      await commitFile(root, MATH_FILE, MATH_GOOD);
+      let now = startClock().now;
+      const expectWaits = async (what: string): Promise<void> => {
+        const h = fakePorts(root, {
+          clock: { now },
+          onSpawn: (child) => {
+            child.end({ exit: 1 });
+          },
+        });
+        const result: ScheduleResult = await runSchedule(root, h.options({ openPr: true }), h.ports, h.print);
+        expect(h.spawns, what).toEqual([]);
+        expect(result.outcome, what).toBe("idle");
+        expect(result.plan?.entries, what).toMatchObject([{ request: "REQ-010", decision: "wait", reasons: [{ code: "merge" }] }]);
+        now = h.clock.now + 120_000;
+      };
+      await expectWaits("main changed");
+      const before = await git(["rev-parse", BRANCH_REF], root);
+
+      const sync = await fx(SYNC_010, root, tableEnv());
+
+      expect(sync.code, sync.stdout + sync.stderr).toBe(0);
+      expect(await git(["rev-parse", BRANCH_REF], root)).not.toBe(before);
+      await expectWaits("a person took main");
+      await commitFile(root, MATH_FILE, `${MATH_GOOD}// again\n`);
+      await expectWaits("main changed again");
     });
   });
 });

@@ -20,7 +20,10 @@ import {
   stepLine,
   text,
 } from "../../support/schedule-state.ts";
-import { appendLine, STORY, withStoryRepo } from "../../support/story-repo.ts";
+import { acceptAtHead } from "../../support/schedule-run.ts";
+import { commitFile, INTEGRATION_010 } from "../../support/schedule-world.ts";
+import { commitOnto, mergeOnto, setBranch, stateFiles } from "../../support/state-branch.ts";
+import { appendLine, git, MATH_FILE, MATH_GOOD, STORY, withStoryRepo } from "../../support/story-repo.ts";
 
 const LATER = "later stages have evidence";
 const DOMAIN = DOSSIER_PATHS[0] ?? "";
@@ -273,6 +276,79 @@ describe("readStanding", () => {
       const problem = result.problems[0] as Record<string, unknown>;
       expect(problem["code"]).toBe("SCHEDULE_STATE_INVALID");
       expect(String(problem["path"])).toMatch(/^\.factory\/requests\/REQ-010\/stories/);
+    });
+  });
+});
+
+/** The heads that the integration branch of REQ-010 takes in turn, after an acceptance at `accepted`. */
+interface Heads {
+  readonly accepted: string;
+  readonly state: string;
+  readonly source: string;
+  readonly merge: string;
+}
+
+/** Both stories landed and an acceptance at the head of the branch, then a state commit, and on it a source commit or a merge of `main`. */
+async function acceptedThenMoved(root: string): Promise<Heads> {
+  await thirdRunRecords(root);
+  const accepted = await commitOnto(root, await git(["rev-parse", "refs/heads/main"], root), { [MATH_FILE]: MATH_GOOD }, "build");
+  await setBranch(root, INTEGRATION_010, accepted);
+  await acceptAtHead(root, "REQ-010");
+  // Outside the footprint of the request: `main` alone asks for nothing.
+  await commitFile(root, "docs/x.md", "# X\n");
+  const state = await commitOnto(root, accepted, await stateFiles(root), "state(REQ-010): request check pass");
+  return {
+    accepted,
+    state,
+    source: await commitOnto(root, state, { "packages/kernel/src/square.ts": "export const square = 4;\n" }, "fix"),
+    merge: await mergeOnto(root, state, "refs/heads/main", "main is taken"),
+  };
+}
+
+async function standingAt(root: string, head: string): Promise<Standing> {
+  await setBranch(root, INTEGRATION_010, head);
+  return standingOf(root, "REQ-010");
+}
+
+describe("readStanding: an acceptance counts for the head that was checked", () => {
+  it("REQ-074/S-8/AC-4 it passes after a state commit, and is to be done again after a source commit, a merge or a later check of another head", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const heads = await acceptedThenMoved(root);
+      for (const name of ["accepted", "state"] as const) {
+        const standing = await standingAt(root, heads[name]);
+        expect(standing.states.acceptance, name).toBe("done");
+        expect(standing.current, name).toBe("pr");
+      }
+      const expectAgain = async (head: string, what: string): Promise<void> => {
+        const standing = await standingAt(root, head);
+        expect(standing.states.acceptance, what).not.toBe("done");
+        expect(standing.current, what).toBe("acceptance");
+        expect(standing.unit?.argv, what).toEqual(["request", "accept", "REQ-010"]);
+      };
+      await expectAgain(heads.source, "source");
+      await expectAgain(heads.merge, "merge");
+      await appendLine(root, STEPS, stepLine("REQ-010", "request_checked", { result: "pass", head: heads.source }));
+      await expectAgain(heads.accepted, "the last check is of another head");
+    });
+  });
+
+  it("REQ-074/S-8/AC-4 with a recorded pull request, or without an integration branch, it passes at every head, as today", async () => {
+    await withStoryRepo(async ({ root }) => {
+      const heads = await acceptedThenMoved(root);
+      // The same head without the record: only the record makes the difference.
+      expect((await standingAt(root, heads.source)).states.acceptance).not.toBe("done");
+
+      await git(["update-ref", "-d", `refs/heads/${INTEGRATION_010}`], root);
+      const without = await standingOf(root, "REQ-010");
+      expect(without.states.acceptance).toBe("done");
+      expect(without.current).toBe("pr");
+
+      await appendLine(root, STEPS, stepLine("REQ-010", "pr_opened", { head: heads.accepted, url: "https://example.com/pull/1" }));
+      for (const [name, head] of Object.entries({ ...heads })) {
+        const standing = await standingAt(root, head);
+        expect(standing.states.acceptance, name).toBe("done");
+        expect(standing.wait, name).toEqual({ kind: "merge" });
+      }
     });
   });
 });
