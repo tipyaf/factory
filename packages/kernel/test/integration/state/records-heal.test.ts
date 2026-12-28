@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +60,14 @@ describe("appendRecord: a last line without its newline", () => {
       expect([await modeOf(copy), await modeOf(join(root, TORN))]).toEqual([0o600, 0o700]);
       expect(result.stderr).toContain("STATE_TORN_LINE");
       expect(result.stdout + result.stderr).not.toContain("torn-secret");
+
+      // A umask of 002 leaves `.fx` writable by its group: the torn folder below it is the private one.
+      await chmod(join(root, ".fx"), 0o775);
+      await writeFile(file, Buffer.concat([Buffer.from(BEFORE), TORN_BYTES]));
+      const again = await add(root, file);
+      expect(again.code, again.stderr).toBe(0);
+      expect(await readFile(file, "utf8")).toBe(`${BEFORE}${JSON.stringify(ADDED)}\n`);
+      expect(await tornFiles(root)).toHaveLength(2);
     });
   });
 
@@ -135,5 +143,29 @@ describe("appendRecord: a last line that another process is writing", () => {
         expect(await tornFiles(root)).toEqual([]);
       });
     });
+  });
+});
+
+/** About 22 MB of whole records: healing a file of this size takes long enough for another command to come between. */
+const LARGE = `${JSON.stringify(stepLine("REQ-010/S-1", "started", { note: "n".repeat(5500) }))}\n`.repeat(4000);
+/** Time for both processes to load their code before the first one adds. */
+const LOAD_MS = 1000;
+
+describe("appendRecord: two commands that heal the same torn line", () => {
+  it("REQ-074/S-5/AC-3 two records added a few milliseconds apart after a torn line are both kept", async () => {
+    const other = stepLine("REQ-010/S-1", "reviewed");
+    for (const gap of [20, 40, 60, 80]) {
+      await withSteps(Buffer.concat([Buffer.from(LARGE), TORN_BYTES]), async (root, file) => {
+        const at = Date.now() + LOAD_MS;
+        const addAt = (record: unknown, time: number): Promise<RunResult> => run(process.execPath, [WRITER, "add-at", file, JSON.stringify(record), String(time)], root);
+        const results = await Promise.all([addAt(ADDED, at), addAt(other, at + gap)]);
+
+        expect(results.map((result) => result.code), results.map((result) => result.stderr).join("")).toEqual([0, 0]);
+        const text = await readFile(file, "utf8");
+        expect(text.startsWith(LARGE)).toBe(true);
+        const added = text.slice(LARGE.length).split("\n");
+        expect(added.sort(), `${String(gap)} ms apart`).toEqual(["", JSON.stringify(ADDED), JSON.stringify(other)].sort());
+      });
+    }
   });
 });
