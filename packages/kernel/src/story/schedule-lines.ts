@@ -16,6 +16,7 @@ function outputLine(label: string, text: string): string[] {
 /** The line of an ended unit, then (for a unit that failed or made no progress) the non-empty lines of its output. Pure. */
 export function endedLines(unit: EndedUnit): string[] {
   const head = `ended ${unit.request} ${unit.stage}: `;
+  if (unit.blocks === true) return [`${head}blocked: ${unit.reason}`];
   if (!BLOCKING.includes(unit.reason)) return [`${head}${unit.reason}`];
   const exit = unit.exit === null ? "-" : String(unit.exit);
   const output = unit.output ?? { stdout: "", stderr: "" };
