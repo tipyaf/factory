@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { typescriptPin } from "../../support/typescript-pin.ts";
 
 const root = new URL("../../../../../", import.meta.url);
 
-const MANIFESTS = ["package.json", "packages/kernel/package.json", "packages/spike/package.json"] as const;
-const IMPORTERS = [".", "packages/kernel", "packages/spike"] as const;
+const MANIFESTS = ["package.json", "packages/core/package.json", "packages/kernel/package.json", "packages/spike/package.json"] as const;
+const IMPORTERS = [".", "packages/core", "packages/kernel", "packages/spike"] as const;
 
 interface LockEntry {
   readonly specifier: string;
@@ -33,20 +34,24 @@ function importerEntries(): { importer: string; name: string; entry: LockEntry }
   return entries;
 }
 
-describe("REQ-042/S-1 typescript 7.0.2 pins", () => {
-  it.each(MANIFESTS)("REQ-042/S-1/AC-1 %s pins typescript at exactly 7.0.2", (path) => {
+describe("REQ-042/S-1 typescript 7 pins", () => {
+  it("REQ-042/S-1/AC-1 the root package.json pins an exact typescript 7.x, 7.0.2 or above", () => {
+    expect(() => typescriptPin()).not.toThrow();
+  });
+
+  it.each(MANIFESTS)("REQ-042/S-1/AC-1 %s pins typescript at the version of the root", (path) => {
     const manifest = JSON.parse(readText(path)) as { devDependencies?: Record<string, string> };
-    expect(manifest.devDependencies?.["typescript"]).toBe("7.0.2");
+    expect(manifest.devDependencies?.["typescript"]).toBe(typescriptPin());
   });
 
-  it("REQ-042/S-1/AC-2 the lockfile has the package entry typescript@7.0.2", () => {
-    expect(readText("pnpm-lock.yaml")).toMatch(/^ {2}typescript@7\.0\.2:/m);
+  it("REQ-042/S-1/AC-2 the lockfile has the package entry of the pinned typescript", () => {
+    expect(readText("pnpm-lock.yaml").split("\n")).toContain(`  typescript@${typescriptPin()}:`);
   });
 
-  it.each(IMPORTERS)("REQ-042/S-1/AC-2 the lockfile importer %s resolves typescript to 7.0.2", (importer) => {
+  it.each(IMPORTERS)("REQ-042/S-1/AC-2 the lockfile importer %s resolves typescript to the pinned version", (importer) => {
     const entry = lockImporters()[importer]?.["devDependencies"]?.["typescript"];
-    expect(entry?.specifier).toBe("7.0.2");
-    expect(entry?.version).toBe("7.0.2");
+    expect(entry?.specifier).toBe(typescriptPin());
+    expect(entry?.version).toBe(typescriptPin());
   });
 
   it("REQ-042/S-1/AC-7 only the typescript6 alias keeps a typescript 6 build among the importers", () => {
