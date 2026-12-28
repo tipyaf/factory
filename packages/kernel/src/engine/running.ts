@@ -12,6 +12,7 @@ type TableReader = () => Promise<ProcessRow[] | null>;
 
 let stopping = false;
 const writes = new Set<Promise<unknown>>();
+const undos = new Set<() => Promise<void>>();
 /** The groups this process created: signalled only when the process table cannot be read. */
 const groups = new Set<number>();
 
@@ -36,6 +37,12 @@ export async function gated<T>(work: () => Promise<T>): Promise<T> {
 export function writing(write: Promise<void>): Promise<void> {
   writes.add(write);
   return write.finally(() => writes.delete(write));
+}
+
+/** Runs `undo` if a signal ends the process before the returned function is called. */
+export function undoOnStop(undo: () => Promise<void>): () => void {
+  undos.add(undo);
+  return () => void undos.delete(undo);
 }
 
 function send(pid: number, name: NodeJS.Signals | 0): boolean {
@@ -106,6 +113,7 @@ export function endOnSignal(read: TableReader, release: () => void): void {
   const finish = async (name: NodeJS.Signals): Promise<void> => {
     await endAll(read, () => again).catch(() => undefined);
     await Promise.allSettled([...writes]);
+    await Promise.allSettled([...undos].map((undo) => undo()));
     release();
     for (const signal of SIGNALS) process.removeAllListeners(signal);
     // a timer holds the process until the signal is delivered

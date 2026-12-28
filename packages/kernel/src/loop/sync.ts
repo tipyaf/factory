@@ -1,5 +1,6 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { undoOnStop, writing } from "../engine/running.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -26,6 +27,10 @@ async function stateTexts(root: string): Promise<Record<string, string>> {
     if (text !== undefined) texts[path] = text;
   }
   return texts;
+}
+
+async function writeTexts(root: string, texts: Readonly<Record<string, string>>, paths: readonly string[]): Promise<void> {
+  for (const path of paths) await writeFile(join(root, path), texts[path] ?? "");
 }
 
 async function blob(root: string, revision: string, path: string): Promise<string | undefined> {
@@ -62,13 +67,15 @@ export async function syncState(root: string, mainBranch: string): Promise<SyncO
     local[item.path] = item.text;
     merged.push({ path: item.path, local: item.local });
   }
+  // git cannot run after a signal: the records only this checkout has are put back from memory
+  const keepStates = undoOnStop(() => writeTexts(root, states, Object.keys(states)));
   for (const path of Object.keys(local)) {
     if ((await blob(root, "HEAD", path)) === undefined) await rm(join(root, path), { force: true });
     else await gitOk(["checkout", "HEAD", "--", path], root);
   }
   const forwarded = await git(["merge", "--ff-only", "--quiet", target], root);
   const kept = syncRestored(local, remote);
-  for (const path of kept) await writeFile(join(root, path), local[path] ?? "");
+  await writing(writeTexts(root, local, kept).then(keepStates));
   if (forwarded.code !== 0) return failed("SYNC_NOT_FAST_FORWARD", `git merge --ff-only ${target} failed: ${forwarded.stderr.trim()}`);
   return { ok: true, head: await gitOk(["rev-parse", "HEAD"], root), kept, merged };
 }

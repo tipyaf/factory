@@ -65,7 +65,7 @@ export function runTree(input: {
 
 /**
  * The processes a command ends on a signal: its descendants, those of `known` still there, and every process in a group of
- * one of them other than the command's own; never the command or a parent of it, nor a pid that has another start than in
+ * one of them, or of one of `known`, other than the command's own; never the command or a parent of it, nor a pid that has another start than in
  * `known`. Pure.
  */
 export function toEnd(input: {
@@ -86,7 +86,11 @@ export function toEnd(input: {
     found.set(row.pid, row);
     for (const other of table) if (other.ppid === row.pid || (row.pgid !== self.pgid && other.pgid === row.pgid)) add(other);
   };
-  for (const row of table) if (row.ppid === self.pid || starts.has(row.pid)) add(row);
+  // a group outlives its leader; another start under the leader's pid means another group
+  const groups = new Set(
+    known.map((row) => row.pgid).filter((pgid) => pgid !== self.pgid && (!byPid.has(pgid) || byPid.get(pgid)?.start === starts.get(pgid))),
+  );
+  for (const row of table) if (row.ppid === self.pid || starts.has(row.pid) || groups.has(row.pgid)) add(row);
   return [...found.values()];
 }
 
