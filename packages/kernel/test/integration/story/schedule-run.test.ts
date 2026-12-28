@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { summaryLines } from "../../../src/cli/commands/schedule.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
@@ -28,10 +29,12 @@ import {
   toPr,
   withRunRepo,
 } from "../../support/schedule-run.ts";
-import { gateLine, OTHER_REQUEST_TEXT, put, stepLine } from "../../support/schedule-state.ts";
-import { until } from "../../support/signals.ts";
+import { linesOf, notOnce, type Origin, refOf, refsOf, withOrigin } from "../../support/origin-repo.ts";
+import { gateLine, OTHER_REQUEST_TEXT, put, stepLine, text } from "../../support/schedule-state.ts";
+import { leftAfter, until } from "../../support/signals.ts";
 import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
-import { appendLine, fx } from "../../support/story-repo.ts";
+import { commitOnto, setBranch } from "../../support/state-branch.ts";
+import { appendLine, fx, git } from "../../support/story-repo.ts";
 
 const BUILD_010 = ["request", "run", "REQ-010"];
 
@@ -72,7 +75,8 @@ describe("runSchedule: a request that fails", () => {
         ]);
         expect(result.ended[0]?.output).toEqual({ stdout: "out of REQ-010", stderr: "error of REQ-010" });
         expect(result.ended[1]?.output).toBeUndefined();
-        expect(h.lines).toEqual([
+        // REQ-074/S-6: a run also says, once, that this repository has no `origin`.
+        expect(h.lines.filter((line) => !line.includes("origin"))).toEqual([
           "started REQ-010 build: fx request run REQ-010",
           "ended REQ-010 build: blocked: failed, exit 1",
           "  stdout: out of REQ-010",
@@ -345,7 +349,7 @@ describe("runSchedule: the files of the output", () => {
       expect(first).toMatch(new RegExp(`^${String(process.pid)}-\\d+\\.err$`));
       expect(second).toBe(first.replace(/err$/, "out"));
       expect(modes).toEqual([0o700, 0o600, 0o600]);
-      expect(lines).toEqual([
+      expect(lines.filter((line) => !line.includes("origin"))).toEqual([
         "started REQ-010 build: fx request run REQ-010",
         "ended REQ-010 build: blocked: failed, exit 1",
         `  stdout: ${longText("o").slice(-4096)}`,
@@ -650,5 +654,269 @@ describe("runSchedule: lines that disappear during a run", () => {
       },
       { others: ["REQ-011"], ceiling: 1 },
     );
+  });
+});
+
+const MAIN_REF = ".git/refs/heads/main";
+const CHECKLIST_010 = ".factory/requests/REQ-010/checklists/acceptance.yaml";
+const BREAKDOWN_011 = ".factory/requests/REQ-011/breakdown.md";
+const STORY_011 = ".factory/requests/REQ-011/stories/S-1.md";
+const PR_URL = "https://github.com/demo/demo/pull/1";
+
+/** The loop of `h` with a real pause at each sleep, so that a real `git fetch` can end beside it. */
+function paced(h: Harness): Harness["ports"] {
+  return {
+    ...h.ports,
+    sleep: async (ms) => {
+      await h.ports.sleep(ms);
+      await pause(2);
+    },
+  };
+}
+
+function commitOf(root: string): string {
+  return readFileSync(join(root, MAIN_REF), "utf8").trim();
+}
+
+/**
+ * REQ-010 with an open pull request that was merged on `origin`: its integration branch is in `origin/main`, and nothing was
+ * fetched since. The local records are not committed, nor is the checklist whose text `origin` has. With REQ-011, that one
+ * waits for REQ-010 and its breakdown and a change of its story are not committed.
+ */
+async function mergedOnOrigin(root: string, withSecond: boolean): Promise<{ target: string; local: Readonly<Record<string, string[]>> }> {
+  if (withSecond) {
+    await put(root, BACKLOG, "format: 1\nafter: { REQ-011: [REQ-010] }\n");
+    await git(["add", "-A"], root);
+    await git(["commit", "-q", "-m", "backlog"], root);
+  }
+  await toPr(root, "REQ-010");
+  const tip = await git(["rev-parse", "refs/heads/fx/REQ-010/integration"], root);
+  await appendLine(root, STEPS, stepLine("REQ-010", "request_checked", { result: "pass", head: tip }));
+  await appendLine(root, STEPS, stepLine("REQ-010", "pr_opened", { url: PR_URL, head: tip }));
+  const origin = await withOrigin(root);
+  const checklist = "format: 1\nstage: acceptance\ntarget: REQ-010\nitems: []\n";
+  await put(root, CHECKLIST_010, checklist);
+  if (withSecond) {
+    await put(root, BREAKDOWN_011, "# Breakdown\n");
+    await appendLine(root, STEPS, stepLine("REQ-011", "breakdown_written"));
+    await put(root, STORY_011, (await text(root, STORY_011)).replace("Area.\n", "Area. Not committed.\n"));
+  }
+  const steps = await text(root, STEPS);
+  const target = await origin.advance({ [CHECKLIST_010]: checklist, [STEPS]: `${linesOf(steps)[0] ?? ""}\n${JSON.stringify(stepLine("REQ-010/S-1", "reviewed"))}\n` }, tip);
+  // A fetch of `main` alone brings neither.
+  await git(["tag", "v1", target], origin.bare);
+  await git(["branch", "other", target], origin.bare);
+  return { target, local: { [STEPS]: linesOf(steps), [GATES]: linesOf(await text(root, GATES)) } };
+}
+
+/** The checkout is at `target` with every local record once, and no other ref was made or moved. */
+async function expectMoved(root: string, target: string, before: Readonly<Record<string, string>>, local: Readonly<Record<string, string[]>>): Promise<void> {
+  expect(await refsOf(root)).toEqual({ ...before, "refs/heads/main": target, "refs/remotes/origin/main": target });
+  for (const [path, lines] of Object.entries(local)) expect(await notOnce(root, path, lines), path).toEqual([]);
+  expect(await exists(join(root, "packages/kernel/src/req-010.ts"))).toBe(true);
+  expect(await git(["status", "--porcelain", "--", "packages", CHECKLIST_010], root)).toBe("");
+}
+
+describe("runSchedule: main after a merge on GitHub", () => {
+  it("REQ-074/S-6/AC-1 main follows origin, the uncommitted records and specs stay, and the request that waited starts first", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        const { target, local } = await mergedOnOrigin(root, true);
+        const plan = await fx(["schedule", "plan"], root);
+        expect(plan.stdout).toMatch(/REQ-010.*wait: merge/);
+        const [before, breakdown, story] = [await refsOf(root), await text(root, BREAKDOWN_011), await text(root, STORY_011)];
+        const mainAtSpawn: string[] = [];
+        const h = fakePorts(root, {
+          onSpawn: (child) => {
+            mainAtSpawn.push(commitOf(root));
+            child.end({ exit: 1 });
+          },
+        });
+
+        const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+        expect(h.spawns.map((call) => requestOf(call.argv)), JSON.stringify(result.problems)).toEqual(["REQ-011"]);
+        expect(mainAtSpawn).toEqual([target]);
+        expect(result.plan?.delivered).toEqual(["REQ-010"]);
+        await expectMoved(root, target, before, local);
+        expect(await text(root, BREAKDOWN_011)).toBe(breakdown);
+        expect(await text(root, STORY_011)).toBe(story);
+      },
+      { others: ["REQ-011"], ceiling: 1 },
+    );
+  });
+
+  it("REQ-074/S-6/AC-1 without a second request the run ends idle with the first delivered", async () => {
+    await withRunRepo(async ({ root }) => {
+      const { target, local } = await mergedOnOrigin(root, false);
+      const before = await refsOf(root);
+      const h = fakePorts(root, { onSpawn: toPrAtOnce(root) });
+
+      const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(result.outcome, JSON.stringify(result.problems)).toBe("idle");
+      expect(scheduleExit(result)).toBe(0);
+      expect(h.spawns).toEqual([]);
+      expect(result.plan?.entries).toMatchObject([{ request: "REQ-010", decision: "delivered" }]);
+      await expectMoved(root, target, before, local);
+    });
+  });
+});
+
+describe("runSchedule: a checkout that is not behind", () => {
+  it("REQ-074/S-6/AC-2 one that is only ahead starts, and so does one without origin, which the run says once", async () => {
+    await withRunRepo(async ({ root }) => {
+      const alone = fakePorts(root, {
+        onSpawn: (child) => {
+          child.end({ exit: 0 });
+        },
+      });
+      expect((await runSchedule(root, alone.options(), alone.ports, alone.print)).outcome).toBe("idle");
+      expect(alone.spawns).toHaveLength(1);
+      expect(alone.lines.filter((line) => line.includes("origin"))).toHaveLength(1);
+
+      const origin = await withOrigin(root);
+      const main = commitOf(root);
+      const ahead = await commitOnto(root, main, { "docs/x.md": "# X\n" }, "only here");
+      await setBranch(root, "main", ahead);
+      await git(["reset", "-q", "--mixed"], root);
+      await git(["checkout", "-q", "--", "docs/x.md"], root);
+      await appendLine(root, STEPS, stepLine("REQ-010", "schedule_resumed"));
+      const h = fakePorts(root, { clock: { now: alone.clock.now + 120_000 }, onSpawn: toPrAtOnce(root) });
+
+      const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(result.outcome, JSON.stringify(result.problems)).toBe("idle");
+      expect(h.spawns).toHaveLength(1);
+      expect(commitOf(root)).toBe(ahead);
+      expect(await refOf(root, "refs/remotes/origin/main")).toBe(main);
+      expect((await origin.fetches()).length).toBeGreaterThan(0);
+    });
+  });
+});
+
+/** Keeps what went wrong beside the loop: the child still ends, and the test names it. */
+function noted(failures: string[]): (error: unknown) => void {
+  return (error) => {
+    failures.push(String(error));
+  };
+}
+
+/** Waits until `origin` was asked `more` times again. */
+async function askedAgain(origin: Origin, more: number): Promise<void> {
+  const before = (await origin.fetches()).length;
+  await until("the next fetches", async () => ((await origin.fetches()).length >= before + more ? true : undefined));
+}
+
+describe("runSchedule: main while a child runs", () => {
+  it("REQ-074/S-6/AC-3 it stays while the child runs, a fetch that fails warns once, and it moves before the next start", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        const origin = await withOrigin(root);
+        const before = commitOf(root);
+        const failures: string[] = [];
+        const seen = new Set<string>();
+        const mainAtSpawn: string[] = [];
+        let [target, warned] = ["", 0];
+        const warnings = (h: Harness): number => h.lines.filter((line) => /SYNC_FETCH_FAILED|fetch/i.test(line)).length;
+        const h = fakePorts(root, {
+          onSleep: (harness) => {
+            if (harness.children[0]?.ended === false) seen.add(commitOf(root));
+          },
+          onSpawn: (child, harness) => {
+            mainAtSpawn.push(commitOf(root));
+            const first = harness.spawns.length === 1;
+            void (async () => {
+              if (first) {
+                target = await origin.advance({ "docs/x.md": "# X\n" });
+                await until("the fetch of the new commit", async () => ((await refOf(root, "refs/remotes/origin/main")) === target ? true : undefined));
+                await origin.become("down");
+                await askedAgain(origin, 4);
+                warned = warnings(harness);
+              }
+            })().catch(noted(failures)).finally(() => {
+              child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+            });
+          },
+        });
+        const start = h.clock.now;
+
+        const result: ScheduleResult = await runSchedule(root, h.options(), paced(h), h.print);
+
+        expect(failures).toEqual([]);
+        expect(await refOf(root, "refs/remotes/origin/main")).toBe(target);
+        expect([...seen]).toEqual([before]);
+        expect(warned).toBe(1);
+        expect(warnings(h)).toBe(1);
+        expect(mainAtSpawn).toEqual([before, target]);
+        expect(result.outcome).toBe("idle");
+        // The first at the start, then at most one a minute.
+        expect((await origin.fetches()).length).toBeLessThanOrEqual(1 + Math.ceil((h.clock.now - start) / 60_000));
+      },
+      { others: ["REQ-011"], ceiling: 1 },
+    );
+  });
+
+  it("REQ-074/S-6/AC-3 a move that the sync refuses starts nothing more and ends the run refused once the child ended", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        const origin = await withOrigin(root);
+        const before = commitOf(root);
+        const failures: string[] = [];
+        const h = fakePorts(root, {
+          onSpawn: (child) => {
+            void (async () => {
+              const target = await origin.advance({ "docs/x.md": "# X\n" });
+              await put(root, "packages/kernel/src/index.ts", "export const dirty = 1;\n");
+              await until("the fetch of the new commit", async () => ((await refOf(root, "refs/remotes/origin/main")) === target ? true : undefined));
+            })().catch(noted(failures)).finally(() => {
+              child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+            });
+          },
+        });
+
+        const result: ScheduleResult = await runSchedule(root, h.options(), paced(h), h.print);
+
+        expect(failures).toEqual([]);
+        expect(result.ended.map((unit) => unit.reason)).toEqual(["done"]);
+        expect(h.spawns).toHaveLength(1);
+        expect(result.outcome).toBe("refused");
+        expect(scheduleExit(result)).toBe(1);
+        expect(codes(result.problems)).toEqual(["SYNC_DIRTY"]);
+        expect(commitOf(root)).toBe(before);
+      },
+      { others: ["REQ-011"], ceiling: 1 },
+    );
+  });
+
+  it("REQ-074/S-6/AC-3 the loop turns beside a fetch without an answer, and the end of the run ends that fetch", async () => {
+    await withRunRepo(async ({ root }) => {
+      const origin = await withOrigin(root);
+      const failures: string[] = [];
+      let held = 0;
+      const h = fakePorts(root, {
+        onSpawn: (child) => {
+          void (async () => {
+            await origin.become("silent");
+            await askedAgain(origin, 1);
+            held = (await origin.fetches()).at(-1)?.pid ?? 0;
+          })().catch(noted(failures)).finally(() => {
+            child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+          });
+        },
+      });
+      try {
+        const result: ScheduleResult = await runSchedule(root, h.options(), paced(h), h.print);
+
+        expect(failures).toEqual([]);
+        expect(held, "the git that asked").toBeGreaterThan(1);
+        expect(result.outcome).toBe("idle");
+        expect(result.ended.map((unit) => unit.reason)).toEqual(["done"]);
+        const pids = (await origin.fetches()).map((fetch) => fetch.pid);
+        expect(await leftAfter(pids, performance.now(), 5000)).toEqual([]);
+      } finally {
+        await origin.become("up");
+      }
+    });
   });
 });

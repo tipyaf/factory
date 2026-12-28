@@ -1,5 +1,5 @@
 import { spawn as spawnChild } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,12 +7,13 @@ import { acquireLease, releaseLease } from "../../../src/loop/schedule-lock.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, modeOf, writeDated } from "../../support/schedule-lease.ts";
+import { refsOf, textsOf, withOrigin } from "../../support/origin-repo.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine, text } from "../../support/schedule-state.ts";
-import { tableEnv } from "../../support/signals.ts";
-import { ACTOR_MISSING, fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
-import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
+import { endWithin, leftAfter, tableEnv, withProcesses } from "../../support/signals.ts";
+import { ACTOR_MISSING, appendLine, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
+import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 /**
  * A `PATH` with node, git and the system tools, and no `claude`. REQ-051/S-4: these tests compare the whole output of
@@ -440,6 +441,144 @@ describe("fx schedule run --accept-state", () => {
       expect(output(agent)).not.toContain("started ");
       expect(await text(root, SEEN)).toBe(seen);
       await refusedRun(root, "after the agent");
+    });
+  });
+});
+
+const SOURCE = "packages/kernel/src/index.ts";
+
+/** `fx --json schedule run` of the script `main`; nobody set `GIT_SSH_COMMAND`. */
+async function runDocument(root: string, args: readonly string[] = [], main = MAIN): Promise<{ readonly result: RunResult; readonly document: RunDocument }> {
+  const command = ["-u", "GIT_SSH_COMMAND", process.execPath, main, "--json", "schedule", "run", ...args];
+  const result = await run("env", command, root, { ...NO_CLAUDE, ...tableEnv() });
+  return { result, document: JSON.parse(result.stdout) as RunDocument };
+}
+
+/** Every ref but the one that the fetch may move. */
+async function ownRefs(root: string): Promise<[string, string][]> {
+  return Object.entries(await refsOf(root)).filter(([name]) => name !== "refs/remotes/origin/main");
+}
+
+describe("fx schedule run in a checkout that cannot follow origin", () => {
+  it("REQ-074/S-6/AC-2 is refused with the code of its case, starts nothing and changes no file and no branch", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      await git(["commit", "-q", "-am", "state: aged"], root);
+      const origin = await withOrigin(root);
+      const base = await git(["rev-parse", "HEAD"], root);
+      const story = await text(root, STORY);
+      const source = await text(root, SOURCE);
+      await origin.advance({ "docs/x.md": "# X\n", [STORY]: story.replace("Double and half.\n", "Double and half, on origin.\n") });
+      await appendLine(root, STEPS, stepLine("REQ-010/S-1", "reviewed"));
+      const cases: readonly { readonly code: string; readonly names?: string; readonly set: () => Promise<unknown>; readonly undo: () => Promise<unknown> }[] = [
+        { code: "SYNC_DIRTY", names: SOURCE, set: () => put(root, SOURCE, `${source}export const dirty = 1;\n`), undo: () => put(root, SOURCE, source) },
+        { code: "SYNC_DIRTY", names: STORY, set: () => put(root, STORY, story.replace("Double and half.\n", "Double and half, here.\n")), undo: () => put(root, STORY, story) },
+        {
+          code: "SYNC_NOT_FAST_FORWARD",
+          set: async () => {
+            await put(root, "docs/here.md", "# Here\n");
+            await git(["add", "docs/here.md"], root);
+            await git(["commit", "-q", "-m", "only here"], root);
+          },
+          undo: async () => {
+            await git(["reset", "-q", base], root);
+            await rm(join(root, "docs"), { recursive: true });
+          },
+        },
+        { code: "SYNC_WRONG_BRANCH", set: () => git(["switch", "-q", "-c", "elsewhere"], root), undo: () => git(["switch", "-q", "main"], root) },
+        { code: "SYNC_FETCH_FAILED", set: () => origin.become("down"), undo: () => origin.become("up") },
+      ];
+      for (const { code, names, set, undo } of cases) {
+        await set();
+        const what = `${code} ${names ?? ""}`;
+        const refs = await ownRefs(root);
+        const texts = await textsOf(root);
+
+        const { result, document } = await runDocument(root);
+
+        expect(result.code, `${what}: ${output(result)}`).toBe(1);
+        expect(document.outcome, what).toBe("refused");
+        expect(document.problems.map((item) => item.code), what).toEqual([code]);
+        if (names !== undefined) expect(JSON.stringify(document.problems[0]), what).toContain(names);
+        expect(document.started, what).toEqual([]);
+        expect(await textsOf(root), what).toEqual(texts);
+        expect(await ownRefs(root), what).toEqual(refs);
+        await undo();
+      }
+      // Each fetch was told to ask no question.
+      const fetches = await origin.fetches();
+      expect(fetches.length).toBeGreaterThanOrEqual(cases.length);
+      expect(fetches.filter((fetch) => fetch.prompt !== "0" || !fetch.ssh.includes("BatchMode=yes"))).toEqual([]);
+    });
+  });
+
+  it("REQ-074/S-6/AC-2 an origin that never answers is given up after 60 seconds, and its git with it", async () => {
+    await withRunRepo(async ({ root }) => {
+      const origin = await withOrigin(root);
+      await origin.become("silent");
+      await withProcesses(async (processes) => {
+        const start = performance.now();
+        const scheduler = processes.start(["--json", "schedule", "run"], root, NO_CLAUDE);
+        const end = await endWithin(scheduler, start, 100_000);
+
+        expect(end, scheduler.output()).toEqual({ code: 1, signal: null });
+        expect(performance.now() - start).toBeGreaterThan(55_000);
+        const document = JSON.parse(scheduler.stdout()) as RunDocument;
+        expect(document.problems.map((item) => item.code)).toEqual(["SYNC_FETCH_FAILED"]);
+        expect(document.started).toEqual([]);
+        const pids = (await origin.fetches()).map((fetch) => fetch.pid);
+        expect(pids).toHaveLength(1);
+        expect(await leftAfter(pids, performance.now(), 5000)).toEqual([]);
+      });
+    });
+  });
+});
+
+/** A checkout that holds the kernel it runs, with a lockfile, and whose plan starts a specs gate. */
+async function withOwnKernel(fn: (root: string, main: string) => Promise<void>): Promise<void> {
+  await withRunRepo(async ({ root }) => {
+    const kernel = join(root, "packages/kernel");
+    for (const name of ["src", "playbooks", "package.json"]) await cp(join(repoRoot, "packages/kernel", name), join(kernel, name), { recursive: true });
+    await symlink(join(repoRoot, "packages/kernel/node_modules"), join(kernel, "node_modules"), "dir");
+    await put(root, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    for (const path of [STORY, `${REQ}/stories/S-2.md`]) await put(root, path, (await text(root, path)).replace("## Behaviour\n", "## Behaviour\nIt also rounds.\n"));
+    await age(root, GATES);
+    await git(["add", "-A"], root);
+    await git(["commit", "-q", "-m", "the kernel"], root);
+    await fn(root, join(kernel, "src/cli/main.ts"));
+  });
+}
+
+describe("fx schedule run when main brings new kernel code", () => {
+  it("REQ-074/S-6/AC-4 a changed file of the running kernel, then a changed lockfile, end the run as updated with nothing started", async () => {
+    await withOwnKernel(async (root, main) => {
+      const origin = await withOrigin(root);
+      const steps = await fileOrNone(root, STEPS);
+      const util = "packages/kernel/src/loop/util.ts";
+      for (const [path, change] of [[util, `${await text(root, util)}// new\n`], ["pnpm-lock.yaml", "lockfileVersion: '9.1'\n"]] as const) {
+        const target = await origin.advance({ [path]: change });
+        const { result, document } = await runDocument(root, ["--max-starts", "1"], main);
+
+        expect(document.outcome, `${path}: ${output(result)}`).toBe("updated");
+        expect(result.code, path).toBe(0);
+        expect(document.started, path).toEqual([]);
+        expect(await git(["rev-parse", "main"], root), path).toBe(target);
+        expect(await text(root, path)).toBe(change);
+        expect(await fileOrNone(root, STEPS), path).toBe(steps);
+      }
+    });
+  });
+
+  it("REQ-074/S-6/AC-4 a changed document moves main and the run goes on", async () => {
+    await withOwnKernel(async (root, main) => {
+      const origin = await withOrigin(root);
+      const target = await origin.advance({ "docs/x.md": "# X\n" });
+
+      const { result, document } = await runDocument(root, ["--max-starts", "1"], main);
+
+      expect(await git(["rev-parse", "main"], root), output(result)).toBe(target);
+      expect(document.outcome).toBe("max-starts");
+      expect(document.started).toMatchObject([{ request: "REQ-010", stage: "specs" }]);
     });
   });
 });
