@@ -569,6 +569,55 @@ export function parseScheduleResult(text: string): ScheduleRead {
   };
 }
 
+/** What the service keeps when it replaces itself with the new code. */
+export interface Carried {
+  readonly pid: number;
+  readonly endedAt: number | null;
+  readonly outcome: string | null;
+  readonly pausedUntil: number | null;
+  readonly refusals: number;
+  readonly seenByRun: string;
+  readonly refusedRun: string | null;
+  readonly copiedAt: number | null;
+  readonly seenByCopy: string | null;
+  readonly refusedCopy: readonly (readonly [string, string | null])[];
+  readonly waits: readonly (readonly [string, string])[];
+  readonly nothing: boolean;
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function pairsOf(value: unknown): [string, unknown][] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((pair: unknown): [string, unknown][] => (Array.isArray(pair) && typeof pair[0] === "string" ? [[pair[0], pair[1]]] : []));
+}
+
+/** Null when this process handed nothing over. */
+export function parseCarried(text: string, pid: number): Carried | null {
+  const document = documentOf(text);
+  if (document?.["pid"] !== pid) return null;
+  return {
+    pid,
+    endedAt: numberOrNull(document["endedAt"]),
+    outcome: textOrNull(document["outcome"]),
+    pausedUntil: numberOrNull(document["pausedUntil"]),
+    refusals: numberOrNull(document["refusals"]) ?? 0,
+    seenByRun: textOrNull(document["seenByRun"]) ?? "",
+    refusedRun: textOrNull(document["refusedRun"]),
+    copiedAt: numberOrNull(document["copiedAt"]),
+    seenByCopy: textOrNull(document["seenByCopy"]),
+    refusedCopy: pairsOf(document["refusedCopy"]).map(([command, line]) => [command, textOrNull(line)] as const),
+    waits: pairsOf(document["waits"]).flatMap(([request, what]) => (typeof what === "string" ? [[request, what] as const] : [])),
+    nothing: document["nothing"] === true,
+  };
+}
+
 export type UnreadReason ="link" | "too-large" | "invalid" | "unreadable";
 
 /** What a path of a spec file is, its last link not followed. */

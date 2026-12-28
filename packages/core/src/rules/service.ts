@@ -39,13 +39,18 @@ export function isRefusal(outcome: string | null): boolean {
   return outcome !== null && REFUSALS.includes(outcome);
 }
 
+/** The end of the last run as new code takes it over: it starts at once, as a service does, unless it has a refusal to wait out. */
+export function takenOverEnd(outcome: string | null, endedAt: number | null): number | null {
+  return isRefusal(outcome) ? endedAt : null;
+}
+
 /** When the next run of the scheduler is due. */
 function scheduleDue({ now, scheduler }: Facts): number {
   const { endedAt, outcome, pausedUntil, refusals, changed } = scheduler;
   if (endedAt === null || changed || outcome === "updated") return now;
   if (isRefusal(outcome)) return endedAt + (REFUSAL_DELAYS_MS[Math.min(refusals, REFUSAL_DELAYS_MS.length) - 1] ?? MINUTE_MS);
   const latest = endedAt + IDLE_MS;
-  return pausedUntil !== null && pausedUntil > endedAt ? Math.min(pausedUntil, latest) : latest;
+  return pausedUntil === null ? latest : Math.min(pausedUntil, latest);
 }
 
 export function nextAction(facts: Facts): Action {
@@ -124,7 +129,7 @@ export function startProblems({ agentRun, checkout, listed }: { readonly agentRu
   return [{ code: "CHECKOUT_UNLISTED", message: `${checkout} is not in checkouts.yaml`, line: 1, path: checkout }];
 }
 
-export function schedulerEnv(env: Readonly<Record<string, string | undefined>>, own: string): Record<string, string | undefined> {
-  const removed = ["FX_AGENT_RUN", "FACTORY_SCHEDULED_BY", own];
+export function schedulerEnv(env: Readonly<Record<string, string | undefined>>, own: readonly string[]): Record<string, string | undefined> {
+  const removed = ["FX_AGENT_RUN", "FACTORY_SCHEDULED_BY", ...own];
   return { ...Object.fromEntries(Object.entries(env).filter(([name]) => !removed.includes(name))), FX_ACTOR: "orchestrator" };
 }

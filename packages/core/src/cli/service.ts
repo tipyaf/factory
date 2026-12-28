@@ -1,17 +1,21 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { readDataPath } from "../db/data-folder.ts";
 import { readList } from "../import/sources.ts";
-import { parseProblemCodes, parseScheduleResult, type Outcome } from "../rules/boundary.ts";
-import { codeState, isRefusal, nextAction, NOTHING_TOLD, personLines, refusalLine, schedulerEnv, startProblems, type CodeState, type Installation } from "../rules/service.ts";
+import { parseCarried, parseProblemCodes, parseScheduleResult, type Carried, type Outcome } from "../rules/boundary.ts";
+import { dataPathProblems } from "../rules/data-path.ts";
+import { codeState, isRefusal, nextAction, NOTHING_TOLD, personLines, refusalLine, schedulerEnv, startProblems, takenOverEnd, type CodeState, type Installation } from "../rules/service.ts";
 
 const TICK_MS = 250;
 const STOP_MS = 30_000;
 /** Holds the pid that a `caffeinate` already watches, across the replacement of the code. */
 const AWAKE = "FACTORY_SERVICE_AWAKE";
+/** Holds the state of the loop across the replacement of the code. */
+const CARRIED = "FACTORY_SERVICE_STATE";
 const CORE_SRC = join(import.meta.dirname, "..");
 const MAIN = join(import.meta.dirname, "main.ts");
 
@@ -95,6 +99,16 @@ function keepAwake(): void {
   process.env[AWAKE] = String(process.pid);
 }
 
+/** A new private file that takes the place of the one at this path. */
+function privateFile(path: string): { readonly writer: number; readonly reader: number } {
+  const temporary = `${path}.${String(process.pid)}`;
+  rmSync(temporary, { force: true });
+  const writer = openSync(temporary, "wx", 0o600);
+  const reader = openSync(temporary, "r");
+  renameSync(temporary, path);
+  return { writer, reader };
+}
+
 interface Running {
   readonly child: ChildProcess;
   readonly done: Promise<void>;
@@ -124,6 +138,39 @@ class Service {
   constructor(checkout: string, options: ServiceOptions) {
     this.checkout = checkout;
     this.options = options;
+    const carried = parseCarried(process.env[CARRIED] ?? "", process.pid);
+    if (carried !== null) this.takeOver(carried);
+  }
+
+  private takeOver(carried: Carried): void {
+    this.endedAt = takenOverEnd(carried.outcome, carried.endedAt);
+    this.outcome = carried.outcome;
+    this.pausedUntil = carried.pausedUntil;
+    this.refusals = carried.refusals;
+    this.seenByRun = carried.seenByRun;
+    this.refusedRun = carried.refusedRun;
+    this.copiedAt = carried.copiedAt;
+    this.seenByCopy = carried.seenByCopy;
+    for (const [command, line] of carried.refusedCopy) this.refusedCopy.set(command, line);
+    this.told = { waits: new Map(carried.waits), nothing: carried.nothing };
+  }
+
+  private handOver(): Carried {
+    const { endedAt, outcome, pausedUntil, refusals, seenByRun, refusedRun, copiedAt, seenByCopy } = this;
+    return {
+      pid: process.pid,
+      endedAt,
+      outcome,
+      pausedUntil,
+      refusals,
+      seenByRun,
+      refusedRun,
+      copiedAt,
+      seenByCopy,
+      refusedCopy: [...this.refusedCopy],
+      waits: [...this.told.waits],
+      nothing: this.told.nothing,
+    };
   }
 
   async run(): Promise<Outcome> {
@@ -162,6 +209,7 @@ class Service {
     await new Promise((flushed) => process.stdout.write("", flushed));
     if (this.stopping) return;
     if (process.execve === undefined) throw new Error("this Node cannot replace itself");
+    process.env[CARRIED] = JSON.stringify(this.handOver());
     process.umask(this.options.umask);
     process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], process.env);
   }
@@ -170,38 +218,34 @@ class Service {
   private startScheduler(): void {
     const folder = join(this.options.folder, "service");
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const paths = [join(folder, "scheduler.out"), join(folder, "scheduler.err")] as const;
-    const files = paths.map((path) => {
-      rmSync(path, { force: true });
-      return openSync(path, "wx", 0o600);
-    });
+    const out = privateFile(join(folder, "scheduler.out"));
+    const err = privateFile(join(folder, "scheduler.err"));
+    // Read through its own descriptor: another service on this folder can replace the path during the run.
+    const result = out.reader;
+    closeSync(err.reader);
     const own = process.umask(this.options.umask);
     let child: ChildProcess;
     try {
       child = spawn(process.execPath, [join(this.kernel, "bin", "fx.js"), "schedule", "run", "--open-pr", "--json"], {
         cwd: this.checkout,
-        env: schedulerEnv(process.env, AWAKE),
-        stdio: ["ignore", files[0], files[1]],
+        env: schedulerEnv(process.env, [AWAKE, CARRIED]),
+        stdio: ["ignore", out.writer, err.writer],
         detached: true,
       });
     } finally {
       process.umask(own);
-      for (const file of files) closeSync(file);
+      for (const file of [out.writer, err.writer]) closeSync(file);
     }
     log("scheduler started");
     const done = ended(child).then((exit) => {
-      this.schedulerEnded(exit, paths[0]);
+      this.schedulerEnded(exit, result);
     });
     this.scheduler = { child, done };
   }
 
-  private schedulerEnded(exit: number | null, output: string): void {
-    let text = "";
-    try {
-      text = readFileSync(output, "utf8");
-    } catch {
-      // A result that is gone cannot be read.
-    }
+  private schedulerEnded(exit: number | null, output: number): void {
+    const text = readFileSync(output, "utf8");
+    closeSync(output);
     const result = parseScheduleResult(text);
     this.scheduler = undefined;
     this.endedAt = Date.now();
@@ -268,7 +312,7 @@ class Service {
 }
 
 /** `core service <checkout>`: keeps the scheduler and the copy going until a signal. */
-export async function runService({ folder, args, umask }: ServiceOptions): Promise<Outcome> {
+export async function runService({ folder, home, args, umask }: ServiceOptions & { readonly home: string }): Promise<Outcome> {
   // Without a listener, a write to a closed pipe ends the process: the service outlives the readers of its output.
   for (const output of [process.stdout, process.stderr]) output.on("error", () => undefined);
   const checkout = resolve(args[0] ?? "");
@@ -277,5 +321,7 @@ export async function runService({ folder, args, umask }: ServiceOptions): Promi
   if (!agentRun && "problems" in list) return { values: {}, text: "", problems: list.problems };
   const problems = startProblems({ agentRun, checkout, listed: "paths" in list ? list.paths : [] });
   if (problems.length > 0) return { values: {}, text: "", problems };
+  const unsafe = dataPathProblems(readDataPath(folder, home), process.versions["sqlite"] ?? "0");
+  if (unsafe.length > 0) return { values: {}, text: "", problems: unsafe };
   return new Service(checkout, { folder, args, umask }).run();
 }
