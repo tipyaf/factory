@@ -90,7 +90,7 @@ describe("REQ-069/S-1 the lines of both sides", () => {
   });
 
   it("REQ-069/S-1/AC-2 compares bytes: neither a lost carriage return nor another byte that is not UTF-8 passes", () => {
-    expect(fault(JOINED.map((line) => line.replace("\r", "")))).toBeDefined();
+    expect(fault(JOINED.map((line) => line.replaceAll("\r", "")))).toBeDefined();
     const latin = (line: string): Uint8Array => Buffer.from(`${line}\n`, "latin1");
     expect(recordJoinFault(latin("þ"), undefined, latin("þ"))).toBeUndefined();
     expect(recordJoinFault(latin("þ"), undefined, latin("ÿ"))).toBeDefined();

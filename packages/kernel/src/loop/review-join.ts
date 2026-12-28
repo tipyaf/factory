@@ -74,8 +74,8 @@ async function apart<T>(root: string, use: (clean: Clean) => Promise<T>): Promis
 
 interface Entry {
   readonly mode: string;
-  /** One character for each byte; `undefined` for what is not a blob. */
-  readonly bytes: Uint8Array | undefined;
+  /** The bytes of the blob; what is not a blob is never an entry, it stops the proof. */
+  readonly bytes: Uint8Array;
 }
 
 async function entryOf(clean: Clean, commit: string, path: string): Promise<Entry | undefined> {
