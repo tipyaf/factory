@@ -90,7 +90,7 @@ describe("REQ-069/S-1 fx review keep", () => {
     await withKeep(async (repo) => {
       const { reviewed } = repo;
       const [before] = (await journalLines(repo)).filter((line) => line["kind"] === "record").map((line) => String(line["head"]));
-      await repo.journal(goJournal(before ?? "", reviewed, { envelope: { text_sha256: await textSha(repo) } }));
+      await repo.journal(goJournal(before ?? "", reviewed, { envelope: { merge_base: repo.main, text_sha256: await textSha(repo) } }));
 
       const first = await automatic(repo);
       const one = await expectKept(repo, first.head);
@@ -241,7 +241,7 @@ describe("REQ-069/S-1 fx review keep", () => {
 
       const { head } = await automatic(repo);
       const [before] = (await journalLines(repo)).filter((line) => line["kind"] === "record").map((line) => String(line["head"]));
-      await repo.journal(goJournal(before ?? "", reviewed, { first: "hand" }));
+      await repo.journal(goJournal(before ?? "", reviewed, { first: "hand", envelope: { merge_base: repo.main } }));
       await expectRefused(repo, "a first round by hand", head, "REVIEW_NOTHING_TO_KEEP");
       await repo.journal(decidedJournal(reviewed));
       await expectRefused(repo, "a finding that the user let pass", head, "REVIEW_NOTHING_TO_KEEP");
@@ -293,8 +293,10 @@ describe("REQ-069/S-1 fx review keep", () => {
     await withKeep(async (repo) => {
       const { main, reviewed } = repo;
       const author = repo.path("author");
-      const taken = await repo.joinMain(await git(["rev-parse", `${reviewed}^`], author), {}, main);
-      const reverted = await git(["commit-tree", `${main}^{tree}`, "-p", taken, "-m", "revert"], author);
+      const first = await git(["rev-parse", `${reviewed}^`], author);
+      const taken = await repo.joinMain(first, {}, main);
+      const revertOf = (tip: string): Promise<string> => git(["commit-tree", `${main}^{tree}`, "-p", tip, "-m", "revert"], author);
+      const reverted = await revertOf(taken);
       /** What `keep` did with a new journal: every case is seen, also after one that fails. */
       const outcome = async (head: string): Promise<Json> => {
         await repo.journal();
@@ -304,7 +306,7 @@ describe("REQ-069/S-1 fx review keep", () => {
         return { exit: result.code, notKept: said(result).includes("REVIEW_NOT_KEPT "), kept: result.stdout.includes("kept GO"), same };
       };
       const outcomes: Record<string, Json> = {};
-      for (const [name, tip] of [["merged", taken], ["reverted", reverted]] as const) {
+      for (const [name, tip] of [["merged", taken], ["reverted", reverted], ["moved forward, then reverted", await revertOf(first)]] as const) {
         const head = await repo.joinMain(tip);
         await repo.publish(head, tip);
         outcomes[name] = await outcome(head);
@@ -319,6 +321,7 @@ describe("REQ-069/S-1 fx review keep", () => {
       expect({ ...outcomes, "a bad list of allowed secrets": { exit, kept, same } }).toEqual({
         merged: { ...refused, notKept: true },
         reverted: { ...refused, notKept: true },
+        "moved forward, then reverted": { ...refused, notKept: true },
         "a bad list of allowed secrets": refused,
       });
     });

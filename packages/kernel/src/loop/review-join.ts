@@ -136,16 +136,6 @@ export async function joinFault(root: string, from: string, head: string): Promi
   }
 }
 
-/**
- * The last commit of the own history of `main` that `head` holds. A commit of the branch that `main` merged later is not
- * on its first parents, so the change of a reviewed head stays the one that was reviewed.
- */
-async function reviewBase(root: string, head: string): Promise<string> {
-  const later = await read(root, ["rev-list", "--first-parent", MAIN, `^${head}`, "--"]);
-  const oldest = later.split("\n").at(-1) ?? "";
-  return read(root, ["rev-parse", "--verify", oldest === "" ? MAIN : `${oldest}^`]);
-}
-
 /** The change of `head` against `base`, file by file. */
 async function changeOf(root: string, base: string, head: string): Promise<ReadonlyMap<string, FileChange>> {
   const listed = await changedFiles(root, base, head);
@@ -160,12 +150,15 @@ async function changeOf(root: string, base: string, head: string): Promise<Reado
   return change;
 }
 
-/** `joinFault`, then `sameChange` on the change of each head. */
-export async function joinProof(root: string, from: string, head: string): Promise<Joined> {
+/**
+ * `joinFault`, then `sameChange` on the change of each head. `reviewedBase` is the merge base that the review of `from` had:
+ * one computed from the `main` of now could leave out commits of the branch that `main` took since.
+ */
+export async function joinProof(root: string, from: string, head: string, reviewedBase: string): Promise<Joined> {
   const joined = await joinFault(root, from, head);
   if ("fault" in joined) return joined;
   try {
-    const before = await changeOf(root, await reviewBase(root, from), from);
+    const before = await changeOf(root, reviewedBase, from);
     const after = await changeOf(root, await read(root, ["merge-base", MAIN, head]), head);
     const fault = sameChange(before, after);
     return fault === undefined ? joined : { fault };
@@ -224,9 +217,10 @@ async function keptInJournal(root: string, journal: Journal, head: string, ports
   const found = keepable(journal.entries, head);
   if ("why" in found) return refused("REVIEW_NOTHING_TO_KEEP", found.why);
   const { head: from, content } = found.last;
-  await fetchMissing(root, [from]);
+  const reviewedBase = content.envelope.merge_base;
+  await fetchMissing(root, [from, reviewedBase]);
   const main = await read(root, ["rev-parse", "--verify", MAIN]);
-  const proof = await joinProof(root, from, head);
+  const proof = await joinProof(root, from, head, reviewedBase);
   if ("fault" in proof) return refused("REVIEW_NOT_KEPT", proof.fault);
   const due = dueProofs(journal.entries.flatMap((entry) => (entry.kind === "record" ? [entry.content] : [])));
   let replays: readonly Replay[] = [];

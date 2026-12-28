@@ -179,7 +179,7 @@ export async function withKeep(fn: (repo: KeepRepo) => Promise<void>): Promise<v
     await git(["clone", "-q", path("origin.git"), path("kernel")], path(""));
     for (const folder of ["box", "home"]) await mkdir(path(folder));
 
-    const journal: KeepRepo["journal"] = async (builder = goJournal(before, reviewed)) => {
+    const journal: KeepRepo["journal"] = async (builder = goJournal(before, reviewed, { envelope: { merge_base: main } })) => {
       await rm(repo.kept, { recursive: true, force: true });
       await rm(path("calls.jsonl"), { force: true });
       await mkdir(repo.kept, { mode: 0o700 });
