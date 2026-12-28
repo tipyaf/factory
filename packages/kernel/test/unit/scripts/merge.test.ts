@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CI_CHECKS, CODE_CHECKS, logProves, parseArgs, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
+import { CI_CHECKS, CODE_CHECKS, logProves, parseArgs, parseGate, preflightProves, refusals, type MergeFacts, type PullFacts } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 
 const SHA = "a".repeat(40);
@@ -7,7 +7,7 @@ const OTHER = "b".repeat(40);
 const CHECKS = [...CI_CHECKS, ...CODE_CHECKS].map((name) => ({ name, conclusion: "SUCCESS", status: "COMPLETED" }));
 const PR: PullFacts = { headRefOid: SHA, state: "OPEN", isDraft: false, baseRefName: "main", mergeable: "MERGEABLE", changedFiles: 1, statusCheckRollup: CHECKS };
 const GO = { path: "verify-pr-12.md", text: `VERDICT GO ${SHA}\n\nNo finding.\n` };
-const CODE: MergeFacts = { pull: "12", reviews: [GO], sha: SHA, pr: PR, kind: "code", files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], proof: "x.macos.log" };
+const CODE: MergeFacts = { pull: "12", reviewGate: { answer: "closed", why: "not measured" }, reviews: [GO], sha: SHA, pr: PR, kind: "code", files: ["packages/kernel/src/x.ts"], behind: 0, records: true, status: true, gate: true, alerts: [], proof: "x.macos.log" };
 const DOCS: MergeFacts = { ...CODE, pr: { ...PR, changedFiles: 2, statusCheckRollup: CHECKS.slice(0, 2) }, kind: "document", files: ["docs/a.md", ".factory/state/runs.jsonl"], behind: 3, alerts: undefined, proof: undefined };
 
 function pull(change: Partial<PullFacts>, base: MergeFacts = CODE): MergeFacts {
@@ -68,6 +68,8 @@ describe("refusals", () => {
   ];
   it.each(cases)("refuses %s, for that reason only", (_name, facts, reason) => {
     expect(refusals(facts)).toEqual([reason]);
+    // A `pass` of the review gate stands for the report only: every other reason still refuses.
+    expect(refusals({ ...facts, reviewGate: { answer: "pass", why: "GO" }, reviews: [] })).toEqual([reason]);
   });
 
   it("refuses a pull request with no check at all, and takes a change of unknown kind as code", () => {
@@ -78,6 +80,7 @@ describe("refusals", () => {
 
 describe("the review of the pull request (UN-37)", () => {
   const reviewed = (base: MergeFacts, ...texts: (string | undefined)[]): string[] => refusals({ ...base, reviews: texts.map((text) => ({ path: "r.md", text })) });
+  const ONLY = "(a later review is read under the name verify-pr-12.md only)";
   const WRONG = 'review report r.md: first line is not "VERDICT GO <full head sha>"';
 
   const cases: readonly (readonly [string, string | undefined, string])[] = [
@@ -94,19 +97,38 @@ describe("the review of the pull request (UN-37)", () => {
     ["with a second verdict line in bold", `VERDICT GO ${SHA}\n**VERDICT: REJECTED**\n`, "review report r.md: two differing verdict lines"],
   ];
   it.each(cases)("refuses a report %s, on code and on docs", (_name, text, reason) => {
-    expect(reviewed(CODE, text)).toEqual([reason]);
-    expect(reviewed(DOCS, text)).toEqual([reason]);
+    expect(reviewed(CODE, text)).toEqual([`${reason} ${ONLY}`]);
+    expect(reviewed(DOCS, text)).toEqual([`${reason} ${ONLY}`]);
   });
 
   it("refuses a code and a docs pull request with no report", () => {
-    const reason = "no review report verify-pr-12.md in the folders of FACTORY_PROOF_DIRS";
+    const reason = "no review report verify-pr-12.md in the folders of FACTORY_PROOF_DIRS (fx review gate is closed: not measured)";
     expect(reviewed(CODE)).toEqual([reason]);
     expect(reviewed(DOCS)).toEqual([reason]);
   });
 
   it("accepts the same verdict line twice, and refuses when one of two reports is not a GO of this head", () => {
     expect(reviewed(CODE, `VERDICT GO ${SHA}\nVERDICT GO ${SHA}\n`)).toEqual([]);
-    expect(reviewed(CODE, GO.text, `VERDICT NO-GO ${SHA}\n`)).toEqual(["review report r.md: NO-GO"]);
+    expect(reviewed(CODE, GO.text, `VERDICT NO-GO ${SHA}\n`)).toEqual([`review report r.md: NO-GO ${ONLY}`]);
+  });
+
+  it.each([
+    ["passes with no report, and does not read one that says NO-GO", { answer: "pass", why: "GO" }, []],
+    ["refuses with its reason, whatever the report says", { answer: "refused", why: "there is no record" }, ["fx review gate: there is no record"]],
+    ["refuses without an answer, whatever the report says", undefined, ["fx review gate: no answer"]],
+  ] as const)("asks for the report when the review gate is closed only: it %s", (_name, reviewGate, reasons) => {
+    for (const base of [CODE, DOCS]) {
+      for (const texts of [[], [GO.text], [`VERDICT NO-GO ${SHA}\n`]]) expect(reviewed({ ...base, reviewGate }, ...texts)).toEqual(reasons);
+    }
+  });
+
+  it("reads one whole line of the review gate, and takes anything else for no answer", () => {
+    expect(parseGate("REVIEW GATE closed no threshold is decided\n")).toEqual({ answer: "closed", why: "no threshold is decided" });
+    expect(parseGate("REVIEW GATE pass GO of this head\n")).toEqual({ answer: "pass", why: "GO of this head" });
+    expect(parseGate("REVIEW GATE refused NO-GO\n")).toEqual({ answer: "refused", why: "NO-GO" });
+    for (const text of ["", "REVIEW GATE pass GO", "REVIEW GATE pass\n", "REVIEW GATE open GO\n", " REVIEW GATE pass GO\n", "REVIEW GATE refused a\nREVIEW GATE pass b\n", "note\nREVIEW GATE closed a\n"]) {
+      expect(parseGate(text)).toBeUndefined();
+    }
   });
 });
 
