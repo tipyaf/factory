@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { summaryLines } from "../../../src/cli/commands/schedule.ts";
@@ -336,14 +336,54 @@ async function printed(root: string, args: readonly string[]): Promise<string> {
   return result.stdout;
 }
 
+/** A bug written by hand that says nothing about screens. */
+const BUG = OTHER_REQUEST_TEXT.replace("type: feature", "type: bug").replace(/\n- S-\d.*/g, "\nNone yet.");
+
 describe("runSchedule: a bug in doubt", () => {
+  it("REQ-066/S-3/AC-5 a lock left on the questions file ends the run with a problem that names it, and kills no running unit", async () => {
+    await withRunRepo(async ({ root }) => {
+      let running: FakeChild | undefined;
+      const h: Harness = fakePorts(root, {
+        onSpawn: (child) => {
+          running = child;
+          mkdirSync(join(root, ".factory/requests/REQ-011"), { recursive: true });
+          writeFileSync(join(root, ".factory/requests/REQ-011/request.md"), BUG);
+          writeFileSync(join(root, BACKLOG), "format: 1\norder: [REQ-011]\n");
+          mkdirSync(join(root, ".factory/state/questions.lock"));
+        },
+        onSleep: (harness) => {
+          const child = running;
+          if (child !== undefined && harness.clock.now >= child.call.at + 40_000) child.end({ exit: 0 }, () => toPr(root, "REQ-010"));
+        },
+      });
+      const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(h.spawns.map((call) => call.argv)).toEqual([BUILD_010]);
+      expect(h.kills).toEqual([]);
+      expect(result.ended.map((unit) => [unit.request, unit.reason])).toEqual([["REQ-010", "done"]]);
+      expect(result.outcome).toBe("refused");
+      expect(codes(result.problems)).toEqual(["SCHEDULE_QUESTION"]);
+      expect(result.problems[0]?.message).toMatch(/REQ-011 .*questions\.lock/);
+
+      // The lock is still there: the next run is refused at its first tick, and starts nothing.
+      const again = fakePorts(root, {
+        onSpawn: (child) => {
+          child.end({ exit: 1 });
+        },
+      });
+      const second: ScheduleResult = await runSchedule(root, again.options(), again.ports, again.print);
+      expect(again.spawns).toEqual([]);
+      expect(second.outcome).toBe("refused");
+      expect(codes(second.problems)).toEqual(["SCHEDULE_QUESTION"]);
+    });
+  }, 90_000);
+
   it("REQ-066/S-3/AC-5 a bug written by hand is asked about once, starts nothing, and goes on after the answer", async () => {
     await withRunRepo(async ({ root }) => {
       await toPr(root, "REQ-010");
-      const bug = OTHER_REQUEST_TEXT.replace("type: feature", "type: bug").replace(/\n- S-\d.*/g, "\nNone yet.");
-      await put(root, ".factory/requests/REQ-011/request.md", bug);
+      await put(root, ".factory/requests/REQ-011/request.md", BUG);
       // Not in the backlog and with no record: the scheduler ignores it, and asks nothing about it.
-      await put(root, ".factory/requests/REQ-012/request.md", bug.replace("id: REQ-011", "id: REQ-012"));
+      await put(root, ".factory/requests/REQ-012/request.md", BUG.replace("id: REQ-011", "id: REQ-012"));
       await put(root, BACKLOG, "format: 1\norder: [REQ-011]\n");
 
       expect(await printed(root, ["schedule", "status", "REQ-011"])).toContain("REQ-011: design open -> waiting for the person: screen answer");

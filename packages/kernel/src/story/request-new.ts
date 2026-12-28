@@ -70,6 +70,7 @@ function needProblems(need: string): Problem[] {
   const lines = need.split("\n");
   const problems: Problem[] = [];
   if (lines.some((line) => line.startsWith("#"))) problems.push(refused("a line of the need starts with `#`: it would add a section"));
+  if (need.includes("<!--")) problems.push(refused("the need holds `<!--`: a comment could hide the sections after it"));
   // A heading placed after the need is hidden only by a fence the need leaves open.
   if (findHeadings([...lines.filter((line) => !line.startsWith("#")), "## after"], 0).length === 0) {
     problems.push(refused("the need leaves a code fence open: it would hide the sections after it"));

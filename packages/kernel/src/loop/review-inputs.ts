@@ -67,7 +67,7 @@ export async function blobText(root: string, commit: string, path: string, encod
 }
 
 /** The diff of `paths`, the same bytes whatever the settings of the machine and the attributes of the change. */
-export async function changeDiff(root: string, base: string, head: string, paths: readonly string[], attributes = base): Promise<string> {
+export async function changeDiff(root: string, base: string, head: string, paths: readonly string[], attributes = base, encoding?: BufferEncoding): Promise<string> {
   if (paths.length === 0) return "";
   const result = await objects(
     [
@@ -76,6 +76,7 @@ export async function changeDiff(root: string, base: string, head: string, paths
       "--indent-heuristic", "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", ...paths.map((path) => `:(top,literal)${path}`),
     ],
     root,
+    encoding,
   );
   if (result.code !== 0) throw new Error(`cannot read the diff: ${result.stderr.trim()}`);
   return result.stdout;
@@ -102,11 +103,20 @@ function envelopeProblems(schemaText: string, source: string, envelope: Envelope
 }
 
 /** The mode and id of each file of a commit. */
-async function identities(root: string, commit: string): Promise<Map<string, string>> {
+export async function identities(root: string, commit: string): Promise<Map<string, string>> {
   const listed = await objects(["ls-tree", "-r", "-z", "--full-tree", commit], root);
   const entries = listed.code === 0 ? treeEntries(listed.stdout) : undefined;
   if (entries === undefined) throw new Error(`cannot list the files of ${commit}`);
   return new Map(entries.map(({ path, mode, oid }) => [path, `${mode} ${oid}`]));
+}
+
+/** The changed files of `head` against `base`, with their kinds. */
+export async function changedFiles(root: string, base: string, head: string): Promise<{ readonly files: readonly ReviewFile[] } | Refused> {
+  const diff = await objects(["diff", "--raw", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none", base, head, "--"], root);
+  const changes = diff.code === 0 ? parseRawDiff(diff.stdout) : undefined;
+  if (changes === undefined) return refused("REVIEW_GIT", "the changes cannot be read");
+  const scoped = await readScope(root, base, head);
+  return "problems" in scoped ? scoped : { files: reviewFiles(changes, scoped.scope.files) };
 }
 
 async function fourTexts(root: string, commits: Readonly<Record<keyof FourTexts, string>>, paths: readonly string[]): Promise<Map<string, FourTexts>> {
@@ -194,12 +204,9 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
   const badFacts = factsProblems(JSON.parse(schemaText), facts);
   if (badFacts.length > 0) return { problems: badFacts };
 
-  const diff = await objects(["diff", "--raw", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none", base, head, "--"], root);
-  const changes = diff.code === 0 ? parseRawDiff(diff.stdout) : undefined;
-  if (changes === undefined) return refused("REVIEW_GIT", "the changes cannot be read");
-  const scoped = await readScope(root, base, head);
-  if ("problems" in scoped) return scoped;
-  const now = reviewFiles(changes, scoped.scope.files);
+  const listed = await changedFiles(root, base, head);
+  if ("problems" in listed) return listed;
+  const now = listed.files;
   const cover = await toCover(root, { base, head }, now, last);
   if ("problems" in cover) return cover;
   const { changed_files: changed, files_to_cover: covered } = cover;
