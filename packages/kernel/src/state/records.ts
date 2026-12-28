@@ -1,7 +1,9 @@
-import { appendFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { gated, writing } from "../engine/running.ts";
 import type { Stage } from "../gate/required-items.ts";
+import { isRecordText } from "../story/record-lines.ts";
+import { appendLine } from "./torn.ts";
 
 export const GATES_FILE = ".factory/state/gates.jsonl";
 export const OVERRIDES_FILE = ".factory/state/overrides.jsonl";
@@ -65,11 +67,16 @@ export interface CorrectionRecord {
   readonly actor?: Actor;
 }
 
-/** Parses JSON Lines; blank lines are skipped, a malformed line throws with its number. */
-export function parseJsonLines<T>(text: string): T[] {
+/**
+ * Parses JSON Lines; blank lines are skipped, a malformed line throws with its number.
+ * A torn last line is left out, unless `strict` (a text under check).
+ */
+export function parseJsonLines<T>(text: string, { strict = false }: { readonly strict?: boolean } = {}): T[] {
   const records: T[] = [];
-  text.split("\n").forEach((line, index) => {
+  const lines = text.split("\n");
+  lines.forEach((line, index) => {
     if (line.trim() === "") return;
+    if (!strict && index === lines.length - 1 && !isRecordText(line)) return;
     try {
       records.push(JSON.parse(line) as T);
     } catch {
@@ -79,8 +86,8 @@ export function parseJsonLines<T>(text: string): T[] {
   return records;
 }
 
-/** Appends one record as a line; records are never rewritten. */
+/** Appends one record as a line; records are never rewritten, only a torn last line is set aside. */
 export async function appendRecord(path: string, record: unknown): Promise<void> {
   await gated(() => mkdir(dirname(path), { recursive: true }));
-  await gated(() => writing(appendFile(path, JSON.stringify(record) + "\n")));
+  await gated(() => writing(appendLine(path, JSON.stringify(record) + "\n")));
 }

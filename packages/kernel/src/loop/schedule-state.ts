@@ -80,12 +80,14 @@ async function readRecords<T>(root: string, path: string, valid: (value: unknown
   for (const [index, text] of lines.entries()) {
     if (text.trim() === "") continue;
     try {
-      const [record] = parseJsonLines<T>(text);
+      // Only the last line can be torn: any other one is read strictly.
+      const [record] = parseJsonLines<T>(text, { strict: index < lines.length - 1 });
+      if (record === undefined) continue;
       if (!valid(record)) {
         problems.push(invalid(path, index + 1, `line ${String(index + 1)} is not a record`));
         return [];
       }
-      records.push(record as T);
+      records.push(record);
     } catch {
       problems.push(invalid(path, index + 1, `invalid JSON on line ${String(index + 1)}`));
       return [];
@@ -142,13 +144,34 @@ function landedFacts(request: string, stories: readonly string[], steps: readonl
   return { landed: (id) => !status.remaining.includes(id), prOpened: status.state === "pr_open" && typeof url === "string" && url !== "" };
 }
 
-/** The standing of a request, read from the gate and step records and the files of the working tree; no standing (and a problem) when a file cannot be read. */
-export async function readStanding(root: string, request: string): Promise<StandingRead> {
+interface StateRead {
+  readonly records: readonly GateRecord[];
+  readonly steps: readonly StepRecord[];
+  readonly questions: readonly Record<string, unknown>[];
+  /** The problems of the gate and step records, which the world reports even with no request. */
+  readonly problems: readonly ScheduleProblem[];
+  /** The same, then those of the questions. */
+  readonly allProblems: readonly ScheduleProblem[];
+}
+
+async function readState(root: string): Promise<StateRead> {
   const problems: ScheduleProblem[] = [];
-  const folder = `.factory/requests/${request}`;
   const records = await readRecords<GateRecord>(root, GATES_FILE, isGateRecord, problems);
   const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
-  const questions = await readRecords<Record<string, unknown>>(root, QUESTIONS_FILE, isObject, problems);
+  const questionProblems: ScheduleProblem[] = [];
+  const questions = await readRecords<Record<string, unknown>>(root, QUESTIONS_FILE, isObject, questionProblems);
+  return { records, steps, questions, problems, allProblems: [...problems, ...questionProblems] };
+}
+
+/** The standing of a request, read from the gate and step records and the files of the working tree; no standing (and a problem) when a file cannot be read. */
+export async function readStanding(root: string, request: string): Promise<StandingRead> {
+  return standingFrom(root, request, await readState(root));
+}
+
+async function standingFrom(root: string, request: string, state: StateRead): Promise<StandingRead> {
+  const { records, steps, questions } = state;
+  const problems = [...state.allProblems];
+  const folder = `.factory/requests/${request}`;
   if (!(await exists(root, `${folder}/request.md`))) problems.push(invalid(`${folder}/request.md`, 1, "request.md not found"));
   let ids: string[] = [];
   try {
@@ -245,14 +268,14 @@ async function changedOnMain(root: string, request: string, main: string): Promi
 
 /** Every request folder with its standing, footprint, and what git and the records say of it; no request of a failing read is returned beyond the problems. */
 export async function readWorld(root: string, clock: () => string, backlog: Backlog = { order: [], after: {} }): Promise<World> {
-  const problems: ScheduleProblem[] = [];
-  const gates = await readRecords<GateRecord>(root, GATES_FILE, isGateRecord, problems);
-  const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
+  const state = await readState(root);
+  const { records: gates, steps } = state;
+  const problems = [...state.problems];
   const main = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
   const now = clock();
   const requests: WorldRequest[] = [];
   for (const request of await listRequests(root)) {
-    const read = await readStanding(root, request);
+    const read = await standingFrom(root, request, state);
     problems.push(...read.problems);
     let stories: AmendStory[];
     try {

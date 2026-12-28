@@ -14,6 +14,8 @@ export interface RunOptions {
   readonly openPr: boolean;
   readonly wait: boolean;
   readonly maxStarts: number;
+  /** `--accept-state`: the record files as found are the new base (REQ-074/S-5). */
+  readonly acceptState?: boolean;
 }
 
 export interface ChildExit {
