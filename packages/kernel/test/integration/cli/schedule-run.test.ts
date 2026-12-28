@@ -51,8 +51,9 @@ async function fileOrNone(root: string, path: string): Promise<string | undefine
 
 describe("the PATH of these tests", () => {
   it("REQ-074/S-6 gives fx a git that is not the launcher of macOS, and no claude", async () => {
-    const found = await run("sh", ["-c", "command -v git; git --version; command -v claude"], tmpdir(), NO_CLAUDE);
-    expect(lines(found.stdout)).toEqual([join(gitFolder, "git"), expect.stringMatching(/^git version /)]);
+    const found = await run("which", ["git", "claude"], tmpdir(), NO_CLAUDE);
+    expect(lines(found.stdout)).toEqual([join(gitFolder, "git")]);
+    expect((await run("git", ["--version"], tmpdir(), NO_CLAUDE)).stdout).toMatch(/^git version /);
     expect(await readFile(join(gitFolder, "git"), "utf8")).not.toContain("'/usr/bin/git'");
   });
 });

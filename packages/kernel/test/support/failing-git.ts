@@ -13,7 +13,7 @@ export function realGit(): string {
  */
 export async function onlyGit(dir: string): Promise<string> {
   await mkdir(dir, { recursive: true });
-  const program = join(execFileSync(realGit(), ["--exec-path"], { encoding: "utf8" }).trim(), "git");
+  const program = join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "git");
   await writeFile(join(dir, "git"), `#!/bin/sh\nexec '${program}' "$@"\n`, { mode: 0o755 });
   return dir;
 }
