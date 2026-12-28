@@ -54,6 +54,7 @@ interface Live {
   readonly before: Standing;
   readonly entry: ChildEntry | undefined;
   readonly output: ChildOutput;
+  readonly startedAt: number;
   /** When the clock was last seen to jump while this child ran. */
   jumpedAt?: number;
   done: Promise<void>;
@@ -293,8 +294,8 @@ class Scheduler {
 
   private watchClock(): void {
     const now = this.now();
-    if (this.lastTurn !== undefined && clockJumped(this.lastTurn, now)) {
-      for (const item of this.live) item.jumpedAt = now;
+    for (const item of this.live) {
+      if (this.lastTurn !== undefined && clockJumped(this.lastTurn, item.startedAt, now)) item.jumpedAt = now;
     }
     this.lastTurn = now;
   }
@@ -448,7 +449,7 @@ class Scheduler {
     }
     const entry: ChildEntry | undefined =
       child.pid === undefined ? undefined : { request: unit.request, stage: unit.stage, argv: [...unit.argv], pid: child.pid, startedAt: this.iso(), output: output.paths };
-    const item: Live = { unit, before, entry, output, result: undefined, signalled: false, done: Promise.resolve() };
+    const item: Live = { unit, before, entry, output, startedAt: this.now(), result: undefined, signalled: false, done: Promise.resolve() };
     item.done = child.wait().then(
       (result) => {
         item.result = result;
@@ -503,7 +504,8 @@ class Scheduler {
       ...(end.codes === undefined ? {} : { codes: end.codes }),
     });
     this.ownEnded.set(unit.request, at);
-    const blocking = end.reason === "failed" || end.reason === "no-progress";
+    const asLost = end.reason === "lost" ? await this.blocksAsLost(unit.request, unit.stage) : {};
+    const showOutput = end.reason === "failed" || end.reason === "no-progress" || asLost.blocks === true;
     const stderr = result.stderr === "" && result.error !== undefined ? result.error : result.stderr;
     const ended: EndedUnit = {
       request: unit.request,
@@ -511,8 +513,8 @@ class Scheduler {
       exit: result.exit,
       reason: end.reason,
       ...(end.codes === undefined ? {} : { codes: end.codes }),
-      ...(blocking ? { output: { stdout: result.stdout, stderr } } : {}),
-      ...(end.reason === "lost" ? await this.blocksAsLost(unit.request, unit.stage) : {}),
+      ...(showOutput ? { output: { stdout: result.stdout, stderr } } : {}),
+      ...asLost,
     };
     this.live = this.live.filter((candidate) => candidate !== item);
     if (!keep) {

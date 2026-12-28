@@ -112,9 +112,9 @@ export function classifyEnd(input: {
   return { reason: slept ? "lost" : "failed" };
 }
 
-/** Whether the computer slept between two turns of the loop. */
-export function clockJumped(previous: number, now: number): boolean {
-  return now - previous > CLOCK_JUMP_MS;
+/** Whether the computer slept while a child ran, between the last turn of the loop (or its later start) and now. */
+export function clockJumped(previous: number, startedAt: number, now: number): boolean {
+  return now - Math.max(previous, startedAt) > CLOCK_JUMP_MS;
 }
 
 /** Whether the records show that the stage of an end nobody saw has passed; unknown (no current stage read) is not. */
@@ -299,9 +299,14 @@ export function scheduleDocument(result: ScheduleResult): {
 } {
   const ended = result.ended.map((entry): EndedUnit => {
     if (entry.reason === "failed" || entry.reason === "no-progress") return entry;
-    return entry.codes === undefined
-      ? { request: entry.request, stage: entry.stage, exit: entry.exit, reason: entry.reason }
-      : { request: entry.request, stage: entry.stage, exit: entry.exit, reason: entry.reason, codes: entry.codes };
+    return {
+      request: entry.request,
+      stage: entry.stage,
+      exit: entry.exit,
+      reason: entry.reason,
+      ...(entry.codes === undefined ? {} : { codes: entry.codes }),
+      ...(entry.blocks === true && entry.output !== undefined ? { output: entry.output } : {}),
+    };
   });
   const plan =
     result.plan === null

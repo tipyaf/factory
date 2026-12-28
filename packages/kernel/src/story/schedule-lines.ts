@@ -13,14 +13,15 @@ function outputLine(label: string, text: string): string[] {
   return shown === "" ? [] : [`  ${label}: ${shown}`];
 }
 
-/** The line of an ended unit, then (for a unit that failed or made no progress) the non-empty lines of its output. Pure. */
+/** The line of an ended unit, then (for a unit that blocks its request) the non-empty lines of its output. Pure. */
 export function endedLines(unit: EndedUnit): string[] {
   const head = `ended ${unit.request} ${unit.stage}: `;
-  if (unit.blocks === true) return [`${head}blocked: ${unit.reason}`];
+  const output = unit.output ?? { stdout: "", stderr: "" };
+  const shown = [...outputLine("stdout", output.stdout), ...outputLine("stderr", output.stderr)];
+  if (unit.blocks === true) return [`${head}blocked: ${unit.reason}`, ...shown];
   if (!BLOCKING.includes(unit.reason)) return [`${head}${unit.reason}`];
   const exit = unit.exit === null ? "-" : String(unit.exit);
-  const output = unit.output ?? { stdout: "", stderr: "" };
-  return [`${head}blocked: ${unit.reason}, exit ${exit}`, ...outputLine("stdout", output.stdout), ...outputLine("stderr", output.stderr)];
+  return [`${head}blocked: ${unit.reason}, exit ${exit}`, ...shown];
 }
 
 export function resultProblemLine(problem: ResultProblem): string {
