@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exists } from "../../../src/loop/util.ts";
@@ -8,6 +8,7 @@ import { commitOnBranch, RESTART_ARGS } from "../../support/integration-commit.t
 import {
   appendLine,
   fakeClaude,
+  FIXTURES,
   fx,
   git,
   greenDone,
@@ -255,6 +256,84 @@ describe("REQ-074/S-1 fx story run finishes a landing", () => {
       expect(await ofStep(repo.root, "landed")).toEqual([]);
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(merge);
       expect(await fake.prompts()).toEqual([]);
+    });
+  });
+});
+
+/**
+ * Cuts `fx story restart` after its `restarted` record: a locked worktree makes the removal fail, so the old branch stays.
+ * Returns the steps that the next run then records from the abandoned attempt.
+ */
+async function stepsAfterCutRestart(repo: StoryRepo, worktree: string): Promise<string[]> {
+  await git(["worktree", "lock", worktree], repo.root);
+  await fx(RESTART_ARGS, repo.root);
+  await git(["worktree", "unlock", worktree], repo.root).catch(() => "");
+  const fake = await fakeClaude(join(repo.root, "..", "fake-cut"), [{ exit: 1 }]);
+  await fx(["story", "run", TARGET], repo.root, fake.env);
+  const steps = (await jsonLines(repo.root, STEPS)).filter((row) => row["target"] === TARGET).map((row) => String(row["step"]));
+  const at = steps.lastIndexOf("restarted");
+  return at === -1 ? [] : steps.slice(at + 1).filter((step) => ["red", "green", "landed"].includes(step));
+}
+
+/** The record lines of the integration tip that a run removes when the main checkout does not hold them. */
+async function linesLostByRun(repo: StoryRepo): Promise<string[]> {
+  await landedStory(repo);
+  const other = JSON.stringify({ at: new Date().toISOString(), level: "L0", target: "REQ-010/S-2", step: "landed" });
+  const text = await readFile(join(repo.root, STEPS), "utf8");
+  await commitOnBranch(repo.root, { [STEPS]: `${text}${other}\n` }, INTEGRATION, "state(REQ-010/S-2): records");
+  await writeFile(join(repo.root, STEPS), "");
+  const before = (await git(["show", `${INTEGRATION}:${STEPS}`], repo.root)).split("\n");
+  const fake = await fakeClaude(join(repo.root, "..", "fake-lost"), [{ exit: 1 }]);
+  await fx(["story", "run", TARGET], repo.root, fake.env);
+  const after = (await git(["show", `${INTEGRATION}:${STEPS}`], repo.root)).split("\n");
+  return before.filter((row) => !after.includes(row));
+}
+
+describe("REQ-074/S-1 fx story run after a cut, review findings", () => {
+  // Three findings share the last test that the budget leaves to AC-3: soft assertions, so that each one shows its own failure.
+  it("REQ-074/S-1/AC-3 never adopts an attempt whose restart was cut, keeps the records of the integration tip, and finishes a worktree removed in part", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      await commitOnBranch(repo.root, { "docs/note.md": "x\n" });
+      expect.soft(await stepsAfterCutRestart(repo, worktree), "restart cut, commits of the old attempt").toEqual([]);
+    });
+
+    await withStoryRepo(async (repo) => {
+      const merge = await landedStory(repo);
+      await integrationAt(repo.root, merge);
+      await dropSteps(repo.root, ["landed"]);
+      expect.soft(await stepsAfterCutRestart(repo, await restoreWorktree(repo)), "restart cut, merge of the old attempt").toEqual([]);
+    });
+
+    await withStoryRepo(async (repo) => {
+      expect.soft(await linesLostByRun(repo), "records of the integration tip that were lost").toEqual([]);
+    });
+
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      const locked = join(worktree, ".vitest", "locked");
+      await mkdir(locked, { recursive: true });
+      await writeFile(join(locked, "file"), "");
+      await chmod(locked, 0o500);
+      await fx(["story", "land", TARGET], repo.root);
+      // The cause is gone: the next run can finish.
+      if (await exists(locked)) await chmod(locked, 0o700);
+      const result = await fx(["story", "run", TARGET], repo.root);
+      expect.soft(result.code, `worktree removed in part: ${result.stdout}${result.stderr}`).toBe(0);
+      expect.soft(await exists(worktree), "worktree removed in part").toBe(false);
+    });
+  });
+
+  it("REQ-074/S-1/AC-2 writes no green record for a green commit that the agent made itself, whose tests fail", async () => {
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      // The agent commits wrong code under the kernel's subject, then the usage limit stops it before any check.
+      const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [
+        { write: { [MATH_FILE]: "export const double = 1;\n" }, commit: `feat(${TARGET}): green`, output: join(FIXTURES, "usage-limit-2.1.307.jsonl"), exit: 1 },
+      ]);
+      await fx(["story", "run", TARGET], repo.root, fake.env);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(await ofStep(repo.root, "green"), result.stdout + result.stderr).toEqual([]);
     });
   });
 });
