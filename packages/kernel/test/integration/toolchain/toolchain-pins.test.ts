@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
+import { typescriptPin } from "../../support/typescript-pin.ts";
 
 const SCRIPT = "scripts/check-toolchain-pins.ts";
 const MANIFESTS = ["package.json", "packages/kernel/package.json", "packages/spike/package.json"] as const;
@@ -58,9 +59,9 @@ function output(result: RunResult): string {
 }
 
 describe("REQ-042/S-2 the typescript pins are computed by a script", () => {
-  it("REQ-042/S-2/AC-1 the repository root exits 0 and says the pins agree on typescript 7.0.2", async () => {
+  it("REQ-042/S-2/AC-1 the repository root exits 0 and says the pins agree on the pinned typescript", async () => {
     const result = await run("node", [SCRIPT, repoRoot], repoRoot);
-    expect(result.stdout).toContain("Toolchain pins agree: typescript 7.0.2");
+    expect(result.stdout).toContain(`Toolchain pins agree: typescript ${typescriptPin()}\n`);
     expect(result.code, output(result)).toBe(0);
   });
 
@@ -77,7 +78,7 @@ describe("REQ-042/S-2 the typescript pins are computed by a script", () => {
     const range = await checkCopy((pins) => {
       manifest(pins, "packages/kernel/package.json").devDependencies = {
         ...manifest(pins, "packages/kernel/package.json").devDependencies,
-        typescript: "^7.0.2",
+        typescript: `^${typescriptPin()}`,
       };
     });
     expect(output(range)).toContain("PIN_NOT_EXACT");
@@ -85,14 +86,19 @@ describe("REQ-042/S-2 the typescript pins are computed by a script", () => {
 
     const six = await checkCopy((pins) => {
       pinAll(pins, "6.0.3");
-      pins.lock = pins.lock.replace(/(\n {6}typescript:\n {8}specifier: )7\.0\.2(\n {8}version: )7\.0\.2/g, "$16.0.3$26.0.3");
+      const before = pins.lock;
+      const entry = `\n      typescript:\n        specifier: ${typescriptPin()}\n        version: ${typescriptPin()}\n`;
+      pins.lock = pins.lock.replaceAll(entry, entry.replaceAll(typescriptPin(), "6.0.3"));
+      expect(pins.lock).not.toBe(before);
     });
     expect(output(six)).toContain("PIN_NOT_V7");
     expect(six.code, output(six)).toBe(1);
 
     const stale = await checkCopy((pins) => {
-      pinAll(pins, "7.0.2");
-      pins.lock = pins.lock.replace(/^ {2}typescript@7\.0\.2:/gm, "  typescript@7.0.3:");
+      pinAll(pins, typescriptPin());
+      const before = pins.lock;
+      pins.lock = pins.lock.replaceAll(`\n  typescript@${typescriptPin()}:`, "\n  typescript@7.999.0:");
+      expect(pins.lock).not.toBe(before);
     });
     expect(output(stale)).toContain("LOCK_STALE");
     expect(stale.code, output(stale)).toBe(1);

@@ -79,7 +79,7 @@ Found by grepping `packages/kernel/src` and `scripts` for every key name at `a47
 
 | Variable | Read by | Value |
 |---|---|---|
-| `FX_REVIEW_RECORDS` | `fx review` without `--trial`, but not `lint` (REQ-068) | The absolute path of the folder that keeps the records of the reviews. It has no default. The folder exists already, is not a link, is not inside a git work tree and gives no right to other users (mode `0700`); otherwise the command stops with `REVIEW_RECORDS_FOLDER`, exit code 2. The kernel does not back it up: put it where the backup of the machine reads it. |
+| `FX_REVIEW_RECORDS` | `fx review` without `--trial`, but not `lint` (REQ-068); `scripts/merge.ts`, for `fx review gate` | The absolute path of the folder that keeps the records of the reviews. It has no default. The folder exists already, is not a link, is not inside a git work tree and gives no right to other users (mode `0700`); otherwise the command stops with `REVIEW_RECORDS_FOLDER`, exit code 2. The kernel does not back it up: put it where the backup of the machine reads it. |
 
 ## Appendix — commands
 
