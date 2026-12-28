@@ -3,7 +3,6 @@ import http from "node:http";
 import { mkdir, rm } from "node:fs/promises";
 import type net from "node:net";
 import path from "node:path";
-import { gated, keepGroup } from "../engine/running.ts";
 import { installSandbox, registryProxyDecision } from "../check/box-install.ts";
 import type { CommandResult } from "./sandboxed.ts";
 
@@ -177,9 +176,12 @@ export async function runInstall(work: string, store: string, deps: InstallDeps)
   }
 }
 
-/** Spawns `command` with exactly `env`, drops its output and kills its whole group at the timeout. */
-export function installSpawn(command: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, timeoutMs: number): Promise<CommandResult> {
-  return gated(() => new Promise((resolve) => {
+/**
+ * Spawns `command` with exactly `env`, drops its output and kills its whole group at the timeout. `started` receives the
+ * child, which leads that group: this file imports no other kernel file for it (REQ-048/S-4).
+ */
+export function installSpawn(command: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, timeoutMs: number, started?: (child: ChildProcess) => void): Promise<CommandResult> {
+  return new Promise((resolve) => {
     let child: ChildProcess;
     try {
       child = spawn(command, args, { cwd, env: { ...env }, stdio: "ignore", detached: true });
@@ -187,7 +189,7 @@ export function installSpawn(command: string, args: readonly string[], cwd: stri
       resolve({ code: 127, output: "", timedOut: false });
       return;
     }
-    keepGroup(child);
+    started?.(child);
     let timedOut = false;
     let settled = false;
     const timer = setTimeout(() => {
@@ -210,5 +212,5 @@ export function installSpawn(command: string, args: readonly string[], cwd: stri
     child.on("close", (code) => {
       finish({ code: code ?? 1, output: "", timedOut });
     });
-  }));
+  });
 }

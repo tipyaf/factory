@@ -11,6 +11,7 @@ import { applyReach, pairOf, parseReachArgs, REACH_USAGE, reachProblem } from ".
 import { BOX_PNPM } from "../../check/box-install.ts";
 import { groupId, groupMembers, groupProblems, STATUS_TOKEN_FROM, STATUS_TOKEN_GROUP, STATUS_TOKEN_PATH } from "../../check/box-status.ts";
 import { postStatus, readStatusToken } from "../../engine/box-status.ts";
+import { gated, keepGroup } from "../../engine/running.ts";
 import { riskRecordPath, riskRecordReplaceable } from "../../loop/box-guard.ts";
 import { boxGit, runBoxCi, type BoxCiPorts } from "../../loop/box-ci.ts";
 import { boxHostRun, inBox, readReachFile, writeReachFile, type BoxRunOptions, type BoxRunResult } from "../../loop/box-host.ts";
@@ -69,7 +70,8 @@ function ports(repo: { owner: string; repo: string }, sha: string): BoxCiPorts {
         home: os.homedir(),
         proxyDir: `${work}.proxy`,
         connect: (host, port) => net.connect({ host, port }),
-        spawn: installSpawn,
+        // the install waits at the gate and keeps its group here: the install files import no other kernel file
+        spawn: (command, args, cwd, env, timeoutMs) => gated(() => installSpawn(command, args, cwd, env, timeoutMs, keepGroup)),
       }),
     kernel: kernelPorts({
       platform: process.platform,
