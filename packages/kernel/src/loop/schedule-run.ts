@@ -15,11 +15,13 @@ import { planTick, type SchedulePlan } from "../story/schedule-plan.ts";
 import {
   capTargets,
   classifyEnd,
+  clockJumped,
   deferral,
   madeProgress,
   maxStartsVerdict,
   recoverChildren,
   spawnRequest,
+  stagePassed,
   stopStep,
   type Child,
   type ChildEntry,
@@ -33,10 +35,10 @@ import {
   type StartedUnit,
   type UnitEnd,
 } from "../story/schedule-stop.ts";
-import { latestPause } from "../story/schedule-world.ts";
+import { latestPause, requestHold } from "../story/schedule-world.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { requestStories } from "./amend.ts";
-import { listCommands, readChildren, writeChildren, type PersonCommand } from "./schedule-children.ts";
+import { createOutput, listCommands, readChildren, removeOutput, sweepOutput, writeChildren, type ChildOutput, type PersonCommand } from "./schedule-children.ts";
 import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type HeldLease, type LockProblem } from "./schedule-lock.ts";
 import { processAlive } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
@@ -51,6 +53,10 @@ interface Live {
   readonly unit: Unit;
   readonly before: Standing;
   readonly entry: ChildEntry | undefined;
+  readonly output: ChildOutput;
+  readonly startedAt: number;
+  /** When the clock was last seen to jump while this child ran. */
+  jumpedAt?: number;
   done: Promise<void>;
   result: ChildExit | undefined;
   /** A stop signal has gone to the group of this child. */
@@ -93,6 +99,8 @@ class Scheduler {
   private hasTicked = false;
   private lastRead = 0;
   private lastRenew: number;
+  private lastTurn: number | undefined;
+  private outputs = 0;
   private readonly deferred = new Map<string, number>();
   private readonly ownEnded = new Map<string, string>();
   private readonly waitedFor = new Set<number>();
@@ -153,7 +161,7 @@ class Scheduler {
     for (const item of this.live) {
       if (item.entry === undefined) continue;
       try {
-        this.ports.killGroup(item.entry.pid, "SIGKILL");
+        this.ports.killGroup(item.entry.pid, "SIGTERM");
       } catch {
         // best effort: the process is ending
       }
@@ -198,6 +206,8 @@ class Scheduler {
       const alive = read.children.filter((child) => this.ports.childAlive(child.pid)).map((child) => child.pid);
       const recovery = recoverChildren({ children: read.children, alive, latest: await this.latestRecords() });
       if (recovery.running.length === 0) {
+        const unsafe = await sweepOutput(this.root, this.uid());
+        if (unsafe !== undefined) return this.finish("refused", [unsafe], false);
         for (const end of recovery.ends) await this.recordLost(end);
         this.saveChildren();
         return undefined;
@@ -219,10 +229,22 @@ class Scheduler {
     return latest;
   }
 
-  /** An end this scheduler did not see: no exit, `failed`, so that the request is blocked and a person looks. */
+  /** An end this scheduler did not see: no exit, `lost`, with `STAGE_PASSED` when the records show that the child finished. */
   private async recordLost(end: UnitEnd): Promise<void> {
-    const at = await this.append({ target: end.request, step: "schedule_ended", stage: end.stage, command: end.command, exit: null, reason: "failed" });
+    const passed = stagePassed(end.stage, (await readStanding(this.root, end.request)).standing?.current);
+    const codes = passed ? { codes: ["STAGE_PASSED"] } : {};
+    const at = await this.append({ target: end.request, step: "schedule_ended", stage: end.stage, command: end.command, exit: null, reason: "lost", ...codes });
     this.ownEnded.set(end.request, at);
+    this.report({ request: end.request, stage: end.stage, exit: null, reason: "lost", ...codes, ...(await this.blocksAsLost(end.request, end.stage)) });
+  }
+
+  private async blocksAsLost(request: string, stage: ScheduleStage): Promise<{ blocks?: true }> {
+    return requestHold(await readSteps(this.root), request).blocked === `${stage} lost` ? { blocks: true } : {};
+  }
+
+  private report(ended: EndedUnit): void {
+    this.ended.push(ended);
+    for (const line of endedLines(ended)) this.print(line);
   }
 
   private async keepLease(): Promise<void> {
@@ -244,6 +266,7 @@ class Scheduler {
 
   private async cycle(): Promise<ScheduleResult | undefined> {
     await this.keepLease();
+    this.watchClock();
     await this.settle();
     if (await this.stopping()) return this.stopCycle();
     if (this.halt !== undefined) {
@@ -267,6 +290,14 @@ class Scheduler {
     }
     await this.waitStep();
     return undefined;
+  }
+
+  private watchClock(): void {
+    const now = this.now();
+    for (const item of this.live) {
+      if (this.lastTurn !== undefined && clockJumped(this.lastTurn, item.startedAt, now)) item.jumpedAt = now;
+    }
+    this.lastTurn = now;
   }
 
   /** Whether the tick left something to act on at once: a new read, a problem, a lost lease or a stop. */
@@ -394,6 +425,12 @@ class Scheduler {
     }
     const before = world.requests.find((item) => item.request === unit.request)?.standing;
     if (before === undefined) return "skipped";
+    this.outputs += 1;
+    const output = await createOutput(this.root, this.uid(), this.outputs);
+    if ("problem" in output) {
+      this.halt = [output.problem];
+      return "stop";
+    }
     this.deferred.delete(unit.request);
     const deviations = plan.deviations.filter((item) => item.ahead === unit.request).map(({ request, reason }) => ({ request, reason }));
     await this.append({
@@ -406,13 +443,13 @@ class Scheduler {
     const given = spawnRequest({ unit, root: this.root, env: process.env, token: this.lease.token });
     let child: Child;
     try {
-      child = this.ports.spawn({ argv: given.argv, env: given.env, cwd: given.cwd });
+      child = this.ports.spawn({ argv: given.argv, env: given.env, cwd: given.cwd, output: output.fds });
     } catch (error) {
       child = failedChild(error);
     }
     const entry: ChildEntry | undefined =
-      child.pid === undefined ? undefined : { request: unit.request, stage: unit.stage, argv: [...unit.argv], pid: child.pid, startedAt: this.iso() };
-    const item: Live = { unit, before, entry, result: undefined, signalled: false, done: Promise.resolve() };
+      child.pid === undefined ? undefined : { request: unit.request, stage: unit.stage, argv: [...unit.argv], pid: child.pid, startedAt: this.iso(), output: output.paths };
+    const item: Live = { unit, before, entry, output, startedAt: this.now(), result: undefined, signalled: false, done: Promise.resolve() };
     item.done = child.wait().then(
       (result) => {
         item.result = result;
@@ -456,7 +493,7 @@ class Scheduler {
     const progress = result.exit === 0 && !item.signalled ? await this.progressOf(item) : false;
     const paused = ordinary ? await this.pausedOf(unit.request) : null;
     const capReached = ordinary && paused === null ? await this.capReached(unit.request) : false;
-    const end = classifyEnd({ exit: result.exit, progress, pausedUntil: paused, capReached, stopped: item.signalled });
+    const end = classifyEnd({ exit: result.exit, progress, pausedUntil: paused, capReached, stopped: item.signalled, sinceJumpMs: item.jumpedAt === undefined ? undefined : this.now() - item.jumpedAt });
     const at = await this.append({
       target: unit.request,
       step: "schedule_ended",
@@ -467,7 +504,8 @@ class Scheduler {
       ...(end.codes === undefined ? {} : { codes: end.codes }),
     });
     this.ownEnded.set(unit.request, at);
-    const blocking = end.reason === "failed" || end.reason === "no-progress";
+    const asLost = end.reason === "lost" ? await this.blocksAsLost(unit.request, unit.stage) : {};
+    const showOutput = end.reason === "failed" || end.reason === "no-progress" || asLost.blocks === true;
     const stderr = result.stderr === "" && result.error !== undefined ? result.error : result.stderr;
     const ended: EndedUnit = {
       request: unit.request,
@@ -475,16 +513,17 @@ class Scheduler {
       exit: result.exit,
       reason: end.reason,
       ...(end.codes === undefined ? {} : { codes: end.codes }),
-      ...(blocking ? { output: { stdout: result.stdout, stderr } } : {}),
+      ...(showOutput ? { output: { stdout: result.stdout, stderr } } : {}),
+      ...asLost,
     };
-    this.ended.push(ended);
     this.live = this.live.filter((candidate) => candidate !== item);
     if (!keep) {
       this.listed = this.listed.filter((entry) => entry !== item.entry);
       if (item.entry !== undefined) this.saveChildren();
+      await removeOutput(this.root, item.output);
     }
     this.needRead = true;
-    for (const line of endedLines(ended)) this.print(line);
+    this.report(ended);
   }
 
   private async progressOf(item: Live): Promise<boolean> {

@@ -1,17 +1,19 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
-import { lstat, readdir, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
 import { parseCommandEntry, type CommandEntry } from "../story/schedule-lines.ts";
-import { childrenText, parseChildren, type ChildEntry, type ResultProblem } from "../story/schedule-stop.ts";
+import { childrenText, parseChildren, type ChildEntry, type OutputFds, type ResultProblem } from "../story/schedule-stop.ts";
 import { O_NOFOLLOW_ANY, SCHEDULE_LOCK_UNSAFE } from "./schedule-lock.ts";
 
 const FX = ".fx";
 const SCHEDULER = ".fx/scheduler";
 const CHILDREN_FILE = ".fx/scheduler/children.json";
 const COMMANDS_FOLDER = ".fx/scheduler/commands";
+const OUTPUT_FOLDER = ".fx/scheduler/output";
 const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW_ANY | constants.O_NONBLOCK;
 const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
+const OUTPUT_FLAGS = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
 
 interface Info {
   readonly isFile: () => boolean;
@@ -94,6 +96,43 @@ export function writeChildren(root: string, token: string, children: readonly Ch
     closeSync(fd);
   }
   renameSync(temporary, path);
+}
+
+export interface ChildOutput {
+  readonly paths: { readonly stdout: string; readonly stderr: string };
+  readonly fds: OutputFds;
+}
+
+/** Creates the two private files a child writes to, in a folder judged first. */
+export async function createOutput(root: string, uid: number, number: number): Promise<ChildOutput | { readonly problem: ResultProblem }> {
+  try {
+    await mkdir(join(root, OUTPUT_FOLDER), { mode: 0o700 }).catch((error: unknown) => {
+      if (codeOf(error) !== "EEXIST") throw error;
+    });
+    const folder = await judgeFolder(root, OUTPUT_FOLDER, uid);
+    if (folder.problem !== undefined) return { problem: folder.problem };
+    const name = `${OUTPUT_FOLDER}/${String(process.pid)}-${String(number)}`;
+    const paths = { stdout: `${name}.out`, stderr: `${name}.err` };
+    const stdout = openSync(join(root, paths.stdout), OUTPUT_FLAGS, 0o600);
+    return { paths, fds: { stdout, stderr: openSync(join(root, paths.stderr), OUTPUT_FLAGS, 0o600) } };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { problem: unsafe(OUTPUT_FOLDER, `the output files cannot be created: ${message}`) };
+  }
+}
+
+export async function removeOutput(root: string, output: ChildOutput): Promise<void> {
+  closeSync(output.fds.stdout);
+  closeSync(output.fds.stderr);
+  for (const path of [output.paths.stdout, output.paths.stderr]) await unlink(join(root, path)).catch(() => undefined);
+}
+
+/** Removes every file of the output folder: to be called when no child of an earlier scheduler runs. */
+export async function sweepOutput(root: string, uid: number): Promise<ResultProblem | undefined> {
+  const folder = await judgeFolder(root, OUTPUT_FOLDER, uid);
+  if (folder.problem !== undefined || folder.missing) return folder.problem;
+  for (const name of await readdir(join(root, OUTPUT_FOLDER))) await unlink(join(root, OUTPUT_FOLDER, name)).catch(() => undefined);
+  return undefined;
 }
 
 export interface PersonCommand {

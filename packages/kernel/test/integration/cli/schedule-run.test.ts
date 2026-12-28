@@ -7,7 +7,7 @@ import { acquireLease, releaseLease } from "../../../src/loop/schedule-lock.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
 import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, writeDated } from "../../support/schedule-lease.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
-import { CHILDREN, GATES, STEPS } from "../../support/schedule-run.ts";
+import { age, CHILDREN, GATES, STEPS } from "../../support/schedule-run.ts";
 import { put, text } from "../../support/schedule-state.ts";
 import { ACTOR_MISSING, fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
@@ -35,14 +35,6 @@ function output(result: RunResult): string {
 
 function lines(textOut: string): string[] {
   return textOut.split("\n").filter((line) => line !== "");
-}
-
-/** Rewrites the `at` of every record of `path` to an hour before now, leaving the rest of each record as it is. */
-async function age(root: string, path: string): Promise<void> {
-  const records = await jsonLines(root, path);
-  if (records.length === 0) return;
-  const at = new Date(Date.now() - 3_600_000).toISOString();
-  await put(root, path, records.map((record) => JSON.stringify({ ...record, at })).join("\n") + "\n");
 }
 
 async function fileOrNone(root: string, path: string): Promise<string | undefined> {

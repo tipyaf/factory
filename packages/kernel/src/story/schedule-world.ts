@@ -172,12 +172,19 @@ export function requestHold(steps: readonly StepRecord[], request: string): Requ
   const own = steps.filter((record) => record.target === request);
   let held = false;
   let blocked: string | undefined;
+  let lostStage: string | undefined;
   for (const record of own) {
     if (record.step === "schedule_held") held = true;
     else if (record.step === "schedule_resumed") {
       held = false;
       blocked = undefined;
+      lostStage = undefined;
+    } else if (record.step === "schedule_ended" && record.reason === "lost" && !record.codes?.includes("STAGE_PASSED")) {
+      const stage = record.stage ?? "";
+      blocked = lostStage === stage ? `${stage} lost` : undefined;
+      lostStage = stage;
     } else if (record.step === "schedule_ended") {
+      lostStage = undefined;
       blocked = record.reason !== undefined && BLOCKING_REASONS.includes(record.reason) ? `${record.stage ?? ""} ${record.reason}` : undefined;
     }
   }

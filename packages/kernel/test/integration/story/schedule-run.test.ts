@@ -1,17 +1,24 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { summaryLines } from "../../../src/cli/commands/schedule.ts";
+import { realPorts } from "../../../src/loop/schedule-ports.ts";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { scheduleExit, type ScheduleResult } from "../../../src/story/schedule-stop.ts";
+import { exists, makeSchedulerFolder, modeOf, snapshot } from "../../support/schedule-lease.ts";
 import {
+  age,
   BACKLOG,
   blockedOf,
   childrenNow,
   fakePorts,
   type FakeChild,
+  GATES,
   type Harness,
   iso,
+  OUTPUT,
   RUNS,
   requestOf,
   runRecord,
@@ -21,6 +28,7 @@ import {
   withRunRepo,
 } from "../../support/schedule-run.ts";
 import { OTHER_REQUEST_TEXT, put, stepLine } from "../../support/schedule-state.ts";
+import { until } from "../../support/signals.ts";
 import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
 import { appendLine, fx } from "../../support/story-repo.ts";
 
@@ -244,6 +252,134 @@ describe("runSchedule: how a unit ended", () => {
   });
 });
 
+/**
+ * The reasons of the ends of REQ-010's build when the clock jumps by `jump` five seconds after its first child started, and
+ * that child ends with exit 1 `after` later, with a usage pause recorded if `paused`. Another child fails at once.
+ */
+async function reasonsAfterJump(jump: number, after: number, paused = false): Promise<{ reasons: unknown[]; lines: string[] }> {
+  let found: { reasons: unknown[]; lines: string[] } | undefined;
+  await withRunRepo(async ({ root }) => {
+    let jumpedAt: number | undefined;
+    const h = fakePorts(root, {
+      onSpawn: (child, harness) => {
+        if (harness.spawns.length > 1) child.end({ exit: 1 });
+      },
+      onSleep: ({ children, clock }) => {
+        const [child] = children;
+        if (child === undefined) return;
+        if (jumpedAt === undefined) {
+          if (clock.now < child.call.at + 5_000) return;
+          clock.now += jump;
+          jumpedAt = clock.now;
+        } else if (clock.now >= jumpedAt + after) {
+          const pause = stepLine("REQ-010/S-1", "paused", { until: iso(clock.now + 300_000) });
+          child.end({ exit: 1 }, paused ? () => appendLine(root, STEPS, pause) : undefined);
+        }
+      },
+    });
+    await runSchedule(root, h.options(), h.ports, h.print);
+    const ends = (await scheduleRecords(root)).filter((record) => record["step"] === "schedule_ended");
+    found = { reasons: ends.map((record) => record["reason"]), lines: h.lines.filter((line) => line.startsWith("ended ")) };
+  });
+  if (found === undefined) throw new Error("the run did not end");
+  return found;
+}
+
+describe("runSchedule: a child that fails after a sleep of the computer", () => {
+  it("REQ-074/S-3/AC-3 a failure one minute after a jump of 10 minutes is lost, and a later one, one after a short jump and a pause keep their reason", async () => {
+    // the request starts again after its lost end: that second child did not run during the jump, so its failure is its own
+    expect(await reasonsAfterJump(600_000, 60_000)).toEqual({
+      reasons: ["lost", "failed"],
+      lines: ["ended REQ-010 build: lost", "ended REQ-010 build: blocked: failed, exit 1"],
+    });
+    expect((await reasonsAfterJump(600_000, 360_000)).reasons, "6 minutes after the jump").toEqual(["failed"]);
+    expect((await reasonsAfterJump(30_000, 60_000)).reasons, "a jump of 30 seconds").toEqual(["failed"]);
+    expect((await reasonsAfterJump(600_000, 60_000, true)).reasons, "a pause").toEqual(["paused"]);
+  });
+});
+
+/** 10,000 characters, five by five all different. */
+function longText(letter: string): string {
+  return Array.from({ length: 2_000 }, (_, index) => letter + String(index).padStart(4, "0")).join("");
+}
+
+/** A child that says it started, prints `longText` on each output, waits for the file `go` (a minute at most), then exits 1. */
+async function printingChild(dir: string): Promise<{ script: string; started: string; go: string }> {
+  const [script, started, go] = [join(dir, "child.mjs"), join(dir, "started"), join(dir, "go")];
+  const source = [
+    'import { existsSync, writeFileSync } from "node:fs";',
+    `process.stdout.write(${JSON.stringify(longText("o"))});`,
+    `process.stderr.write(${JSON.stringify(longText("e"))});`,
+    `writeFileSync(${JSON.stringify(started)}, "");`,
+    "const start = Date.now();",
+    `setInterval(() => { if (existsSync(${JSON.stringify(go)}) || Date.now() - start > 60_000) process.exit(1); }, 20);`,
+    "",
+  ];
+  await writeFile(script, source.join("\n"));
+  return { script, started, go };
+}
+
+describe("runSchedule: the files of the output", () => {
+  it("REQ-074/S-3/AC-5 the output of a child is in two private files while it runs, its last 4,096 characters are printed and the files are gone", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      const { script, started, go } = await printingChild(join(root, ".."));
+      const lines: string[] = [];
+      const running = runSchedule(root, { openPr: false, wait: false, maxStarts: 20 }, realPorts({ execPath: process.execPath, script }), (line) => {
+        lines.push(line);
+      });
+      let names: string[];
+      const modes: number[] = [];
+      try {
+        await until("the child", async () => ((await exists(started)) ? true : undefined));
+        names = (await readdir(join(root, OUTPUT)).catch(() => [])).sort();
+        for (const name of ["", ...names]) if (await exists(join(root, OUTPUT, name))) modes.push(await modeOf(join(root, OUTPUT, name)));
+      } finally {
+        await writeFile(go, "");
+        await running;
+      }
+
+      const [first = "", second = ""] = names;
+      expect(names).toHaveLength(2);
+      expect(first).toMatch(new RegExp(`^${String(process.pid)}-\\d+\\.err$`));
+      expect(second).toBe(first.replace(/err$/, "out"));
+      expect(modes).toEqual([0o700, 0o600, 0o600]);
+      expect(lines).toEqual([
+        "started REQ-010 build: fx request run REQ-010",
+        "ended REQ-010 build: blocked: failed, exit 1",
+        `  stdout: ${longText("o").slice(-4096)}`,
+        `  stderr: ${longText("e").slice(-4096)}`,
+      ]);
+      expect(await readdir(join(root, OUTPUT))).toEqual([]);
+    });
+  });
+
+  it("REQ-074/S-3/AC-5 a link at the place of the folder refuses the run, which starts and records nothing and writes nothing outside", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      const { script, started, go } = await printingChild(join(root, ".."));
+      await writeFile(go, "");
+      const outside = await mkdtemp(join(tmpdir(), "fx-outside-"));
+      try {
+        await makeSchedulerFolder(root);
+        await symlink(outside, join(root, OUTPUT));
+        const before = await snapshot(outside);
+        const result = await runSchedule(root, { openPr: false, wait: false, maxStarts: 20 }, realPorts({ execPath: process.execPath, script }), () => undefined);
+
+        expect(result.outcome).toBe("refused");
+        expect(codes(result.problems)).toEqual(["SCHEDULE_LOCK_UNSAFE"]);
+        expect(scheduleExit(result)).toBe(1);
+        expect(result.started).toEqual([]);
+        expect(await exists(started)).toBe(false);
+        expect(await scheduleRecords(root)).toEqual([]);
+        expect(await snapshot(outside)).toEqual(before);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+  });
+});
+
 describe("runSchedule: the bound, a later problem and the deferral", () => {
   it("REQ-033/S-9/AC-5 the bound reached on the last unit of work ends idle", async () => {
     await withRunRepo(
@@ -409,4 +545,56 @@ describe("runSchedule: a bug in doubt", () => {
       expect(plan).not.toContain("blocked");
     });
   }, 60_000);
+});
+
+/** The reasons of the `schedule_ended` records, in file order. */
+async function endReasons(root: string): Promise<unknown[]> {
+  return (await scheduleRecords(root)).filter((record) => record["step"] === "schedule_ended").map((record) => record["reason"]);
+}
+
+describe("runSchedule: a sleep of the computer, the child it touched and the output of that child", () => {
+  it("REQ-074/S-3/AC-3 a child started after the jump, in the same turn of the loop, did not run during it: its failure is failed", async () => {
+    await withRunRepo(async ({ root }) => {
+      const h = fakePorts(root, {
+        onSpawn: () => undefined,
+        onSleep: ({ children }) => {
+          children.at(-1)?.end({ exit: 1 });
+        },
+      });
+      const ports: typeof h.ports = {
+        ...h.ports,
+        // the computer sleeps in the turn that starts the first child, just before that child exists
+        spawn: (input) => {
+          if (h.spawns.length === 0) h.clock.now += 600_000;
+          return h.ports.spawn(input);
+        },
+      };
+      await runSchedule(root, h.options(), ports, h.print);
+
+      expect(await endReasons(root)).toEqual(["failed"]);
+      expect(h.spawns).toHaveLength(1);
+    });
+  });
+
+  it("REQ-074/S-3/AC-5 the end that blocks the request as lost prints the output of its child", async () => {
+    await withRunRepo(async ({ root }) => {
+      const h = fakePorts(root, {
+        onSpawn: () => undefined,
+        // each child runs during a jump of 10 minutes, then prints and exits 1
+        onSleep: ({ children, clock }) => {
+          const child = children.at(-1);
+          if (child === undefined || child.ended) return;
+          const number = String(children.length);
+          if (clock.now < child.call.at + 60_000) clock.now += 600_000;
+          else child.end({ exit: 1, stdout: `stdout of child ${number}`, stderr: `stderr of child ${number}` });
+        },
+      });
+      await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(await endReasons(root)).toEqual(["lost", "lost"]);
+      const blocking = h.lines.indexOf("ended REQ-010 build: blocked: lost");
+      expect(blocking).toBeGreaterThan(-1);
+      expect(h.lines.slice(blocking + 1)).toEqual(["  stdout: stdout of child 2", "  stderr: stderr of child 2"]);
+    });
+  });
 });
