@@ -79,6 +79,10 @@ Every state here is computed from commits, processes and records. None is declar
 
 Also seen: a request stayed blocked after an accepted amendment (follow-up; the service of S-7 tells a person); command files of stopped children stayed (S-2); `checklists/acceptance.yaml` was not committed (follow-up); the record of the end of the `pr` stage stayed local, which is harmless (S-6). The verifier passed a story and later refused a changed text of it, rightly: a note only, no criterion.
 
+**Items this request cites**: SEC-061, SEC-091. Of SEC-061 it covers one input that it adds: S-7 reads the result of the scheduler only in the boundary module of the core and checks each field against its form. SEC-091 is not changed: the threat model above states it, and the trial ran under it.
+
+**Probe**: probe.md
+
 **Facts measured on `main` `4f49eeb7`** (2026-12-26, macOS):
 - `core import` is refused on the real records: line 3522 of `steps.jsonl` has a time without milliseconds, written by hand. Records are never rewritten. Lot 3.6 (the pull request of REQ-066) makes the core accept that form, not this lot; S-7 needs it on `main`. It is there since (`07b538f0`).
 - 36 of 3,522 lines of `steps.jsonl` and 43 of 1,764 of `gates.jsonl` are earlier than the line before: a union sorted by time changes the order of `main` (S-6).
