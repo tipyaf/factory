@@ -21,7 +21,7 @@ import { replayAll } from "./review.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests, testsRecord } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
-import { discardLeftovers } from "./discard.ts";
+import { discardLeftovers, takeBackCommit } from "./discard.ts";
 import { readTextInside } from "./inside.ts";
 import { DISCARD_REASONS } from "../story/steps.ts";
 import { loadPlaybook, redLint, redTypeCheck } from "./red.ts";
@@ -182,13 +182,6 @@ export async function roundHolds(context: StoryContext, commit: string): Promise
   return (await judgeRound(context, findings, tests)).problems.length === 0;
 }
 
-/** Takes a failed round's review commit back, with a `discard` record of its paths, so no stray commit lands. */
-async function resetRound(context: StoryContext, clock: Clock, paths: readonly string[]): Promise<void> {
-  await gitOk(["reset", "--hard", "--quiet", "HEAD~1"], context.names.worktree);
-  await discardChanges(context.names.worktree);
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, reason: DISCARD_REASONS.failedRound });
-}
-
 /**
  * Resumes a fix round whose tests are committed and recorded (hotfix after REQ-012/S-7): no test author; the tests must
  * still match their recorded fingerprints; every proof is replayed, the passing ones are closed, and the others go to
@@ -235,7 +228,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const start = planFixRound(steps, target, commits.map((commit) => commit.subject));
   await discardLeftovers(context, clock);
   if (start === "resume") return resumeRound(context, clock, findings);
-  if (start === "reset") await resetRound(context, clock, commits.at(-1)?.files ?? []);
+  if (start === "reset") await takeBackCommit(context, clock, commits.at(-1)?.files ?? [], DISCARD_REASONS.failedRound);
   await restoreTests(context);
   const testDir = `${context.componentPath}/test`;
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
@@ -276,7 +269,7 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const plan = await judgeRound(context, findings, gate.tests);
     problems = plan.problems;
     if (problems.length > 0) {
-      await resetRound(context, clock, paths);
+      await takeBackCommit(context, clock, paths, DISCARD_REASONS.failedRound);
       problems = withFull(problems);
       continue;
     }

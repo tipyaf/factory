@@ -2,8 +2,8 @@ import { branchExists, git, gitOk } from "../git/git.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { adoptions, kernelMade, type Adoption, type KernelCommit } from "../story/adopt.ts";
 import { testsFingerprint } from "../story/integrity.ts";
-import type { StepRecord, TestsRecord } from "../story/steps.ts";
-import { discardLeftovers } from "./discard.ts";
+import { DISCARD_REASONS, type StepRecord, type TestsRecord } from "../story/steps.ts";
+import { discardLeftovers, takeBackCommit } from "./discard.ts";
 import { roundHolds } from "./fix.ts";
 import { checkIntegrity, checkStoryBranch, committedTests, restoreTests } from "./integrity.ts";
 import { runChecks } from "./green.ts";
@@ -21,10 +21,16 @@ async function checkedOut(context: StoryContext, clock: Clock, commit: string): 
   return true;
 }
 
-/** Whether the checks of the green step pass on a commit that nothing shows the kernel made. */
+/**
+ * Whether the checks of the green step pass on a commit that nothing shows the kernel made. When they fail it is taken
+ * back: left there, the run would skip the green step, pay a review, and `land` would refuse the story for ever.
+ */
 async function greenHolds(context: StoryContext, clock: Clock, commit: string): Promise<boolean> {
   if (!(await checkedOut(context, clock, commit))) return false;
-  return (await checkIntegrity(context)).length === 0 && (await runChecks(context)).every((check) => check.ok);
+  if ((await checkIntegrity(context)).length === 0 && (await runChecks(context)).every((check) => check.ok)) return true;
+  const paths = (await gitOk(["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", commit], context.names.worktree)).split("\n").filter((path) => path !== "");
+  await takeBackCommit(context, clock, paths, DISCARD_REASONS.unprovenGreen);
+  return false;
 }
 
 /** The record of one adoption; undefined when the commit does not prove it. */

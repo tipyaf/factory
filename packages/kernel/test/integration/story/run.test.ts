@@ -330,10 +330,16 @@ describe("REQ-074/S-1 fx story run after a cut, review findings", () => {
       // The agent commits wrong code under the kernel's subject, then the usage limit stops it before any check.
       const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [
         { write: { [MATH_FILE]: "export const double = 1;\n" }, commit: `feat(${TARGET}): green`, output: join(FIXTURES, "usage-limit-2.1.307.jsonl"), exit: 1 },
+        { write: { [MATH_FILE]: MATH_GOOD } },
       ]);
       await fx(["story", "run", TARGET], repo.root, fake.env);
       const result = await fx(["story", "run", TARGET], repo.root, fake.env);
-      expect(await ofStep(repo.root, "green"), result.stdout + result.stderr).toEqual([]);
+      const said = result.stdout + result.stderr;
+      // The commit is taken back, so the green step runs again instead of being skipped for a commit that proves nothing.
+      expect(await ofStep(repo.root, "discard"), said).toMatchObject([{ paths: [MATH_FILE], reason: "a green commit that fails the checks of the green step taken back" }]);
+      expect(result.code, said).toBe(0);
+      expect(await ofStep(repo.root, "green"), said).toHaveLength(1);
+      expect(await ofStep(repo.root, "landed"), said).toHaveLength(1);
     });
   });
 });

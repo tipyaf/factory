@@ -114,6 +114,7 @@ export interface StepRecord {
 export const DISCARD_REASONS = {
   interrupted: "leftovers of an interrupted run",
   failedRound: "the review commit of a fix round taken back",
+  unprovenGreen: "a green commit that fails the checks of the green step taken back",
 } as const;
 
 export interface VerifyStepInput {

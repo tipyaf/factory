@@ -220,14 +220,15 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   if (uncommitted.length > 0) {
     return { ok: false, problems: [problem("STORY_UNCOMMITTED", `${target} has uncommitted changes: ${uncommitted.join(", ")}`, 1)] };
   }
-  if (context.kind !== "tests" && !hasStep(await readSteps(root), target, "green")) {
-    return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story run`, 1)] };
-  }
   const commits = await storyCommits(context);
   const branch = [...(await checkStoryBranch(context)), ...roundCommitProblems(await readSteps(root), target, commits.map((commit) => commit.subject))];
   if (branch.length > 0) return { ok: false, problems: branch };
   const order = await checkStoryCommitOrder(context);
   const integrity = await checkIntegrity(context);
+  // After the commit order and the tests, which say more when they fail; before the gate, which would record a pass.
+  if (order.length === 0 && integrity.length === 0 && context.kind !== "tests" && !hasStep(await readSteps(root), target, "green")) {
+    return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story run`, 1)] };
+  }
   const gate = await buildGate(context, clock, order, integrity);
   if (gate.length > 0) return { ok: false, problems: [...order, ...integrity, ...gate] };
   const scanned = await scanLanding(context);
