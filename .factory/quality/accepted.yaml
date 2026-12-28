@@ -2,4 +2,19 @@
 # eslint-suppressions.json, .knip-suppressions.json and .jscpd-baseline.json. See docs/kernel/code-quality.md.
 # An entry: { list: <file>, entry: <as the command prints it>, count: <new count>, reason: <10 characters or more> }
 format: 1
-accept: []
+accept:
+  - list: .knip-suppressions.json
+    entry: "packages/kernel/src/loop/diagnose.ts cycles packages/kernel/src/loop/diagnose.ts → packages/kernel/src/loop/red.ts"
+    count: 1
+    reason: >-
+      The cycle listed before as red.ts → diagnose.ts, which Knip 6.58.0 starts at diagnose.ts. diagnose.ts imports loadPlaybook from red.ts and red.ts imports appendDefect from diagnose.ts; both are used inside functions only, so the load order has no effect. Moving loadPlaybook to a module of its own removes it.
+  - list: .knip-suppressions.json
+    entry: "packages/kernel/src/loop/diagnose.ts cycles packages/kernel/src/loop/diagnose.ts → packages/kernel/src/loop/red.ts → packages/kernel/src/loop/question.ts"
+    count: 1
+    reason: >-
+      On main before Knip 6.58.0, which is the first to report it. diagnose.ts imports loadPlaybook from red.ts, red.ts imports from question.ts, question.ts imports appendDefect from diagnose.ts; no imported name is used while a module loads. Moving loadPlaybook to a module of its own removes it. Accepted because a dependency update changes no source.
+  - list: .knip-suppressions.json
+    entry: "packages/kernel/src/spec/architecture.ts cycles packages/kernel/src/spec/architecture.ts → packages/kernel/src/spec/references.ts"
+    count: 1
+    reason: >-
+      On main before Knip 6.58.0, which is the first to report it. architecture.ts imports findCycles from references.ts and references.ts imports readPlan from architecture.ts; both are used inside functions only. Moving findCycles to a module of its own removes it. Accepted because a dependency update changes no source.
