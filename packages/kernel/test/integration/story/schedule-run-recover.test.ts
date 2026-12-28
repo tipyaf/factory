@@ -1,21 +1,23 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { realChildAlive } from "../../../src/loop/schedule-ports.ts";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { childrenText, scheduleExit, type ScheduleResult } from "../../../src/story/schedule-stop.ts";
-import { deadPid, leaseByHand } from "../../support/schedule-guard.ts";
+import { deadPid, leaseByHand, output, TOKEN_ENV } from "../../support/schedule-guard.ts";
 import { type Clock, exists, LEASE, leaseText, makeSchedulerFolder, writeDated } from "../../support/schedule-lease.ts";
 import {
   age,
   blockedOf,
   CHILDREN,
   childrenNow,
+  COMMANDS,
   fakePorts,
   type FakeOptions,
   GATES,
   iso,
+  leaseToken,
   OUTPUT,
   requestOf,
   scheduleRecords,
@@ -25,13 +27,15 @@ import {
   withRunRepo,
 } from "../../support/schedule-run.ts";
 import { stepLine } from "../../support/schedule-state.ts";
-import { endWithin, leftAfter, type RunningFx, until, withProcesses } from "../../support/signals.ts";
+import { alive as pidAlive, endWithin, leftAfter, processTable, type RunningFx, tableEnv, until, withProcesses } from "../../support/signals.ts";
 import { commitOnto, setBranch } from "../../support/state-branch.ts";
 import {
   appendLine,
   fakeClaude,
+  fx,
   git,
   jsonLines,
+  MAIN,
   MATH_FILE,
   MATH_GOOD,
   RED_TEST,
@@ -210,7 +214,7 @@ async function endsOf010(root: string): Promise<unknown[]> {
 interface RunDocument {
   readonly outcome: string;
   readonly started: readonly unknown[];
-  readonly problems: readonly { readonly code: string }[];
+  readonly problems: readonly { readonly code: string; readonly message: string }[];
   readonly plan: { readonly entries: readonly { readonly request: string; readonly decision: string; readonly reasons: readonly unknown[] }[] } | null;
 }
 
@@ -358,6 +362,202 @@ describe("a child that passes after its scheduler died", () => {
         expect(document.plan?.entries).toMatchObject([{ request: "REQ-010", decision: "wait", reasons: [{ code: "needs-open-pr" }] }]);
         const checked = (await jsonLines(root, STEPS)).filter((record) => record["step"] === "request_checked");
         expect(checked.map((record) => [record["target"], record["result"]])).toEqual([["REQ-010", "pass"]]);
+      });
+    });
+  });
+});
+
+const OLD_START = "Mon Jan  1 00:00:00 2024";
+
+/** A program that does nothing until it is killed. */
+async function idleScript(root: string): Promise<string> {
+  const script = join(root, "..", "idle.mjs");
+  await writeFile(script, "setInterval(() => undefined, 1000);\n");
+  return script;
+}
+
+async function leaseNow(root: string): Promise<{ text: string; ino: number; mtimeMs: number }> {
+  const { ino, mtimeMs } = await stat(join(root, LEASE));
+  return { text: await readFile(join(root, LEASE), "utf8"), ino, mtimeMs };
+}
+
+async function dateLease(root: string, ms: number): Promise<void> {
+  await utimes(join(root, LEASE), ms / 1000, ms / 1000);
+}
+
+/** The lease once the process `pid` holds it: well before the two minutes that a silent holder is given. */
+function leaseOf(root: string, pid: number): Promise<Record<string, unknown>> {
+  return until("the lease of the new scheduler", async () => {
+    const text = await readFile(join(root, LEASE), "utf8").catch(() => "");
+    if (!text.trimEnd().endsWith("}")) return undefined;
+    const lease = JSON.parse(text) as Record<string, unknown>;
+    return lease["pid"] === pid ? lease : undefined;
+  });
+}
+
+/** What a dead scheduler left: its lease, the file of a person's command and the entry of REQ-010's child, both of `pid`, and its `scheduled` record. */
+async function leftFiles(root: string, pid: number, extra: Readonly<Record<string, unknown>> = {}): Promise<void> {
+  const old = Date.now() - 600_000;
+  await leaseByHand(root, await deadPid(), DEAD_TOKEN);
+  await mkdir(join(root, COMMANDS), { mode: 0o700 });
+  const command = { pid, startedAt: iso(old), command: "request run REQ-010", scheduled: false, ...extra };
+  await writeFile(join(root, COMMANDS, `${String(pid)}.json`), JSON.stringify(command), { mode: 0o600 });
+  const child = { request: "REQ-010", stage: "build", argv: BUILD_010, pid, startedAt: iso(old), ...extra };
+  await writeFile(join(root, CHILDREN), JSON.stringify({ format: 1, token: DEAD_TOKEN, children: [child] }), { mode: 0o600 });
+  await appendLine(root, STEPS, { at: iso(old), level: "L0", target: "REQ-010", step: "scheduled", stage: "build", command: BUILD_010 });
+}
+
+describe("the holder of a lease is a pid and its start time", () => {
+  it("REQ-074/S-4/AC-2 a scheduler that slept ten minutes keeps its lease; once it is killed the next one takes it at once", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      const script = await idleScript(root);
+      await withProcesses(async (processes) => {
+        const first = processes.start([script], root, {}, SCHEDULER);
+        const child = await childPid(root);
+        processes.add(child);
+        // Stopped, it renews nothing, as while the machine sleeps.
+        first.signal("SIGSTOP");
+        await dateLease(root, Date.now() - 600_000);
+        const before = await leaseNow(root);
+
+        const second = processes.start(["--json", "schedule", "run"], root);
+        expect(await endWithin(second, performance.now(), 60_000), second.output()).toEqual({ code: 1, signal: null });
+        const { problems } = documentOf(second);
+        expect(problems.map((item) => item.code)).toEqual(["SCHEDULE_LOCK_HELD"]);
+        expect(problems[0]?.message).toContain(String(first.pid));
+        expect(await leaseNow(root)).toEqual(before);
+
+        await dateLease(root, Date.now());
+        await killScheduler(first);
+        process.kill(child, "SIGKILL");
+        expect(await leftAfter([child], performance.now(), 5000)).toEqual([]);
+        const third = processes.start([script], root, {}, SCHEDULER);
+        expect((await leaseOf(root, third.pid))["token"]).not.toBe((JSON.parse(before.text) as { token: string }).token);
+      });
+    });
+  });
+
+  it("REQ-074/S-4/AC-4 a command file and a child whose pid now belongs to another process hold nothing back", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      const script = join(root, "..", "child.mjs");
+      await writeFile(script, "");
+      await withProcesses(async (processes) => {
+        // It names the script of the children and leads its group: only its start time tells it from the child.
+        const other = processes.start([script], root, {}, await idleScript(root));
+        await leftFiles(root, other.pid, { start: OLD_START });
+
+        const run = processes.start([script], root, {}, SCHEDULER);
+        await endWithin(run, performance.now(), 60_000);
+
+        expect(run.output()).not.toContain("waiting for pid");
+        expect(run.output()).not.toContain("SCHEDULE_CHILD_RUNNING");
+        expect(await exists(join(root, COMMANDS, `${String(other.pid)}.json`))).toBe(false);
+        expect((await endsOf010(root))[0]).toEqual(["REQ-010", "build", null, "lost", undefined]);
+        expect(run.output()).toContain("started REQ-010 build");
+        expect(pidAlive(other.pid)).toBe(true);
+      });
+    });
+  });
+
+  it("REQ-074/S-4/AC-6 the files of an older fx are judged as today, and the new lease and child entry hold their start time", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      const script = await idleScript(root);
+      const dead = await deadPid();
+      await leftFiles(root, dead);
+      await withProcesses(async (processes) => {
+        const run = processes.start([script], root, {}, SCHEDULER);
+        const lease = await leaseOf(root, run.pid);
+        const child = await until("the child of the new scheduler", () => {
+          const pid = childrenNow(root)?.children[0]?.["pid"];
+          return Promise.resolve(typeof pid === "number" && pid !== dead ? pid : undefined);
+        });
+        processes.add(child);
+        const starts = new Map((await processTable()).map((row) => [row.pid, row.start]));
+
+        expect(run.output()).not.toContain("SCHEDULE_LOCK_UNSAFE");
+        expect(await exists(join(root, COMMANDS, `${String(dead)}.json`))).toBe(false);
+        expect(await endsOf010(root)).toEqual([["REQ-010", "build", null, "lost", undefined]]);
+        expect(starts.get(run.pid)).toBeDefined();
+        expect(lease["start"]).toBe(starts.get(run.pid));
+        // The entry is written at once, then again with the start time.
+        const start = await until("the start time of the child", () => Promise.resolve(childrenNow(root)?.children[0]?.["start"]));
+        expect(start).toBe(starts.get(child));
+      });
+    });
+  });
+});
+
+const RUNNING = "SCHEDULER_RUNNING";
+
+describe("a command beside the child of a dead scheduler", () => {
+  it("REQ-074/S-4/AC-5 a person's command is refused while the child lives, fx status is not, and it starts once the child ended", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        await age(root, GATES);
+        await withProcesses(async (processes) => {
+          const linger = [{ stream: [], linger: 120_000 }];
+          const fake = await fakeClaude(join(root, "..", "fake"), linger);
+          const person = await fakeClaude(join(root, "..", "fake-person"), linger);
+          const engineOf = (claude: typeof fake): Promise<number> =>
+            until("an engine", async () => {
+              const pid = (await claude.calls()).find((call) => "prompt" in call)?.["pid"];
+              return typeof pid === "number" ? pid : undefined;
+            });
+          const scheduler = processes.start(["schedule", "run"], root, fake.env);
+          const engine = await engineOf(fake);
+          const child = await childPid(root);
+          processes.add(engine, child);
+          await killScheduler(scheduler);
+          expect(pidAlive(child), "the child outlives its scheduler").toBe(true);
+
+          const storyRun = ["story", "run", "REQ-011/S-1"];
+          const refused = processes.start(storyRun, root, person.env);
+          let end: unknown;
+          void refused.ended.then((value) => {
+            end = value;
+          });
+          // Without the refusal the command goes on to its first agent.
+          await until("the refusal or an agent", async () => (end !== undefined || (await person.prompts()).length > 0 ? true : undefined));
+          expect(end, refused.output()).toEqual({ code: 1, signal: null });
+          const line = refused.output().split("\n").find((text) => text.includes(RUNNING));
+          expect(line, refused.output()).toBeDefined();
+          expect(line).toContain("REQ-010");
+          expect(line).toContain(String(child));
+          expect(await person.prompts()).toEqual([]);
+          const status = processes.start(["status"], root);
+          await endWithin(status, performance.now(), 60_000);
+          expect(status.output()).not.toContain(RUNNING);
+
+          for (const pid of [child, engine]) process.kill(pid, "SIGKILL");
+          expect(await leftAfter([child, engine], performance.now(), 5000)).toEqual([]);
+          const started = processes.start(storyRun, root, person.env);
+          processes.add(await engineOf(person));
+          expect(started.output()).not.toContain(RUNNING);
+        });
+      },
+      { others: ["REQ-011"], ceiling: 1 },
+    );
+  });
+
+  it("REQ-074/S-4/AC-5 the child proves itself with the token of its dead scheduler; another token is refused", async () => {
+    await withRunRepo(async ({ root }) => {
+      await withProcesses(async (processes) => {
+        // An `fx` in a group of its own, as the scheduler starts it.
+        const child = processes.start([MAIN], root, {}, await idleScript(root));
+        await leaseByHand(root, await deadPid(), DEAD_TOKEN);
+        const entry = { request: "REQ-010", stage: "build" as const, argv: BUILD_010, pid: child.pid, startedAt: iso(Date.now()) };
+        await writeDated(root, CHILDREN, childrenText(DEAD_TOKEN, [entry]), Date.now());
+        const gate = ["gate", "specs", "REQ-010/S-1"];
+
+        const other = await fx(gate, root, { ...tableEnv(), [TOKEN_ENV]: "0".repeat(32) });
+        expect(other.code, output(other)).toBe(1);
+        expect(output(other)).toContain(RUNNING);
+        const own = await fx(gate, root, { ...tableEnv(), [TOKEN_ENV]: leaseToken(root) });
+        expect(own.code, output(own)).toBe(0);
+        expect(output(own)).not.toContain(RUNNING);
       });
     });
   });

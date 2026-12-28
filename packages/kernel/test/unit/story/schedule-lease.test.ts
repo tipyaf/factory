@@ -10,6 +10,7 @@ import {
   TAKEOVER_STALE_MS,
   takeoverStale,
 } from "../../../src/story/schedule-lease.ts";
+import type { ProcessFact } from "../../../src/story/live-run.ts";
 
 const NOW = 1_700_000_000_000;
 const TOKEN = "0123456789abcdef0123456789abcdef";
@@ -57,7 +58,7 @@ describe("schedule lease rules", () => {
     expect(notIso.map((startedAt) => parseLease(leaseText({ ...VALID, startedAt })))).toEqual([undefined, undefined, undefined]);
   });
 
-  it("REQ-033/S-4/AC-1 leaseVerdict of a parsed lease: live until the TTL with a live owner, stale after it or with a dead owner", () => {
+  it("REQ-033/S-4/AC-1 leaseVerdict of a lease without a start time: live until the TTL with a live owner, stale after it or with a dead owner", () => {
     const lease = validLease();
     const pairs: readonly (readonly [boolean, number])[] = [
       [true, 10_000],
@@ -88,6 +89,51 @@ describe("schedule lease rules", () => {
     expect(ownerAlive({ lease, host: "h1", probe: () => true })).toBe(true);
     expect(ownerAlive({ lease: { ...lease, host: "h2" }, host: "h1", probe: recording })).toBe(true);
     expect(calls).toEqual([]);
+  });
+});
+
+/** A holder is a pid and its start time (REQ-074/S-4). */
+describe("leaseVerdict of a holder", () => {
+  const START = "Mon Dec 28 10:00:00 2026";
+  const MATCH: ProcessFact = { exists: true, start: START };
+  const OTHER: ProcessFact = { exists: true, start: "Tue Dec 29 08:30:00 2026" };
+  const GONE: ProcessFact = { exists: false, start: null };
+  const UNREAD: ProcessFact = { exists: true, start: null };
+
+  /**
+   * The verdicts on a lease 1 second and 10 minutes old, judged on the host `h1`. `fact` is what the process table says of its
+   * pid, `alive` the answer of today: the pid answers, and always for another host.
+   */
+  function verdicts(fields: { readonly host?: string; readonly start?: string }, fact: ProcessFact): string[] {
+    const lease = parseLease(leaseText({ ...VALID, ...fields }));
+    if (lease === undefined) throw new Error("the lease text did not parse");
+    return [1_000, 600_000].map((age) => {
+      const alive = lease.host === "h1" ? fact.exists : true;
+      const input = { lease, modifiedAt: NOW - age, now: NOW, alive, host: "h1", fact };
+      return leaseVerdict(input);
+    });
+  }
+
+  it("REQ-074/S-4/AC-1 a pid with its start time is live at any age and on any host name; without a start time the age counts", () => {
+    expect(verdicts({ start: START }, MATCH)).toEqual(["live", "live"]);
+    expect(verdicts({ start: START, host: "h2" }, MATCH)).toEqual(["live", "live"]);
+    expect(verdicts({}, MATCH)).toEqual(["live", "stale"]);
+    expect(verdicts({ host: "h2" }, MATCH)).toEqual(["live", "stale"]);
+  });
+
+  it("REQ-074/S-4/AC-1 another start time or no such pid is stale at any age; on another host the age counts", () => {
+    for (const fact of [OTHER, GONE]) {
+      expect(verdicts({ start: START }, fact)).toEqual(["stale", "stale"]);
+      expect(verdicts({ start: START, host: "h2" }, fact)).toEqual(["live", "stale"]);
+    }
+    expect(verdicts({}, GONE)).toEqual(["stale", "stale"]);
+  });
+
+  it("REQ-074/S-4/AC-1 when the table cannot be read, a lease with a start time whose pid answers is live at any age", () => {
+    expect(verdicts({ start: START }, UNREAD)).toEqual(["live", "live"]);
+    expect(verdicts({ start: START, host: "h2" }, UNREAD)).toEqual(["live", "live"]);
+    expect(verdicts({ start: START }, GONE)).toEqual(["stale", "stale"]);
+    expect(verdicts({}, UNREAD)).toEqual(["live", "stale"]);
   });
 });
 

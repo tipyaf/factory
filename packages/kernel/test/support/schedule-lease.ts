@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { acquireLease, releaseLease } from "../../src/loop/schedule-lock.ts";
+import type { ProcessFact } from "../../src/story/live-run.ts";
 
 export const DARWIN = process.platform === "darwin";
 /** A multiple of 1 000, so that `futimes` in seconds lands on it within 1 ms. */
@@ -17,7 +18,11 @@ export const LOST = "SCHEDULE_LOCK_LOST";
 export const PLATFORM_MESSAGE =
   "this platform cannot open a file without following a link in any component of its path (O_NOFOLLOW_ANY), so the scheduler does not start";
 
-export type Hooks = NonNullable<Parameters<typeof acquireLease>[1]>;
+/** Reads the process table once and answers for each pid, as `processFacts` of `engine/live-files.ts` does. */
+export type ReadFacts = () => Promise<(pid: number) => ProcessFact>;
+
+/** The hooks of a lease; `facts` stands for `processFacts` (REQ-074/S-4). */
+export type Hooks = NonNullable<Parameters<typeof acquireLease>[1]> & { readonly facts?: ReadFacts };
 export type Acquired = Awaited<ReturnType<typeof acquireLease>>;
 export type Lease = Extract<Acquired, { ok: true }>["lease"];
 
@@ -62,9 +67,23 @@ export interface Clock {
   now: number;
 }
 
-/** Hooks of a scheduler: its clock, pid and host, and its probe of other pids. */
+/** A process table that was read: each pid with its start time, and no other process. */
+export function tableOf(starts: Readonly<Record<number, string>>): ReadFacts {
+  return () => Promise.resolve((pid) => ({ exists: starts[pid] !== undefined, start: starts[pid] ?? null }));
+}
+
+/** A process table that cannot be read: a pid only answers, or not. */
+export function unreadTable(isAlive: (pid: number) => boolean): ReadFacts {
+  return () => Promise.resolve((pid) => ({ exists: isAlive(pid), start: null }));
+}
+
+/**
+ * Hooks of a scheduler: its clock, pid and host, and its probe of other pids. The process table cannot be read unless `extra`
+ * gives one, so the lease it takes has no start time, as one of an older `fx`.
+ */
 export function hooksOf(clock: Clock, pid: number, extra: Partial<Hooks> = {}): Hooks {
-  return { now: () => clock.now, pid: () => pid, host: () => "h1", isAlive: () => true, ...extra };
+  const isAlive = extra.isAlive ?? (() => true);
+  return { now: () => clock.now, pid: () => pid, host: () => "h1", isAlive, facts: unreadTable(isAlive), ...extra };
 }
 
 export function notSupported(): Promise<boolean> {

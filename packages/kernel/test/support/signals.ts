@@ -61,7 +61,7 @@ export function tableEnv(): Readonly<Record<string, string>> {
 type ReadTable = () => Promise<readonly Pick<ProcessRow, "pid" | "start">[]>;
 
 /** The process table; process-table.pl reads it where the sandbox of the test refuses `/bin/ps`. */
-async function processTable(): Promise<ProcessRow[]> {
+export async function processTable(): Promise<ProcessRow[]> {
   const script = fileURLToPath(new URL("process-table.pl", import.meta.url));
   return (await readProcesses()) ?? parsePs(spawnSync("/usr/bin/perl", [script], { encoding: "utf8", maxBuffer: 16 * 1_048_576 }).stdout);
 }

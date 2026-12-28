@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readWorld } from "../../src/loop/schedule-state.ts";
-import type { LeaseHooks } from "../../src/loop/schedule-lock.ts";
 import type { Child, ChildExit, Ports, RunOptions } from "../../src/story/schedule-stop.ts";
-import { LEASE, type Clock } from "./schedule-lease.ts";
+import { LEASE, unreadTable, type Clock, type Hooks } from "./schedule-lease.ts";
 import { gateLine, put, stepLine, text } from "./schedule-state.ts";
 import { commitOnto, setBranch } from "./state-branch.ts";
 import { addRequest } from "./schedule-world.ts";
@@ -185,7 +184,7 @@ export interface FakeOptions {
   /** Called after each `sleep` has moved the clock. */
   readonly onSleep?: (harness: Harness) => void;
   readonly childAlive?: (pid: number) => boolean;
-  readonly hooks?: Partial<LeaseHooks>;
+  readonly hooks?: Partial<Hooks>;
   readonly clock?: Clock;
 }
 
@@ -217,6 +216,10 @@ export function fakePorts(root: string, options: FakeOptions): Harness {
   const sleeps: { ms: number; at: number }[] = [];
   const kills: { pid: number; signal: string; at: number }[] = [];
   const byPid = new Map<number, FakeChild>();
+  const isAlive = options.hooks?.isAlive ?? (() => true);
+  // The pids are not real: the table of this machine must not answer for them.
+  const facts = unreadTable(isAlive);
+  const hooks: Hooks = { now: () => clock.now, pid: () => process.pid, host: () => "h1", isAlive, flagSupported: () => true, facts, ...options.hooks };
 
   function makeChild(call: SpawnCall): FakeChild {
     let resolve: (exit: ChildExit) => void = () => undefined;
@@ -295,7 +298,7 @@ export function fakePorts(root: string, options: FakeOptions): Harness {
         options.onKill?.(pid, signal, byPid.get(pid), harness);
       },
       childAlive: options.childAlive ?? (() => false),
-      hooks: { now: () => clock.now, pid: () => process.pid, host: () => "h1", isAlive: () => true, flagSupported: () => true, ...options.hooks },
+      hooks,
       signals(handler) {
         handlers.add(handler);
         return () => {
