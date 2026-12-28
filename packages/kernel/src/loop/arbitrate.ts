@@ -5,6 +5,7 @@ import { usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import { recordMessage } from "../story/adopt.ts";
 import { openDispute, readRuling, rulingProblems, type Ruling } from "../story/dispute.ts";
 import { disputePrompt } from "../story/prompts.ts";
 import { appendDefect } from "./diagnose.ts";
@@ -77,7 +78,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
       await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "rejected", reason: ruling.reason });
       return { ok: true, detail: `dispute ${String(n)} rejected` };
     }
-    await commitAll(worktree, `test(${target}): dispute ${String(n)}`);
+    await commitAll(worktree, recordMessage(`test(${target}): dispute ${String(n)}`, { n }));
     const tests = await testsRecord(context);
     await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, tests });
     return { ok: true, detail: `dispute ${String(n)} accepted` };

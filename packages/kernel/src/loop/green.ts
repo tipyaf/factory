@@ -10,6 +10,7 @@ import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
+import { recordMessage } from "../story/adopt.ts";
 import { failureText, locateFailures, namesWritable, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
 import { redBaseline } from "../story/integrity.ts";
@@ -142,7 +143,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
-      await commitAll(worktree, options.subject);
+      await commitAll(worktree, options.step === "green" ? recordMessage(options.subject, {}) : options.subject);
       const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
       if (open.length > 0) {

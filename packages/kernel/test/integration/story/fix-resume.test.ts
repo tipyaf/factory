@@ -1,6 +1,7 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { adopted, dropSteps, ofStep, untimed } from "../../support/adopt-state.ts";
 import {
   appendLine,
   fakeClaude,
@@ -19,6 +20,7 @@ import {
   withStoryRepo,
   type StoryRepo,
 } from "../../support/story-repo.ts";
+import { commitWithSubject } from "../../support/tests-record.ts";
 
 const PROJECT = ".factory/project.yaml";
 const REVIEW_ON = { [PROJECT]: (PROJECT_FILES[PROJECT] ?? "").replace("  max_green_runs: 3\n", "  max_green_runs: 3\n  review: true\n") };
@@ -160,5 +162,61 @@ describe("REQ-058/S-2 a resumed fix round that starts no agent", () => {
       expect(await git(["rev-parse", "fx/REQ-010/S-1"], worktree)).toBe(tip);
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
+  });
+});
+
+const AUTHOR = "Write failing tests that prove the review findings";
+const DATA_FILE = "packages/kernel/test/support/data.ts";
+/** The red test file whose AC-2 test asks for more, failing on MATH_GOOD. */
+const RED_TEST_MORE = RED_TEST.replace("expect(half(4)).toBe(2);", "expect(half(4)).toBe(2); expect(half(5)).toBe(2);");
+
+/** A reviewed story whose round has its real `test(T): review` commit, made by a run of the kernel, and no record of the round; returns the removed `review_red` and the commit. */
+async function unrecordedRound(repo: StoryRepo, finding: Readonly<Record<string, unknown>>, files: Readonly<Record<string, string>>): Promise<{ removed: Record<string, unknown> | undefined; commit: string }> {
+  await greenDone(repo);
+  await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review", findings: [finding] });
+  const fake = await fakeClaude(join(repo.root, "..", "fake-round"), [{ write: files }, { output: join(FIXTURES, "usage-limit-2.1.307.jsonl"), exit: 1 }]);
+  await fx(["story", "fix", TARGET], repo.root, fake.env);
+  const commit = await commitWithSubject(repo.root, "fx/REQ-010/S-1", `test(${TARGET}): review`);
+  const dropped = await dropSteps(repo.root, ["review_red", "review_fixed", "paused"]);
+  return { removed: dropped.find((row) => row["step"] === "review_red"), commit };
+}
+
+describe("REQ-074/S-1 a review commit without its record", () => {
+  it("REQ-074/S-1/AC-4 keeps the tests of the round when their proofs hold, and takes them back when one fails", async () => {
+    await withStoryRepo(async (repo) => {
+      const finding = { title: "Half is not a whole number", severity: "medium", criterion: `${TARGET}/AC-2`, proof: { command: BUG_PROOF, output: "" }, class: "fix" };
+      const { removed, commit } = await unrecordedRound(repo, finding, { [RED_TEST_FILE]: RED_TEST_MORE, [DATA_FILE]: "export const DATA = [1, 2];\n" });
+      expect(removed?.["changedTests"]).toEqual([{ file: RED_TEST_FILE, title: `${TARGET}/AC-2 halves` }]);
+      expect(removed?.["supportChanged"]).toEqual([DATA_FILE]);
+
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [MATH_FILE]: MATH_FIXED } }]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(adopted("review_red", commit));
+      const records = await ofStep(repo.root, "review_red");
+      expect(records).toHaveLength(1);
+      expect(untimed(records[0])).toEqual(untimed(removed));
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).not.toContain(AUTHOR);
+      expect(await commitWithSubject(repo.root, "fx/REQ-010/S-1", `test(${TARGET}): review`)).toBe(commit);
+    }, REVIEW_ON);
+
+    await withStoryRepo(async (repo) => {
+      const proof = `git cat-file -e HEAD:${GAP_TEST_FILE}`;
+      const finding = { title: "Negative numbers are not tested", severity: "low", criterion: `${TARGET}/AC-1`, proof: { command: proof, output: "" }, class: "fix" };
+      const { commit } = await unrecordedRound(repo, finding, { [GAP_TEST_FILE]: GAP_TEST });
+      // The proof that held after the commit fails from now on.
+      await dropSteps(repo.root, ["review"]);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review", findings: [{ ...finding, proof: { command: "exit 4", output: "" } }] });
+
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [GAP_TEST_FILE]: GAP_TEST } }]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(result.stdout).not.toContain("adopted review_red");
+      expect((await ofStep(repo.root, "discard"))[0]).toMatchObject({ paths: [GAP_TEST_FILE] });
+      expect(await ofStep(repo.root, "review_red")).toEqual([]);
+      expect((await fake.prompts())[0], result.stdout + result.stderr).toContain(AUTHOR);
+      expect((await git(["rev-list", "fx/REQ-010/S-1"], repo.root)).split("\n")).not.toContain(commit);
+    }, REVIEW_ON);
   });
 });

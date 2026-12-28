@@ -9,6 +9,7 @@ import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { REFUSED_EXIT, testCheckProblems } from "../story/green.ts";
+import { recordMessage } from "../story/adopt.ts";
 import { storyBodyFingerprint } from "../story/retry.ts";
 import { redCheckPrompt, redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
@@ -209,9 +210,10 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     ({ problems, output } = await redGate(context, budget));
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
-      await commitAll(worktree, `test(${target}): red`);
+      const story = storyBodyFingerprint(context.storyText);
+      await commitAll(worktree, recordMessage(`test(${target}): red`, { story }));
       const tests = await testsRecord(context);
-      await appendStep(root, { at: clock(), level: config.level, target, step: "red", tests, story: storyBodyFingerprint(context.storyText) });
+      await appendStep(root, { at: clock(), level: config.level, target, step: "red", tests, story });
       return { ok: true, detail: `red committed after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}` };
     }
   }

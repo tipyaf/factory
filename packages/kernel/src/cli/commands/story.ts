@@ -65,6 +65,7 @@ export function printRun(context: CommandContext, target: string, result: StoryR
   }
   for (const entry of result.entries) {
     if ("outcome" in entry) print(context, entry.name, target, entry.outcome);
+    else if ("commit" in entry) context.stdout(context.json ? JSON.stringify({ step: entry.name, target, record: entry.record, commit: entry.commit }) + "\n" : `adopted ${entry.record} from ${entry.commit.slice(0, 7)}\n`);
     else if (context.json) context.stdout(JSON.stringify({ step: entry.name, target, skipped: entry.skipped }) + "\n");
     else context.stdout(`${entry.name} ${target}: skipped (${entry.skipped})\n`);
   }

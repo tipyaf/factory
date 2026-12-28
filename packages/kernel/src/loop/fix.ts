@@ -6,7 +6,8 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { checkProblems, testCheckProblems } from "../story/green.ts";
-import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, refusedProofs, roundResults, roundTestEdits, type FindingProof, type RoundTestEdits, type TestRef } from "../story/fix.ts";
+import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, refusedProofs, roundResults, roundTestEdits, type FindingProof, type FixRoundPlan, type RoundTestEdits, type TestRef } from "../story/fix.ts";
+import { recordMessage, type RoundFacts } from "../story/adopt.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
@@ -87,20 +88,26 @@ export async function rulingTestProblems(context: StoryContext): Promise<{ reado
   return { problems: blockingRedProblems(gate.problems), output: gate.output };
 }
 
+/** The changed story test files still present, with their text and their text at `revision`. */
+async function changedStoryTests(worktree: string, testDir: string, changed: readonly string[], revision: string): Promise<{ readonly files: readonly string[]; readonly sources: Record<string, string>; readonly before: Record<string, string> }> {
+  const existing = new Set(await filesUnder(worktree, testDir));
+  const files = storyTestFiles({ naming: [], changed, testDir }).filter((path) => existing.has(path));
+  const sources: Record<string, string> = {};
+  const before: Record<string, string> = {};
+  for (const path of files) {
+    sources[path] = (await readTextInside(worktree, path)) ?? "";
+    const shown = await git(["show", `${revision}:${path}`], worktree);
+    if (shown.code === 0) before[path] = shown.stdout;
+  }
+  return { files, sources, before };
+}
+
 /** The fix round's checks on the test files this run changed, judging only the tests they add. */
 async function roundTestGate(context: StoryContext, criteria: readonly string[], budget?: number, judgeEdits = false, inputs: RoundInputs = {}): Promise<RoundGate> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree, { renames: false });
-  const existing = new Set(await filesUnder(worktree, testDir));
-  const files = storyTestFiles({ naming: [], changed, testDir }).filter((path) => existing.has(path));
-  const sources: Record<string, string> = {};
-  const head: Record<string, string> = {};
-  for (const path of files) {
-    sources[path] = (await readTextInside(worktree, path)) ?? "";
-    const before = await git(["show", `HEAD:${path}`], worktree);
-    if (before.code === 0) head[path] = before.stdout;
-  }
+  const { files, sources, before: head } = await changedStoryTests(worktree, testDir, changed, "HEAD");
   const run = await runStoryTests(context, worktree, files);
   if (run.refused.length > 0) return { problems: run.refused, tests: [], output: run.output };
   const results = roundResults(run.results, head, sources);
@@ -138,11 +145,41 @@ async function testEdits(context: StoryContext, changed: readonly string[], resu
 }
 
 /** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
-async function commitRoundTests(worktree: string, testDir: string, subject: string): Promise<string[]> {
+async function commitRoundTests(worktree: string, testDir: string, message: string): Promise<string[]> {
   const paths = (await changedFiles(worktree, { renames: false })).filter((path) => isUnder(path, testDir));
   await gitOk(["add", "-A", "--", testDir], worktree);
-  await gitOk(["commit", "--quiet", "--no-verify", "-m", subject, "--", testDir], worktree);
+  await gitOk(["commit", "--quiet", "--no-verify", "-m", message, "--", testDir], worktree);
   return paths;
+}
+
+/** Replays every proof on the committed round; when the tests alone close all the findings, the checks must pass too. */
+async function judgeRound(context: StoryContext, findings: readonly ClassifiedFinding[], tests: RoundGate["tests"]): Promise<FixRoundPlan> {
+  const worktree = context.names.worktree;
+  const replays = await replayAll(findings, worktree, context.root);
+  const plan = fixRoundPlan({ findings, replays, tests });
+  const refused = refusedProofs(findings, replays);
+  await discardChanges(worktree);
+  if (refused.length > 0) return { ...plan, problems: refused };
+  if (plan.problems.length > 0 || plan.developer.length > 0) return plan;
+  const problems = checkProblems(await runChecks(context));
+  await discardChanges(worktree);
+  return { ...plan, problems };
+}
+
+/**
+ * Whether a round commit without its record still holds: its proofs and checks, done again on the worktree at that
+ * commit. The tests it added are found against its parent (REQ-074/S-1).
+ */
+export async function roundHolds(context: StoryContext, commit: string): Promise<boolean> {
+  const worktree = context.names.worktree;
+  const testDir = `${context.componentPath}/test`;
+  const changed = (await gitOk(["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", commit], worktree)).split("\n").filter((path) => path !== "");
+  const { files, sources, before: parent } = await changedStoryTests(worktree, testDir, changed, `${commit}~1`);
+  const run = await runStoryTests(context, worktree, files);
+  if (run.refused.length > 0) return false;
+  const tests = roundResults(run.results, parent, sources).flatMap((result) => result.tests);
+  const findings = fixFindings(await readSteps(context.root), context.target);
+  return (await judgeRound(context, findings, tests)).problems.length === 0;
 }
 
 /** Takes a failed round's review commit back, with a `discard` record of its paths, so no stray commit lands. */
@@ -232,23 +269,19 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
       problems = withFull(problems);
       continue;
     }
-    const paths = await commitRoundTests(worktree, testDir, subject);
-    const replays = await replayAll(findings, worktree, root);
-    const plan = fixRoundPlan({ findings, replays, tests: gate.tests });
-    const refused = refusedProofs(findings, replays);
-    await discardChanges(worktree);
-    if (refused.length > 0) problems = refused;
-    else if (plan.problems.length === 0 && plan.developer.length === 0) problems = checkProblems(await runChecks(context));
-    else problems = plan.problems;
+    const changedTests = gate.edits?.changed ?? [];
+    const supportChanged = gate.edits?.support ?? [];
+    const facts: RoundFacts = { ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) };
+    const paths = await commitRoundTests(worktree, testDir, recordMessage(subject, { ...facts }));
+    const plan = await judgeRound(context, findings, gate.tests);
+    problems = plan.problems;
     if (problems.length > 0) {
       await resetRound(context, clock, paths);
       problems = withFull(problems);
       continue;
     }
     const tests = await testsRecord(context);
-    const changedTests = gate.edits?.changed ?? [];
-    const supportChanged = gate.edits?.support ?? [];
-    await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", tests, ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) });
+    await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", tests, ...facts });
     if (plan.developer.length > 0) return developerStep(context, clock, { step: "review_fixed", subject: `feat(${target}): review fix`, findings: plan.developer, proofs: plan.developer });
     await discardChanges(worktree);
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
