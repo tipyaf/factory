@@ -74,7 +74,7 @@ async function apart<T>(root: string, use: (clean: Clean) => Promise<T>): Promis
 
 interface Entry {
   readonly mode: string;
-  /** The bytes of the blob. What `cat-file blob` cannot read stops the proof; a gitlink that holds the id of a blob is read, and its mode refuses it later. */
+  /** The bytes of the blob. What `cat-file blob` cannot read stops the proof; a gitlink that holds the id of a blob is read. The mode is checked for the joined file only; the two sides count by their bytes. */
   readonly bytes: Uint8Array;
 }
 
