@@ -19,3 +19,5 @@ An identity such as `name@private-domain@users.noreply.github.com` is accepted, 
 **No security item:** no item of the checklist is about e-mail addresses. The guard this request corrects is the one of REQ-065 (UN-35, no private address in a public commit); its wiring (hooks and CI, SEC-008 and SEC-009) does not change.
 
 **No probe:** the rule is a pure function on a text; the request touches neither the operating system, nor a terminal, nor an outside tool.
+
+**By hand, with this request:** `docs/kernel/secret-guard.md` no longer says that an identity with two `@` is accepted, and row C-22 of `W2-debt.md` is marked as fixed.
