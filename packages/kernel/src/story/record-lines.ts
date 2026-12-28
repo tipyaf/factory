@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 /** The decisions on the lines of a record file (REQ-074/S-5); no I/O. */
 
 const HASH_CHARS = 22;
+/** Longer than a cut takes, and shorter than a writer waits. */
+const HEAL_LOCK_STALE_MS = 3000;
 
 /** Whether a text is a JSON object, the only thing a record can be. */
 export function isRecordText(text: string): boolean {
@@ -17,6 +19,15 @@ export function isRecordText(text: string): boolean {
 /** Whether the text after the last newline is what a cut write left. */
 export function isTorn(tail: string): boolean {
   return tail.trim() !== "" && !isRecordText(tail);
+}
+
+/** Whether a file was not written between two looks. */
+export function unchanged(before: { readonly size: number; readonly mtimeMs: number }, after: { readonly size: number; readonly mtimeMs: number }): boolean {
+  return before.size === after.size && before.mtimeMs === after.mtimeMs;
+}
+
+export function staleHealLock(modifiedAt: number, now: number): boolean {
+  return now - modifiedAt > HEAL_LOCK_STALE_MS;
 }
 
 /** The number of the torn line of a text, when it has one. */
