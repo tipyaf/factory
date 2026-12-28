@@ -68,6 +68,8 @@ describe("refusals", () => {
   ];
   it.each(cases)("refuses %s, for that reason only", (_name, facts, reason) => {
     expect(refusals(facts)).toEqual([reason]);
+    // A `pass` of the review gate stands for the report only: every other reason still refuses.
+    expect(refusals({ ...facts, reviewGate: { answer: "pass", why: "GO" }, reviews: [] })).toEqual([reason]);
   });
 
   it("refuses a pull request with no check at all, and takes a change of unknown kind as code", () => {

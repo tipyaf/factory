@@ -209,9 +209,12 @@ describe("scripts/merge.ts", () => {
     expect(unset.code).toBe(1);
   });
 
-  it("refuses a lost record of main and a problem of the exit check, and merges nothing", () => {
+  it.each(["closed not measured", "pass GO"])("refuses a lost record of main and a problem of the exit check when the review gate says %s, and merges nothing", (answer) => {
     const { parent, head, merge, env } = fixture(["b", "c"], "EXIT_ADR_INDEX docs/decisions/README.md");
-    const result = exec(process.execPath, [merge, PULL, head, "--do"], { ...env, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") });
+    const kept = join(parent, "records");
+    write(join(kept, "gate"), `REVIEW GATE ${answer}\n`);
+    const result = exec(process.execPath, [merge, PULL, head, "--do"], { ...env, FX_REVIEW_RECORDS: kept, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") });
+    expect(result.out).not.toContain("review");
     expect(result.code).toBe(1);
     expect(result.out).toContain("- check-records.sh: problem or no answer");
     expect(result.out).toContain("- fx status check on main + this head: EXIT_ADR_INDEX docs/decisions/README.md");
