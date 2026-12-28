@@ -6,6 +6,8 @@ import { endWithin, heldGit, leftAfter, until, withProcesses } from "../../suppo
 import { addOrigin, line, LOCAL, MAIN_STEPS, T_STARTED, withStatusRepo } from "../../support/status-repo.ts";
 import { git, stateFiles, STEPS } from "../../support/story-repo.ts";
 
+const QUESTIONS = ".factory/state/questions.jsonl";
+
 describe("REQ-074/S-2 a signal to a command that waits on git", () => {
   it("REQ-074/S-2/AC-5 fx status ends by SIGTERM with the git it waits on, and prints no stack trace", async () => {
     await withStatusRepo(async ({ parent, root }) => {
@@ -46,6 +48,29 @@ describe("REQ-074/S-2 a signal to a command that waits on git", () => {
         expect(await leftAfter(pids, sent, 8000), "the held git and its sleep").toEqual([]);
         expect(await stateFiles(repo.root)).toEqual(before);
         expect(await git(["rev-parse", "HEAD"], repo.root)).toBe(head);
+      });
+    });
+  });
+
+  it("REQ-074/S-2/AC-6 fx state sync stopped at a later record file keeps the record files that only this checkout has", async () => {
+    await withStatusRepo(async (repo) => {
+      await addOrigin(repo, MAIN_STEPS);
+      // A record file that is not on HEAD: the sync handles it before the one that is held.
+      await appendFile(join(repo.root, QUESTIONS), line({ record: "answer", at: T_STARTED, level: "L1", id: "Q-1", by: "user", text: "yes" }));
+      await appendFile(join(repo.root, STEPS), line(step(T_STARTED, `${LOCAL}/S-2`, "started")));
+      const before = await stateFiles(repo.root);
+      await withProcesses(async (processes) => {
+        const held = await heldGit(join(repo.parent, "held-git"), `HEAD:${STEPS}`);
+        const fx = processes.start(["state", "sync"], repo.root, held.env);
+        const pids = await until("the held git show", held.pids);
+        processes.add(...pids);
+
+        const sent = fx.signal("SIGTERM");
+        const end = await endWithin(fx, sent, 8000);
+
+        expect(end).toMatchObject({ code: null, signal: "SIGTERM" });
+        expect(await leftAfter(pids, sent, 8000), "the held git and its sleep").toEqual([]);
+        expect(await stateFiles(repo.root), "the record files after the stop").toEqual(before);
       });
     });
   });

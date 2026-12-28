@@ -70,6 +70,38 @@ async function landHeldByRule(repo: StoryRepo, processes: Processes): Promise<{ 
   return { fx: command, pids };
 }
 
+/** An engine whose child leads a group of its own, and starts a process in that group when it receives SIGTERM, then ends. Each writes its pid in `dir`. */
+async function engineWithLateProcess(dir: string): Promise<{ readonly bin: string; readonly pid: (name: "engine" | "child" | "late") => Promise<number> }> {
+  await mkdir(dir);
+  const tool = join(dir, "tool");
+  const bin = join(dir, "claude");
+  const toolScript = [
+    "#!/bin/sh",
+    `trap 'sleep 90 >/dev/null 2>&1 & echo $! > "${dir}/late"; exit 143' TERM`,
+    `echo $$ > "${dir}/child"`,
+    "while :; do sleep 0.1; done",
+    "",
+  ];
+  const engineScript = [
+    "#!/bin/sh",
+    `[ "$1" = --version ] && { echo "2.1.307 (Claude Code)"; exit 0; }`,
+    `/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV' "${tool}" &`,
+    `echo $$ > "${dir}/engine"`,
+    "wait",
+    "",
+  ];
+  await writeFile(tool, toolScript.join("\n"), { mode: 0o755 });
+  await writeFile(bin, engineScript.join("\n"), { mode: 0o755 });
+  return {
+    bin,
+    pid: (name) =>
+      until(`the pid of ${name}`, async () => {
+        const text = await readFile(join(dir, name), "utf8").catch(() => "");
+        return text.endsWith("\n") ? Number(text) : undefined;
+      }),
+  };
+}
+
 describe("REQ-074/S-2 a signal to a command that runs an engine", () => {
   it("REQ-074/S-2/AC-1 fx spec breakdown ends by SIGTERM, SIGINT and SIGHUP with its engine and the child of the engine, and records nothing", async () => {
     await withPlannerRepo(async ({ parent, root }) => {
@@ -119,6 +151,26 @@ describe("REQ-074/S-2 a signal to a command that runs an engine", () => {
         ]);
       });
     }, BUG_TEXT, BUG_FILES);
+  });
+
+  it("REQ-074/S-2/AC-1 a process that the child of the engine starts in its group during the stop is gone when fx has ended", async () => {
+    await withPlannerRepo(async ({ parent, root }) => {
+      await withProcesses(async (processes) => {
+        const engine = await engineWithLateProcess(join(parent, "late"));
+        const command = processes.start(["spec", "breakdown", "REQ-010", "--no-gate"], root, { FX_CLAUDE_BIN: engine.bin });
+        const started = [await engine.pid("engine"), await engine.pid("child")];
+        processes.add(...started);
+
+        const sent = command.signal("SIGTERM");
+        const late = await engine.pid("late");
+        processes.add(late);
+        const end = await endWithin(command, sent, 8000);
+
+        expect(end).toMatchObject({ code: null, signal: "SIGTERM" });
+        expect(await leftAfter(started, sent, 8000), "the engine and its child").toEqual([]);
+        expect(await leftAfter([late], sent, 8000), "the process started during the stop").toEqual([]);
+      });
+    });
   });
 });
 
