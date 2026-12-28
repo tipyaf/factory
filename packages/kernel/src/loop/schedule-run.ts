@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { nodeFs } from "../cli/node-fs.ts";
 import { processFacts } from "../engine/live-files.ts";
 import { checkCostCaps } from "../measure/caps.ts";
@@ -44,10 +45,13 @@ import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type 
 import { processAlive } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
 import { readTickInput } from "./schedule-tick.ts";
+import { behindMain, fetchMain, hasOrigin, moveMain } from "./schedule-main.ts";
 import { lookAtState, type StateLook } from "./seen-lines.ts";
+import { restoreSync, syncFolder } from "./sync-save.ts";
 
 const WAKE_MS = 1000;
 const READ_MS = 30_000;
+const FETCH_EVERY_MS = 60_000;
 const PROJECT = ".factory/project.yaml";
 const QUESTIONS = ".factory/state/questions.jsonl";
 
@@ -113,6 +117,13 @@ class Scheduler {
   /** `--accept-state`, until the state was accepted once. */
   private accepting: boolean;
   private readonly namedTorn = new Set<string>();
+  private mainBranch = "";
+  private origin = false;
+  private fetching: { readonly done: Promise<void>; readonly abort: AbortController } | undefined;
+  private lastFetch = 0;
+  private fetchFailure: string | undefined;
+  /** The checkout lacks commits of the fetched main branch: nothing starts until it has moved. */
+  private behind = false;
 
   private readonly root: string;
   private readonly options: RunOptions;
@@ -139,8 +150,8 @@ class Scheduler {
     };
     process.on("exit", onExit);
     try {
-      const recovered = await this.recover();
-      if (recovered !== undefined) return recovered;
+      const early = (await this.settleSync()) ?? (await this.recover()) ?? (await this.firstFetch());
+      if (early !== undefined) return early;
       for (;;) {
         const done = await this.cycle();
         if (done !== undefined) return done;
@@ -150,6 +161,7 @@ class Scheduler {
       await releaseLease(this.root, this.lease, this.ports.hooks).catch(() => undefined);
       throw error;
     } finally {
+      await this.endFetch();
       unsubscribe();
       process.off("exit", onExit);
     }
@@ -164,6 +176,7 @@ class Scheduler {
   }
 
   private killAll(): void {
+    this.fetching?.abort.abort();
     for (const item of this.live) {
       if (item.entry === undefined) continue;
       try {
@@ -193,6 +206,77 @@ class Scheduler {
     problems.push(...(await releaseLease(this.root, this.lease, this.ports.hooks)).map(lockProblem));
     if (clear) problems.push(...(await clearStop(this.root, this.ports.hooks)).map(lockProblem));
     return { outcome, started: this.started, ended: this.ended, pausedUntil: this.pausedUntil, problems, plan: this.plan };
+  }
+
+  /** Before any record is read: waits for a sync that runs, and puts back what a dead one saved. */
+  private async settleSync(): Promise<ScheduleResult | undefined> {
+    for (;;) {
+      const folder = await syncFolder(this.root);
+      if (folder.state === "none") return undefined;
+      if (folder.state === "dead") {
+        await restoreSync(this.root);
+        return undefined;
+      }
+      await this.keepLease();
+      if (await this.stopping()) return this.finishStop([]);
+      await this.ports.sleep(WAKE_MS);
+    }
+  }
+
+  private startFetch(): Promise<void> {
+    const abort = new AbortController();
+    this.lastFetch = this.now();
+    const done = fetchMain(this.root, this.mainBranch, abort.signal)
+      .catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
+      .then((failure) => {
+        this.fetching = undefined;
+        if (abort.signal.aborted) return;
+        if (failure !== undefined && this.fetchFailure === undefined && this.hasTicked) this.print(`warning: SYNC_FETCH_FAILED git fetch origin failed: ${failure}`);
+        this.fetchFailure = failure;
+      });
+    this.fetching = { done, abort };
+    return done;
+  }
+
+  private async endFetch(): Promise<void> {
+    const running = this.fetching;
+    running?.abort.abort();
+    await running?.done;
+  }
+
+  /** The fetch of the start, waited for with real time: the lease is kept and a stop is obeyed. */
+  private async firstFetch(): Promise<ScheduleResult | undefined> {
+    this.mainBranch = readLoopConfig((await nodeFs.readText(join(this.root, PROJECT))) ?? "").mainBranch;
+    this.origin = await hasOrigin(this.root);
+    if (!this.origin) {
+      this.print(`no remote origin: ${this.mainBranch} is not updated`);
+      return undefined;
+    }
+    const fetched = this.startFetch();
+    while (this.fetching !== undefined) {
+      const timer = new AbortController();
+      const second = sleep(WAKE_MS, undefined, { signal: timer.signal }).catch(() => undefined);
+      await Promise.race([fetched, second]);
+      timer.abort();
+      await this.keepLease();
+      if (await this.stopping()) return this.finishStop([]);
+    }
+    if (this.fetchFailure === undefined) return undefined;
+    return this.finish("refused", [{ code: "SYNC_FETCH_FAILED", message: `git fetch origin failed: ${this.fetchFailure}` }], false);
+  }
+
+  /** At a tick: moves a checkout that is behind when nothing else runs, and fetches again when a minute has passed. */
+  private async keepMain(quiet: boolean): Promise<ScheduleResult | undefined> {
+    if (!this.origin) return undefined;
+    this.behind = await behindMain(this.root, this.mainBranch);
+    if (this.behind && quiet) {
+      const moved = await moveMain(this.root, this.mainBranch);
+      if (!moved.ok) return this.finish("refused", moved.problems, false);
+      if (moved.newKernel) return this.finish("updated", [], false);
+      this.behind = false;
+    }
+    if (this.fetching === undefined && this.now() - this.lastFetch >= FETCH_EVERY_MS) void this.startFetch();
+    return undefined;
   }
 
   /** Looks for records that disappeared; only to be called when no child and no command of a person runs. */
@@ -324,11 +408,20 @@ class Scheduler {
         this.printedPause = this.pausedUntil;
         this.print(`paused until ${this.pausedUntil}`);
       }
-      if (this.pausedUntil === null || !this.options.wait) return this.finish("idle", [], false);
+      if (this.pausedUntil === null || !this.options.wait) return this.finishIdle();
       this.wakeAt = Date.parse(this.pausedUntil);
     }
     await this.waitStep();
     return undefined;
+  }
+
+  /** No run ends `idle` while the checkout is behind: another tick moves it first. */
+  private async finishIdle(): Promise<ScheduleResult | undefined> {
+    if (this.origin && (await behindMain(this.root, this.mainBranch))) {
+      this.needRead = true;
+      return undefined;
+    }
+    return this.finish("idle", [], false);
   }
 
   private watchClock(): void {
@@ -386,6 +479,8 @@ class Scheduler {
     const look = quiet ? await this.lookAtRecords() : undefined;
     if (look !== undefined && look.problems.length > 0) return this.finish("refused", look.problems, false);
     this.nameTorn(look?.torn ?? []);
+    const ended = await this.keepMain(quiet);
+    if (ended !== undefined) return ended;
     const input = await readTickInput(this.root, () => this.iso());
     const problems = [...commands.problems, ...input.problems.map(scheduleProblem)];
     if (problems.length === 0) problems.push(...(await this.askScreens(input.world)));
@@ -396,12 +491,7 @@ class Scheduler {
     }
     // A state that does not read whole is not a base.
     look?.remember();
-    this.personWait = commands.persons[0];
-    for (const person of commands.persons) {
-      if (this.waitedFor.has(person.pid)) continue;
-      this.waitedFor.add(person.pid);
-      this.print(`waiting for pid ${String(person.pid)} (${person.command})`);
-    }
+    this.noteWaits(commands.persons);
     const running = [
       ...this.live.map((item) => ({ request: item.unit.request, exclusive: item.unit.exclusive })),
       ...commands.persons.map((person) => ({ request: null, exclusive: true, label: `pid ${String(person.pid)}` })),
@@ -415,10 +505,19 @@ class Scheduler {
     await this.startUnits(plan, input.world);
     if (this.started.length >= this.options.maxStarts && this.live.length === 0 && this.halt === undefined && this.lost === undefined) {
       const verdict = maxStartsVerdict({ maxStarts: this.options.maxStarts, started: this.started.length, left: plan.start.length });
-      if (verdict?.outcome === "idle") return this.finish("idle", [], false);
+      if (verdict?.outcome === "idle") return this.finishIdle();
       if (verdict?.outcome === "max-starts") return this.finish("max-starts", [verdict.problem], false);
     }
     return undefined;
+  }
+
+  private noteWaits(persons: readonly PersonCommand[]): void {
+    this.personWait = persons[0];
+    for (const person of persons) {
+      if (this.waitedFor.has(person.pid)) continue;
+      this.waitedFor.add(person.pid);
+      this.print(`waiting for pid ${String(person.pid)} (${person.command})`);
+    }
   }
 
   /** Asks about each bug in doubt. A question that cannot be written is a problem, not an error: an error would kill the running units. */
@@ -436,6 +535,7 @@ class Scheduler {
   }
 
   private async startUnits(plan: SchedulePlan, world: World): Promise<void> {
+    if (this.behind) return;
     for (const unit of plan.start) {
       if (this.started.length >= this.options.maxStarts) return;
       if (await this.stopping()) return;

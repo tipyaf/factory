@@ -3,12 +3,13 @@ import { lstat, mkdir, open, unlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
 import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
-import { commandText, guardVerdict, isGuarded, type GuardProblem, type GuardView, type LeftChildren } from "../story/schedule-guard.ts";
+import { commandText, guardVerdict, isGuarded, syncVerdict, type GuardProblem, type GuardView, type LeftChildren } from "../story/schedule-guard.ts";
 import { processFacts } from "../engine/live-files.ts";
 import { livingHolders, readChildrenFile } from "./schedule-children.ts";
 import { processAlive, realChildAlive } from "./schedule-ports.ts";
 import { O_NOFOLLOW_ANY, readLease, retryOnMissingFolder } from "./schedule-lock.ts";
 import { noFollowAnySupported } from "./spec-stage.ts";
+import { syncFolder } from "./sync-save.ts";
 
 const LEASE_FILE = ".fx/scheduler/lease.json";
 const CHILDREN_FILE = ".fx/scheduler/children.json";
@@ -141,6 +142,10 @@ export async function guardCommand(
   const token = env[SCHEDULED_BY_ENV];
   Reflect.deleteProperty(env, SCHEDULED_BY_ENV);
   if (!isGuarded(name, args)) return [];
+  if (token === undefined) {
+    const unfinished = syncVerdict({ name, args, state: (await syncFolder(root)).state });
+    if (unfinished.length > 0) return unfinished;
+  }
   if (!(await noFollowAnySupported())) {
     if ((await lstatIfAny(join(root, LEASE_FILE))) === undefined) return [];
     return guardVerdict({ view: await readLeaseView(root), token });

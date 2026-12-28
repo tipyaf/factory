@@ -86,7 +86,7 @@ export interface EndedUnit {
 }
 
 export interface ScheduleResult {
-  readonly outcome: "idle" | "stopped" | "refused" | "max-starts" | "lost";
+  readonly outcome: "idle" | "stopped" | "refused" | "max-starts" | "lost" | "updated";
   readonly started: readonly StartedUnit[];
   readonly ended: readonly EndedUnit[];
   readonly pausedUntil: string | null;
@@ -334,6 +334,7 @@ export function scheduleDocument(result: ScheduleResult): {
 }
 
 export function scheduleExit(result: ScheduleResult): 0 | 1 {
+  if (result.outcome === "updated") return result.problems.length > 0 ? 1 : 0;
   if (result.outcome !== "idle" && result.outcome !== "stopped") return 1;
   if (result.problems.length > 0) return 1;
   const blocked = result.ended.some((entry) => entry.reason === "no-progress" || entry.reason === "cap" || entry.reason === "failed" || entry.blocks === true);

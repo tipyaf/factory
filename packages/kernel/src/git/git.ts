@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { gated } from "../engine/running.ts";
@@ -46,13 +46,15 @@ export async function worktreeFolderProblem(path: string): Promise<Problem | und
  * Runs git in `cwd`, with `env` added to the environment; never throws on a non-zero exit. In a story worktree, git
  * runs only on the worktree's own repository (`GIT_DIR`), and rejects with `WORKTREE_GIT_TAMPERED` when `.git` was redirected
  * or when the worktree folder is no longer a real folder.
- * A git still running at `deadline` (a `Date.now()` value) is killed.
+ * A git still running at `deadline` (a `Date.now()` value) is killed. With `signal`, git runs in a group of its own,
+ * and the whole group (a transport and what it started) is killed at the deadline or when the signal aborts.
  */
-export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}, deadline?: number, encoding: BufferEncoding = "utf8"): Promise<GitResult> {
+export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}, deadline?: number, encoding: BufferEncoding = "utf8", signal?: AbortSignal): Promise<GitResult> {
   const moved = await worktreeFolderProblem(cwd);
   if (moved !== undefined) throw new Error(`${moved.code}: ${moved.message}`);
   const place = worktreeOf(await realpath(cwd).catch(() => cwd));
   const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd, deadline));
+  if (signal !== undefined && place === undefined) return runGroup([...safety, ...args], cwd, env, signal, deadline);
   if (place === undefined) return run([...safety, ...args], cwd, env, deadline, encoding);
   const found = await readDotGit(place.worktree);
   const problems = worktreeGitProblems({ ...place, dotGit: found.entry, gitDir: found.gitDir, backPointer: found.backPointer });
@@ -110,6 +112,50 @@ function run(args: readonly string[], cwd: string, env: Readonly<Record<string, 
     execFile("git", [...args], { cwd, env: { ...process.env, ...env }, encoding, maxBuffer: 64 * 1024 * 1024, ...limit }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, stdout, stderr });
+    });
+  }));
+}
+
+function runGroup(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, signal: AbortSignal, deadline?: number): Promise<GitResult> {
+  return gated(() => new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve({ code: 1, stdout: "", stderr: "aborted" });
+      return;
+    }
+    const child = spawn("git", [...args], { cwd, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let cut = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const kill = (reason: string): void => {
+      cut = reason;
+      if (child.pid === undefined) return;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // gone meanwhile
+      }
+    };
+    const abort = (): void => {
+      kill("aborted");
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    const timer = deadline === undefined ? undefined : setTimeout(kill, Math.max(1, deadline - Date.now()), "no answer before the deadline");
+    const settle = (result: GitResult): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      resolve(result);
+    };
+    child.once("error", (error) => {
+      settle({ code: 1, stdout, stderr: error.message });
+    });
+    child.once("close", (code) => {
+      settle({ code: cut === "" ? (code ?? 1) : 1, stdout, stderr: cut === "" ? stderr : cut });
     });
   }));
 }
