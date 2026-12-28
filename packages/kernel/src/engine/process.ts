@@ -6,6 +6,7 @@ import type { Problem } from "../spec/read.ts";
 import { graceMs, splitLines } from "../measure/context-live.ts";
 import { parseProcStat, parsePs, runTree, type ProcessRow } from "../story/process-tree.ts";
 import { awakeTime, type RunLimitCode } from "../story/run-limits.ts";
+import { gated, keepGroup } from "./running.ts";
 
 const POLL_MS = 50;
 const TICK_MS = 1000;
@@ -55,9 +56,16 @@ async function readProc(): Promise<ProcessRow[]> {
   return rows.filter((row) => row !== undefined);
 }
 
+function childPidOf(running: { readonly child?: { readonly pid?: number | undefined } }): number | undefined {
+  return running.child?.pid;
+}
+
 async function readPs(): Promise<ProcessRow[]> {
   const options = { env: { TZ: "UTC", LC_ALL: "C" }, maxBuffer: 16 * 1_048_576, timeout: 2000 };
-  return parsePs((await promisify(execFile)("/bin/ps", ["-axo", "pid=,ppid=,pgid=,lstart="], options)).stdout);
+  const reading = promisify(execFile)("/bin/ps", ["-axo", "pid=,ppid=,pgid=,lstart="], options);
+  // the table lists `ps` itself; a replaced `execFile` gives no child
+  const ps = childPidOf(reading);
+  return parsePs((await reading).stdout).filter((row) => row.pid !== ps);
 }
 
 /** The process table of the machine; null when it cannot be read. */
@@ -95,10 +103,15 @@ export async function endProcessGroup(pgid: number, options: { readonly alive?: 
 
 /** Runs one process under a time and an output limit, and ends what it started when it passes one. */
 export function execute(input: ExecInput): Promise<ExecEnd> {
+  return gated(() => runLimited(input));
+}
+
+function runLimited(input: ExecInput): Promise<ExecEnd> {
   return new Promise((resolve) => {
     const now = input.now ?? ((): number => performance.now());
     const leads = input.detached || input.reap;
     const child = spawn(input.command, [...input.args], { cwd: input.cwd, env: input.env, stdio: ["pipe", "pipe", "pipe"], detached: leads });
+    if (leads) keepGroup(child);
     const grace = graceMs(process.env["FX_CONTEXT_KILL_GRACE_MS"]);
     const decoders = { stdout: new StringDecoder(), stderr: new StringDecoder() };
     const text = { stdout: "", stderr: "" };

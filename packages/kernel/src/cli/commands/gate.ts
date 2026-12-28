@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
+import { gated } from "../../engine/running.ts";
 import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
 import { isStage, semanticItems, STAGES, stagesOf, targetKind, type Stage } from "../../gate/required-items.ts";
 import { gateStatus, runGate } from "../../gate/run.ts";
@@ -82,7 +83,7 @@ export async function projectLevel(root: string): Promise<string> {
 
 export async function gitUser(cwd: string): Promise<string> {
   try {
-    const { stdout } = await promisify(execFile)("git", ["config", "user.name"], { cwd });
+    const { stdout } = await gated(() => promisify(execFile)("git", ["config", "user.name"], { cwd }));
     return stdout.trim() === "" ? "unknown" : stdout.trim();
   } catch {
     return "unknown";

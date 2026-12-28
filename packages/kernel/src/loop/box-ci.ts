@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { gated } from "../engine/running.ts";
 import {
   checkLog,
   checkStatus,
@@ -66,11 +67,11 @@ const CONFIG_TREE_MODES = ["100644", "100755"];
 
 /** Runs git in `cwd` with the kernel's safety arguments, `env` added for this call; never throws on a non-zero exit. */
 export function boxGit(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>): Promise<{ code: number; stdout: string }> {
-  return new Promise((resolve) => {
+  return gated(() => new Promise((resolve) => {
     execFile("git", [...gitSafetyArgs("/dev/null"), ...args], { cwd, maxBuffer: 64 * 1024 * 1024, ...(env === undefined ? {} : { env: { ...process.env, ...env } }) }, (error, stdout) => {
       resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout });
     });
-  });
+  }));
 }
 
 /** Stops the flow at once with these problems and the exit 2 (step 13). */

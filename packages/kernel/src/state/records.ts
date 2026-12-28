@@ -1,5 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { gated, writing } from "../engine/running.ts";
 import type { Stage } from "../gate/required-items.ts";
 
 export const GATES_FILE = ".factory/state/gates.jsonl";
@@ -80,6 +81,6 @@ export function parseJsonLines<T>(text: string): T[] {
 
 /** Appends one record as a line; records are never rewritten. */
 export async function appendRecord(path: string, record: unknown): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await appendFile(path, JSON.stringify(record) + "\n");
+  await gated(() => mkdir(dirname(path), { recursive: true }));
+  await gated(() => writing(appendFile(path, JSON.stringify(record) + "\n")));
 }

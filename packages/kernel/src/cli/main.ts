@@ -3,12 +3,15 @@ import { readFileSync, realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { defaultRegistry } from "./commands.ts";
+import { readProcesses } from "../engine/process.ts";
+import { endOnSignal } from "../engine/running.ts";
 import { checkToolchain } from "../engine/toolchain.ts";
 import { boxGuard, openRecord } from "../loop/box-guard.ts";
 import { inBox } from "../loop/box-host.ts";
 import { commandTempRoot } from "../story/sandbox.ts";
 import { cleanup, guardCommand, release } from "../loop/schedule-guard.ts";
 import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
+import { keepsOwnStop } from "../story/process-tree.ts";
 import { findFactoryRoot } from "../spec/project.ts";
 import { nodeFs } from "./node-fs.ts";
 import { runCli } from "./run.ts";
@@ -18,6 +21,7 @@ const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.me
 };
 
 process.on("exit", cleanup);
+if (!keepsOwnStop(process.argv.slice(2))) endOnSignal(readProcesses, cleanup);
 
 process.exitCode = await runCli(process.argv.slice(2), {
   registry: defaultRegistry(),
