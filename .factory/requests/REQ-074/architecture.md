@@ -26,16 +26,16 @@ request: REQ-074
 - `leaseVerdict` — gains the start time of the holder and of the process that has its pid; answers `live`, `stale` or `starting`.
 - `parseJsonLines` — `(text, { strict }?)`: as today, but a torn last line is left out unless `strict`.
 - `appendRecord` — as today, but heals the end of the file first; error `STATE_TORN_LINE` when it cannot.
-- `seenLines` — `{ missing(root), remember(root), accept(root) }` on `.fx/scheduler/seen.json`.
+- `seenLines` — on `.fx/scheduler/seen.json`, which is `{ format: 1, files: { "<path of the record file>": ["<sha-256 of a line, hex>"] } }`: `missing(root) => Promise<{ file: string; lines: number }[] | "unreadable">` (empty: nothing is missing), `remember(root) => Promise<void>`, `accept(root) => Promise<number>` (the lines given up, 0 for an unreadable file).
 - `keepMain` — `(root, main, { mayMove }) => { moved, ownCode, problems, warnings }`.
 - `syncState` — as today; heals torn files, saves the local texts in `.fx/sync/` with the pid and start time of the sync, and puts them back after a kill.
 - `mergeRecords` — `(local, remote) => string | undefined`, pure: the text of `remote`, then the lines that only `local` has.
 - `outcome updated` — a new outcome of `fx schedule run`, exit 0: its own code changed.
-- `nextAction` — `(facts) => { kind: "schedule" | "import" | "restart" | "install" | "wait", until? }`, pure.
+- `nextAction` — `(facts) => { kind: "schedule" | "import" | "restart" | "install" | "wait"; until?: number }`, pure; `until` is a time in milliseconds, given with `wait` when a time is what is waited for. `facts` is `{ now: number; scheduler: { running: boolean; endedAt: number | null; outcome: string | null; pausedUntil: number | null; refusals: number; changed: boolean }; copy: { running: boolean; startedAt: number | null; changed: boolean }; code: "same" | "changed" | "lockfile" }`: `endedAt` and `outcome` are null before the first run, `outcome` is `unreadable` for a result that cannot be read, `changed` says that a file it follows changed since its last run.
 - `waiting` — `(plan) => { request, stage, codes }[]`, pure, in the same file: who waits for a person.
 - `core service` — `<checkout> [--data <folder>]`; stays up until a signal; exit 0 after a stop, 1 with a problem, 2 for a usage error.
 - `fx request sync` — `<REQ> [--json]`; `{ head, main, changed, problems }`; exit 0 or 1.
-- `fx request pr` — as today; it adopts, brings up to date, and pushes the record.
+- `fx request pr` — `<REQ> [--json]`; `{ request, url, head }` and the fields of the state commit, exit 0, or `{ request, problems }`, exit 1, as today. Its outcome stays `{ ok: true, url, head, already, state? }`: `already` is false for a pull request that was created or adopted (a `pr_opened` record with its URL is added), true when nothing was recorded (recorded at this head before, or merged at our head, which also pushes nothing). New codes: `PR_RECORD_NOT_PUSHED`; `PR_EXISTS` for two open ones or one at another head.
 
 ## Data changes
 - `schedule_ended` records may have the reason `lost`.
