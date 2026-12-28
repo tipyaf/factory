@@ -115,6 +115,8 @@ export const DISCARD_REASONS = {
   interrupted: "leftovers of an interrupted run",
   failedRound: "the review commit of a fix round taken back",
   unprovenGreen: "a green commit that fails the checks of the green step taken back",
+  /** The writer adds the paths outside; the record's `paths` are all those of the commit. */
+  outsidePaths: "a commit with changes outside the writable paths taken back",
 } as const;
 
 export interface VerifyStepInput {

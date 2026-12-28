@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptions } from "../../../src/story/adopt.ts";
+import { adoptions, adoptionSpan } from "../../../src/story/adopt.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
 const T = "REQ-010/S-1";
@@ -64,5 +64,31 @@ describe("REQ-074/S-1 the records that commits prove", () => {
     }
     expect(adoptions({ commits: [commit("f", `test(${T}): red`, "{}")], steps, target: T })).toEqual([]);
     expect(adoptions({ commits: [commit("f", `test(${T}): red`, '{"story":1}')], steps, target: T })).toEqual([]);
+  });
+
+  it("REQ-074/S-1/AC-4 looks at the commits since the last proven one, up to the next one with a record", () => {
+    const span = (commits: readonly Commit[], steps: readonly StepRecord[]): unknown => {
+      const input = { commits, steps, target: T };
+      return adoptions(input).map((adoption) => adoptionSpan(input, adoption));
+    };
+    const stray = commit("9", "docs: stray");
+    const red = recorded("red", RED);
+    expect(span([RED, stray], [])).toEqual([{}]);
+    expect(span([RED, stray, GREEN, stray], [red])).toEqual([{ after: RED.commit }]);
+    expect(span([RED, DISPUTE, GREEN], [red, OPEN_DISPUTE])).toEqual([
+      { after: RED.commit, before: GREEN.commit },
+      { after: DISPUTE.commit },
+    ]);
+    expect(span([RED, GREEN, REVIEW], [red, OPEN_REVIEW, recorded("review_red", REVIEW)])).toEqual([{ after: RED.commit, before: REVIEW.commit }]);
+
+    // A second green commit is not the one the record follows.
+    const forged = commit("8", `feat(${T}): green`);
+    expect(span([RED, GREEN, forged, REVIEW], [red, step("green"), OPEN_REVIEW])).toEqual([{ after: GREEN.commit }]);
+
+    // A round after a withdrawn one starts from the review fix of the first.
+    const fix = commit("7", `feat(${T}): review fix`);
+    const second = commit("6", `test(${T}): review`, "{}");
+    const withdrawn = [red, step("green"), OPEN_REVIEW, recorded("review_red", REVIEW), step("review_fixed"), step("review_superseded"), step("review", { findings: [] })];
+    expect(span([RED, GREEN, REVIEW, fix, second], withdrawn)).toEqual([{ after: fix.commit }]);
   });
 });

@@ -1,3 +1,5 @@
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
 import { planFixRound } from "./fix.ts";
 import { openDispute } from "./dispute.ts";
 import { hasStep, liveSteps, type StepRecord } from "./steps.ts";
@@ -129,6 +131,63 @@ export function adoptions({ commits, steps, target }: AdoptionInput): Adoption[]
     }
   });
   return found;
+}
+
+/** The subject of the commit that a record follows; undefined for a record that follows none. */
+function subjectBehind(record: StepRecord): string | undefined {
+  if (record.step === "red") return `test(${record.target}): red`;
+  if (record.step === "green") return `feat(${record.target}): green`;
+  if (record.step === "review_red") return `test(${record.target}): review`;
+  if (record.step === "review_fixed") return `feat(${record.target}): review fix`;
+  return record.step === "ruling" && record.verdict === "accepted" ? `test(${record.target}): dispute ${String(record.n)}` : undefined;
+}
+
+/** The places of the commits that the records prove: the commit a record names, else the next one with its subject. */
+function provenPlaces({ commits, steps, target }: AdoptionInput): number[] {
+  const subjects = commits.map((item) => subjectOf(item.message));
+  const places: number[] = [];
+  for (const record of steps.filter((item) => item.target === target)) {
+    const subject = subjectBehind(record);
+    if (subject === undefined) continue;
+    const named = commits.findIndex((item) => item.commit === record.tests?.commit);
+    const place = named === -1 ? subjects.indexOf(subject, Math.max(-1, ...places) + 1) : named;
+    if (place !== -1) places.push(place);
+  }
+  return places;
+}
+
+/** The commits to look at before one of them is adopted. */
+export interface AdoptionSpan {
+  /** The last commit before the adopted one that a record proves; undefined when none does. */
+  readonly after?: string;
+  /** The next commit that has a record or gets one; undefined when the span goes to the tip of the story branch. */
+  readonly before?: string;
+}
+
+/** What to look at for one adoption: every commit since the last proven one, those after the adopted one too. Pure. */
+export function adoptionSpan(input: AdoptionInput, adoption: Adoption): AdoptionSpan {
+  const shas = input.commits.map((item) => item.commit);
+  const at = shas.indexOf(adoption.commit);
+  const known = [...provenPlaces(input), ...adoptions(input).map((item) => shas.indexOf(item.commit))];
+  const after = shas[Math.max(-1, ...known.filter((place) => place < at))];
+  const before = shas[Math.min(shas.length, ...known.filter((place) => place > at))];
+  return { ...(after === undefined ? {} : { after }), ...(before === undefined ? {} : { before }) };
+}
+
+/** A commit of a span with what it changes outside the writable paths. */
+export interface StrayCommit {
+  readonly commit: string;
+  readonly subject: string;
+  readonly outside: readonly string[];
+}
+
+/** One problem per commit that a person must judge before the record of `step` is written. Pure. */
+export function strayProblems(target: string, step: Adoption["step"], strays: readonly StrayCommit[]): Problem[] {
+  return strays.map(({ commit, subject, outside }) => {
+    const found = `commit ${commit.slice(0, 7)} "${subject}" of ${target} changes ${outside.join(", ")}, outside the writable paths of the ${step} step`;
+    const keep = step === "green" ? "name the paths in predicted_files with fx spec amend to keep it, or " : "";
+    return problem("STORY_BRANCH_MOVED", `${found}, so ${step} is not adopted; ${keep}take it off the story branch, then run fx story retry`, 1);
+  });
 }
 
 export interface MergeCommit {

@@ -624,6 +624,9 @@ A kill between a commit of the story loop and its record does not make the next 
 - **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree.
 - **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made. The output line is `adopted <step> from <commit>`; with `--json`, `{ step: "adopted", target, record, commit }`. A `review_red` commit is adopted only if its proofs and checks still pass.
 - **A green commit with no proof that the kernel made it** is adopted only if the checks of the green step pass on it. Else it is taken back, with a `discard` record: `a green commit that fails the checks of the green step taken back`.
+- **A change outside the writable paths** of the step's agent, in any commit since the last one that a record proves, refuses the adoption before any check, also when the message has the `Fx-Record` line.
+  - Only the commit to adopt makes the change: it is taken back, with a `discard` record: `a commit with changes outside the writable paths taken back: <paths>`.
+  - Another commit makes it: it may be yours, so the branch stays as it is and a `branch_moved` defect names the commit and its paths (`STORY_BRANCH_MOVED`). To keep it before a green, name the paths in `predicted_files`, run `fx spec amend`, then `fx story retry`; a path under `test/` cannot be kept this way. To drop it, take it off the story branch, then `fx story retry`. A retry alone gives the same defect again.
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
 Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).

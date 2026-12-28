@@ -1,7 +1,7 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { adopted, dropSteps, ofStep, untimed } from "../../support/adopt-state.ts";
+import { adopted, dropSteps, expectLeftToAPerson, ofStep, untimed } from "../../support/adopt-state.ts";
 import {
   appendLine,
   fakeClaude,
@@ -217,6 +217,36 @@ describe("REQ-074/S-1 a review commit without its record", () => {
       expect(await ofStep(repo.root, "review_red")).toEqual([]);
       expect((await fake.prompts())[0], result.stdout + result.stderr).toContain(AUTHOR);
       expect((await git(["rev-list", "fx/REQ-010/S-1"], repo.root)).split("\n")).not.toContain(commit);
+    }, REVIEW_ON);
+  });
+
+  it.each([{ name: "in the review commit itself", before: false }, { name: "in a commit before it", before: true }])("REQ-074/S-1/AC-4 adopts no round, before any check, when a file outside the test folder is changed $name", async ({ before }) => {
+    await withStoryRepo(async (repo) => {
+      const finding = { title: "Half is not a whole number", severity: "medium", criterion: `${TARGET}/AC-2`, proof: { command: BUG_PROOF, output: "" }, class: "fix" };
+      const { commit } = await unrecordedRound(repo, finding, { [RED_TEST_FILE]: RED_TEST_MORE });
+      const worktree = join(repo.worktrees, "REQ-010-S-1");
+      const message = await git(["log", "-1", "--format=%B", commit], repo.root);
+      const green = await git(["rev-parse", `${commit}~1`], repo.root);
+      await git(["reset", "--soft", green], worktree);
+      await writeFile(join(worktree, "own-rules.md"), "Written by an agent.\n");
+      await git(["add", "--", "own-rules.md"], worktree);
+      if (before) await git(["commit", "-q", "-m", "docs: own rules", "--", "own-rules.md"], worktree);
+      await git(["commit", "-q", "-m", message], worktree);
+      if (before) {
+        await expectLeftToAPerson(repo, "review_red", "own-rules.md");
+        return;
+      }
+
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [RED_TEST_FILE]: RED_TEST_MORE } }, { write: { [MATH_FILE]: MATH_FIXED } }]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      const said = result.stdout + result.stderr;
+      expect(result.stdout).not.toContain("adopted review_red");
+      expect(await ofStep(repo.root, "discard"), said).toMatchObject([{ paths: ["own-rules.md", RED_TEST_FILE], reason: "a commit with changes outside the writable paths taken back: own-rules.md" }]);
+      const prompts = await fake.prompts();
+      expect(prompts, said).toHaveLength(2);
+      expect(prompts[0]).toContain(AUTHOR);
+      expect(result.code, said).toBe(0);
+      expect(await git(["diff", "--name-only", green, "fx/REQ-010/S-1"], repo.root)).toBe(`${MATH_FILE}\n${RED_TEST_FILE}`);
     }, REVIEW_ON);
   });
 });

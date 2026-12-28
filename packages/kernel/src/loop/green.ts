@@ -83,6 +83,11 @@ export function greenStep(context: StoryContext, clock: Clock): Promise<StepOutc
   return developerStep(context, clock, { step: "green", subject: `feat(${context.target}): green` });
 }
 
+/** The paths the developer of a story may write, its two handoff files included. */
+export function developerWritablePaths(context: StoryContext): string[] {
+  return [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE, QUESTION_FILE];
+}
+
 /** The developer loop shared by the green step and the fix round (REQ-011/S-4). */
 export async function developerStep(context: StoryContext, clock: Clock, options: DeveloperOptions): Promise<StepOutcome> {
   const { root, target, names, config } = context;
@@ -102,7 +107,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
   if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
   const failingTests = failing.output;
-  const paths = { ...(await protectTests(context)), writablePaths: [...greenWritablePaths(context.componentPath, context.predictedFiles), DISPUTE_FILE, QUESTION_FILE] };
+  const paths = { ...(await protectTests(context)), writablePaths: developerWritablePaths(context) };
   const runners = await namedTestRunners(context);
   const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
   const ruling = latest?.step === "ruling" && latest.n !== undefined && latest.verdict !== undefined ? { n: latest.n, verdict: latest.verdict, reason: latest.reason ?? "" } : undefined;

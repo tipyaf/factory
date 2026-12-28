@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { expect } from "vitest";
 import { INTEGRATION } from "./integration-commit.ts";
-import { git, jsonLines, stateFiles, STEPS, TARGET, type StoryRepo } from "./story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, stateFiles, STEPS, TARGET, type StoryRepo } from "./story-repo.ts";
 
 export const STORY_BRANCH = "fx/REQ-010/S-1";
 
@@ -51,4 +52,29 @@ export async function everything(root: string): Promise<{ state: Record<string, 
 /** Moves the integration branch back to `commit`. */
 export async function integrationAt(root: string, commit: string): Promise<void> {
   await git(["update-ref", `refs/heads/${INTEGRATION}`, commit], root);
+}
+
+/**
+ * Runs the story twice on a branch where another commit than the one of `step` changes `path`: nothing is adopted or
+ * taken back, no agent runs, and one `branch_moved` defect names the commit and the path.
+ */
+export async function expectLeftToAPerson(repo: StoryRepo, step: string, path: string): Promise<void> {
+  const tip = await git(["rev-parse", STORY_BRANCH], repo.root);
+  const stray = await git(["log", "-1", "--diff-merges=first-parent", "--no-patch", "--format=%h", "--abbrev=7", STORY_BRANCH, "--", path], repo.root);
+  const fake = await fakeClaude(join(repo.root, "..", "fake-left"), [{ exit: 1 }]);
+  const first = await fx(["story", "run", TARGET], repo.root, fake.env);
+  const said = first.stdout + first.stderr;
+  expect(first.code, said).toBe(1);
+  expect(first.stdout).toContain("STORY_BRANCH_MOVED");
+  expect(first.stdout).not.toContain(`adopted ${step}`);
+  const second = await fx(["story", "run", TARGET], repo.root, fake.env);
+  expect(second.stdout).toContain("DEFECT_OPEN");
+  const defects = await ofStep(repo.root, "defect");
+  expect(defects, said).toMatchObject([{ kind: "branch_moved" }]);
+  expect(JSON.stringify(defects[0]?.["problems"])).toContain(`commit ${stray} `);
+  expect(JSON.stringify(defects[0]?.["problems"])).toContain(path);
+  expect(await ofStep(repo.root, step)).toEqual([]);
+  expect(await ofStep(repo.root, "discard")).toEqual([]);
+  expect(await git(["rev-parse", STORY_BRANCH], repo.root)).toBe(tip);
+  expect(await fake.prompts()).toEqual([]);
 }

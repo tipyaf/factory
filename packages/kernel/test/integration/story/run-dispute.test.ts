@@ -1,6 +1,7 @@
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { adopted, dropSteps, ofStep } from "../../support/adopt-state.ts";
+import { adopted, dropSteps, expectLeftToAPerson, ofStep } from "../../support/adopt-state.ts";
 import {
   appendLine,
   fakeClaude,
@@ -139,6 +140,22 @@ describe("REQ-074/S-1 fx story run adopts an accepted dispute", () => {
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(1);
       expect(prompts[0]?.startsWith(DEVELOPER)).toBe(true);
+    });
+  });
+
+  it("REQ-074/S-1/AC-5 adopts no dispute commit followed by one outside the test folder", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await redDone(repo);
+      await appendLine(repo.root, STEPS, { at: AT, level: "L0", target: TARGET, step: "dispute", n: 1, ...FIELDS });
+      const author = await fakeClaude(join(repo.root, "..", "fake-arbitrate"), [
+        { write: { [RED_TEST_FILE]: EDITED_TEST, [RULING_FILE]: ruling("accepted", "The AC asks for a double of three.") } },
+      ]);
+      await fx(["story", "arbitrate", TARGET], repo.root, author.env);
+      await dropSteps(repo.root, ["ruling"]);
+      await writeFile(join(worktree, "own-rules.md"), "Written by an agent.\n");
+      await git(["add", "--", "own-rules.md"], worktree);
+      await git(["commit", "-q", "-m", "docs: own rules"], worktree);
+      await expectLeftToAPerson(repo, "ruling", "own-rules.md");
     });
   });
 });
