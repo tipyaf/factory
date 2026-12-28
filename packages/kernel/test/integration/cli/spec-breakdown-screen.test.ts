@@ -42,6 +42,21 @@ describe("REQ-066/S-3 fx spec breakdown on a bug", () => {
   it("REQ-066/S-3/AC-2 a bug that declares a changed screen is refused with no question", async () => {
     await expectRefused("type: bug\nscreens: changed", "BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED", [[]], []);
   }, 60_000);
+
+  it.each([
+    ["a feature", "type: feature", []],
+    ["a bug that declares its screens", "type: bug\nscreens: changed", ["BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED"]],
+  ])("REQ-066/S-3/AC-2 a questions file that cannot be read does not stop %s", async (_name, front, refusals) => {
+    await withPlannerRepo(
+      async (repo) => {
+        const result = await fx(["spec", "breakdown", "REQ-010", "--no-gate", "--json"], repo.root, { FX_CLAUDE_BIN: "/nonexistent/claude" });
+        expect(result.code, output(result)).toBe(1);
+        expect(codes(result).filter((code) => code.startsWith("BREAKDOWN_WRITE_DESIGN") || code.startsWith("BREAKDOWN_WRITE_SCREEN"))).toEqual(refusals);
+      },
+      REQUEST_TEXT.replace("type: feature", front),
+      { [QUESTIONS]: "<<<<<<< HEAD\n" },
+    );
+  }, 60_000);
 });
 
 const CREATED = "REQ-001";

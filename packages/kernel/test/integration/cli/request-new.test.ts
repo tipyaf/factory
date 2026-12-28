@@ -231,6 +231,7 @@ describe("REQ-066/S-1 fx request new", () => {
         ["screens on a feature", ["feature", ...options({ screens: "changed" })], /screens/i],
         ["a need that adds a section", ["bug", ...options({ need: "Text.\n## Scope\n- Mine." })], /need/i],
         ["a need with an open fence", ["bug", ...options({ need: "Text.\n```\ncode" })], /need/i],
+        ["a need with a comment", ["bug", ...options({ need: "Text.\n<!-- hidden" })], /need holds `<!--`/],
         ["no title", ["bug", ...options({ title: null })], /title/i],
         ["a repeated --json", ["bug", ...options(), "--json", "--json"], /--json/],
       ]);
@@ -314,5 +315,13 @@ describe("REQ-066/S-3 fx request new for a bug in doubt", () => {
       expect(result.stdout.includes(`${REQUESTS}/REQ-002/request.md`), printed).toBe(created);
       expect((await readFile(join(root, QUESTIONS), "utf8")).startsWith(questions), printed).toBe(true);
     }, { [QUESTIONS]: questions });
+  }, 60_000);
+
+  it("REQ-066/S-3/AC-1 a bug that says whether a screen changes is created without reading the questions file", async () => {
+    await withRepo(["REQ-001"], async (root) => {
+      const result = await create(root, ["bug", ...options({ screens: "unchanged" })]);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect((await readdir(join(root, REQUESTS))).sort()).toEqual(["REQ-001", "REQ-002"]);
+    }, { [QUESTIONS]: "<<<<<<< HEAD\n" });
   }, 60_000);
 });

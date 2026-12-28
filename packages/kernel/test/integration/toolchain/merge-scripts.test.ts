@@ -31,8 +31,9 @@ interface Result {
   readonly out: string;
 }
 
+/** Without the settings of the merge that the machine has. */
 function exec(command: string, args: readonly string[], env: Readonly<Record<string, string>> = {}): Result {
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("FACTORY_")));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("FACTORY_") && name !== "FX_REVIEW_RECORDS"));
   const result = spawnSync(command, args, { encoding: "utf8", env: { ...inherited, ...env } });
   return { code: result.status, out: `${result.stdout}${result.stderr}` };
 }
@@ -97,11 +98,27 @@ interface Fixture {
   readonly env: Readonly<Record<string, string>>;
 }
 
-/** A kernel whose exit check prints `exit`, and whose `check scope --base <commit>` calls a change under packages/ code. */
+/**
+ * A kernel whose exit check prints `exit`, and whose `check scope --base <commit>` calls a change under packages/ code.
+ * Its `review gate` says what the file `gate` of FX_REVIEW_RECORDS holds, else closed, with the exit code of the file
+ * `code`; it refuses another folder than its own clone, a clone whose origin/main holds the head, and one that lacks the
+ * head or the branch review-set.
+ */
 function kernel(exit: string): string {
   return [
     'import { spawnSync } from "node:child_process";',
-    "const [command, action, flag, base] = process.argv.slice(2);",
+    'import { existsSync, readFileSync } from "node:fs";',
+    'import { fileURLToPath } from "node:url";',
+    "const [command, action, flag, base, last, head] = process.argv.slice(2);",
+    'const git = (...args) => spawnSync("git", args).status === 0;',
+    "const kept = (name, other) => { const path = `${process.env.FX_REVIEW_RECORDS}/${name}`; return existsSync(path) ? readFileSync(path, 'utf8') : other; };",
+    'if (command === "review") {',
+    `  const asked = action === "gate" && flag === "--pr" && base === "${PULL}" && last === "--head" && git("cat-file", "-e", head);`,
+    '  const here = `${process.cwd()}/` === fileURLToPath(new URL("../../../../", import.meta.url));',
+    '  const sound = asked && here && git("rev-parse", "--verify", "origin/review-set") && !git("merge-base", "--is-ancestor", head, "origin/main");',
+    '  process.stdout.write(sound ? kept("gate", "REVIEW GATE closed not measured\\n") : "REVIEW GATE refused the clone is not ready\\n");',
+    '  process.exitCode = Number(kept("code", "1"));',
+    "} else",
     'if (command === "check") {',
     '  const changed = spawnSync("git", ["diff", "--name-only", base, "HEAD"], { encoding: "utf8" }).stdout;',
     '  const known = action === "scope" && flag === "--base" && changed !== "";',
@@ -122,6 +139,7 @@ function fixture(head: readonly string[] = ["a", "b", "c"], exit = "exit check: 
   commit(work, { ...gate, "package.json": `{"type":"module"}\n`, [STATE]: records("a", "b"), "packages/kernel/src/cli/main.ts": kernel(exit) });
   git(work, "push", "-q", "origin", "main");
   git(parent, "clone", "-q", "origin.git", "read");
+  git(work, "push", "-q", "origin", "main:refs/heads/review-set"); // after the clone: the script has to fetch it
   git(work, "switch", "-q", "-c", "topic");
   const sha = commit(work, { [STATE]: records(...head), "docs/a.md": "text\n" });
   git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
@@ -166,9 +184,37 @@ describe("scripts/merge.ts", () => {
     expect(existsSync(join(parent, "bin", "answers", "merged"))).toBe(false);
   });
 
-  it("refuses a lost record of main and a problem of the exit check, and merges nothing", () => {
+  it("asks fx review gate in the read clone, reads its word and not its exit code, and asks for the report on closed only", () => {
+    const { parent, work, head, merge, env } = fixture();
+    const kept = join(parent, "records");
+    const report = join(env["FACTORY_PROOF_DIRS"] ?? "", `verify-pr-${PULL}.md`);
+    const judged = (gate: string, code: string): Result => {
+      write(join(kept, "gate"), gate);
+      write(join(kept, "code"), code);
+      return exec(process.execPath, [merge, PULL, head], { ...env, FX_REVIEW_RECORDS: kept });
+    };
+    const refused = (why: string): Result => ({ code: 1, out: `REFUSED #7 ${head.slice(0, 8)} (docs/specs, 2 checks)\n- ${why}\n` });
+    expect(judged("REVIEW GATE closed not measured\n", "0").out).toContain("READY #7");
+    expect(judged("REVIEW GATE refused there is no record\n", "0")).toEqual(refused("fx review gate: there is no record"));
+    expect(judged("", "0")).toEqual(refused("fx review gate: no answer"));
+    rmSync(report);
+    expect(judged("REVIEW GATE pass GO\n", "1").out).toContain("READY #7");
+    expect(judged("REVIEW GATE closed not measured\n", "0")).toEqual(refused(`no review report verify-pr-${PULL}.md in the folders of FACTORY_PROOF_DIRS (fx review gate is closed: not measured)`));
+
+    // Without the branch of the set, the gate could not read its measure.
+    git(work, "push", "-q", "origin", ":refs/heads/review-set");
+    const unset = judged("REVIEW GATE pass GO\n", "0");
+    expect(unset.out).toContain("- fx review gate: no answer");
+    expect(unset.out).toContain("fetch failed");
+    expect(unset.code).toBe(1);
+  });
+
+  it.each(["closed not measured", "pass GO"])("refuses a lost record of main and a problem of the exit check when the review gate says %s, and merges nothing", (answer) => {
     const { parent, head, merge, env } = fixture(["b", "c"], "EXIT_ADR_INDEX docs/decisions/README.md");
-    const result = exec(process.execPath, [merge, PULL, head, "--do"], { ...env, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") });
+    const kept = join(parent, "records");
+    write(join(kept, "gate"), `REVIEW GATE ${answer}\n`);
+    const result = exec(process.execPath, [merge, PULL, head, "--do"], { ...env, FX_REVIEW_RECORDS: kept, FACTORY_COORD_LOG: write(join(parent, "coord.md"), "") });
+    expect(result.out).not.toContain("review");
     expect(result.code).toBe(1);
     expect(result.out).toContain("- check-records.sh: problem or no answer");
     expect(result.out).toContain("- fx status check on main + this head: EXIT_ADR_INDEX docs/decisions/README.md");
@@ -231,7 +277,8 @@ describe("scripts/merge.ts", () => {
     const real = [
       'import { spawnSync } from "node:child_process";',
       "const args = process.argv.slice(2);",
-      `if (args[0] === "check") process.stdout.write(spawnSync(process.execPath, [${JSON.stringify(main)}, ...args], { encoding: "utf8" }).stdout);`,
+      'if (args[0] === "review") process.stdout.write("REVIEW GATE closed not measured\\n");',
+      `else if (args[0] === "check") process.stdout.write(spawnSync(process.execPath, [${JSON.stringify(main)}, ...args], { encoding: "utf8" }).stdout);`,
       'else process.stdout.write("exit check: 0 problems\\n");',
       "",
     ].join("\n");

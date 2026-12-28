@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { addressesIn, identityProblems, isAcceptedAddress, isAcceptedIdentity, maskAddresses } from "../../../src/check/emails.ts";
+import {
+  addressesIn,
+  commitProblems,
+  identityProblems,
+  isAcceptedAddress,
+  isAcceptedIdentity,
+  maskAddresses,
+  nextIdentityProblems,
+} from "../../../src/check/emails.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { addressAt, PRIVATE_ADDRESS, PRIVATE_PARTS } from "../../support/private-address.ts";
 
@@ -87,5 +95,67 @@ describe("REQ-065/S-1 the rule of the accepted addresses", () => {
       }
       for (const part of [...PRIVATE_PARTS, "macbook", "1.0.0.resolution"]) expect(JSON.stringify(problems), named).not.toContain(part);
     }
+  });
+});
+
+/** Who the message of `problem` names; the option `--reset-author` of the correcting command names nobody. */
+function namedBy({ message }: Problem): string {
+  const text = message.replaceAll("--reset-author", "");
+  return ["committer", "author"].find((who) => text.includes(who)) ?? "nobody";
+}
+
+describe("REQ-075/S-1 an identity that holds more than one @", () => {
+  const NOREPLY = "users.noreply.github.com";
+  const ACCEPTED_IDENTITY = addressAt("123+ada", NOREPLY);
+  const DOUBLED = addressAt(PRIVATE_ADDRESS, NOREPLY);
+
+  it("REQ-075/S-1/AC-1 refuses an identity with two @, with the two commands and nothing of it", () => {
+    const identities = [DOUBLED, addressAt(addressAt("ada", "example.com"), NOREPLY), addressAt("ada@", "example.com")];
+    for (const [index, email] of identities.entries()) {
+      const named = `identity ${String(index)}`;
+      expect(isAcceptedIdentity(email), named).toBe(false);
+      const problems: readonly Problem[] = identityProblems("abc1234", "author", email);
+      expect(problems.map(({ code }) => code), named).toEqual(["EMAIL_IDENTITY"]);
+      expect(problems.map(namedBy), named).toEqual(["author"]);
+      const message = problems.map((item) => item.message).join("\n");
+      for (const part of [
+        "abc1234",
+        "***@***",
+        'git config user.email "<id>+<name>@users.noreply.github.com"',
+        "git commit --amend --reset-author",
+      ]) {
+        expect(message, named).toContain(part);
+      }
+      for (const part of [...PRIVATE_PARTS, "ada", "example.com"]) expect(JSON.stringify(problems), named).not.toContain(part);
+    }
+    for (const email of [ACCEPTED_IDENTITY, addressAt("ada", "localhost")]) {
+      expect(isAcceptedIdentity(email), email).toBe(true);
+      expect(identityProblems("abc1234", "author", email), email).toEqual([]);
+    }
+  });
+
+  it("REQ-075/S-1/AC-2 refuses each such identity of the next commit, author first", () => {
+    const both: readonly Problem[] = nextIdentityProblems({ author: DOUBLED, committer: DOUBLED });
+    expect(both.map(({ code }) => code)).toEqual(["EMAIL_IDENTITY", "EMAIL_IDENTITY"]);
+    expect(both.map(namedBy)).toEqual(["author", "committer"]);
+    const one: readonly Problem[] = nextIdentityProblems({ author: ACCEPTED_IDENTITY, committer: DOUBLED });
+    expect(one.map(({ code }) => code)).toEqual(["EMAIL_IDENTITY"]);
+    expect(one.map(namedBy)).toEqual(["committer"]);
+    for (const part of PRIVATE_PARTS) expect(JSON.stringify([...both, ...one])).not.toContain(part);
+  });
+
+  it("REQ-075/S-1/AC-3 refuses a commit whose two headers hold such an identity, author first", () => {
+    const raw = [
+      `tree ${"a".repeat(40)}`,
+      `author Ada <${DOUBLED}> 1700000000 +0000`,
+      `committer Ada <${DOUBLED}> 1700000000 +0000`,
+      "",
+      "feat: a message with no address",
+      "",
+    ].join("\n");
+    const problems: readonly Problem[] = commitProblems("abc1234", raw);
+    expect(problems.map(({ code }) => code)).toEqual(["EMAIL_IDENTITY", "EMAIL_IDENTITY"]);
+    expect(problems.map(namedBy)).toEqual(["author", "committer"]);
+    for (const part of PRIVATE_PARTS) expect(JSON.stringify(problems)).not.toContain(part);
   });
 });
