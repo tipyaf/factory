@@ -1,6 +1,7 @@
 import { planFixRound } from "./fix.ts";
 import { openDispute } from "./dispute.ts";
 import { hasStep, liveSteps, type StepRecord } from "./steps.ts";
+import { localOnlyRecords } from "./sync.ts";
 
 const FACTS = "Fx-Record: ";
 
@@ -68,6 +69,29 @@ function roundFacts(facts: Readonly<Record<string, unknown>>): RoundFacts | unde
     ...(changedTests === undefined ? {} : { changedTests }),
     ...(supportChanged === undefined ? {} : { supportChanged }),
   };
+}
+
+/** Whether the kernel wrote the commit: an agent's commit under a kernel subject has no `Fx-Record` line. Pure. */
+export function kernelMade(message: string): boolean {
+  return factsOf(message) !== undefined;
+}
+
+/** The story tip that the latest restart put aside: its commits belong to the abandoned attempt. Pure. */
+export function abandonedTip(steps: readonly StepRecord[], target: string): string | undefined {
+  return steps.findLast((record) => record.target === target && record.step === "restarted")?.from;
+}
+
+/** The tip's records followed by the lines of the main checkout that it lacks, never a rewrite. Pure. */
+export function appendedRecords(tip: string, work: string): string {
+  const added = localOnlyRecords(work, tip);
+  if (added.length === 0) return tip;
+  const end = tip === "" || tip.endsWith("\n") ? "" : "\n";
+  return `${tip}${end}${added.map((line) => `${line}\n`).join("")}`;
+}
+
+/** Whether git no longer knows the worktree, or it lost its `.git`: a removal was cut and only the folder is left. Pure. */
+export function removalCut(input: { readonly registered: boolean; readonly dotGit: boolean }): boolean {
+  return !input.registered || !input.dotGit;
 }
 
 export interface AdoptionInput {

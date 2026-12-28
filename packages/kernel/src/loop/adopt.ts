@@ -1,32 +1,41 @@
 import { branchExists, git, gitOk } from "../git/git.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
-import { adoptions, type Adoption, type KernelCommit } from "../story/adopt.ts";
+import { adoptions, kernelMade, type Adoption, type KernelCommit } from "../story/adopt.ts";
 import { testsFingerprint } from "../story/integrity.ts";
 import type { StepRecord, TestsRecord } from "../story/steps.ts";
 import { discardLeftovers } from "./discard.ts";
 import { roundHolds } from "./fix.ts";
-import { checkStoryBranch, committedTests, restoreTests } from "./integrity.ts";
-import { storyCommits } from "./land.ts";
+import { checkIntegrity, checkStoryBranch, committedTests, restoreTests } from "./integrity.ts";
+import { runChecks } from "./green.ts";
+import { isAbandoned, storyCommits } from "./land.ts";
 import { startStory, type Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
-/** Whether the round of an unrecorded review commit holds on the worktree at that commit. */
-async function reviewHolds(context: StoryContext, clock: Clock, commit: string): Promise<boolean> {
+/** Puts the worktree on the commit, clean, for its checks to be done again; false when its tip is another commit. */
+async function checkedOut(context: StoryContext, clock: Clock, commit: string): Promise<boolean> {
   const worktree = context.names.worktree;
   if (!(await startStory(context, clock)).ok) return false;
   if ((await checkStoryBranch(context)).length > 0 || (await gitOk(["rev-parse", "HEAD"], worktree)) !== commit) return false;
   await discardLeftovers(context, clock);
   await restoreTests(context);
-  return roundHolds(context, commit);
+  return true;
+}
+
+/** Whether the checks of the green step pass on a commit that nothing shows the kernel made. */
+async function greenHolds(context: StoryContext, clock: Clock, commit: string): Promise<boolean> {
+  if (!(await checkedOut(context, clock, commit))) return false;
+  return (await checkIntegrity(context)).length === 0 && (await runChecks(context)).every((check) => check.ok);
 }
 
 /** The record of one adoption; undefined when the commit does not prove it. */
-async function recordOf(context: StoryContext, clock: Clock, adoption: Adoption): Promise<StepRecord | undefined> {
+async function recordOf(context: StoryContext, clock: Clock, adoption: Adoption, message: string): Promise<StepRecord | undefined> {
   const { target, config } = context;
   const { commit } = adoption;
   const base = { level: config.level, target };
-  if (adoption.step === "green") return { at: clock(), ...base, step: "green" };
-  if (adoption.step === "review_red" && !(await reviewHolds(context, clock, commit))) return undefined;
+  if (adoption.step === "green") {
+    return kernelMade(message) || (await greenHolds(context, clock, commit)) ? { at: clock(), ...base, step: "green" } : undefined;
+  }
+  if (adoption.step === "review_red" && !((await checkedOut(context, clock, commit)) && (await roundHolds(context, commit)))) return undefined;
   const files = await committedTests(context, commit);
   if (files === undefined) return undefined;
   const tests: TestsRecord = { fingerprint: testsFingerprint(files), commit };
@@ -42,11 +51,13 @@ export async function adoptCommits(context: StoryContext, clock: Clock): Promise
   if (!(await branchExists(root, names.storyBranch)) || !(await branchExists(root, names.integrationBranch))) return [];
   const commits: KernelCommit[] = [];
   for (const { sha } of await storyCommits(context)) {
+    if (await isAbandoned(context, sha)) continue;
     commits.push({ commit: sha, message: (await git(["log", "-1", "--format=%B", sha], root)).stdout });
   }
   const adopted: Adoption[] = [];
   for (const adoption of adoptions({ commits, steps: await readSteps(root), target })) {
-    const record = await recordOf(context, clock, adoption);
+    const message = commits.find((item) => item.commit === adoption.commit)?.message ?? "";
+    const record = await recordOf(context, clock, adoption, message);
     if (record === undefined) continue;
     await appendStep(root, record);
     adopted.push(adoption);

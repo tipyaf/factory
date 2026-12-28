@@ -10,8 +10,9 @@ import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
-import { hasStep, type StepRecord } from "../story/steps.ts";
-import { landedMerge, stateCommitMissing } from "../story/adopt.ts";
+import { parseWorktrees } from "../story/restart.ts";
+import { hasStep, liveSteps, type StepRecord } from "../story/steps.ts";
+import { abandonedTip, appendedRecords, landedMerge, removalCut, stateCommitMissing } from "../story/adopt.ts";
 import { reviewClosed } from "../story/review.ts";
 import { redBaseline } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type StoryCommit } from "../story/land.ts";
@@ -21,8 +22,14 @@ import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { exists, recorded } from "./util.ts";
+import { exists, isEntry, recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
+
+/** Whether the commit belongs to an attempt that a restart put aside, even one cut before it removed the branch. */
+export async function isAbandoned(context: StoryContext, sha: string): Promise<boolean> {
+  const from = abandonedTip(await readSteps(context.root), context.target);
+  return from !== undefined && (await git(["merge-base", "--is-ancestor", sha, from], context.root)).code === 0;
+}
 
 /** Commits of the story branch since the integration branch, oldest first, merges left out. */
 export async function storyCommits(context: StoryContext): Promise<StoryCommit[]> {
@@ -126,7 +133,9 @@ async function commitState(context: StoryContext, merged: string, contents: Read
     await gitOk(["read-tree", merged], root, env);
     for (const [file, content] of contents) {
       if (content === undefined) continue;
-      const blob = await writeBlob(root, scratch, content);
+      const there = file.endsWith(".jsonl") ? await git(["show", `${merged}:${file}`], root) : undefined;
+      const written = there?.code === 0 ? appendedRecords(there.stdout, content.toString("utf8")) : content;
+      const blob = await writeBlob(root, scratch, written);
       await gitOk(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], root, env);
     }
     const tree = await gitOk(["write-tree"], root, env);
@@ -150,6 +159,18 @@ async function removeWorktree(context: StoryContext): Promise<void> {
   await gitOk(["worktree", "remove", "--force", context.names.worktree], context.root);
 }
 
+/** Removes the worktree of a finished landing, also one that an earlier removal left in part. */
+async function removeLeftWorktree(context: StoryContext): Promise<void> {
+  const { root, names } = context;
+  const real = (path: string): Promise<string> => realpath(path).catch(() => path);
+  const listed = parseWorktrees(await gitOk(["worktree", "list", "--porcelain"], root));
+  const paths = await Promise.all(listed.map((entry) => real(entry.path)));
+  const registered = paths.includes(await real(names.worktree));
+  if (!removalCut({ registered, dotGit: await isEntry(join(names.worktree, ".git")) })) return removeWorktree(context);
+  await rm(names.worktree, { recursive: true, force: true });
+  await gitOk(["worktree", "prune"], root);
+}
+
 /**
  * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. Undefined when nothing
  * was missing. No check runs again (REQ-074/S-1).
@@ -163,27 +184,30 @@ export async function finishLanding(context: StoryContext, clock: Clock): Promis
     const [parents = "", subject = ""] = line.split("\t");
     return { parents: parents.split(" "), subject };
   });
-  if (!landedMerge(merges, target, storyTip)) return undefined;
+  if (!landedMerge(merges, target, storyTip) || (await isAbandoned(context, storyTip))) return undefined;
   const tip = await gitOk(["rev-parse", `refs/heads/${names.integrationBranch}`], root);
-  const recordedLanding = hasStep(await readSteps(root), target, "landed");
-  const tipSteps = await git(["show", `${tip}:${STEPS_FILE}`], root);
+  const shown = await git(["show", `${tip}:${STEPS_FILE}`], root);
+  const tipSteps = parseJsonLines<StepRecord>(shown.code === 0 ? shown.stdout : "");
+  const recordedHere = hasStep(await readSteps(root), target, "landed");
+  // The main checkout may be on a branch that lacks the records the integration tip already holds.
+  const recordedLanding = recordedHere || hasStep(liveSteps(tipSteps), target, "landed");
   const missing =
     !recordedLanding ||
     stateCommitMissing({
       target,
-      tipSteps: parseJsonLines<StepRecord>(tipSteps.code === 0 ? tipSteps.stdout : ""),
+      tipSteps,
       checklistAtTip: (await git(["cat-file", "-e", `${tip}:${checklistPath(target)}`], root)).code === 0,
       checklistWritten: await exists(join(root, checklistPath(target))),
     });
   const left = await exists(names.worktree);
-  if (!missing && !left) return undefined;
+  if (!missing && !left) return recordedHere ? undefined : { ok: true, detail: `already landed on ${names.integrationBranch}` };
   if (missing) {
     const scanned = await scanLanding(context);
     if (scanned.problems.length > 0) return { ok: false, problems: [...scanned.problems] };
     if (!recordedLanding) await recordLanded(context, clock, scanned.contents);
     await commitState(context, tip, scanned.contents);
   }
-  if (left) await removeWorktree(context);
+  if (left) await removeLeftWorktree(context);
   return { ok: true, detail: `landing on ${names.integrationBranch} finished` };
 }
 
