@@ -53,6 +53,8 @@ export interface ChildEntry {
   readonly pid: number;
   readonly startedAt: string;
   readonly output?: { readonly stdout: string; readonly stderr: string };
+  /** Absent until the process table was read after the spawn, and from an older `fx`. */
+  readonly start?: string;
 }
 
 export type EndReason = "done" | "no-progress" | "paused" | "cap" | "failed" | "stopped" | "lost";
@@ -196,13 +198,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function childOf(value: unknown): ChildEntry | undefined {
   if (!isRecord(value)) return undefined;
-  const { request, stage, argv, pid, startedAt, output } = value;
+  const { request, stage, argv, pid, startedAt, output, start } = value;
+  if (start !== undefined && typeof start !== "string") return undefined;
   if (typeof request !== "string" || !/^REQ-\d{3,}$/.test(request)) return undefined;
   if (typeof stage !== "string" || !(SCHEDULE_STAGES as readonly string[]).includes(stage)) return undefined;
   if (!Array.isArray(argv) || !argv.every((item): item is string => typeof item === "string")) return undefined;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
   if (typeof startedAt !== "string" || !isIsoTime(startedAt)) return undefined;
-  const child = { request, stage: stage as ScheduleStage, argv, pid, startedAt };
+  const child = { request, stage: stage as ScheduleStage, argv, pid, startedAt, ...(start === undefined ? {} : { start }) };
   if (output === undefined) return child;
   if (!isRecord(output)) return undefined;
   const { stdout, stderr } = output;

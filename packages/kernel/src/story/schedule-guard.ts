@@ -32,13 +32,32 @@ export function isGuarded(name: string, args: readonly string[]): boolean {
   return !(sub !== undefined && UNGUARDED_SUBCOMMANDS[name]?.has(sub) === true);
 }
 
+/** The living children listed in `children.json`, and the token of the scheduler that listed them. */
+export interface LeftChildren {
+  readonly token: string;
+  readonly living: readonly { readonly request: string; readonly pid: number }[];
+}
+
+function leftChildProblems(left: LeftChildren | undefined, token: string | undefined): GuardProblem[] {
+  const child = left?.living[0];
+  if (child === undefined || token === left?.token) return [];
+  return [
+    {
+      path: ".fx/scheduler/children.json",
+      line: 1,
+      code: "SCHEDULER_RUNNING",
+      message: `a child of a scheduler that died is still running (${child.request}, pid ${String(child.pid)}) and owns the main checkout: wait for it to end`,
+    },
+  ];
+}
+
 /** The problems that stop a guarded command, given the view of the lease and the token the process was started with. */
-export function guardVerdict(input: { readonly view: GuardView; readonly token: string | undefined }): GuardProblem[] {
+export function guardVerdict(input: { readonly view: GuardView; readonly token: string | undefined; readonly left?: LeftChildren | undefined }): GuardProblem[] {
   const { view, token } = input;
   switch (view.kind) {
     case "none":
     case "stale":
-      return [];
+      return leftChildProblems(input.left, token);
     case "unsafe":
       return view.problems.map(({ path, code, message }) => ({ path, line: 1, code, message }));
     case "live":
