@@ -79,11 +79,11 @@ export async function refsOf(root: string): Promise<Record<string, string>> {
   return { ...refs, HEAD: await git(["symbolic-ref", "HEAD"], root) };
 }
 
-/** The text of every file that git knows or would add. */
+/** The text of every file that git knows or would add, one character per byte: two files of other bytes never look the same. */
 export async function textsOf(root: string): Promise<Record<string, string>> {
   const names = (await git(["ls-files", "-co", "--exclude-standard"], root)).split("\n");
   const texts: Record<string, string> = {};
-  for (const name of [...new Set(names)].filter((item) => item !== "")) texts[name] = await readFile(join(root, name), "utf8").catch(() => "(missing)");
+  for (const name of [...new Set(names)].filter((item) => item !== "")) texts[name] = await readFile(join(root, name), "latin1").catch(() => "(missing)");
   return texts;
 }
 
@@ -97,7 +97,25 @@ export async function notOnce(root: string, path: string, expected: readonly str
   return expected.filter((line) => found.filter((item) => item === line).length !== 1);
 }
 
+/**
+ * A transport for `remote.origin.uploadpack` that answers, and leaves a process in a session of its own that keeps stderr open,
+ * as a shared ssh connection can. `left` gives the pid of that process, to add to the processes the test ends.
+ */
+export async function leavingTransport(root: string): Promise<{ readonly script: string; left(): Promise<number | undefined> }> {
+  const [script, log] = [join(root, "..", "leaving-transport"), join(root, "..", "left")];
+  const leave = `/usr/bin/perl -MPOSIX -e 'exit if fork; POSIX::setsid(); close STDIN; close STDOUT; open F, ">", $ARGV[0]; print F "$$\\n"; close F; sleep 60' '${log}'`;
+  await writeFile(script, `#!/bin/sh\n${leave}\nexec '${realGit()}' upload-pack "$@"\n`, { mode: 0o755 });
+  return {
+    script,
+    async left() {
+      const text = await readFile(log, "utf8").catch(() => "");
+      return text.endsWith("\n") ? Number(text) : undefined;
+    },
+  };
+}
+
 /** Which calls of `git` a script is about, as patterns of the shell on its arguments. */
+export const FETCH = '*" fetch "*';
 export const MERGE = '*" merge "*';
 export const CHECKOUT_GATES = '*" checkout "*gates.jsonl*';
 

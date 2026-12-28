@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { exists } from "../../../src/loop/util.ts";
-import { CHECKOUT_GATES, linesOf, MERGE, notOnce, onCall, scriptedGit, SYNC_FOLDER, withOrigin } from "../../support/origin-repo.ts";
+import { CHECKOUT_GATES, FETCH, linesOf, MERGE, notOnce, onCall, scriptedGit, SYNC_FOLDER, withOrigin } from "../../support/origin-repo.ts";
 import { output } from "../../support/schedule-guard.ts";
 import { age, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { gateLine, put, stepLine, text } from "../../support/schedule-state.ts";
@@ -173,6 +173,27 @@ describe("fx state sync that is killed", () => {
         await world.reset();
         await put(root, seenFile, seen);
       }
+
+      // The scheduler already waits for the sync when it is killed, right after its merge; no earlier run remembers a line.
+      await rm(join(root, seenFile));
+      const [hold, held] = [join(root, "..", "hold"), join(root, "..", "held")];
+      await writeFile(hold, "");
+      const late = await scriptedGit(join(root, "..", "late-git"), {
+        before: onCall(FETCH, `touch '${held}'; while [ -e '${hold}' ]; do sleep 0.1; done`),
+        after: onCall(MERGE, "kill -9 $PPID"),
+      });
+      await withProcesses(async (processes) => {
+        const sync = processes.start(["state", "sync"], root, late);
+        await until("the held fetch", async () => ((await exists(held)) ? true : undefined));
+        const scheduler = processes.start(["schedule", "run", "--max-starts", "1"], root, NO_CLAUDE);
+        await until("the wait for the sync", () => Promise.resolve(scheduler.output().includes("waiting for pid") ? true : undefined));
+        await rm(hold);
+        expect((await endWithin(sync, performance.now(), 60_000)).signal, sync.output()).toBe("SIGKILL");
+        const end = await endWithin(scheduler, performance.now(), 60_000);
+        expect(scheduler.output()).not.toContain("started ");
+        expect(end, scheduler.output()).toEqual({ code: 0, signal: null });
+        await expectSynced(root, world, "killed while the scheduler waited");
+      });
     });
   });
 

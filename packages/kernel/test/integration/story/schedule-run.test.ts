@@ -761,6 +761,37 @@ describe("runSchedule: main after a merge on GitHub", () => {
       await expectMoved(root, target, before, local);
     });
   });
+
+  it("REQ-074/S-6/AC-1 a committed checklist that origin changed does not stop the move, and a staged spec with the text of origin stays", async () => {
+    const list = "format: 1\nstage: build\ntarget: REQ-010/S-1\nitems: []\n";
+    const cases = [
+      { path: ".factory/requests/REQ-010/checklists/build-S-1.yaml", committed: list, ahead: `${list}# amended\n` },
+      { path: ".factory/requests/REQ-010/breakdown.md", committed: undefined, ahead: "# Breakdown\n" },
+    ];
+    for (const { path, committed, ahead } of cases) {
+      await withRunRepo(async ({ root }) => {
+        if (committed !== undefined) await put(root, path, committed);
+        await toPr(root, "REQ-010");
+        await git(["add", "-A"], root);
+        await git(["commit", "-q", "-m", "all committed"], root);
+        const origin = await withOrigin(root);
+        const target = await origin.advance({ [path]: ahead });
+        if (committed === undefined) {
+          await put(root, path, ahead);
+          await git(["add", path], root);
+        }
+        const h = fakePorts(root, { onSpawn: toPrAtOnce(root) });
+
+        const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, h.print);
+
+        expect.soft(result.problems, path).toEqual([]);
+        expect.soft(result.outcome, path).toBe("idle");
+        expect.soft(commitOf(root), path).toBe(target);
+        expect.soft(await text(root, path).catch(() => "(missing)"), path).toBe(ahead);
+        expect.soft(await git(["status", "--porcelain", "--", path], root), path).toBe("");
+      });
+    }
+  });
 });
 
 describe("runSchedule: a checkout that is not behind", () => {
