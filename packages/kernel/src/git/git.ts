@@ -116,6 +116,8 @@ function run(args: readonly string[], cwd: string, env: Readonly<Record<string, 
   }));
 }
 
+const DRAIN_MS = 500;
+
 function runGroup(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, signal: AbortSignal, deadline?: number): Promise<GitResult> {
   return gated(() => new Promise((resolve) => {
     if (signal.aborted) {
@@ -126,6 +128,7 @@ function runGroup(args: readonly string[], cwd: string, env: Readonly<Record<str
     let stdout = "";
     let stderr = "";
     let cut = "";
+    let drain: NodeJS.Timeout | undefined;
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
     });
@@ -148,14 +151,24 @@ function runGroup(args: readonly string[], cwd: string, env: Readonly<Record<str
     const timer = deadline === undefined ? undefined : setTimeout(kill, Math.max(1, deadline - Date.now()), "no answer before the deadline");
     const settle = (result: GitResult): void => {
       clearTimeout(timer);
+      clearTimeout(drain);
       signal.removeEventListener("abort", abort);
       resolve(result);
     };
     child.once("error", (error) => {
       settle({ code: 1, stdout, stderr: error.message });
     });
-    child.once("close", (code) => {
+    const end = (code: number | null): void => {
       settle({ code: cut === "" ? (code ?? 1) : 1, stdout, stderr: cut === "" ? stderr : cut });
+    };
+    child.once("close", end);
+    // A process that left the group may keep the pipes open: git has ended, so only what it wrote is waited for.
+    child.once("exit", (code) => {
+      drain = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        end(code);
+      }, DRAIN_MS);
     });
   }));
 }

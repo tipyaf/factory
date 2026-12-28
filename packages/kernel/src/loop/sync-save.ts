@@ -16,21 +16,24 @@ export type SyncFolder = { readonly state: "none" } | { readonly state: "dead" }
 
 export const isRecordFile = (path: string): boolean => isStateFile(path) && path.endsWith(".jsonl");
 
-export const readIfAny = (path: string): Promise<string | undefined> =>
-  readFile(path, "utf8").catch((error: unknown) => {
+/** Records are text; any other file is read byte for byte, so that other bytes never look like the same text. */
+export const encodingOf = (path: string): "utf8" | "latin1" => (isRecordFile(path) ? "utf8" : "latin1");
+
+export const readIfAny = (path: string, encoding: BufferEncoding): Promise<string | undefined> =>
+  readFile(path, encoding).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   });
 
 export async function headText(root: string, revision: string, path: string): Promise<string | undefined> {
-  const result = await git(["show", `${revision}:${path}`], root);
+  const result = await git(["show", `${revision}:${path}`], root, {}, undefined, encodingOf(path));
   return result.code === 0 ? result.stdout : undefined;
 }
 
-async function writeRenamed(path: string, text: string): Promise<void> {
+async function writeRenamed(path: string, text: string, encoding: BufferEncoding = "utf8"): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${String(process.pid)}.tmp`;
-  await writeFile(temporary, text, { mode: 0o600 });
+  await writeFile(temporary, text, { encoding, mode: 0o600 });
   await rename(temporary, path);
 }
 
@@ -53,7 +56,7 @@ export async function syncFolder(root: string): Promise<SyncFolder> {
   const info = await lstat(join(root, FOLDER)).catch(() => undefined);
   if (info === undefined) return { state: "none" };
   if (!info.isDirectory() || info.uid !== (process.getuid?.() ?? info.uid)) throw new Error(`${FOLDER} is not a folder of this user`);
-  const owner = ownerOf((await readIfAny(join(root, OWNER))) ?? "");
+  const owner = ownerOf((await readIfAny(join(root, OWNER), "utf8")) ?? "");
   if (owner === undefined || owner.pid === process.pid) return { state: "dead" };
   const [living] = await livingHolders([owner], processAlive);
   return living === undefined ? { state: "dead" } : { state: "running", pid: living.pid };
@@ -78,7 +81,7 @@ export async function claimSync(root: string): Promise<boolean> {
 }
 
 export async function saveFile(root: string, path: string, text: string): Promise<void> {
-  await writeRenamed(join(root, FILES, path), text);
+  await writeRenamed(join(root, FILES, path), text, encodingOf(path));
 }
 
 export async function removeSync(root: string): Promise<void> {
@@ -108,14 +111,14 @@ export async function restoreSync(root: string): Promise<void> {
   await writeRenamed(join(root, OWNER), await ownerText());
   await healRecords(root);
   for (const path of await savedPaths(root)) {
-    const saved = await readFile(join(root, FILES, path), "utf8");
-    const current = await readIfAny(join(root, path));
+    const saved = await readFile(join(root, FILES, path), encodingOf(path));
+    const current = await readIfAny(join(root, path), encodingOf(path));
     let text: string | undefined;
     if (isRecordFile(path)) text = current === undefined ? saved : withMissingLines(current, saved);
     else if (current === undefined || current === (await headText(root, "HEAD", path))) text = saved;
     if (text === undefined || text === current) continue;
     await mkdir(dirname(join(root, path)), { recursive: true });
-    await writeFile(join(root, path), text);
+    await writeFile(join(root, path), text, encodingOf(path));
   }
   await removeSync(root);
 }

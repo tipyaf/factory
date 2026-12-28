@@ -18,7 +18,7 @@ export async function hasOrigin(root: string): Promise<boolean> {
 export async function fetchMain(root: string, mainBranch: string, signal: AbortSignal): Promise<string | undefined> {
   const own = process.env["GIT_SSH_COMMAND"] !== undefined || process.env["GIT_SSH"] !== undefined || (await git(["config", "--get", "core.sshCommand"], root)).code === 0;
   const env = { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never", ...(own ? {} : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }) };
-  const args = ["-c", "remote.origin.followRemoteHEAD=never", "fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const args = ["-c", "remote.origin.followRemoteHEAD=never", "fetch", "--quiet", "--refmap=", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance"];
   const refspec = `+refs/heads/${mainBranch}:refs/remotes/origin/${mainBranch}`;
   const result = await git([...args, "origin", refspec], root, env, Date.now() + FETCH_MS, "utf8", signal);
   return result.code === 0 ? undefined : result.stderr.trim().replace(/\s*\n\s*/g, " ");
@@ -32,19 +32,25 @@ export async function behindMain(root: string, mainBranch: string): Promise<bool
 }
 
 /** The folder of the running kernel relative to the checkout; undefined when it is outside. */
-async function kernelFolder(root: string): Promise<string | undefined> {
+export async function kernelFolder(root: string): Promise<string | undefined> {
   const folder = relative(await realpath(root), await realpath(fileURLToPath(new URL("../../", import.meta.url))));
   return folder === ".." || folder.startsWith(`..${sep}`) ? undefined : folder;
 }
 
-export type Move = { readonly ok: true; readonly newKernel: boolean } | { readonly ok: false; readonly problems: readonly ResultProblem[] };
+export async function headOf(root: string): Promise<string> {
+  return gitOk(["rev-parse", "HEAD"], root);
+}
 
-/** Moves the checkout to the fetched main branch with the sync of `fx state sync`. */
-export async function moveMain(root: string, mainBranch: string): Promise<Move> {
-  const before = await gitOk(["rev-parse", "HEAD"], root);
-  const folder = await kernelFolder(root);
+/** Whether `HEAD` has, since `before`, changed a file of the running kernel in `folder`. */
+export async function newKernelSince(root: string, before: string, folder: string): Promise<boolean> {
+  const head = await headOf(root);
+  if (head === before) return false;
+  const changed = (await gitOk(["diff", "--name-only", "--no-renames", "-z", before, head], root)).split("\0").filter((path) => path !== "");
+  return changesKernel(changed, folder);
+}
+
+/** Moves the checkout to the fetched main branch with the sync of `fx state sync`; its problems when it refuses. */
+export async function moveMain(root: string, mainBranch: string): Promise<readonly ResultProblem[]> {
   const outcome = await syncState(root, mainBranch, { fetched: true });
-  if (!outcome.ok) return { ok: false, problems: outcome.problems };
-  const changed = (await gitOk(["diff", "--name-only", "--no-renames", "-z", before, outcome.head], root)).split("\0").filter((path) => path !== "");
-  return { ok: true, newKernel: folder !== undefined && changesKernel(changed, folder) };
+  return outcome.ok ? [] : outcome.problems;
 }

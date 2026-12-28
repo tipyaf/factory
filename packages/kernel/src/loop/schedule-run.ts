@@ -45,7 +45,7 @@ import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type 
 import { processAlive } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
 import { readTickInput } from "./schedule-tick.ts";
-import { behindMain, fetchMain, hasOrigin, moveMain } from "./schedule-main.ts";
+import { behindMain, fetchMain, hasOrigin, headOf, kernelFolder, moveMain, newKernelSince } from "./schedule-main.ts";
 import { lookAtState, type StateLook } from "./seen-lines.ts";
 import { restoreSync, syncFolder } from "./sync-save.ts";
 
@@ -86,6 +86,18 @@ function failedChild(error: unknown): Child {
 
 function isStage(value: string | undefined): value is ScheduleStage {
   return (SCHEDULE_STAGES as readonly string[]).includes(value ?? "");
+}
+
+/** The kernel folder in this checkout and the commit its code was loaded from. */
+interface LoadedKernel {
+  readonly folder: string;
+  readonly head: string;
+}
+
+/** Undefined when the running kernel is outside the checkout. */
+async function loadedKernel(root: string): Promise<LoadedKernel | undefined> {
+  const folder = await kernelFolder(root);
+  return folder === undefined ? undefined : { folder, head: await headOf(root) };
 }
 
 class Scheduler {
@@ -130,13 +142,15 @@ class Scheduler {
   private readonly ports: Ports;
   private readonly print: (line: string) => void;
   private readonly lease: HeldLease;
+  private readonly loaded: LoadedKernel | undefined;
 
-  constructor(root: string, options: RunOptions, ports: Ports, print: (line: string) => void, lease: HeldLease) {
+  constructor(root: string, options: RunOptions, ports: Ports, print: (line: string) => void, lease: HeldLease, loaded: LoadedKernel | undefined) {
     this.root = root;
     this.options = options;
     this.ports = ports;
     this.print = print;
     this.lease = lease;
+    this.loaded = loaded;
     this.lastRenew = ports.now();
     this.accepting = options.acceptState === true;
   }
@@ -208,15 +222,21 @@ class Scheduler {
     return { outcome, started: this.started, ended: this.ended, pausedUntil: this.pausedUntil, problems, plan: this.plan };
   }
 
+  /** Puts back what a dead sync saved; false while a sync runs. */
+  private async restoreDeadSync(): Promise<boolean> {
+    const { state } = await syncFolder(this.root);
+    if (state === "dead") await restoreSync(this.root);
+    return state !== "running";
+  }
+
+  private async newKernel(): Promise<boolean> {
+    return this.loaded !== undefined && (await newKernelSince(this.root, this.loaded.head, this.loaded.folder));
+  }
+
   /** Before any record is read: waits for a sync that runs, and puts back what a dead one saved. */
   private async settleSync(): Promise<ScheduleResult | undefined> {
     for (;;) {
-      const folder = await syncFolder(this.root);
-      if (folder.state === "none") return undefined;
-      if (folder.state === "dead") {
-        await restoreSync(this.root);
-        return undefined;
-      }
+      if (await this.restoreDeadSync()) return (await this.newKernel()) ? this.finish("updated", [], false) : undefined;
       await this.keepLease();
       if (await this.stopping()) return this.finishStop([]);
       await this.ports.sleep(WAKE_MS);
@@ -267,14 +287,18 @@ class Scheduler {
 
   /** At a tick: moves a checkout that is behind when nothing else runs, and fetches again when a minute has passed. */
   private async keepMain(quiet: boolean): Promise<ScheduleResult | undefined> {
-    if (!this.origin) return undefined;
-    this.behind = await behindMain(this.root, this.mainBranch);
+    this.behind = this.origin && (await behindMain(this.root, this.mainBranch));
     if (this.behind && quiet) {
-      const moved = await moveMain(this.root, this.mainBranch);
-      if (!moved.ok) return this.finish("refused", moved.problems, false);
-      if (moved.newKernel) return this.finish("updated", [], false);
+      const problems = await moveMain(this.root, this.mainBranch);
+      if (problems.length > 0) return this.finish("refused", problems, false);
       this.behind = false;
     }
+    // The move, or a sync of a person, may have brought new code: nothing starts on it.
+    if (await this.newKernel()) {
+      if (quiet) return this.finish("updated", [], false);
+      this.behind = true;
+    }
+    if (!this.origin) return undefined;
     if (this.fetching === undefined && this.now() - this.lastFetch >= FETCH_EVERY_MS) void this.startFetch();
     return undefined;
   }
@@ -469,12 +493,19 @@ class Scheduler {
 
   /** One tick: reads the world, plans, starts what the plan says. */
   private async tick(): Promise<ScheduleResult | undefined> {
+    // Listed before the sync folder is looked at: a sync that is gone from the list has left its folder if it was killed.
+    const commands = await this.commands();
+    if (!(await this.restoreDeadSync())) {
+      this.noteWaits(commands.persons);
+      this.needRead = true;
+      await this.waitStep();
+      return undefined;
+    }
     const first = !this.hasTicked;
     this.hasTicked = true;
     this.needRead = false;
     this.wakeAt = undefined;
     this.lastRead = this.now();
-    const commands = await this.commands();
     const quiet = this.live.length === 0 && commands.problems.length === 0 && commands.persons.length === 0;
     const look = quiet ? await this.lookAtRecords() : undefined;
     if (look !== undefined && look.problems.length > 0) return this.finish("refused", look.problems, false);
@@ -564,7 +595,8 @@ class Scheduler {
       this.halt = commands.problems;
       return "stop";
     }
-    if (commands.persons.length > 0) {
+    // a sync that was killed since the tick read the records left them without its saved lines
+    if (commands.persons.length > 0 || (await syncFolder(this.root)).state !== "none") {
       this.needRead = true;
       return "stop";
     }
@@ -763,9 +795,11 @@ class Scheduler {
 
 /** `fx schedule run`: takes the lease and starts, one tick after another, what the plan says, until nothing can start (REQ-033/S-9). */
 export async function runSchedule(root: string, options: RunOptions, ports: Ports, print: (line: string) => void): Promise<ScheduleResult> {
+  // Read before the lease: a sync that another command runs may move HEAD at any time after.
+  const loaded = await loadedKernel(root);
   const acquired = await acquireLease(root, ports.hooks);
   if (!acquired.ok) {
     return { outcome: "refused", started: [], ended: [], pausedUntil: null, problems: acquired.problems.map(lockProblem), plan: null };
   }
-  return new Scheduler(root, options, ports, print, acquired.lease).run();
+  return new Scheduler(root, options, ports, print, acquired.lease, loaded).run();
 }

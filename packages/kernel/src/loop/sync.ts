@@ -5,7 +5,7 @@ import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { isStateFile, mergedRecords, planSync, specStays, syncDirty, syncRestored, withMissingLines } from "../story/sync.ts";
-import { claimSync, headText, healRecords, isRecordFile, readIfAny, removeSync, restoreSync, saveFile, syncFolder } from "./sync-save.ts";
+import { claimSync, encodingOf, headText, healRecords, isRecordFile, readIfAny, removeSync, restoreSync, saveFile, syncFolder } from "./sync-save.ts";
 import { changedFiles, filesUnder } from "./worktree.ts";
 
 export interface MergedRecords {
@@ -26,7 +26,7 @@ type Texts = Record<string, string>;
 async function stateTexts(root: string): Promise<Texts> {
   const texts: Texts = {};
   for (const path of (await filesUnder(root, ".factory")).filter(isStateFile)) {
-    const text = await readFile(join(root, path), "utf8").catch(() => undefined);
+    const text = await readFile(join(root, path), encodingOf(path)).catch(() => undefined);
     if (text !== undefined) texts[path] = text;
   }
   return texts;
@@ -34,13 +34,13 @@ async function stateTexts(root: string): Promise<Texts> {
 
 async function write(root: string, path: string, text: string): Promise<void> {
   await mkdir(dirname(join(root, path)), { recursive: true });
-  await writeFile(join(root, path), text);
+  await writeFile(join(root, path), text, encodingOf(path));
 }
 
 /** git cannot run after a signal: what was replaced is put back from memory. */
 async function putBackOnStop(root: string, originals: Texts): Promise<void> {
   for (const [path, text] of Object.entries(originals)) {
-    const current = await readIfAny(join(root, path));
+    const current = await readIfAny(join(root, path), encodingOf(path));
     await write(root, path, isRecordFile(path) && current !== undefined ? withMissingLines(current, text) : text);
   }
   await removeSync(root);
@@ -52,6 +52,28 @@ interface Attempt {
   readonly again: boolean;
 }
 
+interface Refusal {
+  readonly command: string;
+  readonly stderr: string;
+}
+
+async function refusal(root: string, args: readonly string[]): Promise<Refusal | undefined> {
+  const result = await git(args, root);
+  return result.code === 0 ? undefined : { command: `git ${args.join(" ")}`, stderr: result.stderr.trim() };
+}
+
+/** Takes the local version of `path` out of the way of the move. */
+async function takeAway(root: string, path: string, committed: boolean): Promise<Refusal | undefined> {
+  if (committed) return refusal(root, ["checkout", "HEAD", "--", path]);
+  // a staged file must leave the index too, or git keeps it out of the checkout
+  if ((await git(["ls-files", "--error-unmatch", "--", path], root)).code === 0) {
+    const refused = await refusal(root, ["rm", "--cached", "--force", "--quiet", "--", path]);
+    if (refused !== undefined) return refused;
+  }
+  await rm(join(root, path), { force: true });
+  return undefined;
+}
+
 const done = (outcome: SyncOutcome): Attempt => ({ outcome, again: false });
 
 async function attempt(root: string, mainBranch: string): Promise<Attempt> {
@@ -61,7 +83,7 @@ async function attempt(root: string, mainBranch: string): Promise<Attempt> {
   const remote: Record<string, string | undefined> = {};
   const head: Record<string, string | undefined> = {};
   for (const path of changed.filter((item) => !isStateFile(item))) {
-    texts[path] = await readFile(join(root, path), "utf8").catch(() => undefined);
+    texts[path] = await readFile(join(root, path), encodingOf(path)).catch(() => undefined);
     remote[path] = await headText(root, target, path);
     head[path] = await headText(root, "HEAD", path);
   }
@@ -70,8 +92,10 @@ async function attempt(root: string, mainBranch: string): Promise<Attempt> {
   const states = await stateTexts(root);
   for (const [path, text] of Object.entries(states)) {
     remote[path] = await headText(root, target, path);
-    // a committed checklist that the move leaves alone stays as it is
-    if (!isRecordFile(path) && remote[path] !== undefined && specStays(path, text, await headText(root, "HEAD", path), remote[path])) Reflect.deleteProperty(states, path);
+    if (isRecordFile(path)) continue;
+    // a committed checklist is git's to move; one that the move leaves alone stays as it is
+    const committed = await headText(root, "HEAD", path);
+    if (text === committed || (remote[path] !== undefined && specStays(path, text, committed, remote[path]))) Reflect.deleteProperty(states, path);
   }
   const problems = planSync({ local: states, remote });
   if (problems.length > 0) return done({ ok: false, problems });
@@ -89,11 +113,12 @@ async function attempt(root: string, mainBranch: string): Promise<Attempt> {
   /** The text of a record file with the lines that are new in the checkout. */
   const withNew = async (path: string, text: string, ignored?: string): Promise<string> => {
     if (!isRecordFile(path)) return text;
-    const found = withMissingLines(text, (await readIfAny(join(root, path))) ?? "", ignored);
+    const found = withMissingLines(text, (await readIfAny(join(root, path), encodingOf(path))) ?? "", ignored);
     if (found !== text) seen.added = true;
     return found;
   };
   const heads: Record<string, string | undefined> = {};
+  let refused: Refusal | undefined;
   for (const path of paths) {
     heads[path] = await headText(root, "HEAD", path);
     const text = originals[path] ?? "";
@@ -102,10 +127,10 @@ async function attempt(root: string, mainBranch: string): Promise<Attempt> {
       originals[path] = found;
       await saveFile(root, path, found);
     }
-    if (heads[path] === undefined) await rm(join(root, path), { force: true });
-    else await gitOk(["checkout", "HEAD", "--", path], root);
+    refused = await takeAway(root, path, heads[path] !== undefined);
+    if (refused !== undefined) break;
   }
-  const forwarded = await git(["merge", "--ff-only", "--quiet", target], root);
+  refused ??= await refusal(root, ["merge", "--ff-only", "--quiet", target]);
   const local: Texts = { ...originals };
   const merged: MergedRecords[] = [];
   const records = Object.fromEntries(Object.entries(originals).filter(([path]) => isStateFile(path)));
@@ -116,7 +141,7 @@ async function attempt(root: string, mainBranch: string): Promise<Attempt> {
   const kept = syncRestored(local, remote);
   await writing(
     (async () => {
-      if (forwarded.code === 0) {
+      if (refused === undefined) {
         for (const path of kept) await write(root, path, await withNew(path, local[path] ?? ""));
       } else {
         for (const path of paths) await write(root, path, await withNew(path, originals[path] ?? "", heads[path]));
@@ -124,10 +149,10 @@ async function attempt(root: string, mainBranch: string): Promise<Attempt> {
       await removeSync(root);
     })().then(keepStates),
   );
-  if (forwarded.code !== 0) {
+  if (refused !== undefined) {
     // a record file that did not exist before is new too
     const appeared = Object.keys(await stateTexts(root)).some((path) => isRecordFile(path) && !Object.hasOwn(originals, path) && !Object.hasOwn(states, path));
-    return { outcome: failed("SYNC_NOT_FAST_FORWARD", `git merge --ff-only ${target} failed: ${forwarded.stderr.trim()}`), again: seen.added || appeared };
+    return { outcome: failed("SYNC_NOT_FAST_FORWARD", `${refused.command} failed: ${refused.stderr}`), again: seen.added || appeared };
   }
   return done({ ok: true, head: await gitOk(["rev-parse", "HEAD"], root), kept, merged });
 }
