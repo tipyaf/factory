@@ -9,6 +9,7 @@ import { readLoopConfig } from "../story/config.ts";
 import { hostFolder } from "../story/host-tests.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
+import { gated, keepGroup } from "../engine/running.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
@@ -30,8 +31,10 @@ const EXIT_GRACE_MS = 200;
  * output, the process group is ended above it and when the command ends, and a command ended by a signal exits above 128.
  */
 export function spawnCommand(command: string, args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>, timeoutMs?: number, limit?: number): Promise<CommandResult> {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], detached: timeoutMs !== undefined || limit !== undefined, ...(env === undefined ? {} : { env }) });
+  return gated(() => new Promise((resolve) => {
+    const detached = timeoutMs !== undefined || limit !== undefined;
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], detached, ...(env === undefined ? {} : { env }) });
+    if (detached) keepGroup(child);
     let timedOut = false;
     let overLimit = false;
     const endGroup = (): void => {
@@ -90,7 +93,7 @@ export function spawnCommand(command: string, args: readonly string[], cwd: stri
     child.on("close", (code, signal) => {
       finish(exitCode(code, signal));
     });
-  });
+  }));
 }
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";

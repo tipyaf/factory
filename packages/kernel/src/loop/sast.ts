@@ -20,6 +20,7 @@ import {
 import { applySastBaseline, SAST_BASELINE_FILE, sastFindingText, type SastBaselineResult } from "../check/sast-baseline.ts";
 import { git } from "../git/git.ts";
 import type { Problem } from "../spec/read.ts";
+import { keepGroup } from "../engine/running.ts";
 
 export interface SastInput {
   readonly root: string;
@@ -105,6 +106,7 @@ type Output = { readonly stdout: string; readonly stderr: string; readonly code:
 function runGroup(program: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, timeoutMs: number): Promise<Output> {
   return new Promise((resolve) => {
     const child = spawn(program, args, { cwd, env: { ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    keepGroup(child);
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let timedOut = false;

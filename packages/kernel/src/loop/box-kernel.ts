@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import type net from "node:net";
 import { join } from "node:path";
+import { gated, keepGroup } from "../engine/running.ts";
 import { AUDIT_ALLOW_FILE, auditProblems } from "../check/audit.ts";
 import type { KernelCheck } from "../check/box-checks.ts";
 import { auditSandbox } from "../check/box-install.ts";
@@ -55,7 +56,7 @@ interface Ran {
 
 /** Runs `file` in its own process group, and kills the group at the time limit or when the output is too long. */
 function runBounded(file: string, args: readonly string[], options: RunOptions): Promise<Ran> {
-  return new Promise((resolve, reject) => {
+  return gated(() => new Promise((resolve, reject) => {
     const child: ChildProcess = spawn(file, args, {
       cwd: options.cwd,
       env: options.env,
@@ -66,6 +67,7 @@ function runBounded(file: string, args: readonly string[], options: RunOptions):
         options.capture === "stderr" ? "pipe" : "ignore",
       ],
     });
+    keepGroup(child);
     const chunks: Buffer[] = [];
     let length = 0;
     let timedOut = false;
@@ -103,7 +105,7 @@ function runBounded(file: string, args: readonly string[], options: RunOptions):
     // A process that ends before it has read its input is judged by its exit code.
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(options.input);
-  });
+  }));
 }
 
 class GitFailure extends Error {

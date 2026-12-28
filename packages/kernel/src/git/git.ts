@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
+import { gated } from "../engine/running.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { gitSafetyArgs, nestedRepoProblems, worktreeGitProblems, worktreeOf, type DotGitEntry } from "../story/worktree-git.ts";
@@ -105,12 +106,12 @@ async function nestedGitPaths(worktree: string): Promise<string[]> {
 
 function run(args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, deadline?: number, encoding: BufferEncoding = "utf8"): Promise<GitResult> {
   const limit = deadline === undefined ? {} : { timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" as const };
-  return new Promise((resolve) => {
+  return gated(() => new Promise((resolve) => {
     execFile("git", [...args], { cwd, env: { ...process.env, ...env }, encoding, maxBuffer: 64 * 1024 * 1024, ...limit }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, stdout, stderr });
     });
-  });
+  }));
 }
 
 /** Runs git and returns its trimmed output; throws when it fails. */
