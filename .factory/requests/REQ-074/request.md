@@ -22,7 +22,7 @@ Every state here is computed from commits, processes and records. None is declar
 ## Scope
 - S-1: work that is committed but not recorded is adopted, never paid again.
 - S-2: an `fx` command that receives a signal ends what it started.
-- S-3: a child whose end nobody saw is `lost`, not `failed`, and is started once more; an accepted amendment ends a block.
+- S-3: a child whose end nobody saw is `lost`, not `failed`, and is started once more.
 - S-4: a live process keeps its lease; only a holder proven dead loses it.
 - S-5: a torn last line is repaired, records that disappear stop the scheduler, and a tick reads the records once.
 - S-6: the scheduler keeps `main` up to date, and refuses to start when it cannot.
@@ -37,7 +37,7 @@ Every state here is computed from commits, processes and records. None is declar
 - A start at login (launchd, systemd): a person starts the service.
 - Taking an `acceptance_fix` commit again: its check costs nothing.
 - The security and probe lines that a new request lacks: REQ-076.
-- Follow-up requests: the cost of an agent run that is cut, and the temporary folders it leaves; `fx` committing `checklists/acceptance.yaml`.
+- Follow-up requests: a block that stays after an accepted `fx spec amend`; the cost of an agent run that is cut, and the temporary folders it leaves; `fx` committing `checklists/acceptance.yaml`.
 
 ## Stories
 - S-1 — Committed work is adopted, never paid again
@@ -73,14 +73,14 @@ Every state here is computed from commits, processes and records. None is declar
 | 4. stop in a build and a spec stage | the engine of a spec stage was alive 15 s after the stop; the build left nothing | S-2 |
 | 5. window closed; scheduler killed | closed: nothing left alive. Killed: the child passed alone and was recorded `failed` | S-3 |
 | 6. branch ahead of GitHub after the pull request | one state commit | S-8 |
-| 7. plan before and after `fx state sync`, after the merge | **not run yet**: the result is to be written here | S-6, S-8 |
+| 7. plan before and after `fx state sync`, after the merge | `wait: merge` until a person ran `fx state sync`, then `delivered` | S-6 |
 | 8. cost of a tick | about 17 s of processor time each minute | S-5 |
 | 9. waits for a person | exit 0 each time | S-7 |
 
-Also seen: a request stayed blocked after an accepted amendment (S-3); command files of stopped children stayed (S-2); `checklists/acceptance.yaml` was not committed (follow-up). The verifier passed a story and later refused a changed text of it, rightly: a note only, no criterion.
+Also seen: a request stayed blocked after an accepted amendment (follow-up; the service of S-7 tells a person); command files of stopped children stayed (S-2); `checklists/acceptance.yaml` was not committed (follow-up); the record of the end of the `pr` stage stayed local, which is harmless (S-6). The verifier passed a story and later refused a changed text of it, rightly: a note only, no criterion.
 
 **Facts measured on `main` `4f49eeb7`** (2026-12-26, macOS):
-- `core import` is refused on the real records: line 3522 of `steps.jsonl` has a time without milliseconds, written by hand. Records are never rewritten. Lot 3.6 (the pull request of REQ-066) makes the core accept that form, not this lot; S-7 needs it on `main`.
+- `core import` is refused on the real records: line 3522 of `steps.jsonl` has a time without milliseconds, written by hand. Records are never rewritten. Lot 3.6 (the pull request of REQ-066) makes the core accept that form, not this lot; S-7 needs it on `main`. It is there since (`07b538f0`).
 - 36 of 3,522 lines of `steps.jsonl` and 43 of 1,764 of `gates.jsonl` are earlier than the line before: a union sorted by time changes the order of `main` (S-6).
 - One reading of the plan took 11 seconds of processor time for 64 requests, on a busy Mac. This is why S-7 does not start the scheduler more often than it must.
 - `process.execve` of Node 26.14 keeps the pid (S-7).
