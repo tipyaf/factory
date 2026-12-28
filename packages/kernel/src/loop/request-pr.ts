@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { problem } from "../spec/common.ts";
 import { git, gitOk } from "../git/git.ts";
@@ -10,9 +11,10 @@ import { nodeFs } from "../cli/node-fs.ts";
 import { gateStatus } from "../gate/run.ts";
 import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import type { StepRecord } from "../story/steps.ts";
 import { readRunRecords } from "../state/runs.ts";
 import { readLoopConfig } from "../story/config.ts";
-import { prBody, prDecision, type PrStory } from "../story/pr-body.ts";
+import { listedPrs, mergedPr, openPrs, prBody, prDecision, type ListedPr, type OpenPrs, type PrStory } from "../story/pr-body.ts";
 import { addedDependencies, type AddedResult } from "../check/added-dependencies.ts";
 import { workflowProblems } from "../check/box-ci.ts";
 import { requestStories } from "./amend.ts";
@@ -20,6 +22,8 @@ import { commitStateRecords, sameHeads, scannedDiff, type StateCommitOutcome } f
 import { runCommand } from "./story-tests.ts";
 
 const LOCKFILE = "pnpm-lock.yaml";
+const LATE_MS = 10_000;
+const POLL_MS = 1_000;
 
 export type RequestPrOutcome =
   | { readonly ok: true; readonly url: string; readonly head: string; readonly already: boolean; readonly state?: StateCommitOutcome }
@@ -45,6 +49,20 @@ async function prStories(root: string, request: string, ref: string): Promise<Pr
 
 function failed(code: string, output: string): RequestPrOutcome {
   return { ok: false, problems: [problem(code, output.trim(), 1)], output };
+}
+
+interface PrToPublish {
+  readonly request: string;
+  readonly level: string;
+  readonly base: string;
+  readonly branch: string;
+  readonly head: string;
+  readonly title: string;
+  readonly body: string;
+  readonly steps: readonly StepRecord[];
+  readonly accepted: boolean;
+  /** Whether a commit has the content of `head`, state commits aside. */
+  readonly same: (other: string) => boolean;
 }
 
 /** The secrets in the added lines of each commit of `head` that `base` lacks, a merge against its first parent. */
@@ -89,7 +107,6 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const passed = await sameHeads(root, head);
   const decision = prDecision(request, head, steps, acceptance, (recorded) => passed.has(recorded));
   if (decision.kind === "refused") return { ok: false, problems: [decision.problem] };
-  if (decision.kind === "already") return { ok: true, url: decision.url, head, already: true };
   const compared = `refs/remotes/origin/${config.mainBranch}`;
   const fetched = await git(["fetch", "--no-tags", "origin", `+refs/heads/${config.mainBranch}:${compared}`], root);
   const diff = fetched.code === 0 ? await git(["diff", "-z", "--name-only", "--no-renames", compared, head, "--", ".github"], root) : fetched;
@@ -99,7 +116,7 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const dependencies = await branchDependencies(root, compared, head);
   if ("problem" in dependencies) return { ok: false, problems: [dependencies.problem] };
   const title = parseTitle(await readText(join(root, ".factory", "requests", request, "request.md")));
-  const body = prBody({ request, title, stories: await prStories(root, request, head), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.checks, steps: steps.filter((record) => record.target.startsWith(`${request}/`)), dependencies: dependencies.added });
+  const body = prBody({ request, title, stories: await prStories(root, request, head), runs: (await readRunRecords(root)).filter((run) => run.target === request || run.target.startsWith(`${request}/`)), checks: decision.kind === "open" ? decision.checks : (steps.filter((record) => record.target === request && record.step === "request_checked").at(-1)?.checks ?? []), steps: steps.filter((record) => record.target.startsWith(`${request}/`)), dependencies: dependencies.added });
   const prTitle = `${request} ${title}`;
   const loaded = await loadSecretRules(root);
   if ("problems" in loaded) return { ok: false, problems: loaded.problems };
@@ -109,23 +126,73 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   ];
   const secrets = [...secretProblems(findSecrets(texts, loaded.rules)), ...(await historySecrets(root, compared, head, loaded.rules))];
   if (secrets.length > 0) return { ok: false, problems: secrets };
-  const push = await git(["push", "origin", `${head}:refs/heads/${branch}`], root);
-  if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
+  const checks = { request, level: config.level, base: config.mainBranch, branch, head, title: prTitle, body, steps, accepted: acceptance !== null, same: (other: string): boolean => passed.has(other) };
+  return publishPr(root, checks, clock);
+}
+
+const GH_FIELDS = "number,url,state,headRefOid,isCrossRepository";
+
+function runGh(root: string, args: readonly string[]): ReturnType<typeof runCommand> {
+  return runCommand("sh", ["-c", 'exec "$0" "$@"', process.env["FX_GH_BIN"] ?? "gh", ...args], root);
+}
+
+async function listPrs(root: string, { branch, base }: PrToPublish): Promise<ListedPr[] | RequestPrOutcome> {
+  const answer = await runGh(root, ["pr", "list", "--head", branch, "--base", base, "--state", "all", "--limit", "100", "--json", GH_FIELDS]);
+  return (answer.code === 0 ? listedPrs(answer.output) : undefined) ?? failed("PR_FAILED", answer.output);
+}
+
+/** The open pull requests once the branch is pushed; GitHub can answer the old head for a while. */
+async function pushedPrs(root: string, input: PrToPublish): Promise<OpenPrs | RequestPrOutcome> {
+  const deadline = Date.now() + LATE_MS;
+  for (;;) {
+    const listed = await listPrs(root, input);
+    if (!Array.isArray(listed)) return listed;
+    const found = openPrs(listed, input.same);
+    if (found.kind !== "other-head" || Date.now() >= deadline) return found;
+    await sleep(POLL_MS);
+  }
+}
+
+async function createPr(root: string, { branch, base, title, body }: PrToPublish): Promise<string | RequestPrOutcome> {
   const scratch = await mkdtemp(join(tmpdir(), "fx-pr-"));
   try {
     const file = join(scratch, "body.md");
     await writeFile(file, body);
-    const gh = process.env["FX_GH_BIN"] ?? "gh";
-    const created = await runCommand("sh", ["-c", 'exec "$0" "$@"', gh, "pr", "create", "--base", config.mainBranch, "--head", branch, "--title", prTitle, "--body-file", file], root);
+    const created = await runGh(root, ["pr", "create", "--base", base, "--head", branch, "--title", title, "--body-file", file]);
     if (created.code !== 0) return failed("PR_FAILED", created.output);
     const url = created.output.split("\n").map((line) => line.trim()).filter((line) => line !== "").at(-1) ?? "";
-    if (url === "") return failed("PR_FAILED", `${gh} printed no URL`);
-    await appendStep(root, { at: clock(), level: config.level, target: request, step: "pr_opened", head, url });
-    const state = await commitStateRecords(root, request, `state(${request}): pr opened at ${head.slice(0, 7)}`);
-    return { ok: true, url, head, already: false, state };
+    return url === "" ? failed("PR_FAILED", "gh pr create printed no URL") : url;
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** Pushes the branch, adopts or creates its pull request, then records it and pushes the record (REQ-074/S-8). */
+async function publishPr(root: string, input: PrToPublish, clock: () => string): Promise<RequestPrOutcome> {
+  const { request, branch, head, same } = input;
+  const before = await listPrs(root, input);
+  if (!Array.isArray(before)) return before;
+  const merged = mergedPr(before, same);
+  if (merged !== undefined) return { ok: true, url: merged, head, already: false };
+  const push = await git(["push", "origin", `${head}:refs/heads/${branch}`], root);
+  if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
+  const found = await pushedPrs(root, input);
+  if (!("kind" in found)) return found;
+  if (found.kind === "other-head" || found.kind === "several") {
+    return failed("PR_EXISTS", `${request} has open pull requests that cannot be adopted (${found.kind === "several" ? "more than one" : "at another head"}): ${found.urls.join(", ")}`);
+  }
+  if (found.kind === "none" && !input.accepted) return { ok: false, problems: [problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1)] };
+  const url = found.kind === "adopt" ? found.url : await createPr(root, input);
+  if (typeof url !== "string") return url;
+  const recorded = found.kind === "adopt" && input.steps.some((record) => record.target === request && record.step === "pr_opened" && record.url === url && record.head !== undefined && same(record.head));
+  if (!recorded) await appendStep(root, { at: clock(), level: input.level, target: request, step: "pr_opened", head, url });
+  const state = await commitStateRecords(root, request, `state(${request}): pr opened at ${head.slice(0, 7)}`);
+  const tip = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], root)).stdout.trim();
+  if (tip !== head) {
+    const again = await git(["push", "origin", `${tip}:refs/heads/${branch}`], root);
+    if (again.code !== 0) return failed("PR_RECORD_NOT_PUSHED", `${url} is open, but its record was not pushed; run fx request pr ${request} again: ${again.stderr}`);
+  }
+  return { ok: true, url, head, already: recorded, state };
 }
 
 function parseTitle(text: string): string {

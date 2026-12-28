@@ -64,7 +64,7 @@ export async function writeBlob(root: string, scratch: string, content: string |
 }
 
 /** The path of the worktree that has `ref` checked out, when one does. */
-async function checkedOutAt(root: string, ref: string): Promise<string | undefined> {
+export async function checkedOutAt(root: string, ref: string): Promise<string | undefined> {
   const listed = await gitOk(["worktree", "list", "--porcelain"], root);
   const entry = listed.split("\n\n").find((item) => item.split("\n").includes(`branch ${ref}`));
   return entry?.split("\n")[0]?.replace(/^worktree /, "");

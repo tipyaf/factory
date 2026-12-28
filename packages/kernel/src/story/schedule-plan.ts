@@ -1,5 +1,5 @@
 import { type Footprint, overlapOf } from "./footprint.ts";
-import type { ScheduleStage, Standing, Unit } from "./schedule.ts";
+import { takesMain, type ScheduleStage, type Standing, type Unit } from "./schedule.ts";
 import { type Backlog, latestPause, rankOrder } from "./schedule-world.ts";
 
 /** A request of the world: what the plan reads of it. */
@@ -145,19 +145,21 @@ export function planTick(input: TickInput): SchedulePlan {
     const { unit, current } = item.standing;
     const reasons = [...ownReasons(item, running), ...afterReasons(item, backlog, byId, now)];
     if (unit !== null) {
-      if (unit.stage === "pr" && !openPr) reasons.push(reason("needs-open-pr"));
+      if (unit.stage === "pr" && !takesMain(unit) && !openPr) reasons.push(reason("needs-open-pr"));
       if (FOOTPRINT_STAGES.includes(unit.stage)) {
         for (const other of ranked) {
           if (other.request === item.request) continue;
+          // Of two requests in flight, only the worse ranked one waits for the other.
+          const outranked = item.inFlight && ranked.indexOf(other) > ranked.indexOf(item);
           const holds =
-            other.inFlight ||
+            (other.inFlight && !outranked) ||
             running.some((command) => command.request === other.request) ||
             chosen.some((started) => started.request === other.request && FOOTPRINT_STAGES.includes(started.stage));
           const found = holds ? overlapDetail(other.request, item.footprint, other.footprint) : undefined;
           if (found !== undefined) reasons.push(found);
         }
         const [moved] = item.baseMoved;
-        if (moved !== undefined) reasons.push(reason("base-moved", moved));
+        if (moved !== undefined && !takesMain(unit)) reasons.push(reason("base-moved", moved));
       }
       if (reasons.length === 0) {
         const full = capacityReason(unit, running, chosen, ceiling);

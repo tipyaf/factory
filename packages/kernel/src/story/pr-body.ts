@@ -110,11 +110,60 @@ export function prDecision(request: string, head: string, steps: readonly StepRe
   }
   const opened = own.filter((record) => record.step === "pr_opened").at(-1);
   if (opened?.url !== undefined) {
+    // One recorded at an older head is brought up to date by the push.
     if (opened.head !== undefined && same(opened.head)) return { kind: "already", url: opened.url };
-    return { kind: "refused", problem: problem("PR_EXISTS", `${request} already has the open PR ${opened.url} at another head; push the new commits to it`, 1) };
   }
   if (acceptance === null) {
     return { kind: "refused", problem: problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1) };
   }
   return { kind: "open", checks: checked.checks ?? [] };
+}
+
+/** A pull request as `gh pr list` answers it. */
+export interface ListedPr {
+  readonly url: string;
+  readonly state: string;
+  readonly headRefOid: string;
+  readonly isCrossRepository: boolean;
+}
+
+function isListedPr(value: unknown): value is ListedPr {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Partial<Record<keyof ListedPr, unknown>>;
+  return typeof item.url === "string" && typeof item.state === "string" && typeof item.headRefOid === "string" && typeof item.isCrossRepository === "boolean";
+}
+
+/** The pull requests of this repository in the output of `gh pr list`, where warnings may surround the JSON line; `undefined` when there is none. Pure. */
+export function listedPrs(output: string): ListedPr[] | undefined {
+  const line = output.split("\n").findLast((item) => item.startsWith("["));
+  if (line === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(value) || !value.every(isListedPr)) return undefined;
+  return value.filter((item) => !item.isCrossRepository);
+}
+
+/** The pull request merged at our head, when there is one. Pure. */
+export function mergedPr(listed: readonly ListedPr[], same: (head: string) => boolean): string | undefined {
+  return listed.find((item) => item.state === "MERGED" && same(item.headRefOid))?.url;
+}
+
+export type OpenPrs =
+  | { readonly kind: "none" }
+  | { readonly kind: "adopt"; readonly url: string }
+  | { readonly kind: "other-head"; readonly urls: readonly string[] }
+  | { readonly kind: "several"; readonly urls: readonly string[] };
+
+/** What the open pull requests of the branch ask for once it is pushed. Pure (REQ-074/S-8). */
+export function openPrs(listed: readonly ListedPr[], same: (head: string) => boolean): OpenPrs {
+  const open = listed.filter((item) => item.state === "OPEN");
+  const [first, ...others] = open;
+  if (first === undefined) return { kind: "none" };
+  const urls = open.map((item) => item.url);
+  if (others.length > 0) return { kind: "several", urls };
+  return same(first.headRefOid) ? { kind: "adopt", url: first.url } : { kind: "other-head", urls };
 }

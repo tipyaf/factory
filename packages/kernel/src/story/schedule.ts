@@ -36,6 +36,10 @@ export interface Facts {
   readonly prOpened: boolean;
   /** The screen decision of a bug with no dossier; absent for any other request. */
   readonly screen?: ScreenDecision;
+  /** `main` changed files the request has to take, and no pull request is recorded. */
+  readonly mainMoved?: boolean;
+  /** The integration branch is no longer on the head that was checked, and no pull request is recorded. */
+  readonly checkedElsewhere?: boolean;
 }
 
 export interface Unit {
@@ -195,7 +199,7 @@ function stageStates(request: string, facts: Facts): { states: Record<ScheduleSt
     architecture: pick("architecture", fromGate(facts.gates.architecture)),
     specs,
     build: stories.length > 0 && stories.every((s) => s.landed) ? "done" : "open",
-    acceptance: fromGate(facts.gates.acceptance),
+    acceptance: facts.checkedElsewhere === true && facts.gates.acceptance.state === "passing" ? "stale" : fromGate(facts.gates.acceptance),
     pr: facts.prOpened ? "done" : "open",
   };
   return { states, reasons };
@@ -240,7 +244,18 @@ function specsAction(request: string, state: StageState, facts: Facts): { unit: 
   return { unit: makeUnit(request, "specs", STAGE_COMMANDS["specs:gate"](request)), wait: null };
 }
 
+/** Whether the unit is the one that takes `main` into the integration branch. */
+export function takesMain(unit: Unit): boolean {
+  return unit.argv[0] === "request" && unit.argv[1] === "sync";
+}
+
 export function standing(request: string, facts: Facts): Standing {
+  const found = stageStanding(request, facts);
+  if (facts.mainMoved !== true || found.unit === null) return found;
+  return { ...found, unit: { ...found.unit, argv: ["request", "sync", request] } };
+}
+
+function stageStanding(request: string, facts: Facts): Standing {
   const { states, reasons } = stageStates(request, facts);
   const current = SCHEDULE_STAGES.find((s) => states[s] !== "done" && states[s] !== "skipped") ?? null;
   const base = { request, states, reasons, current };

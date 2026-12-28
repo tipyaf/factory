@@ -14,7 +14,7 @@ import { designReadiness } from "../story/design.ts";
 import { gateFact, standing, type Facts, type GateFact, type Standing, type StoryFact } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
 import type { StepRecord } from "../story/steps.ts";
-import { git } from "../git/git.ts";
+import { git, gitOk } from "../git/git.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { footprintOf, parallelGroups } from "../story/footprint.ts";
@@ -25,6 +25,7 @@ import {
   type Backlog,
   type DeliveredInput,
   baseMovedFiles,
+  filesToTake,
   isDelivered,
   isInFlight,
   latestPause,
@@ -34,6 +35,7 @@ import {
 } from "../story/schedule-world.ts";
 import type { AmendStory } from "../story/amend.ts";
 import { requestStories } from "./amend.ts";
+import { sameHeads } from "./state-commit.ts";
 
 export interface StandingRead {
   readonly standing: Standing | undefined;
@@ -196,9 +198,12 @@ async function standingFrom(root: string, request: string, state: StateRead): Pr
   const dossier = await nodeFs.isDirectory(join(root, folder, "dossier"));
   const present = DOSSIER_FILES.filter((name) => listed.includes(name)).map((name) => `${folder}/dossier/${name}`);
   const screen = await readScreen(root, request, questions);
+  const gates = { design: await gate("design"), breakdown: await gate("breakdown"), architecture: await gate("architecture"), specs: await gate("specs"), acceptance: await gate("acceptance") };
+  const branch = await branchFacts(root, request, ids, steps, gates.acceptance.state === "passing");
   const facts: Facts = {
+    ...branch,
     ...(screen === undefined ? {} : { screen }),
-    gates: { design: await gate("design"), breakdown: await gate("breakdown"), architecture: await gate("architecture"), specs: await gate("specs"), acceptance: await gate("acceptance") },
+    gates,
     designValidated: designReadiness({ gate: status["design"] ?? null, steps, request, present }).ready,
     outputs: {
       dossier,
@@ -210,6 +215,22 @@ async function standingFrom(root: string, request: string, state: StateRead): Pr
     prOpened,
   };
   return { standing: standing(request, facts), problems };
+}
+
+/** What the integration branch says of a request with no recorded pull request: `main` to take, a check of another head. */
+async function branchFacts(root: string, request: string, ids: readonly string[], steps: readonly StepRecord[], accepted: boolean): Promise<Pick<Facts, "mainMoved" | "checkedElsewhere">> {
+  const own = steps.filter((record) => record.target === request);
+  if (own.some((record) => record.step === "pr_opened")) return {};
+  const tip = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/fx/${request}/integration`], root)).stdout.trim();
+  if (tip === "") return {};
+  const main = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
+  // An unreadable story file is reported by the world; here it only makes the footprint unknown.
+  const files = await readStoryFiles(root, request, ids, []);
+  const footprint = footprintOf(ids.map((id) => files.find((file) => file.id === id) ?? { id, predictedFiles: undefined }));
+  const mainMoved = filesToTake(await changedOnMain(root, request, main), footprint).length > 0;
+  if (!accepted) return { mainMoved };
+  const head = own.filter((record) => record.step === "request_checked").at(-1)?.head;
+  return { mainMoved, checkedElsewhere: head === undefined || !(await sameHeads(root, tip)).has(head) };
 }
 
 /** The folders of `.factory/requests` that hold a `request.md`, in numeric order. */
@@ -255,7 +276,12 @@ async function readStoryFiles(root: string, request: string, ids: readonly strin
 async function branchStateOf(root: string, request: string, main: string): Promise<DeliveredInput["branch"]> {
   const ref = `refs/heads/fx/${request}/integration`;
   if ((await git(["rev-parse", "--verify", "--quiet", ref], root)).code !== 0) return "absent";
-  return (await git(["merge-base", "--is-ancestor", ref, main], root)).code === 0 ? "ancestor" : "ahead";
+  const merged = async (commit: string): Promise<boolean> => (await git(["merge-base", "--is-ancestor", commit, main], root)).code === 0;
+  if (await merged(ref)) return "ancestor";
+  // State commits aside: the last of the same heads is the first commit that is not one.
+  const tip = await gitOk(["rev-parse", ref], root);
+  const content = [...(await sameHeads(root, tip))].at(-1) ?? tip;
+  return content !== tip && (await merged(content)) ? "ancestor" : "ahead";
 }
 
 /** The files `main` changed since the branch left it. */
