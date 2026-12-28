@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { TARGET } from "../../gate/checklist.ts";
 import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { amendSpec } from "../../loop/amend.ts";
@@ -10,7 +10,6 @@ import { breakdownWriteRefusal } from "../../story/bug-design.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
 import type { Problem } from "../../spec/read.ts";
-import { parseJsonLines } from "../../state/records.ts";
 import { askScreenQuestion, readScreen } from "../../state/screen-question.ts";
 import { commandActor, identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -138,8 +137,7 @@ async function architect(base: CommandContext, all: readonly string[]): Promise<
 
 /** The screen decision of a bug comes before the planner: a doubt is asked to the user here. */
 async function screenRefused(root: string, request: string): Promise<Problem | undefined> {
-  const questions = parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, ".factory/state/questions.jsonl"))) ?? "");
-  const refusal = breakdownWriteRefusal(request, await readScreen(root, request, questions));
+  const refusal = breakdownWriteRefusal(request, await readScreen(root, request));
   if (refusal !== undefined) await askScreenQuestion(root, request);
   return refusal;
 }

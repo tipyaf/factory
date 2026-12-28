@@ -45,6 +45,7 @@ import { readTickInput } from "./schedule-tick.ts";
 const WAKE_MS = 1000;
 const READ_MS = 30_000;
 const PROJECT = ".factory/project.yaml";
+const QUESTIONS = ".factory/state/questions.jsonl";
 
 interface Live {
   readonly unit: Unit;
@@ -313,13 +314,11 @@ class Scheduler {
     const commands = await listCommands(this.root, this.uid(), (pid) => this.isAlive(pid));
     const input = await readTickInput(this.root, () => this.iso());
     const problems = [...commands.problems, ...input.problems.map(scheduleProblem)];
+    if (problems.length === 0) problems.push(...(await this.askScreens(input.world)));
     if (problems.length > 0) {
       if (first || this.live.length === 0) return this.finish("refused", problems, false);
       this.halt = problems;
       return undefined;
-    }
-    for (const { request, ignored, standing } of input.world.requests) {
-      if (!ignored && standing.wait?.kind === "human" && standing.wait.what === "screen answer") await askScreenQuestion(this.root, request);
     }
     this.personWait = commands.persons[0];
     for (const person of commands.persons) {
@@ -344,6 +343,20 @@ class Scheduler {
       if (verdict?.outcome === "max-starts") return this.finish("max-starts", [verdict.problem], false);
     }
     return undefined;
+  }
+
+  /** Asks about each bug in doubt. A question that cannot be written is a problem, not an error: an error would kill the running units. */
+  private async askScreens(world: World): Promise<ResultProblem[]> {
+    for (const { request, ignored, standing } of world.requests) {
+      if (ignored || standing.wait?.kind !== "human" || standing.wait.what !== "screen answer") continue;
+      try {
+        await askScreenQuestion(this.root, request);
+      } catch (error) {
+        const message = `the screen question of ${request} cannot be written: ${error instanceof Error ? error.message : String(error)}`;
+        return [{ code: "SCHEDULE_QUESTION", message, path: QUESTIONS, line: 1 }];
+      }
+    }
+    return [];
   }
 
   private async startUnits(plan: SchedulePlan, world: World): Promise<void> {
