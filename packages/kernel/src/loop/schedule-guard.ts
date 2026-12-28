@@ -6,7 +6,7 @@ import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "..
 import { commandText, guardVerdict, isGuarded, type GuardProblem, type GuardView, type LeftChildren } from "../story/schedule-guard.ts";
 import { processFacts } from "../engine/live-files.ts";
 import { livingHolders, readChildrenFile } from "./schedule-children.ts";
-import { realChildAlive } from "./schedule-ports.ts";
+import { processAlive, realChildAlive } from "./schedule-ports.ts";
 import { O_NOFOLLOW_ANY, readLease, retryOnMissingFolder } from "./schedule-lock.ts";
 import { noFollowAnySupported } from "./spec-stage.ts";
 
@@ -123,7 +123,7 @@ async function leftChildren(root: string): Promise<{ readonly left?: LeftChildre
     const { code, message } = read.problem;
     return { refused: [{ path: CHILDREN_FILE, line: 1, code, message }] };
   }
-  const living = await livingHolders(read.children, realChildAlive(process.argv[1] ?? ""));
+  const living = await livingHolders(read.children, realChildAlive(process.argv[1] ?? ""), processFacts, processAlive);
   return { left: { token: read.token, living } };
 }
 

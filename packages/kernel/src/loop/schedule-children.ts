@@ -1,9 +1,9 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { processFacts } from "../engine/live-files.ts";
 import type { ProcessFact } from "../story/live-run.ts";
-import { fileVerdict, folderVerdict, holderGone, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
+import { fileVerdict, folderVerdict, holderLives, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
 import { parseCommandEntry, type CommandEntry } from "../story/schedule-lines.ts";
 import { childrenText, parseChildren, type ChildEntry, type OutputFds, type ResultProblem } from "../story/schedule-stop.ts";
 import { O_NOFOLLOW_ANY, SCHEDULE_LOCK_UNSAFE } from "./schedule-lock.ts";
@@ -154,25 +154,39 @@ export interface CommandsRead {
   readonly problems: ResultProblem[];
 }
 
-/** The entries whose pid answers and still has its start time; the process table is read once, and only when one asks for it. */
+/** The holders that live; the process table is read once, and only when one with a start time answers. */
 export async function livingHolders<T extends { readonly pid: number; readonly start?: string }>(
   holders: readonly T[],
   isAlive: (pid: number) => boolean,
   readFacts: () => Promise<(pid: number) => ProcessFact> = processFacts,
+  pidAnswers: (pid: number) => boolean = isAlive,
 ): Promise<T[]> {
-  const answering = holders.filter((holder) => isAlive(holder.pid));
-  if (!answering.some((holder) => holder.start !== undefined)) return answering;
-  const facts = await readFacts();
-  return answering.filter((holder) => !holderGone(holder.start, facts(holder.pid)));
+  const found = holders.map((holder) => {
+    const known = isAlive(holder.pid);
+    return { holder, known, answers: known || pidAnswers(holder.pid) };
+  });
+  const facts = found.some((item) => item.answers && item.holder.start !== undefined) ? await readFacts() : undefined;
+  return found.filter(({ holder, known, answers }) => holderLives(holder.start, facts?.(holder.pid), known, answers)).map((item) => item.holder);
 }
 
-/** The live commands of a person in `.fx/scheduler/commands`; the scheduler's own children and the dead are ignored (the dead are removed). */
+/** A new process with the same pid may have written its own file since `text` was read; synchronous, to leave it no time. */
+function removeUnchanged(root: string, rel: string, uid: number, text: string): void {
+  const again = readSafe(root, rel, uid);
+  if (again === undefined || !("text" in again) || again.text !== text) return;
+  try {
+    unlinkSync(join(root, rel));
+  } catch {
+    // already gone
+  }
+}
+
 /** A registration file the command has created and not yet filled: its pid is the name's, and it is a person's command. */
 function startingEntry(name: string): CommandEntry | undefined {
   const pid = Number(name.slice(0, -".json".length));
   return Number.isSafeInteger(pid) && pid > 0 ? { pid, startedAt: "", command: "", scheduled: false } : undefined;
 }
 
+/** The live commands of a person in `.fx/scheduler/commands`; the files of the dead are removed, a child's too. */
 export async function listCommands(
   root: string,
   uid: number,
@@ -184,7 +198,7 @@ export async function listCommands(
     if (folder.problem !== undefined) return { persons: [], problems: [folder.problem] };
     if (folder.missing) return { persons: [], problems: [] };
   }
-  const found: { readonly rel: string; readonly entry: CommandEntry }[] = [];
+  const found: { readonly rel: string; readonly text: string; readonly entry: CommandEntry }[] = [];
   const problems: ResultProblem[] = [];
   for (const name of (await readdir(join(root, COMMANDS_FOLDER))).filter((item) => item.endsWith(".json")).sort()) {
     const rel = `${COMMANDS_FOLDER}/${name}`;
@@ -203,8 +217,8 @@ export async function listCommands(
     const entry: CommandEntry | undefined = read.text === "" ? startingEntry(name) : parseCommandEntry(read.text);
     if (entry === undefined) {
       problems.push(unsafe(rel, `${rel} is not a command entry`));
-    } else if (!entry.scheduled) {
-      found.push({ rel, entry });
+    } else {
+      found.push({ rel, text: read.text, entry });
     }
   }
   const living = await livingHolders(
@@ -213,9 +227,9 @@ export async function listCommands(
     readFacts,
   );
   const persons: PersonCommand[] = [];
-  for (const { rel, entry } of found) {
-    if (living.includes(entry)) persons.push({ pid: entry.pid, command: entry.command });
-    else await unlink(join(root, rel)).catch(() => undefined);
+  for (const { rel, text, entry } of found) {
+    if (!living.includes(entry)) removeUnchanged(root, rel, uid, text);
+    else if (!entry.scheduled) persons.push({ pid: entry.pid, command: entry.command });
   }
   return { persons, problems };
 }

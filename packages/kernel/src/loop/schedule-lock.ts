@@ -11,8 +11,10 @@ import {
   link,
   readdir,
   readFile,
+  readlink,
   realpath,
   rename,
+  symlink,
   unlink,
   writeFile,
   type Stats,
@@ -78,6 +80,8 @@ const unlinkPath = promisify(unlink);
 const linkPath = promisify(link);
 const readFolder = promisify(readdir);
 const renamePath = promisify(rename);
+const symlinkPath = promisify(symlink);
+const readLinkOf = promisify(readlink);
 const writeToFd = promisify(writeFile);
 const readFromFd = promisify(readFile);
 
@@ -450,7 +454,7 @@ async function createLock(ctx: Context): Promise<Lock | undefined> {
 
 /**
  * Moves the `takeover` file of a dead writer to a name of its own and deletes it only if it is the file that was judged;
- * another one is put back by a hard link, which never replaces a file. True when the judged file is gone.
+ * another one is put back by a hard link (a link by a new link), which never replaces a file. True when the judged file is gone.
  */
 async function clearLock(ctx: Context, judged: Extract<Seen, { kind: "read" }>): Promise<boolean> {
   const path = join(ctx.real, TAKEOVER_FILE);
@@ -471,7 +475,9 @@ async function clearLock(ctx: Context, judged: Extract<Seen, { kind: "read" }>):
     }
   }
   try {
-    await linkPath(moved, path);
+    // `link` follows a link on macOS: a link is put back by making it again, which replaces nothing either.
+    if ((await lstatPath(moved)).isSymbolicLink()) await symlinkPath(await readLinkOf(moved), path);
+    else await linkPath(moved, path);
   } catch (error) {
     if (codeOf(error) === "EEXIST") return false;
     throw error;

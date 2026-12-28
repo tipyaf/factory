@@ -210,7 +210,7 @@ class Scheduler {
     const read = await readChildren(this.root, this.uid());
     if ("problem" in read) return this.finish("refused", [read.problem], false);
     for (;;) {
-      const living = await livingHolders(read.children, (pid) => this.ports.childAlive(pid), this.facts);
+      const living = await livingHolders(read.children, (pid) => this.ports.childAlive(pid), this.facts, (pid) => this.isAlive(pid));
       const alive = living.map((child) => child.pid);
       const recovery = recoverChildren({ children: read.children, alive, latest: await this.latestRecords() });
       if (recovery.running.length === 0) {

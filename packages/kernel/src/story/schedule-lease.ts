@@ -99,6 +99,15 @@ export function holderGone(start: string | undefined, fact: ProcessFact): boolea
   return !fact.exists || (fact.start !== null && fact.start !== start);
 }
 
+/**
+ * A holder with a start time is proved by it, whatever `known` says of its command line, which names the path `fx` was
+ * reached by; without one, `known` alone decides.
+ */
+export function holderLives(start: string | undefined, fact: ProcessFact | undefined, known: boolean, answers: boolean): boolean {
+  if (start === undefined || fact === undefined) return known;
+  return (known || answers) && !holderGone(start, fact);
+}
+
 /** A writer that names a pid no process has is dead, with or without a start time. */
 export function writerDead(writer: Writer, fact: ProcessFact): boolean {
   return !fact.exists || holderGone(writer.start, fact);
