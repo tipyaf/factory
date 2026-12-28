@@ -44,6 +44,7 @@ import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type 
 import { processAlive } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
 import { readTickInput } from "./schedule-tick.ts";
+import { lookAtState, type StateLook } from "./seen-lines.ts";
 
 const WAKE_MS = 1000;
 const READ_MS = 30_000;
@@ -109,6 +110,9 @@ class Scheduler {
   private printedPause: string | undefined;
   private wakeAt: number | undefined;
   private level: string | undefined;
+  /** `--accept-state`, until the state was accepted once. */
+  private accepting: boolean;
+  private readonly namedTorn = new Set<string>();
 
   private readonly root: string;
   private readonly options: RunOptions;
@@ -123,6 +127,7 @@ class Scheduler {
     this.print = print;
     this.lease = lease;
     this.lastRenew = ports.now();
+    this.accepting = options.acceptState === true;
   }
 
   async run(): Promise<ScheduleResult> {
@@ -190,6 +195,26 @@ class Scheduler {
     return { outcome, started: this.started, ended: this.ended, pausedUntil: this.pausedUntil, problems, plan: this.plan };
   }
 
+  /** Looks for records that disappeared; only to be called when no child and no command of a person runs. */
+  private async lookAtRecords(): Promise<StateLook> {
+    const look = await lookAtState(this.root, this.uid());
+    if (!this.accepting) return look;
+    this.accepting = false;
+    look.remember();
+    const gone = look.missing;
+    const given = gone === undefined ? "what was remembered cannot be read" : `${String(gone)} ${gone === 1 ? "line" : "lines"} given up`;
+    this.print(`accepted the state of the record files: ${given}`);
+    return { ...look, problems: [] };
+  }
+
+  private nameTorn(torn: readonly string[]): void {
+    for (const line of torn) {
+      if (this.namedTorn.has(line)) continue;
+      this.namedTorn.add(line);
+      this.print(line);
+    }
+  }
+
   private async levelOf(): Promise<string> {
     this.level ??= readLoopConfig((await nodeFs.readText(join(this.root, PROJECT))) ?? "").level;
     return this.level;
@@ -216,6 +241,12 @@ class Scheduler {
       if (recovery.running.length === 0) {
         const unsafe = await sweepOutput(this.root, this.uid());
         if (unsafe !== undefined) return this.finish("refused", [unsafe], false);
+        // Before the ends nobody saw are written: a refused run changes no record.
+        const commands = await this.commands();
+        if (commands.problems.length === 0 && commands.persons.length === 0) {
+          const { problems } = await this.lookAtRecords();
+          if (problems.length > 0) return this.finish("refused", problems, false);
+        }
         for (const end of recovery.ends) await this.recordLost(end);
         this.saveChildren();
         return undefined;
@@ -351,6 +382,10 @@ class Scheduler {
     this.wakeAt = undefined;
     this.lastRead = this.now();
     const commands = await this.commands();
+    const quiet = this.live.length === 0 && commands.problems.length === 0 && commands.persons.length === 0;
+    const look = quiet ? await this.lookAtRecords() : undefined;
+    if (look !== undefined && look.problems.length > 0) return this.finish("refused", look.problems, false);
+    this.nameTorn(look?.torn ?? []);
     const input = await readTickInput(this.root, () => this.iso());
     const problems = [...commands.problems, ...input.problems.map(scheduleProblem)];
     if (problems.length === 0) problems.push(...(await this.askScreens(input.world)));
@@ -359,6 +394,8 @@ class Scheduler {
       this.halt = problems;
       return undefined;
     }
+    // A state that does not read whole is not a base.
+    look?.remember();
     this.personWait = commands.persons[0];
     for (const person of commands.persons) {
       if (this.waitedFor.has(person.pid)) continue;

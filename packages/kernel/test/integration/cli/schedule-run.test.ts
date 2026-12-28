@@ -5,10 +5,12 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { acquireLease, releaseLease } from "../../../src/loop/schedule-lock.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
-import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, writeDated } from "../../support/schedule-lease.ts";
+import { runSchedule } from "../../../src/loop/schedule-run.ts";
+import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, modeOf, writeDated } from "../../support/schedule-lease.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
-import { age, CHILDREN, GATES, STEPS } from "../../support/schedule-run.ts";
-import { put, text } from "../../support/schedule-state.ts";
+import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
+import { put, stepLine, text } from "../../support/schedule-state.ts";
+import { tableEnv } from "../../support/signals.ts";
 import { ACTOR_MISSING, fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
 
@@ -288,6 +290,156 @@ describe("REQ-056/S-4 fx schedule run needs an actor", () => {
       expect(await exists(join(root, CHILDREN))).toBe(false);
       expect(await exists(worktrees)).toBe(false);
       expect(await fileOrNone(root, STEPS)).toBe(stepsBefore);
+    });
+  });
+});
+
+const SEEN = ".fx/scheduler/seen.json";
+const SHRUNK = "SCHEDULE_STATE_SHRUNK";
+
+/** A scheduler that started one child, ten minutes ago, and ended: `ends` is how that child ended. */
+async function endedScheduler(root: string, ends: "done" | "failed"): Promise<string[]> {
+  await age(root, GATES);
+  const h = fakePorts(root, {
+    clock: { now: Math.floor(Date.now() / 1000) * 1000 - 600_000 },
+    onSpawn: (child) => {
+      if (ends === "failed") child.end({ exit: 1 });
+      else child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+    },
+  });
+  const result = await runSchedule(root, h.options(), h.ports, h.print);
+  expect(result.outcome).toBe("idle");
+  expect(result.ended.map((unit) => unit.reason)).toEqual([ends]);
+  return lines(await text(root, STEPS));
+}
+
+function scheduleRun(root: string, args: readonly string[] = [], env: Readonly<Record<string, string>> = {}): Promise<RunResult> {
+  return fx(["schedule", "run", ...args], root, { ...NO_CLAUDE, ...tableEnv(), ...env });
+}
+
+interface RunDocument {
+  readonly outcome: string;
+  readonly started: readonly unknown[];
+  readonly problems: readonly { readonly code: string; readonly message: string }[];
+}
+
+/** `fx schedule run` is refused for its state, starts nothing and leaves `steps.jsonl` as it is; its one problem as text. */
+async function refusedRun(root: string, what: string): Promise<string> {
+  const before = await fileOrNone(root, STEPS);
+  const result = await scheduleRun(root, ["--json"]);
+  expect(result.code, `${what}: ${output(result)}`).toBe(1);
+  const document = JSON.parse(result.stdout) as RunDocument;
+  expect(document.outcome, what).toBe("refused");
+  expect(document.started, what).toEqual([]);
+  expect(document.problems.map((item) => item.code), what).toEqual([SHRUNK]);
+  expect(await fileOrNone(root, STEPS), what).toBe(before);
+  return JSON.stringify(document.problems[0]);
+}
+
+describe("fx schedule run reads the record files", () => {
+  it("REQ-074/S-5/AC-1 a torn last line does not stop the scheduler, which names it once, without its text", async () => {
+    await withRunRepo(async ({ root }) => {
+      await toPr(root, "REQ-010");
+      await age(root, GATES);
+      const whole = await text(root, STEPS);
+      await put(root, STEPS, `${whole}{"at":"2026-12-19T10:00:00.000Z","note":"torn-secret`);
+
+      const result = await scheduleRun(root);
+
+      expect(result.code, output(result)).toBe(0);
+      const named = lines(output(result)).filter((line) => line.includes("STATE_TORN_LINE"));
+      expect(named).toHaveLength(1);
+      expect(named[0]).toContain(STEPS);
+      expect(named[0]).toMatch(new RegExp(`\\b${String(lines(whole).length + 1)}\\b`));
+      expect(output(result)).not.toContain("torn-secret");
+    });
+  });
+});
+
+describe("fx schedule run after records disappeared", () => {
+  it("REQ-074/S-5/AC-4 an emptied file, a line removed and a deleted file refuse the run; another order with one more line does not", async () => {
+    await withRunRepo(async ({ root }) => {
+      const known = await endedScheduler(root, "done");
+      expect(known.length).toBeGreaterThanOrEqual(4);
+      const whole = await text(root, STEPS);
+      const cases: readonly { readonly what: string; readonly missing: number; readonly change: () => Promise<void> }[] = [
+        { what: "emptied", missing: known.length, change: () => put(root, STEPS, "") },
+        { what: "one line removed", missing: 1, change: () => put(root, STEPS, `${known.filter((_, index) => index !== 1).join("\n")}\n`) },
+        { what: "deleted", missing: known.length, change: () => rm(join(root, STEPS)) },
+      ];
+      for (const { what, missing, change } of cases) {
+        await change();
+        const problem = await refusedRun(root, what);
+        expect(problem, what).toContain(STEPS);
+        expect(problem, what).toMatch(new RegExp(`\\b${String(missing)}\\b`));
+        await put(root, STEPS, whole);
+      }
+
+      const [first = "", second = "", ...rest] = known;
+      await put(root, STEPS, `${[second, first, ...rest, JSON.stringify(stepLine("REQ-010/S-2", "landed"))].join("\n")}\n`);
+      const runs = await scheduleRun(root, ["--json"]);
+      expect(runs.code, output(runs)).toBe(0);
+      expect((JSON.parse(runs.stdout) as RunDocument).outcome).toBe("idle");
+    });
+  });
+
+  it("REQ-074/S-5/AC-4 the remembered lines are in a private file, and one that cannot be read refuses the run", async () => {
+    await withRunRepo(async ({ root }) => {
+      await endedScheduler(root, "done");
+      expect(await modeOf(join(root, SEEN))).toBe(0o600);
+      await writeFile(join(root, SEEN), '{"format":1,');
+      await refusedRun(root, "a cut seen.json");
+    });
+  });
+});
+
+/** Both stories changed since their gate, so the plan starts `fx gate specs`; then a scheduler that ended, and `steps.jsonl` emptied. */
+async function withEmptiedSteps(fn: (root: string, missing: number) => Promise<void>): Promise<void> {
+  await withRunRepo(async ({ root }) => {
+    for (const path of [STORY, `${REQ}/stories/S-2.md`]) {
+      await put(root, path, (await text(root, path)).replace("## Behaviour\n", "## Behaviour\nIt also rounds.\n"));
+    }
+    const known = await endedScheduler(root, "failed");
+    await put(root, STEPS, "");
+    await refusedRun(root, "emptied");
+    await fn(root, known.length);
+  });
+}
+
+describe("fx schedule run --accept-state", () => {
+  it("REQ-074/S-5/AC-6 says how many lines it gave up and starts what the plan says; the next run is not refused", async () => {
+    await withEmptiedSteps(async (root, missing) => {
+      const plan = await fx(["schedule", "plan"], root, NO_CLAUDE);
+      expect(plan.stdout, output(plan)).toContain("fx gate specs REQ-010/S-1");
+
+      const accepted = await scheduleRun(root, ["--accept-state", "--max-starts", "1"]);
+      const said = lines(output(accepted));
+      expect(output(accepted)).not.toContain(SHRUNK);
+      expect(said.filter((line) => /\blines?\b/.test(line) && new RegExp(`\\b${String(missing)}\\b`).test(line)), output(accepted)).toHaveLength(1);
+      expect(said.filter((line) => /^(?:started|ended) /.test(line))).toEqual(["started REQ-010 specs: fx gate specs REQ-010/S-1", "ended REQ-010 specs: done"]);
+
+      // The loop of `fx schedule run`, an hour later: the real one would first wait a minute after the record of the gate.
+      const next = fakePorts(root, {
+        onSpawn: (child) => {
+          child.end({ exit: 1 });
+        },
+      });
+      const result = await runSchedule(root, next.options(), next.ports, next.print);
+      expect(result.problems.map((item) => item.code)).not.toContain(SHRUNK);
+      expect(result.outcome).toBe("idle");
+      expect(next.spawns.map((call) => call.argv)).toEqual([["gate", "specs", "REQ-010/S-2"]]);
+    });
+  });
+
+  it("REQ-074/S-5/AC-6 is refused inside an agent run, and accepts nothing", async () => {
+    await withEmptiedSteps(async (root) => {
+      const seen = await text(root, SEEN);
+      const agent = await scheduleRun(root, ["--accept-state"], { FX_AGENT_RUN: "1" });
+      expect(agent.code, output(agent)).toBe(1);
+      expect(output(agent)).toContain("SCHEDULE_AGENT_RUN");
+      expect(output(agent)).not.toContain("started ");
+      expect(await text(root, SEEN)).toBe(seen);
+      await refusedRun(root, "after the agent");
     });
   });
 });

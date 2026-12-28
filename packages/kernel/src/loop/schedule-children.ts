@@ -53,7 +53,7 @@ async function judgeFolder(root: string, rel: string, uid: number): Promise<{ re
 }
 
 /** Reads a file of the scheduler's folder: opened without following a link, judged on its descriptor. `undefined` when absent. */
-function readSafe(root: string, rel: string, uid: number): { readonly text: string } | { readonly problem: ResultProblem } | undefined {
+export function readSafe(root: string, rel: string, uid: number): { readonly text: string } | { readonly problem: ResultProblem } | undefined {
   let fd: number;
   try {
     fd = openSync(join(root, rel), READ_FLAGS);
