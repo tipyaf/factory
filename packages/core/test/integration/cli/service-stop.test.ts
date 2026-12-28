@@ -1,6 +1,7 @@
+import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { addRecord, cleanServices, fxEvents, IDLE, isAlive, linesWith, namesOf, release, serviceHome, soon, startService } from "../../support/service-home.ts";
+import { addRecord, cleanServices, endLeftovers, fxEvents, IDLE, isAlive, linesWith, namesOf, release, serviceHome, soon, startOf, startService } from "../../support/service-home.ts";
 
 afterEach(cleanServices);
 
@@ -54,5 +55,24 @@ describe("REQ-074/S-7 the stop of core service", () => {
     const pid = fxEvents(home)[0]?.pid ?? 0;
     expect(linesWith(service.output(), "SERVICE_CHILD_RUNNING")[0]).toMatch(new RegExp(`\\b${String(pid)}\\b`));
     expect(namesOf(home)).toEqual(["start"]);
+  });
+});
+
+describe("REQ-074/S-7 the cleanup of a test", () => {
+  it("REQ-074/S-7 the cleanup ends the scheduler it recorded, and leaves alone a pid that has another start by then", async () => {
+    const sleeper = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    const ended = new Promise((resolve) => sleeper.once("exit", (_code, signal) => { resolve(signal); }));
+    const pid = sleeper.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+    try {
+      endLeftovers([{ event: "start", pid, start: "another start" }]);
+      await pause(200);
+      expect(isAlive(pid), "another process under the same pid").toBe(true);
+
+      endLeftovers([{ event: "start", pid, start: startOf(pid) }]);
+      expect(await ended, "the process that was recorded").toBe("SIGKILL");
+    } finally {
+      sleeper.kill("SIGKILL");
+    }
   });
 });

@@ -90,7 +90,8 @@ describe("REQ-074/S-7 core service", () => {
       entry("REQ-907", "build", "after", "REQ-901"),
     ];
     const delivered = ["REQ-901", "REQ-902"].map((request) => ({ request, stage: null, decision: "delivered", reasons: [], groups: [] }));
-    const started = [{ request: "REQ-902", stage: "specs", command: ["gate", "specs", "REQ-902"] }];
+    const stage = "specs";
+    const started = [{ request: "REQ-902", stage, command: ["gate", stage, "REQ-902"] }];
     const home = await serviceHome({ answers: [answer(waiting), answer(waiting), answer(waiting, started), answer(delivered)] });
     const service = startService(home);
     const printed: string[] = [];
