@@ -174,6 +174,8 @@ async function publishPr(root: string, input: PrToPublish, clock: () => string):
   if (!Array.isArray(before)) return before;
   const merged = mergedPr(before, same);
   if (merged !== undefined) return { ok: true, url: merged, head, already: false };
+  const notAccepted: RequestPrOutcome = { ok: false, problems: [problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1)] };
+  if (!input.accepted && openPrs(before, same).kind === "none") return notAccepted;
   const push = await git(["push", "origin", `${head}:refs/heads/${branch}`], root);
   if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
   const found = await pushedPrs(root, input);
@@ -181,16 +183,20 @@ async function publishPr(root: string, input: PrToPublish, clock: () => string):
   if (found.kind === "other-head" || found.kind === "several") {
     return failed("PR_EXISTS", `${request} has open pull requests that cannot be adopted (${found.kind === "several" ? "more than one" : "at another head"}): ${found.urls.join(", ")}`);
   }
-  if (found.kind === "none" && !input.accepted) return { ok: false, problems: [problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1)] };
+  if (found.kind === "none" && !input.accepted) return notAccepted;
   const url = found.kind === "adopt" ? found.url : await createPr(root, input);
   if (typeof url !== "string") return url;
   const recorded = found.kind === "adopt" && input.steps.some((record) => record.target === request && record.step === "pr_opened" && record.url === url && record.head !== undefined && same(record.head));
   if (!recorded) await appendStep(root, { at: clock(), level: input.level, target: request, step: "pr_opened", head, url });
   const state = await commitStateRecords(root, request, `state(${request}): pr opened at ${head.slice(0, 7)}`);
+  const notPushed = (why: string, causes: readonly Problem[] = []): RequestPrOutcome => ({ ok: false, problems: [...causes, problem("PR_RECORD_NOT_PUSHED", `${url} is open, but its record was not pushed; ${why}`, 1)] });
+  if ("problems" in state) return notPushed(`fix the cause, then run fx request pr ${request} again`, state.problems);
   const tip = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], root)).stdout.trim();
   if (tip !== head) {
+    // Another command may have moved the branch: only state commits on the checked head may follow it to origin.
+    if (!(await sameHeads(root, tip)).has(head)) return notPushed(`${branch} moved since it was checked; run fx request check ${request}, then fx request pr ${request}`);
     const again = await git(["push", "origin", `${tip}:refs/heads/${branch}`], root);
-    if (again.code !== 0) return failed("PR_RECORD_NOT_PUSHED", `${url} is open, but its record was not pushed; run fx request pr ${request} again: ${again.stderr}`);
+    if (again.code !== 0) return notPushed(`run fx request pr ${request} again: ${again.stderr}`);
   }
   return { ok: true, url, head, already: recorded, state };
 }
