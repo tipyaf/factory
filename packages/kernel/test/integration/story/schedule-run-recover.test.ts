@@ -176,21 +176,23 @@ const SCHEDULER = fileURLToPath(new URL("../../support/scheduler-process.ts", im
 const LINE = `${"x".repeat(2_999)}\n`;
 const LINE_COUNT = 30;
 
+const TALKING_CHILD = `import { readFileSync, writeFileSync } from "node:fs";
+const { exit, file, line, count } = JSON.parse(readFileSync(new URL(import.meta.url + ".json"), "utf8"));
+process.on("exit", (code) => { writeFileSync(exit, String(code)); });
+let left = count;
+const timer = setInterval(() => {
+  process.stdout.write(line);
+  left -= 1;
+  if (left > 0) return;
+  clearInterval(timer);
+  writeFileSync(file, "");
+}, 100);
+`;
+
 /** A child that prints 90,000 characters in 3 seconds, a line every 100 milliseconds, then writes `file`; its exit code goes to `exit`, for its parent is dead. */
-function talkingChild(file: string, exit: string): string {
-  return [
-    'import { writeFileSync } from "node:fs";',
-    `process.on("exit", (code) => { writeFileSync(${JSON.stringify(exit)}, String(code)); });`,
-    "let left = " + String(LINE_COUNT) + ";",
-    "const timer = setInterval(() => {",
-    `  process.stdout.write(${JSON.stringify(LINE)});`,
-    "  left -= 1;",
-    "  if (left > 0) return;",
-    "  clearInterval(timer);",
-    `  writeFileSync(${JSON.stringify(file)}, "");`,
-    "}, 100);",
-    "",
-  ].join("\n");
+async function talkingChild(script: string, file: string, exit: string): Promise<void> {
+  await writeFile(`${script}.json`, JSON.stringify({ exit, file, line: LINE, count: LINE_COUNT }));
+  await writeFile(script, TALKING_CHILD);
 }
 
 function childPid(root: string): Promise<number> {
@@ -227,7 +229,7 @@ describe("a scheduler that receives SIGKILL", () => {
     await withRunRepo(async ({ root }) => {
       await age(root, GATES);
       const [script, file, exit] = ["child.mjs", "done", "exit"].map((name) => join(root, "..", name)) as [string, string, string];
-      await writeFile(script, talkingChild(file, exit));
+      await talkingChild(script, file, exit);
       await withProcesses(async (processes) => {
         const scheduler = processes.start([script], root, {}, SCHEDULER);
         const child = await childPid(root);

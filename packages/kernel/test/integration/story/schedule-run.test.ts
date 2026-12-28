@@ -311,19 +311,20 @@ function longText(letter: string): string {
   return Array.from({ length: 2_000 }, (_, index) => letter + String(index).padStart(4, "0")).join("");
 }
 
+const PRINTING_CHILD = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const { out, err, started, go } = JSON.parse(readFileSync(new URL(import.meta.url + ".json"), "utf8"));
+process.stdout.write(out);
+process.stderr.write(err);
+writeFileSync(started, "");
+const start = Date.now();
+setInterval(() => { if (existsSync(go) || Date.now() - start > 60_000) process.exit(1); }, 20);
+`;
+
 /** A child that says it started, prints `longText` on each output, waits for the file `go` (a minute at most), then exits 1. */
 async function printingChild(dir: string): Promise<{ script: string; started: string; go: string }> {
   const [script, started, go] = [join(dir, "child.mjs"), join(dir, "started"), join(dir, "go")];
-  const source = [
-    'import { existsSync, writeFileSync } from "node:fs";',
-    `process.stdout.write(${JSON.stringify(longText("o"))});`,
-    `process.stderr.write(${JSON.stringify(longText("e"))});`,
-    `writeFileSync(${JSON.stringify(started)}, "");`,
-    "const start = Date.now();",
-    `setInterval(() => { if (existsSync(${JSON.stringify(go)}) || Date.now() - start > 60_000) process.exit(1); }, 20);`,
-    "",
-  ];
-  await writeFile(script, source.join("\n"));
+  await writeFile(`${script}.json`, JSON.stringify({ out: longText("o"), err: longText("e"), started, go }));
+  await writeFile(script, PRINTING_CHILD);
   return { script, started, go };
 }
 

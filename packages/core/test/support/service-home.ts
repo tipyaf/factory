@@ -70,13 +70,11 @@ export function planOf(entries: readonly unknown[]): Readonly<Record<string, unk
 
 export const IDLE: Answer = { exit: 0, document: resultOf() };
 
-/** The script reads its plan at each run. While another run lives, it refuses the lease as the real one does. */
-function fxScript(control: string): string {
-  const refusal = resultOf({ outcome: "refused", plan: null, problems: [{ code: "SCHEDULE_LOCK", message: "a scheduler is running", path: ".fx/scheduler/lock", line: 1 }] });
-  return `#!/usr/bin/env node
+/** The script reads its data and its plan at each run. While another run lives, it refuses the lease as the real one does. */
+const FX_SCRIPT = `#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { startOf } from ${JSON.stringify(PROCESS_START)};
-const control = ${JSON.stringify(control)};
+const { processStart, control, idle, refusal } = JSON.parse(readFileSync(new URL(import.meta.url + ".json"), "utf8"));
+const { startOf } = await import(processStart);
 const log = control + "/calls.jsonl";
 const plan = JSON.parse(readFileSync(control + "/plan.json", "utf8"));
 const events = existsSync(log) ? readFileSync(log, "utf8").trim().split("\\n").map((line) => JSON.parse(line)) : [];
@@ -91,10 +89,10 @@ let stopped = false;
 process.on("SIGTERM", () => {
   if (plan.ignoreTerm || stopped) return;
   stopped = true;
-  setTimeout(() => finish("SIGTERM", { exit: 0, document: { ...${JSON.stringify(resultOf())}, outcome: "stopped" } }), 500);
+  setTimeout(() => finish("SIGTERM", { exit: 0, document: { ...idle, outcome: "stopped" } }), 500);
 });
 write({ event: "start", args: process.argv.slice(2), cwd: process.cwd(), actor: process.env.FX_ACTOR ?? null, scheduledBy: process.env.FACTORY_SCHEDULED_BY ?? null, start: startOf(process.pid) });
-if (held) finish("itself", { exit: 1, document: ${JSON.stringify(refusal)} });
+if (held) finish("itself", { exit: 1, document: refusal });
 else {
   const answer = plan.answers[Math.min(starts.length, plan.answers.length - 1)];
   const look = () => {
@@ -105,6 +103,11 @@ else {
   look();
 }
 `;
+
+function writeFxScript(script: string, control: string): void {
+  const refusal = resultOf({ outcome: "refused", plan: null, problems: [{ code: "SCHEDULE_LOCK", message: "a scheduler is running", path: ".fx/scheduler/lock", line: 1 }] });
+  writeFileSync(`${script}.json`, JSON.stringify({ processStart: PROCESS_START, control, idle: resultOf(), refusal }));
+  writeFileSync(script, FX_SCRIPT);
 }
 
 /** The sources of both packages, the entry of the kernel and the lockfile; the only dependency they load is linked. */
@@ -119,7 +122,7 @@ function copyInstallation(installation: string, control: string): void {
   const link = join(installation, "packages", "core", "node_modules", "@factory", "kernel");
   mkdirSync(dirname(link));
   symlinkSync(join(installation, "packages", "kernel"), link);
-  writeFileSync(join(installation, "packages", "kernel", "bin", "fx.js"), fxScript(control));
+  writeFxScript(join(installation, "packages", "kernel", "bin", "fx.js"), control);
 }
 
 /** Two imported checkouts, and an installation whose `fx` follows the plan. */
