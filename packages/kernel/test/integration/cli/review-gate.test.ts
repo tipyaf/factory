@@ -1,10 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pushCases } from "../../support/review-compare.ts";
 import type { Json } from "../../support/review-file.ts";
 import { documentsJournal, everything, fetched, FIRST, GATE, keptByHand, PROJECT, SECOND, settingsText, watchedGh, withGate, type GateRepo } from "../../support/review-gate.ts";
-import { CHANGED_GATES, GATES_FILE, JOINED_GATES, THEIR_GATES, withKeep, type KeepRepo } from "../../support/review-keep.ts";
+import { CHANGED_GATES, GATES_FILE, goJournal, JOINED_GATES, THEIR_GATES, withKeep, type KeepRepo } from "../../support/review-keep.ts";
 import { GUIDE_FILE, said, type Env } from "../../support/review-records.ts";
 import { git } from "../../support/story-repo.ts";
 import { run } from "../../support/temp-workspace.ts";
@@ -97,6 +97,7 @@ describe("REQ-069/S-2 fx review gate", () => {
         ["a comparison that is not JSON", /JSON|comparison/i, async () => { await writeFile(join(folder(FIRST), "comparison.json"), "{"); return undefined; }],
         ["a comparison.json that is a folder", /EISDIR|comparison/i, async () => { await unreadable("comparison.json", "folder"); return undefined; }],
         ["a labels.json that is a folder", /EISDIR|labels/i, async () => { await unreadable("labels.json", "folder"); return undefined; }],
+        ["a copy of a comparison under another name", new RegExp(`${SECOND}.*${FIRST}`), async () => { await cp(folder(FIRST), folder(SECOND), { recursive: true }); return undefined; }],
         ["a file in place of runs", /ENOTDIR|runs/i, async () => { await unreadable("runs", "file"); return undefined; }],
         ["an entry with a key more", /journal/i, async () => { await keptByHand(repo, holder, tip, { more: true }); return undefined; }],
         ["the commit of the set absent", new RegExp(otherSet), async () => { await repo.compared(FIRST, true, { set_commit: otherSet }); return undefined; }],
@@ -129,6 +130,24 @@ describe("REQ-069/S-2 fx review gate", () => {
       const line = await answered(repo, changed.head, 1);
       expect(line).toMatch(/^REVIEW GATE refused /);
       expect(line).toMatch(/gates\.jsonl|join|merge/i);
+
+      // The clone lacks the commit that the review was measured from.
+      await repo.reset();
+      const absent = "12".repeat(20);
+      const again = await joined(repo, JOINED_GATES);
+      await repo.journal(goJournal(await git(["rev-parse", `${repo.reviewed}~2`], repo.root), repo.reviewed, { each: repo.measured, envelope: { merge_base: absent } }));
+      await keptByHand(repo, again.head, again.main, { joined: [GATES_FILE] });
+      expect(await answered(repo, again.head, 1)).toBe(`REVIEW GATE refused the clone has no commit ${absent}`);
+
+      // `main` took the first commits of the branch as they are, then reverted them.
+      await repo.reset();
+      const author = repo.path("author");
+      const main = await git(["commit-tree", `${repo.tip}^{tree}`, "-p", `${repo.reviewed}^`, "-m", "revert"], author);
+      const head = await repo.joinMain(main);
+      await repo.publish(head, main);
+      await fetched(repo);
+      await keptByHand(repo, head, main);
+      expect(await answered(repo, head, 1)).toMatch(/^REVIEW GATE refused .*change/);
     });
   });
 

@@ -75,7 +75,7 @@ export async function withGate(fn: (repo: GateRepo) => Promise<void>): Promise<v
 
     const { model, effort } = SETTINGS;
     const version = { text_sha256: await textSha(repo), schema_sha256: sha256(schemaText()), model, effort, mode: "one" };
-    const measured: Made = { envelope: version, made: { made_by: "run", model } };
+    const measured: Made = { envelope: { ...version, merge_base: repo.main }, made: { made_by: "run", model } };
     // `gatePrint` sorts the keys.
     const print = sha256(JSON.stringify({ decision: GATE.decision, max_false: GATE.max_false, min_found: GATE.min_found }));
     const folder = (id: string): string => join(records, "comparisons", id);

@@ -50,7 +50,10 @@ async function comparisonsOf(folder: string): Promise<Comparison[]> {
   for (const entry of entries) {
     if (!COMPARISON_ID.test(entry.name) || entry.isFile()) continue;
     const comparison = await keptComparison(join(folder, entry.name));
-    if (comparison !== undefined) found.push(comparison);
+    if (comparison === undefined) continue;
+    // The runs and the labels are read from the folder that the id names.
+    if (comparison.id !== entry.name) throw new Error(`the comparison in the folder ${entry.name} has the id ${comparison.id}`);
+    found.push(comparison);
   }
   return found;
 }
@@ -82,20 +85,22 @@ async function measured(root: string, section: unknown, version: VersionOfNow, k
 }
 
 /** `joinProof` would fetch a commit that the clone lacks. */
-async function joinOf(root: string, from: string, head: string): ReturnType<typeof joinProof> {
+async function joinOf(root: string, from: string, head: string, reviewedBase: string): ReturnType<typeof joinProof> {
   await needed(root, from);
-  return joinProof(root, from, head);
+  await needed(root, reviewedBase);
+  return joinProof(root, from, head, reviewedBase);
 }
 
 async function ofJournal(root: string, entries: readonly Entry[], head: string): Promise<Pick<GateInput, "records" | "state" | "kept" | "join">> {
   const last = lastRecord(entries);
   const after = last === undefined ? [] : entries.slice(entries.indexOf(last));
   const kept = after.findLast((entry): entry is KeptEntry => entry.kind === "kept" && entry.head === head);
+  const reviewedBase = last?.content.envelope.merge_base;
   return {
     records: entries.flatMap((entry) => (entry.kind === "record" ? [entry.content] : [])),
     state: stateNow(entries, last?.head ?? head),
     kept,
-    join: kept === undefined ? undefined : await joinOf(root, kept.from, head),
+    join: kept === undefined || reviewedBase === undefined ? undefined : await joinOf(root, kept.from, head, reviewedBase),
   };
 }
 
