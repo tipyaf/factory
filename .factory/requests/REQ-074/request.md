@@ -22,11 +22,11 @@ Every state here is computed from commits, processes and records. None is declar
 ## Scope
 - S-1: work that is committed but not recorded is adopted, never paid again.
 - S-2: an `fx` command that receives a signal ends what it started.
-- S-3: a child whose end nobody saw is `lost`, not `failed`, and is started once more.
+- S-3: a child whose end nobody saw is `lost`, not `failed`, and is started once more; an accepted amendment ends a block.
 - S-4: a live process keeps its lease; only a holder proven dead loses it.
-- S-5: a torn last line is repaired, and records that disappear stop the scheduler.
+- S-5: a torn last line is repaired, records that disappear stop the scheduler, and a tick reads the records once.
 - S-6: the scheduler keeps `main` up to date, and refuses to start when it cannot.
-- S-7: `core service` keeps the scheduler and the copy of the core going, in a process of its own.
+- S-7: `core service` keeps the scheduler and the copy of the core going, in a process of its own, and says when a person must act.
 - S-8: `main` is taken into the integration branch, and a pull request that already exists is adopted.
 
 ## Out of scope
@@ -36,7 +36,8 @@ Every state here is computed from commits, processes and records. None is declar
 - The scheduler on Linux and the container on macOS: both refuse today, and still do. The rules without a platform are tested on both.
 - A start at login (launchd, systemd): a person starts the service.
 - Taking an `acceptance_fix` commit again: its check costs nothing.
-- The processor time of a tick (W2-debt row A2-K-14): lot 3.8.
+- The security and probe lines that a new request lacks: REQ-076.
+- Follow-up requests: the cost of an agent run that is cut, and the temporary folders it leaves; `fx` committing `checklists/acceptance.yaml`.
 
 ## Stories
 - S-1 — Committed work is adopted, never paid again
@@ -62,18 +63,21 @@ Every state here is computed from commits, processes and records. None is declar
 - Not guarded: another process of the same user, which can write the lease, the records and `.git`. This is accepted: the agents are held by the command sandbox. `direct` on the Mac has no container, so no secret of value may be on that Mac (SEC-091, ruling R-A2-4).
 - Not guarded: `SIGKILL` of an `fx` command leaves its engine alive until its own time limit. The scheduler sends it only 10 seconds after SIGTERM, when S-2 has ended everything. After a `SIGKILL` from outside, a second engine can run beside the first.
 
-**Trial before the paid gates** (R-A2-4: one small real request through `fx schedule run`, with a person who watches). To observe:
-1. each stage goes from `scheduled` to `schedule_ended` with the reason `done`;
-2. no `deferred` line and no `exclusive` wait lasts for ever between two stages;
-3. after a real landing, the next plan shows the story landed;
-4. `fx schedule stop` in a build and in a spec stage: which processes are alive after 15 seconds;
-5. the terminal is closed during a stage: what is recorded, and whether the child lives;
-6. `fx request accept`, then the pull request: whether the local integration branch is ahead of the one on GitHub;
-7. after the merge on GitHub, `fx schedule plan` before and after `fx state sync`;
-8. the duration and the processor time of one tick;
-9. a request that waits for a person: the exit code and the last lines of the run.
+**Trial** (R-A2-4), made on 2026-12-27 and 28 on a small request (REQ-075) through `fx schedule run`, with a person who watched. The scheduler did not work alone: lines, amendments and resumes were made by hand. 3.20 USD recorded; two cut agent runs are in no record.
 
-Points 4 to 7 should show the defects that S-2, S-3, S-8 and S-6 correct. If one does not, its story is corrected before its gate.
+| Point | Result | Where |
+|---|---|---|
+| 1. each stage ends `done` | yes, but for a specs gate that failed and the end after a sudden kill | S-3 |
+| 2. nothing waits for ever | yes | |
+| 3. a landed story is seen | yes | |
+| 4. stop in a build and a spec stage | the engine of a spec stage was alive 15 s after the stop; the build left nothing | S-2 |
+| 5. window closed; scheduler killed | closed: nothing left alive. Killed: the child passed alone and was recorded `failed` | S-3 |
+| 6. branch ahead of GitHub after the pull request | one state commit | S-8 |
+| 7. plan before and after `fx state sync`, after the merge | **not run yet**: the result is to be written here | S-6, S-8 |
+| 8. cost of a tick | about 17 s of processor time each minute | S-5 |
+| 9. waits for a person | exit 0 each time | S-7 |
+
+Also seen: a request stayed blocked after an accepted amendment (S-3); command files of stopped children stayed (S-2); `checklists/acceptance.yaml` was not committed (follow-up). The verifier passed a story and later refused a changed text of it, rightly: a note only, no criterion.
 
 **Facts measured on `main` `4f49eeb7`** (2026-12-26, macOS):
 - `core import` is refused on the real records: line 3522 of `steps.jsonl` has a time without milliseconds, written by hand. Records are never rewritten. Lot 3.6 (the pull request of REQ-066) makes the core accept that form, not this lot; S-7 needs it on `main`.

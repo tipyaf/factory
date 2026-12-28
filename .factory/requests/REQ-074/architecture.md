@@ -7,6 +7,7 @@ request: REQ-074
 - `src/story/adopt.ts`, `src/loop/adopt.ts` (new): which commits lack their record, and the writing of it (S-1).
 - `src/engine/running.ts` (new), `src/story/process-tree.ts`: the end of what a command started (S-2).
 - `src/loop/schedule-*.ts`, `src/story/schedule-*.ts`: the scheduler (S-3 to S-6, S-8).
+- `src/loop/amend.ts`: an accepted amendment ends a block (S-3).
 - `src/state/records.ts`, `src/loop/seen-lines.ts` (new): record files that heal, and lines that disappear (S-5).
 - `src/loop/schedule-main.ts` (new), `src/loop/sync.ts`, `src/story/sync.ts`: `main` up to date (S-6).
 - `src/loop/request-sync.ts` (new), `src/loop/request-pr.ts`: the integration branch and its pull request (S-8).
@@ -32,12 +33,14 @@ request: REQ-074
 - `mergeRecords` — `(local, remote) => string | undefined`, pure: the text of `remote`, then the lines that only `local` has.
 - `outcome updated` — a new outcome of `fx schedule run`, exit 0: its own code changed.
 - `nextAction` — `(facts) => { kind: "schedule" | "import" | "restart" | "install" | "wait", until? }`, pure.
+- `waiting` — `(plan) => { request, stage, codes }[]`, pure, in the same file: who waits for a person.
 - `core service` — `<checkout> [--data <folder>]`; stays up until a signal; exit 0 after a stop, 1 with a problem, 2 for a usage error.
 - `fx request sync` — `<REQ> [--json]`; `{ head, main, changed, problems }`; exit 0 or 1.
 - `fx request pr` — as today; it adopts, brings up to date, and pushes the record.
 
 ## Data changes
 - `schedule_ended` records may have the reason `lost`.
+- `fx spec amend` may add a `schedule_resumed` record.
 - Lease, command and child files gain `start`; files without it are still read.
 - New private files, ignored by git: `.fx/scheduler/output/`, `.fx/scheduler/seen.json`, `.fx/torn/`, `.fx/sync/`, and `<data>/service/`.
 - Commit messages of the kernel may end with an `Fx-Record` line.
@@ -81,6 +84,7 @@ Predicted files:
 - packages/kernel/src/story/schedule-stop.ts
 - packages/kernel/src/story/schedule-world.ts
 - packages/kernel/src/story/schedule-lines.ts
+- packages/kernel/src/loop/amend.ts
 
 ### S-4 — A live process keeps its lease
 Component: kernel
@@ -153,8 +157,9 @@ Predicted files:
 - D-6 — What a kill can leave is finished or put back by the next start, never by a person (cites: CODE-004)
 
 ## Risks
-- **Eight stories.** At 6.0 USD a story, the average of W3, about 48 USD, and 5 for the gates. The red team added files to five stories: S-2, S-5 and S-6 now have seven.
+- **Eight stories.** At 6.0 USD a story, the average of W3, about 48 USD, and 5 for the gates. The red team added files to five stories: S-2, S-5 and S-6 now have seven, and S-3 too since the trial. The trial added criteria to S-3 (two), S-5 and S-7 (one each).
 - **S-8 and S-1 are the likeliest to pass their forecast**: seven files each, and states that must be built by hand.
 - **`schedule-run.ts` changes in four stories** (S-3 to S-6), and also in S-3 of REQ-066: one after another only.
-- **The trial of R-A2-4 has not been done.** It can change S-2, S-3, S-6 or S-8 before their gates.
+- **Point 7 of the trial is not run yet.** It can change S-6 or S-8 before their gates.
+- **No file of these stories is changed by REQ-069** (its files are the review ones), compared on 2026-12-28.
 - **The start time on macOS has the precision of a second.**
