@@ -9,6 +9,7 @@
 # ADR-0071 will move these files to the Linux box; the list then shrinks.
 # sast-rules-match.test.ts is here for another reason: it runs the real Opengrep, which hosted CI does not install (REQ-062: Linux x64 is not measured).
 # preflight-reuse.test.ts too: a preflight relies on a request check on macOS only.
+packages/core/test/integration/cli/service.test.ts
 packages/kernel/test/integration/box/box-guard-cli.test.ts
 packages/kernel/test/integration/cli/check-impacted.test.ts
 packages/kernel/test/integration/cli/design-validate.test.ts
