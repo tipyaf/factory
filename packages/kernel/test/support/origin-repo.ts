@@ -103,7 +103,7 @@ export async function notOnce(root: string, path: string, expected: readonly str
  */
 export async function leavingTransport(root: string): Promise<{ readonly script: string; left(): Promise<number | undefined> }> {
   const [script, log] = [join(root, "..", "leaving-transport"), join(root, "..", "left")];
-  const leave = `/usr/bin/perl -MPOSIX -e 'exit if fork; POSIX::setsid(); close STDIN; close STDOUT; open F, ">", $ARGV[0]; print F "$$\\n"; close F; sleep 60' '${log}'`;
+  const leave = `/usr/bin/perl -MPOSIX -e 'exit if fork; POSIX::setsid(); close STDIN; close STDOUT; open F, ">", $ARGV[0]; print F "$$\\n"; close F; sleep 600' '${log}'`;
   await writeFile(script, `#!/bin/sh\n${leave}\nexec '${realGit()}' upload-pack "$@"\n`, { mode: 0o755 });
   return {
     script,

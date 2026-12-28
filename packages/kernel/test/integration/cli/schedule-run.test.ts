@@ -8,28 +8,33 @@ import { realPorts } from "../../../src/loop/schedule-ports.ts";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, modeOf, writeDated } from "../../support/schedule-lease.ts";
 import { leavingTransport, MERGE, onCall, refsOf, scriptedGit, SYNC_FOLDER, textsOf, withOrigin } from "../../support/origin-repo.ts";
+import { onlyGit } from "../../support/failing-git.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine, text } from "../../support/schedule-state.ts";
-import { endWithin, leftAfter, tableEnv, until, withProcesses } from "../../support/signals.ts";
+import { alive, endWithin, leftAfter, tableEnv, until, withProcesses } from "../../support/signals.ts";
 import { ACTOR_MISSING, appendLine, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 /**
- * A `PATH` with node, git and the system tools, and no `claude`. REQ-051/S-4: these tests compare the whole output of
+ * A `PATH` with node, git (`onlyGit`) and the system tools, and no `claude`. REQ-051/S-4: these tests compare the whole output of
  * `fx schedule run` exactly, so the children get a temporary HOME with a valid box guard record and an ignored FX_BOX_RISK_FILE
  * (support/risk-home.ts); HOME is set once the folder exists. No assertion changes.
  */
 const NO_CLAUDE: Record<string, string> = { PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":"), FX_CLAUDE_BIN: "/nonexistent/claude" };
+const SYSTEM_PATH = NO_CLAUDE["PATH"] ?? "";
 let riskHome = "";
+let gitFolder = "";
 
 beforeAll(async () => {
   riskHome = await makeRiskHome();
-  Object.assign(NO_CLAUDE, riskEnv(riskHome));
+  gitFolder = await onlyGit(await mkdtemp(join(tmpdir(), "fx-git-")));
+  Object.assign(NO_CLAUDE, riskEnv(riskHome), { PATH: `${gitFolder}:${SYSTEM_PATH}` });
 });
 
 afterAll(async () => {
   await removeRiskHome(riskHome);
+  await rm(gitFolder, { recursive: true, force: true });
 });
 
 function output(result: RunResult): string {
@@ -43,6 +48,14 @@ function lines(textOut: string): string[] {
 async function fileOrNone(root: string, path: string): Promise<string | undefined> {
   return readFile(join(root, path), "utf8").catch(() => undefined);
 }
+
+describe("the PATH of these tests", () => {
+  it("REQ-074/S-6 gives fx a git that is not the launcher of macOS, and no claude", async () => {
+    const found = await run("sh", ["-c", "command -v git; git --version; command -v claude"], tmpdir(), NO_CLAUDE);
+    expect(lines(found.stdout)).toEqual([join(gitFolder, "git"), expect.stringMatching(/^git version /)]);
+    expect(await readFile(join(gitFolder, "git"), "utf8")).not.toContain("'/usr/bin/git'");
+  });
+});
 
 describe("fx schedule run", () => {
   it("REQ-033/S-9/AC-1 the real command chains the two story gates and records each one", async () => {
@@ -551,8 +564,11 @@ describe("fx schedule run in a checkout that cannot follow origin", () => {
         const leaving = await leavingTransport(root);
         await git(["config", "remote.origin.uploadpack", leaving.script], root);
         const beside = processes.start(["schedule", "run"], root, NO_CLAUDE);
-        processes.add(await until("the process that the transport leaves", () => leaving.left()));
-        expect(await endWithin(beside, performance.now(), 30_000), beside.output()).toEqual({ code: 0, signal: null });
+        const left = await until("the process that the transport leaves", () => leaving.left());
+        processes.add(left);
+        // That process stays for ten minutes: fx did not wait for it, however slow the computer is.
+        expect(await endWithin(beside, performance.now(), 60_000), beside.output()).toEqual({ code: 0, signal: null });
+        expect(alive(left), "the process that the transport leaves").toBe(true);
 
         await git(["config", "remote.origin.uploadpack", answering], root);
         await origin.become("silent");
