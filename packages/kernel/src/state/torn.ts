@@ -124,3 +124,13 @@ export async function appendLine(path: string, line: string): Promise<void> {
     await handle.close();
   }
 }
+
+/** Sets a torn last line of the record file aside, as `appendLine` does before it adds (REQ-074/S-6). */
+export async function healFile(path: string): Promise<void> {
+  const handle = await open(path, "r+");
+  try {
+    await healed(handle, path, "");
+  } finally {
+    await handle.close();
+  }
+}

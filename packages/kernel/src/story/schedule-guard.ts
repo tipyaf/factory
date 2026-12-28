@@ -73,6 +73,13 @@ export function guardVerdict(input: { readonly view: GuardView; readonly token: 
   }
 }
 
+/** The problem of a guarded command of a person while a sync is under way or did not finish; `state sync` judges for itself (REQ-074/S-6). */
+export function syncVerdict(input: { readonly name: string; readonly args: readonly string[]; readonly state: "none" | "dead" | "running" }): GuardProblem[] {
+  if (input.state === "none" || (input.name === "state" && input.args[0] === "sync")) return [];
+  const message = input.state === "running" ? "a `fx state sync` is running: wait for it to end" : "a sync did not finish: run `fx state sync`";
+  return [{ path: ".fx/sync", line: 1, code: "SYNC_UNFINISHED", message }];
+}
+
 /** Whether `hold` or `resume` appends a record for a request in this state. */
 export function controlChanges(name: "hold" | "resume", state: { readonly held: boolean; readonly blocked?: string }): boolean {
   return name === "hold" ? !state.held : state.held || state.blocked !== undefined;

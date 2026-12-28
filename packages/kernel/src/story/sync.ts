@@ -37,19 +37,19 @@ export function localOnlyRecords(local: string, remote: string): string[] {
   return [...new Set(lines(local))].filter((line) => !theirs.has(line));
 }
 
-/** The union of two records texts, each line once, in the order of their `at`; the target's lines come first at the same time. `undefined` when a line is not a JSON object with a string `at` (REQ-020/S-4). Pure. */
+/** `text` followed by the lines of `other` that it lacks and `ignored` does not hold, each once, in their order (REQ-074/S-6). Pure. */
+export function withMissingLines(text: string, other: string, ignored = ""): string {
+  const known = new Set([...lines(text), ...lines(ignored)]);
+  const added = [...new Set(lines(other))].filter((line) => !known.has(line));
+  if (added.length === 0) return text;
+  const start = text === "" || text.endsWith("\n") ? text : `${text}\n`;
+  return start + added.map((line) => `${line}\n`).join("");
+}
+
+/** The union of two records texts: the target's bytes, then the lines only the local one has. `undefined` when a line is not a JSON object with a string `at` (REQ-020/S-4, REQ-074/S-6). Pure. */
 export function mergeRecords(local: string, remote: string): string | undefined {
-  const seen = new Set<string>();
-  const entries: { line: string; at: string; index: number }[] = [];
-  for (const line of [...lines(remote), ...lines(local)]) {
-    const at = timeOf(line);
-    if (at === undefined) return undefined;
-    if (seen.has(line)) continue;
-    seen.add(line);
-    entries.push({ line, at, index: entries.length });
-  }
-  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index));
-  return entries.map((entry) => entry.line + "\n").join("");
+  if ([...lines(remote), ...lines(local)].some((line) => timeOf(line) === undefined)) return undefined;
+  return withMissingLines(remote, local);
 }
 
 export interface RecordsMerge {
@@ -89,6 +89,13 @@ export interface DirtyInput {
   readonly local: Readonly<Record<string, string | undefined>>;
   /** The same paths → the target's text, `undefined` when absent there. */
   readonly remote: Readonly<Record<string, string | undefined>>;
+  /** The same paths → the text of `HEAD`; without it no spec file is excused. */
+  readonly head?: Readonly<Record<string, string | undefined>>;
+}
+
+/** A spec file that is not committed and that the move does not change: it stays as it is (REQ-074/S-6). Pure. */
+export function specStays(path: string, local: string | undefined, head: string | undefined, remote: string | undefined): boolean {
+  return path.startsWith(".factory/requests/") && local !== undefined && head === remote;
 }
 
 /**
@@ -99,6 +106,7 @@ export function syncDirty(input: DirtyInput): Problem[] {
   return input.changed
     .filter((path) => !isStateFile(path) && !path.startsWith(".fx/"))
     .filter((path) => input.local[path] === undefined || input.local[path] !== input.remote[path])
+    .filter((path) => input.head === undefined || !specStays(path, input.local[path], input.head[path], input.remote[path]))
     .map((path) => ({ ...problem("SYNC_DIRTY", `${path} has uncommitted changes`, 1), path }));
 }
 
@@ -111,4 +119,16 @@ export function syncRestored(local: Readonly<Record<string, string>>, remote: Re
     })
     .map(([path]) => path)
     .sort();
+}
+
+const LOCKFILES: ReadonlySet<string> = new Set(["pnpm-lock.yaml", "package-lock.json", "yarn.lock"]);
+
+/** Whether `changed` holds a file of the kernel in `folder` (relative to the checkout), or a lockfile above it (REQ-074/S-6). Pure. */
+export function changesKernel(changed: readonly string[], folder: string): boolean {
+  const inside = folder === "" ? "" : `${folder}/`;
+  return changed.some((path) => {
+    if (path.startsWith(inside)) return true;
+    const cut = path.lastIndexOf("/");
+    return LOCKFILES.has(path.slice(cut + 1)) && inside.startsWith(path.slice(0, cut + 1));
+  });
 }
