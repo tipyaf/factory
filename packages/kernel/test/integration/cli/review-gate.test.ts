@@ -131,4 +131,53 @@ describe("REQ-069/S-2 fx review gate", () => {
       expect(line).toMatch(/gates\.jsonl|join|merge/i);
     });
   });
+
+  it("REQ-069/S-2/AC-4 does not fetch the head that a partial clone lacks", async () => {
+    await withGate(async (repo) => {
+      const absent = await repo.commit(repo.reviewed, { "docs/new.md": "# New\n" });
+      await repo.publish(absent, repo.tip);
+      const settings = [["core.repositoryformatversion", "1"], ["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"]] as const;
+      for (const [key, value] of settings) await git(["config", key, value], repo.root);
+      // Without the variable, the question itself brings the commit.
+      const held = async (): Promise<boolean> => (await run("git", ["cat-file", "-e", absent], repo.root, { GIT_NO_LAZY_FETCH: "1" })).code === 0;
+      expect(await answered(repo, repo.reviewed, 0)).toMatch(/^REVIEW GATE pass /);
+      expect(await held()).toBe(false);
+
+      const line = await answered(repo, absent, 1);
+      expect(line).toMatch(/^REVIEW GATE refused /);
+      expect(line).toContain(absent);
+      expect(await held()).toBe(false);
+    });
+  });
+
+  it("REQ-069/S-2/AC-5 refuses a comparison without a sound number of runs, and labels that are JSON but no file of labels", async () => {
+    await withGate(async (repo) => {
+      const word = async (): Promise<string | undefined> => /^REVIEW GATE (\w+) \S/.exec((await repo.gate(repo.reviewed)).stdout)?.[1];
+      const answers: Record<string, string | undefined> = {};
+      // A measure that found no defect: under the threshold with its one run.
+      await repo.compared(FIRST, false);
+      expect(await answered(repo, repo.reviewed, 1)).toBe("REVIEW GATE closed the threshold is not reached");
+      for (const runs of [undefined, 0]) {
+        await repo.compared(FIRST, false, { runs });
+        answers[`runs ${String(runs)}`] = await word();
+      }
+      for (const text of ["null", "[]", "{}"]) {
+        await repo.reset();
+        await writeFile(join(repo.folder(FIRST), "labels.json"), text);
+        answers[`labels ${text}`] = await word();
+      }
+      expect(answers).toEqual({ "runs undefined": "refused", "runs 0": "refused", "labels null": "refused", "labels []": "refused", "labels {}": "refused" });
+    });
+  });
+
+  it("REQ-069/S-2/AC-5 names the commit of origin/main that the clone lacks", async () => {
+    await withGate(async (repo) => {
+      const absent = "12".repeat(20);
+      // `git update-ref` refuses a commit that does not exist.
+      await writeFile(join(repo.root, ".git/refs/remotes/origin/main"), `${absent}\n`);
+      const line = await answered(repo, repo.reviewed, 1);
+      expect(line).toMatch(/^REVIEW GATE refused /);
+      expect(line).toContain(absent);
+    });
+  });
 });
