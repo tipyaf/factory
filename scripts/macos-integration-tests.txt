@@ -150,6 +150,7 @@ packages/kernel/test/integration/story/schedule-run.test.ts
 packages/kernel/test/integration/story/schedule-state.test.ts
 packages/kernel/test/integration/story/schedule-world.test.ts
 packages/kernel/test/integration/story/scope.test.ts
+packages/kernel/test/integration/story/signal-stop.test.ts
 packages/kernel/test/integration/story/start.test.ts
 packages/kernel/test/integration/story/story-branch.test.ts
 packages/kernel/test/integration/story/story-diff.test.ts
