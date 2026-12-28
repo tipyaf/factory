@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
+import { processFacts } from "../engine/live-files.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { RUNS_FILE, readRunRecords } from "../state/runs.ts";
@@ -38,7 +39,7 @@ import {
 import { latestPause, requestHold } from "../story/schedule-world.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { requestStories } from "./amend.ts";
-import { createOutput, listCommands, readChildren, removeOutput, sweepOutput, writeChildren, type ChildOutput, type PersonCommand } from "./schedule-children.ts";
+import { createOutput, listCommands, livingHolders, readChildren, removeOutput, sweepOutput, writeChildren, type ChildOutput, type PersonCommand } from "./schedule-children.ts";
 import { acquireLease, clearStop, releaseLease, renewLease, stopRequested, type HeldLease, type LockProblem } from "./schedule-lock.ts";
 import { processAlive } from "./schedule-ports.ts";
 import { readStanding, type World } from "./schedule-state.ts";
@@ -52,7 +53,7 @@ const QUESTIONS = ".factory/state/questions.jsonl";
 interface Live {
   readonly unit: Unit;
   readonly before: Standing;
-  readonly entry: ChildEntry | undefined;
+  entry: ChildEntry | undefined;
   readonly output: ChildOutput;
   readonly startedAt: number;
   /** When the clock was last seen to jump while this child ran. */
@@ -172,6 +173,12 @@ class Scheduler {
     return (this.ports.hooks.isAlive ?? processAlive)(pid);
   }
 
+  private readonly facts = (): ReturnType<typeof processFacts> => (this.ports.hooks.facts ?? processFacts)();
+
+  private commands(): ReturnType<typeof listCommands> {
+    return listCommands(this.root, this.uid(), (pid) => this.isAlive(pid), this.facts);
+  }
+
   private uid(): number {
     return this.ports.hooks.uid?.() ?? process.getuid?.() ?? 0;
   }
@@ -203,7 +210,8 @@ class Scheduler {
     const read = await readChildren(this.root, this.uid());
     if ("problem" in read) return this.finish("refused", [read.problem], false);
     for (;;) {
-      const alive = read.children.filter((child) => this.ports.childAlive(child.pid)).map((child) => child.pid);
+      const living = await livingHolders(read.children, (pid) => this.ports.childAlive(pid), this.facts);
+      const alive = living.map((child) => child.pid);
       const recovery = recoverChildren({ children: read.children, alive, latest: await this.latestRecords() });
       if (recovery.running.length === 0) {
         const unsafe = await sweepOutput(this.root, this.uid());
@@ -324,7 +332,7 @@ class Scheduler {
 
   private async watchPersons(): Promise<void> {
     if (this.personWait === undefined) return;
-    const read = await listCommands(this.root, this.uid(), (pid) => this.isAlive(pid));
+    const read = await this.commands();
     if (read.problems.length > 0) {
       this.halt = read.problems;
       return;
@@ -342,7 +350,7 @@ class Scheduler {
     this.needRead = false;
     this.wakeAt = undefined;
     this.lastRead = this.now();
-    const commands = await listCommands(this.root, this.uid(), (pid) => this.isAlive(pid));
+    const commands = await this.commands();
     const input = await readTickInput(this.root, () => this.iso());
     const problems = [...commands.problems, ...input.problems.map(scheduleProblem)];
     if (problems.length === 0) problems.push(...(await this.askScreens(input.world)));
@@ -414,7 +422,7 @@ class Scheduler {
     }
     await this.renew();
     if (this.lost !== undefined) return "stop";
-    const commands = await listCommands(this.root, this.uid(), (pid) => this.isAlive(pid));
+    const commands = await this.commands();
     if (commands.problems.length > 0) {
       this.halt = commands.problems;
       return "stop";
@@ -462,11 +470,22 @@ class Scheduler {
     if (entry !== undefined) {
       this.listed.push(entry);
       this.saveChildren();
+      await this.noteStart(item, entry);
     }
     const startedUnit = { request: unit.request, stage: unit.stage, command: [...unit.argv] };
     this.started.push(startedUnit);
     this.print(startedLine(startedUnit));
     return "started";
+  }
+
+  /** Writes the child's start time beside its pid, when the table can be read. */
+  private async noteStart(item: Live, entry: ChildEntry): Promise<void> {
+    const { start } = (await this.facts())(entry.pid);
+    if (start === null) return;
+    const noted = { ...entry, start };
+    item.entry = noted;
+    this.listed = this.listed.map((listed) => (listed === entry ? noted : listed));
+    this.saveChildren();
   }
 
   /** The latest `at` of the gate, step and run records of a request (S-5's deferral reads it). */

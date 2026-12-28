@@ -65,6 +65,7 @@ export interface CommandEntry {
   readonly startedAt: string;
   readonly command: string;
   readonly scheduled: boolean;
+  readonly start?: string;
 }
 
 /** One `<pid>.json` of `.fx/scheduler/commands`; `undefined` when the text is not `{ pid, startedAt, command, scheduled }`. Pure. */
@@ -76,10 +77,11 @@ export function parseCommandEntry(text: string): CommandEntry | undefined {
     return undefined;
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
-  const { pid, startedAt, command, scheduled } = data as Record<string, unknown>;
+  const { pid, startedAt, command, scheduled, start } = data as Record<string, unknown>;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
   if (typeof startedAt !== "string" || typeof command !== "string" || typeof scheduled !== "boolean") return undefined;
-  return { pid, startedAt, command, scheduled };
+  if (start !== undefined && typeof start !== "string") return undefined;
+  return { pid, startedAt, command, scheduled, ...(start === undefined ? {} : { start }) };
 }
 
 /** The latest `scheduled` or `schedule_ended` record of each request, by request. Pure. */
