@@ -546,3 +546,55 @@ describe("runSchedule: a bug in doubt", () => {
     });
   }, 60_000);
 });
+
+/** The reasons of the `schedule_ended` records, in file order. */
+async function endReasons(root: string): Promise<unknown[]> {
+  return (await scheduleRecords(root)).filter((record) => record["step"] === "schedule_ended").map((record) => record["reason"]);
+}
+
+describe("runSchedule: a sleep of the computer, the child it touched and the output of that child", () => {
+  it("REQ-074/S-3/AC-3 a child started after the jump, in the same turn of the loop, did not run during it: its failure is failed", async () => {
+    await withRunRepo(async ({ root }) => {
+      const h = fakePorts(root, {
+        onSpawn: () => undefined,
+        onSleep: ({ children }) => {
+          children.at(-1)?.end({ exit: 1 });
+        },
+      });
+      const ports: typeof h.ports = {
+        ...h.ports,
+        // the computer sleeps in the turn that starts the first child, just before that child exists
+        spawn: (input) => {
+          if (h.spawns.length === 0) h.clock.now += 600_000;
+          return h.ports.spawn(input);
+        },
+      };
+      await runSchedule(root, h.options(), ports, h.print);
+
+      expect(await endReasons(root)).toEqual(["failed"]);
+      expect(h.spawns).toHaveLength(1);
+    });
+  });
+
+  it("REQ-074/S-3/AC-5 the end that blocks the request as lost prints the output of its child", async () => {
+    await withRunRepo(async ({ root }) => {
+      const h = fakePorts(root, {
+        onSpawn: () => undefined,
+        // each child runs during a jump of 10 minutes, then prints and exits 1
+        onSleep: ({ children, clock }) => {
+          const child = children.at(-1);
+          if (child === undefined || child.ended) return;
+          const number = String(children.length);
+          if (clock.now < child.call.at + 60_000) clock.now += 600_000;
+          else child.end({ exit: 1, stdout: `stdout of child ${number}`, stderr: `stderr of child ${number}` });
+        },
+      });
+      await runSchedule(root, h.options(), h.ports, h.print);
+
+      expect(await endReasons(root)).toEqual(["lost", "lost"]);
+      const blocking = h.lines.indexOf("ended REQ-010 build: blocked: lost");
+      expect(blocking).toBeGreaterThan(-1);
+      expect(h.lines.slice(blocking + 1)).toEqual(["  stdout: stdout of child 2", "  stderr: stderr of child 2"]);
+    });
+  });
+});
