@@ -1,8 +1,9 @@
+import { spawn } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { step } from "../../support/status-facts.ts";
-import { endWithin, heldGit, leftAfter, until, withProcesses } from "../../support/signals.ts";
+import { alive, endWithin, heldGit, leftAfter, Processes, until, withProcesses } from "../../support/signals.ts";
 import { addOrigin, line, LOCAL, MAIN_STEPS, T_STARTED, withStatusRepo } from "../../support/status-repo.ts";
 import { git, stateFiles, STEPS } from "../../support/story-repo.ts";
 
@@ -73,5 +74,28 @@ describe("REQ-074/S-2 a signal to a command that waits on git", () => {
         expect(await stateFiles(repo.root), "the record files after the stop").toEqual(before);
       });
     });
+  });
+});
+
+describe("REQ-074/S-2 the cleanup of a test", () => {
+  it("REQ-074/S-2 the cleanup ends a process that it added, and leaves alone a pid that has another start by then", async () => {
+    const sleeper = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    const pid = sleeper.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+    try {
+      let start = "first";
+      const reused = new Processes(() => Promise.resolve([{ pid, start }]));
+      reused.add(pid);
+      start = "second";
+      await reused.end();
+      expect(alive(pid), "another process under the same pid").toBe(true);
+
+      const own = new Processes();
+      own.add(pid);
+      await own.end();
+      expect(alive(pid), "the process that was added").toBe(false);
+    } finally {
+      sleeper.kill("SIGKILL");
+    }
   });
 });

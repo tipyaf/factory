@@ -2,6 +2,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { readProcesses } from "../../src/engine/process.ts";
+import { parsePs, type ProcessRow } from "../../src/story/process-tree.ts";
 import { realGit } from "./failing-git.ts";
 import { MAIN } from "./story-repo.ts";
 import { childEnv } from "./temp-workspace.ts";
@@ -55,13 +58,34 @@ export function tableEnv(): Readonly<Record<string, string>> {
   return { NODE_OPTIONS: `--import=${new URL("process-table.ts", import.meta.url).href}` };
 }
 
-/** The processes a test must not leave behind, whether it passes or not. */
+type ReadTable = () => Promise<readonly Pick<ProcessRow, "pid" | "start">[]>;
+
+/** The process table; process-table.pl reads it where the sandbox of the test refuses `/bin/ps`. */
+async function processTable(): Promise<ProcessRow[]> {
+  const script = fileURLToPath(new URL("process-table.pl", import.meta.url));
+  return (await readProcesses()) ?? parsePs(spawnSync("/usr/bin/perl", [script], { encoding: "utf8", maxBuffer: 16 * 1_048_576 }).stdout);
+}
+
+/**
+ * The processes a test must not leave behind, whether it passes or not. A pid is signalled only while its start time is
+ * the one it had when it was added: another process under the same pid is left alone.
+ */
 export class Processes {
-  readonly #pids = new Set<number>();
-  readonly #groups = new Set<number>();
+  readonly #read: ReadTable;
+  /** Each added pid, and each group leader as a negative number → its start time when it was added. */
+  readonly #starts = new Map<number, Promise<string | undefined>>();
+
+  constructor(read: ReadTable = processTable) {
+    this.#read = read;
+  }
 
   add(...pids: readonly number[]): void {
-    for (const pid of pids) this.#pids.add(pid);
+    this.#keep(pids, 1);
+  }
+
+  #keep(pids: readonly number[], sign: 1 | -1): void {
+    const table = this.#read();
+    for (const pid of pids) if (!this.#starts.has(sign * pid)) this.#starts.set(sign * pid, table.then((rows) => rows.find((row) => row.pid === pid)?.start));
   }
 
   /** Starts `fx`, in a group of its own as the scheduler does. */
@@ -69,7 +93,7 @@ export class Processes {
     const child = spawn(process.execPath, [MAIN, ...args], { cwd, env: childEnv({ ...tableEnv(), ...env }), detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const pid = child.pid;
     if (pid === undefined) throw new Error("fx did not start");
-    this.#groups.add(pid);
+    this.#keep([pid], -1);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
@@ -104,7 +128,14 @@ export class Processes {
 
   /** Ends what is left. */
   async end(): Promise<void> {
-    const left = [...[...this.#groups].map((pid) => -pid), ...this.#pids].filter(alive);
+    const now = new Map((await this.#read()).map((row) => [row.pid, row.start]));
+    const left: number[] = [];
+    for (const [target, added] of this.#starts) {
+      const [first, current] = [await added, now.get(Math.abs(target))];
+      // a group outlives its leader: only another start under the leader's pid makes it another group
+      const same = target < 0 ? current === undefined || current === first : first !== undefined && current === first;
+      if (same && alive(target)) left.push(target);
+    }
     for (const pid of left) {
       try {
         process.kill(pid, "SIGKILL");
