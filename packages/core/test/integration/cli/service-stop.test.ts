@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
-import { addRecord, cleanServices, endLeftovers, fxEvents, IDLE, isAlive, linesWith, namesOf, release, serviceHome, soon, startOf, startService } from "../../support/service-home.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { startOf } from "../../support/process-start.ts";
+import { addRecord, cleanServices, endLeftovers, fxEvents, IDLE, isAlive, linesWith, namesOf, release, serviceHome, soon, startService } from "../../support/service-home.ts";
 
 afterEach(cleanServices);
 
@@ -73,6 +74,19 @@ describe("REQ-074/S-7 the cleanup of a test", () => {
       expect(await ended, "the process that was recorded").toBe("SIGKILL");
     } finally {
       sleeper.kill("SIGKILL");
+    }
+  });
+
+  it("REQ-074/S-7 the start of a process is the same where the sandbox of the request check refuses ps", () => {
+    const start = startOf(process.pid);
+    expect(start).toMatch(/^\w{3} \w{3} +\d+ [\d:]{8} \d{4}$/);
+    if (process.platform !== "darwin") return;
+    // A `ps` that is not found fails to start, as a refused one does.
+    vi.stubEnv("PATH", "/nonexistent");
+    try {
+      expect(startOf(process.pid).replace(/ +/g, " ")).toBe(start.replace(/ +/g, " "));
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

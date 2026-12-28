@@ -1,11 +1,14 @@
 /** `core service` as a real process, run from a copy of the installation whose `fx` is a small script that records its calls. */
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { expect, vi } from "vitest";
 import { importPair, makeHome, record, statePath, type ImportedPair } from "./import-home.ts";
+import { startOf } from "./process-start.ts";
 
+const PROCESS_START = pathToFileURL(join(import.meta.dirname, "process-start.ts")).href;
 const REPOSITORY = join(import.meta.dirname, "..", "..", "..", "..");
 /** Long enough for a start on a busy computer, and far under the first delay of the loop (a minute). */
 const SOON_MS = 30_000;
@@ -33,7 +36,7 @@ export interface FxEvent {
   readonly cwd?: string;
   readonly actor?: string | null;
   readonly scheduledBy?: string | null;
-  /** What `ps` gives as the start of the process: with the pid, it names the process. */
+  /** What `startOf` gives for the process: with the pid, it names the process. */
   readonly start?: string;
   /** Of an end only. */
   readonly by?: "itself" | "SIGTERM";
@@ -71,8 +74,8 @@ export const IDLE: Answer = { exit: 0, document: resultOf() };
 function fxScript(control: string): string {
   const refusal = resultOf({ outcome: "refused", plan: null, problems: [{ code: "SCHEDULE_LOCK", message: "a scheduler is running", path: ".fx/scheduler/lock", line: 1 }] });
   return `#!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { startOf } from ${JSON.stringify(PROCESS_START)};
 const control = ${JSON.stringify(control)};
 const log = control + "/calls.jsonl";
 const plan = JSON.parse(readFileSync(control + "/plan.json", "utf8"));
@@ -90,7 +93,7 @@ process.on("SIGTERM", () => {
   stopped = true;
   setTimeout(() => finish("SIGTERM", { exit: 0, document: { ...${JSON.stringify(resultOf())}, outcome: "stopped" } }), 500);
 });
-write({ event: "start", args: process.argv.slice(2), cwd: process.cwd(), actor: process.env.FX_ACTOR ?? null, scheduledBy: process.env.FACTORY_SCHEDULED_BY ?? null, start: execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }).trim() });
+write({ event: "start", args: process.argv.slice(2), cwd: process.cwd(), actor: process.env.FX_ACTOR ?? null, scheduledBy: process.env.FACTORY_SCHEDULED_BY ?? null, start: startOf(process.pid) });
 if (held) finish("itself", { exit: 1, document: ${JSON.stringify(refusal)} });
 else {
   const answer = plan.answers[Math.min(starts.length, plan.answers.length - 1)];
@@ -192,11 +195,6 @@ export function release(home: ServiceHome): void {
 
 export function linesWith(text: string, part: string): string[] {
   return text.split("\n").filter((line) => line.includes(part));
-}
-
-/** The start of the process under this pid, as the fake `fx` records it; empty when there is none. */
-export function startOf(pid: number): string {
-  return spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }).stdout.trim();
 }
 
 /** Kills each `fx` that recorded no end and still runs: a pid that has another start by now is not it, and is left alone. */
