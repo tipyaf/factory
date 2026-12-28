@@ -79,6 +79,43 @@ describe("REQ-033/S-3 the ceiling and the holds", () => {
   });
 });
 
+describe("REQ-074/S-3 when a lost end blocks", () => {
+  it("REQ-074/S-3/AC-4 two lost ends of one stage in a row block the request, and any other sequence with a lost end does not", () => {
+    const lost = (stage = "build", target = "REQ-010"): StepRecord => ended("lost", target, stage);
+    const passed = (): StepRecord => ({ ...lost(), codes: ["STAGE_PASSED"] });
+    const scheduled = (): StepRecord => ({ at: at(), level: "request", target: "REQ-010", step: "scheduled", stage: "build", command: ["request", "run", "REQ-010"] });
+    const blocked = (...steps: readonly StepRecord[]): string | undefined => requestHold(steps, "REQ-010").blocked;
+
+    expect({
+      lost: blocked(lost()),
+      "lost, lost": blocked(lost(), lost()),
+      "lost, started again, lost": blocked(scheduled(), lost(), scheduled(), lost()),
+      "lost, lost of another request, lost": blocked(lost(), lost("build", "REQ-011"), lost()),
+      "lost, done, lost": blocked(lost(), ended("done"), lost()),
+      "lost, resumed, lost": blocked(lost(), resumed(), lost()),
+      "lost, lost, resumed": blocked(lost(), lost(), resumed()),
+      "lost, passed": blocked(lost(), passed()),
+      "lost, passed, lost": blocked(lost(), passed(), lost()),
+      "lost build, lost acceptance": blocked(lost(), lost("acceptance")),
+      failed: blocked(ended("failed")),
+      "lost, failed": blocked(lost(), ended("failed")),
+    }).toEqual({
+      lost: undefined,
+      "lost, lost": "build lost",
+      "lost, started again, lost": "build lost",
+      "lost, lost of another request, lost": "build lost",
+      "lost, done, lost": undefined,
+      "lost, resumed, lost": undefined,
+      "lost, lost, resumed": undefined,
+      "lost, passed": undefined,
+      "lost, passed, lost": undefined,
+      "lost build, lost acceptance": undefined,
+      failed: "build failed",
+      "lost, failed": "build failed",
+    });
+  });
+});
+
 describe("REQ-033/S-3 the decisions about the world", () => {
   it("REQ-033/S-3/AC-5 delivered, in flight and the class of a request", () => {
     expect(isDelivered({ stories: 2, landed: 2, branch: "absent" })).toBe(true);

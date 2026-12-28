@@ -18,6 +18,8 @@ export const BACKLOG = ".factory/backlog.yaml";
 export const CHILDREN = ".fx/scheduler/children.json";
 export const COMMANDS = ".fx/scheduler/commands";
 export const MARKER = ".fx/scheduler/stop";
+/** Where the output of the children goes (REQ-074/S-3). */
+export const OUTPUT = ".fx/scheduler/output";
 
 /** A clock an hour ahead of the records `withStoryRepo`'s gates wrote, a multiple of 1 000. */
 export function startClock(): Clock {
@@ -26,6 +28,14 @@ export function startClock(): Clock {
 
 export function iso(ms: number): string {
   return new Date(ms).toISOString();
+}
+
+/** Rewrites the `at` of every record of `path` to an hour before now, leaving the rest of each record as it is: a real scheduler then defers nothing. */
+export async function age(root: string, path: string): Promise<void> {
+  const records = await jsonLines(root, path);
+  if (records.length === 0) return;
+  const at = iso(Date.now() - 3_600_000);
+  await put(root, path, records.map((record) => JSON.stringify({ ...record, at })).join("\n") + "\n");
 }
 
 /** The stories of the fixture requests: REQ-010 has two, the others one. */

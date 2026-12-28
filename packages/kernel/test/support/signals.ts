@@ -88,9 +88,9 @@ export class Processes {
     for (const pid of pids) if (!this.#starts.has(sign * pid)) this.#starts.set(sign * pid, table.then((rows) => rows.find((row) => row.pid === pid)?.start));
   }
 
-  /** Starts `fx`, in a group of its own as the scheduler does. */
-  start(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): RunningFx {
-    const child = spawn(process.execPath, [MAIN, ...args], { cwd, env: childEnv({ ...tableEnv(), ...env }), detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  /** Starts `fx`, or another script, in a group of its own as the scheduler does. */
+  start(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}, script = MAIN): RunningFx {
+    const child = spawn(process.execPath, [script, ...args], { cwd, env: childEnv({ ...tableEnv(), ...env }), detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const pid = child.pid;
     if (pid === undefined) throw new Error("fx did not start");
     this.#keep([pid], -1);

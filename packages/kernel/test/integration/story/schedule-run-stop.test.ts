@@ -1,10 +1,13 @@
 import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { scheduleExit, type ScheduleResult } from "../../../src/story/schedule-stop.ts";
 import { type Clock, exists, LEASE, leaseText } from "../../support/schedule-lease.ts";
 import {
+  BACKLOG,
   blockedOf,
   childrenNow,
   fakePorts,
@@ -13,6 +16,7 @@ import {
   type Harness,
   landOnBranch,
   MARKER,
+  PROJECT,
   requestOf,
   scheduleRecords,
   STEPS,
@@ -20,7 +24,9 @@ import {
   toPr,
   withRunRepo,
 } from "../../support/schedule-run.ts";
-import type { StoryRepo } from "../../support/story-repo.ts";
+import { REQUEST_TEXT, withPlannerRepo } from "../../support/planner-repo.ts";
+import { endWithin, leftAfter, until, withProcesses } from "../../support/signals.ts";
+import { fakeClaude, MAIN, PROJECT_FILES, type StoryRepo } from "../../support/story-repo.ts";
 
 const OTHER_TOKEN = "0123456789abcdef0123456789abcdef";
 
@@ -100,7 +106,7 @@ describe("runSchedule: a stop", () => {
       await expectStopped(root, h, result, [10_000, 11_000]);
     });
 
-    // a run ended by an uncaught error leaves no child behind: its groups get SIGKILL, or the exit handler that sends it stays
+    // a run ended by an uncaught error leaves no child behind: its groups get SIGTERM, which lets them end their engines, or the exit handler that sends it stays
     await withStopRepo(async ({ root }) => {
       const before = process.listenerCount("exit");
       const h = fakePorts(root, {
@@ -120,7 +126,8 @@ describe("runSchedule: a stop", () => {
       const running = h.spawns.find((call) => requestOf(call.argv) === "REQ-010");
       expect(running).toBeDefined();
       expect(h.children.find((child) => child.pid === running?.pid)?.ended).toBe(false);
-      const killed = h.kills.some((call) => call.pid === running?.pid && call.signal === "SIGKILL");
+      expect(signalsSent(h, "SIGKILL")).toEqual([]);
+      const killed = h.kills.some((call) => call.pid === running?.pid && call.signal === "SIGTERM");
       const exitHandlerLeft = process.listenerCount("exit") > before;
       expect({ killed, exitHandlerLeft }).not.toEqual({ killed: false, exitHandlerLeft: false });
     });
@@ -268,5 +275,54 @@ describe("runSchedule: a stop", () => {
       expect(h.kills.filter((call) => call.pid === eleven?.pid).map((call) => call.signal)).toEqual([]);
       expect(result.outcome).toBe("stopped");
     });
+  });
+});
+
+/** A bug of a component without screens, in the backlog: its first stage is the breakdown, a spec stage. */
+const BUG_TEXT = REQUEST_TEXT.replace("type: feature", "type: bug");
+const BUG_FILES = {
+  [PROJECT]: (PROJECT_FILES[PROJECT] ?? "").replace("    path: packages/kernel\n", "    path: packages/kernel\n    has_screens: false\n"),
+  [BACKLOG]: "format: 1\norder: [REQ-010]\n",
+};
+const SCHEDULER = fileURLToPath(new URL("../../support/scheduler-process.ts", import.meta.url));
+
+/** A scheduler that breaks at `place` while the engine of a spec stage runs: the error ends it, the engine and the child are gone within 8 seconds. */
+async function expectNoEngineLeft(place: "loop" | "timer"): Promise<void> {
+  await withPlannerRepo(
+    async ({ parent, root }) => {
+      await withProcesses(async (processes) => {
+        const fake = await fakeClaude(join(parent, "fake"), [{ stream: [], linger: 120_000 }]);
+        const fault = join(parent, "fault");
+        const scheduler = processes.start([MAIN, place, fault], root, fake.env, SCHEDULER);
+        const engine = await until("the engine", async () => {
+          const pid = (await fake.calls()).find((call) => "prompt" in call)?.["pid"];
+          return typeof pid === "number" ? pid : undefined;
+        });
+        const child = Number(childrenNow(root)?.children[0]?.["pid"]);
+        expect(child).toBeGreaterThan(0);
+        processes.add(engine, child);
+
+        const failedAt = performance.now();
+        await writeFile(fault, "");
+        const end = await endWithin(scheduler, failedAt, 8000);
+
+        expect(await leftAfter([child, engine], failedAt, 8000), "the child and its engine").toEqual([]);
+        expect(end).toEqual({ code: 1, signal: null });
+        expect(scheduler.output()).toContain(`the ${place} broke`);
+        expect((childrenNow(root)?.children ?? []).map((entry) => entry["pid"])).toEqual([child]);
+      });
+    },
+    BUG_TEXT,
+    BUG_FILES,
+  );
+}
+
+describe("a scheduler that fails", () => {
+  it("REQ-074/S-3/AC-6 an error of the loop ends the child and its engine, and the scheduler exits with it", async () => {
+    await expectNoEngineLeft("loop");
+  });
+
+  it("REQ-074/S-3/AC-6 an error outside of the loop ends them too, from the exit handler", async () => {
+    await expectNoEngineLeft("timer");
   });
 });
