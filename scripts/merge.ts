@@ -6,10 +6,12 @@
  * DRY RUN BY DEFAULT: without --do it only reads, and prints READY or REFUSED. With --do and no refusal it runs
  * `gh pr merge --merge --match-head-commit <sha>` (never --admin), then appends one MERGED line to the coordination log.
  *
- * Every pull request, documentation included, needs a review of the head it merges (UN-37): the report
- * verify-pr-<number>.md in a folder of the proofs, whose first line is exactly "VERDICT GO <full head sha>". No report,
- * one that cannot be read, another first line, another or a short sha, or a second line that starts with VERDICT and
- * says something else: refused. Each report of that name, one for each folder, must pass.
+ * Every pull request, documentation included, needs a review of the head it merges (UN-37). `fx review gate` says which
+ * one, with the kernel of the read clone and in that clone: its word is read, never its exit code. `pass`: the review of
+ * the kernel holds. `refused`, or no clear answer: refused. `closed` only: the report verify-pr-<number>.md in a folder
+ * of the proofs decides, and its first line is exactly "VERDICT GO <full head sha>". No report, one that cannot be read,
+ * another first line, another or a short sha, or a second line that starts with VERDICT and says something else:
+ * refused. Each report of that name, one for each folder, must pass; a report of another name is not read.
  *
  * It refuses when the pull request is not open, is a draft, does not target main or is not mergeable; its head is not the
  * given sha; a required check is missing, or any check on the head is not SUCCESS (cancelled, failed, skipped, running);
@@ -32,8 +34,9 @@
  *
  * Settings, read from the environment (no path is written here):
  *   FACTORY_READ_CLONE   a clone of the repository used for reading only, on main
- *   FACTORY_PROOF_DIRS   the folders of the proofs and of the review reports, separated by `:` (without it, no review is
- *                        found and every pull request is refused)
+ *   FACTORY_PROOF_DIRS   the folders of the proofs and of the review reports, separated by `:` (without it, no report is
+ *                        found)
+ *   FX_REVIEW_RECORDS    the folder of the records of `fx review`, which `fx review gate` reads (without it, it refuses)
  *   FACTORY_COORD_LOG    the coordination log (needed with --do)
  *
  * Exits 0 on READY or MERGED, 1 on REFUSED or a failed merge, 2 on wrong usage or a missing setting.
@@ -83,10 +86,18 @@ export interface ReviewReport {
   readonly text: string | undefined;
 }
 
+/** What `fx review gate` of main answers for the head. */
+export interface ReviewGate {
+  readonly answer: "closed" | "pass" | "refused";
+  readonly why: string;
+}
+
 /** What the merge rule reads; an undefined fact refuses. A string in `status` or `alerts` is the reason of the refusal. */
 export interface MergeFacts {
   readonly pull: string;
   readonly sha: string;
+  readonly reviewGate: ReviewGate | undefined;
+  /** Read only when the gate is closed. */
   readonly reviews: readonly ReviewReport[];
   readonly pr: PullFacts | undefined;
   /** What `fx check scope` of main says of the change; undefined, no clear answer, is code. */
@@ -141,11 +152,14 @@ function reviewRefusal(text: string | undefined, sha: string): string | undefine
   return other === undefined ? 'first line is not "VERDICT GO <full head sha>"' : `it reviewed ${other}, not ${sha}`;
 }
 
-function reviewRefusals({ pull, sha, reviews }: MergeFacts): string[] {
-  if (reviews.length === 0) return [`no review report verify-pr-${pull}.md in the folders of FACTORY_PROOF_DIRS`];
+function reviewRefusals({ pull, sha, reviewGate, reviews }: MergeFacts): string[] {
+  if (reviewGate?.answer === "pass") return [];
+  if (reviewGate?.answer !== "closed") return [`fx review gate: ${reviewGate?.why ?? "no answer"}`];
+  const name = `verify-pr-${pull}.md`;
+  if (reviews.length === 0) return [`no review report ${name} in the folders of FACTORY_PROOF_DIRS (fx review gate is closed: ${reviewGate.why})`];
   return reviews.flatMap(({ path, text }) => {
     const why = reviewRefusal(text, sha);
-    return why === undefined ? [] : [`review report ${path}: ${why}`];
+    return why === undefined ? [] : [`review report ${path}: ${why} (a later review is read under the name ${name} only)`];
   });
 }
 
@@ -235,26 +249,37 @@ function parseKind(answer: Answer): ScopeKind | undefined {
   }
 }
 
+/** The one line of `fx review gate`, whatever its exit code; undefined when it printed anything else. */
+export function parseGate(out: string): ReviewGate | undefined {
+  const [, answer, why = ""] = /^REVIEW GATE (closed|pass|refused) ([^\n]+)\n$/.exec(out) ?? [];
+  return answer === "closed" || answer === "pass" || answer === "refused" ? { answer, why } : undefined;
+}
+
 interface Judged {
   readonly status: true | string;
+  readonly reviewGate?: ReviewGate | undefined;
   readonly kind?: ScopeKind | undefined;
 }
 
-/** The exit check (true, or the reason) and the kind of the change on main + this head. Never runs code of the pull request. */
+/** The answer of the review gate, then the exit check (true, or the reason) and the kind of the change on main + this head. Never runs code of the pull request. */
 async function judgeMerge(clone: string, pull: string, sha: string): Promise<Judged> {
   const git = (folder: string, ...args: string[]): Promise<Answer> => run("git", ["-C", folder, ...args]);
-  const fetched = await git(clone, "fetch", "-q", "origin", "main", `pull/${pull}/head`);
+  // review-set holds the cases of the measure that opens the review gate; the gate itself fetches nothing.
+  const fetched = await git(clone, "fetch", "-q", "origin", "main", `pull/${pull}/head`, "review-set");
   if (!fetched.ok) return { status: `fetch failed: ${short(fetched.err)}` };
   // The kernel that judges is the one of the read clone: it must be the committed code of main.
   const kernel = await notMain(clone, clone);
   if (kernel !== undefined) return { status: `the read clone ${kernel}` };
+  const main = join(clone, "packages/kernel/src/cli/main.ts");
+  // In the read clone: in the folder of the merge check below, origin/main holds the head already.
+  const reviewGate = parseGate((await run(process.execPath, [main, "review", "gate", "--pr", pull, "--head", sha], clone)).out);
   const temporary = mkdtempSync(join(tmpdir(), "merge-status-"));
   const folder = join(temporary, "w");
   try {
     // A shared clone, not a worktree: the check also reads refs/remotes/origin/main, which must be the result of the merge
     // here (a specs pull request adds the request folder that its plan line names), and the refs of the read clone stay.
     const tip = await git(clone, "rev-parse", "origin/main");
-    if (!tip.ok) return { status: `no origin/main: ${short(tip.err)}` };
+    if (!tip.ok) return { status: `no origin/main: ${short(tip.err)}`, reviewGate };
     const steps: readonly (readonly [string, () => Promise<Answer>])[] = [
       ["clone", () => run("git", ["clone", "-q", "--shared", "--no-checkout", clone, folder])],
       ["checkout", () => git(folder, "checkout", "-q", "--detach", tip.out.trim())],
@@ -263,15 +288,15 @@ async function judgeMerge(clone: string, pull: string, sha: string): Promise<Jud
     ];
     for (const [name, step] of steps) {
       const done = await step();
-      if (!done.ok) return { status: `${name} failed: ${short(done.err)}` };
+      if (!done.ok) return { status: `${name} failed: ${short(done.err)}`, reviewGate };
     }
-    const fx = (...args: string[]): Promise<Answer> => run(process.execPath, [join(clone, "packages/kernel/src/cli/main.ts"), ...args], folder);
+    const fx = (...args: string[]): Promise<Answer> => run(process.execPath, [main, ...args], folder);
     // From the tip of main to the merge: the table is the one main has now, also for a head that is behind it.
     const [check, scope] = await Promise.all([fx("status", "check"), fx("check", "scope", "--base", tip.out.trim(), "--json")]);
     const kind = parseKind(scope);
-    if (check.ok && check.out.includes("exit check: 0 problems")) return { status: true, kind };
+    if (check.ok && check.out.includes("exit check: 0 problems")) return { status: true, kind, reviewGate };
     const text = `${check.out}${check.err}`.trim();
-    return { status: text === "" ? "no answer" : short(text, 600), kind };
+    return { status: text === "" ? "no answer" : short(text, 600), kind, reviewGate };
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -384,12 +409,12 @@ async function readFacts({ pull, sha, log }: Options, clone: string, folders: re
   const pr = parsePull(view);
   const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
   const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
-  const { status, kind } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  const { status, kind, reviewGate } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
   const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of judgeMerge: main is the one just fetched
   const { proof, partial } = findProof(sha, log, folders);
   const reviews = findReviews(pull, folders);
   const records = recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `); // the clone is shared: it must name this head
-  return { pull, reviews, pr, sha, kind, files, behind, records, status, gate, alerts, proof, partial };
+  return { pull, reviewGate, reviews, pr, sha, kind, files, behind, records, status, gate, alerts, proof, partial };
 }
 
 async function main(args: readonly string[]): Promise<number> {
