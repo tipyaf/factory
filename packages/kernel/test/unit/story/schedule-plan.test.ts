@@ -271,6 +271,39 @@ describe("planTick", () => {
   });
 });
 
+describe("planTick: two requests in flight on the same file", () => {
+  const inFlight = (request: string): WorldRequest => ready(request, "build", { inFlight: true, footprint: known("src/a.ts") });
+  const ORDERS = [["REQ-001", "REQ-002"], ["REQ-002", "REQ-001"]] as const;
+
+  it("REQ-074/S-8/AC-8 the better ranked one starts and only the other waits, whatever the ceiling and the order", () => {
+    for (const ceiling of [1, 2]) {
+      for (const [first, second] of ORDERS) {
+        const plan = tick({ ceiling, requests: [inFlight(first), inFlight(second)] });
+        const what = `${first} before ${second}, ceiling ${String(ceiling)}`;
+        expect(started(plan), what).toEqual([first]);
+        expect(said(plan, first), what).toEqual([]);
+        expect(decision(plan, second), what).toBe("wait");
+        expect(said(plan, second), what).toContain(`overlap ${first} (src/a.ts)`);
+      }
+    }
+  });
+
+  it("REQ-074/S-8/AC-8 the one whose command runs holds the other back whatever the rank, and a third in flight starts nothing on their file", () => {
+    for (const [first, second] of ORDERS) {
+      for (const running of [first, second]) {
+        const other = running === first ? second : first;
+        const plan = tick({ ceiling: 2, requests: [inFlight(first), inFlight(second)], running: [{ request: running, exclusive: false }] });
+        expect(plan.start, `${running} runs`).toEqual([]);
+        expect(said(plan, running)).toContain("running");
+        expect(said(plan, other)).toContain(`overlap ${running} (src/a.ts)`);
+      }
+    }
+    const three = tick({ ceiling: 3, requests: [inFlight("REQ-003"), inFlight("REQ-001"), inFlight("REQ-002")] });
+    expect(started(three)).toEqual(["REQ-003"]);
+    for (const id of ["REQ-001", "REQ-002"]) expect(said(three, id), id).toContain("overlap REQ-003 (src/a.ts)");
+  });
+});
+
 /** AC-3's five requests, all ready, with disjoint known footprints. */
 function five(): WorldRequest[] {
   return [ready("REQ-001", "build"), ready("REQ-002", "build"), ready("REQ-003", "acceptance"), ready("REQ-004", "breakdown"), ready("REQ-005", "build")];

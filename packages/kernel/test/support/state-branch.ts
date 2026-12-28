@@ -40,6 +40,12 @@ export async function commitOnto(root: string, parent: string, edits: Readonly<R
   }
 }
 
+/** The merge commit of `theirs` into `ours`, which do not conflict, without a checkout; no ref is moved. */
+export async function mergeOnto(root: string, ours: string, theirs: string, message: string): Promise<string> {
+  const tree = await git(["merge-tree", "--write-tree", ours, theirs], root);
+  return git(["commit-tree", tree, "-p", ours, "-p", theirs, "-m", message], root);
+}
+
 /** Points `refs/heads/<branch>` at `commit`. */
 export async function setBranch(root: string, branch: string, commit: string): Promise<void> {
   await git(["update-ref", `refs/heads/${branch}`, commit], root);

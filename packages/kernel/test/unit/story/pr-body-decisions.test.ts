@@ -123,12 +123,9 @@ describe("REQ-024/S-2 the pull request body and decision", () => {
     expect(prDecision("REQ-010", H, [checked(H, "pass"), opened(H, U), LANDED], ACCEPTED)).toEqual({ kind: "already", url: U });
   });
 
-  it("REQ-024/S-2/AC-4 refuses an open PR at another head", () => {
+  it("REQ-024/S-2/AC-4 goes on with a PR recorded at another head, which the push brings up to date (REQ-074/S-8)", () => {
     const decision = prDecision("REQ-010", H, [checked(H, "pass"), opened(H2, U)], ACCEPTED);
-    expect(decision.kind).toBe("refused");
-    if (decision.kind !== "refused") return;
-    expect(decision.problem.code).toBe("PR_EXISTS");
-    expect(decision.problem.message).toBe(`REQ-010 already has the open PR ${U} at another head; push the new commits to it`);
+    expect(["refused", "already"]).not.toContain(decision.kind);
   });
 
   it("REQ-024/S-2/AC-5 opens with the check's checks, none without the checks key", () => {
@@ -152,14 +149,14 @@ describe("REQ-034/S-1 a checked head followed by state commits is the same head"
     expect(refused.kind === "refused" ? refused.problem.code : refused.kind).toBe("REQUEST_NOT_CHECKED");
   });
 
-  it("REQ-034/S-1/AC-2 reports the PR opened at the same head, the default rule refusing the check first, PR_EXISTS at another head", () => {
+  it("REQ-034/S-1/AC-2 reports the PR opened at the same head, the default rule refusing the check first, and goes on at another head", () => {
     const steps = [checked(H, "pass"), opened(H, U)];
     expect(prDecision("REQ-010", H2, steps, ACCEPTED, sameAs(H))).toEqual({ kind: "already", url: U });
     const refused = prDecision("REQ-010", H2, steps, ACCEPTED);
     expect(refused.kind === "refused" ? refused.problem.code : refused.kind).toBe("REQUEST_NOT_CHECKED");
 
-    const exists = prDecision("REQ-010", H2, [checked(H2, "pass"), opened(H, U)], ACCEPTED, sameAs(H2));
-    expect(exists.kind === "refused" ? exists.problem.code : exists.kind).toBe("PR_EXISTS");
+    const older = prDecision("REQ-010", H2, [checked(H2, "pass"), opened(H, U)], ACCEPTED, sameAs(H2));
+    expect(["refused", "already"]).not.toContain(older.kind);
   });
 });
 
@@ -176,7 +173,7 @@ describe("REQ-027/S-4 the pull request decision reads the acceptance gate", () =
     const failed = prDecision("REQ-010", "abc1234", [checked("abc1234", "fail")], null);
     expect(failed.kind === "refused" ? failed.problem.code : failed.kind).toBe("REQUEST_NOT_CHECKED");
     expect(prDecision("REQ-010", "abc1234", [checked("abc1234", "pass"), opened("abc1234", U)], null)).toEqual({ kind: "already", url: U });
-    const exists = prDecision("REQ-010", "abc1234", [checked("abc1234", "pass"), opened(H2, U)], null);
-    expect(exists.kind === "refused" ? exists.problem.code : exists.kind).toBe("PR_EXISTS");
+    const older = prDecision("REQ-010", "abc1234", [checked("abc1234", "pass"), opened(H2, U)], null);
+    expect(older.kind === "refused" ? older.problem.code : older.kind).toBe("REQUEST_NOT_ACCEPTED");
   });
 });

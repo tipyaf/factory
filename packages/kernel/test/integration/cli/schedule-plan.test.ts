@@ -2,8 +2,8 @@ import { chmod, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GATES, put, RUNS, STEPS, text } from "../../support/schedule-state.ts";
-import { secondState, withWorldRepo } from "../../support/schedule-world.ts";
-import { fx, REQ, type StoryRepo } from "../../support/story-repo.ts";
+import { INTEGRATION_010, secondState, withWorldRepo } from "../../support/schedule-world.ts";
+import { fx, git, REQ, type StoryRepo } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
 const BACKLOG = ".factory/backlog.yaml";
@@ -26,6 +26,8 @@ const REQUEST_CHECKLIST = [
 async function withPlanRepo(fn: (repo: StoryRepo) => Promise<void>): Promise<void> {
   await withWorldRepo(async (repo) => {
     await secondState(repo.root, ["REQ-010"]);
+    // The branch has `main`: else the next command of REQ-010 is `fx request sync` (REQ-074/S-8).
+    await git(["branch", "-f", INTEGRATION_010, "main"], repo.root);
     await put(repo.root, `${REQ}/checklists/specs.yaml`, REQUEST_CHECKLIST);
     await put(repo.root, BACKLOG, "format: 1\norder: [REQ-011, REQ-010]\n");
     await setCeiling(repo.root, 2);

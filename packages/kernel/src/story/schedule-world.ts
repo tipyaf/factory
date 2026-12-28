@@ -224,6 +224,12 @@ export function baseMovedFiles(changed: readonly string[], footprint: Footprint)
   return [...new Set(moved)].sort(byCodeUnit);
 }
 
+/** The changed files of `main` that a request has to take: those of its footprint and those under `.github/`. Pure (REQ-074/S-8). */
+export function filesToTake(changed: readonly string[], footprint: Footprint): string[] {
+  const workflows = changed.filter((file) => file.startsWith(".github/"));
+  return [...new Set([...baseMovedFiles(changed, footprint), ...workflows])].sort(byCodeUnit);
+}
+
 /** The latest `until` that is later than `now`. Pure. */
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
