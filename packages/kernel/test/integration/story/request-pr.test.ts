@@ -640,6 +640,20 @@ describe("fx request pr when GitHub already has a pull request", () => {
         expect(await localBranch(repo), what).toBe(head);
       });
     }
+
+    // The recorded one was closed, and a story changed since the acceptance: the refusal comes before the push.
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const gh = await ghOf(ready, [pull(head, { state: "CLOSED" })]);
+      await appendLine(repo.root, STEPS, { at: AT, level: "L0", target: "REQ-010", step: "pr_opened", head, url: OTHER_URL });
+      await writeFile(join(repo.root, STORY), `${PROJECT_FILES[STORY] ?? ""}\nA changed line.\n`);
+
+      expect(await openPr(repo, gh, 1, "closed, and not accepted")).toContain("REQUEST_NOT_ACCEPTED");
+
+      expect(await originBranch(bare)).toBeNull();
+      expect(await gh.creates()).toEqual([]);
+      expect(await openedRecords(repo)).toEqual([{ head, url: OTHER_URL }]);
+    });
   });
 });
 
@@ -666,6 +680,14 @@ async function mergeOnGitHub(repo: StoryRepo, bare: string, gh: FakeGh): Promise
   await gh.mergeAll();
 }
 
+/** The environment of a `gh` that points the integration branch at `commit`, as another command would, before it creates a pull request. */
+async function movingGh(repo: StoryRepo, gh: FakeGh, commit: string): Promise<Record<string, string>> {
+  const bin = join(repo.root, "..", "moving-gh");
+  const move = `[ "$2" = create ] && git -C '${repo.root}' update-ref refs/heads/${INTEGRATION} ${commit}`;
+  await writeFile(bin, `#!/bin/sh\n${move}\nexec '${gh.env["FX_GH_BIN"] ?? ""}' "$@"\n`, { mode: 0o755 });
+  return { FX_GH_BIN: bin };
+}
+
 describe("fx request pr pushes the record of the pull request", () => {
   it("REQ-074/S-8/AC-6 origin has the pr_opened record and the same head as the local branch", async () => {
     await withReady(async (ready) => {
@@ -678,6 +700,20 @@ describe("fx request pr pushes the record of the pull request", () => {
       expect(records).toHaveLength(1);
       expect(records[0]).toMatchObject({ target: "REQ-010", head, url: URL });
     });
+
+    // Another command moves the branch while `gh` creates the pull request: its commit was never checked, so it stays here.
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const gh = await ghOf(ready);
+      const moved = await commitOnto(repo.root, head, { ".github/workflows/new.yml": "name: x\n", "leak.txt": `${GITHUB_SECRET}\n` }, "another command");
+      const result = await fx(["request", "pr", "REQ-010"], repo.root, await movingGh(repo, gh, moved));
+
+      expect(await gh.creates()).toHaveLength(1);
+      expect(await git(["merge-base", "--is-ancestor", moved, INTEGRATION], repo.root)).toBe("");
+      const pushed = await git(["--git-dir", bare, "rev-list", `refs/heads/${INTEGRATION}`], bare);
+      expect(lines(pushed), result.stdout + result.stderr).not.toContain(moved);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+    });
   });
 
   it("REQ-074/S-8/AC-6 when the second push fails the exit is 1, and the next run finishes it with one pull request and one record", async () => {
@@ -686,6 +722,22 @@ describe("fx request pr pushes the record of the pull request", () => {
       const gh = await recordNotPushed(ready);
 
       expect(await openPr(repo, gh, 0, "again")).toContain(URL);
+
+      await expectPushed(repo, bare, head);
+      expect(await gh.creates()).toHaveLength(1);
+      expect(await openedRecords(repo)).toEqual([{ head, url: URL }]);
+    });
+
+    // A person has the branch checked out: the record cannot be committed, so it cannot reach `origin` either.
+    await withReady(async (ready) => {
+      const { repo, bare, head } = ready;
+      const gh = await ghOf(ready);
+      const build = join(repo.root, "..", "checked-out");
+      await git(["worktree", "add", "-q", build, INTEGRATION], repo.root);
+      await openPr(repo, gh, 1, "the branch is checked out");
+
+      await git(["worktree", "remove", "--force", build], repo.root);
+      expect(await openPr(repo, gh, 0, "no longer checked out")).toContain(URL);
 
       await expectPushed(repo, bare, head);
       expect(await gh.creates()).toHaveLength(1);
