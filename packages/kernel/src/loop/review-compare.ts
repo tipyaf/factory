@@ -18,6 +18,7 @@ import {
   type VersionCounts,
 } from "../check/review-compare.ts";
 import { textLines } from "../check/review-examine.ts";
+import { comparisonFault, labelsFault } from "../check/review-gate.ts";
 import { sha256 } from "../check/review-journal.ts";
 import { factsText } from "../check/review-run.ts";
 import { reviewSettings, type ReviewSettings } from "../check/review-session.ts";
@@ -33,10 +34,10 @@ import { keep, keepNew, locked, recordsFolder } from "./review-journal.ts";
 import { fetchMissing, MAIN } from "./review-pull.ts";
 import { runReview, sound, type ReviewInput, type ReviewOutcome } from "./review-run.ts";
 
-const PROJECT = ".factory/project.yaml";
+export const PROJECT = ".factory/project.yaml";
 const SET_BRANCH = "refs/heads/review-set";
 const SET = "refs/remotes/origin/review-set";
-const COMPARISON_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+export const COMPARISON_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
 
 const refusal = (code: string, message: string): Stop => new Stop([problem(code, message, 1)], EXIT.problems);
 const usage = (message: string): Stop => new Stop([problem("REVIEW_USAGE", message, 1)], EXIT.usage);
@@ -107,7 +108,7 @@ async function readSet(root: string, commit: string): Promise<SetCase[]> {
   return cases;
 }
 
-async function reviewSection(root: string, commit: string): Promise<unknown> {
+export async function reviewSection(root: string, commit: string): Promise<unknown> {
   try {
     return (parse((await blobText(root, commit, PROJECT)) ?? "") as { readonly review?: unknown } | null)?.review;
   } catch {
@@ -117,12 +118,12 @@ async function reviewSection(root: string, commit: string): Promise<unknown> {
 
 type Settings = Readonly<Record<"code" | "documents", ReviewSettings>>;
 
-function settingsOf(section: unknown): Settings {
+export function settingsOf(section: unknown): Settings {
   return { code: sound(reviewSettings(section, "code"), EXIT.problems), documents: sound(reviewSettings(section, "documents"), EXIT.problems) };
 }
 
 /** The sha256 of the text and of the schema of a version. */
-async function textsOf(root: string, commit: string): Promise<Pick<KeptVersion, "text_sha256" | "schema_sha256">> {
+export async function textsOf(root: string, commit: string): Promise<Pick<KeptVersion, "text_sha256" | "schema_sha256">> {
   const [text, schema] = [await blobText(root, commit, TEXT_PATH), await blobText(root, commit, SCHEMA_PATH)];
   if (text === undefined) throw refusal("REVIEW_TEXT", `${commit} has no ${TEXT_PATH}`);
   if (schema === undefined || olderSchema(schema)) throw refusal("REVIEW_SCHEMA", `the schema of ${commit} is absent or too old for a comparison`);
@@ -140,7 +141,7 @@ async function resolved(root: string, version: Version, at: string): Promise<Kep
   return { text, model: model.model, effort: version.effort, mode: version.mode, ...(await textsOf(root, text)) };
 }
 
-async function records(): Promise<string> {
+export async function records(): Promise<string> {
   return join(sound(await recordsFolder(process.env["FX_REVIEW_RECORDS"]), EXIT.problems).folder, "comparisons");
 }
 
@@ -149,8 +150,14 @@ async function ownFolder(path: string): Promise<void> {
   await chmod(path, 0o700);
 }
 
-async function keptTrials(folder: string): Promise<Trial[]> {
-  const names = await readdir(join(folder, "runs")).catch(() => []);
+/** Gives `value` for what does not exist; any other error of a read is thrown. */
+export const ifAbsent = <T>(value: T) => (error: unknown): T => {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return value;
+  throw error;
+};
+
+export async function keptTrials(folder: string): Promise<Trial[]> {
+  const names = await readdir(join(folder, "runs")).catch(ifAbsent([]));
   const trials: Trial[] = [];
   for (const name of names.filter((item) => item.endsWith(".json"))) {
     const text = await readFile(join(folder, "runs", name), "utf8");
@@ -168,15 +175,33 @@ interface Kept {
   readonly comparison: Comparison;
 }
 
+function soundFile(folder: string, name: string, text: string, fault: (value: unknown) => string | undefined): unknown {
+  const value: unknown = JSON.parse(text);
+  const why = fault(value);
+  if (why !== undefined) throw refusal("COMPARE_RECORD", `${basename(folder)}/${name}: ${why}`);
+  return value;
+}
+
+/** The comparison of `folder`; `undefined` when it never started. */
+export async function keptComparison(folder: string): Promise<Comparison | undefined> {
+  const text = await readFile(join(folder, "comparison.json"), "utf8").catch(ifAbsent(undefined));
+  return text === undefined ? undefined : (soundFile(folder, "comparison.json", text, comparisonFault) as Comparison);
+}
+
+export async function keptLabels(folder: string): Promise<Labels | null> {
+  const text = await readFile(join(folder, "labels.json"), "utf8").catch(ifAbsent(undefined));
+  return text === undefined ? null : (soundFile(folder, "labels.json", text, labelsFault) as Labels);
+}
+
 async function load(id: string): Promise<Kept> {
   const folder = join(await records(), id);
-  const text = COMPARISON_ID.test(id) ? await readFile(join(folder, "comparison.json"), "utf8").catch(() => undefined) : undefined;
-  if (text === undefined) throw refusal("COMPARE_UNKNOWN", `there is no comparison ${id}`);
-  return { folder, comparison: JSON.parse(text) as Comparison };
+  const comparison = COMPARISON_ID.test(id) ? await keptComparison(folder) : undefined;
+  if (comparison === undefined) throw refusal("COMPARE_UNKNOWN", `there is no comparison ${id}`);
+  return { folder, comparison };
 }
 
 /** The cases of a comparison, from the commit of its set. */
-async function keptCases(root: string, { set_commit: commit, cases }: Comparison): Promise<SetCase[]> {
+export async function keptCases(root: string, { set_commit: commit, cases }: Comparison): Promise<SetCase[]> {
   await fetchMissing(root, [commit]);
   const found: SetCase[] = [];
   for (const id of cases) found.push(await caseOf(root, commit, `cases/${id}.json`));
@@ -328,8 +353,7 @@ export async function compareLabel(root: string, id: string, text: string, by: s
 
 export async function compareShow(root: string, id: string): Promise<{ readonly comparison: Comparison; readonly versions: readonly VersionCounts[] }> {
   const { folder, comparison } = await load(id);
-  const text = await readFile(join(folder, "labels.json"), "utf8").catch(() => undefined);
-  const labels = text === undefined ? null : (JSON.parse(text) as Labels);
+  const labels = await keptLabels(folder);
   const scored = scoreVersions({ comparison, cases: await keptCases(root, comparison), runs: await keptTrials(folder), labels });
   return { comparison, versions: sound(scored, EXIT.problems).versions };
 }
