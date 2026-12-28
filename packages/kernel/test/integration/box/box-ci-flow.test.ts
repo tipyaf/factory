@@ -888,7 +888,7 @@ async function recordedFlow(world: World, sha: string, address: string, ports: R
   const dir = await mkdtemp(join(world.root, "git-"));
   const callsDir = join(dir, "calls");
   await mkdir(callsDir);
-  const real = (await run("sh", ["-c", "command -v git"], dir)).stdout.trim();
+  const real = (await run("which", ["git"], dir)).stdout.trim();
   const script = [
     "#!/bin/sh",
     `printf '%s\\n' "$@" > "${callsDir}/$$.args"`,
