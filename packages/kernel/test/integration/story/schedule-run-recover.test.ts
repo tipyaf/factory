@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -558,6 +558,39 @@ describe("a command beside the child of a dead scheduler", () => {
         const own = await fx(gate, root, { ...tableEnv(), [TOKEN_ENV]: leaseToken(root) });
         expect(own.code, output(own)).toBe(0);
         expect(output(own)).not.toContain(RUNNING);
+      });
+    });
+  });
+
+  it("REQ-074/S-4/AC-5 a living child also counts for an fx reached by another path", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      // As `node_modules/@factory/kernel` is a link to `packages/kernel`.
+      const kernel = join(root, "..", "kernel-link");
+      await symlink(join(repoRoot, "packages/kernel"), kernel);
+      const [direct, linked] = [join(repoRoot, "packages/kernel/bin/fx.js"), join(kernel, "bin/fx.js")];
+      await withProcesses(async (processes) => {
+        const fake = await fakeClaude(join(root, "..", "fake"), [{ stream: [], linger: 120_000 }]);
+        const scheduler = processes.start(["schedule", "run"], root, fake.env, direct);
+        const engine = await until("an engine", async () => {
+          const pid = (await fake.calls()).find((call) => "prompt" in call)?.["pid"];
+          return typeof pid === "number" ? pid : undefined;
+        });
+        const child = await childPid(root);
+        processes.add(engine, child);
+        await until("the start time of the child", () => Promise.resolve(childrenNow(root)?.children[0]?.["start"]));
+        await killScheduler(scheduler);
+
+        const person = processes.start(["gate", "specs", "REQ-010/S-1"], root, {}, linked);
+        await endWithin(person, performance.now(), 60_000);
+        // A run that does not see the child starts another one, whose agent ends at once.
+        const brief = await fakeClaude(join(root, "..", "fake-next"), []);
+        const next = processes.start(["schedule", "run"], root, brief.env, linked);
+        await endWithin(next, performance.now(), 60_000);
+
+        expect(pidAlive(child), "the child still lives").toBe(true);
+        expect.soft(person.output(), "a person's command").toContain(RUNNING);
+        expect.soft(next.output(), "the next scheduler").toContain("SCHEDULE_CHILD_RUNNING");
       });
     });
   });

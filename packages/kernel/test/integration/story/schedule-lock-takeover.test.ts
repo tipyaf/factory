@@ -460,5 +460,26 @@ describe("a takeover file that a process left", () => {
         expect(await tokenAt(repo.real)).toBe(OTHER_TOKEN);
       });
     }
+    // A link put in its place is put back as a link: its target gains no second name.
+    await meetTakeover(dead, 11_000, {}, async (repo, contend) => {
+      const path = join(repo.root, TAKEOVER);
+      const target = join(repo.outside, "target");
+      await writeFile(target, "outside");
+      let swaps = 0;
+      moves.before = async (from) => {
+        if (!from.endsWith(TAKEOVER) || swaps > 0) return;
+        swaps += 1;
+        await unlink(path);
+        await symlink(target, path);
+      };
+      moves.after = moves.none;
+      const result = await contend();
+
+      expect(swaps, "the takeover file was moved").toBe(1);
+      expect(result.ok).toBe(false);
+      const left = { link: (await lstat(path)).isSymbolicLink(), names: (await lstat(target)).nlink, text: await readFile(target, "utf8") };
+      expect(left).toEqual({ link: true, names: 1, text: "outside" });
+      expect(await tokenAt(repo.real)).toBe(OTHER_TOKEN);
+    });
   });
 });
