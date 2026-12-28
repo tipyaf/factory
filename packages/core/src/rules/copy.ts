@@ -102,6 +102,26 @@ export function buildCopy({ checkouts, files }: { readonly checkouts: readonly C
   return { checkouts: copied, records: [...records.values()] };
 }
 
+/** The checkouts whose copy an import keeps as it is; null when it can write none of them. */
+export function brokenPaths(read: readonly { readonly path: string; readonly problems: readonly Problem[] }[]): string[] | null {
+  const broken = read.filter(({ problems }) => problems.length > 0).map(({ path }) => path);
+  return broken.length < read.length ? broken : null;
+}
+
+/** The content read, with what the copy holds from the checkouts that were not read. */
+export function keepCheckouts(read: Content, held: Content): Content {
+  const records = new Map(read.records.map((record) => [recordKey(record), record]));
+  for (const record of held.records) {
+    const key = recordKey(record);
+    const known = records.get(key);
+    records.set(
+      key,
+      known === undefined ? record : { ...known, onMain: known.onMain || record.onMain, sightings: [...known.sightings, ...record.sightings] },
+    );
+  }
+  return { checkouts: [...read.checkouts, ...held.checkouts], records: [...records.values()] };
+}
+
 export function copyChange(held: readonly string[], content: Content): { added: number; removed: string[]; newEpoch: boolean } {
   const before = new Set(held);
   const after = new Set(content.records.map(recordKey));

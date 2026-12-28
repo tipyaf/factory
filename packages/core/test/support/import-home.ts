@@ -1,7 +1,8 @@
 /** A temporary home with a data folder, git checkouts that hold state files, and the core command run in it. */
 import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -193,6 +194,32 @@ export function rowsOf(home: string, sql: string): Row[] {
 export function copyOf(home: string): Readonly<Record<string, Row[]>> {
   const tables = ["projects", "checkouts", "sources", "sightings", "records", "copy"];
   return Object.fromEntries(tables.map((table) => [table, rowsOf(home, `SELECT * FROM ${table} ORDER BY rowid`)]));
+}
+
+/** What the copy holds from one checkout: its row, its sources, and its records with their sightings, without the ids of the first two. */
+export function heldOf(home: string, checkout: string): Readonly<Record<string, Row[]>> {
+  const from = "FROM checkouts JOIN projects ON projects.id = checkouts.project_id";
+  const sources = "JOIN sources ON sources.checkout_id = checkouts.id";
+  const queries = {
+    checkouts: `SELECT projects.key, path, main_branch, main_commit ${from} WHERE path = ?`,
+    sources: `SELECT origin, kind, size, sha256 ${from} ${sources} WHERE path = ? ORDER BY origin, kind`,
+    records: `SELECT origin, line_number, records.* ${from} ${sources} JOIN sightings ON sightings.source_id = sources.id
+      JOIN records ON records.id = sightings.record_id WHERE path = ? ORDER BY origin, records.kind, line_number`,
+  };
+  return withDatabase(join(dataFolder(home), "factory.db"), (database) =>
+    Object.fromEntries(Object.entries(queries).map(([name, sql]) => [name, database.prepare(sql).all(checkout).map((row) => ({ ...row }))])),
+  );
+}
+
+/** Every path below a folder with what it holds. */
+export function treeOf(root: string): Readonly<Record<string, string>> {
+  const held = (path: string): string => {
+    const entry = lstatSync(path);
+    if (entry.isSymbolicLink()) return `link ${readlinkSync(path)}`;
+    return entry.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex") : "folder";
+  };
+  const paths = readdirSync(root, { recursive: true, encoding: "utf8" }).sort();
+  return Object.fromEntries(paths.map((path) => [path, held(join(root, path))]));
 }
 
 export function importsOf(home: string): Row[] {

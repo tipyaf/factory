@@ -74,7 +74,7 @@ A false positive of a pattern goes in `.factory/security/secret-scan-allow.yaml`
 
 REQ-065 adds a check that neither gitleaks nor `fx check secrets` makes. It refuses:
 
-- **An identity**: a commit whose author or committer address is not accepted, or cannot be read. An empty address, a text with no `@` and a domain outside the list are all refused.
+- **An identity**: a commit whose author or committer address is not accepted, or cannot be read. An empty address, a text with no `@`, a text with more than one `@` and a domain outside the list are all refused.
 - **Content**: an address outside the list in an added line, in a commit message, or in the name of an author or committer.
 
 It judges only what is new: the lines that a change adds and the commits that `main` does not have. A branch that holds an old commit of `main` is not refused for it. A line that one commit adds and a later one removes is still refused, since the history keeps it.
@@ -136,7 +136,6 @@ A false positive is settled by a change of the constants, through a pull request
 - A merge commit made on GitHub: its author is the web address of the account. Two settings of the account cover it and a push (GitHub, Settings, Emails): "Keep my email addresses private" and "Block command line pushes that expose my email". The second one reads no content.
 - Tag messages, branch names, file names, pull request titles and comments.
 - The tagger of a tag object: a pushed annotated tag is judged by its commit only, and the `mergetag` header that the merge of a signed tag writes in the merge commit is not read.
-- A private address inside an identity with two `@`, such as `name@domain@users.noreply.github.com`: an identity is accepted by what follows its last `@`. Git takes such a `user.email` as it is.
 - An address written another way: letters outside ASCII, `%40`, "a at b dot com", an encoded or compressed text.
 - A clone without the hooks, before its push: CI and the box see the commit afterwards.
 - An identity set for one story worktree only: `fx` reads the identity of the main checkout. The hooks and CI read the commit itself.

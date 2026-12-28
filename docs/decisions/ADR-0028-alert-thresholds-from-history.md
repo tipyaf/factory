@@ -15,3 +15,7 @@
 ## Consequences
 - No hand-tuned thresholds; thresholds follow the factory's evolution.
 - An alert never stops work (no blocking budget).
+
+## Amendments
+
+- Amendment 2026-12-26 (REQ-072): the improvement backlog is deferred. `core alerts` names each cause with its finding, its figures and its proposals, but no alert enters a backlog yet; a later request builds it. Re-reads are not measured either: runs do not record them.

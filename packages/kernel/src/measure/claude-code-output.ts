@@ -20,6 +20,13 @@ export interface RunReason {
   readonly message: string;
 }
 
+/** What a run reported about one limit window of the subscription (REQ-072/S-2). */
+export interface RateWindow {
+  readonly window: string;
+  readonly utilization: number | null;
+  readonly resets_at: string | null;
+}
+
 export interface RunOutput {
   readonly status: RunStatus;
   readonly sessionId: string | undefined;
@@ -33,6 +40,8 @@ export interface RunOutput {
   readonly models: Readonly<Record<string, Tokens>>;
   /** Set when the subscription's usage limit refused the run; `resetsAt` is an ISO time, or null when unknown (REQ-015/S-1). */
   readonly usageLimit: { readonly resetsAt: string | null } | null;
+  /** The windows of the last event that names one, sorted by name; absent when there is none. */
+  readonly rateLimit?: readonly RateWindow[];
   /** The context of the main chain, read from the events (REQ-035/S-1). */
   readonly context: ContextMeasure;
   /** `null` for a successful run. */
@@ -111,6 +120,38 @@ function isoFromSeconds(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+const WINDOW_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
+function isWindowName(value: unknown): value is string {
+  return typeof value === "string" && WINDOW_NAME.test(value);
+}
+
+function rateWindow(window: string, value: unknown): RateWindow {
+  const fields = isObject(value) ? value : {};
+  const used = numberOrNull(fields["utilization"]);
+  return { window, utilization: used !== null && used >= 0 ? used : null, resets_at: isoFromSeconds(fields["resetsAt"]) };
+}
+
+function namedWindows(info: Json): RateWindow[] {
+  const unified = isObject(info["unifiedWindows"]) ? info["unifiedWindows"] : {};
+  const entries = Object.entries(unified).filter(([name]) => isWindowName(name));
+  if (entries.length > 0) return entries.map(([name, value]) => rateWindow(name, value));
+  const type = info["rateLimitType"];
+  return isWindowName(type) ? [rateWindow(type, info)] : [];
+}
+
+function readRateLimit(events: readonly Json[], usageLimit: RunOutput["usageLimit"]): { rateLimit?: readonly RateWindow[] } {
+  let windows: RateWindow[] = [];
+  for (const event of events) {
+    if (event["type"] !== "rate_limit_event" || !isObject(event["rate_limit_info"])) continue;
+    const named = namedWindows(event["rate_limit_info"]);
+    if (named.length > 0) windows = named;
+  }
+  if (windows.length === 0 && usageLimit !== null) windows = [{ window: "unnamed", utilization: null, resets_at: usageLimit.resetsAt }];
+  if (windows.length === 0) return {};
+  return { rateLimit: windows.sort((a, b) => (a.window < b.window ? -1 : 1)) };
+}
+
 /** Whether the events show a usage-limit refusal, and when the window resets. */
 function readUsageLimit(events: readonly Json[]): { resetsAt: string | null } | null {
   const info = (event: Json): Json | undefined => (isObject(event["rate_limit_info"]) ? event["rate_limit_info"] : undefined);
@@ -186,6 +227,7 @@ export function parseRunOutput(output: string): RunOutput {
     engineVersion: text(init?.["claude_code_version"]),
   };
   const usageLimit = readUsageLimit(events);
+  const limits = readRateLimit(events, usageLimit);
   if (result === undefined) {
     const problems = [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)];
     return {
@@ -197,6 +239,7 @@ export function parseRunOutput(output: string): RunOutput {
       tokens: NO_TOKENS,
       models: {},
       usageLimit,
+      ...limits,
       context: measureContext(events),
       reason: deriveReason("incomplete", undefined, usageLimit, problems),
       problems,
@@ -214,6 +257,7 @@ export function parseRunOutput(output: string): RunOutput {
     tokens: Object.values(models).reduce(addTokens, NO_TOKENS),
     models,
     usageLimit,
+    ...limits,
     context: measureContext(events),
     reason: deriveReason(status, result, usageLimit, []),
     problems: [],

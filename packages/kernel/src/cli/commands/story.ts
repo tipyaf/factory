@@ -17,13 +17,13 @@ import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
 import { appendRecord, CORRECTIONS_FILE } from "../../state/records.ts";
 import { readSteps } from "../../state/steps.ts";
 import { openDefect } from "../../story/run.ts";
-import { parseCorrectOptions, planCorrection } from "../../story/correct.ts";
+import { isCommitName, parseCorrectOptions, planCorrection } from "../../story/correct.ts";
 import { join } from "node:path";
 import { commandActor, identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--new-review] [--keep-red]', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>]', ""].join("\n");
+const USAGE = ["usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-n>", '       fx story retry <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--new-review] [--keep-red]', '       fx story restart <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel', '       fx story correct <REQ-nnn/S-n> --reason "<text>" --cause code|test|spec|environment|kernel [--commit <sha>] [--closes <entry id>]', ""].join("\n");
 
 type Step = (story: StoryContext, clock: Clock) => Promise<StepOutcome>;
 
@@ -96,6 +96,13 @@ export function stateFields(outcome: StateCommitOutcome): Record<string, unknown
   return "problems" in outcome ? { problems: outcome.problems } : { state: outcome.state };
 }
 
+async function commitFound(root: string, name: string): Promise<boolean> {
+  if (!isCommitName(name)) return false;
+  const found = await git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`], root);
+  // A branch or a tag can be spelled like a hash: the commit found must start with the name.
+  return found.code === 0 && found.stdout.startsWith(name.toLowerCase());
+}
+
 /** `fx story correct`: appends the correction record of a landed story (REQ-020/S-6). */
 async function correct(context: CommandContext, json: boolean, root: string, target: string, rest: readonly string[]): Promise<number> {
   const options = parseCorrectOptions(rest);
@@ -109,7 +116,8 @@ async function correct(context: CommandContext, json: boolean, root: string, tar
   const name = (await git(["config", "user.name"], root)).stdout.trim();
   const steps = await readSteps(root);
   const defectOpen = openDefect(steps, await readOverrides(root), target, await readAnswers(root)) !== undefined;
-  const plan = planCorrection({ ...options, actor, steps, defectOpen, target, by: name === "" ? "unknown" : name, level, at: systemClock() });
+  const found = options.commit !== undefined && (await commitFound(root, options.commit));
+  const plan = planCorrection({ ...options, commitFound: found, actor, steps, defectOpen, target, by: name === "" ? "unknown" : name, level, at: systemClock() });
   if (!plan.ok) {
     const failed = { step: "correct", target, ok: false, problems: plan.problems };
     context.stdout(json ? JSON.stringify(failed) + "\n" : plan.problems.map((item) => `${item.code} ${item.message}\n`).join("") + `correct ${target}: failed\n`);

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { TARGET } from "../../gate/checklist.ts";
 import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { amendSpec } from "../../loop/amend.ts";
@@ -6,8 +6,12 @@ import { runArchitect, runArchitectGated } from "../../loop/architect.ts";
 import { runPlanner, runPlannerGated } from "../../loop/planner.ts";
 import { specWrite, specWriteGated } from "../../loop/spec-write.ts";
 import { amendLines, isRequestId, regatedList } from "../../story/amend.ts";
+import { breakdownWriteRefusal } from "../../story/bug-design.ts";
 import { checkProjectSpecs } from "../../spec/check.ts";
 import { findFactoryRoot } from "../../spec/project.ts";
+import type { Problem } from "../../spec/read.ts";
+import { parseJsonLines } from "../../state/records.ts";
+import { askScreenQuestion, readScreen } from "../../state/screen-question.ts";
 import { commandActor, identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
 import { printWarnings, reuseLines } from "./gate.ts";
@@ -132,6 +136,14 @@ async function architect(base: CommandContext, all: readonly string[]): Promise<
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }
 
+/** The screen decision of a bug comes before the planner: a doubt is asked to the user here. */
+async function screenRefused(root: string, request: string): Promise<Problem | undefined> {
+  const questions = parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, ".factory/state/questions.jsonl"))) ?? "");
+  const refusal = breakdownWriteRefusal(request, await readScreen(root, request, questions));
+  if (refusal !== undefined) await askScreenQuestion(root, request);
+  return refusal;
+}
+
 async function breakdown(base: CommandContext, all: readonly string[]): Promise<number> {
   const trailing = all.at(-1) === "--json";
   const args = trailing ? all.slice(0, -1) : all;
@@ -149,7 +161,14 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
   }
   if (!(await identityAllowed(context, root))) return EXIT.problems;
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
-  const outcome = noGate ? { ...(await runPlanner({ root, request })), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await runPlannerGated({ root, request });
+  const refusal = await screenRefused(root, request);
+  const ungated = { gates: [], gateProblems: [], gated: false, amendedFiles: [] };
+  const outcome =
+    refusal !== undefined
+      ? { ok: false, written: [], stories: 0, problems: [refusal], ...ungated }
+      : noGate
+        ? { ...(await runPlanner({ root, request })), ...ungated }
+        : await runPlannerGated({ root, request });
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
   const problems = [...copyProblems, ...outcome.gateProblems];
   if (context.json) {

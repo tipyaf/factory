@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildCopy, copyChange } from "../../../src/rules/copy.ts";
+import { buildCopy, type Content, copyChange, keepCheckouts } from "../../../src/rules/copy.ts";
 
 interface Checkout {
   readonly path: string;
@@ -133,5 +133,46 @@ describe("REQ-059/S-3 buildCopy and copyChange", () => {
       { key: "alpha/steps/again", onMain: false, sightings: [{ checkout: "/work/one", origin: "checkout", line: 2 }] },
       { key: "alpha/runs/again", onMain: false, sightings: [{ checkout: "/work/one", origin: "checkout", line: 1 }] },
     ]);
+  });
+});
+
+/** The content with its checkouts, files, records and sightings in one order, which `keepCheckouts` leaves open. */
+function sorted({ checkouts, records }: Content): Content {
+  const inOrder = <T>(items: readonly T[]): T[] => [...items].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+  return {
+    checkouts: inOrder(checkouts.map((item) => ({ ...item, files: inOrder(item.files) }))),
+    records: inOrder(records.map((item) => ({ ...item, sightings: inOrder(item.sightings) }))),
+  };
+}
+
+describe("REQ-072/S-1 keepCheckouts", () => {
+  const read = buildCopy({ checkouts: [ONE], files: [file(ONE, "checkout", "steps", ["shared", "of one"])] });
+
+  it("REQ-072/S-1/AC-4 a record in the content read and in the content held is there once with both sightings", () => {
+    const held = buildCopy({ checkouts: [TWO], files: [file(TWO, "main", "steps", ["of two", "shared"])] });
+    const joined = sorted(keepCheckouts(read, held));
+    const seen = joined.records.map(({ text, onMain, sightings }) => ({ text, onMain, sightings }));
+    expect(seen).toHaveLength(3);
+    expect(seen).toContainEqual({
+      text: "shared",
+      onMain: true,
+      sightings: [
+        { checkout: "/work/one", origin: "checkout", line: 1 },
+        { checkout: "/work/two", origin: "main", line: 2 },
+      ],
+    });
+    expect(seen).toContainEqual({ text: "of one", onMain: false, sightings: [{ checkout: "/work/one", origin: "checkout", line: 2 }] });
+    expect(seen).toContainEqual({ text: "of two", onMain: true, sightings: [{ checkout: "/work/two", origin: "main", line: 1 }] });
+    expect(joined.checkouts).toEqual([...read.checkouts, ...held.checkouts]);
+  });
+
+  it("REQ-072/S-1/AC-4 with no broken checkout the content read is unchanged", () => {
+    const whole = buildCopy(INPUT);
+    expect(keepCheckouts(whole, { checkouts: [], records: [] })).toEqual(whole);
+  });
+
+  it("REQ-072/S-1/AC-4 the same line of another project or kind stays another record", () => {
+    const held = buildCopy({ checkouts: [OTHER, TWO], files: [file(OTHER, "checkout", "steps", ["shared"]), file(TWO, "checkout", "runs", ["shared"])] });
+    expect(sorted(keepCheckouts(read, held))).toEqual(sorted({ checkouts: [...read.checkouts, ...held.checkouts], records: [...read.records, ...held.records] }));
   });
 });

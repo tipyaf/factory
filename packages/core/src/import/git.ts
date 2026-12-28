@@ -25,3 +25,15 @@ export function readGit(checkout: string, args: GitArguments, timeoutMs = GIT_TI
     return { status: null, stdout: Buffer.alloc(0) };
   }
 }
+
+/** The rows of an `ls-tree -z` output: the words before the tab, and the path. */
+export function treeRows(stdout: Buffer): { readonly words: readonly string[]; readonly path: string }[] {
+  return stdout
+    .toString()
+    .split("\0")
+    .filter((row) => row !== "")
+    .map((row) => {
+      const tab = row.indexOf("\t");
+      return { words: row.slice(0, tab).split(/ +/), path: row.slice(tab + 1) };
+    });
+}

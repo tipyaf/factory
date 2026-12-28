@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../../../src/measure/record.ts";
-import { runAlerts, runThresholds } from "../../../src/measure/thresholds.ts";
+import * as thresholds from "../../../src/measure/thresholds.ts";
+import { alertThreshold, runAlerts, runThresholds, windowState } from "../../../src/measure/thresholds.ts";
 
 const TARGET = "REQ-010/S-1";
 
@@ -94,5 +95,45 @@ describe("REQ-025/S-1 run alerts", () => {
     const otherTarget = [alert("REQ-010/S-2", "green", "duration_ms"), alert("REQ-010/S-2", "green", "turns")];
     expect(runAlerts({ history: HISTORY, run: current, steps: otherStep })).toEqual(expected);
     expect(runAlerts({ history: HISTORY, run: current, steps: otherTarget })).toEqual(expected);
+  });
+});
+
+describe("REQ-072/S-2 the two alert levels", () => {
+  it("REQ-072/S-2/AC-4 both levels come from one function, and the run thresholds stay", () => {
+    expect(thresholds).toMatchObject({ SAMPLE_MIN: 10, SAMPLE_MAX: 30 });
+    expect(thresholds).toHaveProperty("median");
+    const { median } = thresholds as unknown as { readonly median: (values: readonly number[]) => number };
+    const oneToTen = [10, 1, 9, 2, 8, 3, 7, 4, 6, 5];
+    const hundreds = Array.from({ length: 10 }, () => 100);
+    expect(median(oneToTen)).toBe(5.5);
+    expect([alertThreshold(oneToTen, "immediate"), alertThreshold(oneToTen, "digest")]).toEqual([16.5, 10.5]);
+    expect([alertThreshold(hundreds, "immediate"), alertThreshold(hundreds, "digest")]).toEqual([300, 150]);
+    const nine = hundreds.slice(1);
+    expect([alertThreshold(nine, "immediate"), alertThreshold(nine, "digest")]).toEqual([null, null]);
+    const history = hundreds.map((turns) => run({ turns }));
+    expect(runThresholds(history, "developer", "green").turns).toBe(300);
+  });
+});
+
+describe("REQ-072/S-2 the rule of one window", () => {
+  const NOW = "2026-12-07T10:00:00.000Z";
+  const LATER = "2026-12-07T12:00:00.000Z";
+
+  it("REQ-072/S-2/AC-5 a window is near, below or unknown", () => {
+    const cases = [
+      { window: "five_hour", utilization: 0.9, resets_at: LATER, state: "near" },
+      { window: "five_hour", utilization: 0.5, resets_at: LATER, state: "below" },
+      { window: "seven_day", utilization: 0.9, resets_at: LATER, state: "below" },
+      { window: "seven_day", utilization: 0.95, resets_at: LATER, state: "near" },
+      { window: "five_hour", utilization: 0.99, resets_at: "2026-12-07T09:00:00.000Z", state: "unknown" },
+      { window: "five_hour", utilization: 0.4, resets_at: null, state: "unknown" },
+      { window: "five_hour", utilization: null, resets_at: LATER, state: "unknown" },
+    ];
+    for (const { state, ...window } of cases) expect(windowState(window, NOW), JSON.stringify(window)).toBe(state);
+  });
+
+  it("REQ-072/S-2/AC-5 a reset at this very moment is not after now", () => {
+    expect(windowState({ window: "five_hour", utilization: 0.99, resets_at: NOW }, NOW)).toBe("unknown");
+    expect(windowState({ window: "five_hour", utilization: 0.4, resets_at: NOW }, NOW)).toBe("unknown");
   });
 });

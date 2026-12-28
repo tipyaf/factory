@@ -1,9 +1,10 @@
 import { closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Problem } from "@factory/kernel/src/spec/read.ts";
+import { recordedProblem, type ImportRow } from "../rules/alerts.ts";
 import type { CopyView, ProjectRow, TargetRow } from "../rules/answers.ts";
 import type { RecordKind, RecordRow } from "../rules/boundary.ts";
-import { copyChange, recordKey, type Content } from "../rules/copy.ts";
+import { buildCopy, copyChange, recordKey, type Checkout, type Content, type SourceFile, type SourceLines } from "../rules/copy.ts";
 import { dataPathProblems, type DataPathFacts } from "../rules/data-path.ts";
 import {
   defensiveProblems,
@@ -16,6 +17,7 @@ import {
   sqliteProblem,
   type Settings,
 } from "../rules/database-open.ts";
+import type { LedgerRows } from "../rules/boundary.ts";
 import type { LiveProject, LiveRow, StoredLiveRow } from "../rules/live.ts";
 import type { ComparedCheckout, ComparedFile, CopyState, LastImport } from "../rules/status.ts";
 import { lockProblems } from "../rules/socket.ts";
@@ -44,9 +46,11 @@ export type MigrateResult = { readonly from: number; readonly to: number } | { r
 
 export interface Replacement {
   readonly content: Content;
-  /** The last successful import when the sources of the content were read. */
+  /** The last row of `imports` when the sources of the content were read. */
   readonly lastDone: number | null;
   readonly at: string;
+  /** The problems of the broken checkouts: with any, the import is `failed`. */
+  readonly problems?: readonly Problem[];
 }
 
 export type ReplaceResult =
@@ -69,6 +73,12 @@ type Refused = { readonly problems: readonly Problem[] };
 
 /** A read with the view of its own transaction. */
 export type Read<T> = ({ readonly view: CopyView } & T) | Refused;
+
+export interface UsageProject {
+  readonly project: string;
+  readonly runs: readonly RecordRow[];
+  readonly checkouts: readonly { readonly path: string; readonly mainCommit: string }[];
+}
 
 export interface RecordQuery {
   readonly project: string;
@@ -99,6 +109,8 @@ export interface CoreDatabase {
   schemaVersion(): Schema;
   migrate(): MigrateResult;
   lastDone(): number | null | { readonly problems: readonly Problem[] };
+  /** What the copy holds from the checkouts at these paths. */
+  heldContent(paths: readonly string[]): Content | { readonly problems: readonly Problem[] };
   replaceCopy(replacement: Replacement): ReplaceResult;
   /** Remembers a refused import; gives the problems of the writing itself. */
   recordFailure(failure: Failure): Problem[];
@@ -110,6 +122,10 @@ export interface CoreDatabase {
   targetRows(query: { readonly project: string }): Read<{ readonly targets: readonly TargetRow[] | null }>;
   recordRows(query: RecordQuery): Read<{ readonly records: readonly RecordRow[] | null }>;
   recordRow(query: { readonly project: string; readonly kind: RecordKind; readonly id: number }): Read<{ readonly record: RecordRow | null }>;
+  /** Each project of the copy with its runs and its checkouts, read in one transaction. */
+  usageRows(): Read<{ readonly projects: readonly UsageProject[] }>;
+  /** The rows of `usageRows` with those of `imports` and the records of the error ledger, read in one transaction. */
+  errorRows(): Read<{ readonly projects: readonly UsageProject[]; readonly imports: readonly ImportRow[]; readonly records: LedgerRows }>;
   /** The live rows, and the checkouts of the last import with their projects. */
   liveRows(): LiveRowsResult;
   applyLive(change: LiveChange): ApplyLiveResult;
@@ -223,7 +239,7 @@ function runMigrations(database: DatabaseSync, path: string): MigrateResult {
 }
 
 function readLastDone(database: DatabaseSync): number | null {
-  const id = database.prepare("SELECT max(id) AS id FROM imports WHERE result = 'done'").get()?.["id"];
+  const id = database.prepare("SELECT max(id) AS id FROM imports").get()?.["id"];
   return typeof id === "number" ? id : null;
 }
 
@@ -292,8 +308,56 @@ function writeEvents(database: DatabaseSync, company: string, change: ImportChan
   database.prepare("UPDATE copy SET last_event = ? WHERE id = 1").run(last);
 }
 
+function readHeld(database: DatabaseSync, paths: readonly string[]): Content {
+  const findCheckout = database.prepare(
+    `SELECT checkouts.id AS id, path, projects.key AS project, main_branch AS mainBranch, main_commit AS mainCommit
+      FROM checkouts JOIN projects ON projects.id = checkouts.project_id WHERE path = ?`,
+  );
+  const findSources = database.prepare("SELECT id, origin, kind, size, sha256 FROM sources WHERE checkout_id = ? ORDER BY id");
+  const findLines = database.prepare(
+    `SELECT line_number AS line, sha256, records.line AS text, at, level, target
+      FROM sightings JOIN records ON records.id = sightings.record_id WHERE source_id = ? ORDER BY line_number`,
+  );
+  const checkouts: Checkout[] = [];
+  const files: SourceLines[] = [];
+  for (const path of paths) {
+    const row = findCheckout.get(path);
+    if (row === undefined) continue;
+    // The schema holds these types.
+    const checkout = { ...row } as unknown as Checkout;
+    checkouts.push(checkout);
+    for (const { id, ...source } of findSources.all(Number(row["id"]))) {
+      const file = { ...(source as unknown as SourceFile), checkout: path, project: checkout.project, path };
+      const lines = findLines.all(Number(id)).map((line) => ({ ...line }) as unknown as SourceLines["lines"][number]);
+      files.push({ file, lines });
+    }
+  }
+  return buildCopy({ checkouts, files });
+}
+
+function addImport(database: DatabaseSync, at: string, change: { added: number; removed: number }, problems: readonly Problem[]): void {
+  const kept = recordedProblem(problems);
+  database
+    .prepare(
+      `INSERT INTO imports (company_id, at, result, added, removed, problem_count, problem_code, problem_message)
+        SELECT id, ?, ?, ?, ?, ?, ?, ? FROM companies`,
+    )
+    .run(at, problems.length > 0 ? "failed" : "done", change.added, change.removed, problems.length, kept?.code ?? null, kept?.message ?? null);
+}
+
+function heldContent(database: DatabaseSync, path: string, paths: readonly string[]): ReturnType<CoreDatabase["heldContent"]> {
+  try {
+    database.exec("BEGIN");
+    return readHeld(database, paths);
+  } catch (error) {
+    return { problems: [failureOf(error, path)] };
+  } finally {
+    if (database.isTransaction) database.exec("ROLLBACK");
+  }
+}
+
 /** Replaces checkouts, sources and sightings; a record still held keeps its row. */
-function writeCopy(database: DatabaseSync, { content, lastDone, at }: Replacement): ReplaceResult {
+function writeCopy(database: DatabaseSync, { content, at, problems = [] }: Replacement): ReplaceResult {
   const company = String(database.prepare("SELECT id FROM companies").get()?.["id"]);
   const held = heldRecords(database);
   const { added, removed, newEpoch } = copyChange([...held.keys()], content);
@@ -330,15 +394,13 @@ function writeCopy(database: DatabaseSync, { content, lastDone, at }: Replacemen
   }
 
   const after = contentMarks(content, held);
-  writeEvents(database, company, importEvents({ first: lastDone === null, newEpoch, at, added: addedRecords, before, after }));
+  writeEvents(database, company, importEvents({ first: before.size === 0, newEpoch, at, added: addedRecords, before, after }));
   // After the events: those of an older epoch refer to these records.
   const deleteRecord = database.prepare("DELETE FROM records WHERE id = ?");
   for (const key of removed) deleteRecord.run(idOf(held, key));
 
   if (newEpoch) database.exec("UPDATE copy SET epoch = lower(hex(randomblob(16))) WHERE id = 1");
-  database
-    .prepare("INSERT INTO imports (company_id, at, result, added, removed, problem_count) VALUES (?, ?, 'done', ?, ?, 0)")
-    .run(company, at, added, removed.length);
+  addImport(database, at, { added, removed: removed.length }, problems);
   const epoch = String(database.prepare("SELECT epoch FROM copy WHERE id = 1").get()?.["epoch"]);
   return { added, removed: removed.length, epoch };
 }
@@ -360,12 +422,7 @@ function replaceCopy(database: DatabaseSync, path: string, replacement: Replacem
 function recordFailure(database: DatabaseSync, path: string, { at, problems }: Failure): Problem[] {
   try {
     database.exec("BEGIN IMMEDIATE");
-    database
-      .prepare(
-        `INSERT INTO imports (company_id, at, result, added, removed, problem_count, problem_code, problem_message)
-          SELECT id, ?, 'failed', 0, 0, ?, ?, ? FROM companies`,
-      )
-      .run(at, problems.length, problems[0]?.code ?? null, problems[0]?.message ?? null);
+    addImport(database, at, { added: 0, removed: 0 }, problems);
     database.exec("COMMIT");
     return [];
   } catch (error) {
@@ -516,9 +573,48 @@ function readRecord(database: DatabaseSync, project: string, kind: RecordKind, r
   return row === undefined ? null : recordOf(row);
 }
 
-function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow"> {
+function readUsage(database: DatabaseSync): UsageProject[] {
+  const checkouts = database.prepare("SELECT path, main_commit AS mainCommit FROM checkouts WHERE project_id = ?");
+  return readProjects(database).map(({ key }) => ({
+    project: key,
+    runs: readRecords(database, { project: key, kind: "runs", target: null, before: null, limit: null }) ?? [],
+    checkouts: checkouts.all(projectId(database, key)).map((row) => ({ path: String(row["path"]), mainCommit: String(row["mainCommit"]) })),
+  }));
+}
+
+function readLedger(database: DatabaseSync, projects: readonly UsageProject[]): LedgerRows {
+  const rows = (kind: RecordKind) =>
+    projects.flatMap(({ project }) =>
+      (readRecords(database, { project, kind, target: null, before: null, limit: null }) ?? []).map(({ text }) => ({ project, text })),
+    );
+  return {
+    runs: projects.flatMap(({ project, runs }) => runs.map(({ text }) => ({ project, text }))),
+    gates: rows("gates"),
+    overrides: rows("overrides"),
+    corrections: rows("corrections"),
+    steps: rows("steps"),
+  };
+}
+
+function readImports(database: DatabaseSync): ImportRow[] {
+  // The schema holds these types.
+  return database
+    .prepare("SELECT id, at, result, problem_code AS code FROM imports ORDER BY id")
+    .all()
+    .map((row) => ({ ...row }) as unknown as ImportRow);
+}
+
+type ReadOperation = "copyView" | "projectRows" | "targetRows" | "recordRows" | "recordRow" | "usageRows" | "errorRows";
+
+function readOperations(database: DatabaseSync, path: string): Pick<CoreDatabase, ReadOperation> {
   return {
     copyView: () => reading(database, path, (view) => view),
+    usageRows: () => reading(database, path, (view) => ({ view, projects: readUsage(database) })),
+    errorRows: () =>
+      reading(database, path, (view) => {
+        const projects = readUsage(database);
+        return { view, projects, imports: readImports(database), records: readLedger(database, projects) };
+      }),
     projectRows: () => reading(database, path, (view) => ({ view, projects: readProjects(database) })),
     targetRows: ({ project }) => reading(database, path, (view) => ({ view, targets: readTargets(database, project) })),
     recordRows: (query) => reading(database, path, (view) => ({ view, records: readRecords(database, query) })),
@@ -611,6 +707,7 @@ function coreDatabase(database: DatabaseSync, settings: Settings, path: string):
     schemaVersion: () => readSchema(database),
     migrate: () => runMigrations(database, path),
     lastDone: () => lastDone(database, path),
+    heldContent: (paths) => heldContent(database, path, paths),
     replaceCopy: (replacement) => replaceCopy(database, path, replacement),
     recordFailure: (failure) => recordFailure(database, path, failure),
     copyState: () => copyState(database, path),

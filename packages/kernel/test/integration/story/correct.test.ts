@@ -12,11 +12,12 @@ describe("REQ-020/S-6 fx story correct", () => {
   it("REQ-020/S-6/AC-3 records the correction of a landed story", async () => {
     await withStoryRepo(async (repo) => {
       await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L1", target: TARGET, step: "landed" });
-      const result = await fx(["story", "correct", TARGET, "--reason", REASON, "--cause", "kernel", "--commit", "5146475"], repo.root);
+      const commit = await git(["rev-parse", "--short=7", "HEAD"], repo.root);
+      const result = await fx(["story", "correct", TARGET, "--reason", REASON, "--cause", "kernel", "--commit", commit], repo.root);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(result.stdout).toContain(`corrected ${TARGET}: kernel`);
       const last = (await jsonLines(repo.root, CORRECTIONS)).at(-1);
-      expect(last).toMatchObject({ level: "L1", target: TARGET, by: "Ada", reason: REASON, cause: "kernel", commit: "5146475" });
+      expect(last).toMatchObject({ level: "L1", target: TARGET, by: "Ada", reason: REASON, cause: "kernel", commit });
       expect(typeof last?.["at"]).toBe("string");
     }, L1);
   });
@@ -34,10 +35,11 @@ describe("REQ-020/S-6 fx story correct", () => {
   it("REQ-020/S-6/AC-3 prints one JSON document with --json, options in any order", async () => {
     await withStoryRepo(async (repo) => {
       await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L1", target: TARGET, step: "landed" });
-      const result = await fx(["story", "correct", TARGET, "--commit", "5146475", "--cause", "kernel", "--reason", REASON, "--json"], repo.root);
+      const commit = await git(["rev-parse", "--short=7", "HEAD"], repo.root);
+      const result = await fx(["story", "correct", TARGET, "--commit", commit, "--cause", "kernel", "--reason", REASON, "--json"], repo.root);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(() => JSON.parse(result.stdout) as unknown).not.toThrow();
-      expect((await jsonLines(repo.root, CORRECTIONS)).at(-1)).toMatchObject({ target: TARGET, cause: "kernel", commit: "5146475" });
+      expect((await jsonLines(repo.root, CORRECTIONS)).at(-1)).toMatchObject({ target: TARGET, cause: "kernel", commit });
     }, L1);
   });
 });
@@ -98,6 +100,52 @@ describe("REQ-034/S-1 fx story correct commits its record on the integration bra
       const corrections = await jsonLines(repo.root, CORRECTIONS);
       expect(corrections).toHaveLength(1);
       expect(corrections[0]).toMatchObject({ target: TARGET, reason: HAND, cause: "kernel" });
+    }, L1);
+  });
+});
+
+describe("REQ-072/S-2 fx story correct names what it closes", () => {
+  const CORRECT = ["story", "correct", TARGET, "--reason", REASON, "--cause", "kernel"];
+  const ENTRY = "E-0123456789ab";
+
+  it("REQ-072/S-2/AC-6 records the entry it closes and an existing commit", async () => {
+    await withStoryRepo(async (repo) => {
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L1", target: TARGET, step: "landed" });
+      const commit = await git(["rev-parse", "HEAD"], repo.root);
+      const plain = await fx([...CORRECT, "--commit", commit], repo.root);
+      expect(plain.code, plain.stdout + plain.stderr).toBe(0);
+      const [first] = await jsonLines(repo.root, CORRECTIONS);
+      expect(first).toMatchObject({ target: TARGET, commit });
+      expect(first).not.toHaveProperty("closes");
+
+      for (const closes of [ENTRY, `${ENTRY}-12`]) {
+        const result = await fx([...CORRECT, "--commit", commit, "--closes", closes], repo.root);
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        expect((await jsonLines(repo.root, CORRECTIONS)).at(-1)).toMatchObject({ target: TARGET, commit, closes });
+      }
+    }, L1);
+  });
+
+  it("REQ-072/S-2/AC-6 refuses an entry id of another shape and a commit that does not exist", async () => {
+    await withStoryRepo(async (repo) => {
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L1", target: TARGET, step: "landed" });
+      const steps = await readFile(join(repo.root, STEPS), "utf8");
+      const head = await git(["rev-parse", "HEAD"], repo.root);
+      const tree = await git(["rev-parse", "HEAD^{tree}"], repo.root);
+      const refusals: readonly (readonly [string, readonly string[]])[] = [
+        ...["E-123", "E-0123456789AB", `${ENTRY}-0`, `x${ENTRY}`].map((id) => ["CORRECT_CLOSES", ["--commit", head, "--closes", id]] as const),
+        // No such commit, a tree, names git would resolve, and a prefix that is too short.
+        ...["0123456789abcdef0123456789abcdef01234567", tree, "HEAD", "main", `${head}^{commit}`, head.slice(0, 6)].map(
+          (name) => ["CORRECT_COMMIT", ["--commit", name, "--closes", ENTRY]] as const,
+        ),
+      ];
+      for (const [code, options] of refusals) {
+        const result = await fx([...CORRECT, ...options], repo.root);
+        expect(result.code, `${options.join(" ")}\n${result.stdout}${result.stderr}`).toBe(1);
+        expect(result.stdout, options.join(" ")).toContain(code);
+      }
+      expect(await jsonLines(repo.root, CORRECTIONS)).toEqual([]);
+      expect(await readFile(join(repo.root, STEPS), "utf8")).toBe(steps);
     }, L1);
   });
 });
