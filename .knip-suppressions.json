@@ -6,20 +6,18 @@
         "packages/kernel/src/cli/commands.ts → packages/kernel/src/cli/commands/status.ts": {}
       }
     },
-    "packages/kernel/src/loop/diagnose.ts": {
-      "cycles": {
-        "packages/kernel/src/loop/diagnose.ts → packages/kernel/src/loop/red.ts": {},
-        "packages/kernel/src/loop/diagnose.ts → packages/kernel/src/loop/red.ts → packages/kernel/src/loop/question.ts": {}
-      }
-    },
     "packages/kernel/src/loop/green.ts": {
       "cycles": {
         "packages/kernel/src/loop/green.ts → packages/kernel/src/loop/review.ts → packages/kernel/src/loop/land.ts": {}
       }
     },
+    "packages/kernel/src/loop/red.ts": {
+      "cycles": {
+        "packages/kernel/src/loop/red.ts → packages/kernel/src/loop/diagnose.ts": {}
+      }
+    },
     "packages/kernel/src/spec/architecture.ts": {
       "cycles": {
-        "packages/kernel/src/spec/architecture.ts → packages/kernel/src/spec/references.ts": {},
         "packages/kernel/src/spec/architecture.ts → packages/kernel/src/spec/breakdown.ts → packages/kernel/src/spec/references.ts": {}
       }
     },
