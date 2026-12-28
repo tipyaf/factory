@@ -1,0 +1,131 @@
+import { planFixRound } from "./fix.ts";
+import { openDispute } from "./dispute.ts";
+import { hasStep, liveSteps, type StepRecord } from "./steps.ts";
+
+const FACTS = "Fx-Record: ";
+
+/** A kernel commit message holding the facts that git does not have; the subject stays as it is. Pure. */
+export function recordMessage(subject: string, facts: Readonly<Record<string, unknown>>): string {
+  return `${subject}\n\n${FACTS}${JSON.stringify(facts)}`;
+}
+
+export interface KernelCommit {
+  readonly commit: string;
+  /** The whole message. */
+  readonly message: string;
+}
+
+export interface TestTitle {
+  readonly file: string;
+  readonly title: string;
+}
+
+export interface RoundFacts {
+  readonly changedTests?: readonly TestTitle[];
+  readonly supportChanged?: readonly string[];
+}
+
+/** A record that a commit proves and that is missing. */
+export type Adoption =
+  | { readonly step: "red"; readonly commit: string; readonly facts: { readonly story: string } }
+  | { readonly step: "green"; readonly commit: string; readonly facts: Record<string, never> }
+  | { readonly step: "ruling"; readonly commit: string; readonly facts: { readonly n: number } }
+  | { readonly step: "review_red"; readonly commit: string; readonly facts: RoundFacts };
+
+function subjectOf(message: string): string {
+  return message.split("\n")[0] ?? "";
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The object of the `Fx-Record` line; undefined without a line that parses to one. */
+function factsOf(message: string): Record<string, unknown> | undefined {
+  const line = message.split("\n").slice(1).find((item) => item.startsWith(FACTS));
+  if (line === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(line.slice(FACTS.length));
+    return isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isTestTitle(value: unknown): value is TestTitle {
+  return isObject(value) && typeof value["file"] === "string" && typeof value["title"] === "string";
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function roundFacts(facts: Readonly<Record<string, unknown>>): RoundFacts | undefined {
+  const { changedTests, supportChanged } = facts;
+  if (changedTests !== undefined && !(Array.isArray(changedTests) && changedTests.every(isTestTitle))) return undefined;
+  if (supportChanged !== undefined && !(Array.isArray(supportChanged) && supportChanged.every(isText))) return undefined;
+  return {
+    ...(changedTests === undefined ? {} : { changedTests }),
+    ...(supportChanged === undefined ? {} : { supportChanged }),
+  };
+}
+
+export interface AdoptionInput {
+  /** The commits of the story branch that the integration branch lacks, oldest first. */
+  readonly commits: readonly KernelCommit[];
+  /** The live step records. */
+  readonly steps: readonly StepRecord[];
+  readonly target: string;
+}
+
+/** The missing records that the kernel's commits prove, each once, in the order of the commits. Pure. */
+export function adoptions({ commits, steps, target }: AdoptionInput): Adoption[] {
+  const subjects = commits.map((item) => subjectOf(item.message));
+  const found: Adoption[] = [];
+  const red = hasStep(steps, target, "red") ? -1 : subjects.indexOf(`test(${target}): red`);
+  const green = hasStep(steps, target, "green") ? -1 : subjects.lastIndexOf(`feat(${target}): green`);
+  const review = planFixRound(steps, target, subjects) === "reset" ? subjects.length - 1 : -1;
+  const dispute = openDispute(steps, target)?.n;
+  const ruled = dispute === undefined ? -1 : subjects.lastIndexOf(`test(${target}): dispute ${String(dispute)}`);
+  commits.forEach(({ commit, message }, index) => {
+    if (index === green) {
+      found.push({ step: "green", commit, facts: {} });
+      return;
+    }
+    const facts = factsOf(message);
+    if (facts === undefined) return;
+    if (index === red) {
+      const { story } = facts;
+      if (typeof story === "string") found.push({ step: "red", commit, facts: { story } });
+    } else if (index === ruled) {
+      if (dispute !== undefined && facts["n"] === dispute) found.push({ step: "ruling", commit, facts: { n: dispute } });
+    } else if (index === review) {
+      const round = roundFacts(facts);
+      if (round !== undefined) found.push({ step: "review_red", commit, facts: round });
+    }
+  });
+  return found;
+}
+
+export interface MergeCommit {
+  readonly parents: readonly string[];
+  readonly subject: string;
+}
+
+/** Whether a landing merge of the target took the story branch at `tip`. Pure. */
+export function landedMerge(merges: readonly MergeCommit[], target: string, tip: string): boolean {
+  return merges.some((merge) => merge.subject === `land(${target})` && merge.parents[1] === tip);
+}
+
+export interface StateCommitInput {
+  readonly target: string;
+  /** Every step record of `steps.jsonl` at the integration tip. */
+  readonly tipSteps: readonly StepRecord[];
+  readonly checklistAtTip: boolean;
+  readonly checklistWritten: boolean;
+}
+
+/** Whether the integration tip lacks the `landed` record or the `build` checklist of the landed story. Pure. */
+export function stateCommitMissing({ target, tipSteps, checklistAtTip, checklistWritten }: StateCommitInput): boolean {
+  return !hasStep(liveSteps(tipSteps), target, "landed") || (checklistWritten && !checklistAtTip);
+}
