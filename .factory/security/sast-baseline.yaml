@@ -116,11 +116,6 @@ accept:
     text: "const result = spawnSync(\"sh\", [\"-c\", prepare], { cwd: dir, encoding: \"utf8\" });"
     count: 1
     reason: "Test: runs the prepare script of the repository's own package.json, on purpose, to check what it does."
-  - rule: shell-through-helper
-    path: packages/kernel/test/support/temp-workspace.ts
-    text: "const child = spawn(command, args, { cwd, env });"
-    count: 1
-    reason: "Test helper without a shell option; a test gives it sh on purpose, with a command written in the test."
   - rule: code-from-value
     path: packages/kernel/test/unit/story/green-helpers.test.ts
     text: "const read: unknown = JSON.parse(execFileSync(\"sh\", [\"-c\", command], { encoding: \"utf8\" }));"
