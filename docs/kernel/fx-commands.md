@@ -52,7 +52,7 @@ When `.factory/project.yaml` holds `project.commit_addresses: no-reply` (REQ-065
 | Command | Subcommands |
 |---|---|
 | `fx story` | `red`, `green`, `review`, `fix`, `land`, `run`, `retry`, `correct`, `arbitrate` |
-| `fx request` | `run`, `check`, `fix`, `accept`, `pr` |
+| `fx request` | `run`, `check`, `fix`, `accept`, `sync`, `pr` |
 | `fx spec` | `amend`, `write`, `architect`, `breakdown` |
 | `fx design` | `<REQ-nnn>` (`validate` commits nothing) |
 
@@ -279,7 +279,7 @@ usage: fx red-check <REQ-nnn/S-n> --root <main checkout> [--stop-hook]
 - Usage:
 
 ```
-usage: fx request run|check|fix|accept|pr <REQ-nnn>
+usage: fx request run|check|fix|accept|sync|pr <REQ-nnn>
        fx request new <type> --title <text> --wave <W0..W6> --component <id> --need <text> [--screens changed|unchanged] [--json]
 ```
 
@@ -291,8 +291,25 @@ usage: fx request run|check|fix|accept|pr <REQ-nnn>
 | `check` | The request-level checks on the integration branch. |
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
-| `pr` | Opens the request's pull request and records it. Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
+| `sync` | Takes the local main branch into the integration branch. See [Taking main into the integration branch](#taking-main-into-the-integration-branch). |
+| `pr` | Opens the request's pull request, or adopts the one that exists, and records it (see [The pull request](#the-pull-request)). Before the push it scans the title, the body and the added lines of each commit to push (`SECRET_FOUND`, `SECRET_SCAN_FAILED`), and it lists in the body each dependency the lockfile adds (`PR_LOCKFILE` when a lockfile cannot be read) (REQ-057). |
 | `new` | Creates `.factory/requests/REQ-nnn/request.md` and prints the id and the path (`--json`: `{ ok, request, path }`). See [A new request](#a-new-request). |
+
+### Taking main into the integration branch
+
+`fx request sync <REQ-nnn>` merges the local main branch into `fx/<REQ-nnn>/integration` without a checkout (REQ-074/S-8). It fetches nothing. A record file that both sides changed gets the lines of both.
+
+- **Output**: `fx/<REQ-nnn>/integration took main at <commit>`, or `already has main at <commit>` when there is nothing to take. With `--json`: `{ head, main, changed, problems }`.
+- **Refusals** (exit 1, the branch is not moved): `REQUEST_NO_BRANCH` (one of the two branches is absent), `REQUEST_BRANCH_CHECKED_OUT` (merge there instead), `REQUEST_SYNC_CONFLICT` (one for each file that conflicts), `REQUEST_SYNC_FAILED` (git could not merge) and `REQUEST_BRANCH_MOVED` (run it again).
+
+### The pull request
+
+`fx request pr` needs a passing request check at the tip of the integration branch (state commits aside). It can be run again after a kill (REQ-074/S-8). It asks `gh pr list` for the pull requests from the integration branch to the main branch, and ignores those of another repository.
+
+- **Merged** at the checked head: it prints the URL and exits 0. It pushes and records nothing.
+- **One open** at the checked head, once the branch is pushed: it is adopted. None open: one is created, which needs a passing acceptance gate (`REQUEST_NOT_ACCEPTED`).
+- **`PR_EXISTS`**: several are open, or the open one is at another head. Nothing is recorded.
+- **The record**: `pr_opened` is committed on the integration branch and pushed. When that fails, the command reports `PR_RECORD_NOT_PUSHED`: the pull request is open, its record is not on `origin`. The message says what to run.
 
 ### A new request
 
@@ -472,7 +489,7 @@ usage: fx runs report [--target <REQ-nnn or REQ-nnn/S-n>] [--by agent|target|ste
 - Usage:
 
 ```
-usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>]
+usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>] [--accept-state]
        fx schedule hold REQ-nnn [--reason <text>] | fx schedule resume REQ-nnn | fx schedule stop
 ```
 
@@ -482,9 +499,43 @@ usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule
 |---|---|
 | `status [REQ-nnn]` | Where each request stands; writes and starts nothing. |
 | `plan [--open-pr]` | What one tick would start and why the others wait; writes and starts nothing. |
-| `run` | The scheduling loop; `--max-starts` takes an integer from 1 to 100. |
+| `run` | The scheduling loop; `--max-starts` takes an integer from 1 to 100. `--accept-state`: see [Records that disappear](#records-that-disappear). |
 | `hold, resume` | Holds or releases one request, with one step record. |
 | `stop` | Creates the stop marker when a loop holds the lease. |
+
+[`core service`](../core/core-commands.md#core-service) keeps `fx schedule run` going without a person.
+
+### The main branch
+
+`fx schedule run` keeps the checkout up to date (REQ-074/S-6).
+
+- **At the start** it fetches the main branch from `origin`. A failure ends the run `refused` with `SYNC_FETCH_FAILED`. Without a remote `origin` it says so and goes on.
+- **While it runs** it fetches at most once a minute; a failed fetch is a warning.
+- **A checkout that is behind** starts nothing. Once no child and no command of a person runs, the scheduler moves it as [`fx state sync`](#fx-state) does. A refusal of that sync ends the run `refused`.
+- **Outcome `updated`**: the checkout brought new code of the running kernel, or a new lockfile above it. The run ends so that the next one loads it. It exits 0, or 1 with problems.
+
+### Which request goes first
+
+- **Delivered**: a request counts as delivered when every story of it has landed and its integration branch holds nothing that the main branch lacks. State commits made after the merge do not count. A request with no integration branch needs only the first condition.
+- **Two requests in flight** on the same files: only the worse ranked one waits. The rank is the order of `backlog.yaml`, then the request number.
+- **Main moved**: while no pull request is recorded, when the main branch changed files of the request, or files under `.github/`, the scheduler runs [`fx request sync`](#taking-main-into-the-integration-branch) before the stage that is due. This needs no `--open-pr`.
+- **Accepted again**: when the integration branch is no longer on the head that was checked, and no pull request is recorded, a passing acceptance counts as stale and the stage runs again.
+- **After the pull request** is recorded, the scheduler never takes the main branch into it.
+
+### A child that is lost
+
+The reason `lost` of a `schedule_ended` record (REQ-074/S-3) is used in two cases: nobody saw the end of the child (its scheduler died), or it failed less than 5 minutes after the computer slept while it ran.
+
+- A `lost` stage is started again. A second `lost` end in a row of the same stage blocks the request, until `fx schedule resume`.
+- A `lost` end whose records show that the stage passed has the code `STAGE_PASSED` and blocks nothing.
+
+While a child of a dead scheduler still lives, a guarded command of a person is refused (`SCHEDULER_RUNNING`).
+
+### Records that disappear
+
+The scheduler remembers the lines of `gates.jsonl`, `steps.jsonl` and `questions.jsonl` in `.fx/scheduler/seen.json` (REQ-074/S-5). When lines are gone, the run ends `refused` with `SCHEDULE_STATE_SHRUNK`. Restore the file, or run `fx schedule run --accept-state`: the files as found become the new base.
+
+A last line that was cut in the middle of a write is left out by the readers and named `STATE_TORN_LINE`. The next write sets it aside in `.fx/torn/`.
 
 ## `fx spec`
 
@@ -515,6 +566,8 @@ usage: fx state sync
 - Purpose: "Update the main checkout, keeping the local records" (REQ-006/S-7, `state.ts:10`).
 - Subcommands: `sync` — the only accepted form (`state.ts:15-18`).
 - Options: `--json` is global only (`state.ts:26` reads `context.json`).
+
+A sync that is killed loses nothing (REQ-074/S-6). It first saves what it is about to replace under `.fx/sync/`; the next `fx state sync` or `fx schedule run` puts it back. Until then, and while a sync runs, each guarded command of a person is refused with `SYNC_UNFINISHED`. `fx state sync` itself is refused only while another one runs.
 
 ## `fx status`
 
@@ -563,6 +616,15 @@ usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-
 | `run` | Runs the story through the loop until it lands (`runStory`) | `story.ts:51-62`, `story.ts:87` |
 | `status` | Prints the story status lines (`storyStatus`) | `story.ts:89-93` |
 | `retry` | Retries a story after a defect; requires `--reason "<text>"` and `--cause code\|test\|spec\|environment\|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `story.ts:66`) | `story.ts:88` |
+
+### Work that was committed and not recorded
+
+A kill between a commit of the story loop and its record does not make the next run pay the same agent again. `fx story run`, and so `fx request run`, first reads the commits of the story branch (REQ-074/S-1). No agent runs for this.
+
+- **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree.
+- **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made. The output line is `adopted <step> from <commit>`; with `--json`, `{ step: "adopted", target, record, commit }`. A `review_red` commit is adopted only if its proofs and checks still pass.
+- **A green commit with no proof that the kernel made it** is adopted only if the checks of the green step pass on it. Else it is taken back, with a `discard` record: `a green commit that fails the checks of the green step taken back`.
+- **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
 Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).
 

@@ -379,7 +379,7 @@ The key `scheduler.max_parallel` of `.factory/project.yaml` is the ceiling of un
 Four step records, in `steps.jsonl`, each with `at`, `level`, `target` and `step`:
 
 - `scheduled`: the scheduler started a unit (`target` is the request or the story; `stage` names the stage).
-- `schedule_ended`: a run of one request's stage ended; `stage`, `reason` and `exit` say how. The `reason` is one of `done` (the stage is complete), `no-progress` (it ended and nothing moved), `paused` (a usage limit; it waits), `cap` (a cap of `project.yaml` was reached), `failed` (the child failed or got stuck) and `stopped` (the person asked for it with `fx schedule stop`). `no-progress`, `cap` and `failed` block the request until a `schedule_resumed`.
+- `schedule_ended`: a run of one request's stage ended; `stage`, `reason` and `exit` say how. The `reason` is one of `done` (the stage is complete), `no-progress` (it ended and nothing moved), `paused` (a usage limit; it waits), `cap` (a cap of `project.yaml` was reached), `failed` (the child failed or got stuck), `stopped` (the person asked for it with `fx schedule stop`) and `lost` (REQ-074: nobody saw the end of the child, or it failed just after the computer slept). `no-progress`, `cap` and `failed` block the request until a `schedule_resumed`. A `lost` stage is started again; a second `lost` end in a row of the same stage blocks the request, unless the record has the code `STAGE_PASSED` (the records show that the stage passed).
 - `schedule_held`: `fx schedule hold` (`by` is `git config user.name`, `unknown` when empty; `reason` is optional). The request starts nothing more until a `schedule_resumed`.
 - `schedule_resumed`: `fx schedule resume` on a held or blocked request (`by` as above).
 
