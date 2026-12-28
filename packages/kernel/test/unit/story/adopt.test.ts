@@ -66,7 +66,7 @@ describe("REQ-074/S-1 the records that commits prove", () => {
     expect(adoptions({ commits: [commit("f", `test(${T}): red`, '{"story":1}')], steps, target: T })).toEqual([]);
   });
 
-  it("REQ-074/S-1/AC-4 looks at the commits since the last proven one, up to the next one with a record", () => {
+  it("REQ-074/S-1/AC-7 looks at the commits since the last proven one, up to the next one with a record", () => {
     const span = (commits: readonly Commit[], steps: readonly StepRecord[]): unknown => {
       const input = { commits, steps, target: T };
       return adoptions(input).map((adoption) => adoptionSpan(input, adoption));

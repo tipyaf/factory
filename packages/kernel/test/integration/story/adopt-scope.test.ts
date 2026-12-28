@@ -117,7 +117,7 @@ const GREEN_CASES: readonly GreenCase[] = [
 ];
 
 describe("REQ-074/S-1 commits outside the writable paths are never adopted", () => {
-  it.each(GREEN_CASES)("REQ-074/S-1/AC-2 adopts no green, before any check, when a file outside the writable paths is changed by $name", async ({ commits, expected }) => {
+  it.each(GREEN_CASES)("REQ-074/S-1/AC-7 adopts no green, before any check, when a file outside the writable paths is changed by $name", async ({ commits, expected }) => {
     await withStoryRepo(async (repo) => {
       const worktree = await redDone(repo);
       const red = await git(["rev-parse", STORY_BRANCH], repo.root);
@@ -126,7 +126,7 @@ describe("REQ-074/S-1 commits outside the writable paths are never adopted", () 
     });
   });
 
-  it("REQ-074/S-1/AC-1 adopts no red followed by a commit outside the test folder", async () => {
+  it("REQ-074/S-1/AC-8 adopts no red followed by a commit outside the test folder", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await redDone(repo);
       await dropSteps(repo.root, ["red"]);

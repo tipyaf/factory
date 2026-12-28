@@ -220,7 +220,7 @@ describe("REQ-074/S-1 a review commit without its record", () => {
     }, REVIEW_ON);
   });
 
-  it.each([{ name: "in the review commit itself", before: false }, { name: "in a commit before it", before: true }])("REQ-074/S-1/AC-4 adopts no round, before any check, when a file outside the test folder is changed $name", async ({ before }) => {
+  it.each([{ name: "in the review commit itself", before: false }, { name: "in a commit before it", before: true }])("REQ-074/S-1/AC-8 adopts no round, before any check, when a file outside the test folder is changed $name", async ({ before }) => {
     await withStoryRepo(async (repo) => {
       const finding = { title: "Half is not a whole number", severity: "medium", criterion: `${TARGET}/AC-2`, proof: { command: BUG_PROOF, output: "" }, class: "fix" };
       const { commit } = await unrecordedRound(repo, finding, { [RED_TEST_FILE]: RED_TEST_MORE });

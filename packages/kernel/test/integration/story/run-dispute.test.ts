@@ -143,7 +143,7 @@ describe("REQ-074/S-1 fx story run adopts an accepted dispute", () => {
     });
   });
 
-  it("REQ-074/S-1/AC-5 adopts no dispute commit followed by one outside the test folder", async () => {
+  it("REQ-074/S-1/AC-8 adopts no dispute commit followed by one outside the test folder", async () => {
     await withStoryRepo(async (repo) => {
       const worktree = await redDone(repo);
       await appendLine(repo.root, STEPS, { at: AT, level: "L0", target: TARGET, step: "dispute", n: 1, ...FIELDS });
