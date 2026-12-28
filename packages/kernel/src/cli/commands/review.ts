@@ -21,6 +21,7 @@ import { blockingLines, decide, harmless, reviewReport, verdictLine } from "../.
 import { declaredActor } from "../../gate/override.ts";
 import { blobText, buildReview, SCHEMA_PATH, type BuildInput, type ReviewInputs } from "../../loop/review-inputs.ts";
 import { compareContinue, compareLabel, compareRun, compareShow } from "../../loop/review-compare.ts";
+import { reviewGate } from "../../loop/review-gate.ts";
 import { keepGo } from "../../loop/review-join.ts";
 import { appendLine, pullFolder, withdrawnFact } from "../../loop/review-journal.ts";
 import { commitsBetween, MAIN, readPullRequest } from "../../loop/review-pull.ts";
@@ -63,6 +64,7 @@ const USAGE = [
   "       fx review status --pr <n> [--head <sha>]",
   "       fx review run --pr <n> --head <sha>",
   "       fx review keep --pr <n> --head <sha>",
+  "       fx review gate --pr <n> --head <full sha>",
   "       fx review compare run --version <commit>:<model>:<effort>:<mode> (two or more) --runs <n> --max-usd <amount> [--cases <id,id>]",
   "       fx review compare run --continue <id> --max-usd <amount>",
   "       fx review compare label <id> --file <labels.json> --by <name>",
@@ -412,6 +414,14 @@ async function kept(values: Values, ports: ReviewPorts, kernel: string): Promise
   return { exit: EXIT.ok, text: `kept GO ${head} from ${result.from}\n`, keys: { head, from: result.from, joined: result.joined } };
 }
 
+async function gated(values: Values): Promise<Done> {
+  const [pr, head] = [pullNumber(values), required(values, "head")];
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) throw stop("REVIEW_USAGE", "--head is the full sha of a commit");
+  const found = await reviewGate(process.cwd(), { pr, head });
+  const [answer, why] = [found.answer, harmless(found.why)];
+  return { exit: answer === "pass" ? EXIT.ok : EXIT.problems, text: `REVIEW GATE ${answer} ${why}\n`, keys: { answer, why } };
+}
+
 /** The actions on the kept records, with the options that each takes. */
 const RECORD_ACTIONS: Readonly<Record<string, { readonly options: readonly string[]; readonly run: (values: Values, context: CommandContext, ports: ReviewPorts, kernel: string) => Promise<Done> }>> = {
   prepare: { options: ["pr", "head", "facts", "out"], run: prepared },
@@ -422,6 +432,7 @@ const RECORD_ACTIONS: Readonly<Record<string, { readonly options: readonly strin
   status: { options: ["pr", "head"], run: status },
   run: { options: ["pr", "head"], run: (values, _context, ports) => reviewed(values, ports) },
   keep: { options: ["pr", "head"], run: (values, _context, ports, kernel) => kept(values, ports, kernel) },
+  gate: { options: ["pr", "head"], run: gated },
 };
 
 async function asActor(values: Values, context: CommandContext, action: (values: Values, actor: Actor) => Promise<Done>): Promise<Done> {
@@ -502,7 +513,7 @@ async function run(context: CommandContext, ports: ReviewPorts, kernel: string):
   if (action === "compare") return compare(rest, ports);
   const trial = Object.hasOwn(TRIAL_ACTIONS, action) ? TRIAL_ACTIONS[action] : undefined;
   const onRecords = Object.hasOwn(RECORD_ACTIONS, action) ? RECORD_ACTIONS[action] : undefined;
-  if (trial === undefined && onRecords === undefined) throw stop("REVIEW_USAGE", "the action is prepare, lint, check, answer, accept, decide, status, run, keep or compare");
+  if (trial === undefined && onRecords === undefined) throw stop("REVIEW_USAGE", "the action is prepare, lint, check, answer, accept, decide, status, run, keep, gate or compare");
   let values: Values;
   try {
     values = parseArgs({ args: rest, options: OPTIONS }).values;
@@ -534,7 +545,7 @@ const OWN_KERNEL = fileURLToPath(new URL("../../..", import.meta.url));
 export function createReviewCommand(ports: ReviewPorts, kernel: string = OWN_KERNEL): Command {
   return {
     name: "review",
-    summary: "Review a change with a verdict computed by script: review prepare|lint|check|answer|accept|decide|status|run|keep|compare",
+    summary: "Review a change with a verdict computed by script: review prepare|lint|check|answer|accept|decide|status|run|keep|gate|compare",
     async run(context) {
       try {
         const done = await run(context, ports, kernel);

@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 import { findingPrint } from "../../src/check/review-journal.ts";
 import { commitOnBranch } from "./integration-commit.ts";
 import { cleanReview, edited, type Json } from "./review-file.ts";
-import { HIGH, JournalBuilder, LOW, MEDIUM, sha256 } from "./review-journal.ts";
+import { HIGH, JournalBuilder, LOW, MEDIUM, sha256, type RoundInput } from "./review-journal.ts";
 import type { KeepConfig, ReplayAnswer } from "./review-keep-cli.ts";
-import { PR, withPull, type Env, type PullRepo } from "./review-records.ts";
+import { about, PR, withPull, type Env, type PullRepo } from "./review-records.ts";
 import type { BoxCall } from "./review-run-cli.ts";
 import { git } from "./story-repo.ts";
 import { run, type RunResult } from "./temp-workspace.ts";
@@ -66,13 +66,15 @@ export interface KeepRepo extends PullRepo {
   /** Writes this journal, the one of `goJournal` when it is not given, in place of the one that is there. */
   readonly journal: (builder?: JournalBuilder) => Promise<void>;
   readonly keep: (head: string, options?: { readonly kernel?: string; readonly answer?: ReplayAnswer; readonly env?: Env }) => Promise<RunResult>;
+  /** `fx review gate` on `head`, with the same stub of the box. */
+  readonly gate: (head: string, options?: { readonly json?: boolean; readonly env?: Env }) => Promise<RunResult>;
   /** Every kept file but the locks, with its text. */
   readonly keptFiles: () => Promise<Readonly<Record<string, string>>>;
   /** The calls that the box got since the journal was written. */
   readonly calls: () => Promise<BoxCall[]>;
 }
 
-const printOf = (finding: Json): string => {
+export const printOf = (finding: Json): string => {
   const value: object = finding;
   return findingPrint(value as Parameters<typeof findingPrint>[0]);
 };
@@ -91,7 +93,14 @@ const replayOf = (finding: Json, head: string, accepted: boolean): Json => ({
 export const DUE = String(MEDIUM["id"]);
 export const DUE_COMMAND = (MEDIUM["proof"] as Json)["command"];
 
+/** What alters the envelope of a record and its keys that say how it was made. */
+export type Made = Pick<RoundInput, "envelope" | "made">;
+
 export interface GoJournal {
+  /** Alters both records. */
+  readonly each?: Made;
+  /** Alters the first record, after `each`. */
+  readonly before?: Made;
   /** Alters the envelope of the last record. */
   readonly envelope?: Json;
   /** Who made the first record. */
@@ -102,7 +111,7 @@ export interface GoJournal {
  * A NO-GO for three findings on `before`, then a GO on `reviewed` that closed them all. The proof of the first was accepted,
  * the one of the second refused, and the third was proved by reading.
  */
-export function goJournal(before: string, reviewed: string, { envelope = {}, first = "run" }: GoJournal = {}): JournalBuilder {
+export function goJournal(before: string, reviewed: string, { envelope = {}, first = "run", each = {}, before: early = {} }: GoJournal = {}): JournalBuilder {
   const findings = [MEDIUM, HIGH, LOW];
   const rechecks = findings.map((finding) => ({ id: finding["id"], result: "closed", evidence: "It was corrected." }));
   return new JournalBuilder({ pr: PR })
@@ -110,9 +119,10 @@ export function goJournal(before: string, reviewed: string, { envelope = {}, fir
       round: 1,
       head: before,
       review: { ...edited(cleanReview(), "files[1].result", "reported"), findings },
-      made: { made_by: first, replays: [replayOf(MEDIUM, before, true), replayOf(HIGH, before, false)] },
+      envelope: { ...each.envelope, ...early.envelope },
+      made: { made_by: first, replays: [replayOf(MEDIUM, before, true), replayOf(HIGH, before, false)], ...each.made, ...early.made },
     })
-    .round({ round: 2, head: reviewed, review: { ...cleanReview(), rechecks, missed_low: [] }, envelope, made: { made_by: "run" } });
+    .round({ round: 2, head: reviewed, review: { ...cleanReview(), rechecks, missed_low: [] }, envelope: { ...each.envelope, ...envelope }, made: { made_by: "run", ...each.made } });
 }
 
 /** One round, whose high finding the user lets pass. */
@@ -136,6 +146,13 @@ async function split(repo: PullRepo, parent: string): Promise<string> {
   }
   await git(["commit", "-q", "-m", "two folders"], tree);
   return git(["rev-parse", "HEAD"], tree);
+}
+
+interface Command {
+  readonly kernel?: string;
+  readonly answer?: ReplayAnswer;
+  readonly json?: boolean;
+  readonly env?: Env;
 }
 
 export async function withKeep(fn: (repo: KeepRepo) => Promise<void>): Promise<void> {
@@ -170,6 +187,25 @@ export async function withKeep(fn: (repo: KeepRepo) => Promise<void>): Promise<v
     };
     await journal();
     const kernel = path("kernel/packages/kernel");
+    const command = async (action: string, head: string, options: Command = {}): Promise<RunResult> => {
+      const config: KeepConfig = {
+        claude: path("no-claude"),
+        env: { PATH: process.env["PATH"] ?? "", HOME: path("home"), TMPDIR: path("box") },
+        calls: path("calls.jsonl"),
+        runner: path("runner.pid"),
+        closed: false,
+        fault: null,
+        remote: path("origin.git"),
+        kept: repo.kept,
+        kernel: options.kernel ?? kernel,
+        answer: options.answer ?? "gone",
+        json: options.json ?? false,
+      };
+      await writeFile(path("keep.json"), JSON.stringify(config));
+      const cli = fileURLToPath(new URL("review-keep-cli.ts", import.meta.url));
+      const env = { FX_REVIEW_RECORDS: repo.records, FX_GH_BIN: path("gh"), ...options.env };
+      return run(process.execPath, [cli, path("keep.json"), action, ...about(head)], repo.root, env);
+    };
     await fn({
       ...repo,
       main,
@@ -179,24 +215,8 @@ export async function withKeep(fn: (repo: KeepRepo) => Promise<void>): Promise<v
       joinMain,
       publish,
       journal,
-      keep: async (head, options = {}) => {
-        const config: KeepConfig = {
-          claude: path("no-claude"),
-          env: { PATH: process.env["PATH"] ?? "", HOME: path("home"), TMPDIR: path("box") },
-          calls: path("calls.jsonl"),
-          runner: path("runner.pid"),
-          closed: false,
-          fault: null,
-          remote: path("origin.git"),
-          kept: repo.kept,
-          kernel: options.kernel ?? kernel,
-          answer: options.answer ?? "gone",
-        };
-        await writeFile(path("keep.json"), JSON.stringify(config));
-        const cli = fileURLToPath(new URL("review-keep-cli.ts", import.meta.url));
-        const env = { FX_REVIEW_RECORDS: repo.records, FX_GH_BIN: path("gh"), ...options.env };
-        return run(process.execPath, [cli, path("keep.json"), "keep", "--pr", String(PR), "--head", head], repo.root, env);
-      },
+      keep: (head, options) => command("keep", head, options),
+      gate: (head, options) => command("gate", head, options),
       keptFiles: async () => {
         const names = (await readdir(repo.kept)).filter((name) => !/lock/.test(name)).sort();
         return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(join(repo.kept, name), "latin1")] as const)));

@@ -15,6 +15,8 @@ export type ReplayAnswer = "gone" | "still there" | "cannot tell" | "nothing";
 export interface KeepConfig extends RunnerConfig {
   readonly kernel: string;
   readonly answer: ReplayAnswer;
+  /** Whether the command gets `--json`. */
+  readonly json: boolean;
 }
 
 const EXITS = { gone: 0, "still there": 1, "cannot tell": null } as const;
@@ -22,7 +24,7 @@ const EXITS = { gone: 0, "still there": 1, "cannot tell": null } as const;
 if (import.meta.main) {
   const [file = "", ...args] = process.argv.slice(2);
   const config = JSON.parse(await readFile(file, "utf8")) as KeepConfig;
-  const { answer, calls, kernel } = config;
+  const { answer, calls, json, kernel } = config;
   const ports: ReviewPorts = {
     ...(localPorts(config) as ReviewPorts),
     replay: (folder, replays) => {
@@ -34,7 +36,7 @@ if (import.meta.main) {
   const create: (ports: ReviewPorts, kernel: string) => ReturnType<typeof createReviewCommand> = createReviewCommand;
   process.exitCode = await create(ports, kernel).run({
     args,
-    json: false,
+    json,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
   });
