@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import {
   GATES,
   type Harness,
   iso,
+  landOnBranch,
   OUTPUT,
   RUNS,
   requestOf,
@@ -27,7 +28,7 @@ import {
   toPr,
   withRunRepo,
 } from "../../support/schedule-run.ts";
-import { OTHER_REQUEST_TEXT, put, stepLine } from "../../support/schedule-state.ts";
+import { gateLine, OTHER_REQUEST_TEXT, put, stepLine } from "../../support/schedule-state.ts";
 import { until } from "../../support/signals.ts";
 import { askedQuestions, screenQuestion } from "../../support/screen-question.ts";
 import { appendLine, fx } from "../../support/story-repo.ts";
@@ -596,5 +597,58 @@ describe("runSchedule: a sleep of the computer, the child it touched and the out
       expect(blocking).toBeGreaterThan(-1);
       expect(h.lines.slice(blocking + 1)).toEqual(["  stdout: stdout of child 2", "  stderr: stderr of child 2"]);
     });
+  });
+});
+
+/** Adds a line to both files, and takes both back once a minute of the scheduler's clock has passed. */
+async function addAndTakeBack(root: string, h: Harness): Promise<void> {
+  const added = [
+    { path: STEPS, record: stepLine("REQ-010/S-1", "reviewed") },
+    { path: GATES, record: gateLine("specs", "REQ-010/S-1", "pass") },
+  ];
+  for (const { path, record } of added) await appendLine(root, path, record);
+  const start = h.clock.now;
+  await until("a minute of ticks", () => Promise.resolve(h.clock.now >= start + 61_000 ? true : undefined));
+  for (const { path, record } of added) {
+    const file = join(root, path);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`${JSON.stringify(record)}\n`, ""));
+  }
+}
+
+describe("runSchedule: lines that disappear during a run", () => {
+  it("REQ-074/S-5/AC-5 a line that a child takes back stops nothing, and gates.jsonl emptied between two children refuses the next start", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        const h = fakePorts(root, {
+          onSpawn: (child, harness) => {
+            const request = requestOf(child.call.argv);
+            const first = harness.spawns.length === 1;
+            child.end({ exit: 0 }, async () => {
+              if (first) await addAndTakeBack(root, harness);
+              // The second child leaves its request ready for `acceptance`: there is a next start to refuse.
+              await (first ? toPr(root, request) : landOnBranch(root, request));
+            });
+          },
+        });
+        let known = 0;
+        const result: ScheduleResult = await runSchedule(root, h.options(), h.ports, (line) => {
+          h.print(line);
+          if (!line.startsWith("ended ") || h.lines.filter((item) => item.startsWith("ended ")).length !== 2) return;
+          known = readFileSync(join(root, GATES), "utf8").split("\n").length - 1;
+          writeFileSync(join(root, GATES), "");
+        });
+
+        expect(result.ended.map((unit) => unit.reason)).toEqual(["done", "done"]);
+        expect(h.spawns).toHaveLength(2);
+        expect(result.outcome).toBe("refused");
+        expect(scheduleExit(result)).toBe(1);
+        expect(codes(result.problems)).toEqual(["SCHEDULE_STATE_SHRUNK"]);
+        const problem = JSON.stringify(result.problems[0]);
+        expect(problem).toContain(GATES);
+        expect(known).toBeGreaterThan(0);
+        expect(problem).toMatch(new RegExp(`\\b${String(known)}\\b`));
+      },
+      { others: ["REQ-011"], ceiling: 1 },
+    );
   });
 });

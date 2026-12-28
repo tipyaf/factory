@@ -1,8 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readWorld } from "../../../src/loop/schedule-state.ts";
-import { put, stepLine, STEPS } from "../../support/schedule-state.ts";
-import { A_FILE, commitFile, commitOnBranch, INTEGRATION_010, MATH, secondState, withWorldRepo } from "../../support/schedule-world.ts";
-import { appendLine, git } from "../../support/story-repo.ts";
+import { gateLine, GATES, put, stepLine, STEPS } from "../../support/schedule-state.ts";
+import { A_FILE, addRequest, commitFile, commitOnBranch, INTEGRATION_010, MATH, secondState, withWorldRepo } from "../../support/schedule-world.ts";
+import { appendLine, git, PROJECT_FILES } from "../../support/story-repo.ts";
 
 const NOW = "2026-12-19T12:00:00.000Z";
 const UNTIL = "2026-12-19T15:00:00.000Z";
@@ -135,5 +138,51 @@ describe("readWorld", () => {
       expect(place(result, "REQ-010")).toEqual({ delivered: false, inFlight: true, ignored: false });
       expect(requestOf(result, "REQ-010").baseMoved).toContain(A_FILE);
     });
+  });
+});
+
+const RECORDS = 1_000;
+/** 100 problems of about 200 characters: with them a gate record is about 20 KB, and so is a step record with them as notes. */
+const ITEMS = Array.from({ length: 100 }, (_, index) => ({ code: "FIXTURE", path: `packages/kernel/src/file-${String(index)}.ts`, line: index + 1, message: "m".repeat(120) }));
+
+/** Runs `fn` with a repository of `count` requests of one story each, and 20 MB in each of `gates.jsonl` and `steps.jsonl`. */
+async function withLongRecords<T>(count: number, fn: (root: string, requests: readonly string[]) => Promise<T>): Promise<T> {
+  const root = await mkdtemp(join(tmpdir(), "fx-long-"));
+  try {
+    const requests = Array.from({ length: count }, (_, index) => `REQ-${String(901 + index)}`);
+    await put(root, ".factory/project.yaml", PROJECT_FILES[".factory/project.yaml"] ?? "");
+    for (const request of requests) await addRequest(root, request, `packages/kernel/src/${request.toLowerCase()}.ts`);
+    await git(["init", "-q", "-b", "main"], root);
+    await git(["config", "user.name", "Ada"], root);
+    await git(["config", "user.email", "ada@example.com"], root);
+    await git(["add", "-A"], root);
+    await git(["commit", "-q", "-m", "initial"], root);
+    const lines = (record: (target: string) => Record<string, unknown>): string =>
+      Array.from({ length: RECORDS }, (_, index) => `${JSON.stringify(record(`${requests[index % count] ?? ""}/S-1`))}\n`).join("");
+    await put(root, GATES, lines((target) => ({ ...gateLine("specs", target, "fail"), problems: ITEMS })));
+    await put(root, STEPS, lines((target) => stepLine(target, "started", { notes: ITEMS })));
+    return await fn(root, requests);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** The processor time of one reading of all requests, in milliseconds: this process only, not the git commands. */
+function readingTime(count: number): Promise<number> {
+  return withLongRecords(count, async (root, requests) => {
+    const start = process.cpuUsage();
+    const result = await world(root);
+    const used = process.cpuUsage(start);
+    expect(result.requests.map((item) => item.request).sort()).toEqual(requests);
+    return (used.user + used.system) / 1000;
+  });
+}
+
+describe("readWorld: long record files", () => {
+  it("REQ-074/S-5/AC-7 reading 40 requests takes less than five times the processor time of reading 2", async () => {
+    await readingTime(2);
+    const few = await readingTime(2);
+    const many = await readingTime(40);
+    expect(many / few, `${String(few)} ms for 2 requests, ${String(many)} ms for 40`).toBeLessThan(5);
   });
 });
