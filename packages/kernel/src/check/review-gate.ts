@@ -41,6 +41,34 @@ interface Threshold {
   readonly max_false: number;
 }
 
+type Json = Readonly<Record<string, unknown>>;
+
+const isMap = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value: unknown): boolean => typeof value === "string";
+const isTexts = (value: unknown): boolean => Array.isArray(value) && value.every(isText);
+
+/** Why a kept `comparison.json` cannot be relied on; with no run, no trial would be asked for. */
+export function comparisonFault(value: unknown): string | undefined {
+  if (!isMap(value)) return "it is not a map";
+  const { runs, versions } = value;
+  const wrong = ["id", "started_at", "set_commit"].find((key) => !isText(value[key])) ?? ["set_cases", "cases"].find((key) => !isTexts(value[key]));
+  if (wrong !== undefined) return `it has no sound \`${wrong}\``;
+  if (!Number.isInteger(runs) || (runs as number) < 1) return "it has no sound `runs`";
+  return Array.isArray(versions) && versions.every(isMap) ? undefined : "it has no sound `versions`";
+}
+
+const isLabel = (item: unknown): boolean => {
+  if (!isMap(item) || !isText(item["case"]) || !isText(item["print"])) return false;
+  const { label } = item;
+  return label === "new" || label === "false" || (isMap(label) && isText(label["defect"]));
+};
+
+/** Why a kept `labels.json` is no file of labels. */
+export function labelsFault(value: unknown): string | undefined {
+  const sound = isMap(value) && value["format"] === 1 && Array.isArray(value["labels"]) && value["labels"].every(isLabel);
+  return sound ? undefined : "it is not a file of labels";
+}
+
 const closed = (why: string): GateAnswer => ({ answer: "closed", why });
 const refused = (why: string): GateAnswer => ({ answer: "refused", why });
 const pass = (why: string): GateAnswer => ({ answer: "pass", why });

@@ -18,6 +18,7 @@ import {
   type VersionCounts,
 } from "../check/review-compare.ts";
 import { textLines } from "../check/review-examine.ts";
+import { comparisonFault, labelsFault } from "../check/review-gate.ts";
 import { sha256 } from "../check/review-journal.ts";
 import { factsText } from "../check/review-run.ts";
 import { reviewSettings, type ReviewSettings } from "../check/review-session.ts";
@@ -174,15 +175,22 @@ interface Kept {
   readonly comparison: Comparison;
 }
 
+function soundFile(folder: string, name: string, text: string, fault: (value: unknown) => string | undefined): unknown {
+  const value: unknown = JSON.parse(text);
+  const why = fault(value);
+  if (why !== undefined) throw refusal("COMPARE_RECORD", `${basename(folder)}/${name}: ${why}`);
+  return value;
+}
+
 /** The comparison of `folder`; `undefined` when it never started. */
 export async function keptComparison(folder: string): Promise<Comparison | undefined> {
   const text = await readFile(join(folder, "comparison.json"), "utf8").catch(ifAbsent(undefined));
-  return text === undefined ? undefined : (JSON.parse(text) as Comparison);
+  return text === undefined ? undefined : (soundFile(folder, "comparison.json", text, comparisonFault) as Comparison);
 }
 
 export async function keptLabels(folder: string): Promise<Labels | null> {
   const text = await readFile(join(folder, "labels.json"), "utf8").catch(ifAbsent(undefined));
-  return text === undefined ? null : (JSON.parse(text) as Labels);
+  return text === undefined ? null : (soundFile(folder, "labels.json", text, labelsFault) as Labels);
 }
 
 async function load(id: string): Promise<Kept> {

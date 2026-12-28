@@ -81,6 +81,12 @@ async function measured(root: string, section: unknown, version: VersionOfNow, k
   return found;
 }
 
+/** `joinProof` would fetch a commit that the clone lacks. */
+async function joinOf(root: string, from: string, head: string): ReturnType<typeof joinProof> {
+  await needed(root, from);
+  return joinProof(root, from, head);
+}
+
 async function ofJournal(root: string, entries: readonly Entry[], head: string): Promise<Pick<GateInput, "records" | "state" | "kept" | "join">> {
   const last = lastRecord(entries);
   const after = last === undefined ? [] : entries.slice(entries.indexOf(last));
@@ -89,14 +95,16 @@ async function ofJournal(root: string, entries: readonly Entry[], head: string):
     records: entries.flatMap((entry) => (entry.kind === "record" ? [entry.content] : [])),
     state: stateNow(entries, last?.head ?? head),
     kept,
-    join: kept === undefined ? undefined : await joinProof(root, kept.from, head),
+    join: kept === undefined ? undefined : await joinOf(root, kept.from, head),
   };
 }
 
 async function answered(root: string, { pr, head }: Asked): Promise<GateAnswer> {
-  const found = await git(["rev-parse", "--verify", `${MAIN}^{commit}`], root);
+  // Without `^{commit}`, the sha is given even when the clone lacks the commit.
+  const found = await git(["rev-parse", "--verify", MAIN], root);
   if (found.code !== 0) return refused("the clone has no origin/main");
   const main = found.stdout.trim();
+  await needed(root, main);
   // The reader of the section takes an absent file for an empty one.
   if ((await blobText(root, main, PROJECT)) === undefined) return refused(`origin/main has no ${PROJECT}`);
   const setting = await reviewSection(root, main);
@@ -117,10 +125,22 @@ const reason = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error);
 };
 
+/** A partial clone would fetch what it lacks as soon as git is asked for it. */
+async function withoutLazyFetch<T>(read: () => Promise<T>): Promise<T> {
+  const before = process.env["GIT_NO_LAZY_FETCH"];
+  process.env["GIT_NO_LAZY_FETCH"] = "1";
+  try {
+    return await read();
+  } finally {
+    if (before === undefined) delete process.env["GIT_NO_LAZY_FETCH"];
+    else process.env["GIT_NO_LAZY_FETCH"] = before;
+  }
+}
+
 /** The whole of `fx review gate`, which only reads; what cannot be read is refused. */
 export async function reviewGate(root: string, asked: Asked): Promise<GateAnswer> {
   try {
-    return await answered(root, asked);
+    return await withoutLazyFetch(() => answered(root, asked));
   } catch (error) {
     return refused(reason(error));
   }
