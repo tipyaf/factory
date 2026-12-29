@@ -41,7 +41,7 @@ async function runCheckout(context: CommandContext, args: readonly string[]): Pr
   if (agent !== undefined) return reportCheckout(context, { plan: undefined, removed: false, problems: [{ code: agent.code, message: agent.message }] }, true);
   const root = await factoryRoot(context);
   if (root === undefined) return EXIT.usage;
-  return reportCheckout(context, await cleanCheckout(root, options), options.apply);
+  return reportCheckout(context, await cleanCheckout(root, process.cwd(), options), options.apply);
 }
 
 /** `fx clean [--apply]` (REQ-080/S-1). It records nothing, so no actor is asked for. */

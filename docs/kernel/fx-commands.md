@@ -167,7 +167,7 @@ Each line says `remove` or `keep`, the kind, the name and the reason. The line o
 ## `fx clean checkout`
 
 - Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean-checkout.ts`, `story/clean-checkout.ts`. Added 2026-12-29 (REQ-080/S-2).
-- Usage: `fx clean checkout <folder> [--raw-to <folder>] [--apply]`. The folder is another checkout of this project: the program looks for none. A missing folder or another argument exits 2.
+- Usage: `fx clean checkout <folder> [--raw-to <folder>] [--apply]`. The folder is another checkout of this project: the program looks for none. A relative `<folder>` or `<d>` is read from the folder the command is typed in. A missing folder or another argument exits 2.
 - Purpose: remove a whole checkout when nothing is kept there alone. Without `--apply` nothing is written or removed, and the command says what would be copied and removed, or why the checkout is kept.
 
 The checkout is kept, and each reason is printed, for:
@@ -184,7 +184,7 @@ The checkout is kept, and each reason is printed, for:
 - a raw output not older than 30 days, without `--raw-to`, or with other bytes at the destination;
 - a check that cannot be made.
 
-With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checkout folder name>/` (mode `0700`, marked by the file `.fx-raw-copy`), with mode `0600`, and is read back and compared. Every reason is then judged again, the checkout is removed, and `<folder>.worktrees` when empty. Only then are the outputs older than 30 days removed from the marked folders directly under `<d>`.
+With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checkout folder name>/` (mode `0700`, marked by the file `.fx-raw-copy`), with mode `0600`, and is read back and compared. Every reason is then judged again, the checkout is removed, and `<folder>.worktrees` when empty. Only then are the outputs older than 30 days removed from the marked folders directly under `<d>`, each judged again just before; one that stays is named (`oldCopiesLeft`) and does not change the exit code.
 
 `--json` prints `{ plan, removed, problems }`. Without `--apply` the exit code is 0, kept or not; with `--apply` it is 0 when the folder is gone and 1 when a reason keeps it.
 

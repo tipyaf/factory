@@ -156,15 +156,17 @@ export function unheldWork(refs: readonly LocalRef[], commits: readonly string[]
   return [...lost.map((ref) => ref.name), ...[...unheld].map((commit) => commit.slice(0, 12))];
 }
 
-/** The path of an `origin` that is a folder of this machine; undefined for any other address. */
-export function localRemotePath(url: string): string | undefined {
+/** The path of an `origin` that is a folder of this machine, as git reads it; undefined for any other address. */
+export function localRemotePath(url: string, home: string | undefined): string | undefined {
   if (url.startsWith("file://")) {
     const rest = url.slice("file://".length);
     const path = rest.slice(Math.max(0, rest.indexOf("/")));
-    return path.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+    // the escapes are the bytes of a UTF-8 path, so a run of them is decoded as a whole
+    return path.replace(/(?:%[0-9a-fA-F]{2})+/g, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString("utf8"));
   }
   // `scheme://` and the `host:path` of ssh have a colon before any slash
-  return /^[^/]*:/.test(url) ? undefined : url;
+  if (/^[^/]*:/.test(url)) return undefined;
+  return home !== undefined && home !== "" && (url === "~" || url.startsWith("~/")) ? `${home}${url.slice(1)}` : url;
 }
 
 /** The object folders that the text of `objects/info/alternates` names; undefined when a line is quoted and not read. */
@@ -220,6 +222,8 @@ export interface CheckoutPlan {
   readonly copies: readonly string[];
   readonly destination: string | undefined;
   readonly oldCopies: readonly string[];
+  /** The old copies that stayed although the checkout is gone. */
+  readonly oldCopiesLeft?: readonly string[];
 }
 
 /** What the command prints for a checkout that was judged; `removed` once the folder is gone. */
@@ -229,6 +233,7 @@ export function checkoutLines(plan: CheckoutPlan, apply: boolean, removed: boole
   return [
     ...plan.copies.map((name) => `${copy} ${name} to ${plan.destination ?? ""}`),
     ...oldCopyLines(plan, removed ? "removed old copy" : "would remove old copy"),
+    ...(plan.oldCopiesLeft ?? []).map((path) => `old copy not removed: ${path}`),
     `${removed ? "removed" : "would remove"} ${plan.folder}`,
     ...(apply ? [] : ["nothing was written or removed: --apply does it"]),
   ];

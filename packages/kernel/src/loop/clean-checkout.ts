@@ -31,8 +31,8 @@ import { processAlive } from "./schedule-ports.ts";
 
 const REMOTE_MS = 60_000;
 const SAFE = ["--no-optional-locks", "--no-replace-objects", ...gitSafetyArgs("/dev/null")];
-// git translates what `fsck` prints, which is read here
-const LOCAL_ENV = { GIT_NO_LAZY_FETCH: "1", LC_ALL: "C" };
+// git translates what `fsck` prints, which is read here; no grafts file may give a commit another parent
+const LOCAL_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_GRAFT_FILE: "/dev/null", LC_ALL: "C" };
 
 export interface CheckoutOutcome {
   readonly plan: CheckoutPlan | undefined;
@@ -172,8 +172,13 @@ async function borrowed(objects: string, seen = new Set<string>()): Promise<stri
 
 async function commonDir(cwd: string): Promise<string | undefined> {
   if ((await kindOf(await realOf(cwd))) !== "folder") return undefined;
-  const result = await git([...SAFE, "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
-  return result.code === 0 ? result.stdout.trim() : undefined;
+  const dotGit = join(cwd, ".git");
+  const gitDir = (await kindOf(dotGit)) !== "missing" ? dotGit : (await kindOf(join(cwd, "HEAD"))) !== "missing" ? cwd : undefined;
+  if (gitDir === undefined) return undefined;
+  // the git folder is named: a discovery would refuse a bare one under `safe.bareRepository=explicit`
+  const result = await git([...SAFE, `--git-dir=${gitDir}`, "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
+  if (result.code !== 0) throw new Error(`the repository ${cwd} cannot be read: ${result.stderr.trim()}`);
+  return result.stdout.trim();
 }
 
 /** Why `origin` or the current checkout depends on the named folder, so that its answers prove nothing. */
@@ -190,8 +195,9 @@ async function dependence(target: Target): Promise<string[]> {
   if (own === undefined) throw new Error("the git folder of the current checkout is not found");
   if (await borrows(own)) reasons.push("the current checkout borrows its objects from the folder (objects/info/alternates)");
   const url = await git([...SAFE, "remote", "get-url", "origin"], root);
-  const path = url.code === 0 ? localRemotePath(url.stdout.replace(/\n$/, "")) : undefined;
+  const path = url.code === 0 ? localRemotePath(url.stdout.replace(/\n$/, ""), process.env["HOME"]) : undefined;
   if (path === undefined) return reasons;
+  if (path.startsWith("~")) throw new Error(`the home folder that origin names is not known: ${path}`);
   for (const candidate of [resolve(root, path), `${resolve(root, path)}.git`]) {
     const common = await commonDir(candidate);
     if ((await isWithin(candidate, folder)) || (common !== undefined && (await isWithin(common, folder)))) reasons.push("origin is, or lies inside, the folder");
@@ -349,6 +355,23 @@ async function oldCopies(rawTo: string): Promise<string[]> {
   return found.sort();
 }
 
+/** Removes the old copies, each judged again just before: a folder may have become a link since it was listed. */
+async function removeOldCopies(paths: readonly string[]): Promise<{ readonly oldCopies: string[]; readonly oldCopiesLeft: string[] }> {
+  const oldCopies: string[] = [];
+  const oldCopiesLeft: string[] = [];
+  for (const path of paths) {
+    try {
+      const folder = dirname(path);
+      const ours = (await kindOf(folder)) === "folder" && (await ifThere(lstat(join(folder, MARK))))?.isFile() === true && (await ifThere(lstat(path)))?.isFile() === true;
+      if (ours) await unlink(path);
+      (ours ? oldCopies : oldCopiesLeft).push(path);
+    } catch {
+      oldCopiesLeft.push(path);
+    }
+  }
+  return { oldCopies, oldCopiesLeft };
+}
+
 /** Copies each output with mode 0600 and reads it back; a copy that did not end well is removed. */
 async function copyOutputs(target: Target, destination: string, names: readonly string[]): Promise<void> {
   if ((await kindOf(destination)) === "missing") {
@@ -375,11 +398,11 @@ async function copyOutputs(target: Target, destination: string, names: readonly 
   }
 }
 
-/** `fx clean checkout <folder> [--raw-to <d>] [--apply]`, run from the checkout of `cwd` (REQ-080/S-2). */
-export async function cleanCheckout(cwd: string, args: CheckoutArgs): Promise<CheckoutOutcome> {
+/** `fx clean checkout <folder> [--raw-to <d>] [--apply]`, run from the checkout of `cwd`, its paths read from `from` (REQ-080/S-2). */
+export async function cleanCheckout(cwd: string, from: string, args: CheckoutArgs): Promise<CheckoutOutcome> {
   const stopped = (code: string, message: string, plan?: CheckoutPlan): CheckoutOutcome => ({ plan, removed: false, problems: [{ code, message }] });
-  const given = resolve(cwd, args.folder);
-  const rawTo = args.rawTo === undefined ? undefined : resolve(cwd, args.rawTo);
+  const given = resolve(from, args.folder);
+  const rawTo = args.rawTo === undefined ? undefined : resolve(from, args.rawTo);
   const folder = (await kindOf(given)) === "link" ? given : await realOf(given);
   const target: Target = {
     root: await mainCheckout(cwd),
@@ -416,9 +439,8 @@ export async function cleanCheckout(cwd: string, args: CheckoutArgs): Promise<Ch
     await rm(folder, { recursive: true });
     // fails on a folder that is in use, which stays
     await rmdir(`${folder}.worktrees`).catch(() => undefined);
-    for (const path of plan.oldCopies) await unlink(path);
   } catch (error) {
     return stopped("CLEAN_CHECKOUT_FAILED", messageOf(error), plan);
   }
-  return { plan, removed: true, problems: [] };
+  return { plan: { ...plan, ...(await removeOldCopies(plan.oldCopies)) }, removed: true, problems: [] };
 }
