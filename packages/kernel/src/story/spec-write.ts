@@ -1,3 +1,4 @@
+import type { Demanded } from "./notes-lines.ts";
 import { checkChecklistText } from "../gate/checklist.ts";
 import { findSection, problem } from "../spec/common.ts";
 import { checkRequestSource } from "../spec/request.ts";
@@ -12,6 +13,8 @@ export interface SpecWritePlanInput {
   readonly existing: readonly string[];
   /** The request's `architecture.md`, when it has one, and whether its `architecture` gate is valid (REQ-030/S-7). */
   readonly plan?: { readonly text: string; readonly gated: boolean };
+  /** A correction run of the command that ran the writer: the spec files it wrote are there. */
+  readonly correction?: boolean;
 }
 
 export interface SpecWritePlan {
@@ -35,6 +38,8 @@ export function specWritePlan(input: SpecWritePlanInput): SpecWritePlan {
   if (requestText === undefined) {
     return { problems: [problem("SPEC_WRITE_REQUEST_MISSING", `${requestPath(request)} not found`, 1)] };
   }
+  // Its own files are there, `request.md` was checked before the first run, and the amendment runs the architecture gate again.
+  if (input.correction === true) return { problems: [] };
   if (existing.length > 0) {
     const names = [...existing].sort().join(", ");
     return { problems: [problem("SPEC_WRITE_EXISTS", `${request} already has spec files (${names}); change them with fx spec amend`, 1)] };
@@ -71,7 +76,29 @@ export interface SpecWritePromptInput {
   readonly writablePaths: readonly string[];
   /** The text of the request's gated `architecture.md`, quoted in the prompt. */
   readonly planText?: string;
+  /** The families of `Notes` lines the gates demand; none when absent. */
+  readonly demanded?: Demanded;
+  /** `specs` is in `gates.verify`. */
+  readonly judged?: boolean;
+  /** `paths.security_checklist` of the project. */
+  readonly checklistPath?: string;
   readonly templates: PromptTemplates;
+}
+
+/** The template values on the `Notes` lines the writer is asked for. */
+function notesValues(input: SpecWritePromptInput): Record<string, string> {
+  const judged = input.judged ?? true;
+  const security = judged && input.demanded?.security === true;
+  const probe = input.demanded?.probe === true;
+  const flag = (value: boolean): string => (value ? "yes" : "");
+  return {
+    notes: flag(security || probe),
+    unchanged: flag(input.demanded !== undefined && !security && !probe),
+    security: flag(security),
+    probe: flag(probe),
+    judged: flag(judged),
+    "checklist-path": input.checklistPath ?? "",
+  };
 }
 
 /** The prompt of a spec writer run. Pure. */
@@ -87,6 +114,7 @@ export function specWritePrompt(input: SpecWritePromptInput): string {
     rules: ruleSections(input.rules),
     writable: input.writablePaths.map((path) => `- ${path}`).join("\n"),
     plan: neutralise(input.planText?.trim() ?? ""),
+    ...notesValues(input),
   });
 }
 
@@ -127,8 +155,8 @@ function frontMatterDiffers(before: SpecFile, after: SpecFile): boolean {
   return [...keys].some((key) => JSON.stringify(before.frontMatter[key]) !== JSON.stringify(after.frontMatter[key]));
 }
 
-/** The parts of `request.md` that differ between `before` and `after` and that the spec writer may not change; `Stories` may. Pure. */
-export function protectedChanges(before: string, after: string | undefined): string[] {
+/** The parts of `request.md` that differ and that the spec writer may not change: all but those of `free`. Pure. */
+export function protectedChanges(before: string, after: string | undefined, free: readonly string[] = ["Stories"]): string[] {
   if (after === undefined) return [REQUEST_FILE];
   const was = parseSpecText(before);
   const now = parseSpecText(after);
@@ -137,7 +165,7 @@ export function protectedChanges(before: string, after: string | undefined): str
   if (frontMatterDiffers(was.file, now.file)) parts.push(FRONT);
   const old = sectionTexts(was.file);
   const next = sectionTexts(now.file);
-  const titles = [...old.keys(), ...[...next.keys()].filter((title) => !old.has(title))].filter((title) => title !== "Stories");
+  const titles = [...old.keys(), ...[...next.keys()].filter((title) => !old.has(title))].filter((title) => !free.includes(title));
   for (const title of titles) {
     if (JSON.stringify(old.get(title)) !== JSON.stringify(next.get(title))) parts.push(title);
   }

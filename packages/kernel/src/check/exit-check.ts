@@ -39,8 +39,8 @@ const STEP_NAMES = Object.keys({
   started: true, red: true, green: true, landed: true, discard: true, defect: true,
   dispute: true, ruling: true, review: true, review_red: true, review_fixed: true, review_superseded: true,
   paused: true, red_refused: true, environment_refused: true, request_checked: true, acceptance_fix: true, pr_opened: true,
-  alert: true, verify: true, spec_written: true, spec_gated: true, architect_written: true, architect_gated: true,
-  context_restart: true, context_alert: true, context_tuned: true, restarted: true, breakdown_written: true, breakdown_gated: true,
+  alert: true, verify: true, spec_written: true, spec_gated: true, spec_correction: true, architect_written: true, architect_gated: true,
+  context_restart: true, context_alert: true, context_tuned: true, restarted: true, breakdown_written: true, breakdown_gated: true, need_judged: true,
   design_written: true, design_gated: true, design_validated: true, design_skipped: true, scheduled: true, schedule_held: true, schedule_resumed: true,
   schedule_ended: true,
 } satisfies Readonly<Record<StepName, true>>);

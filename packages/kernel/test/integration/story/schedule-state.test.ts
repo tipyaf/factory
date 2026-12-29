@@ -128,7 +128,7 @@ describe("readStanding", () => {
       const first = await standingOf(root, OTHER);
       expect(first.states.design).toBe("done");
       expect(first.current).toBe("breakdown");
-      expect(first.unit?.argv).toEqual(["spec", "breakdown", OTHER]);
+      expect(first.unit?.argv).toEqual(["spec", "breakdown", OTHER, "--ask"]);
 
       await put(root, ANSWERS_PATH, "# answers\n\nThe maintainer.\n");
       const second = await standingOf(root, OTHER);

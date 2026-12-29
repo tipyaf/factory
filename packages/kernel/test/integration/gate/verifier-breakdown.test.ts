@@ -3,8 +3,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readGateVerify } from "../../../src/story/config.ts";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
-import { repoRoot } from "../../support/temp-workspace.ts";
+import { AGENT_FILES, exists, output, REQUEST, REQUEST_TEXT, withPlannerRepo, type PlannerRepo } from "../../support/planner-repo.ts";
+import { repoTemplates } from "../../support/prompt-templates.ts";
+import { put } from "../../support/schedule-state.ts";
+import { QUESTIONS } from "../../support/screen-question.ts";
+import { judges, stepsNamed } from "../../support/spec-correct.ts";
+import { fakeClaude, FIXTURES, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeClaude, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const RUNS = ".factory/state/runs.jsonl";
@@ -158,4 +163,122 @@ describe("REQ-031/S-3 fx gate breakdown on a request", () => {
       expect(overrides.at(-1)).toMatchObject({ stage: "breakdown", target: "REQ-010" });
     });
   });
+});
+
+const NEED_REASON = "it does not say who waits";
+const NEED_REFUSED = judges(["need-described"], "need-described", NEED_REASON);
+const PLANNER: FakeRun = { write: AGENT_FILES };
+const ASK = ["--ask"];
+
+/** The repository of REQ-010 with a Need and no breakdown yet, whose verifier judges the breakdown. */
+function withNeedRepo(fn: (repo: PlannerRepo) => Promise<void>): Promise<void> {
+  return withPlannerRepo(async (repo) => {
+    await put(repo.root, ".factory/project.yaml", VERIFY);
+    await fn(repo);
+  });
+}
+
+function breakdown(root: string, fake: FakeClaude, args: readonly string[] = []): Promise<RunResult> {
+  return fx(["spec", "breakdown", "REQ-010", ...args], root, fake.env);
+}
+
+/** `count` runs of the verifier were paid for the request, no planner run, and no breakdown was written. */
+async function expectOnlyVerifier(root: string, count: number): Promise<void> {
+  const runs = (await jsonLines(root, RUNS)).map((run) => [run["step"], run["agent"], run["target"]]);
+  expect(runs).toEqual(Array.from({ length: count }, () => ["verify", "verifier", "REQ-010"]));
+  expect(await exists(join(root, BREAKDOWN))).toBe(false);
+}
+
+describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () => {
+  it("REQ-076/S-5/AC-1 a refused Need is one question and one verifier run, however often the command runs", async () => {
+    await withNeedRepo(async ({ parent, root }) => {
+      const fake = await fakeClaude(join(parent, "fake"), [NEED_REFUSED, PLANNER]);
+      for (const time of ["first", "second"]) {
+        const result = await breakdown(root, fake, ASK);
+        expect(result.code, `${time}: ${output(result)}`).toBe(0);
+      }
+
+      const [asked, ...others] = await jsonLines(root, QUESTIONS);
+      expect(others).toEqual([]);
+      expect(asked).toMatchObject({ record: "question", target: "REQ-010", agent: "kernel", topic: "need" });
+      expect(asked?.["question"]).toContain(NEED_REASON);
+      expect(asked?.["recommended"]).toMatch(/word for word/);
+
+      await expectOnlyVerifier(root, 1);
+      const [prompt = ""] = await fake.prompts();
+      expect(prompt).toContain(REQUEST_TEXT.trim());
+      expect(prompt).toContain((repoTemplates()["rule-need-described"] ?? "").trim());
+      const judged = await stepsNamed(root, "need_judged");
+      expect(judged).toHaveLength(1);
+      expect(judged[0]).toMatchObject({ target: "REQ-010", result: "fail", run_id: (await jsonLines(root, RUNS))[0]?.["run_id"] });
+      expect(judged[0]?.["need"]).toMatch(/\S/);
+
+      // The Need changes while its question is open: the reason of the new refusal is asked too.
+      await put(root, REQUEST, REQUEST_TEXT.replace("Numbers.\n", "Ada waits for numbers.\n"));
+      const reason = "it does not say how long";
+      const changed = await breakdown(root, await fakeClaude(join(parent, "fake-changed"), [judges(["need-described"], "need-described", reason)]), ASK);
+      expect(changed.code, output(changed)).toBe(0);
+      await expectOnlyVerifier(root, 2);
+      const questions = (await jsonLines(root, QUESTIONS)).map((record) => String(record["question"]));
+      expect(questions.filter((question) => question.includes(reason)), questions.join("\n")).toHaveLength(1);
+    });
+  }, 120_000);
+
+  it("REQ-076/S-5/AC-1 no verdict is judged three times, then asked, and the answer judges again and leaves the Need as it is", async () => {
+    await withNeedRepo(async ({ parent, root }) => {
+      const result = await breakdown(root, await fakeClaude(join(parent, "fake"), [{}]), ASK);
+
+      expect(result.code, output(result)).toBe(0);
+      await expectOnlyVerifier(root, 3);
+      const [asked, ...others] = await jsonLines(root, QUESTIONS);
+      expect(others).toEqual([]);
+      expect(asked).toMatchObject({ record: "question", target: "REQ-010", agent: "kernel", topic: "correction" });
+      expect(await stepsNamed(root, "need_judged")).toEqual([]);
+
+      const answered = await fx(["question", "answer", String(asked?.["id"]), "--text", "The verifier is repaired."], root, { FX_ACTOR: "" });
+      expect(answered.code, output(answered)).toBe(0);
+      expect(await readFile(join(root, REQ, "request.md"), "utf8")).toBe(REQUEST_TEXT);
+      const again = await breakdown(root, await fakeClaude(join(parent, "fake-repaired"), [NEED_REFUSED]), ASK);
+      expect(again.code, output(again)).toBe(0);
+      await expectOnlyVerifier(root, 4);
+      expect((await stepsNamed(root, "need_judged")).map((record) => record["result"])).toEqual(["fail"]);
+    });
+  }, 120_000);
+
+  it("REQ-076/S-5/AC-1 a refusal with no --ask is a problem, kept too, and a usage limit is a pause, never a question", async () => {
+    await withNeedRepo(async ({ parent, root }) => {
+      const fake = await fakeClaude(join(parent, "fake"), [NEED_REFUSED, PLANNER]);
+      for (const time of ["first", "second"]) {
+        const result = await breakdown(root, fake);
+        expect(result.code, `${time}: ${output(result)}`).toBe(1);
+        expect(output(result), time).toContain(`VERIFIER_REFUSED need-described: ${NEED_REASON}`);
+      }
+      await expectOnlyVerifier(root, 1);
+      expect(await jsonLines(root, QUESTIONS)).toEqual([]);
+    });
+    await withNeedRepo(async ({ parent, root }) => {
+      const limit: FakeRun = { output: join(FIXTURES, "usage-limit-2.1.307.jsonl"), exit: 1 };
+      const result = await breakdown(root, await fakeClaude(join(parent, "fake"), [limit]), ASK);
+      expect(result.code, output(result)).toBe(1);
+      expect(output(result)).toContain("USAGE_LIMIT");
+      await expectOnlyVerifier(root, 1);
+      expect((await stepsNamed(root, "paused")).map((record) => record["target"])).toEqual(["REQ-010"]);
+      expect(await stepsNamed(root, "need_judged")).toEqual([]);
+      expect(await jsonLines(root, QUESTIONS)).toEqual([]);
+    });
+    await withNeedRepo(async ({ parent, root }) => {
+      // The person saves another Need while the verifier judges the first one.
+      const words = "Words that a person typed while the verifier ran.";
+      const edited = REQUEST_TEXT.replace("Numbers.\n", `${words}\n`);
+      const passes = judges(["need-described"]);
+      const fake = await fakeClaude(join(parent, "fake"), [{ write: { ...passes.write, [REQUEST]: edited } }, passes, PLANNER, PASS]);
+      await breakdown(root, fake);
+      expect(await readFile(join(root, REQUEST), "utf8")).toBe(edited);
+      const prompts = await fake.prompts();
+      expect(prompts[0]).toMatch(/^Judge the Need/);
+      const planner = prompts.findIndex((prompt) => prompt.startsWith("Write the breakdown") && prompt.includes(words));
+      const judged = prompts.slice(0, Math.max(planner, 0)).some((prompt) => prompt.startsWith("Judge the Need") && prompt.includes(words));
+      expect(planner === -1 || judged, "the planner was paid on a Need that no verifier judged").toBe(true);
+    });
+  }, 120_000);
 });

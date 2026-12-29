@@ -77,7 +77,9 @@ describe("REQ-028/S-5 the copy never overwrites nor half-writes the main checkou
       expect(printed).toContain("SPEC_WRITE_INVALID");
       expect(printed).toContain("checklists/specs-S-x.yaml");
       await expectNothingCopied(repo.root);
-      await expectFailRecord(repo.root, 1, printed);
+      // The run and its two correction rounds (REQ-076/S-3), each refused.
+      expect(await fake.prompts()).toHaveLength(3);
+      await expectFailRecord(repo.root, 3, printed);
       await expectCleanedUp(repo);
     });
   }, 120_000);

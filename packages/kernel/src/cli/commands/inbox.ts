@@ -1,10 +1,15 @@
 import { join } from "node:path";
 import { git } from "../../git/git.ts";
+import { REQUEST_TARGET } from "../../gate/required-items.ts";
+import { declaredActor } from "../../gate/override.ts";
+import { writeInside } from "../../loop/inside.ts";
 import { problem } from "../../spec/common.ts";
 import { readProjectLevel } from "../../spec/project.ts";
+import type { Problem } from "../../spec/read.ts";
 import { appendRecord, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../../state/records.ts";
 import { withQuestionsLock } from "../../state/questions-lock.ts";
 import { readSteps } from "../../state/steps.ts";
+import { appendNeed } from "../../story/need.ts";
 import { checkAnswerable, inboxItems, type InboxItem } from "../../story/question.ts";
 import { factoryRoot } from "../factory-root.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -48,6 +53,19 @@ export const inboxCommand: Command = {
   },
 };
 
+/** Adds the user's answer to `## Need` of the request; only the user may answer (REQ-076/S-5). */
+async function addToNeed(root: string, request: string, answer: string): Promise<readonly Problem[]> {
+  const declared = declaredActor(process.env);
+  if ("problem" in declared) return [declared.problem];
+  if (declared.actor !== "user") return [problem("NEED_ANSWER_USER_ONLY", "only the user answers a question about the Need", 1)];
+  if (!REQUEST_TARGET.test(request)) return [problem("QUESTION_INVALID", `the question names no request: ${request}`, 1)];
+  const path = `.factory/requests/${request}/request.md`;
+  const before = (await nodeFs.readText(join(root, path))) ?? "";
+  const added = appendNeed(before, answer);
+  if (added.text !== undefined && added.text !== before) await writeInside(root, path, added.text);
+  return added.problems;
+}
+
 /** `fx question answer <Q-id> --text "<answer>"` (REQ-012/S-7). */
 export const questionCommand: Command = {
   name: "question",
@@ -62,18 +80,24 @@ export const questionCommand: Command = {
     }
     const root = await factoryRoot(context);
     if (root === undefined) return EXIT.usage;
-    const failure = await withQuestionsLock(root, async () => {
-      const check = checkAnswerable(await readQuestions(root), id);
-      if (!check.ok) return check;
+    const failures = await withQuestionsLock(root, async (): Promise<readonly Problem[]> => {
+      const questions = await readQuestions(root);
+      const check = checkAnswerable(questions, id);
+      if (!check.ok) return [problem(check.code, check.message, 1)];
+      const asked = questions.find((item) => item["record"] === "question" && item["id"] === id);
+      const need = asked?.["topic"] === "need";
+      if (need) {
+        const refused = await addToNeed(root, String(asked["target"]), text);
+        if (refused.length > 0) return refused;
+      }
       const by = (await git(["config", "user.name"], root)).stdout.trim();
       const level = readProjectLevel((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "") ?? "L0";
-      await appendRecord(join(root, QUESTIONS_FILE), { record: "answer", at: new Date().toISOString(), level, id, by: by === "" ? "unknown" : by, text });
-      return undefined;
+      await appendRecord(join(root, QUESTIONS_FILE), { record: "answer", at: new Date().toISOString(), level, id, by: by === "" ? "unknown" : by, ...(need ? { actor: "user" } : {}), text });
+      return [];
     });
-    if (failure !== undefined) {
-      const found = problem(failure.code, failure.message, 1);
-      if (json) context.stdout(JSON.stringify({ ok: false, problems: [found] }) + "\n");
-      else context.stderr(`${failure.code} ${failure.message}\n`);
+    if (failures.length > 0) {
+      if (json) context.stdout(JSON.stringify({ ok: false, problems: failures }) + "\n");
+      else context.stderr(failures.map((item) => `${item.code} ${item.message}\n`).join(""));
       return EXIT.problems;
     }
     if (json) context.stdout(JSON.stringify({ ok: true, id }) + "\n");
