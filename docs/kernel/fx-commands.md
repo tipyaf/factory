@@ -164,6 +164,37 @@ Each line says `remove` or `keep`, the kind, the name and the reason. The line o
 | `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
 | `CLEAN_FAILED` | git refused a removal; the other items still go. |
 
+## `fx clean checkout`
+
+- Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean-checkout.ts`, `story/clean-checkout.ts`. Added 2026-12-29 (REQ-080/S-2).
+- Usage: `fx clean checkout <folder> [--raw-to <folder>] [--apply]`. The folder is another checkout of this project: the program looks for none. A relative `<folder>` or `<d>` is read from the folder the command is typed in. A missing folder or another argument exits 2.
+- Purpose: remove a whole checkout when nothing is kept there alone. Without `--apply` nothing is written or removed, and the command says what would be copied and removed, or why the checkout is kept.
+
+The checkout is kept, and each reason is printed, for:
+
+- a modified or untracked file, or an index entry marked `skip-worktree` or `assume-unchanged`;
+- an ignored file outside `node_modules`, `.vitest`, `.fx` and `.factory/state/raw/`;
+- a submodule, a `.git/modules` entry or a `.git` entry below the root;
+- a stash or a linked worktree;
+- a commit, of a ref, `HEAD`, a reflog or no ref at all, that the `origin` of the current checkout does not hold, or an annotated tag it does not have;
+- an `origin` or a current checkout that is, or borrows its objects from, the folder; an `origin` that does not answer;
+- a file under `.fx/torn/`, or `.fx/sync`;
+- a run, a command or a scheduler lease that is alive or cannot be told;
+- anything but outputs of runs in the raw folder;
+- a raw output not older than 30 days, without `--raw-to`, or with other bytes at the destination;
+- a check that cannot be made.
+
+With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checkout folder name>/` (mode `0700`, marked by the file `.fx-raw-copy`), with mode `0600`, and is read back and compared. Every reason is then judged again, the checkout is removed, and `<folder>.worktrees` when empty. Only then are the outputs older than 30 days removed from the marked folders directly under `<d>`, each judged again just before; one that stays is named (`oldCopiesLeft`) and does not change the exit code.
+
+`--json` prints `{ plan, removed, problems }`. Without `--apply` the exit code is 0, kept or not; with `--apply` it is 0 when the folder is gone and 1 when a reason keeps it.
+
+| Code (exit 1) | Cause |
+|---|---|
+| `CLEAN_CHECKOUT_REFUSED` | The folder is not judged: it is, holds or lies inside the current checkout, is not a main checkout, is of another project, or is a link; or the destination is a link, lies inside the folder, or holds an unmarked or open folder of that name. |
+| `CLEAN_CHECKOUT_COPY` | A copy failed or differs; nothing of the checkout is removed. |
+| `CLEAN_CHECKOUT_FAILED` | A removal failed. |
+| `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
+
 ## `fx context`
 
 - Source: `packages/kernel/src/cli/commands/context.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.

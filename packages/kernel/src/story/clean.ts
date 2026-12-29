@@ -187,34 +187,48 @@ export interface WorktreeState {
   readonly stage: string;
 }
 
-/** Each thing in the files and the index of a worktree that its removal would lose. */
-export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
-  const modified: string[] = [];
-  const untracked: string[] = [];
-  const ignored: string[] = [];
+/** The entries of `git status --porcelain=v1 -z`: the two letters and the path of each. */
+export function statusEntries(status: string): { readonly code: string; readonly path: string }[] {
   const entries = status.split("\0").filter((entry) => entry !== "");
+  const found: { code: string; path: string }[] = [];
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index] ?? "";
     const code = entry.slice(0, 2);
-    const path = entry.slice(3);
-    if (code === "??") untracked.push(path);
-    else if (code === "!!") {
-      if (!path.split("/").some((part) => EXEMPT.has(part))) ignored.push(path);
-    } else modified.push(path);
+    found.push({ code, path: entry.slice(3) });
     // the old name of a rename or a copy is an entry of its own
     if (code.includes("R") || code.includes("C")) index += 1;
   }
+  return found;
+}
+
+export const isExempt = (path: string): boolean => path.split("/").some((part) => EXEMPT.has(part));
+
+/** The entries of `git ls-files -v -z` marked skip-worktree (`S`), then those marked assume-unchanged (a lower case tag). */
+export function markedEntries(marks: string): { readonly skipped: string[]; readonly assumed: string[] } {
   const tagged = marks.split("\0").filter((entry) => entry !== "");
-  const skipped = tagged.filter((entry) => entry[0]?.toUpperCase() === "S").map((entry) => entry.slice(2));
-  const assumed = tagged.filter((entry) => entry[0] !== entry[0]?.toUpperCase()).map((entry) => entry.slice(2));
-  const submodules = stage.split("\0").filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+  return {
+    skipped: tagged.filter((entry) => entry[0]?.toUpperCase() === "S").map((entry) => entry.slice(2)),
+    assumed: tagged.filter((entry) => entry[0] !== entry[0]?.toUpperCase()).map((entry) => entry.slice(2)),
+  };
+}
+
+/** The submodules of `git ls-files -s -z`. */
+export function submoduleEntries(stage: string): string[] {
+  return stage.split("\0").filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+}
+
+/** Each thing in the files and the index of a worktree that its removal would lose. */
+export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
+  const entries = statusEntries(status);
+  const paths = (wanted: (code: string) => boolean): string[] => entries.filter((entry) => wanted(entry.code)).map((entry) => entry.path);
+  const { skipped, assumed } = markedEntries(marks);
   return [
-    ...named("modified", modified),
-    ...named("untracked", untracked),
-    ...named("ignored", ignored),
+    ...named("modified", paths((code) => code !== "??" && code !== "!!")),
+    ...named("untracked", paths((code) => code === "??")),
+    ...named("ignored", paths((code) => code === "!!").filter((path) => !isExempt(path))),
     ...named("skip-worktree", skipped),
     ...named("assume-unchanged", assumed),
-    ...named("submodule", submodules),
+    ...named("submodule", submoduleEntries(stage)),
   ];
 }
 
@@ -241,7 +255,7 @@ export function liveRefusal(
 }
 
 /** A name of a file may hold a line break or a terminal sequence. */
-function printable(text: string): string {
+export function printable(text: string): string {
   return text.replace(/\p{Cc}/gu, "?");
 }
 
