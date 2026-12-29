@@ -228,6 +228,12 @@ usage: fx context report [--by agent|step|request|target] [--target <id>] [--jso
 | `report` | Figures of the recorded runs, grouped by `--by`, for one `--target` when given. |
 | `tune` | Prints the proposed context settings; `--apply` records the tuning and the alerts not already recorded. |
 
+### Agent runs keep no engine session
+
+Added 2026-12-29 (REQ-080/S-3). The call of every agent run, on the host and in a container, has `--no-session-persistence`, so Claude Code saves no session of the run on disk. No run resumes a session: a restarted run is a new one with a handoff.
+
+`scripts/context-cost.mjs` reads the session files of the repository, so it no longer counts the agent runs made after this change. The raw output and the record of each run are unchanged.
+
 ## `fx design`
 
 - Source: `packages/kernel/src/cli/commands/design.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
