@@ -47,6 +47,24 @@ export function parseArgs(args: readonly string[]): { readonly apply: boolean } 
   return args.length === 1 && args[0] === "--apply" ? { apply: true } : undefined;
 }
 
+/** `<target> [<option> <value>] [--apply]`, in any order; undefined on wrong usage. */
+export function parseTargetArgs(args: readonly string[], option: string): { readonly target: string; readonly value: string | undefined; readonly apply: boolean } | undefined {
+  let target: string | undefined;
+  let value: string | undefined;
+  let apply = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--apply" && !apply) apply = true;
+    else if (arg === option && value === undefined) {
+      index += 1;
+      value = args[index];
+      if (value === undefined || value === "" || value.startsWith("-")) return undefined;
+    } else if (target === undefined && arg !== "" && !arg.startsWith("-")) target = arg;
+    else return undefined;
+  }
+  return target === undefined ? undefined : { target, value, apply };
+}
+
 /** The request and the story of a branch `fx clean` judges; `story` is undefined for an integration branch. */
 export function branchParts(name: string): { readonly request: string; readonly story: string | undefined } | undefined {
   const [, request, last] = BRANCH.exec(name) ?? [];
