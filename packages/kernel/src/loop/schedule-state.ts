@@ -10,6 +10,7 @@ import { GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts
 import { readScreen } from "../state/screen-question.ts";
 import { STEPS_FILE } from "../state/steps.ts";
 import { answeredSinceRefusal } from "../story/bug-design.ts";
+import { askedStages, specsPending } from "../story/stage-question.ts";
 import { designReadiness } from "../story/design.ts";
 import { gateFact, standing, type Facts, type GateFact, type Standing, type StoryFact } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
@@ -34,7 +35,7 @@ import {
   scheduleClass,
 } from "../story/schedule-world.ts";
 import type { AmendStory } from "../story/amend.ts";
-import { requestStories } from "./amend.ts";
+import { AMENDMENTS_FILE, requestStories } from "./amend.ts";
 import { sameHeads } from "./state-commit.ts";
 
 export interface StandingRead {
@@ -59,6 +60,12 @@ function isGateRecord(value: unknown): boolean {
 
 function isStepRecord(value: unknown): boolean {
   return isObject(value) && typeof value["step"] === "string" && typeof value["target"] === "string";
+}
+
+type Amendment = Parameters<typeof specsPending>[1][number];
+
+function isAmendment(value: unknown): boolean {
+  return isObject(value) && typeof value["target"] === "string" && typeof value["at"] === "string";
 }
 
 /** The text of a file; a missing file is empty, any other failure is a problem. */
@@ -150,9 +157,10 @@ interface StateRead {
   readonly records: readonly GateRecord[];
   readonly steps: readonly StepRecord[];
   readonly questions: readonly Record<string, unknown>[];
+  readonly amendments: readonly Amendment[];
   /** The problems of the gate and step records, which the world reports even with no request. */
   readonly problems: readonly ScheduleProblem[];
-  /** The same, then those of the questions. */
+  /** The same, then those of the questions and the amendments. */
   readonly allProblems: readonly ScheduleProblem[];
 }
 
@@ -162,7 +170,8 @@ async function readState(root: string): Promise<StateRead> {
   const steps = await readRecords<StepRecord>(root, STEPS_FILE, isStepRecord, problems);
   const questionProblems: ScheduleProblem[] = [];
   const questions = await readRecords<Record<string, unknown>>(root, QUESTIONS_FILE, isObject, questionProblems);
-  return { records, steps, questions, problems, allProblems: [...problems, ...questionProblems] };
+  const amendments = await readRecords<Amendment>(root, AMENDMENTS_FILE, isAmendment, questionProblems);
+  return { records, steps, questions, amendments, problems, allProblems: [...problems, ...questionProblems] };
 }
 
 /** The standing of a request, read from the gate and step records and the files of the working tree; no standing (and a problem) when a file cannot be read. */
@@ -213,6 +222,8 @@ async function standingFrom(root: string, request: string, state: StateRead): Pr
     },
     stories,
     prOpened,
+    specsPending: specsPending(steps, state.amendments, request),
+    asked: askedStages(questions, records, state.amendments, request),
   };
   return { standing: standing(request, facts), problems };
 }

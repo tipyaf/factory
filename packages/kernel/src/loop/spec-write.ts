@@ -13,8 +13,11 @@ import { checkProjectSpecs } from "../spec/check.ts";
 import { readSecurityChecklistPath } from "../spec/project.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
-import { GATES_FILE, parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
+import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
+import { withQuestionsLock } from "../state/questions-lock.ts";
+import { answeredQuestions } from "../story/question.ts";
+import { answerWaiting, latestRefusal, specsPending, stageQuestion, stopped, verdictOnly } from "../story/stage-question.ts";
 import { readGateVerify, readLoopConfig } from "../story/config.ts";
 import { demandedLines, notesAddition, personLines, writerLines, type Demanded, type Family } from "../story/notes-lines.ts";
 import { answerTimes, correctionClass, correctionFiles, frozenStories, nextRound, passedChanges, refusedDraft, refusedFamilies, roundsLeft, scopeRefused, specCorrectPrompt, type StagedProblem } from "../story/spec-correct.ts";
@@ -25,7 +28,7 @@ import { loadAgentSettings } from "./agent-settings.ts";
 import { entriesInside, writeInside } from "./inside.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
-import { amendSpec, requestStories } from "./amend.ts";
+import { AMENDMENTS_FILE, amendOrGate, requestStories, type AmendOutcome } from "./amend.ts";
 import { linkDependencies, type Clock } from "./start.ts";
 import { copyStaged } from "./spec-copy.ts";
 import { noFollowAnySupported, PLATFORM_REFUSAL, stageRequestFolder, type StagedFile } from "./spec-stage.ts";
@@ -111,6 +114,7 @@ interface Correction {
   readonly frozen: readonly string[];
   /** The files of a run refused before the copy; empty after a refusal by a gate. */
   readonly draft: ReadonlyMap<string, Buffer>;
+  readonly answers: readonly string[];
 }
 
 /** The spec files of the main checkout, never read through a link. */
@@ -213,7 +217,7 @@ async function runWriter({ root, request, before, worktree, planText, clock, cor
     ...(planText === undefined ? {} : { planText }),
     templates,
   });
-  const prompt = correction === undefined ? first : `${first}\n${specCorrectPrompt({ templates, problems: correction.problems, passed: correction.frozen, own, refused })}`;
+  const prompt = correction === undefined ? first : `${first}\n${specCorrectPrompt({ templates, problems: correction.problems, passed: correction.frozen, own, refused, answers: correction.answers })}`;
   const run = await runAgent({ root, agent: "spec-writer", playbook: loaded.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target: request, step: "spec_write", attempt: 1 + (correction?.round ?? 0), reapProcesses: true, ...loaded.settings });
   const paused = await usagePause({ root, target: request, config }, clock, run);
   if (paused.length > 0) return none(paused);
@@ -333,39 +337,93 @@ export interface SpecWriteGatedOutcome extends SpecWriteOutcome {
   readonly gated: boolean;
   /** The files the amendment committed (the copied ones and any other change of the request). */
   readonly amendedFiles: readonly string[];
+  /** A question on what no round corrects waits for an answer (REQ-076/S-4). */
+  readonly asked?: boolean;
 }
 
 export const SPEC_WRITE_REASON = "specs written by the spec writer";
 
-/** Records the next correction round when the writer can correct the problems and one is left; else undefined. */
-async function nextCorrection(root: string, request: string, clock: Clock, refusal: { readonly problems: readonly StagedProblem[]; readonly scopeRefused: boolean; readonly draft: ReadonlyMap<string, Buffer> }): Promise<Correction | undefined> {
+const QUESTIONS_FILE = ".factory/state/questions.jsonl";
+
+async function readLines<T>(root: string, path: string): Promise<T[]> {
+  return parseJsonLines<T>((await nodeFs.readText(join(root, path))) ?? "");
+}
+
+/** What says who can correct a refusal, and how many rounds are left. */
+async function correctionFacts(root: string, request: string) {
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const steps = await readSteps(root);
-  const questions = parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, ".factory", "state", "questions.jsonl"))) ?? "");
+  const questions = await readLines<Record<string, unknown>>(root, QUESTIONS_FILE);
   const requestText = (await nodeFs.readText(join(root, ".factory", "requests", request, "request.md"))) ?? "";
   const { own } = await writerNotes(root, request, requestText);
-  const owner = correctionClass({
-    stage: STAGE,
-    problems: refusal.problems,
+  return {
+    level: readLoopConfig(projectText).level,
+    steps,
+    questions,
     judged: readGateVerify(projectText).includes(STAGE),
     own,
     persons: personLines(requestText, own),
+    left: roundsLeft(steps, questions, request, STAGE),
+  };
+}
+
+type Facts = Awaited<ReturnType<typeof correctionFacts>>;
+
+function ownerClass(request: string, facts: Facts, problems: readonly StagedProblem[]) {
+  const { judged, own, persons, steps, questions } = facts;
+  return correctionClass({
+    stage: STAGE,
+    problems,
+    judged,
+    own,
+    persons,
     written: steps.some((record) => record.target === request && record.step === "spec_written"),
     answered: answerTimes(questions, request, STAGE).length > 0,
   });
-  const left = roundsLeft(steps, questions, request, STAGE);
-  if (owner !== "writer" || left === 0) return undefined;
+}
 
-  const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
+interface Refusal {
+  readonly problems: readonly StagedProblem[];
+  readonly scopeRefused: boolean;
+  readonly draft: ReadonlyMap<string, Buffer>;
+}
+
+/** Records a correction round of the writer on the refusal. */
+async function startRound(root: string, request: string, clock: Clock, facts: Facts, refusal: Refusal): Promise<Correction> {
+  const records = await readLines<GateRecord>(root, GATES_FILE);
   const stories = (await requestStories(root, request)).map((story) => story.id);
   const passed: string[] = [];
   for (const story of stories) {
     if (((await gateStatus(records, `${request}/${story}`, root, nodeFs)).specs ?? null) !== null) passed.push(story);
   }
-  const round = nextRound(left);
+  const round = nextRound(facts.left);
   const problems = refusal.problems.map((item) => item.problem);
-  await appendStep(root, { at: clock(), level: readLoopConfig(projectText).level, target: request, step: "spec_correction", stage: STAGE, round, problems: problems.map((item) => recorded(item)) });
-  return { round, problems, frozen: frozenStories({ stories, passed, scopeRefused: refusal.scopeRefused }), draft: refusal.draft };
+  await appendStep(root, { at: clock(), level: facts.level, target: request, step: "spec_correction", stage: STAGE, round, problems: problems.map((item) => recorded(item)) });
+  const ids = new Set(facts.questions.filter((item) => item["stage"] === STAGE).map((item) => String(item["id"])));
+  const answers = answeredQuestions(facts.questions, request).filter((item) => ids.has(item.id)).map((item) => item.text);
+  return { round, problems, frozen: frozenStories({ stories, passed, scopeRefused: refusal.scopeRefused }), draft: refusal.draft, answers };
+}
+
+/** Records the next correction round when the writer can correct the problems and one is left; else undefined. */
+async function nextCorrection(root: string, request: string, clock: Clock, refusal: Refusal): Promise<Correction | undefined> {
+  const facts = await correctionFacts(root, request);
+  if (ownerClass(request, facts, refusal.problems) !== "writer" || facts.left === 0) return undefined;
+  return startRound(root, request, clock, facts, refusal);
+}
+
+/** With `--ask`, asks about a refusal that a person can solve; true when a question now waits for its answer. */
+async function askAbout(root: string, request: string, clock: Clock, problems: readonly StagedProblem[]): Promise<boolean> {
+  const found = problems.map((item) => item.problem);
+  if (stopped(found)) return false;
+  const facts = await correctionFacts(root, request);
+  if (!verdictOnly(found) && ownerClass(request, facts, problems) === "none") return false;
+  await withQuestionsLock(root, async () => {
+    const questions = await readLines<Record<string, unknown>>(root, QUESTIONS_FILE);
+    const { judged, own, persons, level } = facts;
+    const question = stageQuestion({ request, stage: STAGE, problems: found, judged, own, persons, questions });
+    if (question !== undefined) await appendRecord(join(root, QUESTIONS_FILE), { record: "question", at: clock(), level, ...question });
+  });
+  return true;
 }
 
 /** The two checks of a request's specs gate that need no verifier. */
@@ -376,7 +434,7 @@ async function requestProblems(root: string, request: string): Promise<Problem[]
 const atStage = (problems: readonly Problem[]): StagedProblem[] => problems.map((item) => ({ stage: STAGE, problem: item }));
 
 /** Appends the `spec_gated` step of one amendment. */
-async function recordGated(root: string, request: string, clock: Clock, written: SpecWriteOutcome, outcome: Awaited<ReturnType<typeof amendSpec>>): Promise<SpecWriteGatedOutcome> {
+async function recordGated(root: string, request: string, clock: Clock, written: SpecWriteOutcome, outcome: AmendOutcome): Promise<SpecWriteGatedOutcome> {
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
   const gateProblems = [...outcome.problems.map((item) => recorded(item)), ...outcome.gates.flatMap((record) => record.problems)];
   await appendStep(root, {
@@ -390,36 +448,92 @@ async function recordGated(root: string, request: string, clock: Clock, written:
   return { ...written, ok: outcome.ok, gates: outcome.gates, gateProblems, gated: true, amendedFiles: outcome.files, problems: [] };
 }
 
-/** `fx spec write <REQ-nnn>`: S-5's run, then the gate and the commit of `fx spec amend` (REQ-028/S-6), corrected by the writer when refused (REQ-076/S-3). */
-export async function specWriteGated(root: string, request: string, clock: Clock): Promise<SpecWriteGatedOutcome> {
-  let correction: Correction | undefined;
+const VERDICT_RETRIES = 2;
+
+const NOTHING_WRITTEN: SpecWriteOutcome = { ok: true, written: [], stories: 0, problems: [] };
+
+/** A command that ends on a refusal before any gate ran. */
+function ungated(written: SpecWriteOutcome, asked: boolean): SpecWriteGatedOutcome {
+  return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [], asked };
+}
+
+/** Where a command starts: a writer run, or the checks of the files already there. */
+interface Start {
+  readonly write: boolean;
+  readonly correction?: Correction;
+  /** The verifier judges again where a verdict could be reused. */
+  readonly fresh?: boolean;
+}
+
+/** How a command goes on from what is on disk when the writer's specs are pending; a `SpecWriteGatedOutcome` when no way is left. */
+async function resume(root: string, request: string, clock: Clock, ask: boolean): Promise<Start | SpecWriteGatedOutcome> {
+  const facts = await correctionFacts(root, request);
+  const amendments = await readLines<Parameters<typeof specsPending>[1][number]>(root, AMENDMENTS_FILE);
+  if (!specsPending(facts.steps, amendments, request)) return { write: true };
+  const problems = latestRefusal(facts.steps, request).map((item) => ({ ...item }));
+  const refusal: Refusal = { problems: atStage(problems), scopeRefused: scopeRefused(problems), draft: new Map() };
+  if ((await requestStories(root, request)).length === 0) {
+    // A failure that is nobody's to correct (an unsafe copy, a changed request) costs no round: the writer just runs again.
+    if (problems.length === 0 || ownerClass(request, facts, refusal.problems) === "none") return { write: true };
+    if (facts.left > 0) return { write: true, correction: await startRound(root, request, clock, facts, refusal) };
+    const asked = ask && (await askAbout(root, request, clock, refusal.problems));
+    return ungated({ ...NOTHING_WRITTEN, ok: false, problems }, asked);
+  }
+  if (!answerWaiting(facts.steps, facts.questions, request)) return { write: false };
+  const correction = await nextCorrection(root, request, clock, refusal);
+  return correction === undefined ? { write: false, fresh: true } : { write: true, correction };
+}
+
+/**
+ * `fx spec write <REQ-nnn>`: S-5's run, then the gate and the commit of `fx spec amend` (REQ-028/S-6), corrected by the writer
+ * when refused (REQ-076/S-3); pending specs go on from what is on disk, and with `ask` what is left is asked (REQ-076/S-4).
+ */
+export async function specWriteGated(root: string, request: string, clock: Clock, ask = false): Promise<SpecWriteGatedOutcome> {
+  const start = await resume(root, request, clock, ask);
+  if (!("write" in start)) return start;
+  let { write, correction, fresh = false } = start;
+  let retries = 0;
   let draft: ReadonlyMap<string, Buffer> = new Map();
   let scope = false;
   // The latest gate record of each target: a later round gates only what changed.
   const gates = new Map<string, GateRecord>();
   for (;;) {
-    const { draft: refusedDraft, ...written } = await writeOnce(root, request, clock, correction);
-    if (!written.ok) {
-      draft = refusedDraft ?? draft;
-      correction = await nextCorrection(root, request, clock, { problems: atStage(written.problems), scopeRefused: scope, draft });
-      if (correction !== undefined) continue;
-      return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [] };
+    let written = NOTHING_WRITTEN;
+    if (write) {
+      const { draft: refused, ...run } = await writeOnce(root, request, clock, correction);
+      written = run;
+      if (!written.ok) {
+        draft = refused ?? draft;
+        const problems = atStage(written.problems);
+        correction = await nextCorrection(root, request, clock, { problems, scopeRefused: scope, draft });
+        if (correction !== undefined) continue;
+        return ungated(written, ask && (await askAbout(root, request, clock, problems)));
+      }
     }
+    write = true;
     draft = new Map();
     const early = await requestProblems(root, request);
     if (early.length > 0) {
       correction = await nextCorrection(root, request, clock, { problems: atStage(early), scopeRefused: scope, draft });
       if (correction !== undefined) continue;
     }
-    const outcome = await amendSpec({ root, target: request, reason: SPEC_WRITE_REASON });
+    const outcome = await amendOrGate({ root, target: request, reason: SPEC_WRITE_REASON, fresh });
+    fresh = false;
     const result = await recordGated(root, request, clock, written, outcome);
     for (const record of outcome.gates) gates.set(`${record.stage} ${record.target}`, record);
+    let asked = false;
     if (!outcome.ok) {
       scope = scopeRefused(result.gateProblems);
       const problems = [...atStage(outcome.problems), ...outcome.gates.flatMap((record) => record.problems.map((item) => ({ stage: record.stage, problem: item })))];
+      if (verdictOnly(result.gateProblems) && retries < VERDICT_RETRIES) {
+        retries += 1;
+        write = false;
+        continue;
+      }
       correction = await nextCorrection(root, request, clock, { problems, scopeRefused: scope, draft });
       if (correction !== undefined) continue;
+      asked = ask && (await askAbout(root, request, clock, problems));
     }
-    return { ...result, gates: [...gates.values()] };
+    return { ...result, gates: [...gates.values()], asked };
   }
 }

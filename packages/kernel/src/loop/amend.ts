@@ -27,6 +27,8 @@ export interface AmendInput {
   readonly reason: string;
   /** Request whose integration branch gets the commit; defaults to the target's request. */
   readonly on?: string;
+  /** Runs the verifier again where a verdict could be reused. */
+  readonly fresh?: boolean;
 }
 
 export interface AmendOutcome {
@@ -127,7 +129,7 @@ async function requestSteps(root: string, request: string, stories: readonly Ame
 }
 
 /** Runs the gates of an amendment in order, up to the first that stops the rest; problems of no record go to `problems`. */
-async function gateSteps(root: string, request: string, steps: readonly AmendStep[], verified: readonly string[], problems: Problem[]): Promise<GateRecord[]> {
+async function gateSteps(root: string, request: string, steps: readonly AmendStep[], verified: readonly string[], problems: Problem[], fresh: boolean): Promise<GateRecord[]> {
   const gates: GateRecord[] = [];
   let designStopped = false;
   let breakdownStopped = false;
@@ -138,7 +140,7 @@ async function gateSteps(root: string, request: string, steps: readonly AmendSte
     if (stage === "architecture" && breakdownStopped) break;
     if (stage === "specs" && (planStopped || breakdownStopped || designStopped)) break;
     if (item === request && stage === "specs" && (problems.length > 0 || failed)) break;
-    const outcome = await recordGate(root, stage, item, { verify: stage !== "specs" || verified.includes(item) });
+    const outcome = await recordGate(root, stage, item, { verify: stage !== "specs" || verified.includes(item), fresh });
     if ("missing" in outcome) {
       problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
       if (stage === "architecture") planStopped = true;
@@ -195,7 +197,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   }
   const verified = verifierTargets({ targets, landed, notesOnlyChange });
   const verifierSkipped = targets.filter((item) => !verified.includes(item));
-  const gates = await gateSteps(root, request, steps, verified, problems);
+  const gates = await gateSteps(root, request, steps, verified, problems, input.fresh ?? false);
   const design = steps.some((step) => step.stage === "design");
   const architecture = steps.some((step) => step.stage === "architecture");
   const breakdown = steps.some((step) => step.stage === "breakdown");
@@ -234,4 +236,30 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
     throw error;
   }
   return { ok: true, problems, gates, files, regated: targets, design, architecture, breakdown, superseded: records.map((record) => record.target), verifierSkipped };
+}
+
+/** `amendSpec` of a request when files are not committed, else its stale gates alone: nothing to amend (REQ-076/S-4). */
+export async function amendOrGate(input: AmendInput): Promise<AmendOutcome> {
+  const { root, target: request } = input;
+  const mainBranch = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").mainBranch;
+  const changed = await changedFiles(root);
+  const tip = await branchTip(root, request, mainBranch);
+  if (amendedFiles(changed, request, await committedPaths(root, tip, changed)).length > 0) return amendSpec(input);
+  const specs = await checkProjectSpecs(root, join(root, ".factory", "requests", request), nodeFs);
+  const problems: Problem[] = [...specs.problems];
+  const steps = problems.length > 0 ? [] : await requestSteps(root, request, await requestStories(root, request));
+  const targets = steps.filter((step) => step.stage === "specs").map((step) => step.target);
+  const gates = await gateSteps(root, request, steps, targets, problems, input.fresh ?? false);
+  return {
+    ok: amendAccepted({ problems, targets: steps, gates }),
+    problems,
+    gates,
+    files: [],
+    regated: targets,
+    design: steps.some((step) => step.stage === "design"),
+    architecture: steps.some((step) => step.stage === "architecture"),
+    breakdown: steps.some((step) => step.stage === "breakdown"),
+    superseded: [],
+    verifierSkipped: [],
+  };
 }

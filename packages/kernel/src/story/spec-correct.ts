@@ -36,12 +36,12 @@ const ROUNDS = 2;
 const STOPPED = /^(USAGE_LIMIT|COST_CAP_REACHED|AMEND_.*|ACTOR_.*)$/;
 const WRITER_CODES = new Set(["SPEC_WRITE_SCOPE", "SPEC_WRITE_PROTECTED", "SPEC_WRITE_NOTES", "SPEC_WRITE_INVALID", "SPEC_CORRECT_PASSED"]);
 const WRITER_ITEMS = new Set(["behaviour-described", "ac-verifiable", "scope-covered"]);
-const LINE_ITEMS: ReadonlyMap<string, Family> = new Map([["security-line-true", "security"], ["probe-line-true", "probe"]]);
+export const LINE_ITEMS: ReadonlyMap<string, Family> = new Map([["security-line-true", "security"], ["probe-line-true", "probe"]]);
 const REASONED_STARTS: Readonly<Record<Family, string>> = { security: "No security item:", probe: "No probe:" };
 const SCOPE_ITEM = "scope-covered";
 const STORY_PATH = /\/stories\/(S-[1-9]\d*)\.md$/;
 
-function refusedItem(item: Problem): string | undefined {
+export function refusedItem(item: Problem): string | undefined {
   return item.code === "VERIFIER_REFUSED" ? item.message.split(":")[0] : undefined;
 }
 
@@ -192,6 +192,8 @@ export interface SpecCorrectPromptInput {
   readonly passed: readonly string[];
   readonly own: readonly string[];
   readonly refused: readonly Family[];
+  /** What a person answered on this stage. */
+  readonly answers?: readonly string[];
   readonly templates: PromptTemplates;
 }
 
@@ -204,5 +206,6 @@ export function specCorrectPrompt(input: SpecCorrectPromptInput): string {
     own: neutralise(input.own.map((line) => `- ${line}`).join("\n")),
     "security-refused": input.refused.includes("security") ? "yes" : "",
     "probe-refused": input.refused.includes("probe") ? "yes" : "",
+    answers: neutralise((input.answers ?? []).map((text) => `- ${text.trim()}`).join("\n")),
   });
 }
