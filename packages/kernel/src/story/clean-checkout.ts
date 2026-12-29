@@ -2,7 +2,7 @@
 
 import { parseDocument } from "yaml";
 import { expiredRawFiles, RAW_DIR, type PathKind } from "../measure/record.ts";
-import { isExempt, statusEntries } from "./clean.ts";
+import { isExempt, parseTargetArgs, statusEntries } from "./clean.ts";
 
 export const MARK = ".fx-raw-copy";
 export const CHECKOUT_USAGE = "usage: fx clean checkout <folder> [--raw-to <folder>] [--apply]\n";
@@ -15,20 +15,8 @@ export interface CheckoutArgs {
 
 /** The arguments after `checkout`; undefined on wrong usage. */
 export function parseCheckoutArgs(args: readonly string[]): CheckoutArgs | undefined {
-  let folder: string | undefined;
-  let rawTo: string | undefined;
-  let apply = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index] ?? "";
-    if (arg === "--apply" && !apply) apply = true;
-    else if (arg === "--raw-to" && rawTo === undefined) {
-      index += 1;
-      rawTo = args[index];
-      if (rawTo === undefined || rawTo === "" || rawTo.startsWith("-")) return undefined;
-    } else if (folder === undefined && arg !== "" && !arg.startsWith("-")) folder = arg;
-    else return undefined;
-  }
-  return folder === undefined ? undefined : { folder, rawTo, apply };
+  const parsed = parseTargetArgs(args, "--raw-to");
+  return parsed === undefined ? undefined : { folder: parsed.target, rawTo: parsed.value, apply: parsed.apply };
 }
 
 export interface CheckoutFacts {

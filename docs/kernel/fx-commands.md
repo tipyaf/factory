@@ -195,6 +195,23 @@ With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checko
 | `CLEAN_CHECKOUT_FAILED` | A removal failed. |
 | `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
 
+## `fx clean log`
+
+- Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean-log.ts`, `story/clean-log.ts`. Added 2026-12-29 (REQ-080/S-4).
+- Usage: `fx clean log <file> [--keep-days <n>] [--apply]`, `<n>` a whole number of at least 1, 7 by default. A missing `<file>`, a wrong `<n>` or another argument exits 2.
+- Purpose: keep the recent entries of a log and archive the rest. Without `--apply` it says how many entries stay and how many move, and writes nothing.
+
+An entry starts at a line that begins with a UTC time `YYYY-MM-DDTHH:MMZ` or `YYYY-MM-DDTHH:MM:SSZ` and holds the lines up to the next such line; the lines before the first entry are the header.
+
+With `--apply`, when an entry is older than the delay, the file is renamed to `<file>.<YYYYMMDDTHHMMSSZ>.archive` beside it, so the archive holds every byte. The file is then opened for appending, with its old mode, and gets the header, a line that names the archive and the entries not older than the delay. Nothing is truncated: a writer that makes the file again meanwhile keeps its lines, and one that holds the old file open writes into the archive. No archive is removed.
+
+`--json` prints `{ counts }`, `{ archive }` with `--apply` (`null` when nothing moved), or `{ problems }`.
+
+| Code (exit 1) | Cause |
+|---|---|
+| `CLEAN_LOG_REFUSED` | The path is not a regular file, is a link or lies under a `.factory` folder; the file has no entry; or the archive name is taken. |
+| `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
+
 ## `fx context`
 
 - Source: `packages/kernel/src/cli/commands/context.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
