@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { childEnv, repoRoot } from "../../support/temp-workspace.ts";
 
-// The parts of hosted CI follow the kind of the change (REQ-067; docs/kernel/code-quality.md). The script of the step
+// The parts of hosted CI follow the kind of the change (REQ-067; the kernel's page on code quality). The script of the step
 // `scope` runs here on test repositories with the real kernel behind a stand-in of its base, and a stand-in of pnpm.
 
 const SCRIPT = join(repoRoot, ".github", "scripts", "scope.sh");
