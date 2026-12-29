@@ -21,6 +21,7 @@ The causes can be read in the code:
 - A refused specs stage goes back to the writer with the exact problems, for at most 2 correction rounds; an unchanged story that passed is not paid again.
 - What no round can correct in the writer's specs becomes a question with the exact problems, and a visible wait that ends with the answer, with no `fx schedule resume`.
 - The Need is judged before the planner is paid; a refusal is a question to the person, and the person's answer is added to the Need word for word.
+- A lost line of the amendment records stops the scheduler, as a lost line of the records it already watches does, so an amendment of a person is never taken as absent.
 - Integration tests with stand-in agents take a request made by `fx request new` past the specs gate through the scheduler with no hand edit, also when the gate refuses once.
 
 ## Out of scope
@@ -53,6 +54,7 @@ No probe: it changes pure rules, prompts and records of the kernel, and uses no 
 - T-7: an agent writes the Need or answers for the person. The Need grows only from an answer given with `FX_ACTOR=user` (S-5); agents get no `FX_ACTOR` and cannot write `.factory/state`.
 - T-8: a story or the request holds lines that look like the quoting of the checklist in the verifier's prompt. Every text of an agent, its checklist too, is quoted and such lines are marked (S-1).
 - T-9: the writer rewords a refused reason until the verifier accepts it. After a refused reason the writer may only cite an item, or name `probe.md` (S-3).
+- T-10: the line that records a person's amendment is lost, and the writer takes the specs as still its own and rewrites the person's text. The scheduler watches that file and refuses to run when a line it saw is gone (S-2). A line lost before the scheduler saw it is not guarded.
 - Not guarded: a verifier that is wrong or manipulated; another process of the same user, which can declare any actor. The person still reads the lines in the pull request.
 
 **Prior art.** An LLM judge is one signal and not a security boundary: it can be manipulated by the text it judges ([JudgeDeceiver, arXiv:2403.17710](https://arxiv.org/abs/2403.17710); [OWASP prompt injection cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html): validate output, keep untrusted content apart, least privilege). So the form is checked by script first and the judge only judges meaning. A generate-and-evaluate loop needs a stopping condition and a human checkpoint ([Anthropic, Building effective agents](https://www.anthropic.com/engineering/building-effective-agents)): here 2 rounds, then a question.

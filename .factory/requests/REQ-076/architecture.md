@@ -41,6 +41,7 @@ Component: kernel
 Depends on: S-1
 Interfaces: notesAddition, spec_written.notes
 Predicted files:
+- packages/kernel/src/loop/seen-lines.ts
 - packages/kernel/src/story/notes-lines.ts
 - packages/kernel/src/story/spec-write.ts
 - packages/kernel/src/loop/spec-write.ts
