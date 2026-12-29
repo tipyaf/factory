@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readGateVerify } from "../../../src/story/config.ts";
-import { AGENT_FILES, exists, output, REQUEST_TEXT, withPlannerRepo, type PlannerRepo } from "../../support/planner-repo.ts";
+import { AGENT_FILES, exists, output, REQUEST, REQUEST_TEXT, withPlannerRepo, type PlannerRepo } from "../../support/planner-repo.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { put } from "../../support/schedule-state.ts";
 import { QUESTIONS } from "../../support/screen-question.ts";
@@ -212,6 +212,15 @@ describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () 
       expect(judged).toHaveLength(1);
       expect(judged[0]).toMatchObject({ target: "REQ-010", result: "fail", run_id: (await jsonLines(root, RUNS))[0]?.["run_id"] });
       expect(judged[0]?.["need"]).toMatch(/\S/);
+
+      // The Need changes while its question is open: the reason of the new refusal is asked too.
+      await put(root, REQUEST, REQUEST_TEXT.replace("Numbers.\n", "Ada waits for numbers.\n"));
+      const reason = "it does not say how long";
+      const changed = await breakdown(root, await fakeClaude(join(parent, "fake-changed"), [judges(["need-described"], "need-described", reason)]), ASK);
+      expect(changed.code, output(changed)).toBe(0);
+      await expectOnlyVerifier(root, 2);
+      const questions = (await jsonLines(root, QUESTIONS)).map((record) => String(record["question"]));
+      expect(questions.filter((question) => question.includes(reason)), questions.join("\n")).toHaveLength(1);
     });
   }, 120_000);
 
@@ -256,6 +265,20 @@ describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () 
       expect((await stepsNamed(root, "paused")).map((record) => record["target"])).toEqual(["REQ-010"]);
       expect(await stepsNamed(root, "need_judged")).toEqual([]);
       expect(await jsonLines(root, QUESTIONS)).toEqual([]);
+    });
+    await withNeedRepo(async ({ parent, root }) => {
+      // The person saves another Need while the verifier judges the first one.
+      const words = "Words that a person typed while the verifier ran.";
+      const edited = REQUEST_TEXT.replace("Numbers.\n", `${words}\n`);
+      const passes = judges(["need-described"]);
+      const fake = await fakeClaude(join(parent, "fake"), [{ write: { ...passes.write, [REQUEST]: edited } }, passes, PLANNER, PASS]);
+      await breakdown(root, fake);
+      expect(await readFile(join(root, REQUEST), "utf8")).toBe(edited);
+      const prompts = await fake.prompts();
+      expect(prompts[0]).toMatch(/^Judge the Need/);
+      const planner = prompts.findIndex((prompt) => prompt.startsWith("Write the breakdown") && prompt.includes(words));
+      const judged = prompts.slice(0, Math.max(planner, 0)).some((prompt) => prompt.startsWith("Judge the Need") && prompt.includes(words));
+      expect(planner === -1 || judged, "the planner was paid on a Need that no verifier judged").toBe(true);
     });
   }, 120_000);
 });

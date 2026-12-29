@@ -51,5 +51,11 @@ describe("REQ-076/S-5 the answer of a person is added to the Need", () => {
     const added = append(request(TWO_LINES), signs).text;
     expect(added).toBe(request(`${TWO_LINES}\n\n${signs}`));
     expect(append(added ?? "", signs).text).toBe(added);
+
+    // A lone carriage return is kept, and the same answer is still found.
+    const carriage = "Ada waits.\rBob too.";
+    const once = append(request(TWO_LINES), carriage).text;
+    expect(once).toBe(request(`${TWO_LINES}\n\n${carriage}`));
+    expect(append(once ?? "", carriage).text).toBe(once);
   });
 });
