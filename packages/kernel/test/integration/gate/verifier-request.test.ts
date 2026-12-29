@@ -107,3 +107,40 @@ describe("REQ-028/S-2 fx gate specs on a request", () => {
     }
   });
 });
+
+const SECURITY_CHECKLIST = "docs/security-checklist.md";
+const SECURITY_ROW = "| SEC-001 | No secret: unique-security-text |";
+const LINE_REASON = "it adds an input";
+
+/** A W3 request whose `Notes` give a reason in place of a security item and of a probe. */
+const NOTED: Readonly<Record<string, string>> = {
+  ".factory/plan.yaml": 'format: 1\nlots:\n  - id: "3.0"\n    wave: W3\n    requests: [REQ-010]\n    summary: "Numbers"\n',
+  [SECURITY_CHECKLIST]: `| Id | Requirement |\n|---|---|\n${SECURITY_ROW}\n`,
+  [`${REQ}/request.md`]: `${(PROJECT_FILES[`${REQ}/request.md`] ?? "").replace("wave: W0", "wave: W3")}\n\n## Notes\nNo security item: it changes one message only.\nNo probe: it changes one message only.\n`,
+};
+
+describe("REQ-076/S-1 fx gate specs judges the lines of Notes", () => {
+  it("REQ-076/S-1/AC-3 a refused security line fails the gate, and the same run with every item passed does not", async () => {
+    const semantic = [["need-described", "pass"], ["scope-covered", "pass"]] as const;
+    const refuse = verdict([...semantic, ["security-line-true", "refuse", LINE_REASON], ["probe-line-true", "pass"]]);
+    const pass = verdict([...semantic, ["security-line-true", "pass"], ["probe-line-true", "pass"]]);
+    for (const [run, code] of [[refuse, 1], [pass, 0]] as const) {
+      await withStoryRepo(async (repo) => {
+        await prepare(repo);
+        await writeFile(join(repo.root, ".factory", "project.yaml"), `${VERIFY}paths:\n  security_checklist: ${SECURITY_CHECKLIST}\n`);
+        const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [run]);
+        const result = await fx(["gate", "specs", "REQ-010"], repo.root, fake.env);
+        expect(result.code, result.stdout + result.stderr).toBe(code);
+        const record = (await jsonLines(repo.root, GATES)).at(-1);
+        expect(record).toMatchObject({ target: "REQ-010", stage: "specs", result: code === 0 ? "pass" : "fail" });
+        const problems = (record?.["problems"] ?? []) as { code: string; message: string }[];
+        const refused = problems.map((item) => [item.code, item.message]);
+        expect(refused).toEqual(code === 0 ? [] : [["VERIFIER_REFUSED", `security-line-true: ${LINE_REASON}`]]);
+        const prompts = await fake.prompts();
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]).toContain(`--- BEGIN ${SECURITY_CHECKLIST} ---`);
+        expect(prompts[0]).toContain(SECURITY_ROW);
+      }, NOTED);
+    }
+  });
+});
