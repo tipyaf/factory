@@ -17,7 +17,7 @@ const INPUT = {
 
 describe("REQ-050/S-3 the verdict key", () => {
   it("REQ-050/S-3/AC-1 the key is stable and changes with every part of the verifier's input", () => {
-    expect(VERDICT_KEY_FORMAT).toBe(1);
+    expect(VERDICT_KEY_FORMAT).toBe(2);
     const key = verdictKey(INPUT);
     expect(key).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(verdictKey({ ...INPUT, dependsOn: [...INPUT.dependsOn] })).toBe(key);
