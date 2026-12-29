@@ -307,6 +307,8 @@ export interface RequestVerdictPromptInput {
   readonly items: readonly string[];
   readonly checklistText: string;
   readonly templates: PromptTemplates;
+  /** The project's security checklist, when `security-line-true` is judged. */
+  readonly securityChecklist?: { readonly path: string; readonly text: string };
 }
 
 /** The prompt of a verifier run that judges the semantic items of a request's specs gate (REQ-028/S-2). Pure. */
@@ -320,10 +322,12 @@ export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
       })
       .join(""),
     "request-path": input.requestPath,
-    "request-text": input.requestText.trim(),
+    "request-text": neutralise(input.requestText.trim()),
     rules: ruleSections(input.rules),
-    stories: input.stories.map((story) => `\n### ${story.path}\n\n${story.text.trim()}\n`).join(""),
-    checklist: input.checklistText.trim(),
+    stories: input.stories.map((story) => `\n### ${story.path}\n\n${quote(story.path, story.text)}\n`).join(""),
+    "security-checklist": input.securityChecklist === undefined ? "" : `## Security checklist\n\n${quote(input.securityChecklist.path, input.securityChecklist.text)}\n\n`,
+    "checklist-path": `${input.requestPath.replace(/[^/]*$/, "")}checklists/specs.yaml`,
+    checklist: neutralise(input.checklistText.trim()),
   });
 }
 
@@ -342,11 +346,14 @@ export interface ArchitectureVerdictPromptInput {
 
 const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interfaces-defined"];
 
+// Characters that show as nothing; white space controls stay, the shape below reads them.
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?!\s)\p{Cc}/gu;
+
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
     .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
-    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line.replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 

@@ -102,6 +102,8 @@ export interface StepRecord {
   readonly backup?: string;
   /** `spec_written`, `architect_written` and `breakdown_written`: the paths copied to the main checkout. */
   readonly files?: readonly string[];
+  /** `spec_written`: the lines the writer added to `Notes`. */
+  readonly notes?: readonly string[];
   /** `scheduled` and `schedule_ended` (REQ-033): the command started (its argv), how it ended, and the problem codes; `stage` above is the stage it ran. */
   readonly command?: readonly string[];
   readonly exit?: number | null;

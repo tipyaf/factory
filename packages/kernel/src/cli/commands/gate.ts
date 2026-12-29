@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { gated } from "../../engine/running.ts";
@@ -9,6 +9,7 @@ import { gateStatus, runGate } from "../../gate/run.ts";
 import { fingerprintText } from "../../gate/fingerprint.ts";
 import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../gate/verdict-key.ts";
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
+import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
@@ -24,7 +25,7 @@ import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt,
 import { verifyStep } from "../../story/steps.ts";
 import { readRunRecords } from "../../state/runs.ts";
 import { appendStep, readSteps } from "../../state/steps.ts";
-import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
+import { findFactoryRoot, readProjectLevel, readSecurityChecklistPath } from "../../spec/project.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type GateRecord } from "../../state/records.ts";
 import { promptTemplates } from "../../loop/prompt-templates.ts";
 import { commandActor } from "../actor.ts";
@@ -180,13 +181,27 @@ async function citedRequestSections(root: string, folder: string, value: unknown
   return headings.map((heading, index) => ({ heading, text: texts[index] }));
 }
 
+/** The project's security checklist; `undefined` when none is named or it cannot be read. */
+async function securityChecklist(root: string, projectText: string): Promise<{ readonly path: string; readonly text: string } | undefined> {
+  const path = readSecurityChecklistPath(projectText);
+  if (path === undefined) return undefined;
+  const text = await nodeFs.readText(resolve(root, path)).catch(() => undefined);
+  return text === undefined ? undefined : { path, text };
+}
+
+/** `request.md` for the breakdown and plan verdicts, without the spec writer's additions. */
+async function judgedRequest(root: string, request: string, folder: string): Promise<string> {
+  const text = (await nodeFs.readText(join(root, folder, "request.md"))) ?? "";
+  return requestAsJudged(text, acceptedFromWriter(await readSteps(root), request));
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
 async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean, fresh: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
   if (!enabled) return { record };
   const isRequest = targetKind(target) === "request";
-  const items = semanticItems(stage, isRequest ? "request" : "story");
+  const semantic = semanticItems(stage, isRequest ? "request" : "story");
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
-  if (record.result !== "pass" || items.length === 0 || !readGateVerify(projectText).includes(stage)) return { record };
+  if (record.result !== "pass" || semantic.length === 0 || !readGateVerify(projectText).includes(stage)) return { record };
   const [request = "", story = ""] = target.split("/");
   const folder = `.factory/requests/${request}`;
   const isPlan = isRequest && stage === "architecture";
@@ -194,6 +209,9 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const mainPath = isPlan ? `${folder}/architecture.md` : isBreakdown ? `${folder}/breakdown.md` : isRequest ? `${folder}/request.md` : `${folder}/stories/${story}.md`;
   const mainText = (await nodeFs.readText(join(root, mainPath))) ?? "";
   const checklistText = (await nodeFs.readText(join(root, folder, "checklists", isRequest ? `${stage}.yaml` : `${stage}-${story}.yaml`))) ?? "";
+  const security = isRequest && stage === "specs" ? await securityChecklist(root, projectText) : undefined;
+  const asked = isRequest && stage === "specs" ? noteItems(mainText, security !== undefined) : [];
+  const items = [...semantic, ...asked];
   const parsed = parseSpecText(mainText);
   const cited = parsed.ok ? parsed.file.frontMatter["rules"] : undefined;
   const ids = isPlan ? [...new Set(readPlan(mainText).decisions.flatMap((decision) => decision.cites))].sort() : Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];
@@ -211,11 +229,11 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const prompt = design !== undefined
     ? design.prompt
     : isBreakdown
-    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
+    ? breakdownVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await judgedRequest(root, request, folder), breakdownPath: mainPath, breakdownText: mainText, items, checklistText, checklistPath: `${folder}/checklists/${stage}.yaml` })
     : isPlan
-    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: (await nodeFs.readText(join(root, folder, "request.md"))) ?? "", planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
+    ? architectureVerdictPrompt({ templates, target, requestPath: `${folder}/request.md`, requestText: await judgedRequest(root, request, folder), planPath: mainPath, planText: mainText, proposals: await proposalFiles(root, folder), rules, items, checklistText })
     : isRequest
-    ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText })
+    ? requestVerdictPrompt({ templates, target, requestPath: mainPath, requestText: mainText, rules, stories: await storyFiles(root, folder), items, checklistText, ...(security !== undefined && asked.includes("security-line-true") ? { securityChecklist: security } : {}) })
     : verdictPrompt({ templates, target, storyPath: mainPath, storyText: mainText, rules, items, checklistText, requestSections: await citedRequestSections(root, folder, parsed.ok ? parsed.file.frontMatter["request_sections"] : undefined) });
   const dependencies = isRequest ? [] : parsed.ok ? parsed.file.frontMatter["depends_on"] : undefined;
   const dependsOn = await Promise.all((Array.isArray(dependencies) ? dependencies.filter((item): item is string => typeof item === "string") : []).map(async (id) => (await nodeFs.readText(join(root, folder, "stories", `${id}.md`))) ?? ""));
