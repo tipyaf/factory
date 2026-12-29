@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { removeLocked } from "./locked-folders.ts";
@@ -32,6 +32,10 @@ export interface CleanRepoOptions {
   readonly stories: readonly string[];
   /** False: the request is merged into the local main branch only. */
   readonly pushed?: boolean;
+  /** Files of the first commit, beside the project files. */
+  readonly files?: Readonly<Record<string, string>>;
+  /** Links of the first commit: the name of each and what it points to. */
+  readonly links?: Readonly<Record<string, string>>;
 }
 
 /** Lands each story on the integration branch as the kernel does, then merges that branch into `main`, checked out in `root`. */
@@ -56,11 +60,13 @@ export async function withCleanRepo(options: CleanRepoOptions, fn: (repo: CleanR
       ...PROJECT_FILES,
       ".gitignore": "node_modules/\n.vitest/\n.env\n",
       ".factory/profiles/node-ts.yaml": await readFile(join(repoRoot, ".factory", "profiles", "node-ts.yaml"), "utf8"),
+      ...options.files,
     };
     for (const [path, text] of Object.entries(files)) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await writeFile(join(root, path), text);
     }
+    for (const [path, target] of Object.entries(options.links ?? {})) await symlink(target, join(root, path));
     await git(["init", "-q", "-b", "main"], root);
     await git(["config", "user.name", "Ada"], root);
     await git(["config", "user.email", "ada@example.com"], root);

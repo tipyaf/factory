@@ -2,7 +2,7 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { writeLiveRun } from "../../src/engine/live-files.ts";
 import { nextRunId, RAW_DIR } from "../../src/measure/record.ts";
-import { withCleanRepo, type CleanRepo } from "./clean-repo.ts";
+import { withCleanRepo, type CleanRepo, type CleanRepoOptions } from "./clean-repo.ts";
 import { COMMANDS } from "./schedule-guard.ts";
 import { snapshot } from "./schedule-lease.ts";
 import { git } from "./story-repo.ts";
@@ -23,8 +23,8 @@ export interface CheckoutWorld {
   readonly clone: (name: string) => Promise<string>;
 }
 
-export async function withCheckouts(fn: (world: CheckoutWorld) => Promise<void>): Promise<void> {
-  await withCleanRepo({ stories: [] }, async (repo) => {
+export async function withCheckouts(fn: (world: CheckoutWorld) => Promise<void>, first: Pick<CleanRepoOptions, "files" | "links"> = {}): Promise<void> {
+  await withCleanRepo({ ...first, stories: [] }, async (repo) => {
     const parent = join(repo.root, "..");
     const rawTo = join(parent, "raw-copies");
     await mkdir(rawTo);

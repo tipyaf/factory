@@ -250,6 +250,50 @@ export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
   ];
 }
 
+/** An entry of `git ls-files -s -z`. */
+export interface IndexEntry {
+  readonly mode: string;
+  readonly blob: string;
+  /** 0, or the side of a conflict that is not resolved. */
+  readonly stage: number;
+  readonly path: string;
+}
+
+export function indexEntries(listing: string): IndexEntry[] {
+  return listing.split("\0").filter((line) => line !== "").map((line) => {
+    const tab = line.indexOf("\t");
+    const [mode = "", blob = "", stage = ""] = line.slice(0, tab).split(" ");
+    return { mode, blob, stage: Number(stage), path: line.slice(tab + 1) };
+  });
+}
+
+/** A file or a link on the disk: its path, what the file system knows it by, and how many names it has. */
+export interface DiskFile {
+  readonly path: string;
+  readonly id: string;
+  readonly links: number;
+}
+
+/**
+ * The files that no entry of the index names. A file with one name that is the file of an entry is that entry, spelled
+ * as a disk that ignores case or the form of accents allows; a second name of it (a hard link) is not.
+ */
+export function unlisted(files: readonly DiskFile[], names: ReadonlySet<string>, ids: ReadonlySet<string>): string[] {
+  return files.filter((file) => !names.has(file.path) && !(file.links === 1 && ids.has(file.id))).map((file) => file.path);
+}
+
+/** The `-z` status of git with what the files on the disk add to it, each path once. */
+export function joinStatus(status: string, changed: readonly string[], extra: readonly string[]): string {
+  const entries = statusEntries(status);
+  const listed = new Set(entries.map((entry) => entry.path));
+  const folders = entries.filter((entry) => (entry.code === "??" || entry.code === "!!") && entry.path.endsWith("/")).map((entry) => entry.path);
+  const added = [
+    ...changed.filter((path) => !listed.has(path)).map((path) => ` M ${path}`),
+    ...extra.filter((path) => !listed.has(path) && !folders.some((folder) => path.startsWith(folder))).map((path) => `?? ${path}`),
+  ];
+  return status + [...new Set(added)].map((entry) => `${entry}\0`).join("");
+}
+
 /** The `git config` arguments that list the keys of the filter drivers, of every scope. */
 export const FILTER_KEYS: readonly string[] = ["config", "--null", "--name-only", "--get-regexp", "^filter\\."];
 
@@ -260,7 +304,7 @@ export const FILTER_KEYS: readonly string[] = ["config", "--null", "--name-only"
 export function filtersOff(listing: string, given: number): Record<string, string> {
   const from = "filter.".length;
   const names = listing.split("\0").flatMap((key) => (key.lastIndexOf(".") < from ? [] : [key.slice(from, key.lastIndexOf("."))]));
-  const settings = [...new Set(names)].flatMap((name) => [["clean", ""], ["process", ""], ["required", "false"]].map(([variable = "", value = ""]) => [`filter.${name}.${variable}`, value] as const));
+  const settings = [...new Set(names)].flatMap((name) => [["clean", ""], ["smudge", ""], ["process", ""], ["required", "false"]].map(([variable = "", value = ""]) => [`filter.${name}.${variable}`, value] as const));
   const env = Object.fromEntries(settings.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${String(given + at)}`, key], [`GIT_CONFIG_VALUE_${String(given + at)}`, value]]));
   return { ...env, GIT_CONFIG_COUNT: String(given + settings.length), GIT_CONFIG_PARAMETERS: "" };
 }

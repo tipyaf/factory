@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanItems, filtersOff, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
+import { cleanItems, filtersOff, indexEntries, joinStatus, unlisted, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
 import { branchesLeft, itemLines, withCleanRepo } from "../../support/clean-repo.ts";
 import { fx, git } from "../../support/story-repo.ts";
 import { run } from "../../support/temp-workspace.ts";
@@ -118,14 +118,39 @@ describe("cleanItems", () => {
 describe("filtersOff", () => {
   it("REQ-080/S-1/AC-3 turns off every driver that a key names, after the settings the environment already gives", () => {
     const env = filtersOff("filter.lfs.required\0filter.a.b=c.process\0filter.a.b=c.clean\0filter..clean\0filter.clean\0", 2);
-    // three drivers, `lfs`, `a.b=c` and the one with an empty name: three settings each
-    expect([env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_PARAMETERS"]]).toEqual(["11", ""]);
-    expect([2, 3, 4, 5].map((at) => [env[`GIT_CONFIG_KEY_${String(at)}`], env[`GIT_CONFIG_VALUE_${String(at)}`]])).toEqual([
+    // three drivers, `lfs`, `a.b=c` and the one with an empty name: four settings each
+    expect([env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_PARAMETERS"]]).toEqual(["14", ""]);
+    expect([2, 3, 4, 5, 6].map((at) => [env[`GIT_CONFIG_KEY_${String(at)}`], env[`GIT_CONFIG_VALUE_${String(at)}`]])).toEqual([
       ["filter.lfs.clean", ""],
+      ["filter.lfs.smudge", ""],
       ["filter.lfs.process", ""],
       ["filter.lfs.required", "false"],
       ["filter.a.b=c.clean", ""],
     ]);
-    expect(env["GIT_CONFIG_KEY_8"]).toBe("filter..clean");
+    expect(env["GIT_CONFIG_KEY_10"]).toBe("filter..clean");
+  });
+});
+
+describe("the files on the disk against the index", () => {
+  it("REQ-080/S-1/AC-3 reads the entries of the index, a path with a tab and a side of a conflict included", () => {
+    expect(indexEntries("100755 abc 0\ta\tb\0" + "100644 def 2\tc\0")).toEqual([
+      { mode: "100755", blob: "abc", stage: 0, path: "a\tb" },
+      { mode: "100644", blob: "def", stage: 2, path: "c" },
+    ]);
+  });
+
+  it("REQ-080/S-1/AC-3 takes another spelling of a tracked file for that file, and a second name of it for another file", () => {
+    const files = [
+      { path: "A.txt", id: "1:1", links: 1 },
+      { path: "link-of-b", id: "1:2", links: 2 },
+      { path: "new", id: "1:3", links: 1 },
+      { path: "b", id: "1:2", links: 2 },
+    ];
+    expect(unlisted(files, new Set(["a.txt", "b"]), new Set(["1:1", "1:2"]))).toEqual(["link-of-b", "new"]);
+  });
+
+  it("REQ-080/S-1/AC-3 adds each difference once: not what git names, nor what lies in a folder it names", () => {
+    const joined = joinStatus("R  new\0old\0?? dir/\0 M a\0", ["a", "b"], ["dir/x", "new", "c"]);
+    expect(joined).toBe("R  new\0old\0?? dir/\0 M a\0 M b\0?? c\0");
   });
 });

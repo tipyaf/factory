@@ -1,5 +1,4 @@
-import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { readLiveRuns } from "../engine/live-files.ts";
@@ -11,6 +10,9 @@ import {
   cleanItems,
   FILTER_KEYS,
   filtersOff,
+  indexEntries,
+  isExempt,
+  joinStatus,
   keptWorktree,
   lateKeeps,
   liveRefusal,
@@ -28,6 +30,7 @@ import {
 } from "../story/clean.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
+import { compareWithDisk } from "./clean-disk.ts";
 
 const REMOTE_MS = 60_000;
 /** Git's own view of the objects, with no index of the repository written and no hook, monitor or lfs filter run. */
@@ -112,50 +115,52 @@ async function nestedEntries(worktree: string): Promise<{ readonly entries: stri
 }
 
 /** Git on an examined checkout; its output holds the bytes, one character each. */
-export type ExaminedGit = (args: readonly string[], env: Readonly<Record<string, string>>, input?: Buffer) => Promise<GitResult>;
+export type ExaminedGit = (args: readonly string[], env: Readonly<Record<string, string>>) => Promise<GitResult>;
 
 const decoded = (bytes: string): string => Buffer.from(bytes, "latin1").toString("utf8");
+
+/** The text of the bytes; throws when they are not UTF-8, as such a name cannot be passed to git. */
+const exact = (bytes: string): string => new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(bytes, "latin1"));
 
 /** The settings that turn off every filter that the configuration of the examined checkout names. */
 export async function filterSettings(run: ExaminedGit): Promise<Record<string, string>> {
   const listed = await run(FILTER_KEYS, {});
   // exit code 1 with no output: no key matches
   if (listed.code !== 0 && !(listed.code === 1 && listed.stdout === "" && listed.stderr === "")) throw new Error(decoded(listed.stderr).trim());
-  // a name that is not UTF-8 cannot be passed back to git, so it throws: a doubt keeps
-  const keys = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(listed.stdout, "latin1"));
-  return filtersOff(keys, Number(process.env["GIT_CONFIG_COUNT"] ?? 0));
+  // a name that cannot be passed back throws: a doubt keeps
+  return filtersOff(exact(listed.stdout), Number(process.env["GIT_CONFIG_COUNT"] ?? 0));
 }
 
-/** Nothing that git stored or was told about the state of a file is taken for its content. */
-const TRUST_NOTHING = ["-c", "core.ignoreStat=false", "-c", "core.splitIndex=false", "-c", "core.fileMode=true"];
-
 /**
- * `git status` of the content itself (REQ-080). Every filter is off, so none runs or hides an edit, and git reads a
- * private index of the same entries with no state of any file, so it reads each tracked file again.
+ * What the content of `folder` holds beside its index and `HEAD` (REQ-080): `git status`, which tells what the index
+ * changes, joined with a comparison of the files on the disk, which no setting of the repository can blind. Every filter
+ * is off, so none runs or hides an edit.
  */
-export async function contentStatus(run: ExaminedGit, options: readonly string[]): Promise<{ readonly status: string; readonly stage: string }> {
+export async function contentStatus(run: ExaminedGit, folder: string, options: readonly string[], skipped: (path: string) => boolean): Promise<{ readonly status: string; readonly stage: string }> {
   const env = await filterSettings(run);
-  const read = async (args: readonly string[], index: Readonly<Record<string, string>> = {}, input?: Buffer): Promise<string> => {
-    const result = await run(args, { ...env, ...index }, input);
+  const read = async (args: readonly string[], more: Readonly<Record<string, string>> = {}): Promise<string> => {
+    const result = await run(args, { ...env, ...more });
     if (result.code !== 0) throw new Error(decoded(result.stderr).trim());
     return result.stdout;
   };
+  const status = await read(["status", "--porcelain=v1", "-z", "--untracked-files=all", ...options]);
   const stage = await read(["ls-files", "-s", "-z"]);
-  const scratch = await mkdtemp(join(tmpdir(), "fx-index-"));
-  try {
-    const index = { GIT_INDEX_FILE: join(scratch, "index") };
-    await read([...TRUST_NOTHING, "update-index", "-z", "--index-info"], index, Buffer.from(stage, "latin1"));
-    const status = await read([...TRUST_NOTHING, "status", "--porcelain=v1", "-z", "--untracked-files=all", ...options], index);
-    return { status: decoded(status), stage: decoded(stage) };
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
+  const disk = await compareWithDisk(folder, indexEntries(stage), skipped, async (entry) => {
+    let path: string;
+    try {
+      path = exact(entry.path);
+    } catch {
+      return undefined;
+    }
+    return Buffer.from(await read(["cat-file", "--filters", `--path=${path}`, entry.blob], { GIT_NO_LAZY_FETCH: "1" }), "latin1");
+  });
+  return { status: decoded(joinStatus(status, disk.changed, disk.extra)), stage: decoded(stage) };
 }
 
 const inWorktree =
   (worktree: string): ExaminedGit =>
-  (args, env, input) =>
-    git([...SAFE, ...args], worktree, env, undefined, "latin1", undefined, input);
+  (args, env) =>
+    git([...SAFE, ...args], worktree, env, undefined, "latin1");
 
 /** What the files and the index of the worktree keep; a check that cannot be made keeps. */
 async function contentKeeps(worktree: string): Promise<string[]> {
@@ -164,7 +169,7 @@ async function contentKeeps(worktree: string): Promise<string[]> {
   // git refuses to run in a worktree with a nested repository
   if (found.length > 0) return found;
   try {
-    const { status, stage } = await contentStatus(inWorktree(worktree), ["--ignored=traditional", "--ignore-submodules=none"]);
+    const { status, stage } = await contentStatus(inWorktree(worktree), worktree, ["--ignored=traditional", "--ignore-submodules=none"], isExempt);
     return stateKeeps({ status, stage, marks: await gitOk([...SAFE, "ls-files", "-v", "-z"], worktree) });
   } catch (error) {
     return [`it cannot be checked: ${error instanceof Error ? error.message : String(error)}`];

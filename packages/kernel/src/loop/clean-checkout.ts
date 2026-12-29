@@ -21,7 +21,7 @@ import {
   type CheckoutFacts,
   type CheckoutPlan,
 } from "../story/clean-checkout.ts";
-import { markedEntries, submoduleEntries, type CleanProblem } from "../story/clean.ts";
+import { isExempt, markedEntries, submoduleEntries, type CleanProblem } from "../story/clean.ts";
 import { parseCommandEntry } from "../story/schedule-lines.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
 import { contentStatus, mainCheckout } from "./clean.ts";
@@ -86,10 +86,10 @@ async function isWithin(child: string, parent: string): Promise<boolean> {
 }
 
 /** Git on the named checkout: its own repository, no optional lock, no hook, monitor or lfs filter. */
-function runInTarget(target: Target, args: readonly string[], env: Readonly<Record<string, string>> = {}, input?: Buffer, encoding?: BufferEncoding): Promise<GitResult> {
+function runInTarget(target: Target, args: readonly string[], env: Readonly<Record<string, string>> = {}, encoding?: BufferEncoding): Promise<GitResult> {
   const { folder, root } = target;
   const named = ["-C", folder, `--git-dir=${join(folder, ".git")}`, `--work-tree=${folder}`, ...SAFE, ...args];
-  return git(named, root, { ...LOCAL_ENV, ...env }, undefined, encoding, undefined, input);
+  return git(named, root, { ...LOCAL_ENV, ...env }, undefined, encoding);
 }
 
 async function inTarget(target: Target, args: readonly string[]): Promise<string> {
@@ -313,9 +313,11 @@ async function factsOf(target: Target, stage: CheckoutFacts["stage"]): Promise<C
   };
   const none: string[] = [];
   const nested = await check("nested git entries", none, () => nestedEntries(target.folder));
-  // `all`: git would otherwise run inside a submodule, under that submodule's configuration
+  // `dirty`: git would otherwise run inside a submodule, under that submodule's configuration
   const status = await check("the status", { modified: none, ignored: none }, async () => {
-    const found = await contentStatus((args, env, input) => runInTarget(target, args, env, input, "latin1"), ["--ignored=matching", "--ignore-submodules=all"]);
+    // the raw outputs are judged on their own
+    const skipped = (path: string): boolean => isExempt(path) || `${path}/` === RAW_DIR;
+    const found = await contentStatus((args, env) => runInTarget(target, args, env, "latin1"), target.folder, ["--ignored=matching", "--ignore-submodules=dirty"], skipped);
     return statusFacts(found.status);
   });
   const hiddenEdits = await check("the index marks", none, async () => {
