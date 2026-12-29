@@ -76,13 +76,13 @@ describe("REQ-034/S-2 a restarted story runs again", () => {
       const restartAt = mine.map((row) => row["step"]).lastIndexOf("restarted");
       expect(restartAt).toBeGreaterThanOrEqual(0);
       const after = mine.slice(restartAt + 1);
-      expect(after.map((row) => row["step"]).slice(0, 2)).toEqual(["started", "red"]);
+      expect(after.map((row) => row["step"]).slice(0, 3)).toEqual(["started", "committing", "red"]);
 
       const log = (await git(["log", "--format=%H %s", INTEGRATION], repo.root)).split("\n");
       const red = log.find((row) => row.endsWith(` test(${TARGET}): red`))?.split(" ")[0] ?? "";
       expect(red).not.toBe("");
       expect(Object.keys(await testFilesAt(repo.root, red))).toContain(OTHER_TEST_FILE);
-      await expectTestsRecord(repo.root, after[1], red);
+      await expectTestsRecord(repo.root, after[2], red);
       expect((await run("git", ["merge-base", "--is-ancestor", integrationTip, red], repo.root)).code).toBe(0);
     });
   });

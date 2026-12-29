@@ -252,6 +252,28 @@ describe("REQ-074/S-1 a review commit without its record", () => {
   });
 });
 
+describe("REQ-078/S-4 the facts of an adopted review round", () => {
+  it("REQ-078/S-4/AC-5 come from the kernel's record, not from a rewritten line that hides the changed tests", async () => {
+    await withStoryRepo(async (repo) => {
+      const finding = { title: "Half is not a whole number", severity: "medium", criterion: `${TARGET}/AC-2`, proof: { command: BUG_PROOF, output: "" }, class: "fix" };
+      const { removed } = await unrecordedRound(repo, finding, { [RED_TEST_FILE]: RED_TEST_MORE, [DATA_FILE]: "export const DATA = [1, 2];\n" });
+      await git(["commit", "-q", "--amend", "--no-verify", "-m", `test(${TARGET}): review\n\nFx-Record: {}`], join(repo.worktrees, "REQ-010-S-1"));
+      const commit = await commitWithSubject(repo.root, "fx/REQ-010/S-1", `test(${TARGET}): review`);
+
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [MATH_FILE]: MATH_FIXED } }]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(adopted("review_red", commit));
+      const records = await ofStep(repo.root, "review_red");
+      expect(records).toHaveLength(1);
+      expect(records[0]?.["changedTests"]).toEqual([{ file: RED_TEST_FILE, title: `${TARGET}/AC-2 halves` }]);
+      expect(records[0]?.["changedTests"]).toEqual(removed?.["changedTests"]);
+      expect(records[0]?.["supportChanged"]).toEqual([DATA_FILE]);
+      expect(await fake.prompts()).toHaveLength(1);
+    }, REVIEW_ON);
+  });
+});
+
 describe("REQ-078/S-1 a resumed fix round that finds a changed test", () => {
   it("REQ-078/S-1/AC-5 names both ways when it stops, and when the next run meets the open defect", async () => {
     await withStoryRepo(async (repo) => {
