@@ -9,6 +9,7 @@ import { checkToolchain } from "../engine/toolchain.ts";
 import { boxGuard, openRecord } from "../loop/box-guard.ts";
 import { inBox } from "../loop/box-host.ts";
 import { commandTempRoot } from "../story/sandbox.ts";
+import { mainCheckout } from "../loop/clean.ts";
 import { cleanup, guardCommand, release } from "../loop/schedule-guard.ts";
 import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
 import { keepsOwnStop } from "../story/process-tree.ts";
@@ -42,7 +43,8 @@ process.exitCode = await runCli(process.argv.slice(2), {
     });
     if (unsafe.length > 0) return unsafe;
     const root = await findFactoryRoot(process.cwd(), nodeFs);
-    if (root !== undefined) return guardCommand(root, name, args, process.env);
+    // `clean` acts on the main checkout from any worktree, so that checkout's sync and scheduler guard it.
+    if (root !== undefined) return guardCommand(name === "clean" ? await mainCheckout(root) : root, name, args, process.env);
     Reflect.deleteProperty(process.env, SCHEDULED_BY_ENV);
     return [];
   },

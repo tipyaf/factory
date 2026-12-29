@@ -18,6 +18,7 @@ function all(cls: Class, names: readonly string[]): Record<string, Class> {
 /** Every command of the registry, with its known first arguments, as the rule of REQ-051/S-4 classes them. */
 const TABLE: Readonly<Record<string, Classified>> = {
   check: { bare: "allowed", first: all("allowed", ["coverage", "impacted", "debt"]) },
+  clean: { bare: "allowed", first: all("allowed", ["--apply"]) },
   context: { bare: "allowed", first: all("allowed", ["report", "tune"]) },
   inbox: { bare: "allowed", first: {} },
   question: { bare: "allowed", first: {} },
