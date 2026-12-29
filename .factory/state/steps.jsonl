@@ -3915,3 +3915,8 @@
 {"at":"2026-12-29T06:07:40.706Z","level":"L1","target":"REQ-080/S-4","step":"review_red","tests":{"fingerprint":"sha256:5d036663a338919dce48ba35c7ac43399fb436729cb3d26577e3ea85080cdb6f","commit":"b706a01e8beaf14e08702babe8e11a96f77c7f9b"},"changedTests":[{"file":"packages/kernel/test/integration/loop/clean-log.test.ts","title":"REQ-080/S-4/AC-2 keeps the mode of the file, and the bytes that are not UTF-8"},{"file":"packages/kernel/test/integration/loop/clean-log.test.ts","title":"REQ-080/S-4/AC-5 refuses an archive name that is taken, and writes nothing"}],"supportChanged":["packages/kernel/test/integration/loop/clean-log.test.ts"]}
 {"at":"2026-12-29T06:09:21.976Z","level":"L1","target":"REQ-080/S-4","step":"review_fixed"}
 {"at":"2026-12-29T06:09:40.176Z","level":"L1","target":"REQ-080/S-4","step":"landed"}
+{"at":"2026-12-29T06:09:54.930Z","level":"L1","target":"REQ-080/S-3","step":"started"}
+{"at":"2026-12-29T06:11:01.264Z","level":"L1","target":"REQ-080/S-3","step":"red","tests":{"fingerprint":"sha256:d807ebcc61457166988e8a3c2085e15c8f6444290f3043f15888068a5a71b74d","commit":"b6d658cd035e5ab2eb66a833485b45c6a1104c7f"},"story":"sha256:753b774141fe2b559c4bfb8158b6e57e29de07934b50483f870e0c299edf2e40"}
+{"at":"2026-12-29T06:17:37.560Z","level":"L1","target":"REQ-080/S-3","step":"green"}
+{"at":"2026-12-29T06:19:22.948Z","level":"L1","target":"REQ-080/S-3","step":"review","findings":[]}
+{"at":"2026-12-29T06:21:38.467Z","level":"L1","target":"REQ-080/S-3","step":"landed"}
