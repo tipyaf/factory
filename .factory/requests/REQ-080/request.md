@@ -10,8 +10,8 @@ rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 ## Need
 UN-9, UN-10, UN-12 and P-2 of `docs/bootstrap/04-user-needs.md`. The person who runs the factory cleans by hand, or not at all. Seen on 2026-12-29:
 
-- **Branches stay.** A landed story keeps its branch, and a merged request its integration branch: 91 local story branches in this repository (UN-10).
-- **Checkouts stay.** 35 checkouts of this project in one temporary folder, 0.6 to 4.2 GB each. Deleting one by hand loses, with no warning, what it alone holds: uncommitted files, commits on no remote branch, stashes, and its raw outputs, which ruling R-A2-7 says are copied first (UN-10, UN-9).
+- **Branches stay.** A landed story keeps its branch, and a merged request its integration branch: 91 local story branches in this repository (`git branch --list 'fx/REQ-*/S-*'`, UN-10).
+- **Checkouts stay.** 35 checkouts of this project in one temporary folder, 0.6 to 4.2 GB each. Deleting one by hand loses, with no warning, what it alone holds: uncommitted files, commits on no remote branch, stashes, and its raw outputs, which ruling R-A2-7 (`docs/bootstrap/03-waves.md`) says are copied first (UN-10, UN-9).
 - **Session files that no stage reads.** Every agent run makes Claude Code write a session file in the home folder of the person: 348 folders, 891 MB (UN-10, UN-9, P-2).
 - **A coordination log that only grows.** 1,979 lines, 716 KB, rotated by hand (UN-12).
 
