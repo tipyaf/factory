@@ -25,6 +25,8 @@ export interface NeedOutcome {
   /** Empty when the Need passed. */
   readonly problems: readonly Problem[];
   readonly asked: boolean;
+  /** The `request.md` whose Need has this outcome, when it passed. */
+  readonly text?: string;
 }
 
 type Judgement =
@@ -77,7 +79,8 @@ async function ask(root: string, request: string, level: string, requestText: st
 export async function judgeNeed(root: string, request: string, asks: boolean): Promise<NeedOutcome> {
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
   const path = `.factory/requests/${request}/request.md`;
-  const requestText = (await nodeFs.readText(join(root, path))) ?? "";
+  const read = async (): Promise<string> => (await nodeFs.readText(join(root, path))) ?? "";
+  const requestText = await read();
   const kept = keptNeed(await readSteps(root), request, requestText);
   let problems: readonly Problem[];
   if (kept !== undefined) {
@@ -104,5 +107,9 @@ export async function judgeNeed(root: string, request: string, asks: boolean): P
   }
   const asked = asks && problems.length > 0;
   if (asked) await ask(root, request, level, requestText, problems, true);
-  return { problems, asked };
+  if (problems.length > 0) return { problems, asked };
+  const latest = await read();
+  // A Need saved while the verifier ran has no verdict yet.
+  if (needFingerprint(latest) !== needFingerprint(requestText)) return judgeNeed(root, request, asks);
+  return { problems, asked, text: latest };
 }

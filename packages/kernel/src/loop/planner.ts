@@ -185,8 +185,11 @@ async function runInSandbox(input: PlannerInput, before: string, dossier: readon
   }
 }
 
+/** The planner's input once the Need is judged: `requestText` is the `request.md` that was. */
+type JudgedInput = PlannerInput & { readonly requestText?: string };
+
 /** `fx spec breakdown <REQ-nnn>`: runs the planner and copies its files to the main checkout, uncommitted (REQ-031/S-4). */
-export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
+export async function runPlanner(input: JudgedInput): Promise<PlannerOutcome> {
   const { root, request } = input;
   const folder = join(root, ".factory", "requests", request);
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
@@ -194,7 +197,7 @@ export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
   const supported = input.followAny === false ? false : await noFollowAnySupported();
   if (!supported) run = { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_COPY_UNSAFE", platformRefusal(PLANNER_POLICY.label))] };
   else {
-    const requestText = await nodeFs.readText(join(folder, "request.md"));
+    const requestText = input.requestText ?? (await nodeFs.readText(join(folder, "request.md")));
     const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
     const found = await dossierReadiness({ root, folder: `.factory/requests/${request}`, request, records, steps: await readSteps(root), fs: nodeFs });
     const plan = breakdownPlan({ request, requestText, existing: await existingFiles(folder), ...(found === undefined ? {} : { dossier: { readiness: found.readiness } }) });
@@ -239,12 +242,14 @@ export interface PlannerGatedOutcome extends PlannerOutcome {
 }
 
 /** `fx spec breakdown <REQ-nnn>`: S-4's run, then the gate and the commit of `fx spec amend` (REQ-031/S-5). */
-export async function runPlannerGated(input: PlannerInput, ask = false): Promise<PlannerGatedOutcome> {
+export async function runPlannerGated(given: PlannerInput, ask = false): Promise<PlannerGatedOutcome> {
+  let input: JudgedInput = given;
   if (await needIsJudged(input)) {
     const need = await judgeNeed(input.root, input.request, ask);
     if (need.problems.length > 0) {
       return { ok: false, written: [], stories: 0, problems: need.problems, gates: [], gateProblems: [], gated: false, amendedFiles: [], asked: need.asked };
     }
+    if (need.text !== undefined) input = { ...input, requestText: need.text };
   }
   const written = await runPlanner(input);
   if (!written.ok) return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [] };
