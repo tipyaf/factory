@@ -17,6 +17,7 @@ import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord, type Recorde
 import { appendStep, readSteps } from "../state/steps.ts";
 import { withQuestionsLock } from "../state/questions-lock.ts";
 import { answeredQuestions } from "../story/question.ts";
+import { designGoesStale } from "../story/need.ts";
 import { answerWaiting, latestRefusal, specsPending, stageQuestion, stopped, verdictAsked, verdictOnly } from "../story/stage-question.ts";
 import { readGateVerify, readLoopConfig } from "../story/config.ts";
 import { demandedLines, notesAddition, personLines, writerLines, type Demanded, type Family } from "../story/notes-lines.ts";
@@ -421,7 +422,9 @@ async function askAbout(root: string, request: string, clock: Clock, problems: r
   await withQuestionsLock(root, async () => {
     const questions = await readLines<Record<string, unknown>>(root, QUESTIONS_FILE);
     const { judged, own, persons, level } = facts;
-    const question = stageQuestion({ request, stage: STAGE, problems: found, judged, own, persons, questions });
+    const requestText = (await nodeFs.readText(join(root, ".factory", "requests", request, "request.md"))) ?? "";
+    const stale = designGoesStale(facts.steps, request, requestText);
+    const question = stageQuestion({ request, stage: STAGE, problems: found, judged, own, persons, questions, stale });
     if (question !== undefined) await appendRecord(join(root, QUESTIONS_FILE), { record: "question", at: clock(), level, ...question });
   });
   return true;

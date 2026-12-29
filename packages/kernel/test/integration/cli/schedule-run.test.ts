@@ -13,9 +13,10 @@ import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.t
 import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine, text } from "../../support/schedule-state.ts";
 import { QUESTIONS } from "../../support/screen-question.ts";
-import { NO_PROBE_LINE, passingAfterAnswer, REFUSAL_REASON, SECURITY_LINE, withNewBug } from "../../support/new-request.ts";
+import { NO_PROBE_LINE, passingAfterAnswer, plans, REFUSAL_REASON, SECURITY_LINE, withNewBug } from "../../support/new-request.ts";
+import { judges } from "../../support/spec-correct.ts";
 import { alive, endWithin, leftAfter, tableEnv, until, withProcesses } from "../../support/signals.ts";
-import { ACTOR_MISSING, appendLine, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
+import { ACTOR_MISSING, appendLine, fakeClaude, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 /**
@@ -534,6 +535,49 @@ describe("fx schedule run on a request made by fx request new", () => {
         expect([...before, ...after].map((record) => record["step"])).not.toContain("schedule_resumed");
       },
       { asks: true },
+    );
+  });
+
+  it("REQ-076/S-5/AC-5 after the answer the longer Need is judged once and the planner reads it, with no resume", { timeout: 180_000 }, async () => {
+    await withNewBug(
+      async ({ root, id, requestPath }) => {
+        const breakdown = ["spec", "breakdown", id, "--ask"];
+        const reason = "it does not say who sees the wrong number";
+        const refusing = await fakeClaude(join(root, "..", "fake-refusing"), [judges(["need-described"], "need-described", reason)]);
+        const first = await scheduleRun(root, ["--json", "--max-starts", "3"], refusing.env);
+        const before = await jsonLines(root, STEPS);
+        const endedIn = (records: readonly Record<string, unknown>[]): unknown[] =>
+          records.filter((record) => record["step"] === "schedule_ended").map((record) => [record["command"], record["reason"]]);
+        // The open question is a wait: the breakdown is started once.
+        expect(endedIn(before), output(first)).toEqual([[breakdown, "done"]]);
+        const [asked, ...others] = await jsonLines(root, QUESTIONS);
+        expect(others).toEqual([]);
+        expect(asked).toMatchObject({ record: "question", target: id, topic: "need" });
+        const waiting = await scheduleRun(root, ["--json"], refusing.env);
+        expect((JSON.parse(waiting.stdout) as RunDocument).started, output(waiting)).toEqual([]);
+
+        const answer = "Ada, who bills 40 orders a day, sees it on each bill.";
+        const answered = await fx(["question", "answer", String(asked?.["id"]), "--text", answer], root, { FX_ACTOR: "user" });
+        expect(answered.code, output(answered)).toBe(0);
+        expect(lines(await text(root, requestPath))).toContain(answer);
+        const passing = await fakeClaude(join(root, "..", "fake-passing"), [judges(["need-described"]), plans(id), judges(["stories-sized", "mapping-faithful"])]);
+        const second = await scheduleRun(root, ["--json", "--max-starts", "1"], passing.env);
+
+        const steps = await jsonLines(root, STEPS);
+        expect(endedIn(steps.slice(before.length)), output(second)).toEqual([[breakdown, "done"]]);
+        const judged = steps.filter((record) => record["step"] === "need_judged");
+        expect(judged.map((record) => record["result"])).toEqual(["fail", "pass"]);
+        expect(judged[1]?.["need"]).not.toBe(judged[0]?.["need"]);
+        expect(await refusing.prompts()).toHaveLength(1);
+        // The verifier on the Need, the planner, then the verifier on the breakdown.
+        const prompts = await passing.prompts();
+        expect(prompts).toHaveLength(3);
+        expect(prompts[0]).toContain(answer);
+        expect(prompts[1]).toContain(answer);
+        expect(steps.findLast((record) => record["step"] === "breakdown_written")?.["result"]).toBe("pass");
+        expect(steps.map((record) => record["step"])).not.toContain("schedule_resumed");
+      },
+      { verify: "specs, breakdown" },
     );
   });
 });

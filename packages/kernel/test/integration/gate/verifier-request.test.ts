@@ -2,6 +2,10 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { withPlannerRepo } from "../../support/planner-repo.ts";
+import { repoTemplates } from "../../support/prompt-templates.ts";
+import { put } from "../../support/schedule-state.ts";
+import { judges, stepsNamed, STORY_ITEMS as STORY_ITEM_IDS } from "../../support/spec-correct.ts";
 import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
@@ -143,4 +147,55 @@ describe("REQ-076/S-1 fx gate specs judges the lines of Notes", () => {
       }, NOTED);
     }
   });
+});
+
+describe("REQ-076/S-5 fx gate specs on a Need judged before the planner", () => {
+  it("REQ-076/S-5/AC-4 an unchanged Need that passed is not judged again, and a changed one is", async () => {
+    const needRule = (repoTemplates()["rule-need-described"] ?? "").trim();
+    expect(needRule).not.toBe("");
+    await withPlannerRepo(async ({ parent, root }) => {
+      await put(root, ".factory/project.yaml", `${PROJECT}gates:\n  verify: [specs, breakdown]\n`);
+      // The Need passes, then the planner writes nothing: the request keeps its verdict and has no breakdown.
+      const planning = await fakeClaude(join(parent, "fake-planning"), [judges(["need-described"]), {}]);
+      await fx(["spec", "breakdown", "REQ-010"], root, planning.env);
+      const judged = await stepsNamed(root, "need_judged");
+      expect.soft(judged.map((record) => [record["target"], record["result"]])).toEqual([["REQ-010", "pass"]]);
+
+      // The specs of the request, with the same Need.
+      for (const [path, content] of Object.entries(PROJECT_FILES)) if (path.startsWith(`${REQ}/`)) await put(root, path, `${content}\n`);
+      await put(root, `${REQ}/checklists/specs.yaml`, CHECKLIST);
+      const gateStories = async (name: string): Promise<void> => {
+        const stories = await fakeClaude(join(parent, name), [judges(STORY_ITEM_IDS)]);
+        for (const target of ["REQ-010/S-1", "REQ-010/S-2"]) {
+          const gate = await fx(["gate", "specs", target], root, stories.env);
+          expect(gate.code, gate.stdout + gate.stderr).toBe(0);
+        }
+      };
+      await gateStories("fake-stories");
+      const reason = "it does not say who counts";
+      const fake = await fakeClaude(join(parent, "fake-request"), [judges(["scope-covered"]), judges(["need-described", "scope-covered"], "need-described", reason)]);
+
+      const kept = await fx(["gate", "specs", "REQ-010"], root, fake.env);
+
+      expect(kept.code, kept.stdout + kept.stderr).toBe(0);
+      const passed = (await jsonLines(root, GATES)).at(-1);
+      expect(passed).toMatchObject({ target: "REQ-010", stage: "specs", result: "pass" });
+      expect((passed?.["verifier"] as { items?: unknown } | undefined)?.items).toEqual([{ id: "scope-covered", verdict: "pass" }]);
+
+      const request = `${PROJECT_FILES[`${REQ}/request.md`] ?? ""}\n`;
+      await put(root, `${REQ}/request.md`, request.replace("\nNumbers.\n", "\nNumbers, again.\n"));
+      await gateStories("fake-stories-again");
+      const changed = await fx(["gate", "specs", "REQ-010"], root, fake.env);
+
+      expect(changed.code, changed.stdout + changed.stderr).toBe(1);
+      const failed = (await jsonLines(root, GATES)).at(-1);
+      expect(failed).toMatchObject({ target: "REQ-010", stage: "specs", result: "fail" });
+      const problems = (failed?.["problems"] ?? []) as { code: string; message: string }[];
+      expect(problems.map((item) => [item.code, item.message])).toEqual([["VERIFIER_REFUSED", `need-described: ${reason}`]]);
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(2);
+      expect(prompts[0]).not.toContain(needRule);
+      expect(prompts[1]).toContain(needRule);
+    });
+  }, 120_000);
 });

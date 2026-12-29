@@ -65,7 +65,7 @@ function readOptions(args: readonly string[]): { values: Map<string, string[]>; 
   return { values, problems };
 }
 
-function needProblems(need: string): Problem[] {
+export function needProblems(need: string): Problem[] {
   if (need.trim() === "") return [refused("the need is empty")];
   const lines = need.split("\n");
   const problems: Problem[] = [];

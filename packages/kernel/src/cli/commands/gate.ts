@@ -21,6 +21,7 @@ import { readDossier } from "../../spec/dossier.ts";
 import { parseSpecText, type Problem } from "../../spec/read.ts";
 import { readGateVerify } from "../../story/config.ts";
 import { skipStep } from "../../story/bug-design.ts";
+import { keptNeed, NEED_ITEM } from "../../story/need.ts";
 import { requestSections } from "../../spec/request-sections.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
@@ -218,7 +219,8 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const checklistText = (await nodeFs.readText(join(root, folder, "checklists", isRequest ? `${stage}.yaml` : `${stage}-${story}.yaml`))) ?? "";
   const security = isRequest && stage === "specs" ? await securityChecklist(root, projectText) : undefined;
   const asked = isRequest && stage === "specs" ? noteItems(mainText, security !== undefined) : [];
-  const items = [...semantic, ...asked];
+  const needPassed = isRequest && stage === "specs" && keptNeed(await readSteps(root), request, mainText)?.result === "pass";
+  const items = [...semantic.filter((item) => !(needPassed && item === NEED_ITEM)), ...asked];
   const parsed = parseSpecText(mainText);
   const cited = parsed.ok ? parsed.file.frontMatter["rules"] : undefined;
   const ids = isPlan ? [...new Set(readPlan(mainText).decisions.flatMap((decision) => decision.cites))].sort() : Array.isArray(cited) ? cited.filter((item): item is string => typeof item === "string") : [];

@@ -1,6 +1,7 @@
 import type { Stage } from "../gate/required-items.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord, RecordedProblem } from "../state/records.ts";
+import { STALE_DESIGN } from "./need.ts";
 import { lineFamily, type Family } from "./notes-lines.ts";
 import { answersOf, nextQuestionId } from "./question.ts";
 import { SCHEDULE_STAGES, type ScheduleStage } from "./schedule.ts";
@@ -97,6 +98,8 @@ export interface StageQuestionInput {
   /** The `Notes` lines a person wrote. */
   readonly persons: readonly string[];
   readonly questions: Records;
+  /** An answer on the Need makes a validated design stale (REQ-076/S-5). */
+  readonly stale?: boolean;
 }
 
 export interface StageQuestion {
@@ -141,7 +144,7 @@ export function stageQuestion(input: StageQuestionInput): StageQuestion | undefi
     agent: "kernel",
     stage,
     topic: need.length > 0 ? "need" : "correction",
-    question: [`The ${stage} of ${request} are refused and no correction run can solve it:`, ...lines].join("\n"),
+    question: [`The ${stage} of ${request} are refused and no correction run can solve it:`, ...lines, ...(need.length > 0 && input.stale === true ? [STALE_DESIGN] : [])].join("\n"),
     recommended:
       need.length > 0
         ? "Answer this question with what the Need lacks; the kernel adds your answer to the Need word for word, so do not edit `## Need` by hand."
