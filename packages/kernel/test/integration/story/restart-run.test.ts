@@ -1,9 +1,10 @@
-import { chmod, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../../../src/measure/record.ts";
 import { checkCostCaps } from "../../../src/measure/caps.ts";
-import { INTEGRATION, moveIntegration, OTHER_TEST_FILE, RESTART_ARGS } from "../../support/integration-commit.ts";
+import { dropSteps, ofStep } from "../../support/adopt-state.ts";
+import { INTEGRATION, moveIntegration, OTHER_TEST_FILE, RESTART_ARGS, RESTART_WAYS } from "../../support/integration-commit.ts";
 import {
   appendLine,
   fakeClaude,
@@ -21,7 +22,7 @@ import {
   withStoryRepo,
   type StoryRepo,
 } from "../../support/story-repo.ts";
-import { run } from "../../support/temp-workspace.ts";
+import { repoRoot, run } from "../../support/temp-workspace.ts";
 import { expectTestsRecord, testFilesAt } from "../../support/tests-record.ts";
 
 const OVERRIDES = ".factory/state/overrides.jsonl";
@@ -219,5 +220,168 @@ describe("REQ-034/S-2 what the live view does not hide", () => {
       const status = await fx(["story", "status", TARGET], repo.root);
       expect(status.stdout).not.toContain("open defect");
     }, CAPPED);
+  });
+});
+
+const PERSON_TEST = "packages/kernel/test/support/person.ts";
+const PERSON_DOC = "docs/p.md";
+const WORKTREE = "REQ-010-S-1";
+
+/** Commits one new file in the story's worktree, as a person would; returns the commit. */
+async function personCommits(worktree: string, message: string, file: string, content: string): Promise<string> {
+  await mkdir(dirname(join(worktree, file)), { recursive: true });
+  await writeFile(join(worktree, file), content);
+  await git(["add", "--", file], worktree);
+  await git(["commit", "-q", "-m", message], worktree);
+  return git(["rev-parse", "HEAD"], worktree);
+}
+
+/** A story with its red recorded, then a person's commit under `test/`, and a developer ready to write the good source. */
+async function personTest(repo: StoryRepo): Promise<{ commit: string; env: Readonly<Record<string, string>> }> {
+  const commit = await personCommits(await redDone(repo), "test: by a person", PERSON_TEST, "export const person = 1;\n");
+  const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+  return { commit, env: fake.env };
+}
+
+/** A story whose red has no record, then a person's commit outside `test/`: no run adopts the red. */
+async function personDoc(repo: StoryRepo): Promise<{ commit: string; env: Readonly<Record<string, string>> }> {
+  const worktree = await redDone(repo);
+  await dropSteps(repo.root, ["red"]);
+  const commit = await personCommits(worktree, "docs: by a person", PERSON_DOC, "A person's page.\n");
+  const fake = await fakeClaude(join(repo.root, "..", "fake-none"), [{ exit: 1 }]);
+  return { commit, env: fake.env };
+}
+
+/** Runs a command that must exit with 1; returns its output. */
+async function stops(repo: StoryRepo, args: readonly string[], env: Readonly<Record<string, string>>): Promise<string> {
+  const result = await fx(args, repo.root, env);
+  expect(result.code, result.stdout + result.stderr).toBe(1);
+  return result.stdout + result.stderr;
+}
+
+async function backupTags(root: string): Promise<string[]> {
+  return (await git(["tag", "--list", "backup/*"], root)).split("\n").filter((tag) => tag !== "");
+}
+
+async function storyBranchExists(root: string): Promise<boolean> {
+  return (await run("git", ["rev-parse", "-q", "--verify", `refs/heads/${STORY_BRANCH}`], root)).code === 0;
+}
+
+/** Runs the restarted story to its landing with a new test author and a new developer, and checks that `file` did not land. */
+async function landsWithout(repo: StoryRepo, file: string): Promise<void> {
+  await runToLanding(repo);
+  const calls = await jsonLines(join(repo.root, "..", "fake-again"), "claude-calls.jsonl");
+  expect(calls.filter((call) => "prompt" in call)).toHaveLength(2);
+  const landed = (await git(["ls-tree", "-r", "--name-only", INTEGRATION], repo.root)).split("\n");
+  expect(landed).toContain(MATH_FILE);
+  expect(landed).not.toContain(file);
+}
+
+const RUN = ["story", "run", TARGET] as const;
+
+describe("REQ-078/S-1 a person restarts a blocked story", () => {
+  it("REQ-078/S-1/AC-3 drops a person's commit under test/, once, after every refused attempt wrote nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const { commit, env } = await personTest(repo);
+      const worktree = join(repo.worktrees, WORKTREE);
+      expect(await stops(repo, RUN, env)).toContain("TEST_ADDED");
+      expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "test_tampering" }]);
+      expect(await stops(repo, RUN, env)).toContain("DEFECT_OPEN");
+      expect(await ofStep(repo.root, "restarted")).toEqual([]);
+
+      const args = ["story", "restart", TARGET, "--reason", "drop the commit of a person", "--cause", "test"];
+      const records = await Promise.all(RECORDS.map((file) => text(repo.root, file)));
+      const uncommitted = await stops(repo, args, {});
+      expect(uncommitted).toContain("STORY_UNCOMMITTED");
+      expect(uncommitted).toContain(MATH_FILE);
+      expect(uncommitted).toContain("git reset --hard and git clean -fd in ");
+      expect(uncommitted).toContain(worktree);
+      await git(["reset", "--hard"], worktree);
+      await git(["clean", "-fd"], worktree);
+      expect(await stops(repo, args, { FX_AGENT_RUN: "1" })).toContain("ACTOR_AGENT_RUN");
+      expect(await stops(repo, args, { FX_ACTOR: "" })).toContain("ACTOR_MISSING");
+      expect(await Promise.all(RECORDS.map((file) => text(repo.root, file)))).toEqual(records);
+      expect(await backupTags(repo.root)).toEqual([]);
+
+      const integration = await git(["rev-parse", INTEGRATION], repo.root);
+      const result = await fx(args, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(`restarted ${TARGET}`);
+      expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(integration);
+      const tag = `backup/REQ-010-S-1-${commit.slice(0, 7)}`;
+      expect(await git(["rev-parse", tag], repo.root)).toBe(commit);
+      expect(await storyBranchExists(repo.root)).toBe(false);
+
+      await landsWithout(repo, PERSON_TEST);
+      expect(await ofStep(repo.root, "restarted")).toMatchObject([{ cause: "test", from: commit, backup: tag }]);
+      const overrides = (await jsonLines(repo.root, OVERRIDES)).filter((row) => row["target"] === TARGET);
+      expect(overrides).toMatchObject([{ actor: "user", cause: "test", problems: [{ code: "TEST_ADDED" }] }]);
+      expect(await backupTags(repo.root)).toEqual([tag]);
+    });
+  });
+
+  it("REQ-078/S-1/AC-4 drops a person's commit that the adoption refused, which a retry does not", async () => {
+    await withStoryRepo(async (repo) => {
+      const { commit, env } = await personDoc(repo);
+      expect(await stops(repo, RUN, env)).toContain("STORY_BRANCH_MOVED");
+      const retry = await fx(["story", "retry", TARGET, "--reason", "try the same run again", "--cause", "code"], repo.root);
+      expect(retry.code, retry.stdout + retry.stderr).toBe(0);
+      expect(await stops(repo, RUN, env)).toContain("STORY_BRANCH_MOVED");
+
+      const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await git(["show", `backup/REQ-010-S-1-${commit.slice(0, 7)}:${PERSON_DOC}`], repo.root)).toBe("A person's page.");
+      expect(await storyBranchExists(repo.root)).toBe(false);
+
+      expect(await ofStep(repo.root, "red")).toEqual([]);
+      await landsWithout(repo, PERSON_DOC);
+      expect(await ofStep(repo.root, "red")).toHaveLength(1);
+    });
+  });
+
+  it("REQ-078/S-1/AC-5 names both ways for the two defects, and only the retry for a stuck one", async () => {
+    for (const [code, blocked] of [["TEST_ADDED", personTest], ["STORY_BRANCH_MOVED", personDoc]] as const) {
+      await withStoryRepo(async (repo) => {
+        const { env } = await blocked(repo);
+        const first = (await stops(repo, RUN, env)).split("\n").filter((row) => row.includes(code));
+        expect(first).not.toHaveLength(0);
+        for (const row of first) expect(row).toContain(`; ${RESTART_WAYS}`);
+        const second = (await stops(repo, RUN, env)).split("\n").find((row) => row.includes("DEFECT_OPEN"));
+        expect(second).toContain(`; ${RESTART_WAYS}`);
+        // The record keeps the problem alone.
+        const defects = await ofStep(repo.root, "defect");
+        expect(defects).toHaveLength(1);
+        expect(JSON.stringify(defects)).not.toContain("fx story restart");
+      });
+    }
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "defect", kind: "stuck", problems: [] });
+      const row = (await stops(repo, RUN, {})).split("\n").find((item) => item.includes("DEFECT_OPEN"));
+      expect(row).toContain("fx story retry");
+      expect(row).not.toContain("fx story restart");
+    });
+    const paragraphs = (await readFile(join(repoRoot, "docs", "kernel", "fx-commands.md"), "utf8")).split(/\n\s*\n/);
+    expect(paragraphs.filter((item) => ["fx story restart", "branch_moved", "test_tampering"].every((word) => item.includes(word)))).not.toHaveLength(0);
+  });
+
+  it("REQ-078/S-1/AC-4 records a second restart from the same story tip and ends its defect", async () => {
+    await withStoryRepo(async (repo) => {
+      for (const attempt of [1, 2]) {
+        const { env } = await personDoc(repo);
+        const tip = await git(["rev-parse", INTEGRATION], repo.root);
+        expect(await stops(repo, RUN, env), `attempt ${String(attempt)}`).toContain("STORY_BRANCH_MOVED");
+        // The person takes every commit off the branch: both restarts start from the integration tip.
+        await git(["reset", "-q", "--hard", INTEGRATION], join(repo.worktrees, WORKTREE));
+        const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        expect(result.stdout, `attempt ${String(attempt)}`).not.toContain("(finished)");
+        const records = await ofStep(repo.root, "restarted");
+        expect(records).toHaveLength(attempt);
+        expect(records.at(-1)).toMatchObject({ from: tip, integration: tip });
+        expect(await storyBranchExists(repo.root)).toBe(false);
+      }
+      await landsWithout(repo, PERSON_DOC);
+    });
   });
 });

@@ -9,6 +9,7 @@ import { checkProblems, testCheckProblems } from "../story/green.ts";
 import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, refusedProofs, roundResults, roundTestEdits, type FindingProof, type FixRoundPlan, type RoundTestEdits, type TestRef } from "../story/fix.ts";
 import { recordMessage, type RoundFacts } from "../story/adopt.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
+import { withRestartWays } from "../story/restart.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
 import { testTitles } from "../check/coverage.ts";
@@ -193,7 +194,7 @@ async function resumeRound(context: StoryContext, clock: Clock, findings: readon
   const tampering = await checkIntegrity(context);
   if (tampering.length > 0) {
     await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "test_tampering", problems: tampering.map((item) => recorded(item)) });
-    return { ok: false, problems: tampering };
+    return { ok: false, problems: withRestartWays(tampering, "test_tampering", target, names.integrationBranch) };
   }
   const replays = await replayAll(findings, worktree, root);
   const open = findings.filter((item, index) => {

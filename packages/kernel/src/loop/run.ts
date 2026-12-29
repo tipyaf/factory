@@ -8,6 +8,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { planRetry, storyBodyChanged } from "../story/retry.ts";
 import { openDispute } from "../story/dispute.ts";
 import { answersOf } from "../story/question.ts";
+import { restartSuffix } from "../story/restart.ts";
 import { nextAfterGreen, openDefect, type AnswerRecord, pausedUntil, planRun } from "../story/run.ts";
 import { currentReview, reviewClosed } from "../story/review.ts";
 import { hasStep, liveSteps, type StepRecord } from "../story/steps.ts";
@@ -45,8 +46,8 @@ export async function readAnswers(root: string): Promise<AnswerRecord[]> {
   return answersOf(parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, QUESTIONS_FILE))) ?? ""));
 }
 
-function defectProblems(target: string, defect: StepRecord): Problem[] {
-  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>" --cause <code|test|spec|environment|kernel>`;
+function defectProblems(target: string, defect: StepRecord, integrationBranch: string): Problem[] {
+  const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>" --cause <code|test|spec|environment|kernel>${restartSuffix(defect.kind, target, integrationBranch)}`;
   return [problem("DEFECT_OPEN", message, 1)];
 }
 
@@ -82,7 +83,7 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const until = pausedUntil(steps, target, clock());
   if (until !== undefined) return stop([problem("STORY_PAUSED", `${target} is paused by the usage limit until ${until}`, 1)]);
   const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
-  if (defect !== undefined) return stop(defectProblems(target, defect));
+  if (defect !== undefined) return stop(defectProblems(target, defect, context.names.integrationBranch));
   if (moved.length > 0) return stop(await appendDefect(context, clock, "branch_moved", moved));
   const start = await startStory(context, clock);
   entries.push({ name: "start", outcome: start });
