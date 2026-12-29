@@ -17,9 +17,9 @@ The story loop commits, records and lands the work of agents. It takes some comm
 The sandbox is configured to refuse a commit by an agent (`story/sandbox.ts` denies writes to the main checkout). No real agent was run to measure it. These controls are the second barrier, and today the only one against a commit made by a person or a tool.
 
 ## Scope
-- A person restarts a story that a moved branch or a changed test blocks, and the messages say how to drop or keep the work
-- A story does not land, and no agent is paid, on a commit that changes a path that its author may not write
-- A commit made by a run of the test author, the developer or the reviewer in a story is undone, and a branch that the run moved is reported, however the run ended
+- A person restarts a story that a moved branch, a changed test or a refused landing blocks, no commit is lost, and the messages say how to drop or keep the work
+- A story does not land, and no agent is paid, on a commit that changes a path that its author may not write, and the landing merges exactly the commit that it judged
+- A commit made by a run of the test author, the developer or the reviewer in a story is undone, a branch that the run moved is reported, however the run ended, and no test author runs on test files that differ from the recorded ones
 - Only a commit that the kernel recorded before it made it is adopted as the kernel's
 
 ## Out of scope
@@ -27,12 +27,13 @@ The sandbox is configured to refuse a commit by an agent (`story/sandbox.ts` den
 - The agent runs outside the story branch: the acceptance fix, the spec writer, the architect, the planner and the designer.
 - The run of the verifier that diagnoses a defect: its commit is already undone.
 - A commit that a person puts on the integration branch or on `main`. The review of the pull request judges it.
+- A commit inside the developer's paths made after the review: the landing runs its tests and rules, no story reviewer reads it, the pull request review does.
 - A process of the same user outside the sandbox: it can write the state records and `main` itself.
 
 ## Stories
 - S-1 — A person restarts a story blocked by a moved branch or a changed test
 - S-2 — A story does not land on a commit that changes a path its author may not write
-- S-3 — A commit made during an agent run is undone, however the run ends
+- S-3 — A commit made during an agent run is undone, and no test author runs on changed tests
 - S-4 — Only a commit that the kernel recorded is adopted as the kernel's
 
 ## Notes
