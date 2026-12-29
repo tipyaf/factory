@@ -67,13 +67,23 @@ export function withRestartWays(problems: readonly Problem[], kind: DefectKind, 
   return problems.map((item) => ({ ...item, message: `${item.message}${suffix}` }));
 }
 
-/** The worktrees of `git worktree list --porcelain`, with the branch each holds. Pure. */
-export function parseWorktrees(porcelain: string): { readonly path: string; readonly branch: string | undefined }[] {
+export interface Worktree {
+  readonly path: string;
+  readonly head: string | undefined;
+  /** `undefined` when the `HEAD` is detached. */
+  readonly branch: string | undefined;
+}
+
+/** The worktrees of `git worktree list --porcelain`. Pure. */
+export function parseWorktrees(porcelain: string): Worktree[] {
   return porcelain
     .split("\n\n")
-    .map((block) => block.split("\n"))
-    .map((lines) => ({ path: lines.find((line) => line.startsWith("worktree "))?.slice("worktree ".length), branch: lines.find((line) => line.startsWith("branch "))?.slice("branch ".length) }))
-    .filter((entry): entry is { path: string; branch: string | undefined } => entry.path !== undefined && entry.path !== "");
+    .map((block) => {
+      const lines = block.split("\n");
+      const value = (key: string): string | undefined => lines.find((line) => line.startsWith(`${key} `))?.slice(key.length + 1);
+      return { path: value("worktree"), head: value("HEAD"), branch: value("branch") };
+    })
+    .filter((entry): entry is Worktree => entry.path !== undefined && entry.path !== "");
 }
 
 /** The paths of `git status --porcelain` output. Pure. */
@@ -131,7 +141,9 @@ export function planRestart(input: RestartInput): RestartPlan {
   const { at, level, target, by, storyTip, steps, actor } = input;
   const reason = input.reason.trim();
   const tag = storyTip === undefined ? undefined : backupTag(target, storyTip);
-  const resume = storyTip !== undefined && steps.findLast((record) => record.target === target && record.step === "restarted")?.from === storyTip;
+  // a cut restart is the story's last record: a later attempt can stand at the same tip
+  const last = steps.findLast((record) => record.target === target);
+  const resume = storyTip !== undefined && last?.step === "restarted" && last.from === storyTip;
   const headTag = input.detached === undefined ? undefined : headTagOf(target, input.detached.commit);
   const defect = openDefect(steps, input.overrides, target);
   const blocked = endedByRestart(defect?.kind);

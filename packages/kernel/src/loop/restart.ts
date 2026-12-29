@@ -26,13 +26,6 @@ async function real(path: string): Promise<string> {
   return realpath(path).catch(() => path);
 }
 
-/** The commit of a worktree `HEAD` that is on no branch and that the story tip does not hold. */
-async function looseHead(worktree: string, storyTip: string): Promise<string | undefined> {
-  if ((await git(["symbolic-ref", "-q", "HEAD"], worktree)).code === 0) return undefined;
-  const head = (await git(["rev-parse", "HEAD"], worktree)).stdout.trim();
-  return (await git(["merge-base", "--is-ancestor", head, storyTip], worktree)).code === 0 ? undefined : head;
-}
-
 /** `fx story restart`: puts the story branch aside in a tag, records it, and removes the branch and its worktree (REQ-034/S-2). */
 export async function restartStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor): Promise<RestartOutcome> {
   const { root, target, names, config } = context;
@@ -53,9 +46,13 @@ export async function restartStory(context: StoryContext, reason: string, cause:
   const worktrees = parseWorktrees((await git(["worktree", "list", "--porcelain"], root)).stdout);
   const registered = await Promise.all(worktrees.map(async (entry) => ({ ...entry, path: await real(entry.path) })));
   const checkedOutElsewhere = registered.filter((entry) => entry.branch === storyRef && entry.path !== ownWorktree).map((entry) => entry.path);
-  const hasWorktree = registered.some((entry) => entry.path === ownWorktree);
+  const own = registered.find((entry) => entry.path === ownWorktree);
+  const hasWorktree = own !== undefined;
   const present = hasWorktree && (await exists(names.worktree));
-  const head = present && storyTip !== undefined ? await looseHead(names.worktree, storyTip) : undefined;
+  // git still lists the `HEAD` of a worktree whose folder is gone
+  const loose = own?.branch === undefined ? own?.head : undefined;
+  const held = loose !== undefined && storyTip !== undefined && (await git(["merge-base", "--is-ancestor", loose, storyTip], root)).code === 0;
+  const head = storyTip === undefined || held ? undefined : loose;
   const detached = head === undefined ? undefined : { commit: head, tagAt: await tipOf(`refs/tags/${backupTag(target, head)}-head`) };
   const uncommitted = present ? changedPaths((await git(["status", "--porcelain", "--untracked-files=all"], names.worktree)).stdout) : [];
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
