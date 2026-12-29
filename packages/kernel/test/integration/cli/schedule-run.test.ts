@@ -457,6 +457,35 @@ describe("fx schedule run on a request made by fx request new", () => {
       expect(await git(["rev-parse", "main"], root)).toBe(main);
     });
   });
+
+  it("REQ-076/S-3/AC-4 a W3 bug refused before and by the verifier passes its specs gate with no hand edit", { timeout: 180_000 }, async () => {
+    await withNewBug(
+      async ({ root, id, requestPath, fake }) => {
+        const main = await git(["rev-parse", "main"], root);
+
+        const result = await scheduleRun(root, ["--json", "--max-starts", "3"], fake.env);
+
+        const steps = await jsonLines(root, STEPS);
+        const ended = steps.filter((record) => record["step"] === "schedule_ended");
+        expect(ended.map((record) => [record["command"], record["reason"]]), output(result)).toEqual([
+          [["spec", "breakdown", id], "done"],
+          [["spec", "architect", id], "done"],
+          [["spec", "write", id], "done"],
+        ]);
+        const corrections = steps.filter((record) => record["step"] === "spec_correction");
+        expect(corrections.map((record) => [record["target"], record["stage"], record["round"]])).toEqual([
+          [id, "specs", 1],
+          [id, "specs", 2],
+        ]);
+        const gate = (await jsonLines(root, GATES)).findLast((record) => record["stage"] === "specs" && record["target"] === id);
+        expect(gate?.["result"], JSON.stringify(gate)).toBe("pass");
+        expect(lines(await text(root, requestPath))).toContain(NO_PROBE_LINE);
+        expect(steps.map((record) => record["step"])).not.toContain("schedule_resumed");
+        expect(await git(["rev-parse", "main"], root)).toBe(main);
+      },
+      { refusals: true },
+    );
+  });
 });
 
 /** Both stories changed since their gate, so the plan starts `fx gate specs`; then a scheduler that ended, and `steps.jsonl` emptied. */

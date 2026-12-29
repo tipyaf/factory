@@ -56,30 +56,31 @@ const REFUSALS: readonly Refusal[] = [
 
 const HEADERS: Readonly<Record<string, string>> = { AC_NUMBERING: "SPEC_WRITE_INVALID", CHECKLIST_TARGET: "SPEC_WRITE_INVALID" };
 
+/** The first run and its two correction rounds (REQ-076/S-3): the stand-in writer makes the same mistake each time. */
+const RUNS = 3;
+
 describe("REQ-028/S-5 an invalid output, a stray write or a rewritten request copies nothing", () => {
   it("REQ-028/S-5/AC-4 each refused run exits 1, copies nothing, records its problems and removes its worktree", async () => {
-    await withSpecRepo(async (repo) => {
-      const fake = await fakeClaude(
-        join(repo.parent, "fake"),
-        REFUSALS.map((refusal) => refusal.run),
-      );
-      for (const [index, refusal] of REFUSALS.entries()) {
+    // One repository per refusal: the rounds are counted from the records of the request.
+    for (const refusal of REFUSALS) {
+      await withSpecRepo(async (repo) => {
+        const fake = await fakeClaude(join(repo.parent, "fake"), [refusal.run]);
         const result = await fx(["spec", "write", "REQ-010"], repo.root, fake.env);
         if (!DARWIN) {
-          await expectPlatformRefusal(repo, result, fake, index + 1);
-          continue;
+          await expectPlatformRefusal(repo, result, fake, 1);
+          return;
         }
         const printed = output(result);
         expect(result.code, `${refusal.name}\n${printed}`).toBe(1);
-        expect(await fake.prompts(), refusal.name).toHaveLength(index + 1);
+        expect(await fake.prompts(), refusal.name).toHaveLength(RUNS);
         expect(printed, refusal.name).toContain(HEADERS[refusal.code] ?? refusal.code);
         if (typeof refusal.printed === "string") expect(printed, refusal.name).toContain(refusal.printed);
         else expect(printed, refusal.name).toMatch(refusal.printed);
         await expectNothingCopied(repo.root);
         expect(await exists(join(repo.root, STRAY)), refusal.name).toBe(false);
-        expect(await expectFailRecord(repo.root, index + 1, printed), refusal.name).toContain(refusal.code);
+        expect(await expectFailRecord(repo.root, RUNS, printed), refusal.name).toContain(refusal.code);
         await expectCleanedUp(repo);
-      }
-    });
+      });
+    }
   }, 300_000);
 });
