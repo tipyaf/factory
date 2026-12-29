@@ -26,7 +26,10 @@ describe("refusals", () => {
   });
 
   it.each(CHECKS.map(({ name }) => name))("refuses a code pull request without the check %s", (name) => {
-    expect(refusals(pull({ statusCheckRollup: CHECKS.filter((check) => check.name !== name) }))).toEqual([`check missing: ${name}`]);
+    const facts = pull({ statusCheckRollup: CHECKS.filter((check) => check.name !== name) });
+    expect(refusals(facts)).toEqual([`check missing: ${name}`]);
+    // A `pass` of the review gate asks for no report, and still asks for every check.
+    expect(refusals({ ...facts, reviewGate: { answer: "pass", why: "GO" }, reviews: [] })).toEqual([`check missing: ${name}`]);
   });
 
   it.each(["CANCELLED", "FAILURE", "SKIPPED", "NEUTRAL", "TIMED_OUT", "STALE"])("refuses a check that ended %s, on code and on docs", (conclusion) => {
