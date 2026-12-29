@@ -1,6 +1,6 @@
 # The checks `fx box ci` runs, in this order, after the install, and the branches it checks. It reads this file from `main` only.
 # This file fixes which commands run; the scripts, tests and configs they run are the commit's, as in hosted CI (REQ-048).
-# `checks`: the commands of the jobs `lint`, `unit` and `integration` of .github/workflows/ci.yml after their install step,
+# `checks`: the commands the jobs `lint`, `unit` and `integration` of .github/workflows/ci.yml run for a change of code after their install step,
 # except `pnpm test:box` for their tests, the commands of `pnpm test:linux` (host tests stay on the hosted job, REQ-048 S-1 AC-3),
 # then `sast`, which hosted CI does not run: it does
 # not download Opengrep, and CodeQL runs there while the repository is public (REQ-062).

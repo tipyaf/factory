@@ -1,7 +1,8 @@
 /**
  * Which integration test files need macOS (scripts/macos-integration-tests.txt) and the rules that keep the list right.
- * CI runs the files outside the list on Linux for every pull request. The files in the list run on macOS locally before a
- * merge of code (`pnpm test:macos`), and by hand in macos.yml, so each file belongs to exactly one of the two sets.
+ * CI runs the files outside the list on Linux for every pull request of code (a pull request of documents runs less:
+ * docs/kernel/code-quality.md). The files in the list run on macOS locally before a merge of code (`pnpm test:macos`), and
+ * by hand in macos.yml, so each file belongs to exactly one of the two sets.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
