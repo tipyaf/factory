@@ -203,13 +203,13 @@ With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checko
 
 An entry starts at a line that begins with a UTC time `YYYY-MM-DDTHH:MMZ` or `YYYY-MM-DDTHH:MM:SSZ` and holds the lines up to the next such line; the lines before the first entry are the header.
 
-With `--apply`, when an entry is older than the delay, the file is renamed to `<file>.<YYYYMMDDTHHMMSSZ>.archive` beside it, so the archive holds every byte. The file is then opened for appending, with its old mode, and gets the header, a line that names the archive and the entries not older than the delay. Nothing is truncated: a writer that makes the file again meanwhile keeps its lines, and one that holds the old file open writes into the archive. No archive is removed.
+With `--apply`, when an entry is older than the delay, the file is renamed to `<file>.<YYYYMMDDTHHMMSSZ>.archive` beside it, so the archive holds every byte. The file is then opened for appending, with its old mode, and gets the header, a line that names the archive and the entries not older than the delay. A link made at `<file>` meanwhile is not followed: the run is refused and the archive keeps every entry. Nothing is truncated: a writer that makes the file again meanwhile keeps its lines, and one that holds the old file open writes into the archive. No archive is removed.
 
 `--json` prints `{ counts }`, `{ archive }` with `--apply` (`null` when nothing moved), or `{ problems }`.
 
 | Code (exit 1) | Cause |
 |---|---|
-| `CLEAN_LOG_REFUSED` | The path is not a regular file, is a link or lies under a `.factory` folder; the file has no entry; or the archive name is taken. |
+| `CLEAN_LOG_REFUSED` | The path is not a regular file, is a link or lies under a `.factory` folder; the file has no entry; the archive name is taken; or a link was made at the path during the move. |
 | `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
 
 ## `fx context`

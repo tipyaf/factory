@@ -1,4 +1,5 @@
-import { lstat, open, readFile, realpath, rename } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readFile, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { archiveName, keptContent, splitLog, targetRefusal, type LogSplit, type LogTarget } from "../story/clean-log.ts";
 
@@ -12,6 +13,8 @@ export type LogRead =
 
 // One character per byte, so that a log that is not UTF-8 keeps every byte.
 const BYTES = "latin1";
+
+const APPEND_NO_LINK = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
 
 async function statOf(path: string): Promise<{ readonly kind: LogTarget["kind"]; readonly mode: number }> {
   try {
@@ -35,6 +38,29 @@ export async function readLog(input: { readonly file: string; readonly now: stri
   return split === null ? { ok: false, reason: "the file has no entry" } : { ok: true, split, mode };
 }
 
+/** Renames the file to the archive; false when that name is taken. */
+async function renameToArchive(file: string, archive: string): Promise<boolean> {
+  // `rename` replaces what is there, so the name is first taken by an exclusive create
+  try {
+    await (await open(archive, "wx")).close();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    await rename(file, archive);
+  } catch (error) {
+    await rm(archive);
+    throw error;
+  }
+  return true;
+}
+
+// One write where the system allows it: `writeFile` splits a large content, and another append could land inside an entry.
+async function appendWhole(handle: FileHandle, content: Buffer): Promise<void> {
+  for (let done = 0; done < content.length; ) done += (await handle.write(content, done)).bytesWritten;
+}
+
 /** `afterRename` runs between the rename and the write; the command gives none. */
 export async function moveLog(input: {
   readonly file: string;
@@ -47,17 +73,21 @@ export async function moveLog(input: {
   if (!read.ok) return read;
   if (read.split.counts.old === 0) return { ok: true, archive: null };
   const archive = archiveName(file, now);
-  // `rename` would replace an archive of that name
-  if ((await statOf(archive)).kind !== "missing") return { ok: false, reason: `the archive ${archive} is already there` };
-  await rename(file, archive);
+  if (!(await renameToArchive(file, archive))) return { ok: false, reason: `the archive ${archive} is already there` };
   await input.afterRename?.();
   const name = Buffer.from(basename(archive)).toString(BYTES);
   const content = keptContent(await readFile(archive, BYTES), name, now, keepDays);
   // appending keeps the lines of a writer that made the file again
-  const handle = await open(file, "a", read.mode);
+  let handle: FileHandle;
+  try {
+    handle = await open(file, APPEND_NO_LINK, read.mode);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ELOOP") throw error;
+    return { ok: false, reason: `a link was made at the path meanwhile; every entry is in ${archive}` };
+  }
   try {
     await handle.chmod(read.mode);
-    await handle.writeFile(content, BYTES);
+    await appendWhole(handle, Buffer.from(content, BYTES));
   } finally {
     await handle.close();
   }
