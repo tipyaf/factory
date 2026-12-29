@@ -15,6 +15,9 @@ const SECURITY_CHECKLIST = "docs/security.md";
 
 export { NO_PROBE_LINE, SECURITY_LINE };
 
+/** Why the verifier refuses S-1. */
+export const REFUSAL_REASON = "AC-1 cannot be checked";
+
 const STORY_CHECKLIST = `${REQ}/checklists/specs-S-1.yaml`;
 
 /** One story, the one of `planText`. */
@@ -34,6 +37,18 @@ function filesOf(id: string, files: Readonly<Record<string, string>>): Record<st
   return Object.fromEntries(Object.entries(files).map(([path, content]) => [path.replaceAll("REQ-010", id), content.replaceAll("REQ-010", id)]));
 }
 
+const STORY_TEXT = `${PROJECT_FILES[STORY] ?? ""}\n`;
+
+/** A correction run that adds `sentence` to the story S-1 of the request `id`. */
+function corrects(id: string, sentence: string): FakeRun {
+  return { write: filesOf(id, { [STORY]: STORY_TEXT.replace("## Acceptance criteria\n", `${sentence}\n## Acceptance criteria\n`) }), force: true };
+}
+
+/** The stand-ins once a person answered (REQ-076/S-4): one correction run, then a verifier that passes every item. */
+export function passingAfterAnswer({ root, id }: NewBug): Promise<FakeClaude> {
+  return fakeClaude(join(root, "..", "fake-answered"), [corrects(id, "Half of 8 is 4."), judges(STORY_ITEMS), judges([...REQUEST_ITEMS, ...LINE_ITEMS])]);
+}
+
 /** A project whose component has no screen and whose verifier judges `specs`, committed. */
 async function configure(root: string): Promise<void> {
   const project = (PROJECT_FILES[PROJECT] ?? "").replace("    path: packages/kernel\n", "    path: packages/kernel\n    has_screens: false\n");
@@ -46,9 +61,10 @@ async function configure(root: string): Promise<void> {
 
 /**
  * Makes the project and the request, and gives them to `fn`; removes everything afterwards. With `refusals`, the spec
- * writer first leaves the probe line out and the verifier first refuses S-1 (REQ-076/S-3): each is corrected in one run.
+ * writer first leaves the probe line out and the verifier first refuses S-1 (REQ-076/S-3): each is corrected in one run. With
+ * `asks`, the verifier refuses S-1 each time, after both correction rounds too (REQ-076/S-4).
  */
-export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals = false }: { readonly refusals?: boolean } = {}): Promise<void> {
+export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals = false, asks = false }: { readonly refusals?: boolean; readonly asks?: boolean } = {}): Promise<void> {
   await withArchitectRepo(async ({ parent, root }) => {
     await rm(join(root, REQ), { recursive: true });
     await configure(root);
@@ -63,12 +79,13 @@ export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals 
     const before = await text(root, requestPath);
     const oneLine = `${before.replace("None yet.", "- S-1 — Double and half")}\n## Notes\n${SECURITY_LINE}\n`;
     const written = `${oneLine}${NO_PROBE_LINE}\n`;
-    const story = `${PROJECT_FILES[STORY] ?? ""}\n`;
+    const refuse = judges(STORY_ITEMS, "ac-verifiable", REFUSAL_REASON);
     const corrections: readonly FakeRun[] = [
       { write: { [requestPath]: written }, force: true },
-      judges(STORY_ITEMS, "ac-verifiable", "AC-1 cannot be checked"),
-      { write: filesOf(id, { [STORY]: story.replace("## Acceptance criteria\n", "Half of 4 is 2.\n## Acceptance criteria\n") }), force: true },
+      refuse,
+      corrects(id, "Half of 4 is 2."),
     ];
+    const passes: readonly FakeRun[] = [judges(STORY_ITEMS), judges([...REQUEST_ITEMS, ...LINE_ITEMS])];
     const plan = planText().replace("(cites: P-1)", "(cites: CODE-004)");
     const fake = await fakeClaude(join(parent, "fake"), [
       { write: filesOf(id, { [BREAKDOWN]: BREAKDOWN_TEXT, [BREAKDOWN_CHECKLIST]: breakdownChecklist() }) },
@@ -76,7 +93,7 @@ export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals 
       {
         write: {
           ...filesOf(id, {
-            [STORY]: story,
+            [STORY]: STORY_TEXT,
             [STORY_CHECKLIST]: `${PROJECT_FILES[STORY_CHECKLIST] ?? ""}\n`,
             [`${REQ}/checklists/specs.yaml`]: requestChecklist(),
           }),
@@ -84,8 +101,7 @@ export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals 
         },
       },
       ...(refusals ? corrections : []),
-      judges(STORY_ITEMS),
-      judges([...REQUEST_ITEMS, ...LINE_ITEMS]),
+      ...(asks ? [refuse, corrects(id, "Half of 4 is 2."), refuse, corrects(id, "Half of 6 is 3."), refuse] : passes),
     ]);
     await fn({ root, id, requestPath, fake });
   }, null);
