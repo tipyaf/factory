@@ -364,4 +364,24 @@ describe("REQ-078/S-1 a person restarts a blocked story", () => {
     const paragraphs = (await readFile(join(repoRoot, "docs", "kernel", "fx-commands.md"), "utf8")).split(/\n\s*\n/);
     expect(paragraphs.filter((item) => ["fx story restart", "branch_moved", "test_tampering"].every((word) => item.includes(word)))).not.toHaveLength(0);
   });
+
+  it("REQ-078/S-1/AC-4 records a second restart from the same story tip and ends its defect", async () => {
+    await withStoryRepo(async (repo) => {
+      for (const attempt of [1, 2]) {
+        const { env } = await personDoc(repo);
+        const tip = await git(["rev-parse", INTEGRATION], repo.root);
+        expect(await stops(repo, RUN, env), `attempt ${String(attempt)}`).toContain("STORY_BRANCH_MOVED");
+        // The person takes every commit off the branch: both restarts start from the integration tip.
+        await git(["reset", "-q", "--hard", INTEGRATION], join(repo.worktrees, WORKTREE));
+        const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+        expect(result.code, result.stdout + result.stderr).toBe(0);
+        expect(result.stdout, `attempt ${String(attempt)}`).not.toContain("(finished)");
+        const records = await ofStep(repo.root, "restarted");
+        expect(records).toHaveLength(attempt);
+        expect(records.at(-1)).toMatchObject({ from: tip, integration: tip });
+        expect(await storyBranchExists(repo.root)).toBe(false);
+      }
+      await landsWithout(repo, PERSON_DOC);
+    });
+  });
 });

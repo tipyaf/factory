@@ -317,6 +317,16 @@ describe("REQ-078/S-1 fx story restart keeps a commit made on no branch", () => 
       expect(JSON.parse(result.stdout)).toMatchObject({ tag: story.tag, head_tag: story.headTag });
       await expectBothKept(repo, story);
     });
+    // The worktree folder is gone, but git still lists the worktree and its detached HEAD.
+    await withStoryRepo(async (repo) => {
+      const story = await detachedStory(repo);
+      await rm(worktreeOf(repo), { recursive: true });
+      expect(await git(["worktree", "list", "--porcelain"], repo.root)).toContain(`HEAD ${story.head}\ndetached`);
+      const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(story.headTag);
+      await expectBothKept(repo, story);
+    });
   });
 
   it("REQ-078/S-1/AC-6 refuses to restart when the second tag names another commit, and loses nothing", async () => {
