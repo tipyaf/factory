@@ -16,7 +16,12 @@ import { nodeFs } from "../node-fs.ts";
 import { printWarnings, reuseLines } from "./gate.ts";
 import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
-const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn> [--no-gate]\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
+const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn> [--no-gate] [--ask]\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate] [--ask]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
+
+/** The arguments without `--ask`, which `write` reads from its context and which asks nothing of a breakdown (REQ-076/S-4). */
+function withoutAsk(args: readonly string[]): string[] {
+  return args.filter((arg) => arg !== "--ask");
+}
 
 async function amend(base: CommandContext, all: readonly string[]): Promise<number> {
   const trailing = all.at(-1) === "--json";
@@ -55,6 +60,12 @@ async function amend(base: CommandContext, all: readonly string[]): Promise<numb
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }
 
+function lastWriteLine(request: string, outcome: { readonly ok: boolean; readonly amendedFiles: readonly string[]; readonly gates: readonly { readonly target: string }[] }): string {
+  if (!outcome.ok) return `fix the files, then run fx spec amend ${request} --reason "<text>"\n`;
+  if (outcome.amendedFiles.length === 0) return `gated ${request}: nothing to amend\n`;
+  return `amended ${request}: ${String(outcome.amendedFiles.length)} files, re-gated ${outcome.gates.map((record) => record.target).join(", ")}\n`;
+}
+
 async function write(base: CommandContext, all: readonly string[]): Promise<number> {
   const trailing = all.at(-1) === "--json";
   const args = trailing ? all.slice(0, -1) : all;
@@ -73,7 +84,7 @@ async function write(base: CommandContext, all: readonly string[]): Promise<numb
   if (!(await identityAllowed(context, root))) return EXIT.problems;
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
   const clock = (): string => new Date().toISOString();
-  const outcome = noGate ? { ...(await specWrite(root, request, clock)), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await specWriteGated(root, request, clock);
+  const outcome = noGate ? { ...(await specWrite(root, request, clock)), gates: [], gateProblems: [], gated: false, amendedFiles: [] } : await specWriteGated(root, request, clock, base.args.includes("--ask"));
   printWarnings(context, outcome.gates);
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
   const problems = [...copyProblems, ...outcome.gateProblems];
@@ -88,12 +99,12 @@ async function write(base: CommandContext, all: readonly string[]): Promise<numb
     const head = `spec write ${request}: ${String(outcome.stories)} stories written\n`;
     const lines = outcome.gateProblems.map((item) => `${item.path}:${String(item.line)} ${item.code} ${item.message}\n`);
     const gates = outcome.gates.map((record) => `gate specs ${record.target}: ${record.result}\n`);
-    const last = outcome.ok
-      ? `amended ${request}: ${String(outcome.amendedFiles.length)} files, re-gated ${outcome.gates.map((record) => record.target).join(", ")}\n`
-      : `fix the files, then run fx spec amend ${request} --reason "<text>"\n`;
+    const last = lastWriteLine(request, outcome);
     context.stdout([head, ...gates, ...lines, last].join(""));
   }
-  return outcome.ok ? EXIT.ok : EXIT.problems;
+  const asked = "asked" in outcome && outcome.asked;
+  if (asked && !context.json) context.stdout(`a question waits for your answer: fx inbox\n`);
+  return outcome.ok || asked ? EXIT.ok : EXIT.problems;
 }
 
 async function architect(base: CommandContext, all: readonly string[]): Promise<number> {
@@ -194,8 +205,8 @@ export const specCommand: Command = {
   summary: "Check or amend spec files: spec check [request-folder] | spec amend <target> --reason <text>",
   async run(context) {
     if (context.args[0] === "architect") return architect(context, context.args.slice(1));
-    if (context.args[0] === "breakdown") return breakdown(context, context.args.slice(1));
-    if (context.args[0] === "write") return write(context, context.args.slice(1));
+    if (context.args[0] === "breakdown") return breakdown(context, withoutAsk(context.args.slice(1)));
+    if (context.args[0] === "write") return write(context, withoutAsk(context.args.slice(1)));
     if (context.args[0] === "amend") return amend(context, context.args.slice(1));
     const [action, path, ...rest] = context.args;
     if (action !== "check" || rest.length > 0) {

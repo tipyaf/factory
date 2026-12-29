@@ -40,6 +40,10 @@ export interface Facts {
   readonly mainMoved?: boolean;
   /** The integration branch is no longer on the head that was checked, and no pull request is recorded. */
   readonly checkedElsewhere?: boolean;
+  /** No `spec_gated` pass and no amendment followed the writer's specs. */
+  readonly specsPending?: boolean;
+  /** The stages that wait for the answer to a question. */
+  readonly asked?: readonly ScheduleStage[];
 }
 
 export interface Unit {
@@ -50,7 +54,7 @@ export interface Unit {
 }
 
 export type Wait =
-  | { readonly kind: "human"; readonly what: "design validation" | "design session" | "screen answer" }
+  | { readonly kind: "human"; readonly what: "design validation" | "design session" | "screen answer" | "question" }
   | { readonly kind: "failed"; readonly stage: ScheduleStage; readonly target: string }
   | { readonly kind: "merge" };
 
@@ -78,11 +82,11 @@ type CommandKey =
 /** The command of each stage, from the request ID alone (and a story ID where the stage gates one story). */
 export const STAGE_COMMANDS: Readonly<Record<CommandKey, (target: string) => readonly string[]>> = {
   "design:gate": (r) => ["gate", "design", r],
-  "breakdown:make": (r) => ["spec", "breakdown", r],
+  "breakdown:make": (r) => ["spec", "breakdown", r, "--ask"],
   "breakdown:gate": (r) => ["gate", "breakdown", r],
   "architecture:make": (r) => ["spec", "architect", r],
   "architecture:gate": (r) => ["gate", "architecture", r],
-  "specs:make": (r) => ["spec", "write", r],
+  "specs:make": (r) => ["spec", "write", r, "--ask"],
   "specs:gate": (r) => ["gate", "specs", r],
   build: (r) => ["request", "run", r],
   acceptance: (r) => ["request", "accept", r],
@@ -190,7 +194,8 @@ function stageStates(request: string, facts: Facts): { states: Record<ScheduleSt
     design = "skipped";
     reasons.design = screen.reason;
   }
-  const specs = specsState(facts);
+  const found = specsState(facts);
+  const specs = facts.specsPending === true && (found === "done" || found === "skipped") ? "open" : found;
   if (specs === "skipped") reasons.specs = NO_CHECKLIST;
   const { stories } = facts;
   const states: Record<ScheduleStage, StageState> = {
@@ -261,6 +266,10 @@ function stageStanding(request: string, facts: Facts): Standing {
   const base = { request, states, reasons, current };
   if (current === null) return { ...base, unit: null, wait: { kind: "merge" } };
   const state = states[current];
+  if (facts.asked?.includes(current) === true) return { ...base, unit: null, wait: { kind: "human", what: "question" } };
+  if (current === "specs" && facts.specsPending === true) {
+    return { ...base, unit: makeUnit(request, current, STAGE_COMMANDS["specs:make"](request)), wait: null };
+  }
   if (state === "failed") {
     return { ...base, unit: null, wait: { kind: "failed", stage: current, target: failedTarget(request, current, facts) } };
   }
