@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { cleanItems, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
+
+/** An item as the story defines it. */
+interface Item {
+  readonly kind: "worktree" | "story-branch" | "integration-branch";
+  readonly name: string;
+  readonly remove: boolean;
+  readonly reason: string;
+}
+
+function judge(facts: CleanFacts): readonly Item[] {
+  return cleanItems(facts);
+}
+
+const STORY = "fx/REQ-010/S-1";
+const OTHER = "fx/REQ-010/S-2";
+const INTEGRATION = "fx/REQ-010/integration";
+
+/** A branch that may go: the remote main branch holds it and its request. */
+function branch(name: string, change: Partial<BranchFacts> = {}): BranchFacts {
+  return { name, tip: "a".repeat(40), landed: name !== INTEGRATION, inMain: true, requestLanded: true, ...change };
+}
+
+/** A worktree of `/r.worktrees` that nothing keeps. */
+function worktree(folder: string, held: string | null, change: Partial<WorktreeFacts> = {}): WorktreeFacts {
+  return { path: `/r.worktrees/${folder}`, branch: held, headInMain: true, underWorktrees: true, keeps: [], reflogOnly: [], ...change };
+}
+
+function namesOf(items: readonly Item[], remove: boolean): string[] {
+  return items.filter((item) => item.remove === remove).map((item) => item.name).sort();
+}
+
+function worktreeItem(items: readonly Item[], folder: string): Item | undefined {
+  return items.find((item) => item.kind === "worktree" && item.name.endsWith(folder));
+}
+
+describe("cleanItems", () => {
+  it("REQ-080/S-1/AC-4 keeps, with a reason, each branch that the remote main branch does not hold, and its integration branch", () => {
+    const cases: Readonly<Record<string, CleanFacts>> = {
+      "a commit after the merge": { branches: [branch(STORY, { landed: false, inMain: false }), branch(INTEGRATION)], worktrees: [] },
+      "merges that M does not have": {
+        branches: [branch(STORY, { landed: false, inMain: false, requestLanded: false }), branch(INTEGRATION, { inMain: false, requestLanded: false })],
+        worktrees: [],
+      },
+      "at the tip of M with no merge": {
+        branches: [branch(STORY, { landed: false, requestLanded: false }), branch(INTEGRATION, { requestLanded: false })],
+        worktrees: [],
+      },
+      "held by the main checkout": { branches: [branch(STORY), branch(INTEGRATION)], worktrees: [{ ...worktree("", STORY), path: "/r", underWorktrees: false }] },
+    };
+    for (const [name, facts] of Object.entries(cases)) {
+      const items = judge(facts);
+      expect(items.map((item) => [item.kind, item.name, item.remove]).sort(), name).toEqual([
+        ["integration-branch", INTEGRATION, false],
+        ["story-branch", STORY, false],
+      ]);
+      expect(items.filter((item) => item.reason.trim() === ""), name).toEqual([]);
+    }
+    // An integration branch alone is judged by its own facts.
+    for (const change of [{ inMain: false }, { requestLanded: false }]) {
+      expect(namesOf(judge({ branches: [branch(INTEGRATION, change)], worktrees: [] }), false), JSON.stringify(change)).toEqual([INTEGRATION]);
+    }
+  });
+
+  it("REQ-080/S-1/AC-4 keeps a detached worktree whose head M does not hold, and removes one that M holds only for a request that goes", () => {
+    const facts = (...worktrees: WorktreeFacts[]): CleanFacts => ({ branches: [branch(INTEGRATION)], worktrees });
+    const lost = worktreeItem(judge(facts(worktree("REQ-010-check", null, { headInMain: false }))), "REQ-010-check");
+    expect(lost?.remove).toBe(false);
+    expect(lost?.reason).not.toBe("");
+
+    const items = judge(facts(worktree("REQ-010", null), worktree("REQ-010-check", null), worktree("REQ-0100-check", null)));
+    expect(worktreeItem(items, "/REQ-010")?.remove).toBe(true);
+    expect(worktreeItem(items, "REQ-010-check")?.remove).toBe(true);
+    // The name of another request that starts with the same digits.
+    expect(worktreeItem(items, "REQ-0100-check")?.remove ?? false).toBe(false);
+
+    const stays: CleanFacts = { branches: [branch(STORY, { landed: false }), branch(INTEGRATION)], worktrees: [worktree("REQ-010-check", null)] };
+    expect(worktreeItem(judge(stays), "REQ-010-check")?.remove ?? false).toBe(false);
+  });
+
+  it("REQ-080/S-1/AC-4 removes what M holds, and a worktree that something keeps keeps its branch and the integration branch", () => {
+    const branches = [branch(STORY), branch(OTHER), branch(INTEGRATION)];
+    const gone = judge({ branches, worktrees: [worktree("REQ-010-S-1", STORY, { reflogOnly: ["b".repeat(40)] })] });
+    expect(gone).toHaveLength(4);
+    expect(namesOf(gone, false)).toEqual([]);
+    expect(worktreeItem(gone, "REQ-010-S-1")?.reason).toContain("bbbbbbb");
+
+    const kept = judge({ branches, worktrees: [worktree("REQ-010-S-1", STORY, { keeps: ["untracked notes.txt", "ignored .env"] })] });
+    expect(namesOf(kept, true)).toEqual([OTHER]);
+    const item = worktreeItem(kept, "REQ-010-S-1");
+    expect(item?.remove).toBe(false);
+    expect(item?.reason).toContain("untracked notes.txt");
+    expect(item?.reason).toContain("ignored .env");
+  });
+});
