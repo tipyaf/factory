@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cleanItems, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
+import { branchesLeft, itemLines, withCleanRepo } from "../../support/clean-repo.ts";
+import { fx, git } from "../../support/story-repo.ts";
+import { run } from "../../support/temp-workspace.ts";
 
 /** An item as the story defines it. */
 interface Item {
@@ -36,7 +39,7 @@ function worktreeItem(items: readonly Item[], folder: string): Item | undefined 
 }
 
 describe("cleanItems", () => {
-  it("REQ-080/S-1/AC-4 keeps, with a reason, each branch that the remote main branch does not hold, and its integration branch", () => {
+  it("REQ-080/S-1/AC-4 keeps, with a reason, each branch that the remote main branch does not hold, and its integration branch", { timeout: 60_000 }, async () => {
     const cases: Readonly<Record<string, CleanFacts>> = {
       "a commit after the merge": { branches: [branch(STORY, { landed: false, inMain: false }), branch(INTEGRATION)], worktrees: [] },
       "merges that M does not have": {
@@ -60,6 +63,23 @@ describe("cleanItems", () => {
     // An integration branch alone is judged by its own facts.
     for (const change of [{ inMain: false }, { requestLanded: false }]) {
       expect(namesOf(judge({ branches: [branch(INTEGRATION, change)], worktrees: [] }), false), JSON.stringify(change)).toEqual([INTEGRATION]);
+    }
+    // git detaches the head of the main checkout during a bisect or a rebase, and the checkout still holds the branch: only a real repository shows it.
+    const holds: Readonly<Record<string, readonly string[]>> = {
+      "held by a bisect": ["bisect", "start", "main", `${STORY}~1`],
+      "held by a rebase": ["rebase", "-q", "--force-rebase", "--exec", "false", `${STORY}~1`],
+    };
+    for (const [name, args] of Object.entries(holds)) {
+      await withCleanRepo({ stories: ["S-1", "S-2"] }, async ({ root }) => {
+        await git(["checkout", "-q", STORY], root);
+        await run("git", args, root);
+        expect((await run("git", ["branch", "-D", STORY], root)).code, `${name}: git refuses to delete the branch`).toBe(1);
+
+        const result = await fx(["clean", "--apply"], root);
+        expect.soft(await branchesLeft(root), `${name}: ${result.stdout}${result.stderr}`).toEqual([STORY, INTEGRATION]);
+        const kept = itemLines(result.stdout).filter((item) => item.verb === "keep").map((item) => item.name);
+        expect.soft(kept.sort(), name).toEqual([STORY, INTEGRATION]);
+      });
     }
   });
 

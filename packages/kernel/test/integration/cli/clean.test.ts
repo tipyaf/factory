@@ -3,10 +3,10 @@ import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeLiveRun } from "../../../src/engine/live-files.ts";
 import { readProcesses } from "../../../src/engine/process.ts";
-import { branchesLeft, branchOf, fileOf, INTEGRATION, itemLines, reflogOnlyCommit, stateOf, withCleanRepo, type CleanRepo } from "../../support/clean-repo.ts";
+import { branchesLeft, branchOf, fileOf, INTEGRATION, itemLines, reflogOnlyCommit, signedReflogCommit, stateOf, withCleanRepo, type CleanRepo } from "../../support/clean-repo.ts";
 import { folderWithFile, lock } from "../../support/locked-folders.ts";
-import { refOf, refsOf } from "../../support/origin-repo.ts";
-import { deadPid, lines, output } from "../../support/schedule-guard.ts";
+import { onCall, refOf, refsOf, scriptedGit } from "../../support/origin-repo.ts";
+import { deadPid, leaseByHand, lines, output } from "../../support/schedule-guard.ts";
 import { exists } from "../../support/schedule-lease.ts";
 import { fx, git } from "../../support/story-repo.ts";
 
@@ -31,6 +31,12 @@ async function usedWorktree(repo: CleanRepo): Promise<string> {
 /** The commit of the local main branch and every ref of the remote. */
 async function mainAndRemote(repo: CleanRepo): Promise<unknown> {
   return { main: await refOf(repo.root, "refs/heads/main"), remote: await refsOf(repo.origin.bare) };
+}
+
+/** The items reported as removed that are still there and that no problem names. */
+async function wronglyRemoved(root: string, { items, problems }: CleanDocument): Promise<string[]> {
+  const left = await branchesLeft(root);
+  return items.filter(({ name, remove }) => remove && left.includes(name) && !problems.some(({ message }) => message.includes(name))).map(({ name }) => name);
 }
 
 async function liveFile(root: string, pid: number, start: string | null): Promise<void> {
@@ -75,6 +81,15 @@ describe("fx clean", () => {
 
       expect(await stateOf(repo)).toEqual(before);
       expect(await exists(join(worktree, fileOf("S-1")))).toBe(true);
+
+      // A signed commit in the reflog, where git is set to show the signatures.
+      const signed = await signedReflogCommit(repo.root, worktree);
+      const shown = await fx(["clean"], repo.root);
+      expect(shown.code, output(shown)).toBe(0);
+      const item = itemLines(shown.stdout).find(({ kind }) => kind === "worktree");
+      expect(item?.verb, item?.line).toBe("remove");
+      expect(item?.line).toContain(aside.slice(0, 7));
+      expect(item?.line).toContain(signed.slice(0, 7));
     });
   });
 
@@ -145,10 +160,12 @@ describe("fx clean --apply", () => {
 
       const result = await fx(["--json", "clean", "--apply"], repo.root);
       expect(result.code, output(result)).toBe(1);
-      const { problems } = JSON.parse(result.stdout) as CleanDocument;
+      const document = JSON.parse(result.stdout) as CleanDocument;
+      const { problems } = document;
       expect(problems.map((problem) => problem.code)).toEqual(["CLEAN_FAILED"]);
       expect(problems[0]?.message).toContain(branchOf("S-2"));
       expect(await branchesLeft(repo.root)).toEqual([branchOf("S-2"), INTEGRATION]);
+      expect(await wronglyRemoved(repo.root, document)).toEqual([]);
       expect(await exists(worktree)).toBe(false);
       expect(await mainAndRemote(repo)).toEqual(before);
     });
@@ -163,11 +180,13 @@ describe("fx clean --apply", () => {
 
       const result = await fx(["--json", "clean", "--apply"], repo.root);
       expect(result.code, output(result)).toBe(1);
-      const { problems } = JSON.parse(result.stdout) as CleanDocument;
+      const document = JSON.parse(result.stdout) as CleanDocument;
+      const { problems } = document;
       expect(problems.map((problem) => problem.code)).toEqual(["CLEAN_FAILED"]);
       expect(problems[0]?.message).toContain("REQ-010-S-1");
       expect(await exists(join(locked, "file"))).toBe(true);
       expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
+      expect(await wronglyRemoved(repo.root, document)).toEqual([]);
       expect(await mainAndRemote(repo)).toEqual(before);
     });
   });
@@ -265,6 +284,52 @@ describe("fx clean --apply", () => {
       const result = await fx(["clean", "--apply"], repo.root);
       expect(result.code, output(result)).toBe(0);
       expect(await branchesLeft(repo.root)).toEqual([]);
+    });
+  });
+
+  it("REQ-080/S-1/AC-3 keeps a file written while an earlier worktree is removed, and does not hide the files of a worktree with a nested repository", async () => {
+    await withCleanRepo(TWO, async (repo) => {
+      await repo.addWorktree("S-1");
+      const file = join(await repo.addWorktree("S-2"), ".env");
+      // The ignored file of S-2 appears when git starts to remove the worktree of S-1.
+      const env = await scriptedGit(join(repo.root, "..", "bin"), { before: onCall('*" worktree remove "*REQ-010-S-1*', `echo KEY=value > '${file}'`) });
+      const result = await fx(["clean", "--apply"], repo.root, env);
+      expect.soft(await readFile(file, "utf8").catch(() => "deleted"), output(result)).toBe("KEY=value\n");
+      expect.soft(await branchesLeft(repo.root)).toEqual([branchOf("S-2"), INTEGRATION]);
+    });
+
+    await withCleanRepo(TWO, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      await writeFile(join(worktree, fileOf("S-1")), "export const n = 2;\n");
+      await git(["init", "-q", join(worktree, "node_modules", "dep")], worktree);
+      const result = await fx(["clean"], repo.root);
+      const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+      expect(item?.verb, output(result)).toBe("keep");
+      expect(item?.line).toContain("node_modules/dep");
+      // It names the modified file, or says that the files were not checked.
+      expect(item?.line.includes(fileOf("S-1")) === true || /cannot be checked|not checked/.test(item?.line ?? ""), item?.line).toBe(true);
+    });
+  });
+
+  it("REQ-080/S-1/AC-6 an unfinished sync, then a running scheduler, refuses it from a story worktree as from the main checkout", async () => {
+    await withCleanRepo(TWO, async (repo) => {
+      const worktree = await usedWorktree(repo);
+      const before = await stateOf(repo);
+      const sync = join(repo.root, ".fx", "sync");
+      const refusedFrom = async (cwd: string, why: string): Promise<void> => {
+        const result = await fx(["clean", "--apply"], cwd);
+        expect.soft(result.code, `${why}: ${output(result)}`).not.toBe(0);
+        expect(await stateOf(repo), why).toEqual(before);
+      };
+
+      await mkdir(sync, { recursive: true });
+      await refusedFrom(repo.root, "a sync, from the main checkout");
+      await refusedFrom(worktree, "a sync, from the worktree");
+      await rm(sync, { recursive: true });
+
+      await leaseByHand(repo.root, process.pid);
+      await refusedFrom(repo.root, "a scheduler, from the main checkout");
+      await refusedFrom(worktree, "a scheduler, from the worktree");
     });
   });
 });

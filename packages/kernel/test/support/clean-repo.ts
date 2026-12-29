@@ -91,6 +91,25 @@ export async function reflogOnlyCommit(worktree: string): Promise<string> {
   return commit;
 }
 
+/** As `reflogOnlyCommit`, with a commit signed by a stand-in of gpg, which finds every signature good; git then shows the signatures in its logs. */
+export async function signedReflogCommit(root: string, worktree: string): Promise<string> {
+  const gpg = join(root, "..", "gpg");
+  const lines = [
+    "#!/bin/sh",
+    'case "$*" in *--verify*) echo "gpg: Good signature" >&2; echo "[GNUPG:] GOODSIG 1234567890ABCDEF Ada"; exit 0;; esac',
+    'echo "[GNUPG:] SIG_CREATED " >&2',
+    "printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nabc\\n-----END PGP SIGNATURE-----\\n'",
+    "",
+  ];
+  await writeFile(gpg, lines.join("\n"), { mode: 0o755 });
+  await git(["config", "gpg.program", gpg], root);
+  await git(["config", "log.showSignature", "true"], root);
+  await git(["commit", "-q", "-S", "--allow-empty", "-m", "signed and put aside"], worktree);
+  const commit = await git(["rev-parse", "HEAD"], worktree);
+  await git(["reset", "-q", "--hard", "HEAD~1"], worktree);
+  return commit;
+}
+
 /** Every ref of the repository and of its remote, and the worktrees git lists. */
 export async function stateOf(repo: CleanRepo): Promise<Record<string, unknown>> {
   return { refs: await refsOf(repo.root), remote: await refsOf(repo.origin.bare), worktrees: await git(["worktree", "list", "--porcelain"], repo.root) };
