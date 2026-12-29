@@ -139,6 +139,31 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 | `scope --base <commit> [--head <commit>]` | Says what a change is (`document`, `tested-document` or `code`) and which checks it needs, each with its reason, by the table `.factory/check-scope.yaml` of the base commit. No table, a table or a list of changes it cannot read: `code`, and every check. | 0; 1 on `SCOPE_TABLE_INVALID` (the change breaks the table); 2 on wrong usage, or when `<base>` is not an ancestor of `<head>` or one of them is not a commit |
 | `accepted --base <commit> [--head <commit>]` | Refuses a list of accepted findings (`eslint-suppressions.json`, `.knip-suppressions.json`, `.jscpd-baseline.json`) with a new entry or a higher count and no reason in `.factory/quality/accepted.yaml`. | 0; 1 on a problem (`ACCEPTED_...`); 2 on wrong usage, or when `<base>` is not an ancestor of `<head>` or one of them is not a commit |
 
+## `fx clean`
+
+- Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean.ts`, `story/clean.ts`. Added 2026-12-29 (REQ-080/S-1).
+- Usage: `fx clean [--apply]`, run in the main checkout. Any other argument exits 2.
+- Purpose: list, then remove, the branches and worktrees that a merged request left. Without `--apply` nothing changes. It asks `origin` for the commit of the main branch and fetches nothing.
+
+| Item | Goes when the remote main branch |
+|---|---|
+| `fx/REQ-n/S-m` | has the merge `land(REQ-n/S-m)` of its tip. |
+| `fx/REQ-n/integration` | holds its tip and a landing merge of the request, and no story branch of the request stays. |
+| worktree under `<repo>.worktrees/` on such a branch | the branch goes. |
+| detached worktree there, in a folder `REQ-n` or `REQ-n-...` | holds its head, and the integration branch of the request goes. |
+
+A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays.
+
+Each line says `remove` or `keep`, the kind, the name and the reason. The line of a worktree also names the commits that only the reflog of its `HEAD` names. `--json` prints `{ items, problems }`. A kept item is not a problem.
+
+| Code (exit 1) | Cause |
+|---|---|
+| `CLEAN_REMOTE_UNKNOWN` | `origin` does not answer with the main branch. |
+| `CLEAN_REMOTE_UNFETCHED` | The repository does not have that commit: run `git fetch`. |
+| `CLEAN_RUN_LIVE` | `--apply` while a run is alive or cannot be told. |
+| `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
+| `CLEAN_FAILED` | git refused a removal; the other items still go. |
+
 ## `fx context`
 
 - Source: `packages/kernel/src/cli/commands/context.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
