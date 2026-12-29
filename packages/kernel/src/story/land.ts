@@ -148,6 +148,11 @@ export function branchProblems(input: BranchInput): Problem[] {
   return [];
 }
 
+/** The problem that names the tag holding the tip the story branch had before a run. Pure. */
+export function keptTipProblem(tag: string, tip: string): Problem {
+  return moved(`the tip ${tip.slice(0, 7)} the story branch had before the run is kept in the tag ${tag}`);
+}
+
 /** One problem when the records say a fix round wrote tests but no commit of the story branch holds them. Pure. */
 export function roundCommitProblems(steps: readonly StepRecord[], target: string, subjects: readonly string[]): Problem[] {
   const mine = attemptSteps(steps, target);

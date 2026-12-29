@@ -1,3 +1,4 @@
+import type { AgentInput, AgentResult } from "../engine/engine.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -6,8 +7,11 @@ import { fingerprintText } from "../gate/fingerprint.ts";
 import { compareHostTests, compareTests, digestProblems, redBaseline, testsFingerprint } from "../story/integrity.ts";
 import type { TestsRecord } from "../story/steps.ts";
 import { hostFolder, isHostTest } from "../story/host-tests.ts";
-import { branchProblems } from "../story/land.ts";
+import { branchProblems, keptTipProblem } from "../story/land.ts";
+import { backupTag } from "../story/restart.ts";
+import { appendDefect } from "./diagnose.ts";
 import { chmodInside } from "./inside.ts";
+import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { filesUnder, fingerprintFiles, fingerprintLink } from "./worktree.ts";
 
@@ -18,6 +22,38 @@ export async function checkStoryBranch(context: StoryContext, before?: string): 
   const headRef = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
   const ancestor = before === undefined ? undefined : (await git(["merge-base", "--is-ancestor", before, "HEAD"], worktree)).code === 0;
   return branchProblems({ branch: `refs/heads/${context.names.storyBranch}`, headRef, ...(ancestor === undefined ? {} : { ancestor }) });
+}
+
+/** Tags `tip` when the story branch no longer holds it; returns the problem that names the tag. */
+async function keepTip(context: StoryContext, tip: string): Promise<Problem[]> {
+  const worktree = context.names.worktree;
+  if ((await git(["merge-base", "--is-ancestor", tip, `refs/heads/${context.names.storyBranch}`], worktree)).code === 0) return [];
+  const tag = backupTag(context.target, tip);
+  const tagged = await git(["rev-parse", "-q", "--verify", `refs/tags/${tag}^{commit}`], worktree);
+  if (tagged.stdout.trim() !== tip) await gitOk(["tag", tag, tip], worktree);
+  return [keptTipProblem(tag, tip)];
+}
+
+/**
+ * After an agent run in the story worktree, whatever its end: a moved branch ends the step with a `branch_moved` defect;
+ * else the commits of the run are undone to `tip`, their content kept.
+ */
+async function settleRunBranch(context: StoryContext, clock: Clock, tip: string): Promise<Problem[]> {
+  const worktree = context.names.worktree;
+  const moved = await checkStoryBranch(context, tip);
+  if (moved.length > 0) return appendDefect(context, clock, "branch_moved", [...moved, ...(await keepTip(context, tip))]);
+  if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
+  return [];
+}
+
+type AgentRunner = (input: AgentInput, delays: readonly number[]) => Promise<AgentResult>;
+
+/** Runs `runner` in the story worktree and settles the branch before anything reads the result; a moved branch is a refused run. */
+export async function runOnStoryBranch(context: StoryContext, clock: Clock, runner: AgentRunner, input: AgentInput, delays: readonly number[] = []): Promise<AgentResult> {
+  const tip = (await gitOk(["rev-parse", "HEAD"], context.names.worktree)).trim();
+  const run = await runner(input, delays);
+  const moved = await settleRunBranch(context, clock, tip);
+  return moved.length > 0 ? { ok: false, problems: moved } : run;
 }
 
 function testDir(context: StoryContext): string {
