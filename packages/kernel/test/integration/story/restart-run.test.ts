@@ -236,11 +236,11 @@ async function personCommits(worktree: string, message: string, file: string, co
   return git(["rev-parse", "HEAD"], worktree);
 }
 
-/** A story with its red recorded, then a person's commit under `test/`, and a developer ready to write the good source. */
-async function personTest(repo: StoryRepo): Promise<{ commit: string; env: Readonly<Record<string, string>> }> {
+/** A story with its red recorded, then a person's commit under `test/`, which the path check of REQ-078/S-2 refuses before the developer runs. */
+async function personTest(repo: StoryRepo): Promise<{ commit: string; env: Readonly<Record<string, string>>; prompts: () => Promise<string[]> }> {
   const commit = await personCommits(await redDone(repo), "test: by a person", PERSON_TEST, "export const person = 1;\n");
   const fake = await fakeClaude(join(repo.root, "..", "fake-dev"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
-  return { commit, env: fake.env };
+  return { commit, env: fake.env, prompts: () => fake.prompts() };
 }
 
 /** A story whose red has no record, then a person's commit outside `test/`: no run adopts the red. */
@@ -282,13 +282,18 @@ const RUN = ["story", "run", TARGET] as const;
 describe("REQ-078/S-1 a person restarts a blocked story", () => {
   it("REQ-078/S-1/AC-3 drops a person's commit under test/, once, after every refused attempt wrote nothing", async () => {
     await withStoryRepo(async (repo) => {
-      const { commit, env } = await personTest(repo);
+      const { commit, env, prompts } = await personTest(repo);
       const worktree = join(repo.worktrees, WORKTREE);
-      expect(await stops(repo, RUN, env)).toContain("TEST_ADDED");
-      expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "test_tampering" }]);
+      const refused = (await stops(repo, RUN, env)).split("\n").find((row) => row.includes("STORY_BRANCH_MOVED"));
+      expect(refused).toContain(`commit ${commit.slice(0, 7)} "test: by a person"`);
+      expect(refused).toContain(PERSON_TEST);
+      expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "branch_moved" }]);
       expect(await stops(repo, RUN, env)).toContain("DEFECT_OPEN");
+      expect(await prompts()).toEqual([]);
       expect(await ofStep(repo.root, "restarted")).toEqual([]);
 
+      // No agent ran: the uncommitted source file is written by hand.
+      await writeFile(join(worktree, MATH_FILE), MATH_GOOD);
       const args = ["story", "restart", TARGET, "--reason", "drop the commit of a person", "--cause", "test"];
       const records = await Promise.all(RECORDS.map((file) => text(repo.root, file)));
       const uncommitted = await stops(repo, args, {});
@@ -315,7 +320,7 @@ describe("REQ-078/S-1 a person restarts a blocked story", () => {
       await landsWithout(repo, PERSON_TEST);
       expect(await ofStep(repo.root, "restarted")).toMatchObject([{ cause: "test", from: commit, backup: tag }]);
       const overrides = (await jsonLines(repo.root, OVERRIDES)).filter((row) => row["target"] === TARGET);
-      expect(overrides).toMatchObject([{ actor: "user", cause: "test", problems: [{ code: "TEST_ADDED" }] }]);
+      expect(overrides).toMatchObject([{ actor: "user", cause: "test", problems: [{ code: "STORY_BRANCH_MOVED" }] }]);
       expect(await backupTags(repo.root)).toEqual([tag]);
     });
   });
@@ -340,10 +345,10 @@ describe("REQ-078/S-1 a person restarts a blocked story", () => {
   });
 
   it("REQ-078/S-1/AC-5 names both ways for the two defects, and only the retry for a stuck one", async () => {
-    for (const [code, blocked] of [["TEST_ADDED", personTest], ["STORY_BRANCH_MOVED", personDoc]] as const) {
+    for (const blocked of [personTest, personDoc]) {
       await withStoryRepo(async (repo) => {
         const { env } = await blocked(repo);
-        const first = (await stops(repo, RUN, env)).split("\n").filter((row) => row.includes(code));
+        const first = (await stops(repo, RUN, env)).split("\n").filter((row) => row.includes("STORY_BRANCH_MOVED"));
         expect(first).not.toHaveLength(0);
         for (const row of first) expect(row).toContain(`; ${RESTART_WAYS}`);
         const second = (await stops(repo, RUN, env)).split("\n").find((row) => row.includes("DEFECT_OPEN"));
