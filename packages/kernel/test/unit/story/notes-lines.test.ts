@@ -92,4 +92,21 @@ describe("REQ-076/S-2 the lines the spec writer adds to Notes", () => {
     expect(addition({ after: withNotes(SENTENCE, SECURITY_LINE), judged: false })).toEqual(REFUSED);
     expect(addition({ after: withNotes(SENTENCE, PROBE_LINE), demanded: ONLY_PROBE, judged: false })).toEqual({ added: [PROBE_LINE], codes: [] });
   });
+
+  it("REQ-076/S-2/AC-1 a demanded line is accepted after a CRLF text with no line break at its end", () => {
+    const before = withNotes(SENTENCE).trimEnd().replaceAll("\n", "\r\n");
+    expect(addition({ before, after: `${before}\r\n${PROBE_LINE}\r\n` })).toEqual({ added: [PROBE_LINE], codes: [] });
+  });
+
+  it("REQ-076/S-2/AC-2 a line the gates cannot read as its own, or whose reason is too short without its asterisks, is refused", () => {
+    // The gates split on the newline only and strip the asterisks.
+    const cases: readonly [string, string][] = [
+      ["U+2028 between two lines", `${SECURITY_LINE}\u2028${PROBE_LINE}`],
+      ["U+2029 between two lines", `${SECURITY_LINE}\u2029${PROBE_LINE}`],
+      ["U+0085 between two lines", `${SECURITY_LINE}\u0085${PROBE_LINE}`],
+      ["a form feed before the line", `\f${PROBE_LINE}`],
+      ["a reason of 7 characters and 4 asterisks", "No probe: **No tool**"],
+    ];
+    for (const [name, line] of cases) expect.soft(addition({ after: withNotes(SENTENCE, line) }), name).toEqual(REFUSED);
+  });
 });
