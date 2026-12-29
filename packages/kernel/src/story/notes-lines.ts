@@ -16,7 +16,8 @@ const FAMILY_STARTS: Readonly<Record<Family, readonly string[]>> = {
   security: ["Items this request cites:", "No security item:"],
   probe: ["Probe:", "No probe:"],
 };
-const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+// The gates split on the newline only, so any other line break would hide a line from them.
+const OTHER_BREAK = /[\r\v\f\u0085\u2028\u2029]/;
 const CITED = /^\*\*Items this request cites\*\*: SEC-\d{3}(?:, SEC-\d{3})*$/;
 const PROBE = "**Probe**: probe.md";
 const REASONED: readonly { readonly family: Family; readonly start: string }[] = [
@@ -70,13 +71,15 @@ function withoutTrailingBlanks(lines: readonly string[]): readonly string[] {
 }
 
 function familyOf(line: string, judged: boolean): { readonly family: Family } | { readonly reason: string } {
+  if (OTHER_BREAK.test(line)) return { reason: "it holds a line break other than a newline" };
   if (line === PROBE) return { family: "probe" };
   if (!judged) return { reason: `only \`${PROBE}\` is accepted when no verifier judges the specs gate` };
   if (CITED.test(line)) return { family: "security" };
   const form = REASONED.find(({ start }) => line.startsWith(start));
   if (form === undefined) return { reason: "it is not one of the accepted forms" };
   const reason = line.slice(form.start.length);
-  if (reason.trim().length < MIN_REASON || reason.length > MAX_REASON) return { reason: `its reason must have ${String(MIN_REASON)} to ${String(MAX_REASON)} characters` };
+  // The gates strip the asterisks before they count.
+  if (reason.replaceAll("*", "").trim().length < MIN_REASON || reason.length > MAX_REASON) return { reason: `its reason must have ${String(MIN_REASON)} to ${String(MAX_REASON)} characters` };
   if (FORBIDDEN.test(reason)) return { reason: "its reason holds a comment opening, three backticks or a control character" };
   return { family: form.family };
 }
@@ -106,7 +109,9 @@ export function notesAddition(input: { readonly before: string; readonly after: 
   }
 
   const prefix = withoutTrailingBlanks(first?.lines ?? []);
-  const changed = prefix.findIndex((line, index) => section.lines[index] !== line);
+  // A last line with no newline gains a `\r` when a CRLF line is appended after it.
+  const unterminated = first?.last === true && prefix.length === first.lines.length ? prefix.length - 1 : -1;
+  const changed = prefix.findIndex((line, index) => section.lines[index] !== line && !(index === unterminated && section.lines[index] === `${line}\r`));
   if (changed !== -1) return refused([refusal(section.line + 1 + changed, prefix[changed] ?? "", "the old text of Notes must stay as it is")]);
 
   const added: string[] = [];
@@ -114,20 +119,19 @@ export function notesAddition(input: { readonly before: string; readonly after: 
   const problems: Problem[] = [];
   section.lines.slice(prefix.length).forEach((raw, index) => {
     const number = section.line + 1 + prefix.length + index;
-    for (const line of raw.split(LINE_BREAK)) {
-      if (line.trim() === "") continue;
-      const judgement = familyOf(line, input.judged);
-      if ("reason" in judgement) {
-        problems.push(refusal(number, line, judgement.reason));
-        continue;
-      }
-      const { family } = judgement;
-      if (!input.demanded[family]) problems.push(refusal(number, line, `no ${family} line is asked for`));
-      else if (families.has(family)) problems.push(refusal(number, line, `only one ${family} line may be added`));
-      else {
-        families.add(family);
-        added.push(line);
-      }
+    const line = raw.replace(/\r$/, "");
+    if (line.trim() === "") return;
+    const judgement = familyOf(line, input.judged);
+    if ("reason" in judgement) {
+      problems.push(refusal(number, line, judgement.reason));
+      return;
+    }
+    const { family } = judgement;
+    if (!input.demanded[family]) problems.push(refusal(number, line, `no ${family} line is asked for`));
+    else if (families.has(family)) problems.push(refusal(number, line, `only one ${family} line may be added`));
+    else {
+      families.add(family);
+      added.push(line);
     }
   });
   return problems.length > 0 ? refused(problems) : { added, problems: [] };
