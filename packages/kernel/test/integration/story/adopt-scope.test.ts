@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fingerprintText } from "../../../src/gate/fingerprint.ts";
+import { commitRecorded } from "../../../src/loop/committing.ts";
 import { openStory } from "../../../src/loop/story-context.ts";
 import { adopted, dropSteps, expectLeftToAPerson, ofStep, STORY_BRANCH } from "../../support/adopt-state.ts";
 import { CI, CI_FILE, commitByHand, HOST_FOLDER, NAME_OR_TAKE_OFF, named, TAKE_OFF, tipOf } from "../../support/hand-commits.ts";
@@ -246,6 +247,8 @@ const REVIEW = `test(${TARGET}): review`;
 const DISPUTE = `test(${TARGET}): dispute 1`;
 const DEVELOPER = "Make the failing tests of story";
 const DATA_FILE = "packages/kernel/test/support/data.ts";
+/** A file that `*.log` in .gitignore ignores. */
+const SAMPLE_LOG = "packages/kernel/test/support/sample.log";
 const GAP_TEST_FILE = "packages/kernel/test/unit/math-gap.test.ts";
 const GAP_TEST = ['import { expect, it } from "vitest";', 'import { double } from "../../src/math.ts";', 'it("REQ-010/S-1/AC-1 doubles a negative number", () => { expect(double(-3)).toBe(-6); });', ""].join("\n");
 /** Tests with the titles of the criteria, that prove nothing. */
@@ -504,5 +507,40 @@ describe("REQ-078/S-4 the commit of one folder", () => {
       expect(await git(["rev-parse", `${commit}^`], repo.root)).toBe(parent);
       expect(await readFile(join(worktree, MATH_FILE), "utf8")).toBe(MATH_GOOD);
     });
+  });
+});
+
+describe("REQ-078/S-4 a red by hand whose message git trims", () => {
+  it("REQ-078/S-4/AC-3 stops the run for a red by hand whose subject line ends with a space", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await started(repo);
+      await git(["config", "commit.cleanup", "verbatim"], repo.root);
+      await commitByHand(worktree, `${RED} `, { [RED_TEST_FILE]: EMPTY_TEST });
+      expect(await git(["log", "-1", "--format=[%s]"], worktree)).toBe(`[${RED}]`);
+      await expectNotTheKernels(repo, "red", RED);
+    });
+  });
+});
+
+describe("REQ-078/S-4 a file that git ignores, staged under the folder", () => {
+  it("REQ-078/S-4/AC-6 commits and records an ignored file staged under the folder, and not a change staged outside it", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await started(repo);
+      const parent = await tipOf(repo.root, STORY_BRANCH);
+      await put(worktree, { [MATH_FILE]: MATH_GOOD, [GAP_TEST_FILE]: GAP_TEST });
+      await mkdir(dirname(join(worktree, SAMPLE_LOG)), { recursive: true });
+      await writeFile(join(worktree, SAMPLE_LOG), "-3\n");
+      await git(["add", "-f", "--", SAMPLE_LOG], worktree);
+      const context = await openStory(repo.root, TARGET);
+      if (Array.isArray(context)) throw new Error(JSON.stringify(context));
+
+      await commitRecorded(context, () => "2026-12-30T00:00:00.000Z", REVIEW, { of: "review_red", changedTests: [], supportChanged: [SAMPLE_LOG] }, "packages/kernel/test");
+
+      const commit = await tipOf(repo.root, STORY_BRANCH);
+      expect((await git(["diff", "--name-only", parent, commit], repo.root)).split("\n")).toEqual([SAMPLE_LOG, GAP_TEST_FILE]);
+      const tree = await git(["rev-parse", `${commit}^{tree}`], repo.root);
+      expect(await ofStep(repo.root, "committing")).toMatchObject([{ of: "review_red", parent, tree }]);
+      expect(await readFile(join(worktree, MATH_FILE), "utf8")).toBe(MATH_GOOD);
+    }, { ".gitignore": "node_modules/\n*.log\n" });
   });
 });
