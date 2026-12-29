@@ -3,15 +3,18 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
 import { fingerprintText } from "../gate/fingerprint.ts";
+import { requestProbe, requestSecurity } from "../gate/request-files.ts";
 import { gateStatus } from "../gate/run.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import { checkProjectSpecs } from "../spec/check.ts";
+import { readSecurityChecklistPath } from "../spec/project.ts";
 import type { SpecFs } from "../spec/fs.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { GATES_FILE, parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
 import { appendStep } from "../state/steps.ts";
-import { readLoopConfig } from "../story/config.ts";
+import { readGateVerify, readLoopConfig } from "../story/config.ts";
+import { demandedLines, notesAddition } from "../story/notes-lines.ts";
 import { pathsOutsideWritable, SPEC_WRITER_POLICY } from "../story/spec-stage.ts";
 import { checklistProblems, protectedChanges, specWritablePaths, specWritePlan, specWritePrompt } from "../story/spec-write.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
@@ -97,6 +100,8 @@ async function invalidFiles(root: string, request: string, files: readonly Stage
 interface Run {
   readonly written: readonly StagedFile[];
   readonly problems: readonly Problem[];
+  /** The lines the writer added to `Notes`. */
+  readonly notes?: readonly string[];
 }
 
 /** Steps 2 to 8 in the worktree: the agent's run, then the checks of its files on the staged bytes, then the copy. */
@@ -113,7 +118,14 @@ async function runInWorktree(root: string, request: string, before: string, work
   const cited = read.ok && Array.isArray(read.file.frontMatter["rules"]) ? (read.file.frontMatter["rules"] as unknown[]).filter((id): id is string => typeof id === "string") : [];
   const rules = await Promise.all(cited.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const writablePaths = specWritablePaths(request);
+  const judged = readGateVerify(projectText).includes("specs");
+  const reported = [...(await requestSecurity(root, request, nodeFs)).problems, ...(await requestProbe(root, request, nodeFs))];
+  const demanded = demandedLines({ requestText: before, codes: reported.map((item) => item.code), judged });
+  const checklistPath = readSecurityChecklistPath(projectText);
   const prompt = specWritePrompt({
+    demanded,
+    judged,
+    ...(checklistPath === undefined ? {} : { checklistPath }),
     request,
     requestPath: `${folder}/request.md`,
     requestText: before,
@@ -137,8 +149,12 @@ async function runInWorktree(root: string, request: string, before: string, work
   const files = staged.files.filter((file) => isWritable(request, file.path));
 
   const requestFile = staged.files.find((file) => file.path === `${folder}/request.md`);
-  const parts = protectedChanges(before, requestFile?.bytes.toString("utf8"));
+  const after = requestFile?.bytes.toString("utf8");
+  // `notesAddition` judges `Notes`.
+  const parts = protectedChanges(before, after, ["Stories", "Notes"]);
   if (parts.length > 0) return none([failure("SPEC_WRITE_PROTECTED", `the spec writer changed ${parts.join(", ")} of request.md; it may change Stories only`)]);
+  const addition = notesAddition({ before, after: after ?? "", demanded, judged });
+  if (addition.problems.length > 0) return none(addition.problems.map((item) => ({ ...item, path: `${folder}/request.md` })));
 
   const invalid = await invalidFiles(root, request, staged.files);
   if (invalid.length > 0) return none(invalid);
@@ -148,7 +164,7 @@ async function runInWorktree(root: string, request: string, before: string, work
   if (appeared.length > 0 && now !== undefined && fingerprintText(now) === fingerprintText(before)) return none(appeared);
   const copied = await copyStaged({ root, request, files, started: fingerprintText(before), policy: SPEC_WRITER_POLICY });
   if (copied.problems.length > 0) return none(copied.problems);
-  return { written: files, problems: [] };
+  return { written: files, problems: [], ...(addition.added.length === 0 ? {} : { notes: addition.added }) };
 }
 
 /** Steps 1 to 8: the branch and worktree of the run, the run itself, and their removal on every outcome. */
@@ -186,6 +202,7 @@ export async function specWrite(root: string, request: string, clock: Clock): Pr
   const ok = run.problems.length === 0;
   const files = run.written.map((file) => file.path).sort();
   await appendStep(root, {
+    ...(run.notes === undefined ? {} : { notes: run.notes }),
     at: clock(),
     level,
     target: request,
