@@ -1,5 +1,6 @@
 import { appendFile, chmod, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { copyFolder, goneFrom, linesAbout, LIVE_NAME, liveRunIn, MARK, nameAuthor, pushOn, rawName, registerCommand, withCheckouts, writeRaw, type CheckoutWorld } from "../../support/clean-checkout.ts";
 import { lock } from "../../support/locked-folders.ts";
@@ -74,14 +75,16 @@ const WORK: Readonly<Record<string, (folder: string, world: CheckoutWorld) => Pr
 };
 
 /** Runs the removal and checks that the checkout stays as it was, with the reason. */
-async function expectKept(world: CheckoutWorld, folder: string, named: string | RegExp, why: string): Promise<void> {
+async function expectKept(world: CheckoutWorld, folder: string, named: string | RegExp, why: string, env: Readonly<Record<string, string>> = {}): Promise<void> {
   const before = await snapshot(folder);
-  const result = await fx(["clean", "checkout", folder, "--raw-to", world.rawTo, "--apply"], world.repo.root);
+  const result = await fx(["clean", "checkout", folder, "--raw-to", world.rawTo, "--apply"], world.repo.root, env);
   expect.soft(result.code, `${why}: ${output(result)}`).toBe(1);
   const text = output(result);
   expect.soft(typeof named === "string" ? text.includes(named) : named.test(text), `${why}: ${text}`).toBe(true);
   expect.soft(output(result), why).not.toContain(REFUSED);
-  expect(await snapshot(folder), why).toEqual(before);
+  const there = await exists(folder);
+  expect.soft(there, `${why}: the checkout is still there`).toBe(true);
+  if (there) expect(await snapshot(folder), why).toEqual(before);
 }
 
 describe("fx clean checkout", () => {
@@ -134,6 +137,14 @@ describe("fx clean checkout --apply", () => {
       await copyFolder(join(rawTo, "earlier"), { [old]: "old\n", [today]: "recent\n" });
       await copyFolder(join(rawTo, "unmarked"), { [old]: "not ours\n" }, false);
       await mkdir(`${folder}.worktrees`);
+      // A relative folder is read from the folder the person is in, where `../spare` is another path than the checkout.
+      const packages = join(repo.root, "packages");
+      const absent = await fx(["clean", "checkout", "../spare", "--raw-to", rawTo, "--apply"], packages);
+      expect.soft(absent.code, output(absent)).toBe(1);
+      expect(await exists(join(folder, "package.json")), output(absent)).toBe(true);
+      const listed = await fx(["clean", "checkout", "../../spare", "--raw-to", rawTo], packages);
+      expect(listed.code, output(listed)).toBe(0);
+      expect(linesAbout(listed, folder, /remove/i), output(listed)).not.toEqual([]);
 
       const result = await fx(["clean", "checkout", folder, "--raw-to", rawTo, "--apply"], repo.root);
       expect(result.code, output(result)).toBe(0);
@@ -167,6 +178,15 @@ describe("fx clean checkout --apply", () => {
       expect((await readdir(join(rawTo, "earlier"))).sort()).toEqual([MARK, "notes.txt", old].sort());
       expect(await exists(join(rawTo, "linked"))).toBe(true);
       expect(await readFile(join(`${folder}.worktrees`, "notes.txt"), "utf8")).toBe("mine\n");
+
+      // An old copy that cannot be removed: the end still says whether the checkout is gone.
+      const next = await clone("next");
+      await copyFolder(join(rawTo, "locked"), { [old]: "old\n" });
+      lock(0o500, join(rawTo, "locked"));
+      const ended = await fx(["--json", "clean", "checkout", next, "--raw-to", rawTo, "--apply"], repo.root);
+      const gone = !(await exists(next));
+      expect.soft(ended.code, output(ended)).toBe(gone ? 0 : 1);
+      expect((JSON.parse(ended.stdout) as { readonly removed: boolean }).removed, output(ended)).toBe(gone);
     });
   });
 
@@ -183,6 +203,18 @@ describe("fx clean checkout --apply", () => {
       expect(output(result)).toContain("late.txt");
       expect(await readFile(join(folder, "late.txt"), "utf8")).toBe("mine\n");
       expect(await exists(join(folder, ".factory", "state", "raw", today))).toBe(true);
+
+      // At the same moment, a marked folder whose old copy was already listed becomes a link to a folder outside.
+      const next = await clone("next");
+      await writeRaw(next, today, TODAY_TEXT);
+      const old = rawName(31);
+      const [marked, outside] = [join(rawTo, "earlier"), join(parent, "outside")];
+      await copyFolder(marked, { [old]: "old\n" });
+      await copyFolder(outside, { [old]: "outside\n" });
+      const swap = `[ -e '${join(rawTo, "next", today)}' ] && [ ! -L '${marked}' ] && mv '${marked}' '${join(parent, "moved")}' && ln -s '${outside}' '${marked}'`;
+      const swapped = await fx(["clean", "checkout", next, "--raw-to", rawTo, "--apply"], repo.root, await scriptedGit(join(parent, "swap-bin"), { before: swap }));
+      expect(await exists(join(parent, "moved", old)), `the folder was replaced: ${output(swapped)}`).toBe(true);
+      expect((await readdir(outside)).sort(), output(swapped)).toEqual([MARK, old].sort());
     });
   });
 
@@ -192,6 +224,16 @@ describe("fx clean checkout --apply", () => {
         const folder = await world.clone(`spare-${String(index)}`);
         await expectKept(world, folder, await make(folder, world), why);
       }
+      // The grafts of the current checkout make the commit look like a parent of the main branch of the remote.
+      const { repo } = world;
+      const folder = await world.clone("spare-grafts");
+      const commit = await emptyCommit(folder);
+      // Every tip of the remote is fetched: only the commit can keep the checkout.
+      await git(["fetch", "-q", "origin"], repo.root);
+      await git(["fetch", "-q", folder, "main"], repo.root);
+      await mkdir(join(repo.root, ".git", "info"), { recursive: true });
+      await writeFile(join(repo.root, ".git", "info", "grafts"), `${await git(["rev-parse", "main"], repo.root)} ${commit}\n`);
+      await expectKept(world, folder, new RegExp(`graft|${commit.slice(0, 7)}`, "i"), "a commit that a graft hides");
     });
   });
 
@@ -203,6 +245,20 @@ describe("fx clean checkout --apply", () => {
       for (const url of [folder, join(folder, ".git"), `file://${folder}`]) {
         await git(["remote", "set-url", "origin", url], repo.root);
         await expectKept(world, folder, "origin", url);
+      }
+      // Two other ways to write the address, each on a checkout whose commit the current one has fetched.
+      const accented = await world.clone("café");
+      const home = await world.clone("home-spare");
+      const addresses = [
+        [accented, pathToFileURL(accented).href],
+        [home, "~/home-spare"],
+      ] as const;
+      for (const [checkout, url] of addresses) {
+        await emptyCommit(checkout);
+        await git(["remote", "set-url", "origin", checkout], repo.root);
+        await git(["fetch", "-q", "origin"], repo.root);
+        await git(["remote", "set-url", "origin", url], repo.root);
+        await expectKept(world, checkout, "origin", url, { HOME: world.parent });
       }
     });
   });
@@ -218,6 +274,10 @@ describe("fx clean checkout --apply", () => {
         await expectKept(world, folder, /alternates|borrow|objects/i, objects);
         await rm(alternates);
       }
+      // A git that refuses to look into a bare repository: the check of the origin still counts.
+      await writeFile(join(repo.origin.bare, "objects", "info", "alternates"), `${join(folder, ".git", "objects")}\n`);
+      const explicit = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.bareRepository", GIT_CONFIG_VALUE_0: "explicit" };
+      await expectKept(world, folder, /alternates|borrow|objects|origin/i, "safe.bareRepository=explicit", explicit);
     });
   });
 
