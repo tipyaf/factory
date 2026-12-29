@@ -20,6 +20,7 @@ import {
   withStoryRepo,
   type StoryRepo,
 } from "../../support/story-repo.ts";
+import { RESTART_WAYS } from "../../support/integration-commit.ts";
 import { commitWithSubject } from "../../support/tests-record.ts";
 
 const PROJECT = ".factory/project.yaml";
@@ -248,5 +249,27 @@ describe("REQ-074/S-1 a review commit without its record", () => {
       expect(result.code, said).toBe(0);
       expect(await git(["diff", "--name-only", green, "fx/REQ-010/S-1"], repo.root)).toBe(`${MATH_FILE}\n${RED_TEST_FILE}`);
     }, REVIEW_ON);
+  });
+});
+
+describe("REQ-078/S-1 a resumed fix round that finds a changed test", () => {
+  it("REQ-078/S-1/AC-5 names both ways when it stops, and when the next run meets the open defect", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await pausedRound(repo);
+      await commitOnBranch(worktree, RED_TEST_FILE, RED_TEST_PLUS.replace("toBe(2); });\n", "toBe(2.5); });\n"));
+      const fake = await fakeClaude(join(repo.root, "..", "fake-resume"), [{ exit: 1 }]);
+      const stopped = await fx(["story", "fix", TARGET], repo.root, fake.env);
+      expect(stopped.code, stopped.stdout + stopped.stderr).toBe(1);
+      const changed = stopped.stdout.split("\n").filter((row) => row.includes("TEST_CHANGED"));
+      expect(changed).not.toHaveLength(0);
+      for (const row of changed) expect(row).toContain(`; ${RESTART_WAYS}`);
+
+      const again = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(again.code, again.stdout + again.stderr).toBe(1);
+      expect(again.stdout.split("\n").find((row) => row.includes("DEFECT_OPEN"))).toContain(`; ${RESTART_WAYS}`);
+      const defects = await ofStep(repo.root, "defect");
+      expect(defects).toMatchObject([{ kind: "test_tampering" }]);
+      expect(JSON.stringify(defects)).not.toContain("fx story restart");
+    });
   });
 });
