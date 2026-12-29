@@ -13,6 +13,8 @@ export interface SpecWritePlanInput {
   readonly existing: readonly string[];
   /** The request's `architecture.md`, when it has one, and whether its `architecture` gate is valid (REQ-030/S-7). */
   readonly plan?: { readonly text: string; readonly gated: boolean };
+  /** A correction run of the command that ran the writer: the spec files it wrote are there. */
+  readonly correction?: boolean;
 }
 
 export interface SpecWritePlan {
@@ -36,6 +38,8 @@ export function specWritePlan(input: SpecWritePlanInput): SpecWritePlan {
   if (requestText === undefined) {
     return { problems: [problem("SPEC_WRITE_REQUEST_MISSING", `${requestPath(request)} not found`, 1)] };
   }
+  // Its own files are there, `request.md` was checked before the first run, and the amendment runs the architecture gate again.
+  if (input.correction === true) return { problems: [] };
   if (existing.length > 0) {
     const names = [...existing].sort().join(", ");
     return { problems: [problem("SPEC_WRITE_EXISTS", `${request} already has spec files (${names}); change them with fx spec amend`, 1)] };
