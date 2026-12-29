@@ -28,11 +28,17 @@ const MIN_REASON = 10;
 const MAX_REASON = 400;
 const FORBIDDEN = /<!--|```|\p{Cc}/u;
 
+/** The family of a line of `Notes`, its bold marks and list dash aside. Pure. */
+export function lineFamily(line: string): Family | undefined {
+  const text = line.replaceAll("*", "").replace(/^- /, "");
+  return (["security", "probe"] as const).find((family) => FAMILY_STARTS[family].some((start) => text.startsWith(start)));
+}
+
 /** The families a gate reports as missing and `Notes` holds no line of. Pure. */
 export function demandedLines(input: { readonly requestText: string; readonly codes: readonly string[]; readonly judged: boolean }): Demanded {
   const read = parseSpecText(input.requestText);
   const notes = read.ok ? notesLines(read.file) : [];
-  const held = (family: Family): boolean => notes.some(({ text }) => FAMILY_STARTS[family].some((start) => text.startsWith(start)));
+  const held = (family: Family): boolean => notes.some(({ text }) => lineFamily(text) === family);
   return {
     security: input.judged && input.codes.includes("SECURITY_ITEM_MISSING") && !held("security"),
     probe: input.codes.includes("PROBE_LINE_MISSING") && !held("probe"),
@@ -121,6 +127,13 @@ export function writerLines(requestText: string, recorded: readonly string[]): s
   return takeLines(notes?.lines ?? [], recorded).found;
 }
 
+/** The lines of `Notes` the writer did not add: those of `requestText` less `own`. Pure. */
+export function personLines(requestText: string, own: readonly string[]): string[] {
+  const read = parseSpecText(requestText);
+  const notes = read.ok ? notesSections(read.file, requestText)[0] : undefined;
+  return takeLines(notes?.lines ?? [], own).rest.map((line) => bare(line.raw));
+}
+
 export interface NotesInput {
   readonly before: string;
   readonly after: string;
@@ -144,12 +157,14 @@ function headingProblem(old: readonly NotesSection[], next: readonly NotesSectio
   return section.heading !== first.heading || kept(old) !== kept(next) ? refusal(section.line, section.heading, "the Notes headings and their other sections must stay as they are") : undefined;
 }
 
-/** Judges the lines after the old text; the writer's lines it kept are accepted as they are. */
+/** Judges the lines after the old text; the writer's lines it kept are accepted as they are, but for a refused reason. */
 function judgeLines(input: NotesInput, own: readonly string[], kept: readonly string[], lines: readonly NumberedLine[], heading: number): NotesAddition {
   const added: string[] = [...kept];
   const families = new Set(kept.map(heldFamily));
   const ownFamilies = new Set(own.map(heldFamily));
-  const problems: Problem[] = [];
+  const isRefused = (line: string): boolean => REASONED.some((form) => line.startsWith(form.start) && input.refused?.includes(form.family) === true);
+  const refusedReason = (number: number, line: string): Problem => refusal(number, line, "the verifier refused this reason; no reason is accepted for this line");
+  const problems: Problem[] = kept.filter(isRefused).map((line) => refusedReason(heading, line));
   lines.forEach(({ raw, index }) => {
     const number = heading + 1 + index;
     const line = bare(raw);
@@ -160,9 +175,8 @@ function judgeLines(input: NotesInput, own: readonly string[], kept: readonly st
       return;
     }
     const { family } = judgement;
-    const reasoned = REASONED.some((form) => line.startsWith(form.start));
     if (!input.demanded[family] && !ownFamilies.has(family)) problems.push(refusal(number, line, `no ${family} line is asked for`));
-    else if (reasoned && input.refused?.includes(family) === true) problems.push(refusal(number, line, `the verifier refused a ${family} reason; another reason is not accepted`));
+    else if (isRefused(line)) problems.push(refusedReason(number, line));
     else if (families.has(family)) problems.push(refusal(number, line, `only one ${family} line may be added`));
     else {
       families.add(family);

@@ -16,8 +16,8 @@ import { parseSpecText, type Problem } from "../spec/read.ts";
 import { GATES_FILE, parseJsonLines, type GateRecord, type RecordedProblem } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { readGateVerify, readLoopConfig } from "../story/config.ts";
-import { demandedLines, notesAddition, writerLines, type Demanded, type Family } from "../story/notes-lines.ts";
-import { answerTimes, correctionClass, correctionFiles, frozenStories, nextRound, passedChanges, refusedFamilies, roundsLeft, scopeRefused, specCorrectPrompt, type StagedProblem } from "../story/spec-correct.ts";
+import { demandedLines, notesAddition, personLines, writerLines, type Demanded, type Family } from "../story/notes-lines.ts";
+import { answerTimes, correctionClass, correctionFiles, frozenStories, nextRound, passedChanges, refusedDraft, refusedFamilies, roundsLeft, scopeRefused, specCorrectPrompt, type StagedProblem } from "../story/spec-correct.ts";
 import { pathsOutsideWritable, SPEC_WRITER_POLICY } from "../story/spec-stage.ts";
 import { checklistProblems, protectedChanges, specWritablePaths, specWritePlan, specWritePrompt } from "../story/spec-write.ts";
 import { usagePause } from "./agent.ts";
@@ -149,9 +149,11 @@ interface Run {
   readonly notes?: readonly string[];
 }
 
-function refusedRun(request: string, problems: readonly Problem[], files: readonly StagedFile[] = []): Run {
-  const draft = files.filter((file) => isWritable(request, file.path) && !file.path.endsWith("/request.md"));
-  return { written: [], problems, ...(draft.length === 0 ? {} : { draft: new Map(draft.map((file) => [file.path, file.bytes])) }) };
+function refusedRun(request: string, problems: readonly Problem[], given: ReadonlyMap<string, Buffer>, files: readonly StagedFile[]): Run {
+  const staged = files.filter((file) => isWritable(request, file.path) && !file.path.endsWith("/request.md"));
+  // Nothing staged says nothing of what the run removed: the earlier draft is kept.
+  if (staged.length === 0) return { written: [], problems };
+  return { written: [], problems, draft: refusedDraft({ request, given, staged: new Map(staged.map((file) => [file.path, file.bytes])) }) };
 }
 
 interface Started {
@@ -230,13 +232,13 @@ async function checkAndCopy(started: Started, asked: Asked): Promise<Run> {
   const outside = pathsOutsideWritable(await changedFiles(worktree), writablePaths);
   if (outside.length > 0) {
     const problems = [failure("SPEC_WRITE_SCOPE", `the spec writer changed ${outside.join(", ")} outside its writable paths`)];
-    return refusedRun(request, problems, (await stageRequestFolder({ worktree, request })).files);
+    return refusedRun(request, problems, asked.given, (await stageRequestFolder({ worktree, request })).files);
   }
 
   const staged = await stageRequestFolder({ worktree, request });
-  if (staged.problems.length > 0) return refusedRun(request, staged.problems);
+  if (staged.problems.length > 0) return refusedRun(request, staged.problems, asked.given, []);
   const files = staged.files.filter((file) => isWritable(request, file.path));
-  const none = (problems: readonly Problem[]): Run => refusedRun(request, problems, staged.files);
+  const none = (problems: readonly Problem[]): Run => refusedRun(request, problems, asked.given, staged.files);
 
   const requestFile = staged.files.find((file) => file.path === `${folder}/request.md`);
   const after = requestFile?.bytes.toString("utf8");
@@ -341,11 +343,13 @@ async function nextCorrection(root: string, request: string, clock: Clock, refus
   const steps = await readSteps(root);
   const questions = parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, ".factory", "state", "questions.jsonl"))) ?? "");
   const requestText = (await nodeFs.readText(join(root, ".factory", "requests", request, "request.md"))) ?? "";
+  const { own } = await writerNotes(root, request, requestText);
   const owner = correctionClass({
     stage: STAGE,
     problems: refusal.problems,
     judged: readGateVerify(projectText).includes(STAGE),
-    own: (await writerNotes(root, request, requestText)).own,
+    own,
+    persons: personLines(requestText, own),
     written: steps.some((record) => record.target === request && record.step === "spec_written"),
     answered: answerTimes(questions, request, STAGE).length > 0,
   });

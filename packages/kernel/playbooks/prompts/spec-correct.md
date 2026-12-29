@@ -14,6 +14,6 @@ Whatever is said above about `Notes`, you may replace or remove these lines, whi
 
 {{own}}{{/own}}{{#security-refused}}
 
-The verifier refused your `No security item:` reason. Do not reword it: the only security line accepted now is `**Items this request cites**: SEC-nnn`.{{/security-refused}}{{#probe-refused}}
+The verifier refused your `No security item:` reason. Do not keep or reword it: the only security line accepted now is `**Items this request cites**: SEC-nnn`.{{/security-refused}}{{#probe-refused}}
 
-The verifier refused your `No probe:` reason. Do not reword it: the only probe line accepted now is `**Probe**: probe.md`.{{/probe-refused}}
+The verifier refused your `No probe:` reason. Do not keep or reword it: the only probe line accepted now is `**Probe**: probe.md`.{{/probe-refused}}

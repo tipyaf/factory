@@ -2,7 +2,7 @@ import type { Stage } from "../gate/required-items.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { GateRecord } from "../state/records.ts";
-import type { Family } from "./notes-lines.ts";
+import { lineFamily, type Family } from "./notes-lines.ts";
 import { neutralise, render, type PromptTemplates } from "./prompts.ts";
 import { answersOf } from "./question.ts";
 import type { StepRecord } from "./steps.ts";
@@ -24,6 +24,8 @@ export interface CorrectionInput {
   readonly judged: boolean;
   /** The `Notes` lines the writer added. */
   readonly own: readonly string[];
+  /** The `Notes` lines a person wrote. */
+  readonly persons: readonly string[];
   /** The request has a `spec_written` step. */
   readonly written: boolean;
   /** A person has answered. */
@@ -35,19 +37,16 @@ const STOPPED = /^(USAGE_LIMIT|COST_CAP_REACHED|AMEND_.*|ACTOR_.*)$/;
 const WRITER_CODES = new Set(["SPEC_WRITE_SCOPE", "SPEC_WRITE_PROTECTED", "SPEC_WRITE_NOTES", "SPEC_WRITE_INVALID", "SPEC_CORRECT_PASSED"]);
 const WRITER_ITEMS = new Set(["behaviour-described", "ac-verifiable", "scope-covered"]);
 const LINE_ITEMS: ReadonlyMap<string, Family> = new Map([["security-line-true", "security"], ["probe-line-true", "probe"]]);
-const FAMILY_STARTS: Readonly<Record<Family, readonly string[]>> = {
-  security: ["**Items this request cites**:", "No security item:"],
-  probe: ["**Probe**:", "No probe:"],
-};
 const REASONED_STARTS: Readonly<Record<Family, string>> = { security: "No security item:", probe: "No probe:" };
 const SCOPE_ITEM = "scope-covered";
+const STORY_PATH = /\/stories\/(S-[1-9]\d*)\.md$/;
 
 function refusedItem(item: Problem): string | undefined {
   return item.code === "VERIFIER_REFUSED" ? item.message.split(":")[0] : undefined;
 }
 
-function wrote(own: readonly string[], family: Family): boolean {
-  return own.some((line) => FAMILY_STARTS[family].some((start) => line.startsWith(start)));
+function wrote(lines: readonly string[], family: Family): boolean {
+  return lines.some((line) => lineFamily(line) === family);
 }
 
 /** `fixed` is a person's even after an answer; `verdict` is left out beside another owner. */
@@ -56,6 +55,7 @@ type Owner = CorrectionClass | "fixed" | "verdict";
 function lineOwner(code: string, input: CorrectionInput): Owner | undefined {
   const family: Family | undefined = code.startsWith("SECURITY_ITEM_") ? "security" : code === "PROBE_LINE_MISSING" ? "probe" : undefined;
   if (family === undefined) return undefined;
+  if (wrote(input.persons, family)) return "fixed";
   if (code === "SECURITY_ITEM_UNKNOWN") return !wrote(input.own, family) ? "fixed" : input.judged ? "writer" : "person";
   if (input.judged) return "writer";
   // Unjudged, the writer may add `**Probe**: probe.md` but no security line.
@@ -158,7 +158,19 @@ export function correctionFiles<T>(input: { readonly request: string; readonly m
   return files;
 }
 
-const STORY_PATH = /\/stories\/(S-[1-9]\d*)\.md$/;
+/** The refused draft of a run: what it staged, and each story it removed, with its checklist, as it was given. Pure. */
+export function refusedDraft<T>(input: { readonly request: string; readonly given: ReadonlyMap<string, T>; readonly staged: ReadonlyMap<string, T> }): Map<string, T> {
+  const { request, given, staged } = input;
+  const removed = [...given.keys()].filter((path) => !staged.has(path)).flatMap((path) => {
+    const story = STORY_PATH.exec(path)?.[1];
+    return story === undefined ? [] : filesOfStory(request, story);
+  });
+  const restored = removed.flatMap((path) => {
+    const kept = given.get(path);
+    return kept === undefined || staged.has(path) ? [] : [[path, kept] as const];
+  });
+  return new Map([...staged, ...restored]);
+}
 
 /** A changed byte of a frozen story or of its checklist, and any removed story file, are refused. Pure. */
 export function passedChanges(input: { readonly request: string; readonly given: ReadonlyMap<string, Buffer>; readonly staged: ReadonlyMap<string, Buffer>; readonly frozen: readonly string[] }): Problem[] {
