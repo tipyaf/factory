@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What a part of CI runs for a change (REQ-067; docs/kernel/code-quality.md "Which checks a change needs").
 # The kernel and the table that decide are those of the base commit, never of the change. In doubt, everything runs.
+# Only a pull request onto main runs less. Says the kind, why and what did not run in the summary of the run.
 # Writes `code`, `unit` and `integration` to $GITHUB_OUTPUT; the test files of a tested document go to
 # $RUNNER_TEMP/scope-unit.txt and $RUNNER_TEMP/scope-integration.txt.
 set -uo pipefail
@@ -15,14 +16,27 @@ output() {
   printf 'code=%s\nunit=%s\nintegration=%s\n' "$1" "$2" "$3" >>"$GITHUB_OUTPUT"
 }
 
+# For a person only: it changes no answer, and a summary that cannot be written changes nothing. The reason may hold names of
+# the change, which are the author's: plain characters only, in a code block, where GitHub reads no markdown.
+summary() {
+  local LC_ALL=C plain='[^A-Za-z0-9 ._:,/`-]' why
+  why=${2//$plain/?}
+  [[ -n "${GITHUB_STEP_SUMMARY-}" ]] || return 0
+  # shellcheck disable=SC2016 # the backticks are markdown
+  { printf 'Kind of the change: `%s`\n\n    %s\n\nNot run: %s\n' "$1" "$why" "$3" >>"$GITHUB_STEP_SUMMARY"; } 2>/dev/null || true
+}
+
 everything() {
   echo "kind code: $1"
   echo "every command of this part runs"
+  summary code "$1" "nothing, every command of this part runs"
   output true false false
   exit 0
 }
 
 [[ "${GITHUB_EVENT_NAME-}" == pull_request ]] || everything "not a pull request"
+# Onto another branch, a green check would stay on the head when the base becomes main: a change of base starts no run.
+[[ "${GITHUB_BASE_REF-}" == main ]] || everything "the base branch is not main"
 # The checkout of a pull request is the test merge of GitHub: its first parent is the commit the change is merged into.
 git rev-parse --verify --quiet 'HEAD^2^{commit}' >/dev/null || everything "the checkout is not a merge commit"
 base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}') || everything "there is no base commit"
@@ -39,6 +53,7 @@ case "$first" in
   "kind document "*)
     echo "$first"
     echo "not run: lint, unused code, types, unit tests, mutation dry run and integration tests, since only documents changed"
+    summary document "${first#kind document }" "lint, unused code, types, unit tests, mutation dry run and integration tests"
     output false false false
     exit 0
     ;;
@@ -63,6 +78,8 @@ echo "only these tests run, the unit tests in their part and the others in the i
 cat "$unit_list" "$integration_list"
 unit=false
 integration=false
+summary tested-document "${first#kind tested-document }" \
+  "lint, unused code, types, mutation dry run and every test that reads no changed document"
 [[ -s "$unit_list" ]] && unit=true
 [[ -s "$integration_list" ]] && integration=true
 output false "$unit" "$integration"

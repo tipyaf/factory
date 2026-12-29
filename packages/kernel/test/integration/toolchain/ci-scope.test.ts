@@ -76,6 +76,10 @@ interface Setup {
   /** Files of the base that differ from the usual ones. */
   readonly base?: Readonly<Record<string, string | undefined>>;
   readonly event?: string;
+  /** The branch the pull request is opened onto, `main` when not given; `null` leaves GITHUB_BASE_REF unset. */
+  readonly baseRef?: string | null;
+  /** Make the summary of the run a folder, so that nothing can be written to it. */
+  readonly lockedSummary?: boolean;
   readonly installExit?: number;
   /** Check out the head of the pull request instead of the test merge commit. */
   readonly unmerged?: boolean;
@@ -90,6 +94,8 @@ interface Run {
   /** Where pnpm ran and with which arguments, when it ran. */
   readonly install: readonly string[];
   readonly worktrees: number;
+  /** What the script wrote in the summary of the run. */
+  readonly summary: string;
 }
 
 const lines = (text: string): string[] => text.split("\n").filter((line) => line !== "");
@@ -132,15 +138,21 @@ async function run(setup: Setup): Promise<Run> {
 
   const output = join(temp, "output");
   const log = join(temp, "pnpm.log");
+  const summary = join(temp, "summary");
   await writeFile(output, "");
+  if (setup.lockedSummary === true) await mkdir(summary);
   const env = childEnv({
     PATH: `${tools}:${dirname(process.execPath)}:${process.env["PATH"] ?? ""}`,
     GITHUB_EVENT_NAME: setup.event ?? "pull_request",
     GITHUB_OUTPUT: output,
+    GITHUB_BASE_REF: setup.baseRef ?? "main",
+    // Never the summary of the run that runs these tests.
+    GITHUB_STEP_SUMMARY: summary,
     RUNNER_TEMP: temp,
     FAKE_PNPM_LOG: log,
     FAKE_PNPM_EXIT: String(setup.installExit ?? 0),
   });
+  if (setup.baseRef === null) delete env["GITHUB_BASE_REF"];
   const done = spawnSync("bash", [SCRIPT], { cwd: root, env, encoding: "utf8" });
   const read = async (name: string): Promise<string[]> => lines(await readFile(join(temp, name), "utf8").catch(() => ""));
   return {
@@ -151,6 +163,7 @@ async function run(setup: Setup): Promise<Run> {
     integration: await read("scope-integration.txt"),
     install: await read("pnpm.log"),
     worktrees: lines(git("worktree", "list")).length,
+    summary: await readFile(summary, "utf8").catch(() => ""),
   };
 }
 
@@ -195,6 +208,43 @@ describe("REQ-067 the kind of the change in hosted CI", () => {
     expect(done.text).toContain("kind code: not a pull request");
     expect(done.outputs).toEqual(EVERYTHING);
     expect(done.install).toEqual([]);
+  });
+
+  it.each(["feature", "", null])("runs everything for a change of documents onto the base branch `%s`, without asking", async (baseRef) => {
+    const done = await run({ ...DOCUMENT, baseRef });
+    expect(done.text).toContain("kind code: the base branch is not main");
+    expect(done.status).toBe(0);
+    expect(done.outputs).toEqual(EVERYTHING);
+    expect(done.install).toEqual([]);
+  });
+
+  it.each([
+    ["documents", DOCUMENT, ["`document`", "docs/notes.md: no test reads it", "Not run: lint, unused code, types, unit tests, mutation dry run and integration tests"]],
+    ["a tested document", { change: { "GUIDE.md": "two\n" } }, ["`tested-document`", "GUIDE.md: tests read it", "every test that reads no changed document"]],
+    ["code", { change: { "src/code.ts": "export const one = 2;\n" } }, ["`code`", "src/code.ts", "Not run: nothing"]],
+    ["a push", { ...DOCUMENT, event: "push" }, ["`code`", "not a pull request", "Not run: nothing"]],
+  ])("writes the kind, why and what was not run in the summary of the run for %s", async (_case, setup, said) => {
+    const done = await run(setup);
+    for (const text of said) expect(done.summary).toContain(text);
+  });
+
+  it("writes no markdown nor HTML of a name of the change in the summary", async () => {
+    const name = "docs/<img src=x>[a](b)*c*|\r# title.md";
+    const done = await run({ change: { [name]: "x\n" } });
+    expect(done.summary).toContain("img src");
+    expect(done.summary).not.toMatch(/[<>[\]*|#\r]/);
+    // The reason is one line of a code block: markdown in it is not read.
+    expect(done.summary.split("\n").filter((line) => line.includes("img src"))).toEqual([expect.stringMatching(/^ {4}[^ ]/)]);
+  });
+
+  it.each([
+    ["documents", DOCUMENT, { code: "false", unit: "false", integration: "false" }],
+    ["a tested document", { change: { "GUIDE.md": "two\n" } }, { code: "false", unit: "true", integration: "true" }],
+    ["code", { change: { "src/code.ts": "export const one = 2;\n" } }, EVERYTHING],
+  ])("neither fails nor changes the answer when the summary cannot be written, for %s", async (_case, setup, outputs) => {
+    const done = await run({ ...setup, lockedSummary: true });
+    expect(done.status).toBe(0);
+    expect(done.outputs).toEqual(outputs);
   });
 
   it("takes the kernel and the table from the base, never from the change", async () => {

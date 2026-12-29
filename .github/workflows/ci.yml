@@ -9,11 +9,12 @@ name: CI
 # workflow, macos.yml ("macOS sandbox"), run by hand only (docs/bootstrap/04-user-needs.md P-27); their proof is
 # `pnpm test:macos` run locally before a merge of code. Every test file belongs to exactly one of the two workflows.
 # The full mutation run stays manual (`pnpm mutation`).
-# A pull request of documents runs less (REQ-067, docs/kernel/code-quality.md): each part first asks .github/scripts/scope.sh,
+# A pull request of documents onto main runs less (REQ-067, docs/kernel/code-quality.md): each part first asks .github/scripts/scope.sh,
 # which runs `fx check scope` with the kernel and the table of the base commit. A document that no test reads: the parts
 # run no command. A document that tests read: those tests only, the unit tests in `unit`, the others in `integration`
-# part 1. Code, a push on main, a manual run or no clear answer: every command. The jobs keep their names and still end in
-# success, so the required check and scripts/merge.ts see the same checks for every kind. The `secrets` job is always whole.
+# part 1. Code, another base branch, a push on main, a manual run or no clear answer: every command. The jobs keep their
+# names and still end in success, so the required check and scripts/merge.ts see the same checks for every kind. The
+# `secrets` job is always whole.
 # The `secrets` job is the CI layer of the secret guard (docs/kernel/secret-guard.md).
 
 on:
