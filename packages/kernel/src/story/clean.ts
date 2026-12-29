@@ -250,6 +250,32 @@ export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
   ];
 }
 
+/** The `git config` arguments that list the commands of the filter drivers, of every scope. */
+export const FILTER_CONFIG: readonly string[] = ["config", "--null", "--get-regexp", "^filter\\..*\\.(clean|process)$"];
+
+/** The drivers that have a command in that listing; `lfs` is left out, as every git call here turns it off. */
+export function filterDrivers(listing: string): Set<string> {
+  const names = listing.split("\0").flatMap((entry) => {
+    const end = entry.indexOf("\n");
+    if (end === -1 || end === entry.length - 1) return [];
+    const key = entry.slice(0, end);
+    const name = key.slice("filter.".length, key.lastIndexOf("."));
+    return name === "lfs" ? [] : [name];
+  });
+  return new Set(names);
+}
+
+/** One reason for each driver that `git check-attr -z filter` gives to a path: a comparison of the files would run it. */
+export function filterReasons(attributes: string, drivers: ReadonlySet<string>): string[] {
+  const fields = attributes.split("\0");
+  const paths = new Map<string, string[]>();
+  for (let index = 0; index + 2 < fields.length; index += 3) {
+    const [path = "", driver = ""] = [fields[index], fields[index + 2]];
+    if (drivers.has(driver)) paths.set(driver, [...(paths.get(driver) ?? []), path]);
+  }
+  return [...paths].flatMap(([driver, found]) => named(`its files are not compared, which would run the filter ${driver}, on`, found));
+}
+
 export function nestedKeeps(entries: readonly string[], unreadable: readonly string[]): string[] {
   const found = [...named("a .git entry below its root:", entries), ...named("folders that cannot be read:", unreadable)];
   return found.length === 0 ? [] : [...found, "its other files were not checked"];

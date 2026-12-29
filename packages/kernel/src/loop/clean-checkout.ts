@@ -1,7 +1,7 @@
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { processFacts, readLiveRuns } from "../engine/live-files.ts";
-import { git } from "../git/git.ts";
+import { git, type GitResult } from "../git/git.ts";
 import { RAW_DIR, type PathKind } from "../measure/record.ts";
 import {
   alternateEntries,
@@ -24,7 +24,7 @@ import {
 import { markedEntries, submoduleEntries, type CleanProblem } from "../story/clean.ts";
 import { parseCommandEntry } from "../story/schedule-lines.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
-import { mainCheckout } from "./clean.ts";
+import { filterKeeps, mainCheckout } from "./clean.ts";
 import { livingHolders } from "./schedule-children.ts";
 import { readLease } from "./schedule-lock.ts";
 import { processAlive } from "./schedule-ports.ts";
@@ -85,10 +85,14 @@ async function isWithin(child: string, parent: string): Promise<boolean> {
   }
 }
 
-/** Git on the named checkout: its own repository, no optional lock, no hook, monitor or filter of its configuration. */
-async function inTarget(target: Target, args: readonly string[]): Promise<string> {
+/** Git on the named checkout: its own repository, no optional lock, no hook, monitor or lfs filter. `status` runs any other filter. */
+function runInTarget(target: Target, args: readonly string[]): Promise<GitResult> {
   const { folder, root } = target;
-  const result = await git(["-C", folder, `--git-dir=${join(folder, ".git")}`, `--work-tree=${folder}`, ...SAFE, ...args], root, LOCAL_ENV);
+  return git(["-C", folder, `--git-dir=${join(folder, ".git")}`, `--work-tree=${folder}`, ...SAFE, ...args], root, LOCAL_ENV);
+}
+
+async function inTarget(target: Target, args: readonly string[]): Promise<string> {
+  const result = await runInTarget(target, args);
   if (result.code !== 0) throw new Error(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
   return result.stdout;
 }
@@ -309,9 +313,11 @@ async function factsOf(target: Target, stage: CheckoutFacts["stage"]): Promise<C
   const none: string[] = [];
   const nested = await check("nested git entries", none, () => nestedEntries(target.folder));
   // `all`: git would otherwise run inside a submodule, under that submodule's configuration
-  const status = await check("the status", { modified: none, ignored: none }, async () =>
-    statusFacts(await inTarget(target, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all"])),
-  );
+  const status = await check("the status", { modified: none, ignored: none }, async () => {
+    const filtered = await filterKeeps((args) => runInTarget(target, args));
+    if (filtered.length > 0) throw new Error(filtered.join("; "));
+    return statusFacts(await inTarget(target, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all"]));
+  });
   const hiddenEdits = await check("the index marks", none, async () => {
     const { skipped, assumed } = markedEntries(await inTarget(target, ["ls-files", "-v", "-z"]));
     return [...skipped, ...assumed];

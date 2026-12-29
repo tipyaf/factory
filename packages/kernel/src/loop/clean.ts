@@ -2,12 +2,15 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { readLiveRuns } from "../engine/live-files.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitOk, type GitResult } from "../git/git.ts";
 import { landedMerge, type MergeCommit } from "../story/adopt.ts";
 import {
   blockedRemoval,
   branchParts,
   cleanItems,
+  FILTER_CONFIG,
+  filterDrivers,
+  filterReasons,
   keptWorktree,
   lateKeeps,
   liveRefusal,
@@ -27,6 +30,7 @@ import { readLoopConfig } from "../story/config.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
 
 const REMOTE_MS = 60_000;
+const ATTRIBUTE_PATHS = 200;
 /** Git's own view of the objects, with no index written and no hook, monitor or lfs filter run. */
 const SAFE = ["--no-optional-locks", "--no-replace-objects", ...gitSafetyArgs("/dev/null")];
 
@@ -108,6 +112,30 @@ async function nestedEntries(worktree: string): Promise<{ readonly entries: stri
   return { entries: entries.sort(), unreadable: unreadable.sort() };
 }
 
+/**
+ * Why the files of a checkout are not compared with its index: `git status` would run a filter that its configuration
+ * names, and an edit that a filter drops is not seen. Reading the configuration, the index and the attributes runs none.
+ */
+export async function filterKeeps(run: (args: readonly string[]) => Promise<GitResult>): Promise<string[]> {
+  const read = async (args: readonly string[]): Promise<string> => {
+    const result = await run(args);
+    if (result.code !== 0) throw new Error(result.stderr.trim());
+    return result.stdout;
+  };
+  const configured = await run(FILTER_CONFIG);
+  // exit code 1 with no output: no key matches
+  if (configured.code === 1 && configured.stdout === "" && configured.stderr === "") return [];
+  if (configured.code !== 0) throw new Error(configured.stderr.trim());
+  const drivers = filterDrivers(configured.stdout);
+  if (drivers.size === 0) return [];
+  const paths = [...new Set((await read(["ls-files", "-z"])).split("\0").filter((path) => path !== ""))];
+  let attributes = "";
+  for (let index = 0; index < paths.length; index += ATTRIBUTE_PATHS) {
+    attributes += await read(["check-attr", "-z", "filter", "--", ...paths.slice(index, index + ATTRIBUTE_PATHS)]);
+  }
+  return filterReasons(attributes, drivers);
+}
+
 /** What the files and the index of the worktree keep; a check that cannot be made keeps. */
 async function contentKeeps(worktree: string): Promise<string[]> {
   const nested = await nestedEntries(worktree);
@@ -120,11 +148,16 @@ async function contentKeeps(worktree: string): Promise<string[]> {
     return result.stdout;
   };
   try {
-    return stateKeeps({
-      status: await read(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=traditional", "--ignore-submodules=none"]),
-      marks: await read(["ls-files", "-v", "-z"]),
-      stage: await read(["ls-files", "-s", "-z"]),
-    });
+    const filtered = await filterKeeps((args) => git([...SAFE, ...args], worktree));
+    const status = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=traditional", "--ignore-submodules=none"];
+    return [
+      ...filtered,
+      ...stateKeeps({
+        status: filtered.length > 0 ? "" : await read(status),
+        marks: await read(["ls-files", "-v", "-z"]),
+        stage: await read(["ls-files", "-s", "-z"]),
+      }),
+    ];
   } catch (error) {
     return [`it cannot be checked: ${error instanceof Error ? error.message : String(error)}`];
   }

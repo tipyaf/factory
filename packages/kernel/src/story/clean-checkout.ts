@@ -223,7 +223,12 @@ export function checkoutLines(plan: CheckoutPlan, apply: boolean, removed: boole
     ...oldCopyLines(plan, removed ? "removed old copy" : "would remove old copy"),
     ...(plan.oldCopiesLeft ?? []).map((path) => `old copy not removed: ${path}`),
     `${removed ? "removed" : "would remove"} ${plan.folder}`,
-    ...(apply ? [] : ["nothing was written or removed: --apply does it"]),
+    ...(apply
+      ? []
+      : [
+          `not checked, and removed with it: the hooks, info/exclude and configuration of ${plan.folder}/.git; other clones that borrow its objects are not looked for`,
+          "nothing was written or removed: --apply does it",
+        ]),
   ];
 }
 

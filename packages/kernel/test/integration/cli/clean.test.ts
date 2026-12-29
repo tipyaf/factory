@@ -1,9 +1,10 @@
 import { appendFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeLiveRun } from "../../../src/engine/live-files.ts";
 import { readProcesses } from "../../../src/engine/process.ts";
 import { branchesLeft, branchOf, fileOf, INTEGRATION, itemLines, reflogOnlyCommit, signedReflogCommit, stateOf, withCleanRepo, type CleanRepo } from "../../support/clean-repo.ts";
+import { hidingFilter, processFilter } from "../../support/hiding-filter.ts";
 import { folderWithFile, lock } from "../../support/locked-folders.ts";
 import { onCall, refOf, refsOf, scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, leaseByHand, lines, output } from "../../support/schedule-guard.ts";
@@ -56,6 +57,10 @@ async function liveFile(root: string, pid: number, start: string | null): Promis
 }
 
 describe("fx clean", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("REQ-080/S-1/AC-1 lists the worktree with the commit of its reflog and the three branches, and changes nothing", async () => {
     await withCleanRepo(TWO, async (repo) => {
       const worktree = await usedWorktree(repo);
@@ -116,6 +121,10 @@ describe("fx clean", () => {
       await writeFile(script, `#!/bin/sh\ntouch '${monitor}'\nexit 1\n`, { mode: 0o755 });
       await git(["config", "core.fsmonitor", script], repo.root);
       await git(["config", "filter.lfs.clean", `touch '${filter}'; cat`], repo.root);
+      // A machine may set the `process` of git-lfs for every repository, and git then ignores the `clean` above: these git
+      // and `fx` read the configuration of the test repository only.
+      vi.stubEnv("GIT_CONFIG_SYSTEM", "/dev/null");
+      vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
       await appendFile(join(repo.root, ".git", "info", "attributes"), "*.ts filter=lfs\n");
       // A new date makes git read the file again, through the filter, and write the index.
       const touched = (at: string): Promise<void> => utimes(join(worktree, fileOf("S-1")), new Date(at), new Date(at));
@@ -222,6 +231,54 @@ describe("fx clean --apply", () => {
       expect(await readFile(join(`${repo.root}.worktrees`, "REQ-010-S-4", fileOf("S-4")), "utf8")).toBe(edited);
       expect(await readFile(join(`${repo.root}.worktrees`, "REQ-010-S-3", ".env"), "utf8")).toBe("KEY=value\n");
       expect((await stat(join(`${repo.root}.worktrees`, "REQ-010-S-6", "node_modules", "dep", ".git"))).isDirectory()).toBe(true);
+    });
+  });
+
+  it("REQ-080/S-1/AC-3 keeps a worktree in which a filter of the repository would run, and runs it neither with nor without --apply", async () => {
+    await withCleanRepo(TWO, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const file = join(worktree, fileOf("S-1"));
+      const hide = await hidingFilter(repo.root, "*.ts");
+      const hidden = await hide.edit(worktree, fileOf("S-1"));
+      const kept = async (args: readonly string[]): Promise<void> => {
+        const result = await fx(args, repo.root);
+        expect(result.code, output(result)).toBe(0);
+        const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+        expect(item?.verb, output(result)).toBe("keep");
+        expect(item?.line).toContain("filter hide");
+        expect(item?.line).toContain(fileOf("S-1"));
+        expect(await hide.ran(), args.join(" ")).toBe(false);
+        expect(await readFile(file, "utf8")).toBe(hidden);
+      };
+
+      await kept(["clean"]);
+      await hide.plainStatus(worktree);
+      await kept(["clean", "--apply"]);
+      expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
+    });
+
+    // A `process` filter, set in the global configuration.
+    await withCleanRepo(TWO, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const config = join(repo.root, "..", "gitconfig");
+      const seen = await processFilter(config, repo.root, "*.ts");
+      await utimes(join(worktree, fileOf("S-1")), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+
+      const result = await fx(["clean", "--apply"], repo.root, { GIT_CONFIG_GLOBAL: config });
+      expect(result.code, output(result)).toBe(0);
+      expect(itemLines(result.stdout).find(({ kind }) => kind === "worktree")?.line).toContain("filter seen");
+      expect(await seen.ran()).toBe(false);
+      expect(await exists(worktree)).toBe(true);
+    });
+  });
+
+  it("REQ-080/S-1/AC-4 a branch at the tip of the remote main branch with no landing merge stays, with the integration branch of its request", async () => {
+    await withCleanRepo(TWO, async (repo) => {
+      const started = ["fx/REQ-011/S-1", "fx/REQ-011/integration"];
+      for (const name of started) await git(["branch", name, "main"], repo.root);
+      const result = await fx(["clean", "--apply"], repo.root);
+      expect(result.code, output(result)).toBe(0);
+      expect(await branchesLeft(repo.root)).toEqual(started);
     });
   });
 

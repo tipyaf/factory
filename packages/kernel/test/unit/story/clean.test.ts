@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanItems, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
+import { cleanItems, filterDrivers, filterReasons, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
 import { branchesLeft, itemLines, withCleanRepo } from "../../support/clean-repo.ts";
 import { fx, git } from "../../support/story-repo.ts";
 import { run } from "../../support/temp-workspace.ts";
@@ -112,5 +112,17 @@ describe("cleanItems", () => {
     expect(item?.remove).toBe(false);
     expect(item?.reason).toContain("untracked notes.txt");
     expect(item?.reason).toContain("ignored .env");
+  });
+});
+
+describe("the filters of a checkout", () => {
+  it("REQ-080/S-1/AC-3 takes each driver with a command, lfs left out, and names the paths a comparison would run it on", () => {
+    const listing = "filter.lfs.clean\ngit-lfs clean -- %f\0filter.a.b.process\ncmd\0filter.off.clean\n\0filter.bare.clean\0filter.hide.clean\nx\0";
+    const drivers = filterDrivers(listing);
+    expect([...drivers]).toEqual(["a.b", "hide"]);
+    const attributes = ["x.ts", "filter", "hide", "y.ts", "filter", "lfs", "z.ts", "filter", "unspecified", "w.ts", "filter", "hide"].join("\0") + "\0";
+    const reasons = filterReasons(attributes, drivers);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("filter hide, on x.ts, w.ts");
   });
 });

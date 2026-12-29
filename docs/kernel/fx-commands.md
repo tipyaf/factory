@@ -152,7 +152,11 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 | worktree under `<repo>.worktrees/` on such a branch | the branch goes. |
 | detached worktree there, in a folder `REQ-n` or `REQ-n-...` | holds its head, and the integration branch of the request goes. |
 
-A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal. Run from a linked worktree, the command acts on the main checkout, and that checkout's scheduler and sync guard it.
+A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal.
+
+**Filters.** A filter of the repository, `filter.<name>.clean` or `.process` in any configuration, may drop an edit from what `git status` compares, and an earlier `git status` or `git add` may have stored the edited file as unchanged. So a worktree, or the folder of `fx clean checkout`, where a tracked file has the `filter` attribute of such a driver is kept: its files are not compared and the filter does not run. The `lfs` driver is the exception: it is turned off instead. Reading this takes `git config`, `ls-files` and `check-attr`, which run no filter.
+
+Run from a linked worktree, the command acts on the main checkout, and that checkout's scheduler and sync guard it.
 
 Each line says `remove` or `keep`, the kind, the name and the reason. The line of a worktree also names the commits that only the reflog of its `HEAD` names. `--json` prints `{ items, problems }`. A kept item is not a problem.
 
@@ -183,6 +187,8 @@ The checkout is kept, and each reason is printed, for:
 - anything but outputs of runs in the raw folder;
 - a raw output not older than 30 days, without `--raw-to`, or with other bytes at the destination;
 - a check that cannot be made.
+
+**Not checked.** The folder is removed whole. The hooks, `info/exclude` and the configuration of its `.git` go with it, and another clone that borrows its objects (`git clone --shared`) is not looked for: only the current checkout and its `origin` are asked. The list without `--apply` says so.
 
 With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checkout folder name>/` (mode `0700`, marked by the file `.fx-raw-copy`), with mode `0600`, and is read back and compared. Every reason is then judged again, the checkout is removed, and `<folder>.worktrees` when empty. Only then are the outputs older than 30 days removed from the marked folders directly under `<d>`, each judged again just before; one that stays is named (`oldCopiesLeft`) and does not change the exit code.
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { copyFolder, goneFrom, linesAbout, LIVE_NAME, liveRunIn, MARK, nameAuthor, pushOn, rawName, registerCommand, withCheckouts, writeRaw, type CheckoutWorld } from "../../support/clean-checkout.ts";
+import { hidingFilter, processFilter } from "../../support/hiding-filter.ts";
 import { lock } from "../../support/locked-folders.ts";
 import { scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, output } from "../../support/schedule-guard.ts";
@@ -109,8 +110,41 @@ describe("fx clean checkout", () => {
       expect(linesAbout(result, today, /cop(y|ied)/i), output(result)).not.toEqual([]);
       expect(linesAbout(result, folder, /remove/i), output(result)).not.toEqual([]);
       expect(result.stdout, "the old copy that would go").toContain(old);
+      const unchecked = result.stdout.split("\n").find((line) => line.includes("not checked")) ?? "";
+      for (const named of [folder, "hooks", "info/exclude", "configuration", "borrow"]) expect(unchecked, result.stdout).toContain(named);
       expect([await snapshot(folder), await snapshot(rawTo)]).toEqual(before);
       expect(await exists(ran)).toBe(false);
+    });
+  });
+
+  it("REQ-080/S-2/AC-3 keeps a checkout in which a filter of its configuration would run, and never runs it", async () => {
+    await withCheckouts(async (world) => {
+      const { repo, parent, rawTo, clone } = world;
+      const folder = await clone("spare");
+      const hide = await hidingFilter(folder, "tsconfig.json");
+      const hidden = await hide.edit(folder, "tsconfig.json");
+
+      const listed = await fx(["clean", "checkout", folder], repo.root);
+      expect(listed.code, output(listed)).toBe(0);
+      expect(linesAbout(listed, "tsconfig.json", /^keep .*filter hide/), output(listed)).not.toEqual([]);
+      expect(await hide.ran(), "without --apply").toBe(false);
+      await hide.plainStatus(folder);
+      await expectKept(world, folder, "filter hide", "a clean filter");
+      expect(await hide.ran(), "with --apply").toBe(false);
+      expect(await readFile(join(folder, "tsconfig.json"), "utf8")).toBe(hidden);
+
+      const other = await clone("other");
+      const config = join(parent, "gitconfig");
+      const seen = await processFilter(config, other, "*.json");
+      await utimes(join(other, "tsconfig.json"), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+      await expectKept(world, other, "filter seen", "a process filter of the global configuration", { GIT_CONFIG_GLOBAL: config });
+      expect(await seen.ran()).toBe(false);
+
+      // A filter that no tracked file names keeps nothing.
+      const unused = await clone("unused");
+      await git(["config", "filter.unused.clean", "false"], unused);
+      const free = await fx(["clean", "checkout", unused, "--raw-to", rawTo], repo.root);
+      expect(linesAbout(free, unused, /^would remove/), output(free)).not.toEqual([]);
     });
   });
 
