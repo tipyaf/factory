@@ -745,6 +745,8 @@ A kill between a commit of the story loop and its record does not make the next 
   - Another commit makes it: it may be yours, so the branch stays as it is and a `branch_moved` defect names the commit and its paths (`STORY_BRANCH_MOVED`). To keep it before a green, name the paths in `predicted_files`, run `fx spec amend`, then `fx story retry`; a path under `test/` cannot be kept this way. To drop it, take it off the story branch, then `fx story retry`. A retry alone gives the same defect again.
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
+A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. The scheduler never runs `fx story restart`.
+
 Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).
 
 Options: `--json` is global only (`story.ts:37` reads `context.json`).

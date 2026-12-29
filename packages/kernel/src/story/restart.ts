@@ -3,7 +3,7 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import type { Actor, GateRecord, OverrideCause, OverrideRecord } from "../state/records.ts";
 import { openDefect } from "./run.ts";
-import type { StepRecord } from "./steps.ts";
+import type { DefectKind, StepRecord } from "./steps.ts";
 
 export interface RestartInput {
   readonly steps: readonly StepRecord[];
@@ -28,16 +28,43 @@ export interface RestartInput {
   readonly spent: number;
   readonly cap: number | null;
   readonly actor?: Actor;
+  /** The path of the story's worktree. */
+  readonly worktree?: string;
+  /** The commit of the worktree's `HEAD` when it is on no branch and not in the story tip, with what its backup tag points at. */
+  readonly detached?: { readonly commit: string; readonly tagAt: string | undefined };
 }
 
 export type RestartPlan =
   | { readonly ok: false; readonly problems: readonly Problem[] }
-  | { readonly ok: true; readonly tag: string; readonly resume: true }
-  | { readonly ok: true; readonly tag: string; readonly resume?: false; readonly step: StepRecord; readonly override: OverrideRecord; readonly gate: GateRecord };
+  | { readonly ok: true; readonly tag: string; readonly headTag?: string; readonly resume: true }
+  | { readonly ok: true; readonly tag: string; readonly headTag?: string; readonly resume?: false; readonly step: StepRecord; readonly override: OverrideRecord; readonly gate: GateRecord };
 
 /** The name of the tag that keeps the story tip aside. */
 export function backupTag(target: string, tip: string): string {
   return `backup/${target.replace("/", "-")}-${tip.slice(0, 7)}`;
+}
+
+/** The defects that only a restart or a commit on the integration branch ends. */
+const RESTART_KINDS: ReadonlySet<DefectKind> = new Set<DefectKind>(["branch_moved", "test_tampering"]);
+
+function endedByRestart(kind: DefectKind | undefined): boolean {
+  return kind !== undefined && RESTART_KINDS.has(kind);
+}
+
+/** How a person drops or keeps what blocks a story. Pure. */
+export function restartWays(target: string, integrationBranch: string): string {
+  return `to drop this attempt, run fx story restart ${target} --reason "<text>" --cause <code|test|spec|environment|kernel> (the old tip stays in a backup tag); to keep a commit, put it on ${integrationBranch} first, then run that command`;
+}
+
+/** What ends a message about a defect of this kind: `; ` and the two ways, or nothing. Pure. */
+export function restartSuffix(kind: DefectKind | undefined, target: string, integrationBranch: string): string {
+  return endedByRestart(kind) ? `; ${restartWays(target, integrationBranch)}` : "";
+}
+
+/** The problems as a command prints them when it records a defect of this kind. Pure. */
+export function withRestartWays(problems: readonly Problem[], kind: DefectKind, target: string, integrationBranch: string): Problem[] {
+  const suffix = restartSuffix(kind, target, integrationBranch);
+  return problems.map((item) => ({ ...item, message: `${item.message}${suffix}` }));
 }
 
 /** The worktrees of `git worktree list --porcelain`, with the branch each holds. Pure. */
@@ -57,45 +84,68 @@ export function changedPaths(porcelain: string): string[] {
     .map((line) => line.slice(3));
 }
 
-/** The tag and the three records of a restart, or why it is refused; a restart whose records exist resumes (REQ-034/S-2). Pure. */
-export function planRestart(input: RestartInput): RestartPlan {
-  const { at, level, target, by, storyTip, steps, actor } = input;
-  const reason = input.reason.trim();
-  const tag = storyTip === undefined ? undefined : backupTag(target, storyTip);
-  const resume = storyTip !== undefined && steps.findLast((record) => record.target === target && record.step === "restarted")?.from === storyTip;
+/** Every reason to refuse the restart. A cut restart is not judged again on what its records already hold. */
+function refusals(input: RestartInput, resume: boolean, blocked: boolean): Problem[] {
+  const { target, storyTip, detached } = input;
   const problems: Problem[] = [];
-  if (steps.some((record) => record.target === target && record.step === "landed")) {
+  if (input.steps.some((record) => record.target === target && record.step === "landed")) {
     problems.push(problem("STORY_LANDED", `${target} has landed; correct it with fx story correct`, 1));
-  }
-  if (!resume) {
-    if (reason.length < MIN_REASON_LENGTH) problems.push(problem("OVERRIDE_REASON", `the reason must have at least ${String(MIN_REASON_LENGTH)} characters`, 1));
-    const badCause = checkCause(input.cause);
-    if (badCause !== undefined) problems.push(badCause);
   }
   if (storyTip === undefined) problems.push(problem("STORY_NOT_STARTED", `${target} has no story branch`, 1));
   if (input.checkedOutElsewhere.length > 0) {
     problems.push(problem("STORY_CHECKED_OUT", `the story branch of ${target} is checked out in ${input.checkedOutElsewhere.join(", ")}`, 1));
   }
   if (input.uncommitted.length > 0) {
-    problems.push(problem("STORY_UNCOMMITTED", `the worktree of ${target} has uncommitted changes: ${input.uncommitted.join(", ")}`, 1));
+    const clear = `keep what you need, then clear them with git reset --hard and git clean -fd in ${input.worktree ?? "the story's worktree"}`;
+    problems.push(problem("STORY_UNCOMMITTED", `the worktree of ${target} has uncommitted changes: ${input.uncommitted.join(", ")}; ${clear}`, 1));
   }
-  if (!resume) {
-    if (input.integrationInStory) problems.push(problem("RESTART_NOTHING", `the integration tip is already in the story branch of ${target}; fx story retry does the same`, 1));
-    if (input.cap !== null && input.spent >= input.cap) {
-      problems.push(problem("COST_CAP_REACHED", `${target} has spent ${String(input.spent)} USD of its ${String(input.cap)} USD cap; raise cost_caps.story in .factory/project.yaml before restarting`, 1));
-    }
+  if (!resume) problems.push(...newRestartRefusals(input, blocked));
+  if (storyTip !== undefined) problems.push(...movedTag(backupTag(target, storyTip), input.tagAt, storyTip, "the story tip"));
+  if (detached !== undefined) problems.push(...movedTag(headTagOf(target, detached.commit), detached.tagAt, detached.commit, "the detached HEAD of the worktree"));
+  return problems;
+}
+
+function newRestartRefusals(input: RestartInput, blocked: boolean): Problem[] {
+  const { target } = input;
+  const problems: Problem[] = [];
+  if (input.reason.trim().length < MIN_REASON_LENGTH) problems.push(problem("OVERRIDE_REASON", `the reason must have at least ${String(MIN_REASON_LENGTH)} characters`, 1));
+  const badCause = checkCause(input.cause);
+  if (badCause !== undefined) problems.push(badCause);
+  if (input.integrationInStory && !blocked) problems.push(problem("RESTART_NOTHING", `the integration tip is already in the story branch of ${target}; fx story retry does the same`, 1));
+  if (input.cap !== null && input.spent >= input.cap) {
+    problems.push(problem("COST_CAP_REACHED", `${target} has spent ${String(input.spent)} USD of its ${String(input.cap)} USD cap; raise cost_caps.story in .factory/project.yaml before restarting`, 1));
   }
-  if (input.tagAt !== undefined && input.tagAt !== storyTip) {
-    problems.push(problem("RESTART_GIT_FAILED", `the tag ${tag ?? ""} points at ${input.tagAt}, not at the story tip`, 1));
-  }
+  return problems;
+}
+
+function movedTag(tag: string, tagAt: string | undefined, commit: string, what: string): Problem[] {
+  return tagAt === undefined || tagAt === commit ? [] : [problem("RESTART_GIT_FAILED", `the tag ${tag} points at ${tagAt}, not at ${what}`, 1)];
+}
+
+function headTagOf(target: string, commit: string): string {
+  return `${backupTag(target, commit)}-head`;
+}
+
+/** The tag and the three records of a restart, or why it is refused; a restart whose records exist resumes (REQ-034/S-2). Pure. */
+export function planRestart(input: RestartInput): RestartPlan {
+  const { at, level, target, by, storyTip, steps, actor } = input;
+  const reason = input.reason.trim();
+  const tag = storyTip === undefined ? undefined : backupTag(target, storyTip);
+  const resume = storyTip !== undefined && steps.findLast((record) => record.target === target && record.step === "restarted")?.from === storyTip;
+  const headTag = input.detached === undefined ? undefined : headTagOf(target, input.detached.commit);
+  const defect = openDefect(steps, input.overrides, target);
+  const blocked = endedByRestart(defect?.kind);
+  const problems = refusals(input, resume, blocked);
   if (problems.length > 0 || storyTip === undefined || tag === undefined) return { ok: false, problems };
-  if (resume) return { ok: true, tag, resume: true };
+  const head = headTag === undefined ? {} : { headTag };
+  if (resume) return { ok: true, tag, ...head, resume: true };
   const cause = input.cause as OverrideCause;
   return {
     ok: true,
     tag,
+    ...head,
     step: { at, level, target, step: "restarted", reason, cause, from: storyTip, integration: input.integrationTip, backup: tag },
-    override: { at, level, stage: "build", target, by, reason, previous_result: "fail", cause, ...(actor === undefined ? {} : { actor }) },
-    gate: { at, level, stage: "build", target, result: "fail", problems: openDefect(steps, input.overrides, target)?.problems ?? [], fingerprints: {}, overridden: true },
+    override: { at, level, stage: "build", target, by, reason, previous_result: "fail", cause, ...(actor === undefined ? {} : { actor }), ...(blocked ? { problems: defect?.problems ?? [] } : {}) },
+    gate: { at, level, stage: "build", target, result: "fail", problems: defect?.problems ?? [], fingerprints: {}, overridden: true },
   };
 }

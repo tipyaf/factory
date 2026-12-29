@@ -51,6 +51,8 @@ export interface OverrideRecord {
   readonly cause?: OverrideCause;
   /** The declared driver (REQ-025/S-4); absent on older records. */
   readonly actor?: Actor;
+  /** The problems of the defect a restart ends (REQ-078/S-1). */
+  readonly problems?: readonly RecordedProblem[];
 }
 
 /** One line of `corrections.jsonl`: a human changed the work of a landed story (REQ-020/S-6). */
