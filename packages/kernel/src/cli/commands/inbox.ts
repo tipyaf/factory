@@ -4,26 +4,21 @@ import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { declaredActor } from "../../gate/override.ts";
 import { writeInside } from "../../loop/inside.ts";
 import { problem } from "../../spec/common.ts";
-import { findFactoryRoot, readProjectLevel } from "../../spec/project.ts";
+import { readProjectLevel } from "../../spec/project.ts";
 import type { Problem } from "../../spec/read.ts";
 import { appendRecord, OVERRIDES_FILE, parseJsonLines, type OverrideRecord } from "../../state/records.ts";
 import { withQuestionsLock } from "../../state/questions-lock.ts";
 import { readSteps } from "../../state/steps.ts";
 import { appendNeed } from "../../story/need.ts";
 import { checkAnswerable, inboxItems, type InboxItem } from "../../story/question.ts";
+import { factoryRoot } from "../factory-root.ts";
 import { nodeFs } from "../node-fs.ts";
-import { EXIT, type Command, type CommandContext } from "../registry.ts";
+import { EXIT, type Command } from "../registry.ts";
 
 const QUESTIONS_FILE = ".factory/state/questions.jsonl";
 
 async function readQuestions(root: string): Promise<Record<string, unknown>[]> {
   return parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, QUESTIONS_FILE))) ?? "");
-}
-
-async function factoryRoot(context: CommandContext): Promise<string | undefined> {
-  const root = await findFactoryRoot(process.cwd(), nodeFs);
-  if (root === undefined) context.stderr(`no .factory folder found in ${process.cwd()} or above\n`);
-  return root;
 }
 
 function oneLine(text: string): string {

@@ -76,6 +76,7 @@ export function buildInvocation(input: InvocationInput): Invocation {
       "--output-format",
       "stream-json",
       "--verbose",
+      "--no-session-persistence",
       "--permission-mode",
       "dontAsk",
       "--settings",

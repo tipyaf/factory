@@ -1,7 +1,7 @@
 /** What the box guard decides (REQ-051/S-4, ADR-0071 decision 4): which command lines run project code, which risk record is read, and when it is valid. Pure. */
 
 /** The commands that run no agent and no project command. Everything else is guarded (fail closed). */
-const ALLOWED_COMMANDS: ReadonlySet<string> = new Set(["check", "context", "inbox", "question", "level", "plan", "runs", "status", "box"]);
+const ALLOWED_COMMANDS: ReadonlySet<string> = new Set(["check", "context", "inbox", "question", "level", "plan", "runs", "status", "box", "clean"]);
 
 const ALLOWED_FIRST: Readonly<Record<string, ReadonlySet<string>>> = {
   gate: new Set(["status", "override"]),
