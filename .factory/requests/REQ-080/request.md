@@ -40,11 +40,13 @@ UN-9, UN-10, UN-12 and P-2 of `docs/bootstrap/04-user-needs.md`. The person who 
 ## Notes
 **Items this request cites**: SEC-061, SEC-089, SEC-135.
 
+Probe: probe.md
+
 - SEC-061: S-2 reads the project file and the live files of another checkout through their schemas.
 - SEC-089: S-3 adds one argument to the engine call and changes none of its settings.
 - SEC-135: S-2 copies raw outputs into a `0700` folder, copies none that is older than 30 days, and removes there those that become older.
 
-**Rules of the whole request.** What may go is computed by the program from git, the file system and the process table. No record and no agent declares it. A doubt keeps the thing and says why. Without `--apply` nothing is written or removed. `--apply` is refused inside an agent run.
+**Rules of the whole request.** What may go is computed by the program from git, the file system and the process table. No record and no agent declares it. A doubt keeps the thing and says why. Every path is compared by its real path. Every git call on a listed worktree or a named checkout turns off hooks, `core.fsmonitor` and the lfs filters, as `story/worktree-git.ts` does. Without `--apply` nothing is written or removed. `--apply` is refused inside an agent run.
 
 **The kinds of files and their end** (P-2):
 
