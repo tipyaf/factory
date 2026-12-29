@@ -29,8 +29,8 @@ async function jobRunning(file: string, command: string): Promise<Job> {
 }
 
 describe("REQ-026/S-2 CI proves the sandbox", () => {
-  // The split by platform (P-27): the sandbox tests run in the macOS workflow (macos.yml, `pnpm test:macos`), the mutation dry run ends the Linux job of ci.yml.
-  it("REQ-026/S-2/AC-3 the macOS test job runs on macos-15 and puts a checksum-checked Claude Code on the PATH before pnpm test:macos, with no installer script, and the Linux job ends with the mutation dry run", async () => {
+  // The split by platform (P-27): the sandbox tests run in the macOS workflow (macos.yml, `pnpm test:macos`), the mutation dry run ends the unit test job of ci.yml.
+  it("REQ-026/S-2/AC-3 the macOS test job runs on macos-15 and puts a checksum-checked Claude Code on the PATH before pnpm test:macos, with no installer script, and on Linux the integration tests run on ubuntu-24.04 and the unit test job ends with the mutation dry run", async () => {
     const manifest = JSON.parse(await readFile(join(repoRoot, "packages", "kernel", "package.json"), "utf8")) as { fx: { claudeCodeSha256?: Readonly<Record<string, unknown>> } };
     expect(manifest.fx.claudeCodeSha256?.["darwin-arm64"]).toMatch(/^[0-9a-f]{64}$/);
 
@@ -54,9 +54,10 @@ describe("REQ-026/S-2 CI proves the sandbox", () => {
 
     const steps = (await Promise.all(["ci.yml", "macos.yml"].map(workflow))).flatMap((file) => Object.values(file.jobs).flatMap((candidate) => candidate.steps));
     expect(steps.filter((step) => (step.run ?? "").includes("install.sh")).map((step) => step.run)).toEqual([]);
-    const linux = await jobRunning("ci.yml", "pnpm test:linux");
+    const linux = await jobRunning("ci.yml", 'pnpm exec vitest run -c vitest.integration.linux.config.ts --shard="$SHARD/3"');
     expect(linux["runs-on"]).toBe("ubuntu-24.04");
-    expect(linux.steps.at(-1)?.run?.trim()).toBe("pnpm mutation --dry-run");
+    const unit = await jobRunning("ci.yml", "pnpm exec vitest run");
+    expect(unit.steps.at(-1)?.run?.trim()).toBe("pnpm mutation --dry-run");
   });
 });
 

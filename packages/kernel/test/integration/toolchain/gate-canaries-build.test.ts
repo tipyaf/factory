@@ -52,7 +52,7 @@ interface Step {
 }
 
 interface Workflow {
-  readonly jobs: Readonly<Record<string, { readonly steps: readonly Step[] }>>;
+  readonly jobs: Readonly<Record<string, { readonly needs?: readonly string[]; readonly steps: readonly Step[] }>>;
 }
 
 describe("REQ-038/S-2 build-side canaries, completeness and CI", () => {
@@ -115,15 +115,14 @@ describe("REQ-038/S-2 build-side canaries, completeness and CI", () => {
     });
   });
 
-  it("REQ-038/S-2/AC-4 the suite job runs the harness after the frozen install and before pnpm test:linux", async () => {
-    const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
-    const steps = workflow.jobs["suite"]?.steps ?? [];
-    const index = (command: string): number => steps.findIndex((step) => step.run?.trim() === command);
-
-    const harness = index("node scripts/gate-canaries.ts");
-    expect(harness).toBeGreaterThanOrEqual(0);
-    expect(harness).toBeGreaterThan(index("pnpm install --frozen-lockfile"));
-    // CI split the platform sets: the suite job runs `pnpm test:linux` (ci/split-platform), not `pnpm test`
-    expect(harness).toBeLessThan(index("pnpm test:linux"));
+  it("REQ-038/S-2/AC-4 a job the required check needs runs the harness after the frozen install", async () => {
+    const { jobs } = parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
+    const command = "node scripts/gate-canaries.ts";
+    const [id, job] = Object.entries(jobs).find(([, candidate]) => candidate.steps.some((step) => step.run?.trim() === command)) ?? ["", { steps: [] }];
+    // CI runs its parts side by side (REQ-077 H-4): the harness and the tests are both needed by the required check, with no order between them.
+    expect(jobs["suite"]?.needs).toContain(id);
+    const index = (run: string): number => job.steps.findIndex((step) => step.run?.trim() === run);
+    expect(index("pnpm install --frozen-lockfile")).toBeGreaterThanOrEqual(0);
+    expect(index(command)).toBeGreaterThan(index("pnpm install --frozen-lockfile"));
   });
 });
