@@ -7,7 +7,7 @@ import type { StoryKind } from "../spec/story.ts";
 import { isHostTest } from "./host-tests.ts";
 import { isUnder } from "./red.ts";
 import { attemptSteps, currentReview } from "./review.ts";
-import type { StepRecord } from "./steps.ts";
+import type { DefectKind, StepRecord } from "./steps.ts";
 
 /** One commit of a story branch since the integration branch. */
 export interface StoryCommit {
@@ -45,7 +45,7 @@ function named(commit: StoryCommit): string {
 }
 
 /** A declaration file is a global script when it has no import or export, so the commit order refuses it in the host folder. */
-const DECLARATION_FILE = /\.d\.(?:[cm]?ts|[^/]*\.[cm]?ts)$/;
+export const DECLARATION_FILE = /\.d\.(?:[cm]?ts|[^/]*\.[cm]?ts)$/;
 
 const DISPUTE_SUBJECT = /^test\(.*\): dispute \d+$/;
 
@@ -155,4 +155,35 @@ export function roundCommitProblems(steps: readonly StepRecord[], target: string
   if (review === undefined || !mine.slice(mine.lastIndexOf(review) + 1).some((record) => record.step === "review_red")) return [];
   const subject = `test(${target}): review`;
   return subjects.includes(subject) ? [] : [moved(`the round's commit "${subject}" is not on the story branch fx/${target}`)];
+}
+
+export interface CheckedTip {
+  readonly storyBranch: string;
+  /** The commit that was checked. */
+  readonly checked: string;
+  readonly branchTip: string;
+  readonly head: string;
+}
+
+/** The problem when the story branch or the worktree's `HEAD` left the commit that was checked. Pure. */
+export function checkedTipProblems({ storyBranch, checked, branchTip, head }: CheckedTip): Problem[] {
+  if (branchTip === checked && head === checked) return [];
+  return [moved(`the story branch ${storyBranch} is no longer at ${checked.slice(0, 7)}, the commit that was checked`)];
+}
+
+export interface LandRefusal {
+  /** The problems of the branch checks and of the paths of the commits. */
+  readonly branch?: readonly Problem[];
+  readonly order?: readonly Problem[];
+  readonly integrity?: readonly Problem[];
+  /** The commits made outside the loop, behind a failed check or a secret. */
+  readonly outsideLoop?: readonly Problem[];
+}
+
+/** The kind of the defect a refused landing records; undefined when it records none. Pure. */
+export function landDefectKind({ branch = [], order = [], integrity = [], outsideLoop = [] }: LandRefusal): DefectKind | undefined {
+  const tests = integrity.filter((item) => item.code !== "RED_MISSING");
+  if (branch.length > 0 || order.length > 0) return "branch_moved";
+  if (tests.length > 0) return "test_tampering";
+  return outsideLoop.length > 0 ? "branch_moved" : undefined;
 }

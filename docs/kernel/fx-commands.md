@@ -743,9 +743,36 @@ A kill between a commit of the story loop and its record does not make the next 
 - **A change outside the writable paths** of the step's agent, in any commit since the last one that a record proves, refuses the adoption before any check, also when the message has the `Fx-Record` line.
   - Only the commit to adopt makes the change: it is taken back, with a `discard` record: `a commit with changes outside the writable paths taken back: <paths>`.
   - Another commit makes it: it may be yours, so the branch stays as it is and a `branch_moved` defect names the commit and its paths (`STORY_BRANCH_MOVED`). To keep it before a green, name the paths in `predicted_files`, run `fx spec amend`, then `fx story retry`; a path under `test/` cannot be kept this way. To drop it, take it off the story branch, then `fx story retry`. A retry alone gives the same defect again.
+  - For a green, the paths are those of "any other" subject in [the paths of the commits](#the-paths-of-the-commits). For a red, a ruling and a review round they are the test folder (and, for the red of a test-only story, its predicted files outside `src/`).
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
 A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. The scheduler never runs `fx story restart`.
+
+### The paths of the commits
+
+A story does not land on a commit that changes a path its author may not write (REQ-078/S-2).
+
+- **Which commits**: every commit of the story branch that neither the integration branch of the request nor the local main branch (`main_branch`, left out when it does not exist) has, merges included, whatever their subject. A commit that reverts an earlier one does not hide it. For a merge, only what differs from the automatic merge is read, resolved conflicts included. A merge of more than two parents is refused as it is.
+- **Where**: `fx story run`, after the adoption and the open defect, before any agent; `fx story land` and the land step of the run, before the `build` gate. Nothing is removed from the branch.
+
+| Subject of the commit | It may change |
+|---|---|
+| `test(<T>): red` | `<component>/test/**`; for a story of `kind: tests`, also its predicted files outside `<component>/src/` |
+| `test(<T>): dispute <n>`, `test(<T>): review` | `<component>/test/**` |
+| any other | `<component>/src/**`, the predicted files outside `src/` and `test/`, and the files of `<component>/test/integration/host/` that are no declaration file |
+
+A refused commit gives `STORY_BRANCH_MOVED`. Take it off the story branch, then run `fx story retry`; when its author is not the test author and no refused path is under `test/`, you may instead name the paths in `predicted_files` with `fx spec amend`.
+
+`fx story land` also reads the story branch once: it checks and merges that commit, and refuses with `STORY_BRANCH_MOVED` when the branch or the `HEAD` of the worktree has left it.
+
+**Which refusals of a landing record a defect**, so that `fx story restart` can run:
+
+| Refusal | Defect |
+|---|---|
+| The branch checks, the moved commit, the paths of the commits, the commit order | `branch_moved` |
+| The integrity of the tests alone | `test_tampering` |
+| A failed check of the gate, or a secret in the story's diff, with a commit made outside the story loop on the branch | `branch_moved`, which names that commit |
+| `RED_MISSING` alone, `STORY_UNCOMMITTED`, `GREEN_MISSING`, a failed check or a secret with no such commit | none |
 
 Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).
 
