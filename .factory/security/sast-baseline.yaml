@@ -141,3 +141,8 @@ accept:
     text: "execFile(\"bash\", [\"-c\", `echo x > /dev/tcp/127.0.0.1/${String(port)}`]);"
     count: 1
     reason: "Test: the only value in the line is the port number of the server that the test started."
+  - rule: code-from-value
+    path: packages/kernel/test/integration/toolchain/ci-required.test.ts
+    text: "return spawnSync(\"bash\", [\"--noprofile\", \"--norc\", \"-eo\", \"pipefail\", \"-c\", script], { env: { PATH: process.env[\"PATH\"] ?? \"\", ...env } }).status;"
+    count: 1
+    reason: "Test: runs the script of the required check, read from the repository's own ci.yml, to show which lists of job results it refuses; the list goes through the environment, never into the script."

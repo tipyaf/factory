@@ -10,26 +10,34 @@ import { repoRoot } from "../../support/temp-workspace.ts";
 const INSTALL = "pnpm install --frozen-lockfile";
 
 interface Workflow {
-  readonly jobs: { readonly suite: { readonly steps: readonly { readonly run?: string }[] } };
+  readonly jobs: Readonly<Record<string, { readonly steps: readonly { readonly run?: string }[] }>>;
 }
 
-/** The `run` values of the `suite` job after its install step that start with `node ` or `pnpm `, in order. */
-async function suiteCommands(): Promise<readonly string[]> {
-  const workflow = parse(await readFile(join(repoRoot, ".github/workflows/ci.yml"), "utf8")) as Workflow;
-  const runs = workflow.jobs.suite.steps.map((step) => step.run);
+/** The jobs of the hosted CI that hold a part of the checks, in the order of the box. */
+const PARTS = ["lint", "unit", "integration"] as const;
+
+/** The `run` values of one part after its install step that start with `node ` or `pnpm `, in order. */
+function partCommands(workflow: Workflow, part: string): readonly string[] {
+  const runs = (workflow.jobs[part]?.steps ?? []).map((step) => step.run);
   const install = runs.indexOf(INSTALL);
-  expect(install).toBeGreaterThanOrEqual(0);
+  expect(install, part).toBeGreaterThanOrEqual(0);
   return runs
     .slice(install + 1)
     .filter((run): run is string => run !== undefined && (run.startsWith("node ") || run.startsWith("pnpm ")));
 }
 
-/** The commands of `checks` that no step of the hosted job `suite` runs, each with the reason it is in the box only. */
+/** The commands of the hosted parts, those of the tests replaced by the one command of the box, where the first stood. */
+async function hostedCommands(): Promise<readonly string[]> {
+  const workflow = parse(await readFile(join(repoRoot, ".github/workflows/ci.yml"), "utf8")) as Workflow;
+  const commands = PARTS.flatMap((part) => partCommands(workflow, part));
+  const tests = /^node scripts\/check-(tests|platform-tests)\.ts$|^pnpm exec vitest run/;
+  const first = commands.findIndex((run) => tests.test(run));
+  expect(first).toBeGreaterThanOrEqual(0);
+  return commands.flatMap((run, index) => (index === first ? ["pnpm test:box"] : tests.test(run) ? [] : [run]));
+}
+
+/** The commands of `checks` that no step of the hosted parts runs, each with the reason it is in the box only. */
 const BOX_ONLY_CHECKS = [
-  {
-    command: "pnpm unused",
-    reason: "the change of ci.yml is a pull request of its own, after the one that brings Knip (REQ-067)",
-  },
   {
     command: "node packages/kernel/src/cli/main.ts check sast",
     reason: "hosted CI downloads no Opengrep (user, 2026-12-23) and runs CodeQL while the repository is public",
@@ -45,11 +53,11 @@ const KERNEL_CHECKS = [
 ];
 
 describe("box/checks.yaml", () => {
-  it("REQ-048/S-1/AC-3 is valid and runs the suite job's commands in order, with test:box for test:linux, then the box-only checks", async () => {
+  it("REQ-048/S-1/AC-3 is valid and runs the commands of the hosted parts in order, with test:box for their tests, then the box-only checks", async () => {
     const result = parseBoxChecks(await readFile(join(repoRoot, "box/checks.yaml"), "utf8")) as Record<string, unknown>;
     expect(result["problems"]).toBeUndefined();
     const checks = result["checks"] as readonly { readonly command: string }[];
-    const expected = (await suiteCommands()).map((run) => (run === "pnpm test:linux" ? "pnpm test:box" : run));
+    const expected = await hostedCommands();
     expect(expected).toContain("pnpm test:box");
     expect(checks.map((check) => check.command)).toEqual([...expected, ...BOX_ONLY_CHECKS.map((check) => check.command)]);
   });
