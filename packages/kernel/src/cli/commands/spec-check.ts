@@ -3,7 +3,7 @@ import { TARGET } from "../../gate/checklist.ts";
 import { REQUEST_TARGET } from "../../gate/required-items.ts";
 import { amendSpec } from "../../loop/amend.ts";
 import { runArchitect, runArchitectGated } from "../../loop/architect.ts";
-import { runPlanner, runPlannerGated } from "../../loop/planner.ts";
+import { runPlanner, runPlannerAsking, runPlannerGated } from "../../loop/planner.ts";
 import { specWrite, specWriteGated } from "../../loop/spec-write.ts";
 import { amendLines, isRequestId, regatedList } from "../../story/amend.ts";
 import { breakdownWriteRefusal } from "../../story/bug-design.ts";
@@ -18,7 +18,7 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 
 const USAGE = 'usage: fx spec check [request-folder]\n       fx spec breakdown <REQ-nnn> [--no-gate] [--ask]\n       fx spec architect <REQ-nnn> [--no-gate]\n       fx spec write <REQ-nnn> [--no-gate] [--ask]\n       fx spec amend <REQ-nnn[/S-n]> --reason "<text>" [--on <REQ-mmm>]\n';
 
-/** The arguments without `--ask`, which `write` reads from its context and which asks nothing of a breakdown (REQ-076/S-4). */
+/** The arguments without `--ask`, which `write` and `breakdown` read from their context (REQ-076/S-4, S-5). */
 function withoutAsk(args: readonly string[]): string[] {
   return args.filter((arg) => arg !== "--ask");
 }
@@ -170,6 +170,7 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
   }
   if (!(await identityAllowed(context, root))) return EXIT.problems;
   if (!noGate && commandActor(context) === undefined) return EXIT.problems;
+  const gatedPlanner = base.args.includes("--ask") ? runPlannerAsking : runPlannerGated;
   const refusal = await screenRefused(root, request);
   const ungated = { gates: [], gateProblems: [], gated: false, amendedFiles: [] };
   const outcome =
@@ -177,7 +178,7 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
       ? { ok: false, written: [], stories: 0, problems: [refusal], ...ungated }
       : noGate
         ? { ...(await runPlanner({ root, request })), ...ungated }
-        : await runPlannerGated({ root, request });
+        : await gatedPlanner({ root, request });
   const copyProblems = outcome.problems.map(({ path, line, code, message }) => ({ path: path ?? "", line, code, message }));
   const problems = [...copyProblems, ...outcome.gateProblems];
   if (context.json) {
@@ -195,6 +196,10 @@ async function breakdown(base: CommandContext, all: readonly string[]): Promise<
       ? `amended ${request}: ${String(outcome.amendedFiles.length)} files, re-gated ${outcome.gates.map((record) => (record.target === request ? record.stage : record.target)).join(", ")}\n`
       : `fix the files, then run fx spec amend ${request} --reason "<text>"\n`;
     context.stdout([head, ...lines, ...gates, last].join(""));
+  }
+  if ("asked" in outcome && outcome.asked) {
+    if (!context.json) context.stdout(`a question waits for your answer: fx inbox\n`);
+    return EXIT.ok;
   }
   return outcome.ok ? EXIT.ok : EXIT.problems;
 }

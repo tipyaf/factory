@@ -2,7 +2,7 @@ import type { OverrideCause, RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "spec_correction" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated" | "design_skipped" | "scheduled" | "schedule_held" | "schedule_resumed" | "schedule_ended";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "spec_correction" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated" | "design_skipped" | "scheduled" | "schedule_held" | "schedule_resumed" | "schedule_ended" | "need_judged";
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
 export type RulingVerdict = "accepted" | "rejected";
@@ -29,6 +29,8 @@ export interface StepRecord {
   readonly tests?: TestsRecord;
   /** `red`: fingerprint of the story body the red tests were written for (REQ-049/S-5). */
   readonly story?: string;
+  /** `need_judged`: fingerprint of the text under `## Need`; its `run_id` and `result` are the verdict's (REQ-076/S-5). */
+  readonly need?: string;
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
   /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */

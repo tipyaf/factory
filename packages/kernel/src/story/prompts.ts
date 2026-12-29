@@ -331,6 +331,25 @@ export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
   });
 }
 
+export interface NeedVerdictPromptInput {
+  readonly target: string;
+  readonly requestPath: string;
+  readonly requestText: string;
+  readonly item: string;
+  readonly templates: PromptTemplates;
+}
+
+/** The prompt of the verifier run that judges the Need before the planner (REQ-076/S-5). Pure. */
+export function needVerdictPrompt(input: NeedVerdictPromptInput): string {
+  const rule = input.templates[`rule-${input.item}`];
+  return render(input.templates, "need-verdict", {
+    target: input.target,
+    items: rule === undefined ? `- ${input.item}\n` : `- ${input.item}: ${rule.trimEnd()}\n`,
+    "request-path": input.requestPath,
+    "request-text": neutralise(input.requestText.trim()),
+  });
+}
+
 export interface ArchitectureVerdictPromptInput {
   readonly target: string;
   readonly requestPath: string;
