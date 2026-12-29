@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { adopted, dropSteps, expectLeftToAPerson, ofStep, STORY_BRANCH } from "../../support/adopt-state.ts";
+import { CI, CI_FILE, commitByHand, HOST_FOLDER, NAME_OR_TAKE_OFF, named, tipOf } from "../../support/hand-commits.ts";
+import { INTEGRATION } from "../../support/integration-commit.ts";
 import { fakeClaude, fx, git, MATH_FILE, MATH_GOOD, redDone, STORY, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 import { commitWithSubject } from "../../support/tests-record.ts";
 
@@ -132,6 +134,86 @@ describe("REQ-074/S-1 commits outside the writable paths are never adopted", () 
       await dropSteps(repo.root, ["red"]);
       await commitFiles(worktree, "docs: own rules", OUTSIDE);
       await expectLeftToAPerson(repo, "red", OUTSIDE_FILE);
+    });
+  });
+});
+
+describe("REQ-078/S-2 fx story run judges the commits of the story branch", () => {
+  it("REQ-078/S-2/AC-2 stops before any agent on a stray commit, reverted or not, and lands a story whose stray commit the kernel took back", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await redDone(repo);
+      const stray = await commitByHand(worktree, "chore: stray", CI);
+      await git(["rm", "-q", "--", CI_FILE], worktree);
+      await git(["commit", "-q", "-m", "chore: undo"], worktree);
+      const undo = await git(["rev-parse", "HEAD"], worktree);
+      const integration = await tipOf(repo.root, INTEGRATION);
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      const said = result.stdout + result.stderr;
+      expect(result.code, said).toBe(1);
+      for (const [commit, subject] of [[stray, "chore: stray"], [undo, "chore: undo"]] as const) {
+        expect(said).toContain(`${named(commit, subject)}changes ${CI_FILE}, outside what its author may write${NAME_OR_TAKE_OFF}`);
+      }
+      expect(await fake.prompts()).toEqual([]);
+      expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "branch_moved" }]);
+      expect(await tipOf(repo.root, STORY_BRANCH)).toBe(undo);
+      expect(await tipOf(repo.root, INTEGRATION)).toBe(integration);
+    });
+
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: CI, commit: "chore: stray" }, { write: { [MATH_FILE]: MATH_GOOD } }]);
+      const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await fake.prompts()).toHaveLength(2);
+      expect(await ofStep(repo.root, "landed")).toHaveLength(1);
+      expect(await git(["log", "--full-history", "--format=%H", `refs/heads/${INTEGRATION}`, "--", CI_FILE], repo.root)).toBe("");
+    });
+  });
+});
+
+const HOST_TEST = ['import { expect, it } from "vitest";', 'it("REQ-010/S-1/AC-1 host", () => { expect(1 + 1).toBe(2); });', ""].join("\n");
+
+/** Red done, then `before`, the kernel's green without its record, and the run, whose developer fails when it is asked. */
+async function greenAdoptedAfter(repo: StoryRepo, before: (worktree: string) => Promise<unknown>): Promise<{ readonly code: number; readonly said: string; readonly green: string }> {
+  const worktree = await redDone(repo);
+  await before(worktree);
+  const developer = await fakeClaude(join(repo.root, "..", "fake-green"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+  await fx(["story", "green", TARGET], repo.root, developer.env);
+  await dropSteps(repo.root, ["green"]);
+  const green = await commitWithSubject(repo.root, `refs/heads/${STORY_BRANCH}`, GREEN);
+  const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ exit: 1 }]);
+  const result = await fx(["story", "run", TARGET], repo.root, fake.env);
+  expect(await fake.prompts()).toEqual([]);
+  return { code: result.code, said: result.stdout + result.stderr, green };
+}
+
+describe("REQ-078/S-2 the adoption of a green allows what the landing allows", () => {
+  it("REQ-078/S-2/AC-5 adopts and lands a green made after a person's host test", async () => {
+    await withStoryRepo(async (repo) => {
+      const { code, said, green } = await greenAdoptedAfter(repo, (worktree) => commitByHand(worktree, "test: host", { [`${HOST_FOLDER}/a.test.ts`]: HOST_TEST }));
+      expect(code, said).toBe(0);
+      expect(said).toContain(adopted("green", green));
+      expect(await ofStep(repo.root, "landed")).toHaveLength(1);
+    });
+  });
+
+  it("REQ-078/S-2/AC-5 adopts and lands a green made after a merge of main, and refuses one made after a person's host declaration file", async () => {
+    await withStoryRepo(async (repo) => {
+      const { code, said, green } = await greenAdoptedAfter(repo, async (worktree) => {
+        await commitByHand(repo.root, "docs: main", { "docs/m.md": "Main.\n" });
+        await git(["merge", "-q", "--no-ff", "-m", "merge main", "refs/heads/main"], worktree);
+      });
+      expect(code, said).toBe(0);
+      expect(said).toContain(adopted("green", green));
+      expect(await ofStep(repo.root, "landed")).toHaveLength(1);
+    });
+
+    await withStoryRepo(async (repo) => {
+      const { code, said } = await greenAdoptedAfter(repo, (worktree) => commitByHand(worktree, "test: host types", { [`${HOST_FOLDER}/a.d.ts`]: "export declare const a: number;\n" }));
+      expect(code, said).toBe(1);
+      expect(said.split("\n").find((line) => line.includes("STORY_BRANCH_MOVED"))).toContain(`${HOST_FOLDER}/a.d.ts`);
+      expect(await ofStep(repo.root, "landed")).toEqual([]);
     });
   });
 });
