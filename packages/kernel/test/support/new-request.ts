@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { checklistText as architectureChecklist, planText, withArchitectRepo } from "./architect-repo.ts";
 import { BREAKDOWN, CHECKLIST as BREAKDOWN_CHECKLIST, checklistText as breakdownChecklist } from "./planner-repo.ts";
 import { put, text } from "./schedule-state.ts";
+import { judges, LINE_ITEMS, NO_PROBE_LINE, REQUEST_ITEMS, SECURITY_LINE, STORY_ITEMS } from "./spec-correct.ts";
 import { requestChecklist } from "./spec-write-repo.ts";
 import { fakeClaude, fx, git, PROJECT_FILES, REQ, STORY, type FakeClaude, type FakeRun } from "./story-repo.ts";
 
@@ -12,8 +13,7 @@ const PROJECT = ".factory/project.yaml";
 const REQUESTS = ".factory/requests";
 const SECURITY_CHECKLIST = "docs/security.md";
 
-export const SECURITY_LINE = "No security item: it changes one page only.";
-export const NO_PROBE_LINE = "No probe: it changes one page only.";
+export { NO_PROBE_LINE, SECURITY_LINE };
 
 const STORY_CHECKLIST = `${REQ}/checklists/specs-S-1.yaml`;
 
@@ -25,17 +25,13 @@ export interface NewBug {
   /** The ID `fx request new` gave: never `REQ-010`, which it keeps for fixtures. */
   readonly id: string;
   readonly requestPath: string;
-  /** The planner, the architect, the spec writer, and the verifier of S-1 then of the request. */
+  /** The planner, the architect, the spec writer and the verifier, in the order of their runs. */
   readonly fake: FakeClaude;
 }
 
 /** The fixture files of REQ-010, for the request `id`. */
 function filesOf(id: string, files: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(Object.entries(files).map(([path, content]) => [path.replaceAll("REQ-010", id), content.replaceAll("REQ-010", id)]));
-}
-
-function passes(...items: readonly string[]): FakeRun {
-  return { write: { ".fx/verdict.yaml": ["format: 1", "items:", ...items.flatMap((item) => [`  - id: ${item}`, "    verdict: pass"]), ""].join("\n") } };
 }
 
 /** A project whose component has no screen and whose verifier judges `specs`, committed. */
@@ -48,8 +44,11 @@ async function configure(root: string): Promise<void> {
   await git(["commit", "-q", "-m", "configure"], root);
 }
 
-/** Makes the project and the request, and gives them to `fn`; removes everything afterwards. */
-export async function withNewBug(fn: (bug: NewBug) => Promise<void>): Promise<void> {
+/**
+ * Makes the project and the request, and gives them to `fn`; removes everything afterwards. With `refusals`, the spec
+ * writer first leaves the probe line out and the verifier first refuses S-1 (REQ-076/S-3): each is corrected in one run.
+ */
+export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals = false }: { readonly refusals?: boolean } = {}): Promise<void> {
   await withArchitectRepo(async ({ parent, root }) => {
     await rm(join(root, REQ), { recursive: true });
     await configure(root);
@@ -62,7 +61,14 @@ export async function withNewBug(fn: (bug: NewBug) => Promise<void>): Promise<vo
 
     const requestPath = `${REQUESTS}/${id}/request.md`;
     const before = await text(root, requestPath);
-    const written = `${before.replace("None yet.", "- S-1 — Double and half")}\n## Notes\n${SECURITY_LINE}\n${NO_PROBE_LINE}\n`;
+    const oneLine = `${before.replace("None yet.", "- S-1 — Double and half")}\n## Notes\n${SECURITY_LINE}\n`;
+    const written = `${oneLine}${NO_PROBE_LINE}\n`;
+    const story = `${PROJECT_FILES[STORY] ?? ""}\n`;
+    const corrections: readonly FakeRun[] = [
+      { write: { [requestPath]: written }, force: true },
+      judges(STORY_ITEMS, "ac-verifiable", "AC-1 cannot be checked"),
+      { write: filesOf(id, { [STORY]: story.replace("## Acceptance criteria\n", "Half of 4 is 2.\n## Acceptance criteria\n") }), force: true },
+    ];
     const plan = planText().replace("(cites: P-1)", "(cites: CODE-004)");
     const fake = await fakeClaude(join(parent, "fake"), [
       { write: filesOf(id, { [BREAKDOWN]: BREAKDOWN_TEXT, [BREAKDOWN_CHECKLIST]: breakdownChecklist() }) },
@@ -70,15 +76,16 @@ export async function withNewBug(fn: (bug: NewBug) => Promise<void>): Promise<vo
       {
         write: {
           ...filesOf(id, {
-            [STORY]: `${PROJECT_FILES[STORY] ?? ""}\n`,
+            [STORY]: story,
             [STORY_CHECKLIST]: `${PROJECT_FILES[STORY_CHECKLIST] ?? ""}\n`,
             [`${REQ}/checklists/specs.yaml`]: requestChecklist(),
           }),
-          [requestPath]: written,
+          [requestPath]: refusals ? oneLine : written,
         },
       },
-      passes("behaviour-described", "ac-verifiable"),
-      passes("need-described", "scope-covered", "security-line-true", "probe-line-true"),
+      ...(refusals ? corrections : []),
+      judges(STORY_ITEMS),
+      judges([...REQUEST_ITEMS, ...LINE_ITEMS]),
     ]);
     await fn({ root, id, requestPath, fake });
   }, null);

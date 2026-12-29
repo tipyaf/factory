@@ -126,6 +126,37 @@ async function requestSteps(root: string, request: string, stories: readonly Ame
   return amendSteps({ request, stories: stories.map(({ id }) => id), status, plan, breakdown, design });
 }
 
+/** Runs the gates of an amendment in order, up to the first that stops the rest; problems of no record go to `problems`. */
+async function gateSteps(root: string, request: string, steps: readonly AmendStep[], verified: readonly string[], problems: Problem[]): Promise<GateRecord[]> {
+  const gates: GateRecord[] = [];
+  let designStopped = false;
+  let breakdownStopped = false;
+  let planStopped = false;
+  for (const { stage, target: item } of steps) {
+    const failed = gates.some((gate) => gate.result !== "pass");
+    if ((stage === "breakdown" || stage === "architecture") && designStopped) break;
+    if (stage === "architecture" && breakdownStopped) break;
+    if (stage === "specs" && (planStopped || breakdownStopped || designStopped)) break;
+    if (item === request && stage === "specs" && (problems.length > 0 || failed)) break;
+    const outcome = await recordGate(root, stage, item, { verify: stage !== "specs" || verified.includes(item) });
+    if ("missing" in outcome) {
+      problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
+      if (stage === "architecture") planStopped = true;
+      if (stage === "breakdown") breakdownStopped = true;
+      if (stage === "design") designStopped = true;
+    } else if (outcome.stopped !== undefined) {
+      problems.push(outcome.stopped);
+      break;
+    } else {
+      gates.push(outcome.record);
+      if (stage === "architecture" && outcome.record.result !== "pass") planStopped = true;
+      if (stage === "breakdown" && outcome.record.result !== "pass") breakdownStopped = true;
+      if (stage === "design" && outcome.record.result !== "pass") designStopped = true;
+    }
+  }
+  return gates;
+}
+
 /** `fx spec amend`: re-gates the target and its dependents, commits the amendment on the integration branch and records it (REQ-016/S-3). */
 export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   const declared = declaredActor(process.env);
@@ -164,29 +195,7 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
   }
   const verified = verifierTargets({ targets, landed, notesOnlyChange });
   const verifierSkipped = targets.filter((item) => !verified.includes(item));
-  const gates: GateRecord[] = [];
-  let designStopped = false;
-  let breakdownStopped = false;
-  let planStopped = false;
-  for (const { stage, target: item } of steps) {
-    const failed = gates.some((gate) => gate.result !== "pass");
-    if ((stage === "breakdown" || stage === "architecture") && designStopped) break;
-    if (stage === "architecture" && breakdownStopped) break;
-    if (stage === "specs" && (planStopped || breakdownStopped || designStopped)) break;
-    if (item === request && stage === "specs" && (problems.length > 0 || failed)) break;
-    const outcome = await recordGate(root, stage, item, { verify: stage !== "specs" || verified.includes(item) });
-    if ("missing" in outcome) {
-      problems.push(problem("CHECKLIST_MISSING", `checklist not found: ${outcome.missing}`, 1));
-      if (stage === "architecture") planStopped = true;
-      if (stage === "breakdown") breakdownStopped = true;
-      if (stage === "design") designStopped = true;
-    } else {
-      gates.push(outcome.record);
-      if (stage === "architecture" && outcome.record.result !== "pass") planStopped = true;
-      if (stage === "breakdown" && outcome.record.result !== "pass") breakdownStopped = true;
-      if (stage === "design" && outcome.record.result !== "pass") designStopped = true;
-    }
-  }
+  const gates = await gateSteps(root, request, steps, verified, problems);
   const design = steps.some((step) => step.stage === "design");
   const architecture = steps.some((step) => step.stage === "architecture");
   const breakdown = steps.some((step) => step.stage === "breakdown");

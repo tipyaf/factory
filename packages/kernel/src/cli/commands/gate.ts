@@ -12,12 +12,13 @@ import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
+import { usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
 import { readPlan } from "../../spec/architecture.ts";
 import { readDossier } from "../../spec/dossier.ts";
-import { parseSpecText } from "../../spec/read.ts";
+import { parseSpecText, type Problem } from "../../spec/read.ts";
 import { readGateVerify } from "../../story/config.ts";
 import { skipStep } from "../../story/bug-design.ts";
 import { requestSections } from "../../spec/request-sections.ts";
@@ -195,8 +196,14 @@ async function judgedRequest(root: string, request: string, folder: string): Pro
   return requestAsJudged(text, acceptedFromWriter(await readSteps(root), request));
 }
 
+interface Judged {
+  readonly record: GateRecord;
+  /** The usage limit or a cost cap refused the verifier run: it judged nothing, and the record is not appended. */
+  readonly stopped?: Problem;
+}
+
 /** Gate layer 3: the verifier judges the semantic items of a passing record in the main checkout. */
-async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean, fresh: boolean): Promise<{ readonly record: GateRecord; readonly runId?: string }> {
+async function verify(root: string, stage: Stage, target: string, record: GateRecord, enabled: boolean, fresh: boolean): Promise<Judged & { readonly runId?: string }> {
   if (!enabled) return { record };
   const isRequest = targetKind(target) === "request";
   const semantic = semanticItems(stage, isRequest ? "request" : "story");
@@ -250,6 +257,9 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
   const text = await nodeFs.readText(file);
   await rm(file, { force: true });
+  const [paused] = await usagePause({ root, target: request, config: { level: record.level } }, () => new Date().toISOString(), run);
+  const stopped = paused ?? (run.ok ? undefined : run.problems.find((item) => item.code === "COST_CAP_REACHED"));
+  if (stopped !== undefined) return { record, stopped };
   if (!run.ok) return { record: invalidVerdict(record, `the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`) };
   if (text === undefined) return { record: invalidVerdict(record, "the verifier wrote no verdict"), runId: run.runId };
   const read = readVerdict(text, items);
@@ -261,8 +271,11 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   return { record: { ...applied, verifier: { ...applied.verifier, key } }, runId: run.runId };
 }
 
-/** Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record; the missing checklist path when there is none. */
-export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean; readonly fresh?: boolean } = {}): Promise<{ readonly record: GateRecord } | { readonly missing: string }> {
+/**
+ * Runs one gate on the files of the main checkout (layers 1 to 3) and appends its record, unless the verifier run was
+ * refused; the missing checklist path when there is none.
+ */
+export async function recordGate(root: string, stage: Stage, target: string, options: { readonly verify?: boolean; readonly fresh?: boolean } = {}): Promise<Judged | { readonly missing: string }> {
   const text = (await nodeFs.readText(join(root, GATES_FILE))) ?? "";
   const steps = await readSteps(root);
   const outcome = await runGate({
@@ -276,7 +289,9 @@ export async function recordGate(root: string, stage: Stage, target: string, opt
     at: new Date().toISOString(),
   });
   if (outcome.kind === "missing-checklist") return { missing: outcome.checklist };
-  const { record, runId } = await verify(root, stage, target, outcome.record, options.verify ?? true, options.fresh ?? false);
+  const verified = await verify(root, stage, target, outcome.record, options.verify ?? true, options.fresh ?? false);
+  if (verified.stopped !== undefined) return verified;
+  const { record, runId } = verified;
   if (runId !== undefined) await appendStep(root, verifyStep({ at: new Date().toISOString(), level: record.level, target, runId, stage, result: record.result }));
   if (outcome.skip !== undefined) {
     const step = skipStep({ steps, at: record.at, level: record.level, request: target, skip: outcome.skip });
@@ -316,7 +331,11 @@ async function gate(context: CommandContext, stage: string, target: string, fres
     context.stderr(`checklist not found: ${outcome.missing}\n`);
     return EXIT.usage;
   }
-  const { record } = outcome;
+  const { record, stopped } = outcome;
+  if (stopped !== undefined) {
+    context.stdout(context.json ? JSON.stringify({ problems: [stopped] }) + "\n" : `${stopped.code} ${stopped.message}\n`);
+    return EXIT.problems;
+  }
   printWarnings(context, [record]);
   if (context.json) {
     context.stdout(JSON.stringify(record) + "\n");
