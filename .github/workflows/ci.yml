@@ -9,6 +9,12 @@ name: CI
 # workflow, macos.yml ("macOS sandbox"), run by hand only (docs/bootstrap/04-user-needs.md P-27); their proof is
 # `pnpm test:macos` run locally before a merge of code. Every test file belongs to exactly one of the two workflows.
 # The full mutation run stays manual (`pnpm mutation`).
+# A pull request of documents onto main runs less (REQ-067, docs/kernel/code-quality.md): each part first asks .github/scripts/scope.sh,
+# which runs `fx check scope` with the kernel and the table of the base commit. A document that no test reads: the parts
+# run no command. A document that tests read: those tests only, the unit tests in `unit`, the others in `integration`
+# part 1. Code, another base branch, a push on main, a manual run or no clear answer: every command. The jobs keep their
+# names and still end in success, so the required check and scripts/merge.ts see the same checks for every kind. The
+# `secrets` job is always whole.
 # The `secrets` job is the CI layer of the secret guard (docs/kernel/secret-guard.md).
 
 on:
@@ -103,6 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -112,7 +119,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Kind of the change
+        id: scope
+        run: bash .github/scripts/scope.sh
+
       - name: Lint the workflows with zizmor (pinned by version and checksum)
+        if: steps.scope.outputs.code != 'false'
         # SEC-114. The checksum is the digest GitHub publishes for the release asset:
         # https://github.com/zizmorcore/zizmor/releases/tag/v1.33.1. Settings: .github/zizmor.yml.
         run: |
@@ -125,11 +137,17 @@ jobs:
           "$folder/zizmor" --offline .
 
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.code != 'false'
       - run: node scripts/check-toolchain-pins.ts
+        if: steps.scope.outputs.code != 'false'
       - run: node scripts/gate-canaries.ts
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm lint
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm typecheck
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm unused
+        if: steps.scope.outputs.code != 'false'
 
   unit:
     name: "Part: unit tests and mutation dry run"
@@ -138,6 +156,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -147,11 +166,23 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Kind of the change
+        id: scope
+        run: bash .github/scripts/scope.sh
+
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.code != 'false' || steps.scope.outputs.unit == 'true'
+      - name: Tests that read a changed document
+        if: steps.scope.outputs.unit == 'true'
+        run: xargs pnpm exec vitest run <"$RUNNER_TEMP/scope-unit.txt"
       - run: node scripts/check-tests.ts
+        if: steps.scope.outputs.code != 'false'
       - run: node scripts/check-platform-tests.ts
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm exec vitest run
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm mutation --dry-run
+        if: steps.scope.outputs.code != 'false'
 
   integration:
     name: "Part: Linux integration tests ${{ matrix.shard }}/3"
@@ -165,6 +196,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -174,8 +206,14 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Kind of the change
+        id: scope
+        run: bash .github/scripts/scope.sh
+
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.code != 'false' || (steps.scope.outputs.integration == 'true' && matrix.shard == 1)
       - name: Install the sandbox (bubblewrap, socat) and let bwrap create user namespaces
+        if: steps.scope.outputs.code != 'false' || (steps.scope.outputs.integration == 'true' && matrix.shard == 1)
         # Ubuntu 24.04 restricts unprivileged user namespaces. Same profile as box/install.sh: one profile for
         # /usr/bin/bwrap, never the sysctl, which stays on for every other program.
         run: |
@@ -191,9 +229,13 @@ jobs:
           BOXEOF
           sudo apparmor_parser -r /etc/apparmor.d/factory-bwrap
       - name: Integration tests without the macOS files, one part of three
+        if: steps.scope.outputs.code != 'false'
         env:
           SHARD: ${{ matrix.shard }}
         run: pnpm exec vitest run -c vitest.integration.linux.config.ts --shard="$SHARD/3"
+      - name: Integration tests that read a changed document, all in part 1
+        if: steps.scope.outputs.integration == 'true' && matrix.shard == 1
+        run: xargs pnpm exec vitest run -c vitest.integration.linux.config.ts <"$RUNNER_TEMP/scope-integration.txt"
 
   suite:
     # The required check of the ruleset "Protect main". GitHub counts a skipped required check as passed, so this job
