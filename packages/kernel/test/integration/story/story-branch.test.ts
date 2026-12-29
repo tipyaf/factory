@@ -285,7 +285,12 @@ function ruling(verdict: "accepted" | "rejected"): string {
 /** The story branch is at `tip`, and none of its commits holds `path`. */
 async function expectNoCommit(repo: StoryRepo, tip: string, path: string): Promise<void> {
   expect(await tipOf(repo.root, STORY_BRANCH)).toBe(tip);
-  expect(await git(["log", "--format=%H", `refs/heads/${STORY_BRANCH}`, "--", path], repo.root)).toBe("");
+  await expectNotHeld(repo, path);
+}
+
+/** No commit of the story branch holds `path`, those that only a merge brings included. */
+async function expectNotHeld(repo: StoryRepo, path: string): Promise<void> {
+  expect(await git(["log", "--full-history", "--format=%H", `refs/heads/${STORY_BRANCH}`, "--", path], repo.root)).toBe("");
 }
 
 /** The step stopped on a moved branch: exit 1, the problem shown, and one `branch_moved` defect as the last record. */
@@ -294,6 +299,15 @@ async function expectMoved(repo: StoryRepo, result: Stepped): Promise<void> {
   expect(result.output).toContain("STORY_BRANCH_MOVED");
   expect(await ofStep(repo.root, "defect"), result.output).toMatchObject([{ kind: "branch_moved" }]);
   expect((await targetSteps(repo)).at(-1)?.["step"]).toBe("defect");
+}
+
+/** The step stopped on a moved branch, a `backup/` tag that a problem names points at the tip before the run, and no pause is recorded. */
+async function expectTipKept(repo: StoryRepo, result: Stepped): Promise<void> {
+  await expectMoved(repo, result);
+  const tags = (await git(["for-each-ref", "--points-at", result.before, "--format=%(refname:lstrip=2)", "refs/tags/backup/"], repo.root)).split("\n").filter((tag) => tag !== "");
+  expect(tags).not.toEqual([]);
+  expect(tags.some((tag) => result.output.includes(tag)), result.output).toBe(true);
+  expect(await ofStep(repo.root, "paused")).toEqual([]);
 }
 
 describe("REQ-078/S-3 a developer run that is paused or fails leaves no commit", () => {
@@ -313,6 +327,23 @@ describe("REQ-078/S-3 a developer run that is paused or fails leaves no commit",
       const files = (await git(["ls-tree", "-r", "--name-only", `refs/heads/${INTEGRATION}`], repo.root)).split("\n");
       expect(files).toContain(MATH_FILE);
       expect(files).not.toContain(CI_FILE);
+    }, NO_DELAYS);
+
+    // The developer commits, then leaves a merge pending: the commit is undone all the same.
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      const merging: FakeRun["git"] = [
+        ["branch", "side"],
+        ["commit", "--allow-empty", "--no-verify", "-m", STRAY],
+        ["switch", "side"],
+        ["commit", "--allow-empty", "--no-verify", "-m", "chore: side"],
+        ["switch", STORY_BRANCH],
+        ["merge", "--no-commit", "--no-ff", "side"],
+      ];
+      const paused = await stepWith(repo, "run", [{ ...USAGE_LIMIT, git: merging }]);
+      expect(paused.code, paused.output).toBe(1);
+      expect(paused.output).toContain("USAGE_LIMIT");
+      expect(await tipOf(repo.root, STORY_BRANCH)).toBe(paused.before);
     }, NO_DELAYS);
   });
 
@@ -335,6 +366,22 @@ describe("REQ-078/S-3 a developer run that is paused or fails leaves no commit",
       expect(moved.output).toContain(tag);
       expect(await git(["rev-parse", `refs/tags/${tag}^{commit}`], repo.root)).toBe(moved.before);
       expect(await ofStep(repo.root, "paused")).toEqual([]);
+    }, NO_DELAYS);
+
+    // The name of the tag is already taken by another commit.
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      const taken = `backup/REQ-010-S-1-${(await tipOf(repo.root, STORY_BRANCH)).slice(0, 7)}`;
+      const moved = await stepWith(repo, "run", [{ ...USAGE_LIMIT, git: [["tag", taken, "HEAD~1"], ["reset", "--hard", "HEAD~1"]] }]);
+      await expectTipKept(repo, moved);
+    }, NO_DELAYS);
+
+    // The git configuration of the user signs every tag.
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      await git(["config", "tag.gpgSign", "true"], repo.root);
+      const moved = await stepWith(repo, "run", [{ ...USAGE_LIMIT, git: [["reset", "--hard", "HEAD~1"]] }]);
+      await expectTipKept(repo, moved);
     }, NO_DELAYS);
   });
 });
@@ -361,6 +408,26 @@ describe("REQ-078/S-3 the red is made on the story branch, from judged changes o
       expect(JSON.stringify(refused[0]?.["problems"])).toContain("RED_TOUCHED_CODE");
       expect(await ofStep(repo.root, "red")).toHaveLength(1);
       await expectNoCommit(repo, await commitWithSubject(repo.root, STORY_BRANCH, `test(${TARGET}): red`), CI_FILE);
+    });
+
+    // The commit is on a side branch whose merge is left pending: HEAD did not move, and the red must not take it as a parent.
+    await withStoryRepo(async (repo) => {
+      await started(repo);
+      const blob = await git(["rev-parse", "HEAD:package.json"], repo.root);
+      const merging: FakeRun["git"] = [
+        ["switch", "-c", "side"],
+        ["update-index", "--add", "--cacheinfo", `100644,${blob},${CI_FILE}`],
+        ["commit", "--no-verify", "-m", STRAY],
+        ["reset", "--hard"],
+        ["switch", STORY_BRANCH],
+        ["merge", "--no-commit", "--no-ff", "-s", "ours", "side"],
+      ];
+      const good = { [RED_TEST_FILE]: RED_TEST };
+      const red = await stepWith(repo, "red", [{ git: merging, write: good }, { write: good }]);
+      expect([0, 1], red.output).toContain(red.code);
+      expect((await subjects("refs/heads/side", repo.root))[0]).toBe(STRAY);
+      expect(await subjects(`refs/heads/${STORY_BRANCH}`, repo.root)).not.toContain(STRAY);
+      await expectNotHeld(repo, CI_FILE);
     });
   });
 
