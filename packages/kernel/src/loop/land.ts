@@ -4,13 +4,15 @@ import { join } from "node:path";
 import { diffInputs, findSecrets, secretProblems } from "../check/secrets.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runGate } from "../gate/run.ts";
-import { git, gitOk } from "../git/git.ts";
+import { branchExists, git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
-import type { StepRecord } from "../story/steps.ts";
+import { parseWorktrees } from "../story/restart.ts";
+import { hasStep, liveSteps, type StepRecord } from "../story/steps.ts";
+import { abandonedTip, appendedRecords, landedMerge, removalCut, stateCommitMissing } from "../story/adopt.ts";
 import { reviewClosed } from "../story/review.ts";
 import { redBaseline } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type StoryCommit } from "../story/land.ts";
@@ -20,8 +22,14 @@ import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { exists, recorded } from "./util.ts";
+import { exists, isEntry, recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
+
+/** Whether the commit belongs to an attempt that a restart put aside, even one cut before it removed the branch. */
+export async function isAbandoned(context: StoryContext, sha: string): Promise<boolean> {
+  const from = abandonedTip(await readSteps(context.root), context.target);
+  return from !== undefined && (await git(["merge-base", "--is-ancestor", sha, from], context.root)).code === 0;
+}
 
 /** Commits of the story branch since the integration branch, oldest first, merges left out. */
 export async function storyCommits(context: StoryContext): Promise<StoryCommit[]> {
@@ -40,6 +48,11 @@ export async function storyCommits(context: StoryContext): Promise<StoryCommit[]
 /** The commit order problems of the story branch (REQ-004/S-6). */
 export async function checkStoryCommitOrder(context: StoryContext): Promise<Problem[]> {
   return checkCommitOrder({ target: context.target, testDir: `${context.componentPath}/test`, commits: await storyCommits(context), kind: context.kind, predictedFiles: context.predictedFiles, supersededRounds: supersededRounds(await readSteps(context.root), context.target) });
+}
+
+function checklistPath(target: string): string {
+  const [request = "", story = ""] = target.split("/");
+  return `.factory/requests/${request}/checklists/build-${story}.yaml`;
 }
 
 function item(id: string, problems: readonly Problem[]): BuildItem {
@@ -70,8 +83,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
     item("sources-classified", failed("source folders")),
     context.kind === "tests" ? { id: "review-closed" } : reviewItem(config.review === true, reviewClosed(steps, target), target),
   ];
-  const [request = "", story = ""] = target.split("/");
-  await writeInside(await realpath(root), `.factory/requests/${request}/checklists/build-${story}.yaml`, buildChecklist(target, context.storyPath, items));
+  await writeInside(await realpath(root), checklistPath(target), buildChecklist(target, context.storyPath, items));
   const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
   const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at: clock() });
   if (outcome.kind === "missing-checklist") return [problem("CHECKLIST_MISSING", `checklist not found: ${outcome.checklist}`, 1)];
@@ -96,8 +108,7 @@ async function merge(context: StoryContext): Promise<{ ok: true; commit: string 
 async function candidateFiles(root: string, target: string): Promise<string[]> {
   const state = await readdir(join(root, ".factory", "state"), { withFileTypes: true }).catch(() => []);
   const records = state.filter((entry) => entry.isFile()).map((entry) => `.factory/state/${entry.name}`);
-  const [request = "", story = ""] = target.split("/");
-  const checklist = `.factory/requests/${request}/checklists/build-${story}.yaml`;
+  const checklist = checklistPath(target);
   return (await exists(join(root, checklist))) ? [...records, checklist] : records;
 }
 
@@ -122,7 +133,9 @@ async function commitState(context: StoryContext, merged: string, contents: Read
     await gitOk(["read-tree", merged], root, env);
     for (const [file, content] of contents) {
       if (content === undefined) continue;
-      const blob = await writeBlob(root, scratch, content);
+      const there = file.endsWith(".jsonl") ? await git(["show", `${merged}:${file}`], root) : undefined;
+      const written = there?.code === 0 ? appendedRecords(there.stdout, content.toString("utf8")) : content;
+      const blob = await writeBlob(root, scratch, written);
       await gitOk(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], root, env);
     }
     const tree = await gitOk(["write-tree"], root, env);
@@ -131,6 +144,71 @@ async function commitState(context: StoryContext, merged: string, contents: Read
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** Writes `landed` once its merge is made; the record is added to the contents to commit. */
+async function recordLanded(context: StoryContext, clock: Clock, contents: Map<string, Buffer | undefined>): Promise<void> {
+  const landed: StepRecord = { at: clock(), level: context.config.level, target: context.target, step: "landed" };
+  await appendStep(context.root, landed);
+  const steps = contents.get(STEPS_FILE) ?? Buffer.alloc(0);
+  contents.set(STEPS_FILE, Buffer.concat([steps, Buffer.from(`${JSON.stringify(landed)}\n`)]));
+}
+
+async function removeWorktree(context: StoryContext): Promise<void> {
+  await restoreTests(context);
+  await gitOk(["worktree", "remove", "--force", context.names.worktree], context.root);
+}
+
+/** Removes the worktree of a finished landing, also one that an earlier removal left in part. */
+async function removeLeftWorktree(context: StoryContext): Promise<void> {
+  const { root, names } = context;
+  const real = (path: string): Promise<string> => realpath(path).catch(() => path);
+  const listed = parseWorktrees(await gitOk(["worktree", "list", "--porcelain"], root));
+  const paths = await Promise.all(listed.map((entry) => real(entry.path)));
+  const registered = paths.includes(await real(names.worktree));
+  if (!removalCut({ registered, dotGit: await isEntry(join(names.worktree, ".git")) })) return removeWorktree(context);
+  await rm(names.worktree, { recursive: true, force: true });
+  await gitOk(["worktree", "prune"], root);
+}
+
+/**
+ * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. Undefined when nothing
+ * was missing. No check runs again (REQ-074/S-1).
+ */
+export async function finishLanding(context: StoryContext, clock: Clock): Promise<StepOutcome | undefined> {
+  const { root, target, names } = context;
+  if (!(await branchExists(root, names.storyBranch)) || !(await branchExists(root, names.integrationBranch))) return undefined;
+  const storyTip = await gitOk(["rev-parse", `refs/heads/${names.storyBranch}`], root);
+  const log = await gitOk(["log", "--merges", "--format=%P%x09%s", `refs/heads/${names.integrationBranch}`], root);
+  const merges = log.split("\n").map((line) => {
+    const [parents = "", subject = ""] = line.split("\t");
+    return { parents: parents.split(" "), subject };
+  });
+  if (!landedMerge(merges, target, storyTip) || (await isAbandoned(context, storyTip))) return undefined;
+  const tip = await gitOk(["rev-parse", `refs/heads/${names.integrationBranch}`], root);
+  const shown = await git(["show", `${tip}:${STEPS_FILE}`], root);
+  const tipSteps = parseJsonLines<StepRecord>(shown.code === 0 ? shown.stdout : "");
+  const recordedHere = hasStep(await readSteps(root), target, "landed");
+  // The main checkout may be on a branch that lacks the records the integration tip already holds.
+  const recordedLanding = recordedHere || hasStep(liveSteps(tipSteps), target, "landed");
+  const missing =
+    !recordedLanding ||
+    stateCommitMissing({
+      target,
+      tipSteps,
+      checklistAtTip: (await git(["cat-file", "-e", `${tip}:${checklistPath(target)}`], root)).code === 0,
+      checklistWritten: await exists(join(root, checklistPath(target))),
+    });
+  const left = await exists(names.worktree);
+  if (!missing && !left) return recordedHere ? undefined : { ok: true, detail: `already landed on ${names.integrationBranch}` };
+  if (missing) {
+    const scanned = await scanLanding(context);
+    if (scanned.problems.length > 0) return { ok: false, problems: [...scanned.problems] };
+    if (!recordedLanding) await recordLanded(context, clock, scanned.contents);
+    await commitState(context, tip, scanned.contents);
+  }
+  if (left) await removeLeftWorktree(context);
+  return { ok: true, detail: `landing on ${names.integrationBranch} finished` };
 }
 
 /** Commit order, integrity, `build` gate, then the merge into the integration branch (REQ-004/S-6). */
@@ -147,6 +225,10 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   if (branch.length > 0) return { ok: false, problems: branch };
   const order = await checkStoryCommitOrder(context);
   const integrity = await checkIntegrity(context);
+  // After the commit order and the tests, which say more when they fail; before the gate, which would record a pass.
+  if (order.length === 0 && integrity.length === 0 && context.kind !== "tests" && !hasStep(await readSteps(root), target, "green")) {
+    return { ok: false, problems: [problem("GREEN_MISSING", `${target} has no green step record; run fx story run`, 1)] };
+  }
   const gate = await buildGate(context, clock, order, integrity);
   if (gate.length > 0) return { ok: false, problems: [...order, ...integrity, ...gate] };
   const scanned = await scanLanding(context);
@@ -157,12 +239,8 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
     await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "conflict", problems: problems.map((entry) => recorded(entry)) });
     return { ok: false, problems };
   }
-  const landed: StepRecord = { at: clock(), level: config.level, target, step: "landed" };
-  await appendStep(root, landed);
-  const steps = scanned.contents.get(STEPS_FILE) ?? Buffer.alloc(0);
-  scanned.contents.set(STEPS_FILE, Buffer.concat([steps, Buffer.from(`${JSON.stringify(landed)}\n`)]));
+  await recordLanded(context, clock, scanned.contents);
   await commitState(context, merged.commit, scanned.contents);
-  await restoreTests(context);
-  await gitOk(["worktree", "remove", "--force", worktree], root);
+  await removeWorktree(context);
   return { ok: true, detail: `landed on ${names.integrationBranch}` };
 }

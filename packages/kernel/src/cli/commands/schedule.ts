@@ -22,7 +22,7 @@ import { EXIT, type Command, type CommandContext } from "../registry.ts";
 export { summaryLines };
 
 const USAGE =
-  "usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>]\n" +
+  "usage: fx schedule status [REQ-nnn] | fx schedule plan [--open-pr] | fx schedule run [--open-pr] [--wait] [--max-starts <n>] [--accept-state]\n" +
   "       fx schedule hold REQ-nnn [--reason <text>] | fx schedule resume REQ-nnn | fx schedule stop\n";
 const WRITING = ["run", "hold", "resume", "stop"];
 const DEFAULT_MAX_STARTS = 20;
@@ -47,10 +47,12 @@ function runOptions(args: readonly string[]): RunOptions | undefined {
   let openPr = false;
   let wait = false;
   let maxStarts = DEFAULT_MAX_STARTS;
+  let acceptState = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--open-pr") openPr = true;
     else if (arg === "--wait") wait = true;
+    else if (arg === "--accept-state") acceptState = true;
     else if (arg === "--max-starts") {
       index += 1;
       const value = args[index];
@@ -58,7 +60,7 @@ function runOptions(args: readonly string[]): RunOptions | undefined {
       maxStarts = Number(value);
     } else return undefined;
   }
-  return { openPr, wait, maxStarts };
+  return { openPr, wait, maxStarts, acceptState };
 }
 
 /** `fx schedule run`: the loop of `runSchedule` with the real ports; the event lines go to stderr under `--json` (CODE-003). */

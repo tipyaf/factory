@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readWorld } from "../../src/loop/schedule-state.ts";
-import type { LeaseHooks } from "../../src/loop/schedule-lock.ts";
 import type { Child, ChildExit, Ports, RunOptions } from "../../src/story/schedule-stop.ts";
-import { LEASE, type Clock } from "./schedule-lease.ts";
+import { LEASE, unreadTable, type Clock, type Hooks } from "./schedule-lease.ts";
 import { gateLine, put, stepLine, text } from "./schedule-state.ts";
 import { commitOnto, setBranch } from "./state-branch.ts";
 import { addRequest } from "./schedule-world.ts";
@@ -18,6 +17,8 @@ export const BACKLOG = ".factory/backlog.yaml";
 export const CHILDREN = ".fx/scheduler/children.json";
 export const COMMANDS = ".fx/scheduler/commands";
 export const MARKER = ".fx/scheduler/stop";
+/** Where the output of the children goes (REQ-074/S-3). */
+export const OUTPUT = ".fx/scheduler/output";
 
 /** A clock an hour ahead of the records `withStoryRepo`'s gates wrote, a multiple of 1 000. */
 export function startClock(): Clock {
@@ -26,6 +27,14 @@ export function startClock(): Clock {
 
 export function iso(ms: number): string {
   return new Date(ms).toISOString();
+}
+
+/** Rewrites the `at` of every record of `path` to an hour before now, leaving the rest of each record as it is: a real scheduler then defers nothing. */
+export async function age(root: string, path: string): Promise<void> {
+  const records = await jsonLines(root, path);
+  if (records.length === 0) return;
+  const at = iso(Date.now() - 3_600_000);
+  await put(root, path, records.map((record) => JSON.stringify({ ...record, at })).join("\n") + "\n");
 }
 
 /** The stories of the fixture requests: REQ-010 has two, the others one. */
@@ -86,10 +95,17 @@ export async function landOnBranch(root: string, request: string): Promise<void>
   for (const id of storiesOf(request)) await appendLine(root, STEPS, stepLine(`${request}/${id}`, "landed"));
 }
 
-/** The effect of a stage that moves a request to `pr` (it then waits with `needs-open-pr`): built, and a passing `acceptance` gate record. */
+/** The effect of an acceptance that passes: a check of the request at the head of its integration branch, and its `acceptance` gate record. */
+export async function acceptAtHead(root: string, request: string): Promise<void> {
+  const head = await git(["rev-parse", `refs/heads/fx/${request}/integration`], root);
+  await appendLine(root, STEPS, stepLine(request, "request_checked", { result: "pass", head }));
+  await appendLine(root, GATES, gateLine("acceptance", request, "pass"));
+}
+
+/** The effect of a stage that moves a request to `pr` (it then waits with `needs-open-pr`): built, and accepted at its head. */
 export async function toPr(root: string, request: string): Promise<void> {
   await landOnBranch(root, request);
-  await appendLine(root, GATES, gateLine("acceptance", request, "pass"));
+  await acceptAtHead(root, request);
 }
 
 /** A run record of `cost` spent on `target` (the shape of `runs.jsonl`). */
@@ -175,7 +191,7 @@ export interface FakeOptions {
   /** Called after each `sleep` has moved the clock. */
   readonly onSleep?: (harness: Harness) => void;
   readonly childAlive?: (pid: number) => boolean;
-  readonly hooks?: Partial<LeaseHooks>;
+  readonly hooks?: Partial<Hooks>;
   readonly clock?: Clock;
 }
 
@@ -207,6 +223,10 @@ export function fakePorts(root: string, options: FakeOptions): Harness {
   const sleeps: { ms: number; at: number }[] = [];
   const kills: { pid: number; signal: string; at: number }[] = [];
   const byPid = new Map<number, FakeChild>();
+  const isAlive = options.hooks?.isAlive ?? (() => true);
+  // The pids are not real: the table of this machine must not answer for them.
+  const facts = unreadTable(isAlive);
+  const hooks: Hooks = { now: () => clock.now, pid: () => process.pid, host: () => "h1", isAlive, flagSupported: () => true, facts, ...options.hooks };
 
   function makeChild(call: SpawnCall): FakeChild {
     let resolve: (exit: ChildExit) => void = () => undefined;
@@ -285,7 +305,7 @@ export function fakePorts(root: string, options: FakeOptions): Harness {
         options.onKill?.(pid, signal, byPid.get(pid), harness);
       },
       childAlive: options.childAlive ?? (() => false),
-      hooks: { now: () => clock.now, pid: () => process.pid, host: () => "h1", isAlive: () => true, flagSupported: () => true, ...options.hooks },
+      hooks,
       signals(handler) {
         handlers.add(handler);
         return () => {

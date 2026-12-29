@@ -176,8 +176,11 @@ export async function runInstall(work: string, store: string, deps: InstallDeps)
   }
 }
 
-/** Spawns `command` with exactly `env`, drops its output and kills its whole group at the timeout. */
-export function installSpawn(command: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, timeoutMs: number): Promise<CommandResult> {
+/**
+ * Spawns `command` with exactly `env`, drops its output and kills its whole group at the timeout. `started` receives the
+ * child, which leads that group: this file imports no other kernel file for it (REQ-048/S-4).
+ */
+export function installSpawn(command: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>, timeoutMs: number, started?: (child: ChildProcess) => void): Promise<CommandResult> {
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
@@ -186,6 +189,7 @@ export function installSpawn(command: string, args: readonly string[], cwd: stri
       resolve({ code: 127, output: "", timedOut: false });
       return;
     }
+    started?.(child);
     let timedOut = false;
     let settled = false;
     const timer = setTimeout(() => {

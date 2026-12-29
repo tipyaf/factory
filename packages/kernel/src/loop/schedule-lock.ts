@@ -8,8 +8,13 @@ import {
   lstat,
   mkdir,
   open,
+  link,
+  readdir,
   readFile,
+  readlink,
   realpath,
+  rename,
+  symlink,
   unlink,
   writeFile,
   type Stats,
@@ -17,13 +22,18 @@ import {
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { processFacts } from "../engine/live-files.ts";
+import type { ProcessFact } from "../story/live-run.ts";
 import {
+  MOVED_TAKEOVER_STALE_MS,
   fileVerdict,
   folderVerdict,
   leaseVerdict,
   ownerAlive,
   parseLease,
+  parseWriter,
   takeoverStale,
+  writerDead,
   type FileEntry,
   type FileIdentity,
   type FileVerdict,
@@ -31,6 +41,7 @@ import {
   type FolderVerdict,
   type Lease,
   type LeaseState,
+  type Writer,
 } from "../story/schedule-lease.ts";
 import { noFollowAnySupported } from "./spec-stage.ts";
 
@@ -66,6 +77,11 @@ const lstatPath = promisify(lstat);
 const mkdirPath = promisify(mkdir);
 const realpathOf = promisify(realpath);
 const unlinkPath = promisify(unlink);
+const linkPath = promisify(link);
+const readFolder = promisify(readdir);
+const renamePath = promisify(rename);
+const symlinkPath = promisify(symlink);
+const readLinkOf = promisify(readlink);
 const writeToFd = promisify(writeFile);
 const readFromFd = promisify(readFile);
 
@@ -83,6 +99,8 @@ export interface LeaseHooks {
   readonly host?: () => string;
   readonly isAlive?: (pid: number) => boolean;
   readonly flagSupported?: () => boolean | Promise<boolean>;
+  /** Reads the process table once and answers for each pid. */
+  readonly facts?: () => Promise<(pid: number) => ProcessFact>;
   /** Called by `acquireLease` after it read a lease and judged it stale, before the takeover. */
   readonly afterLeaseRead?: () => void | Promise<void>;
   /** Called while the `takeover` file is held, before the lease is read again. */
@@ -95,6 +113,7 @@ export interface HeldLease {
   readonly pid: number;
   readonly host: string;
   readonly startedAt: string;
+  readonly start?: string;
   readonly path: string;
   readonly fd: number;
   readonly dev: number;
@@ -118,6 +137,7 @@ interface Resolved {
   readonly host: () => string;
   readonly isAlive: (pid: number) => boolean;
   readonly flagSupported: () => boolean | Promise<boolean>;
+  readonly facts: () => Promise<(pid: number) => ProcessFact>;
   readonly afterLeaseRead: () => void | Promise<void>;
   readonly afterTakeoverLock: () => void | Promise<void>;
 }
@@ -126,6 +146,8 @@ interface Context {
   readonly real: string;
   readonly hooks: Resolved;
   readonly uid: number;
+  /** This process as a holder; only `acquireLease` reads its start time. */
+  readonly self?: Writer;
 }
 
 type Seen =
@@ -144,6 +166,7 @@ function resolve(hooks: LeaseHooks): Resolved {
     host: hooks.host ?? hostname,
     isAlive: hooks.isAlive ?? processAlive,
     flagSupported: hooks.flagSupported ?? noFollowAnySupported,
+    facts: hooks.facts ?? processFacts,
     afterLeaseRead: hooks.afterLeaseRead ?? (() => undefined),
     afterTakeoverLock: hooks.afterTakeoverLock ?? (() => undefined),
   };
@@ -320,11 +343,13 @@ interface Judged {
   readonly lease: Lease | undefined;
 }
 
-function judge(ctx: Context, seen: Extract<Seen, { kind: "read" }>): Judged {
+async function judge(ctx: Context, seen: Extract<Seen, { kind: "read" }>): Promise<Judged> {
   const { hooks } = ctx;
   const lease = parseLease(seen.text);
-  const alive = lease === undefined || ownerAlive({ lease, host: hooks.host(), probe: hooks.isAlive });
-  return { state: leaseVerdict({ lease, modifiedAt: seen.modifiedAt, now: hooks.now(), alive }), lease };
+  const host = hooks.host();
+  const alive = lease === undefined || ownerAlive({ lease, host, probe: hooks.isAlive });
+  const fact = lease?.start === undefined ? undefined : (await hooks.facts())(lease.pid);
+  return { state: leaseVerdict({ lease, modifiedAt: seen.modifiedAt, now: hooks.now(), alive, host, fact }), lease };
 }
 
 function heldProblem(judged: Judged): LockProblem {
@@ -381,6 +406,7 @@ async function createLease(ctx: Context): Promise<AcquireResult | undefined> {
       pid: hooks.pid(),
       host: hooks.host(),
       startedAt: new Date(hooks.now()).toISOString(),
+      ...(ctx.self?.start === undefined ? {} : { start: ctx.self.start }),
     };
     await writeToFd(fd, JSON.stringify(fields));
     await fsyncFd(fd);
@@ -405,32 +431,92 @@ async function unlinkQuietly(path: string): Promise<void> {
 
 type Lock = { readonly kind: "held"; readonly fd: number; readonly identity: FileIdentity } | { readonly kind: "refused"; readonly problems: readonly LockProblem[] };
 
-/** Creates the `takeover` file; when one exists, says why this scheduler must wait or stop. A `takeover` file is never broken. */
-async function takeLock(ctx: Context): Promise<Lock> {
-  const { hooks, real } = ctx;
-  const fd = await createNew(join(real, TAKEOVER_FILE));
-  if (fd !== undefined) {
-    try {
-      const info = await fstatFd(fd);
-      const verdict = fileVerdict(entryOf(info), ctx.uid);
-      if (verdict !== "ok") throw new Error(fileRefusal(verdict, TAKEOVER_FILE).message);
-      await touch(fd, hooks.now());
-      return { kind: "held", fd, identity: { dev: info.dev, ino: info.ino } };
-    } catch (error) {
-      await closeQuietly(fd);
-      throw error;
+function takeoverHeld(): Lock {
+  return { kind: "refused", problems: [problemAt(SCHEDULE_LOCK_HELD, TAKEOVER_FILE, "another scheduler is taking over the lease")] };
+}
+
+/** Creates the `takeover` file and writes its writer in it; `undefined` when something is already at the path. */
+async function createLock(ctx: Context): Promise<Lock | undefined> {
+  const fd = await createNew(join(ctx.real, TAKEOVER_FILE));
+  if (fd === undefined) return undefined;
+  try {
+    const info = await fstatFd(fd);
+    const verdict = fileVerdict(entryOf(info), ctx.uid);
+    if (verdict !== "ok") throw new Error(fileRefusal(verdict, TAKEOVER_FILE).message);
+    await writeToFd(fd, JSON.stringify(ctx.self));
+    await touch(fd, ctx.hooks.now());
+    return { kind: "held", fd, identity: { dev: info.dev, ino: info.ino } };
+  } catch (error) {
+    await closeQuietly(fd);
+    throw error;
+  }
+}
+
+/**
+ * Moves the `takeover` file of a dead writer to a name of its own and deletes it only if it is the file that was judged;
+ * another one is put back by a hard link (a link by a new link), which never replaces a file. True when the judged file is gone.
+ */
+async function clearLock(ctx: Context, judged: Extract<Seen, { kind: "read" }>): Promise<boolean> {
+  const path = join(ctx.real, TAKEOVER_FILE);
+  const rel = `${TAKEOVER_FILE}.${randomBytes(8).toString("hex")}`;
+  const moved = join(ctx.real, rel);
+  try {
+    await renamePath(path, moved);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return false;
+    throw error;
+  }
+  const again = await readExisting(ctx, rel);
+  if (again.kind === "read") {
+    await closeQuietly(again.fd);
+    if (again.identity.dev === judged.identity.dev && again.identity.ino === judged.identity.ino && again.text === judged.text) {
+      await unlinkQuietly(moved);
+      return true;
     }
   }
+  try {
+    // `link` follows a link on macOS: a link is put back by making it again, which replaces nothing either.
+    if ((await lstatPath(moved)).isSymbolicLink()) await symlinkPath(await readLinkOf(moved), path);
+    else await linkPath(moved, path);
+  } catch (error) {
+    if (codeOf(error) === "EEXIST") return false;
+    throw error;
+  }
+  await unlinkQuietly(moved);
+  return false;
+}
+
+/** Removes the moved `takeover` files that a crash left long ago. */
+async function sweepMovedLocks(ctx: Context): Promise<void> {
+  const folder = join(ctx.real, SCHEDULER);
+  for (const name of await readFolder(folder)) {
+    if (!name.startsWith("takeover.")) continue;
+    const info = await lstatIfAny(join(folder, name));
+    if (info !== undefined && ctx.hooks.now() - info.mtimeMs > MOVED_TAKEOVER_STALE_MS) await unlinkQuietly(join(folder, name));
+  }
+}
+
+/** Creates the `takeover` file; one left by a dead writer is cleared, any other says why this scheduler must wait or stop. */
+async function takeLock(ctx: Context): Promise<Lock> {
+  const { hooks, real } = ctx;
+  const first = await createLock(ctx);
+  if (first !== undefined) return first;
   const seen = await readExisting(ctx, TAKEOVER_FILE);
   if (seen.kind === "refused") return seen;
-  if (seen.kind === "missing") {
-    return { kind: "refused", problems: [problemAt(SCHEDULE_LOCK_HELD, TAKEOVER_FILE, "another scheduler is taking over the lease")] };
+  if (seen.kind === "missing") return takeoverHeld();
+  // The descriptor stays open until the file was moved and compared, so that its inode is not given to another file.
+  try {
+    const writer = parseWriter(seen.text);
+    if (writer !== undefined && writerDead(writer, (await hooks.facts())(writer.pid))) {
+      return (await clearLock(ctx, seen)) ? ((await createLock(ctx)) ?? takeoverHeld()) : takeoverHeld();
+    }
+  } finally {
+    await closeQuietly(seen.fd);
   }
-  await closeQuietly(seen.fd);
   if (takeoverStale(seen.modifiedAt, hooks.now())) {
     return { kind: "refused", problems: [unsafe(TAKEOVER_FILE, `delete ${join(real, TAKEOVER_FILE)} once no scheduler runs`)] };
   }
-  return { kind: "refused", problems: [problemAt(SCHEDULE_LOCK_HELD, TAKEOVER_FILE, "another scheduler is taking over the lease")] };
+  return takeoverHeld();
 }
 
 async function releaseLock(ctx: Context, lock: Extract<Lock, { kind: "held" }>): Promise<void> {
@@ -443,12 +529,13 @@ async function takeOver(ctx: Context): Promise<AcquireResult> {
   const lock = await takeLock(ctx);
   if (lock.kind === "refused") return failed(...lock.problems);
   try {
+    await sweepMovedLocks(ctx);
     await ctx.hooks.afterTakeoverLock();
     const again = await readExisting(ctx, LEASE_FILE);
     if (again.kind === "refused") return failed(...again.problems);
     if (again.kind === "read") {
       try {
-        const judged = judge(ctx, again);
+        const judged = await judge(ctx, again);
         if (judged.state !== "stale") return failed(heldProblem(judged));
         const removed = await removeIfSame(join(ctx.real, LEASE_FILE), ctx.uid, again.identity);
         if (removed === "other") return failed(fileRefusal("replaced", LEASE_FILE));
@@ -468,20 +555,23 @@ export async function acquireLease(root: string, hooks: LeaseHooks = {}): Promis
   const resolved = resolve(hooks);
   if (!(await resolved.flagSupported())) return failed(platformProblem());
   try {
+    const pid = resolved.pid();
+    const { start } = (await resolved.facts())(pid);
+    const self: Writer = start === null ? { pid } : { pid, start };
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const { prepared, created } = await retryOnMissingFolder(async () => {
         const folders = await prepare(root, resolved, true);
-        return { prepared: folders, created: folders.kind === "ready" ? await createLease(folders.ctx) : undefined };
+        return { prepared: folders, created: folders.kind === "ready" ? await createLease({ ...folders.ctx, self }) : undefined };
       });
       if (prepared.kind === "refused") return failed(...prepared.problems);
       if (prepared.kind === "missing") return failed(unsafe(SCHEDULER, `${SCHEDULER} is missing`));
       if (created !== undefined) return created;
-      const { ctx } = prepared;
+      const ctx: Context = { ...prepared.ctx, self };
       const seen = await readExisting(ctx, LEASE_FILE);
       if (seen.kind === "missing") continue;
       if (seen.kind === "refused") return failed(...seen.problems);
       await closeQuietly(seen.fd);
-      const judged = judge(ctx, seen);
+      const judged = await judge(ctx, seen);
       if (judged.state !== "stale") return failed(heldProblem(judged));
       await resolved.afterLeaseRead();
       return await takeOver(ctx);
@@ -550,7 +640,7 @@ export async function readLease(root: string, hooks: LeaseHooks = {}): Promise<L
     if (seen.kind === "missing") return { kind: "none" };
     if (seen.kind === "refused") return { kind: "unsafe", problems: seen.problems };
     await closeQuietly(seen.fd);
-    const judged = judge(prepared.ctx, seen);
+    const judged = await judge(prepared.ctx, seen);
     if (judged.state === "stale") return { kind: "stale" };
     if (judged.state === "live" && judged.lease !== undefined) {
       return { kind: "live", token: judged.lease.token, pid: judged.lease.pid, startedAt: judged.lease.startedAt };

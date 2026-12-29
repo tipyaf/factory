@@ -107,7 +107,7 @@ function isGateRecord(value: unknown): value is GateRecord {
 /** The gate records of a text that comes from the change; `undefined` when one line is not a gate record. */
 export function gateRecords(text: string): readonly GateRecord[] | undefined {
   try {
-    const records = parseJsonLines<unknown>(text);
+    const records = parseJsonLines<unknown>(text, { strict: true });
     return records.every(isGateRecord) ? records : undefined;
   } catch {
     return undefined;

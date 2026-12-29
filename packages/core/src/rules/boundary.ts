@@ -496,7 +496,129 @@ export function parseStep(row: RecordRow): StepDetail | null {
   };
 }
 
-export type UnreadReason = "link" | "too-large" | "invalid" | "unreadable";
+const REQUEST = /^REQ-\d{3,}$/;
+const REASON = /^[a-z][a-z-]{0,63}$/;
+const OUTCOMES = ["idle", "stopped", "refused", "max-starts", "lost", "updated"];
+
+export interface PlanEntry {
+  /** Null when it has not its form. */
+  readonly request: string | null;
+  /** Undefined when it has not its form; null when the plan names none. */
+  readonly stage: string | null | undefined;
+  readonly decision: string | null;
+  readonly reasons: readonly { readonly code: string; readonly ignored: boolean }[];
+}
+
+export interface ScheduleRead {
+  readonly outcome: string;
+  /** In milliseconds. */
+  readonly pausedUntil: number | null;
+  readonly codes: readonly string[];
+  readonly started: readonly string[];
+  readonly plan: readonly PlanEntry[] | null;
+}
+
+function documentOf(text: string): Json | null {
+  try {
+    const value: unknown = JSON.parse(text.trim().split("\n").at(-1) ?? "");
+    return isMap(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function listOf(value: unknown): Json[] {
+  return Array.isArray(value) ? value.filter(isMap) : [];
+}
+
+function codesOf(problems: unknown): string[] {
+  return listOf(problems).flatMap((item) => shaped(item["code"], CODE) ?? []);
+}
+
+/** The codes of the problems of a JSON document of this package; null when it cannot be read. */
+export function parseProblemCodes(text: string): string[] | null {
+  const document = documentOf(text);
+  return document === null ? null : codesOf(document["problems"]);
+}
+
+function planEntryOf(entry: Json): PlanEntry {
+  const reasons = listOf(entry["reasons"]).flatMap((item) => {
+    const code = shaped(item["code"], REASON);
+    const detail = item["detail"];
+    return code === null ? [] : [{ code, ignored: typeof detail === "string" && detail.endsWith("(ignored)") }];
+  });
+  const stage = entry["stage"] === null ? null : (word(entry["stage"]) ?? undefined);
+  return { request: shaped(entry["request"], REQUEST), stage, decision: word(entry["decision"]), reasons };
+}
+
+/** The result of `fx schedule run --json`: only fields of a known form are kept. */
+export function parseScheduleResult(text: string): ScheduleRead {
+  const document = documentOf(text);
+  const outcome = document?.["outcome"];
+  if (document === null || typeof outcome !== "string" || !OUTCOMES.includes(outcome)) {
+    return { outcome: "unreadable", pausedUntil: null, codes: [], started: [], plan: null };
+  }
+  const { pausedUntil, plan } = document;
+  const entries = isMap(plan) ? plan["entries"] : undefined;
+  return {
+    outcome,
+    pausedUntil: isTime(pausedUntil) ? Date.parse(pausedUntil) : null,
+    codes: codesOf(document["problems"]),
+    started: listOf(document["started"]).flatMap((item) => shaped(item["request"], REQUEST) ?? []),
+    plan: Array.isArray(entries) ? listOf(entries).map(planEntryOf) : null,
+  };
+}
+
+/** What the service keeps when it replaces itself with the new code. */
+export interface Carried {
+  readonly pid: number;
+  readonly endedAt: number | null;
+  readonly outcome: string | null;
+  readonly pausedUntil: number | null;
+  readonly refusals: number;
+  readonly seenByRun: string;
+  readonly refusedRun: string | null;
+  readonly copiedAt: number | null;
+  readonly seenByCopy: string | null;
+  readonly refusedCopy: readonly (readonly [string, string | null])[];
+  readonly waits: readonly (readonly [string, string])[];
+  readonly nothing: boolean;
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function pairsOf(value: unknown): [string, unknown][] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((pair: unknown): [string, unknown][] => (Array.isArray(pair) && typeof pair[0] === "string" ? [[pair[0], pair[1]]] : []));
+}
+
+/** Null when this process handed nothing over. */
+export function parseCarried(text: string, pid: number): Carried | null {
+  const document = documentOf(text);
+  if (document?.["pid"] !== pid) return null;
+  return {
+    pid,
+    endedAt: numberOrNull(document["endedAt"]),
+    outcome: textOrNull(document["outcome"]),
+    pausedUntil: numberOrNull(document["pausedUntil"]),
+    refusals: numberOrNull(document["refusals"]) ?? 0,
+    seenByRun: textOrNull(document["seenByRun"]) ?? "",
+    refusedRun: textOrNull(document["refusedRun"]),
+    copiedAt: numberOrNull(document["copiedAt"]),
+    seenByCopy: textOrNull(document["seenByCopy"]),
+    refusedCopy: pairsOf(document["refusedCopy"]).map(([command, line]) => [command, textOrNull(line)] as const),
+    waits: pairsOf(document["waits"]).flatMap(([request, what]) => (typeof what === "string" ? [[request, what] as const] : [])),
+    nothing: document["nothing"] === true,
+  };
+}
+
+export type UnreadReason ="link" | "too-large" | "invalid" | "unreadable";
 
 /** What a path of a spec file is, its last link not followed. */
 export type SpecEntry = { readonly kind: "file" | "folder" | "link" | "other"; readonly size: number } | { readonly kind: "unreadable" };

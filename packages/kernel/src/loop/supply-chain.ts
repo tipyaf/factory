@@ -5,6 +5,7 @@ import { AUDIT_ALLOW_FILE, auditProblems, type AuditResult } from "../check/audi
 import { hookProblems, installSettingProblems, npmrcProblems, otherManifestProblems, supplyKind, usesProblems, versionProblems, type SupplyFile, type SupplyKind } from "../check/supply-chain.ts";
 import { git } from "../git/git.ts";
 import type { Problem } from "../spec/read.ts";
+import { keepGroup } from "../engine/running.ts";
 
 const AUDIT_TIMEOUT_MS = 120_000;
 
@@ -60,6 +61,7 @@ export async function supplyChainOf(
 function auditReport(root: string): Promise<string | undefined> {
   return new Promise((resolve) => {
     const child = spawn("pnpm", ["audit", "--json", "--audit-level", "low"], { cwd: root, stdio: ["ignore", "pipe", "ignore"], detached: true });
+    keepGroup(child);
     const chunks: Buffer[] = [];
     const finish = (report: string | undefined): void => {
       clearTimeout(timer);

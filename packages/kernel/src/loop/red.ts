@@ -9,6 +9,7 @@ import { appendStep } from "../state/steps.ts";
 import { appendDefect } from "./diagnose.ts";
 import { DEFAULT_INFRA_DELAYS, readProjectBudget, readTestBudget, resolveAgentSettings, splitPlaybook, testBudget, type AgentSetting } from "../story/config.ts";
 import { REFUSED_EXIT, testCheckProblems } from "../story/green.ts";
+import { recordMessage } from "../story/adopt.ts";
 import { storyBodyFingerprint } from "../story/retry.ts";
 import { redCheckPrompt, redPrompt } from "../story/prompts.ts";
 import { checkRed, isUnder, parseEslintReport, redLintProblems, relativeImports, type LintMessage } from "../story/red.ts";
@@ -145,6 +146,11 @@ export async function redGate(context: StoryContext, budget?: number): Promise<{
   return { problems: [...problems, ...(await redLint(worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };
 }
 
+/** The files outside the test folder that the test author of a test-only story may write: the predicted ones that are no source. */
+export function redWritableFiles(context: StoryContext): string[] {
+  return context.kind === "tests" ? context.predictedFiles.filter((path) => !isUnder(path, `${context.componentPath}/src`)) : [];
+}
+
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */
 export async function redStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
@@ -165,7 +171,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
   const answers = await readAnswers(context);
-  const writableFiles = context.kind === "tests" ? context.predictedFiles.filter((path) => !isUnder(path, `${context.componentPath}/src`)) : [];
+  const writableFiles = redWritableFiles(context);
   let problems: Problem[] = [];
   let output = "";
   let questionProblems: Problem[] = [];
@@ -209,9 +215,10 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
     ({ problems, output } = await redGate(context, budget));
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
-      await commitAll(worktree, `test(${target}): red`);
+      const story = storyBodyFingerprint(context.storyText);
+      await commitAll(worktree, recordMessage(`test(${target}): red`, { story }));
       const tests = await testsRecord(context);
-      await appendStep(root, { at: clock(), level: config.level, target, step: "red", tests, story: storyBodyFingerprint(context.storyText) });
+      await appendStep(root, { at: clock(), level: config.level, target, step: "red", tests, story });
       return { ok: true, detail: `red committed after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}` };
     }
   }

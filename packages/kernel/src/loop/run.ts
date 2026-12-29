@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { branchExists, git } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, OVERRIDES_FILE, parseJsonLines, type Actor, type OverrideRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { planRetry, storyBodyChanged } from "../story/retry.ts";
@@ -10,10 +11,12 @@ import { answersOf } from "../story/question.ts";
 import { nextAfterGreen, openDefect, type AnswerRecord, pausedUntil, planRun } from "../story/run.ts";
 import { currentReview, reviewClosed } from "../story/review.ts";
 import { hasStep, liveSteps, type StepRecord } from "../story/steps.ts";
+import { adoptCommits } from "./adopt.ts";
 import { arbitrateStep } from "./arbitrate.ts";
+import { appendDefect } from "./diagnose.ts";
 import { fixStep } from "./fix.ts";
 import { greenStep } from "./green.ts";
-import { landStep, storyCommits } from "./land.ts";
+import { finishLanding, landStep, storyCommits } from "./land.ts";
 import { redStep } from "./red.ts";
 import { reviewStep } from "./review.ts";
 import { startStory, type Clock, type StepOutcome } from "./start.ts";
@@ -23,7 +26,10 @@ const QUESTIONS_FILE = ".factory/state/questions.jsonl";
 /** The steps whose developer may open a dispute. */
 const DISPUTED_STEPS = new Set(["green", "fix"]);
 
-export type RunEntry = { readonly name: string; readonly outcome: StepOutcome } | { readonly name: string; readonly skipped: string };
+export type RunEntry =
+  | { readonly name: string; readonly outcome: StepOutcome }
+  | { readonly name: string; readonly skipped: string }
+  | { readonly name: "adopted"; readonly record: string; readonly commit: string };
 
 export interface StoryRun {
   readonly ok: boolean;
@@ -39,9 +45,9 @@ export async function readAnswers(root: string): Promise<AnswerRecord[]> {
   return answersOf(parseJsonLines<Record<string, unknown>>((await nodeFs.readText(join(root, QUESTIONS_FILE))) ?? ""));
 }
 
-function defectProblem(target: string, defect: StepRecord): StepOutcome {
+function defectProblems(target: string, defect: StepRecord): Problem[] {
   const message = `${target} has an open ${defect.kind ?? "unknown"} defect from ${defect.at}; clear it with fx story retry ${target} --reason "<text>" --cause <code|test|spec|environment|kernel>`;
-  return { ok: false, problems: [problem("DEFECT_OPEN", message, 1)] };
+  return [problem("DEFECT_OPEN", message, 1)];
 }
 
 /**
@@ -66,13 +72,18 @@ async function runWithDisputes(
 /** Start, red, green and land, resuming from git and state records only (REQ-004/S-7). */
 export async function runStory(context: StoryContext, clock: Clock): Promise<StoryRun> {
   const { root, target } = context;
+  const finished = await finishLanding(context, clock);
+  if (finished !== undefined) return { ok: finished.ok, landed: false, entries: [{ name: "land", outcome: finished }] };
+  if (hasStep(await readSteps(root), target, "landed")) return { ok: true, landed: true, entries: [] };
+  const { adopted, moved } = await adoptCommits(context, clock);
+  const entries: RunEntry[] = adopted.map((item) => ({ name: "adopted", record: item.step, commit: item.commit }));
+  const stop = (problems: readonly Problem[]): StoryRun => ({ ok: false, landed: false, entries: [...entries, { name: "run", outcome: { ok: false, problems } }] });
   const steps = await readSteps(root);
-  if (hasStep(steps, target, "landed")) return { ok: true, landed: true, entries: [] };
   const until = pausedUntil(steps, target, clock());
-  if (until !== undefined) return { ok: false, landed: false, entries: [{ name: "run", outcome: { ok: false, problems: [problem("STORY_PAUSED", `${target} is paused by the usage limit until ${until}`, 1)] } }] };
+  if (until !== undefined) return stop([problem("STORY_PAUSED", `${target} is paused by the usage limit until ${until}`, 1)]);
   const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
-  if (defect !== undefined) return { ok: false, landed: false, entries: [{ name: "run", outcome: defectProblem(target, defect) }] };
-  const entries: RunEntry[] = [];
+  if (defect !== undefined) return stop(defectProblems(target, defect));
+  if (moved.length > 0) return stop(await appendDefect(context, clock, "branch_moved", moved));
   const start = await startStory(context, clock);
   entries.push({ name: "start", outcome: start });
   if (!start.ok) return { ok: false, landed: false, entries };

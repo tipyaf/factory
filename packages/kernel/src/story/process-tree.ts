@@ -62,3 +62,40 @@ export function runTree(input: {
   for (const row of table) if (leaders.has(row.pgid)) add(row);
   return [...found.values()];
 }
+
+/**
+ * The processes a command ends on a signal: its descendants, those of `known` still there, and every process in a group of
+ * one of them, or of one of `known`, other than the command's own; never the command or a parent of it, nor a pid that has another start than in
+ * `known`. Pure.
+ */
+export function toEnd(input: {
+  readonly table: readonly ProcessRow[];
+  /** The rows returned at earlier readings. */
+  readonly known: readonly ProcessRow[];
+  readonly self: { readonly pid: number; readonly pgid: number };
+}): ProcessRow[] {
+  const { table, known, self } = input;
+  const byPid = new Map(table.map((row) => [row.pid, row]));
+  const starts = new Map(known.map((row) => [row.pid, row.start]));
+  const spared = new Set([0, 1, self.pid]);
+  for (let pid = byPid.get(self.pid)?.ppid; pid !== undefined && !spared.has(pid); pid = byPid.get(pid)?.ppid) spared.add(pid);
+
+  const found = new Map<number, ProcessRow>();
+  const add = (row: ProcessRow): void => {
+    if (spared.has(row.pid) || found.has(row.pid) || (starts.get(row.pid) ?? row.start) !== row.start) return;
+    found.set(row.pid, row);
+    for (const other of table) if (other.ppid === row.pid || (row.pgid !== self.pgid && other.pgid === row.pgid)) add(other);
+  };
+  // a group outlives its leader; another start under the leader's pid means another group
+  const groups = new Set(
+    known.map((row) => row.pgid).filter((pgid) => pgid !== self.pgid && (!byPid.has(pgid) || byPid.get(pgid)?.start === starts.get(pgid))),
+  );
+  for (const row of table) if (row.ppid === self.pid || starts.has(row.pid) || groups.has(row.pgid)) add(row);
+  return [...found.values()];
+}
+
+/** Whether the command line is one that stops in its own way on a signal: `schedule run` and `review run`. Pure. */
+export function keepsOwnStop(argv: readonly string[]): boolean {
+  const [name, sub] = argv.slice(argv.findIndex((arg) => !arg.startsWith("--")));
+  return sub === "run" && (name === "schedule" || name === "review");
+}

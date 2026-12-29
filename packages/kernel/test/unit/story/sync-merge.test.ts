@@ -24,11 +24,11 @@ function problems(local: Readonly<Record<string, string>>, remote: Readonly<Reco
 }
 
 describe("REQ-020/S-4 merge of extended records", () => {
-  it("REQ-020/S-4/AC-1 merges both texts in time order, each line once", () => {
-    expect(mergeRecords(text(A, C), text(A, B))).toBe(text(A, C, B));
+  it("REQ-020/S-4/AC-1 gives the text of main, then the local lines, each line once", () => {
+    expect(mergeRecords(text(A, C), text(A, B))).toBe(text(A, B, C));
   });
 
-  it("REQ-020/S-4/AC-1 keeps the target's order first for records with the same time", () => {
+  it("REQ-020/S-4/AC-1 keeps main's order first for records with the same time", () => {
     const local = '{"at":"2026-12-12T10:01:00Z","n":"l"}';
     const remote = '{"at":"2026-12-12T10:01:00Z","n":"r"}';
     expect(mergeRecords(text(A, local), text(A, remote))).toBe(text(A, remote, local));
@@ -54,6 +54,27 @@ describe("REQ-020/S-4 merge of extended records", () => {
     const D = '{"at":"2026-12-12T10:03:00Z","n":"d"}';
     const local = { [gates]: text(A, C, D), [extended]: text(A), [added]: text(A), [plain]: text('{"n":"x"}'), [CHECKLIST]: X };
     const remote = { [gates]: text(A, B), [extended]: text(A, B), [added]: undefined, [plain]: text('{"n":"y"}'), [CHECKLIST]: Y };
-    expect(mergedRecords(local, remote)).toEqual([{ path: gates, local: 2, text: text(A, C, B, D) }]);
+    expect(mergedRecords(local, remote)).toEqual([{ path: gates, local: 2, text: text(A, B, C, D) }]);
+  });
+});
+
+describe("REQ-074/S-6 the union keeps the order of main", () => {
+  it("REQ-074/S-6/AC-6 gives the bytes of main, then the local lines in their order, each once, and a second union changes nothing", () => {
+    const at = (time: string, note: string): string => JSON.stringify({ at: `2026-12-12T${time}Z`, note });
+    // The times of main are not in order, and one of its lines holds U+2028, which ends no line.
+    const shared = [at("10:05:00", "late"), at("10:01:00", "early"), `{"at":"2026-12-12T10:03:00Z","note":"one\u2028two"}`];
+    const main = text(...shared, at("10:02:00", "main only"));
+    const own = [at("10:09:00", "own, last of all"), at("09:00:00", "own, first of all")];
+    const local = text(...shared, ...own);
+
+    const merged = mergeRecords(local, main);
+
+    expect(merged).toBe(main + text(...own));
+    expect(mergeRecords(merged ?? "", main)).toBe(merged);
+    expect(mergeRecords(local, merged ?? "")).toBe(merged);
+    for (const line of ["[1]", '"text"', '{"at":1}', '{"note":"no time"}', "{"]) {
+      expect([undefined, null], line).toContain(mergeRecords(local + text(line), main));
+      expect([undefined, null], line).toContain(mergeRecords(local, main + text(line)));
+    }
   });
 });

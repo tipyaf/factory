@@ -3,11 +3,16 @@ import { lstat, mkdir, open, unlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { SCHEDULED_BY_ENV } from "../story/schedule-stop.ts";
 import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
-import { commandText, guardVerdict, isGuarded, type GuardProblem, type GuardView } from "../story/schedule-guard.ts";
+import { commandText, guardVerdict, isGuarded, syncVerdict, type GuardProblem, type GuardView, type LeftChildren } from "../story/schedule-guard.ts";
+import { processFacts } from "../engine/live-files.ts";
+import { livingHolders, readChildrenFile } from "./schedule-children.ts";
+import { processAlive, realChildAlive } from "./schedule-ports.ts";
 import { O_NOFOLLOW_ANY, readLease, retryOnMissingFolder } from "./schedule-lock.ts";
 import { noFollowAnySupported } from "./spec-stage.ts";
+import { syncFolder } from "./sync-save.ts";
 
 const LEASE_FILE = ".fx/scheduler/lease.json";
+const CHILDREN_FILE = ".fx/scheduler/children.json";
 const FOLDERS = [".fx", ".fx/scheduler", ".fx/scheduler/commands"];
 const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
 
@@ -68,13 +73,15 @@ async function createOwnFile(root: string, path: string, uid: number): Promise<F
 async function register(root: string, name: string, args: readonly string[], scheduled: boolean): Promise<void> {
   const uid = process.getuid?.() ?? 0;
   const path = join(root, FOLDERS[2] ?? "", `${String(process.pid)}.json`);
+  // Read before the file is created, which keeps the time it stays empty short.
+  const { start } = (await processFacts())(process.pid);
   // Created and then filled: the scheduler's listing reads an empty entry as a command that is starting.
   const handle = await retryOnMissingFolder(() => createOwnFile(root, path, uid));
   registeredPath = path;
   try {
     const verdict = fileVerdict(entryOf(await handle.stat()), uid);
     if (verdict !== "ok") throw new Error(`${path} is not safe (${verdict})`);
-    const entry = { pid: process.pid, startedAt: new Date().toISOString(), command: commandText(name, args), scheduled };
+    const entry = { pid: process.pid, startedAt: new Date().toISOString(), command: commandText(name, args), scheduled, ...(start === null ? {} : { start }) };
     await handle.writeFile(JSON.stringify(entry));
   } catch (error) {
     release();
@@ -109,6 +116,18 @@ export function cleanup(): void {
   }
 }
 
+/** The listed children that still live; `refused` when `children.json` is there and cannot be trusted. */
+async function leftChildren(root: string): Promise<{ readonly left?: LeftChildren; readonly refused?: GuardProblem[] }> {
+  if ((await lstatIfAny(join(root, CHILDREN_FILE))) === undefined) return {};
+  const read = readChildrenFile(root, process.getuid?.() ?? 0);
+  if ("problem" in read) {
+    const { code, message } = read.problem;
+    return { refused: [{ path: CHILDREN_FILE, line: 1, code, message }] };
+  }
+  const living = await livingHolders(read.children, realChildAlive(process.argv[1] ?? ""), processFacts, processAlive);
+  return { left: { token: read.token, living } };
+}
+
 /**
  * Reads the scheduler's token from `env` and deletes it, registers a guarded command, and then reads the lease (the
  * order of FIX-97); the problems that refuse the command, none to let it run. A refused command is unregistered.
@@ -123,6 +142,10 @@ export async function guardCommand(
   const token = env[SCHEDULED_BY_ENV];
   Reflect.deleteProperty(env, SCHEDULED_BY_ENV);
   if (!isGuarded(name, args)) return [];
+  if (token === undefined) {
+    const unfinished = syncVerdict({ name, args, state: (await syncFolder(root)).state });
+    if (unfinished.length > 0) return unfinished;
+  }
   if (!(await noFollowAnySupported())) {
     if ((await lstatIfAny(join(root, LEASE_FILE))) === undefined) return [];
     return guardVerdict({ view: await readLeaseView(root), token });
@@ -132,7 +155,8 @@ export async function guardCommand(
     let view = await readLeaseView(root);
     // A `.fx` left group-writable refuses every read of the lease; with no lease file there is no scheduler to guard against.
     if (view.kind === "unsafe" && (await lstatIfAny(join(root, LEASE_FILE))) === undefined) view = { kind: "none" };
-    const problems = guardVerdict({ view, token });
+    const children = view.kind === "none" || view.kind === "stale" ? await leftChildren(root) : {};
+    const problems = children.refused ?? guardVerdict({ view, token, left: children.left });
     if (problems.length > 0) release();
     return problems;
   } catch (error) {

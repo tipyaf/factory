@@ -1,8 +1,10 @@
 import { spawn as spawnChild, spawnSync } from "node:child_process";
+import { fstatSync, readSync } from "node:fs";
 import { parsePsLine } from "../story/schedule-ps.ts";
 import type { Child, ChildExit, Ports } from "../story/schedule-stop.ts";
 
 const KEPT_CHARACTERS = 4096;
+const TAIL_BYTES = 65_536;
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export type PsRun = { readonly ok: true; readonly text: string } | { readonly ok: false };
@@ -51,30 +53,40 @@ function lastCharacters(kept: string, chunk: string): string {
   return `${kept}${chunk.split("").filter(printable).join("")}`.slice(-KEPT_CHARACTERS);
 }
 
+/** The last characters of the file behind a descriptor. */
+function tailOf(fd: number): string {
+  const { size } = fstatSync(fd);
+  const buffer = Buffer.alloc(Math.min(size, TAIL_BYTES));
+  const read = readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+  return lastCharacters("", buffer.toString("utf8", 0, read));
+}
+
 function spawnReal(entry: Ports["entry"], input: Parameters<Ports["spawn"]>[0]): Child {
   const child = spawnChild(entry.execPath, [entry.script, ...input.argv], {
     cwd: input.cwd,
     env: input.env,
     shell: false,
     detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", input.output?.stdout ?? "pipe", input.output?.stderr ?? "pipe"],
   });
   let stdout = "";
   let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => {
+  child.stdout?.setEncoding("utf8");
+  child.stderr?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
     stdout = lastCharacters(stdout, chunk);
   });
-  child.stderr.on("data", (chunk: string) => {
+  child.stderr?.on("data", (chunk: string) => {
     stderr = lastCharacters(stderr, chunk);
   });
+  const kept = (): { stdout: string; stderr: string } =>
+    input.output === undefined ? { stdout, stderr } : { stdout: tailOf(input.output.stdout), stderr: tailOf(input.output.stderr) };
   const done = new Promise<ChildExit>((settle) => {
     child.once("error", (error) => {
-      settle({ exit: null, signal: null, stdout, stderr, error: error.message });
+      settle({ exit: null, signal: null, ...kept(), error: error.message });
     });
     child.once("close", (exit, signal) => {
-      settle({ exit, signal, stdout, stderr });
+      settle({ exit, signal, ...kept() });
     });
   });
   return { pid: child.pid, wait: () => done };

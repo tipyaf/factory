@@ -7,11 +7,15 @@ export const STOP_GRACE_MS = 10_000;
 export const STOP_KILL_WAIT_MS = 5_000;
 
 const DEFER_MS = 60_000;
+const CLOCK_JUMP_MS = 60_000;
+const AFTER_SLEEP_MS = 300_000;
 
 export interface RunOptions {
   readonly openPr: boolean;
   readonly wait: boolean;
   readonly maxStarts: number;
+  /** `--accept-state`: the record files as found are the new base (REQ-074/S-5). */
+  readonly acceptState?: boolean;
 }
 
 export interface ChildExit {
@@ -27,11 +31,17 @@ export interface Child {
   wait(): Promise<ChildExit>;
 }
 
+/** The descriptors a child writes its output to. */
+export interface OutputFds {
+  readonly stdout: number;
+  readonly stderr: number;
+}
+
 export interface Ports {
   now(): number;
   sleep(ms: number): Promise<void>;
   readonly entry: { readonly execPath: string; readonly script: string };
-  spawn(input: { readonly argv: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly cwd: string }): Child;
+  spawn(input: { readonly argv: readonly string[]; readonly env: Readonly<Record<string, string | undefined>>; readonly cwd: string; readonly output?: OutputFds }): Child;
   killGroup(pid: number, signal: string): void;
   childAlive(pid: number): boolean;
   readonly hooks: LeaseHooks;
@@ -44,9 +54,12 @@ export interface ChildEntry {
   readonly argv: readonly string[];
   readonly pid: number;
   readonly startedAt: string;
+  readonly output?: { readonly stdout: string; readonly stderr: string };
+  /** Absent until the process table was read after the spawn, and from an older `fx`. */
+  readonly start?: string;
 }
 
-export type EndReason = "done" | "no-progress" | "paused" | "cap" | "failed" | "stopped";
+export type EndReason = "done" | "no-progress" | "paused" | "cap" | "failed" | "stopped" | "lost";
 
 export interface ResultProblem {
   readonly code: string;
@@ -68,10 +81,12 @@ export interface EndedUnit {
   readonly reason: EndReason;
   readonly codes?: readonly string[];
   readonly output?: { readonly stdout: string; readonly stderr: string };
+  /** A `lost` end that blocks its request. */
+  readonly blocks?: boolean;
 }
 
 export interface ScheduleResult {
-  readonly outcome: "idle" | "stopped" | "refused" | "max-starts" | "lost";
+  readonly outcome: "idle" | "stopped" | "refused" | "max-starts" | "lost" | "updated";
   readonly started: readonly StartedUnit[];
   readonly ended: readonly EndedUnit[];
   readonly pausedUntil: string | null;
@@ -90,12 +105,25 @@ export function classifyEnd(input: {
   readonly pausedUntil?: string | null | undefined;
   readonly capReached: boolean;
   readonly stopped: boolean;
+  /** How long ago the clock jumped while the child ran. */
+  readonly sinceJumpMs?: number | undefined;
 }): EndClass {
   if (input.stopped) return { reason: "stopped" };
   if (input.exit === 0) return { reason: input.progress ? "done" : "no-progress" };
   if (input.pausedUntil !== undefined && input.pausedUntil !== null) return { reason: "paused", codes: ["USAGE_LIMIT"] };
   if (input.capReached) return { reason: "cap", codes: ["COST_CAP_REACHED"] };
-  return { reason: "failed" };
+  const slept = input.sinceJumpMs !== undefined && input.sinceJumpMs < AFTER_SLEEP_MS;
+  return { reason: slept ? "lost" : "failed" };
+}
+
+/** Whether the computer slept while a child ran, between the last turn of the loop (or its later start) and now. */
+export function clockJumped(previous: number, startedAt: number, now: number): boolean {
+  return now - Math.max(previous, startedAt) > CLOCK_JUMP_MS;
+}
+
+/** Whether the records show that the stage of an end nobody saw has passed; unknown (no current stage read) is not. */
+export function stagePassed(stage: ScheduleStage, current: ScheduleStage | null | undefined): boolean {
+  return current !== undefined && current !== stage;
 }
 
 export function madeProgress(before: Standing, after: Standing): boolean {
@@ -172,13 +200,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function childOf(value: unknown): ChildEntry | undefined {
   if (!isRecord(value)) return undefined;
-  const { request, stage, argv, pid, startedAt } = value;
+  const { request, stage, argv, pid, startedAt, output, start } = value;
+  if (start !== undefined && typeof start !== "string") return undefined;
   if (typeof request !== "string" || !/^REQ-\d{3,}$/.test(request)) return undefined;
   if (typeof stage !== "string" || !(SCHEDULE_STAGES as readonly string[]).includes(stage)) return undefined;
   if (!Array.isArray(argv) || !argv.every((item): item is string => typeof item === "string")) return undefined;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
   if (typeof startedAt !== "string" || !isIsoTime(startedAt)) return undefined;
-  return { request, stage: stage as ScheduleStage, argv, pid, startedAt };
+  const child = { request, stage: stage as ScheduleStage, argv, pid, startedAt, ...(start === undefined ? {} : { start }) };
+  if (output === undefined) return child;
+  if (!isRecord(output)) return undefined;
+  const { stdout, stderr } = output;
+  if (typeof stdout !== "string" || typeof stderr !== "string") return undefined;
+  return { ...child, output: { stdout, stderr } };
 }
 
 export function parseChildren(text: string): { readonly token: string; readonly children: ChildEntry[] } | undefined {
@@ -270,9 +304,14 @@ export function scheduleDocument(result: ScheduleResult): {
 } {
   const ended = result.ended.map((entry): EndedUnit => {
     if (entry.reason === "failed" || entry.reason === "no-progress") return entry;
-    return entry.codes === undefined
-      ? { request: entry.request, stage: entry.stage, exit: entry.exit, reason: entry.reason }
-      : { request: entry.request, stage: entry.stage, exit: entry.exit, reason: entry.reason, codes: entry.codes };
+    return {
+      request: entry.request,
+      stage: entry.stage,
+      exit: entry.exit,
+      reason: entry.reason,
+      ...(entry.codes === undefined ? {} : { codes: entry.codes }),
+      ...(entry.blocks === true && entry.output !== undefined ? { output: entry.output } : {}),
+    };
   });
   const plan =
     result.plan === null
@@ -295,9 +334,10 @@ export function scheduleDocument(result: ScheduleResult): {
 }
 
 export function scheduleExit(result: ScheduleResult): 0 | 1 {
+  if (result.outcome === "updated") return result.problems.length > 0 ? 1 : 0;
   if (result.outcome !== "idle" && result.outcome !== "stopped") return 1;
   if (result.problems.length > 0) return 1;
-  const blocked = result.ended.some((entry) => entry.reason === "no-progress" || entry.reason === "cap" || entry.reason === "failed");
+  const blocked = result.ended.some((entry) => entry.reason === "no-progress" || entry.reason === "cap" || entry.reason === "failed" || entry.blocks === true);
   return blocked ? 1 : 0;
 }
 

@@ -9,6 +9,7 @@ import { NO_LIVE, runLive } from "../import/live.ts";
 import { NO_EXPORT, NOT_COMPARED, runCompare, runExport } from "../import/rehearsal.ts";
 import { runStatus, UNKNOWN_STATUS } from "../import/status.ts";
 import { NO_USAGE, runUsage } from "../import/usage.ts";
+import { runService } from "./service.ts";
 import { internalProblem, namedCommand, outputOf, parseCommandLine, type Command, type Digest, type Outcome, type Output } from "../rules/boundary.ts";
 
 interface Folders {
@@ -22,6 +23,8 @@ interface Folders {
   readonly open: boolean;
   /** True with `--by-model`. */
   readonly byModel: boolean;
+  /** The umask before the command made its own files private. */
+  readonly umask: number;
 }
 
 interface CoreCommand extends Command {
@@ -91,6 +94,7 @@ const COMMANDS: readonly CoreCommand[] = [
   { name: "errors", arguments: [], open: true, byModel: true, unknown: NO_ERRORS, run: runErrors },
   { name: "live", arguments: [], unknown: NO_LIVE, run: runLive },
   { name: "serve", arguments: [], unknown: NO_SOCKET, run: runServe },
+  { name: "service", arguments: ["checkout"], unknown: {}, run: runService },
 ];
 
 async function run(argv: readonly string[]): Promise<Output> {
@@ -99,11 +103,11 @@ async function run(argv: readonly string[]): Promise<Output> {
   const values = command?.unknown ?? {};
   if (!line.ok) return outputOf(line.json, { values, text: "", problems: [line.problem] });
   try {
-    process.umask(0o077);
+    const umask = process.umask(0o077);
     const home = homedir();
     const folder = line.data ?? join(home, ".local", "share", "factory");
     if (command === undefined) throw new Error(`no code for ${line.name}`);
-    return outputOf(line.json, await command.run({ folder, home, args: line.values, digest: line.digest ?? null, open: line.open === true, byModel: line.byModel === true }));
+    return outputOf(line.json, await command.run({ folder, home, args: line.values, digest: line.digest ?? null, open: line.open === true, byModel: line.byModel === true, umask }));
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
     return outputOf(line.json, { values, text: "", problems: [internalProblem(code)] });

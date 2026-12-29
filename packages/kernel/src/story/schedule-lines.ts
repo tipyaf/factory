@@ -13,13 +13,15 @@ function outputLine(label: string, text: string): string[] {
   return shown === "" ? [] : [`  ${label}: ${shown}`];
 }
 
-/** The line of an ended unit, then (for a unit that failed or made no progress) the non-empty lines of its output. Pure. */
+/** The line of an ended unit, then (for a unit that blocks its request) the non-empty lines of its output. Pure. */
 export function endedLines(unit: EndedUnit): string[] {
   const head = `ended ${unit.request} ${unit.stage}: `;
+  const output = unit.output ?? { stdout: "", stderr: "" };
+  const shown = [...outputLine("stdout", output.stdout), ...outputLine("stderr", output.stderr)];
+  if (unit.blocks === true) return [`${head}blocked: ${unit.reason}`, ...shown];
   if (!BLOCKING.includes(unit.reason)) return [`${head}${unit.reason}`];
   const exit = unit.exit === null ? "-" : String(unit.exit);
-  const output = unit.output ?? { stdout: "", stderr: "" };
-  return [`${head}blocked: ${unit.reason}, exit ${exit}`, ...outputLine("stdout", output.stdout), ...outputLine("stderr", output.stderr)];
+  return [`${head}blocked: ${unit.reason}, exit ${exit}`, ...shown];
 }
 
 export function resultProblemLine(problem: ResultProblem): string {
@@ -63,6 +65,7 @@ export interface CommandEntry {
   readonly startedAt: string;
   readonly command: string;
   readonly scheduled: boolean;
+  readonly start?: string;
 }
 
 /** One `<pid>.json` of `.fx/scheduler/commands`; `undefined` when the text is not `{ pid, startedAt, command, scheduled }`. Pure. */
@@ -74,10 +77,11 @@ export function parseCommandEntry(text: string): CommandEntry | undefined {
     return undefined;
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
-  const { pid, startedAt, command, scheduled } = data as Record<string, unknown>;
+  const { pid, startedAt, command, scheduled, start } = data as Record<string, unknown>;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
   if (typeof startedAt !== "string" || typeof command !== "string" || typeof scheduled !== "boolean") return undefined;
-  return { pid, startedAt, command, scheduled };
+  if (start !== undefined && typeof start !== "string") return undefined;
+  return { pid, startedAt, command, scheduled, ...(start === undefined ? {} : { start }) };
 }
 
 /** The latest `scheduled` or `schedule_ended` record of each request, by request. Pure. */

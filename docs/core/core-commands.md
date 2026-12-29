@@ -25,6 +25,7 @@ checkouts:
 | `export <folder>`, `compare <folder>` | Rehearsal of the switch of authority: writes the state files from the copy, then compares them with the checkouts |
 | `live` | Copies the runs in progress (below) |
 | `serve` | Answers the read-only API on a Unix socket, until it is stopped (below) |
+| `service <checkout>` | Keeps the scheduler and the copy of one checkout going, until it is stopped (below) |
 
 ## `core import` and a checkout with a problem
 
@@ -109,3 +110,20 @@ curl --unix-socket ~/.local/share/factory/api.sock http://localhost/api/status
 | `SOCKET_LISTEN_FAILED` | the system refused the socket; the problem holds its error code |
 
 The problems of the database (`DATABASE_MISSING` and the others) are the same as for the other commands.
+
+## `core service`
+
+`core service <checkout>` runs the chain without a person who watches (REQ-074/S-7). It is a process of its own, not a part of `core serve`. It writes nothing in the checkout: only `fx` does.
+
+```
+node packages/core/src/cli/main.ts service /absolute/path/of/a/checkout
+```
+
+- **Before it**: `core migrate`, and the checkout in `checkouts.yaml` (`CHECKOUT_UNLISTED`). It refuses inside an agent run (`SCHEDULE_AGENT_RUN`). A person starts it: nothing starts it at login.
+- **The scheduler**: it runs `fx schedule run --open-pr --json` in the checkout, with the kernel installed beside this core and with `FX_ACTOR=orchestrator`. It runs it again when a state file, `backlog.yaml` or `project.yaml` changes, after an outcome `updated`, and else 5 minutes later, or earlier when a usage pause ends. After a refusal (`refused`, `max-starts`, `lost`, or a result it cannot read) and with no change, it waits 1, 2, 5, then 15 minutes.
+- **The copy**: `core import`, then `core live`, when a state file changed, at most once a minute.
+- **When a person must act**: it prints `waits for a person: <request> <stage> <codes>`. It prints a refusal and its codes once. The output of the last scheduler run is in `service/scheduler.out` and `service/scheduler.err` of the data folder.
+- **New code**: when the sources of the core or the kernel changed, it replaces itself, with the same pid, once nothing runs. It looks after each scheduler run. When the lockfile changed, it ends with `SERVICE_INSTALL_NEEDED`: install the dependencies, then start it again.
+- **To stop it**: `Ctrl-C` or `SIGTERM`. It stops the import and the scheduler, and waits up to 30 seconds. A scheduler that still runs then is reported (`SERVICE_CHILD_RUNNING`).
+- **Sleep**: on macOS it runs `caffeinate -i`, so that the Mac does not sleep from being idle. **A closed lid on battery still stops it.**
+- **Platform**: the scheduler refuses on Linux today, so the service is of use on macOS only.

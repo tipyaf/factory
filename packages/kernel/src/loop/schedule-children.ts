@@ -1,17 +1,21 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
-import { lstat, readdir, unlink } from "node:fs/promises";
+import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { fileVerdict, folderVerdict, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
+import { processFacts } from "../engine/live-files.ts";
+import type { ProcessFact } from "../story/live-run.ts";
+import { fileVerdict, folderVerdict, holderLives, type FileEntry, type FolderEntry } from "../story/schedule-lease.ts";
 import { parseCommandEntry, type CommandEntry } from "../story/schedule-lines.ts";
-import { childrenText, parseChildren, type ChildEntry, type ResultProblem } from "../story/schedule-stop.ts";
+import { childrenText, parseChildren, type ChildEntry, type OutputFds, type ResultProblem } from "../story/schedule-stop.ts";
 import { O_NOFOLLOW_ANY, SCHEDULE_LOCK_UNSAFE } from "./schedule-lock.ts";
 
 const FX = ".fx";
 const SCHEDULER = ".fx/scheduler";
 const CHILDREN_FILE = ".fx/scheduler/children.json";
 const COMMANDS_FOLDER = ".fx/scheduler/commands";
+const OUTPUT_FOLDER = ".fx/scheduler/output";
 const READ_FLAGS = constants.O_RDONLY | O_NOFOLLOW_ANY | constants.O_NONBLOCK;
 const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
+const OUTPUT_FLAGS = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;
 
 interface Info {
   readonly isFile: () => boolean;
@@ -49,7 +53,7 @@ async function judgeFolder(root: string, rel: string, uid: number): Promise<{ re
 }
 
 /** Reads a file of the scheduler's folder: opened without following a link, judged on its descriptor. `undefined` when absent. */
-function readSafe(root: string, rel: string, uid: number): { readonly text: string } | { readonly problem: ResultProblem } | undefined {
+export function readSafe(root: string, rel: string, uid: number): { readonly text: string } | { readonly problem: ResultProblem } | undefined {
   let fd: number;
   try {
     fd = openSync(join(root, rel), READ_FLAGS);
@@ -66,21 +70,28 @@ function readSafe(root: string, rel: string, uid: number): { readonly text: stri
   }
 }
 
-export type ChildrenRead = { readonly children: ChildEntry[] } | { readonly problem: ResultProblem };
+export type ChildrenRead = { readonly token: string; readonly children: ChildEntry[] } | { readonly problem: ResultProblem };
+
+const NO_CHILDREN = { token: "", children: [] };
 
 /** The children an earlier scheduler recorded; none when there is no file. */
 export async function readChildren(root: string, uid: number): Promise<ChildrenRead> {
   for (const rel of [FX, SCHEDULER]) {
     const folder = await judgeFolder(root, rel, uid);
     if (folder.problem !== undefined) return { problem: folder.problem };
-    if (folder.missing) return { children: [] };
+    if (folder.missing) return NO_CHILDREN;
   }
+  return readChildrenFile(root, uid);
+}
+
+/** `children.json` alone, for a caller that judges the folders itself. */
+export function readChildrenFile(root: string, uid: number): ChildrenRead {
   const read = readSafe(root, CHILDREN_FILE, uid);
-  if (read === undefined) return { children: [] };
+  if (read === undefined) return NO_CHILDREN;
   if ("problem" in read) return read;
   const parsed = parseChildren(read.text);
   if (parsed === undefined) return { problem: unsafe(CHILDREN_FILE, `${CHILDREN_FILE} is not a list of children`) };
-  return { children: parsed.children };
+  return parsed;
 }
 
 /** Writes `children.json` synchronously (a new private file, then a rename), so that a child is listed before the loop awaits anything. */
@@ -96,6 +107,43 @@ export function writeChildren(root: string, token: string, children: readonly Ch
   renameSync(temporary, path);
 }
 
+export interface ChildOutput {
+  readonly paths: { readonly stdout: string; readonly stderr: string };
+  readonly fds: OutputFds;
+}
+
+/** Creates the two private files a child writes to, in a folder judged first. */
+export async function createOutput(root: string, uid: number, number: number): Promise<ChildOutput | { readonly problem: ResultProblem }> {
+  try {
+    await mkdir(join(root, OUTPUT_FOLDER), { mode: 0o700 }).catch((error: unknown) => {
+      if (codeOf(error) !== "EEXIST") throw error;
+    });
+    const folder = await judgeFolder(root, OUTPUT_FOLDER, uid);
+    if (folder.problem !== undefined) return { problem: folder.problem };
+    const name = `${OUTPUT_FOLDER}/${String(process.pid)}-${String(number)}`;
+    const paths = { stdout: `${name}.out`, stderr: `${name}.err` };
+    const stdout = openSync(join(root, paths.stdout), OUTPUT_FLAGS, 0o600);
+    return { paths, fds: { stdout, stderr: openSync(join(root, paths.stderr), OUTPUT_FLAGS, 0o600) } };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { problem: unsafe(OUTPUT_FOLDER, `the output files cannot be created: ${message}`) };
+  }
+}
+
+export async function removeOutput(root: string, output: ChildOutput): Promise<void> {
+  closeSync(output.fds.stdout);
+  closeSync(output.fds.stderr);
+  for (const path of [output.paths.stdout, output.paths.stderr]) await unlink(join(root, path)).catch(() => undefined);
+}
+
+/** Removes every file of the output folder: to be called when no child of an earlier scheduler runs. */
+export async function sweepOutput(root: string, uid: number): Promise<ResultProblem | undefined> {
+  const folder = await judgeFolder(root, OUTPUT_FOLDER, uid);
+  if (folder.problem !== undefined || folder.missing) return folder.problem;
+  for (const name of await readdir(join(root, OUTPUT_FOLDER))) await unlink(join(root, OUTPUT_FOLDER, name)).catch(() => undefined);
+  return undefined;
+}
+
 export interface PersonCommand {
   readonly pid: number;
   readonly command: string;
@@ -106,20 +154,51 @@ export interface CommandsRead {
   readonly problems: ResultProblem[];
 }
 
-/** The live commands of a person in `.fx/scheduler/commands`; the scheduler's own children and the dead are ignored (the dead are removed). */
+/** The holders that live; the process table is read once, and only when one with a start time answers. */
+export async function livingHolders<T extends { readonly pid: number; readonly start?: string }>(
+  holders: readonly T[],
+  isAlive: (pid: number) => boolean,
+  readFacts: () => Promise<(pid: number) => ProcessFact> = processFacts,
+  pidAnswers: (pid: number) => boolean = isAlive,
+): Promise<T[]> {
+  const found = holders.map((holder) => {
+    const known = isAlive(holder.pid);
+    return { holder, known, answers: known || pidAnswers(holder.pid) };
+  });
+  const facts = found.some((item) => item.answers && item.holder.start !== undefined) ? await readFacts() : undefined;
+  return found.filter(({ holder, known, answers }) => holderLives(holder.start, facts?.(holder.pid), known, answers)).map((item) => item.holder);
+}
+
+/** A new process with the same pid may have written its own file since `text` was read; synchronous, to leave it no time. */
+function removeUnchanged(root: string, rel: string, uid: number, text: string): void {
+  const again = readSafe(root, rel, uid);
+  if (again === undefined || !("text" in again) || again.text !== text) return;
+  try {
+    unlinkSync(join(root, rel));
+  } catch {
+    // already gone
+  }
+}
+
 /** A registration file the command has created and not yet filled: its pid is the name's, and it is a person's command. */
 function startingEntry(name: string): CommandEntry | undefined {
   const pid = Number(name.slice(0, -".json".length));
   return Number.isSafeInteger(pid) && pid > 0 ? { pid, startedAt: "", command: "", scheduled: false } : undefined;
 }
 
-export async function listCommands(root: string, uid: number, isAlive: (pid: number) => boolean): Promise<CommandsRead> {
+/** The live commands of a person in `.fx/scheduler/commands`; the files of the dead are removed, a child's too. */
+export async function listCommands(
+  root: string,
+  uid: number,
+  isAlive: (pid: number) => boolean,
+  readFacts: () => Promise<(pid: number) => ProcessFact> = processFacts,
+): Promise<CommandsRead> {
   for (const rel of [FX, SCHEDULER, COMMANDS_FOLDER]) {
     const folder = await judgeFolder(root, rel, uid);
     if (folder.problem !== undefined) return { persons: [], problems: [folder.problem] };
     if (folder.missing) return { persons: [], problems: [] };
   }
-  const persons: PersonCommand[] = [];
+  const found: { readonly rel: string; readonly text: string; readonly entry: CommandEntry }[] = [];
   const problems: ResultProblem[] = [];
   for (const name of (await readdir(join(root, COMMANDS_FOLDER))).filter((item) => item.endsWith(".json")).sort()) {
     const rel = `${COMMANDS_FOLDER}/${name}`;
@@ -138,13 +217,19 @@ export async function listCommands(root: string, uid: number, isAlive: (pid: num
     const entry: CommandEntry | undefined = read.text === "" ? startingEntry(name) : parseCommandEntry(read.text);
     if (entry === undefined) {
       problems.push(unsafe(rel, `${rel} is not a command entry`));
-    } else if (entry.scheduled) {
-      continue;
-    } else if (isAlive(entry.pid)) {
-      persons.push({ pid: entry.pid, command: entry.command });
     } else {
-      await unlink(join(root, rel)).catch(() => undefined);
+      found.push({ rel, text: read.text, entry });
     }
+  }
+  const living = await livingHolders(
+    found.map((item) => item.entry),
+    isAlive,
+    readFacts,
+  );
+  const persons: PersonCommand[] = [];
+  for (const { rel, text, entry } of found) {
+    if (!living.includes(entry)) removeUnchanged(root, rel, uid, text);
+    else if (!entry.scheduled) persons.push({ pid: entry.pid, command: entry.command });
   }
   return { persons, problems };
 }

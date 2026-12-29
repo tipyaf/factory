@@ -1,32 +1,40 @@
 import { spawn as spawnChild } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { acquireLease, releaseLease } from "../../../src/loop/schedule-lock.ts";
 import { realPorts } from "../../../src/loop/schedule-ports.ts";
-import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, writeDated } from "../../support/schedule-lease.ts";
+import { runSchedule } from "../../../src/loop/schedule-run.ts";
+import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, modeOf, writeDated } from "../../support/schedule-lease.ts";
+import { leavingTransport, MERGE, onCall, refsOf, scriptedGit, SYNC_FOLDER, textsOf, withOrigin } from "../../support/origin-repo.ts";
+import { onlyGit } from "../../support/failing-git.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
-import { CHILDREN, GATES, STEPS } from "../../support/schedule-run.ts";
-import { put, text } from "../../support/schedule-state.ts";
-import { ACTOR_MISSING, fx, git, jsonLines, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
-import { repoRoot, type RunResult } from "../../support/temp-workspace.ts";
+import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
+import { put, stepLine, text } from "../../support/schedule-state.ts";
+import { alive, endWithin, leftAfter, tableEnv, until, withProcesses } from "../../support/signals.ts";
+import { ACTOR_MISSING, appendLine, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
+import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 /**
- * A `PATH` with node, git and the system tools, and no `claude`. REQ-051/S-4: these tests compare the whole output of
+ * A `PATH` with node, git (`onlyGit`) and the system tools, and no `claude`. REQ-051/S-4: these tests compare the whole output of
  * `fx schedule run` exactly, so the children get a temporary HOME with a valid box guard record and an ignored FX_BOX_RISK_FILE
  * (support/risk-home.ts); HOME is set once the folder exists. No assertion changes.
  */
 const NO_CLAUDE: Record<string, string> = { PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":"), FX_CLAUDE_BIN: "/nonexistent/claude" };
+const SYSTEM_PATH = NO_CLAUDE["PATH"] ?? "";
 let riskHome = "";
+let gitFolder = "";
 
 beforeAll(async () => {
   riskHome = await makeRiskHome();
-  Object.assign(NO_CLAUDE, riskEnv(riskHome));
+  gitFolder = await onlyGit(await mkdtemp(join(tmpdir(), "fx-git-")));
+  Object.assign(NO_CLAUDE, riskEnv(riskHome), { PATH: `${gitFolder}:${SYSTEM_PATH}` });
 });
 
 afterAll(async () => {
   await removeRiskHome(riskHome);
+  await rm(gitFolder, { recursive: true, force: true });
 });
 
 function output(result: RunResult): string {
@@ -37,17 +45,18 @@ function lines(textOut: string): string[] {
   return textOut.split("\n").filter((line) => line !== "");
 }
 
-/** Rewrites the `at` of every record of `path` to an hour before now, leaving the rest of each record as it is. */
-async function age(root: string, path: string): Promise<void> {
-  const records = await jsonLines(root, path);
-  if (records.length === 0) return;
-  const at = new Date(Date.now() - 3_600_000).toISOString();
-  await put(root, path, records.map((record) => JSON.stringify({ ...record, at })).join("\n") + "\n");
-}
-
 async function fileOrNone(root: string, path: string): Promise<string | undefined> {
   return readFile(join(root, path), "utf8").catch(() => undefined);
 }
+
+describe("the PATH of these tests", () => {
+  it("REQ-074/S-6 gives fx a git that is not the launcher of macOS, and no claude", async () => {
+    const found = await run("which", ["git", "claude"], tmpdir(), NO_CLAUDE);
+    expect(lines(found.stdout)).toEqual([join(gitFolder, "git")]);
+    expect((await run("git", ["--version"], tmpdir(), NO_CLAUDE)).stdout).toMatch(/^git version /);
+    expect(await readFile(join(gitFolder, "git"), "utf8")).not.toContain("'/usr/bin/git'");
+  });
+});
 
 describe("fx schedule run", () => {
   it("REQ-033/S-9/AC-1 the real command chains the two story gates and records each one", async () => {
@@ -296,6 +305,363 @@ describe("REQ-056/S-4 fx schedule run needs an actor", () => {
       expect(await exists(join(root, CHILDREN))).toBe(false);
       expect(await exists(worktrees)).toBe(false);
       expect(await fileOrNone(root, STEPS)).toBe(stepsBefore);
+    });
+  });
+});
+
+const SEEN = ".fx/scheduler/seen.json";
+const SHRUNK = "SCHEDULE_STATE_SHRUNK";
+
+/** A scheduler that started one child, ten minutes ago, and ended: `ends` is how that child ended. */
+async function endedScheduler(root: string, ends: "done" | "failed"): Promise<string[]> {
+  await age(root, GATES);
+  const h = fakePorts(root, {
+    clock: { now: Math.floor(Date.now() / 1000) * 1000 - 600_000 },
+    onSpawn: (child) => {
+      if (ends === "failed") child.end({ exit: 1 });
+      else child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+    },
+  });
+  const result = await runSchedule(root, h.options(), h.ports, h.print);
+  expect(result.outcome).toBe("idle");
+  expect(result.ended.map((unit) => unit.reason)).toEqual([ends]);
+  return lines(await text(root, STEPS));
+}
+
+function scheduleRun(root: string, args: readonly string[] = [], env: Readonly<Record<string, string>> = {}): Promise<RunResult> {
+  return fx(["schedule", "run", ...args], root, { ...NO_CLAUDE, ...tableEnv(), ...env });
+}
+
+interface RunDocument {
+  readonly outcome: string;
+  readonly started: readonly unknown[];
+  readonly problems: readonly { readonly code: string; readonly message: string }[];
+}
+
+/** `fx schedule run` is refused for its state, starts nothing and leaves `steps.jsonl` as it is; its one problem as text. */
+async function refusedRun(root: string, what: string): Promise<string> {
+  const before = await fileOrNone(root, STEPS);
+  const result = await scheduleRun(root, ["--json"]);
+  expect(result.code, `${what}: ${output(result)}`).toBe(1);
+  const document = JSON.parse(result.stdout) as RunDocument;
+  expect(document.outcome, what).toBe("refused");
+  expect(document.started, what).toEqual([]);
+  expect(document.problems.map((item) => item.code), what).toEqual([SHRUNK]);
+  expect(await fileOrNone(root, STEPS), what).toBe(before);
+  return JSON.stringify(document.problems[0]);
+}
+
+describe("fx schedule run reads the record files", () => {
+  it("REQ-074/S-5/AC-1 a torn last line does not stop the scheduler, which names it once, without its text", async () => {
+    await withRunRepo(async ({ root }) => {
+      await toPr(root, "REQ-010");
+      await age(root, GATES);
+      const whole = await text(root, STEPS);
+      await put(root, STEPS, `${whole}{"at":"2026-12-19T10:00:00.000Z","note":"torn-secret`);
+
+      const result = await scheduleRun(root);
+
+      expect(result.code, output(result)).toBe(0);
+      const named = lines(output(result)).filter((line) => line.includes("STATE_TORN_LINE"));
+      expect(named).toHaveLength(1);
+      expect(named[0]).toContain(STEPS);
+      expect(named[0]).toMatch(new RegExp(`\\b${String(lines(whole).length + 1)}\\b`));
+      expect(output(result)).not.toContain("torn-secret");
+    });
+  });
+});
+
+describe("fx schedule run after records disappeared", () => {
+  it("REQ-074/S-5/AC-4 an emptied file, a line removed and a deleted file refuse the run; another order with one more line does not", async () => {
+    await withRunRepo(async ({ root }) => {
+      const known = await endedScheduler(root, "done");
+      expect(known.length).toBeGreaterThanOrEqual(4);
+      const whole = await text(root, STEPS);
+      const cases: readonly { readonly what: string; readonly missing: number; readonly change: () => Promise<void> }[] = [
+        { what: "emptied", missing: known.length, change: () => put(root, STEPS, "") },
+        { what: "one line removed", missing: 1, change: () => put(root, STEPS, `${known.filter((_, index) => index !== 1).join("\n")}\n`) },
+        { what: "deleted", missing: known.length, change: () => rm(join(root, STEPS)) },
+      ];
+      for (const { what, missing, change } of cases) {
+        await change();
+        const problem = await refusedRun(root, what);
+        expect(problem, what).toContain(STEPS);
+        expect(problem, what).toMatch(new RegExp(`\\b${String(missing)}\\b`));
+        await put(root, STEPS, whole);
+      }
+
+      const [first = "", second = "", ...rest] = known;
+      await put(root, STEPS, `${[second, first, ...rest, JSON.stringify(stepLine("REQ-010/S-2", "landed"))].join("\n")}\n`);
+      const runs = await scheduleRun(root, ["--json"]);
+      expect(runs.code, output(runs)).toBe(0);
+      expect((JSON.parse(runs.stdout) as RunDocument).outcome).toBe("idle");
+    });
+  });
+
+  it("REQ-074/S-5/AC-4 the remembered lines are in a private file, and one that cannot be read refuses the run", async () => {
+    await withRunRepo(async ({ root }) => {
+      await endedScheduler(root, "done");
+      expect(await modeOf(join(root, SEEN))).toBe(0o600);
+      await writeFile(join(root, SEEN), '{"format":1,');
+      await refusedRun(root, "a cut seen.json");
+    });
+  });
+});
+
+/** Both stories changed since their gate, so the plan starts `fx gate specs`; then a scheduler that ended, and `steps.jsonl` emptied. */
+async function withEmptiedSteps(fn: (root: string, missing: number) => Promise<void>): Promise<void> {
+  await withRunRepo(async ({ root }) => {
+    for (const path of [STORY, `${REQ}/stories/S-2.md`]) {
+      await put(root, path, (await text(root, path)).replace("## Behaviour\n", "## Behaviour\nIt also rounds.\n"));
+    }
+    const known = await endedScheduler(root, "failed");
+    await put(root, STEPS, "");
+    await refusedRun(root, "emptied");
+    await fn(root, known.length);
+  });
+}
+
+describe("fx schedule run --accept-state", () => {
+  it("REQ-074/S-5/AC-6 says how many lines it gave up and starts what the plan says; the next run is not refused", async () => {
+    await withEmptiedSteps(async (root, missing) => {
+      const plan = await fx(["schedule", "plan"], root, NO_CLAUDE);
+      expect(plan.stdout, output(plan)).toContain("fx gate specs REQ-010/S-1");
+
+      const accepted = await scheduleRun(root, ["--accept-state", "--max-starts", "1"]);
+      const said = lines(output(accepted));
+      expect(output(accepted)).not.toContain(SHRUNK);
+      expect(said.filter((line) => /\blines?\b/.test(line) && new RegExp(`\\b${String(missing)}\\b`).test(line)), output(accepted)).toHaveLength(1);
+      expect(said.filter((line) => /^(?:started|ended) /.test(line))).toEqual(["started REQ-010 specs: fx gate specs REQ-010/S-1", "ended REQ-010 specs: done"]);
+
+      // The loop of `fx schedule run`, an hour later: the real one would first wait a minute after the record of the gate.
+      const next = fakePorts(root, {
+        onSpawn: (child) => {
+          child.end({ exit: 1 });
+        },
+      });
+      const result = await runSchedule(root, next.options(), next.ports, next.print);
+      expect(result.problems.map((item) => item.code)).not.toContain(SHRUNK);
+      expect(result.outcome).toBe("idle");
+      expect(next.spawns.map((call) => call.argv)).toEqual([["gate", "specs", "REQ-010/S-2"]]);
+    });
+  });
+
+  it("REQ-074/S-5/AC-6 is refused inside an agent run, and accepts nothing", async () => {
+    await withEmptiedSteps(async (root) => {
+      const seen = await text(root, SEEN);
+      const agent = await scheduleRun(root, ["--accept-state"], { FX_AGENT_RUN: "1" });
+      expect(agent.code, output(agent)).toBe(1);
+      expect(output(agent)).toContain("SCHEDULE_AGENT_RUN");
+      expect(output(agent)).not.toContain("started ");
+      expect(await text(root, SEEN)).toBe(seen);
+      await refusedRun(root, "after the agent");
+    });
+  });
+});
+
+const SOURCE = "packages/kernel/src/index.ts";
+/** A source file that is not UTF-8. */
+const LATIN = "packages/kernel/src/latin.ts";
+const BUILD_CHECKLIST = ".factory/requests/REQ-010/checklists/build-S-1.yaml";
+
+/** Writes LATIN with one byte that is no UTF-8 on its own. */
+async function putLatin(root: string, letter: "\xe8" | "\xe9"): Promise<void> {
+  await writeFile(join(root, LATIN), `// caf${letter}\n`, "latin1");
+}
+
+/** `fx --json schedule run` of the script `main`; nobody set `GIT_SSH_COMMAND`. */
+async function runDocument(root: string, args: readonly string[] = [], main = MAIN): Promise<{ readonly result: RunResult; readonly document: RunDocument }> {
+  const command = ["-u", "GIT_SSH_COMMAND", process.execPath, main, "--json", "schedule", "run", ...args];
+  const result = await run("env", command, root, { ...NO_CLAUDE, ...tableEnv() });
+  return { result, document: JSON.parse(result.stdout) as RunDocument };
+}
+
+/** Every ref but the one that the fetch may move. */
+async function ownRefs(root: string): Promise<[string, string][]> {
+  return Object.entries(await refsOf(root)).filter(([name]) => name !== "refs/remotes/origin/main");
+}
+
+describe("fx schedule run in a checkout that cannot follow origin", () => {
+  it("REQ-074/S-6/AC-2 is refused with the code of its case, starts nothing and changes no file and no branch", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      await putLatin(root, "\xe9");
+      await git(["add", LATIN], root);
+      await git(["commit", "-q", "-am", "state: aged"], root);
+      const origin = await withOrigin(root);
+      // A person also maps main to a branch of their own: the fetch of the run leaves that one alone.
+      await git(["config", "--add", "remote.origin.fetch", "+refs/heads/main:refs/heads/mirror"], root);
+      await git(["branch", "mirror", "HEAD~1"], root);
+      const base = await git(["rev-parse", "HEAD"], root);
+      const story = await text(root, STORY);
+      const source = await text(root, SOURCE);
+      await origin.advance({ "docs/x.md": "# X\n", [STORY]: story.replace("Double and half.\n", "Double and half, on origin.\n") });
+      await appendLine(root, STEPS, stepLine("REQ-010/S-1", "reviewed"));
+      const cases: readonly { readonly code: string; readonly names?: string; readonly set: () => Promise<unknown>; readonly undo: () => Promise<unknown> }[] = [
+        { code: "SYNC_DIRTY", names: SOURCE, set: () => put(root, SOURCE, `${source}export const dirty = 1;\n`), undo: () => put(root, SOURCE, source) },
+        { code: "SYNC_DIRTY", names: LATIN, set: () => putLatin(root, "\xe8"), undo: () => putLatin(root, "\xe9") },
+        { code: "SYNC_DIRTY", names: STORY, set: () => put(root, STORY, story.replace("Double and half.\n", "Double and half, here.\n")), undo: () => put(root, STORY, story) },
+        {
+          code: "SYNC_NOT_FAST_FORWARD",
+          set: async () => {
+            await put(root, "docs/here.md", "# Here\n");
+            await git(["add", "docs/here.md"], root);
+            await git(["commit", "-q", "-m", "only here"], root);
+          },
+          undo: async () => {
+            await git(["reset", "-q", base], root);
+            await rm(join(root, "docs"), { recursive: true });
+          },
+        },
+        { code: "SYNC_WRONG_BRANCH", set: () => git(["switch", "-q", "-c", "elsewhere"], root), undo: () => git(["switch", "-q", "main"], root) },
+        { code: "SYNC_FETCH_FAILED", set: () => origin.become("down"), undo: () => origin.become("up") },
+      ];
+      for (const { code, names, set, undo } of cases) {
+        await set();
+        const what = `${code} ${names ?? ""}`;
+        const refs = await ownRefs(root);
+        const texts = await textsOf(root);
+
+        const { result, document } = await runDocument(root);
+
+        expect(result.code, `${what}: ${output(result)}`).toBe(1);
+        expect(document.outcome, what).toBe("refused");
+        expect(document.problems.map((item) => item.code), what).toEqual([code]);
+        if (names !== undefined) expect(JSON.stringify(document.problems[0]), what).toContain(names);
+        expect(document.started, what).toEqual([]);
+        expect(await textsOf(root), what).toEqual(texts);
+        expect(await ownRefs(root), what).toEqual(refs);
+        await undo();
+      }
+      // Each fetch was told to ask no question.
+      const fetches = await origin.fetches();
+      expect(fetches.length).toBeGreaterThanOrEqual(cases.length);
+      expect(fetches.filter((fetch) => fetch.prompt !== "0" || !fetch.ssh.includes("BatchMode=yes"))).toEqual([]);
+
+      // Another git holds the index: git refuses each step of the move, and every file is back.
+      await put(root, BUILD_CHECKLIST, "local: only\n");
+      const [refs, texts] = [await ownRefs(root), await textsOf(root)];
+      await writeFile(join(root, ".git/index.lock"), "");
+      const locked = await fx(["--json", "schedule", "run"], root, { ...NO_CLAUDE, ...tableEnv() });
+      expect.soft(await textsOf(root), "index.lock").toEqual(texts);
+      expect.soft(await ownRefs(root), "index.lock").toEqual(refs);
+      expect.soft(await exists(join(root, SYNC_FOLDER)), "index.lock: .fx/sync is left").toBe(false);
+      expect(locked.code, `index.lock: ${output(locked)}`).toBe(1);
+      const document = JSON.parse(locked.stdout) as RunDocument;
+      expect(document.outcome).toBe("refused");
+      expect(document.problems).not.toEqual([]);
+      expect(document.started).toEqual([]);
+    });
+  });
+
+  it("REQ-074/S-6/AC-2 an origin that never answers is given up after 60 seconds, and its git with it", async () => {
+    await withRunRepo(async ({ root }) => {
+      await age(root, GATES);
+      await toPr(root, "REQ-010");
+      const origin = await withOrigin(root);
+      await withProcesses(async (processes) => {
+        // A fetch has ended when its git has, whatever its transport left behind.
+        const answering = await git(["config", "remote.origin.uploadpack"], root);
+        const leaving = await leavingTransport(root);
+        await git(["config", "remote.origin.uploadpack", leaving.script], root);
+        const beside = processes.start(["schedule", "run"], root, NO_CLAUDE);
+        const left = await until("the process that the transport leaves", () => leaving.left());
+        processes.add(left);
+        // That process stays for ten minutes: fx did not wait for it, however slow the computer is.
+        expect(await endWithin(beside, performance.now(), 60_000), beside.output()).toEqual({ code: 0, signal: null });
+        expect(alive(left), "the process that the transport leaves").toBe(true);
+
+        await git(["config", "remote.origin.uploadpack", answering], root);
+        await origin.become("silent");
+        const start = performance.now();
+        const scheduler = processes.start(["--json", "schedule", "run"], root, NO_CLAUDE);
+        const end = await endWithin(scheduler, start, 100_000);
+
+        expect(end, scheduler.output()).toEqual({ code: 1, signal: null });
+        expect(performance.now() - start).toBeGreaterThan(55_000);
+        const document = JSON.parse(scheduler.stdout()) as RunDocument;
+        expect(document.problems.map((item) => item.code)).toEqual(["SYNC_FETCH_FAILED"]);
+        expect(document.started).toEqual([]);
+        const pids = (await origin.fetches()).map((fetch) => fetch.pid);
+        expect(pids).toHaveLength(1);
+        expect(await leftAfter(pids, performance.now(), 5000)).toEqual([]);
+      });
+    });
+  });
+});
+
+/** A checkout that holds the kernel it runs, with a lockfile, and whose plan starts a specs gate. */
+async function withOwnKernel(fn: (root: string, main: string) => Promise<void>): Promise<void> {
+  await withRunRepo(async ({ root }) => {
+    const kernel = join(root, "packages/kernel");
+    for (const name of ["src", "playbooks", "package.json"]) await cp(join(repoRoot, "packages/kernel", name), join(kernel, name), { recursive: true });
+    await symlink(join(repoRoot, "packages/kernel/node_modules"), join(kernel, "node_modules"), "dir");
+    await put(root, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    for (const path of [STORY, `${REQ}/stories/S-2.md`]) await put(root, path, (await text(root, path)).replace("## Behaviour\n", "## Behaviour\nIt also rounds.\n"));
+    await age(root, GATES);
+    await git(["add", "-A"], root);
+    await git(["commit", "-q", "-m", "the kernel"], root);
+    await fn(root, join(kernel, "src/cli/main.ts"));
+  });
+}
+
+describe("fx schedule run when main brings new kernel code", () => {
+  it("REQ-074/S-6/AC-4 a changed file of the running kernel, then a changed lockfile, end the run as updated with nothing started", async () => {
+    await withOwnKernel(async (root, main) => {
+      const origin = await withOrigin(root);
+      const steps = await fileOrNone(root, STEPS);
+      const util = "packages/kernel/src/loop/util.ts";
+      for (const [path, change] of [[util, `${await text(root, util)}// new\n`], ["pnpm-lock.yaml", "lockfileVersion: '9.1'\n"]] as const) {
+        const target = await origin.advance({ [path]: change });
+        const { result, document } = await runDocument(root, ["--max-starts", "1"], main);
+
+        expect(document.outcome, `${path}: ${output(result)}`).toBe("updated");
+        expect(result.code, path).toBe(0);
+        expect(document.started, path).toEqual([]);
+        expect(await git(["rev-parse", "main"], root), path).toBe(target);
+        expect(await text(root, path)).toBe(change);
+        expect(await fileOrNone(root, STEPS), path).toBe(steps);
+      }
+    });
+  });
+
+  it("REQ-074/S-6/AC-4 a changed document moves main and the run goes on", async () => {
+    await withOwnKernel(async (root, main) => {
+      const origin = await withOrigin(root);
+      const target = await origin.advance({ "docs/x.md": "# X\n" });
+
+      const { result, document } = await runDocument(root, ["--max-starts", "1"], main);
+
+      expect(await git(["rev-parse", "main"], root), output(result)).toBe(target);
+      expect(document.outcome).toBe("max-starts");
+      expect(document.started).toMatchObject([{ request: "REQ-010", stage: "specs" }]);
+    });
+  });
+
+  it("REQ-074/S-6/AC-4 a running fx state sync that brings the new code ends the run that waited for it as updated, with nothing started", async () => {
+    await withOwnKernel(async (root, main) => {
+      const origin = await withOrigin(root);
+      const util = "packages/kernel/src/loop/util.ts";
+      const target = await origin.advance({ [util]: `${await text(root, util)}// new\n` });
+      const [hold, held] = [join(root, "..", "hold"), join(root, "..", "held")];
+      await writeFile(hold, "");
+      // The end of the test removes `hold` with its folder: no loop is left behind.
+      const env = await scriptedGit(join(root, "..", "held-git"), { before: onCall(MERGE, `touch '${held}'; while [ -e '${hold}' ]; do sleep 0.1; done`) });
+      await withProcesses(async (processes) => {
+        const sync = processes.start(["state", "sync"], root, env, main);
+        await until("the held merge", async () => ((await exists(held)) ? true : undefined));
+        const scheduler = processes.start(["--json", "schedule", "run", "--max-starts", "1"], root, NO_CLAUDE, main);
+        await until("the lease", async () => ((await exists(join(root, LEASE))) ? true : undefined));
+        await rm(hold);
+        expect(await endWithin(sync, performance.now(), 60_000), sync.output()).toEqual({ code: 0, signal: null });
+
+        const end = await endWithin(scheduler, performance.now(), 60_000);
+
+        const { outcome, started } = JSON.parse(scheduler.stdout()) as RunDocument;
+        expect({ outcome, started }, scheduler.output()).toEqual({ outcome: "updated", started: [] });
+        expect(end).toEqual({ code: 0, signal: null });
+        expect(await git(["rev-parse", "main"], root)).toBe(target);
+      });
     });
   });
 });

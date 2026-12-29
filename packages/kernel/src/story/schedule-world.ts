@@ -172,12 +172,19 @@ export function requestHold(steps: readonly StepRecord[], request: string): Requ
   const own = steps.filter((record) => record.target === request);
   let held = false;
   let blocked: string | undefined;
+  let lostStage: string | undefined;
   for (const record of own) {
     if (record.step === "schedule_held") held = true;
     else if (record.step === "schedule_resumed") {
       held = false;
       blocked = undefined;
+      lostStage = undefined;
+    } else if (record.step === "schedule_ended" && record.reason === "lost" && !record.codes?.includes("STAGE_PASSED")) {
+      const stage = record.stage ?? "";
+      blocked = lostStage === stage ? `${stage} lost` : undefined;
+      lostStage = stage;
     } else if (record.step === "schedule_ended") {
+      lostStage = undefined;
       blocked = record.reason !== undefined && BLOCKING_REASONS.includes(record.reason) ? `${record.stage ?? ""} ${record.reason}` : undefined;
     }
   }
@@ -215,6 +222,12 @@ export function baseMovedFiles(changed: readonly string[], footprint: Footprint)
       })
     : changed.filter((file) => !file.startsWith(".factory/"));
   return [...new Set(moved)].sort(byCodeUnit);
+}
+
+/** The changed files of `main` that a request has to take: those of its footprint and those under `.github/`. Pure (REQ-074/S-8). */
+export function filesToTake(changed: readonly string[], footprint: Footprint): string[] {
+  const workflows = changed.filter((file) => file.startsWith(".github/"));
+  return [...new Set([...baseMovedFiles(changed, footprint), ...workflows])].sort(byCodeUnit);
 }
 
 /** The latest `until` that is later than `now`. Pure. */
