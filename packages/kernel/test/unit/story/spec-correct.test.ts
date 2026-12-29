@@ -40,13 +40,16 @@ interface Facts {
   readonly recordedFor?: Stage;
   readonly judged?: boolean;
   readonly own?: readonly string[];
+  /** The lines of `Notes` a person wrote. */
+  readonly persons?: readonly string[];
   readonly written?: boolean;
   readonly answered?: boolean;
 }
 
 /** The class of `problems` when the specs stage, judged by the verifier, of a request the writer wrote is corrected. */
-function owner(problems: readonly Problem[], { recordedFor = "specs", judged = true, own = [], written = true, answered = false }: Facts = {}): Owner {
-  return correctionClass({ stage: "specs", problems: problems.map((problem) => ({ stage: recordedFor, problem })), judged, own, written, answered });
+function owner(problems: readonly Problem[], { recordedFor = "specs", judged = true, own = [], persons = [], written = true, answered = false }: Facts = {}): Owner {
+  const input = { stage: "specs" as const, problems: problems.map((problem) => ({ stage: recordedFor, problem })), judged, own, persons, written, answered };
+  return correctionClass(input);
 }
 
 function expectOwners(cases: readonly (readonly [string, Owner, readonly Problem[], Facts?])[]): void {
@@ -94,6 +97,10 @@ describe("REQ-076/S-3 who can correct a refusal", () => {
       ["a person's security line beside the writer's probe line", "person", [refused("security-line-true")], { own: [NO_PROBE_LINE] }],
       ["two missing lines, judged", "writer", missing],
       ["two missing lines, not judged", "person", missing, { judged: false }],
+      ["a missing security item beside a person's citation", "person", missing.slice(0, 1), { persons: [CITED_LINE] }],
+      ["a missing security item beside a person's citation, after an answer", "person", missing.slice(0, 1), { persons: [CITED_LINE], answered: true }],
+      ["a missing probe line beside a person's probe line", "person", missing.slice(1), { persons: [NO_PROBE_LINE] }],
+      ["a missing security item beside a person's probe line", "writer", missing.slice(0, 1), { persons: [NO_PROBE_LINE] }],
       ["the writer cites an unknown item", "writer", unknownItem, { own: [CITED_LINE] }],
       ["a person cites an unknown item", "person", unknownItem],
       ["a passed story changed", "writer", [bare("SPEC_CORRECT_PASSED")]],
@@ -211,6 +218,9 @@ describe("REQ-076/S-3 a refused reason is not reworded", () => {
     const refusedLine = { added: [], codes: ["SPEC_WRITE_NOTES"] };
     expect(replaced(SECURITY_LINE, "No security item: it reads one file of the user.", SECURITY_REFUSED)).toEqual(refusedLine);
     expect(replaced(NO_PROBE_LINE, "No probe: it calls no outside tool at all.", PROBE_REFUSED)).toEqual(refusedLine);
+    // The refused line left as it is would be judged a second time.
+    expect(replaced(SECURITY_LINE, SECURITY_LINE, SECURITY_REFUSED)).toEqual(refusedLine);
+    expect(replaced(NO_PROBE_LINE, NO_PROBE_LINE, PROBE_REFUSED)).toEqual(refusedLine);
   });
 
   it("REQ-076/S-3/AC-5 a family is read from the line held at the refusal, not from a citation nor a person's line", () => {

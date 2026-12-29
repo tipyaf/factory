@@ -104,6 +104,20 @@ describe("REQ-076/S-3 a correction changes only what it may", () => {
       expect(await branches(repo.root)).not.toContain(INTEGRATION);
       await expectCleanedUp(repo);
     });
+    // A story removed from a draft refused before the copy is in no main checkout: the next round may not pass without it.
+    await withSpecRepo(async (repo) => {
+      const run = await specWrite(repo, [
+        writer(`${WRITTEN_REQUEST}\n## Notes\nA free sentence.\n`),
+        { delete: [S2, `${REQ}/checklists/specs-S-2.yaml`] },
+        { write: { [REQUEST]: WRITTEN_REQUEST.replace("- S-2 — Square\n", "") }, force: true },
+      ]);
+      if (run === undefined) return;
+      const removed = (await stepsNamed(repo.root, "spec_correction")).at(1);
+      const refused = recordedProblems(removed ?? {}).find((item) => item.code === "SPEC_CORRECT_PASSED");
+      expect(`${refused?.path ?? ""} ${refused?.message ?? ""}`).toContain("S-2");
+      expect(run.result.code, output(run.result)).toBe(1);
+      await expectCleanedUp(repo);
+    });
   }, 300_000);
 
   it("REQ-076/S-3/AC-3 after a refused scope-covered a story that passed may change", async () => {
