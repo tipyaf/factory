@@ -24,7 +24,7 @@ import {
 import { markedEntries, submoduleEntries, type CleanProblem } from "../story/clean.ts";
 import { parseCommandEntry } from "../story/schedule-lines.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
-import { filterKeeps, mainCheckout } from "./clean.ts";
+import { contentStatus, mainCheckout } from "./clean.ts";
 import { livingHolders } from "./schedule-children.ts";
 import { readLease } from "./schedule-lock.ts";
 import { processAlive } from "./schedule-ports.ts";
@@ -85,10 +85,11 @@ async function isWithin(child: string, parent: string): Promise<boolean> {
   }
 }
 
-/** Git on the named checkout: its own repository, no optional lock, no hook, monitor or lfs filter. `status` runs any other filter. */
-function runInTarget(target: Target, args: readonly string[]): Promise<GitResult> {
+/** Git on the named checkout: its own repository, no optional lock, no hook, monitor or lfs filter. */
+function runInTarget(target: Target, args: readonly string[], env: Readonly<Record<string, string>> = {}, input?: Buffer, encoding?: BufferEncoding): Promise<GitResult> {
   const { folder, root } = target;
-  return git(["-C", folder, `--git-dir=${join(folder, ".git")}`, `--work-tree=${folder}`, ...SAFE, ...args], root, LOCAL_ENV);
+  const named = ["-C", folder, `--git-dir=${join(folder, ".git")}`, `--work-tree=${folder}`, ...SAFE, ...args];
+  return git(named, root, { ...LOCAL_ENV, ...env }, undefined, encoding, undefined, input);
 }
 
 async function inTarget(target: Target, args: readonly string[]): Promise<string> {
@@ -314,9 +315,8 @@ async function factsOf(target: Target, stage: CheckoutFacts["stage"]): Promise<C
   const nested = await check("nested git entries", none, () => nestedEntries(target.folder));
   // `all`: git would otherwise run inside a submodule, under that submodule's configuration
   const status = await check("the status", { modified: none, ignored: none }, async () => {
-    const filtered = await filterKeeps((args) => runInTarget(target, args));
-    if (filtered.length > 0) throw new Error(filtered.join("; "));
-    return statusFacts(await inTarget(target, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=all"]));
+    const found = await contentStatus((args, env, input) => runInTarget(target, args, env, input, "latin1"), ["--ignored=matching", "--ignore-submodules=all"]);
+    return statusFacts(found.status);
   });
   const hiddenEdits = await check("the index marks", none, async () => {
     const { skipped, assumed } = markedEntries(await inTarget(target, ["ls-files", "-v", "-z"]));

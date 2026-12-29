@@ -59,7 +59,7 @@ function rawReason(facts: CheckoutFacts, raw: CheckoutFacts["raw"][number]): str
 
 export function keptReasons(facts: CheckoutFacts): string[] {
   return [
-    ...named("modified or untracked:", facts.modified),
+    ...named("modified or untracked, compared with every filter off:", facts.modified),
     ...named("marked skip-worktree or assume-unchanged:", facts.hiddenEdits),
     ...named("ignored:", facts.ignored),
     ...named("a submodule or a nested git entry:", facts.nested),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanItems, filterDrivers, filterReasons, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
+import { cleanItems, filtersOff, type BranchFacts, type CleanFacts, type WorktreeFacts } from "../../../src/story/clean.ts";
 import { branchesLeft, itemLines, withCleanRepo } from "../../support/clean-repo.ts";
 import { fx, git } from "../../support/story-repo.ts";
 import { run } from "../../support/temp-workspace.ts";
@@ -115,14 +115,17 @@ describe("cleanItems", () => {
   });
 });
 
-describe("the filters of a checkout", () => {
-  it("REQ-080/S-1/AC-3 takes each driver with a command, lfs left out, and names the paths a comparison would run it on", () => {
-    const listing = "filter.lfs.clean\ngit-lfs clean -- %f\0filter.a.b.process\ncmd\0filter.off.clean\n\0filter.bare.clean\0filter.hide.clean\nx\0";
-    const drivers = filterDrivers(listing);
-    expect([...drivers]).toEqual(["a.b", "hide"]);
-    const attributes = ["x.ts", "filter", "hide", "y.ts", "filter", "lfs", "z.ts", "filter", "unspecified", "w.ts", "filter", "hide"].join("\0") + "\0";
-    const reasons = filterReasons(attributes, drivers);
-    expect(reasons).toHaveLength(1);
-    expect(reasons[0]).toContain("filter hide, on x.ts, w.ts");
+describe("filtersOff", () => {
+  it("REQ-080/S-1/AC-3 turns off every driver that a key names, after the settings the environment already gives", () => {
+    const env = filtersOff("filter.lfs.required\0filter.a.b=c.process\0filter.a.b=c.clean\0filter..clean\0filter.clean\0", 2);
+    // three drivers, `lfs`, `a.b=c` and the one with an empty name: three settings each
+    expect([env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_PARAMETERS"]]).toEqual(["11", ""]);
+    expect([2, 3, 4, 5].map((at) => [env[`GIT_CONFIG_KEY_${String(at)}`], env[`GIT_CONFIG_VALUE_${String(at)}`]])).toEqual([
+      ["filter.lfs.clean", ""],
+      ["filter.lfs.process", ""],
+      ["filter.lfs.required", "false"],
+      ["filter.a.b=c.clean", ""],
+    ]);
+    expect(env["GIT_CONFIG_KEY_8"]).toBe("filter..clean");
   });
 });

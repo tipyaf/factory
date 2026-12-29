@@ -241,7 +241,7 @@ export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
   const paths = (wanted: (code: string) => boolean): string[] => entries.filter((entry) => wanted(entry.code)).map((entry) => entry.path);
   const { skipped, assumed } = markedEntries(marks);
   return [
-    ...named("modified", paths((code) => code !== "??" && code !== "!!")),
+    ...named("modified, compared with every filter off:", paths((code) => code !== "??" && code !== "!!")),
     ...named("untracked", paths((code) => code === "??")),
     ...named("ignored", paths((code) => code === "!!").filter((path) => !isExempt(path))),
     ...named("skip-worktree", skipped),
@@ -250,30 +250,19 @@ export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
   ];
 }
 
-/** The `git config` arguments that list the commands of the filter drivers, of every scope. */
-export const FILTER_CONFIG: readonly string[] = ["config", "--null", "--get-regexp", "^filter\\..*\\.(clean|process)$"];
+/** The `git config` arguments that list the keys of the filter drivers, of every scope. */
+export const FILTER_KEYS: readonly string[] = ["config", "--null", "--name-only", "--get-regexp", "^filter\\."];
 
-/** The drivers that have a command in that listing; `lfs` is left out, as every git call here turns it off. */
-export function filterDrivers(listing: string): Set<string> {
-  const names = listing.split("\0").flatMap((entry) => {
-    const end = entry.indexOf("\n");
-    if (end === -1 || end === entry.length - 1) return [];
-    const key = entry.slice(0, end);
-    const name = key.slice("filter.".length, key.lastIndexOf("."));
-    return name === "lfs" ? [] : [name];
-  });
-  return new Set(names);
-}
-
-/** One reason for each driver that `git check-attr -z filter` gives to a path: a comparison of the files would run it. */
-export function filterReasons(attributes: string, drivers: ReadonlySet<string>): string[] {
-  const fields = attributes.split("\0");
-  const paths = new Map<string, string[]>();
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    const [path = "", driver = ""] = [fields[index], fields[index + 2]];
-    if (drivers.has(driver)) paths.set(driver, [...(paths.get(driver) ?? []), path]);
-  }
-  return [...paths].flatMap(([driver, found]) => named(`its files are not compared, which would run the filter ${driver}, on`, found));
+/**
+ * The environment that turns off each driver of that listing, by its name, after the `given` settings the environment
+ * already holds. A name may hold a `=`, which `-c` cannot pass; the settings of a calling `git -c` would win, so they go.
+ */
+export function filtersOff(listing: string, given: number): Record<string, string> {
+  const from = "filter.".length;
+  const names = listing.split("\0").flatMap((key) => (key.lastIndexOf(".") < from ? [] : [key.slice(from, key.lastIndexOf("."))]));
+  const settings = [...new Set(names)].flatMap((name) => [["clean", ""], ["process", ""], ["required", "false"]].map(([variable = "", value = ""]) => [`filter.${name}.${variable}`, value] as const));
+  const env = Object.fromEntries(settings.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${String(given + at)}`, key], [`GIT_CONFIG_VALUE_${String(given + at)}`, value]]));
+  return { ...env, GIT_CONFIG_COUNT: String(given + settings.length), GIT_CONFIG_PARAMETERS: "" };
 }
 
 export function nestedKeeps(entries: readonly string[], unreadable: readonly string[]): string[] {

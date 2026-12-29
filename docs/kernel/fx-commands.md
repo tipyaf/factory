@@ -154,7 +154,11 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 
 A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal.
 
-**Filters.** A filter of the repository, `filter.<name>.clean` or `.process` in any configuration, may drop an edit from what `git status` compares, and an earlier `git status` or `git add` may have stored the edited file as unchanged. So a worktree, or the folder of `fx clean checkout`, where a tracked file has the `filter` attribute of such a driver is kept: its files are not compared and the filter does not run. The `lfs` driver is the exception: it is turned off instead. Reading this takes `git config`, `ls-files` and `check-attr`, which run no filter.
+**Content, not stored state.** `fx clean` and `fx clean checkout` compare the files of a worktree or a folder by their content. An earlier `git status` or `git add` may have stored an edited file as unchanged, through a filter that has been removed since or by its date alone. So `git status` reads a private index in the temporary folder, built from the entries of `git ls-files -s` with no state of any file, and git reads each tracked file again. The index of the repository is not written.
+
+Every filter that the configuration names (`filter.<name>.*`, any scope, `lfs` included) is turned off by its name, so none runs, also when git removes the worktree. A file that a filter really changes, git-lfs files included, therefore reads as modified and keeps the folder: a doubt keeps, and the reason says `compared with every filter off`. A filter name that is not UTF-8 cannot be turned off and keeps.
+
+Git's own conversions still apply, so what only they take away is not seen: line endings (`core.autocrlf`, `core.eol`, the `text` and `eol` attributes), the text inside `$Id:...$` (`ident`) and the bytes of a `working-tree-encoding`. A change of mode is seen whatever `core.fileMode` says.
 
 Run from a linked worktree, the command acts on the main checkout, and that checkout's scheduler and sync guard it.
 

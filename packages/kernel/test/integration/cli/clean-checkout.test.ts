@@ -1,9 +1,9 @@
 import { appendFile, chmod, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyFolder, goneFrom, linesAbout, LIVE_NAME, liveRunIn, MARK, nameAuthor, pushOn, rawName, registerCommand, withCheckouts, writeRaw, type CheckoutWorld } from "../../support/clean-checkout.ts";
-import { hidingFilter, processFilter } from "../../support/hiding-filter.ts";
+import { hidingFilter, latin1File, processFilter } from "../../support/hiding-filter.ts";
 import { lock } from "../../support/locked-folders.ts";
 import { scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, output } from "../../support/schedule-guard.ts";
@@ -89,6 +89,10 @@ async function expectKept(world: CheckoutWorld, folder: string, named: string | 
 }
 
 describe("fx clean checkout", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("REQ-080/S-2/AC-1 says what it would copy and remove, changes nothing and runs no monitor of the checkout", async () => {
     await withCheckouts(async ({ repo, parent, rawTo, clone }) => {
       const folder = await clone("spare");
@@ -117,34 +121,56 @@ describe("fx clean checkout", () => {
     });
   });
 
-  it("REQ-080/S-2/AC-3 keeps a checkout in which a filter of its configuration would run, and never runs it", async () => {
+  it("REQ-080/S-2/AC-3 keeps a checkout with an edit that a filter hides, whatever git stored of it, and runs no filter", async () => {
+    // A machine may set the `process` of git-lfs for every repository: these git and `fx` read the test repositories only.
+    vi.stubEnv("GIT_CONFIG_SYSTEM", "/dev/null");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
     await withCheckouts(async (world) => {
       const { repo, parent, rawTo, clone } = world;
-      const folder = await clone("spare");
-      const hide = await hidingFilter(folder, "tsconfig.json");
-      const hidden = await hide.edit(folder, "tsconfig.json");
+      for (const [index, [driver, unset]] of ([["hide", false], ["lfs", false], ["hide", true]] as const).entries()) {
+        const folder = await clone(`spare-${String(index)}`);
+        const hide = await hidingFilter(folder, "package.json", driver);
+        const hidden = await hide.edit(folder, "package.json");
+        await hide.plainStatus(folder);
+        if (unset) await hide.unset();
+        await writeFile(join(folder, "notes.txt"), "mine\n");
+        await writeFile(join(folder, ".env"), "KEY=value\n");
 
-      const listed = await fx(["clean", "checkout", folder], repo.root);
-      expect(listed.code, output(listed)).toBe(0);
-      expect(linesAbout(listed, "tsconfig.json", /^keep .*filter hide/), output(listed)).not.toEqual([]);
-      expect(await hide.ran(), "without --apply").toBe(false);
-      await hide.plainStatus(folder);
-      await expectKept(world, folder, "filter hide", "a clean filter");
-      expect(await hide.ran(), "with --apply").toBe(false);
-      expect(await readFile(join(folder, "tsconfig.json"), "utf8")).toBe(hidden);
+        const listed = await fx(["clean", "checkout", folder], repo.root);
+        expect(listed.code, output(listed)).toBe(0);
+        for (const named of ["package.json", "notes.txt", ".env"]) expect(linesAbout(listed, named, /^keep /), output(listed)).not.toEqual([]);
+        expect(listed.stdout).toContain("every filter off");
+        await expectKept(world, folder, "package.json", `${driver}, unset ${String(unset)}`);
+        expect(await hide.ran(), driver).toBe(false);
+        expect(await readFile(join(folder, "package.json"), "utf8")).toBe(hidden);
+      }
 
+      // A filter that changes no file keeps nothing, and does not run.
       const other = await clone("other");
       const config = join(parent, "gitconfig");
       const seen = await processFilter(config, other, "*.json");
       await utimes(join(other, "tsconfig.json"), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
-      await expectKept(world, other, "filter seen", "a process filter of the global configuration", { GIT_CONFIG_GLOBAL: config });
-      expect(await seen.ran()).toBe(false);
+      const free = await fx(["clean", "checkout", other, "--raw-to", rawTo, "--apply"], repo.root, { GIT_CONFIG_GLOBAL: config });
+      expect(free.code, output(free)).toBe(0);
+      expect([await exists(other), await seen.ran()]).toEqual([false, false]);
+    });
+  });
 
-      // A filter that no tracked file names keeps nothing.
-      const unused = await clone("unused");
-      await git(["config", "filter.unused.clean", "false"], unused);
-      const free = await fx(["clean", "checkout", unused, "--raw-to", rawTo], repo.root);
-      expect(linesAbout(free, unused, /^would remove/), output(free)).not.toEqual([]);
+  it("REQ-080/S-2/AC-3 keeps a checkout with a hidden edit of a file whose name is not UTF-8, and runs no filter", async (context) => {
+    await withCheckouts(async (world) => {
+      const folder = await world.clone("spare");
+      const name = await latin1File(folder, "a b\n");
+      // APFS refuses the name; the Linux job of CI runs this.
+      if (name === undefined) return context.skip();
+      await pushOn(folder, "latin1-name");
+      const hide = await hidingFilter(folder, name);
+      const hidden = await hide.edit(folder, name);
+      // Not `expectKept`: its snapshot reads names as text.
+      const result = await fx(["clean", "checkout", folder, "--apply"], world.repo.root);
+      expect(result.code, output(result)).toBe(1);
+      expect(output(result)).toContain("modified");
+      expect(await hide.ran()).toBe(false);
+      expect(await readFile(Buffer.concat([Buffer.from(`${folder}/`), name]), "utf8")).toBe(hidden);
     });
   });
 

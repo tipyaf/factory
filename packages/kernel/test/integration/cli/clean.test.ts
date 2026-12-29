@@ -1,10 +1,10 @@
-import { appendFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeLiveRun } from "../../../src/engine/live-files.ts";
 import { readProcesses } from "../../../src/engine/process.ts";
 import { branchesLeft, branchOf, fileOf, INTEGRATION, itemLines, reflogOnlyCommit, signedReflogCommit, stateOf, withCleanRepo, type CleanRepo } from "../../support/clean-repo.ts";
-import { hidingFilter, processFilter } from "../../support/hiding-filter.ts";
+import { hidingFilter, latin1File, processFilter } from "../../support/hiding-filter.ts";
 import { folderWithFile, lock } from "../../support/locked-folders.ts";
 import { onCall, refOf, refsOf, scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, leaseByHand, lines, output } from "../../support/schedule-guard.ts";
@@ -234,41 +234,105 @@ describe("fx clean --apply", () => {
     });
   });
 
-  it("REQ-080/S-1/AC-3 keeps a worktree in which a filter of the repository would run, and runs it neither with nor without --apply", async () => {
-    await withCleanRepo(TWO, async (repo) => {
-      const worktree = await repo.addWorktree("S-1");
-      const file = join(worktree, fileOf("S-1"));
-      const hide = await hidingFilter(repo.root, "*.ts");
-      const hidden = await hide.edit(worktree, fileOf("S-1"));
-      const kept = async (args: readonly string[]): Promise<void> => {
-        const result = await fx(args, repo.root);
-        expect(result.code, output(result)).toBe(0);
-        const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
-        expect(item?.verb, output(result)).toBe("keep");
-        expect(item?.line).toContain("filter hide");
-        expect(item?.line).toContain(fileOf("S-1"));
-        expect(await hide.ran(), args.join(" ")).toBe(false);
-        expect(await readFile(file, "utf8")).toBe(hidden);
-      };
+  // Each case: the driver, and what happens to the repository after a plain `git status` has stored the edit as unchanged.
+  const HIDDEN: Readonly<Record<string, { readonly driver: string; readonly unset?: boolean; readonly at?: Date; readonly after?: readonly (readonly string[])[] }>> = {
+    "a configured filter": { driver: "hide" },
+    "a driver named lfs": { driver: "lfs" },
+    "a filter taken away since": { driver: "hide", unset: true },
+    "a file dated 1970, and every setting that trusts what git stored": {
+      driver: "hide",
+      unset: true,
+      at: new Date(0),
+      after: [["config", "core.ignoreStat", "true"], ["config", "core.checkStat", "minimal"], ["config", "core.trustctime", "false"], ["config", "core.splitIndex", "true"], ["update-index", "--split-index"]],
+    },
+  };
 
-      await kept(["clean"]);
-      await hide.plainStatus(worktree);
-      await kept(["clean", "--apply"]);
-      expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
+  for (const [what, { driver, unset, at, after }] of Object.entries(HIDDEN)) {
+    it(`REQ-080/S-1/AC-3 keeps a worktree with a hidden edit and runs no filter: ${what}`, async () => {
+      // A machine may set the `process` of git-lfs for every repository: these git and `fx` read the test repository only.
+      vi.stubEnv("GIT_CONFIG_SYSTEM", "/dev/null");
+      vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+      await withCleanRepo(TWO, async (repo) => {
+        const worktree = await repo.addWorktree("S-1");
+        const hide = await hidingFilter(repo.root, "*.ts", driver);
+        const hidden = await hide.edit(worktree, fileOf("S-1"), at);
+        await hide.plainStatus(worktree);
+        if (unset === true) await hide.unset();
+        for (const args of after ?? []) await git(args, worktree);
+        await writeFile(join(worktree, "notes.txt"), "mine\n");
+        await writeFile(join(worktree, ".env"), "KEY=value\n");
+
+        for (const args of [["clean"], ["clean", "--apply"]]) {
+          const result = await fx(args, repo.root);
+          expect(result.code, output(result)).toBe(0);
+          const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+          expect(item?.verb, output(result)).toBe("keep");
+          for (const named of [fileOf("S-1"), "notes.txt", ".env"]) expect(item?.line).toContain(named);
+          expect(item?.line).toContain("every filter off");
+          expect(await hide.ran(), args.join(" ")).toBe(false);
+          expect(await readFile(join(worktree, fileOf("S-1")), "utf8")).toBe(hidden);
+        }
+        expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
+      });
     });
+  }
 
-    // A `process` filter, set in the global configuration.
+  it("REQ-080/S-1/AC-3 removes a worktree whose files a filter does not change, and runs no filter to do it", async () => {
     await withCleanRepo(TWO, async (repo) => {
       const worktree = await repo.addWorktree("S-1");
       const config = join(repo.root, "..", "gitconfig");
       const seen = await processFilter(config, repo.root, "*.ts");
-      await utimes(join(worktree, fileOf("S-1")), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+      const mark = join(repo.root, "..", "param-ran");
+      await appendFile(join(repo.root, ".git", "info", "attributes"), "*.json filter=param\n");
+      // A new date makes git read the file again, through the filter if one is on.
+      for (const file of [fileOf("S-1"), "tsconfig.json"]) await utimes(join(worktree, file), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+      // The settings of a calling `git -c` win over those of the environment.
+      const env = { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_PARAMETERS: `'filter.param.clean=touch ${mark}; cat'` };
 
-      const result = await fx(["clean", "--apply"], repo.root, { GIT_CONFIG_GLOBAL: config });
+      const result = await fx(["clean", "--apply"], repo.root, env);
       expect(result.code, output(result)).toBe(0);
-      expect(itemLines(result.stdout).find(({ kind }) => kind === "worktree")?.line).toContain("filter seen");
-      expect(await seen.ran()).toBe(false);
+      expect(await exists(worktree), output(result)).toBe(false);
+      expect([await seen.ran(), await exists(mark)]).toEqual([false, false]);
+    });
+  });
+
+  it("REQ-080/S-1/AC-3 keeps a worktree with a change of mode that core.fileMode hides", async () => {
+    await withCleanRepo(TWO, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      await git(["config", "core.fileMode", "false"], repo.root);
+      await chmod(join(worktree, fileOf("S-1")), 0o755);
+      const result = await fx(["clean", "--apply"], repo.root);
+      expect(result.code, output(result)).toBe(0);
+      expect(itemLines(result.stdout).find(({ kind }) => kind === "worktree")?.line).toContain(fileOf("S-1"));
       expect(await exists(worktree)).toBe(true);
+    });
+  });
+
+  it("REQ-080/S-1/AC-3 keeps a worktree with a hidden edit of a file whose name is not UTF-8, and runs no filter", async (context) => {
+    await withCleanRepo(TWO, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const name = await latin1File(worktree, "a b\n");
+      // APFS refuses the name; the Linux job of CI runs this.
+      if (name === undefined) return context.skip();
+      await git(["add", "-A"], worktree);
+      const hide = await hidingFilter(repo.root, name);
+      const hidden = await hide.edit(worktree, name);
+      for (const args of [["clean"], ["clean", "--apply"]]) {
+        const result = await fx(args, repo.root);
+        expect(result.code, output(result)).toBe(0);
+        expect(itemLines(result.stdout).find(({ kind }) => kind === "worktree")?.verb, output(result)).toBe("keep");
+        expect(await hide.ran(), args.join(" ")).toBe(false);
+      }
+      expect(await readFile(Buffer.concat([Buffer.from(`${worktree}/`), name]), "utf8")).toBe(hidden);
+    });
+  });
+
+  it("REQ-080/S-1/AC-4 an integration branch alone at the tip of the remote main branch stays: no story of its request landed", async () => {
+    await withCleanRepo(TWO, async (repo) => {
+      await git(["branch", "fx/REQ-012/integration", "main"], repo.root);
+      const result = await fx(["clean", "--apply"], repo.root);
+      expect(result.code, output(result)).toBe(0);
+      expect(await branchesLeft(repo.root)).toEqual(["fx/REQ-012/integration"]);
     });
   });
 
