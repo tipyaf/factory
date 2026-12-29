@@ -396,9 +396,10 @@ lots:
     summary: "One state folder per request, one reader, and a `landed` record that names its commit (P-46, agreed by the user; improvement 6; about 4 stories)"
   - id: "3.9"
     wave: W3
+    requests: [REQ-080]
     depends_on: ["3.5"]
-    estimate: { build_usd: 12, gates_usd: 2 }
-    summary: "Cleanup of generated files, sessions, worktrees and coordination logs (user; UN-9, UN-10, UN-12, P-2; about 3 stories). Stale locks (P-19) are in lot 3.5 since checkpoint A2. The raw outputs of the runs are copied before a clone is deleted"
+    estimate: { build_usd: 22, gates_usd: 5 }
+    summary: "Cleanup of what the factory leaves behind: merged branches and worktrees, checkouts, engine session files and coordination logs (user; UN-9, UN-10, UN-12, P-2; 4 stories). The open or closed state of a log entry (UN-12) and a scheduled cleanup (UN-10, on its own) stay open. Stale locks (P-19) are in lot 3.5 since checkpoint A2. The raw outputs of the runs are copied before a clone is deleted"
   - id: "3.10"
     wave: W3
     depends_on: ["3.8", "3.15"]

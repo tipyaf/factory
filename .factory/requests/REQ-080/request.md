@@ -27,9 +27,9 @@ UN-9, UN-10, UN-12 and P-2 of `docs/bootstrap/04-user-needs.md`. The person who 
 - The state records under `.factory/state/`: audit data, never removed (P-14). Their form is lot 3.8.
 - The age rule of the raw outputs in a checkout: 30 days, unchanged (SEC-135).
 - Test folders that the test suite of this repository leaves.
-- Telling an open item of a log from a closed one. It needs typed events (P-4): a free-text line has no fact to compute it from.
+- Telling an open item of a log from a closed one. It needs typed events (P-4): a free-text line has no fact to compute it from. This part of UN-12 stays open.
 - A front-matter consumer and expiry on each generated file (P-2). The table in `## Notes` declares them for each kind of file.
-- Scheduling a cleanup. A person, or the orchestrator, runs it.
+- Scheduling a cleanup. A person, or the orchestrator, runs it, so the "on its own" of UN-10 stays open.
 
 ## Stories
 - S-1 — What a merged request left is listed, then removed
@@ -46,7 +46,7 @@ Probe: probe.md
 - SEC-089: S-3 adds one argument to the engine call and changes none of its settings.
 - SEC-135: S-2 copies raw outputs into a `0700` folder, copies none that is older than 30 days, and removes there those that become older.
 
-**Rules of the whole request.** What may go is computed by the program from git, the file system and the process table. No record and no agent declares it. A doubt keeps the thing and says why. Every path is compared by its real path. Every git call on a listed worktree or a named checkout turns off hooks, `core.fsmonitor` and the lfs filters, as `story/worktree-git.ts` does. Without `--apply` nothing is written or removed. `--apply` is refused inside an agent run.
+**Rules of the whole request.** What may go is computed by the program from git, the file system and the process table. No record and no agent declares it. A doubt keeps the thing and says why. Every path is compared by its real path. Every git call on a listed worktree or a named checkout runs with `--no-optional-locks` and turns off hooks, `core.fsmonitor` and the lfs filters, as `story/worktree-git.ts` does. Without `--apply` nothing is written or removed. `--apply` is refused inside an agent run.
 
 **The kinds of files and their end** (P-2):
 
