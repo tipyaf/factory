@@ -26,5 +26,9 @@ Follow the plan: your stories are the plan's, with the same IDs, the same compon
 
 - Read `docs/bootstrap/02-spec-format.md` for the format of the stories and of the checklists.
 - Write `stories/S-<n>.md` and `checklists/specs-S-<n>.yaml` for each story, and `checklists/specs.yaml` for the request.
-- In `request.md`, change the ## Stories section only, to list the stories; the rest of the file stays as the human wrote it. Create no link.
-- Check your files with `fx spec check .factory/requests/{{request}}` until it reports no problem, and run no gate: the kernel runs every gate after your run.
+- In `request.md`, change the ## Stories section only{{#notes}}, besides the `Notes` lines asked below{{/notes}}, to list the stories; the rest of the file stays as the human wrote it. Create no link.
+{{#unchanged}}- Do not change `Notes` of `request.md`.
+{{/unchanged}}{{#notes}}- At the end of `Notes` of `request.md` (create `## Notes` at the end of the file when it is missing), add the lines below, each on a line of its own, and nothing else; keep the text already there as it is.{{#judged}} A reason has 10 to 400 characters, with no `<!--`, no three backticks and no control character.{{/judged}}
+{{#security}}  - One security line: `**Items this request cites**: SEC-nnn` (more ids after `, `, no other text), with ids of the security checklist `{{checklist-path}}`, or `No security item: <reason>`.
+{{/security}}{{#probe}}  - One probe line: `**Probe**: probe.md`{{#judged}}, or `No probe: <reason>`{{/judged}}. A probe is due when the request touches the operating system, a terminal or an outside tool. Write `**Probe**: probe.md` even when `probe.md` is missing, and never create that file: it is outside your writable paths.{{^judged}} When no probe is due, add no line.{{/judged}}
+{{/probe}}{{/notes}}- Check your files with `fx spec check .factory/requests/{{request}}` until it reports no problem, and run no gate: the kernel runs every gate after your run.

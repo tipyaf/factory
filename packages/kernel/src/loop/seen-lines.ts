@@ -3,13 +3,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GATES_FILE } from "../state/records.ts";
 import { STEPS_FILE } from "../state/steps.ts";
+import { AMENDMENTS_FILE } from "./amend.ts";
 import { lineHashes, missingLines, parseSeen, seenText, tornLineNumber, type SeenLines } from "../story/record-lines.ts";
 import type { ResultProblem } from "../story/schedule-stop.ts";
 import { readSafe } from "./schedule-children.ts";
 import { O_NOFOLLOW_ANY } from "./schedule-lock.ts";
 
 const SEEN_FILE = ".fx/scheduler/seen.json";
-const FILES = [GATES_FILE, STEPS_FILE, ".factory/state/questions.jsonl"];
+const FILES = [GATES_FILE, STEPS_FILE, ".factory/state/questions.jsonl", AMENDMENTS_FILE];
 const SHRUNK = "SCHEDULE_STATE_SHRUNK";
 const TORN = "STATE_TORN_LINE";
 const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW_ANY;

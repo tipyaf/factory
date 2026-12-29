@@ -12,6 +12,7 @@ import { onlyGit } from "../../support/failing-git.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine, text } from "../../support/schedule-state.ts";
+import { NO_PROBE_LINE, SECURITY_LINE, withNewBug } from "../../support/new-request.ts";
 import { alive, endWithin, leftAfter, tableEnv, until, withProcesses } from "../../support/signals.ts";
 import { ACTOR_MISSING, appendLine, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
@@ -404,6 +405,56 @@ describe("fx schedule run after records disappeared", () => {
       expect(await modeOf(join(root, SEEN))).toBe(0o600);
       await writeFile(join(root, SEEN), '{"format":1,');
       await refusedRun(root, "a cut seen.json");
+    });
+  });
+});
+
+const AMENDMENTS = ".factory/state/amendments.jsonl";
+
+describe("fx schedule run after an amendment record disappeared", () => {
+  it("REQ-076/S-2/AC-6 a lost amendment line refuses the run, and a seen.json written before the file was watched does not", async () => {
+    await withRunRepo(async ({ root }) => {
+      await appendLine(root, AMENDMENTS, { at: "2026-12-19T10:00:00.000Z", level: "L0", target: "REQ-010", reason: "Ada changed the Need", files: [] });
+      await endedScheduler(root, "done");
+      await put(root, AMENDMENTS, "");
+      expect(await refusedRun(root, "the amendment removed")).toContain(AMENDMENTS);
+
+      // The same state, remembered by a scheduler that did not watch the file yet.
+      const seen = JSON.parse(await text(root, SEEN)) as { readonly files: Readonly<Record<string, unknown>> };
+      expect(Object.keys(seen.files)).toContain(AMENDMENTS);
+      const files = Object.fromEntries(Object.entries(seen.files).filter(([path]) => path !== AMENDMENTS));
+      await writeFile(join(root, SEEN), JSON.stringify({ ...seen, files }));
+      const older = await scheduleRun(root, ["--json"]);
+      expect(older.code, output(older)).toBe(0);
+      expect((JSON.parse(older.stdout) as RunDocument).problems).toEqual([]);
+    });
+  });
+});
+
+describe("fx schedule run on a request made by fx request new", () => {
+  it("REQ-076/S-2/AC-5 a W3 bug passes its specs gate with the two lines of the spec writer and no hand edit", { timeout: 120_000 }, async () => {
+    await withNewBug(async ({ root, id, requestPath, fake }) => {
+      const main = await git(["rev-parse", "main"], root);
+
+      const result = await scheduleRun(root, ["--json", "--max-starts", "3"], fake.env);
+
+      const document = JSON.parse(result.stdout) as RunDocument;
+      const stages = [["spec", "breakdown", id], ["spec", "architect", id], ["spec", "write", id]];
+      const steps = await jsonLines(root, STEPS);
+      const ended = steps.filter((record) => record["step"] === "schedule_ended");
+      expect(ended.map((record) => [record["command"], record["reason"]]), output(result)).toEqual(stages.map((command) => [command, "done"]));
+      expect(document.started).toHaveLength(3);
+
+      const gate = (await jsonLines(root, GATES)).findLast((record) => record["stage"] === "specs" && record["target"] === id);
+      expect(gate?.["result"], JSON.stringify(gate)).toBe("pass");
+      const request = lines(await text(root, requestPath));
+      expect(request).toContain(SECURITY_LINE);
+      expect(request).toContain(NO_PROBE_LINE);
+      const written = steps.filter((record) => record["step"] === "spec_written");
+      expect(written.map((record) => [record["result"], record["notes"]])).toEqual([["pass", [SECURITY_LINE, NO_PROBE_LINE]]]);
+
+      expect(steps.map((record) => record["step"])).not.toContain("schedule_resumed");
+      expect(await git(["rev-parse", "main"], root)).toBe(main);
     });
   });
 });
