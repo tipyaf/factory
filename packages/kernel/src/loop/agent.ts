@@ -22,7 +22,7 @@ export async function runAgentWithRetry(input: AgentInput, delays: readonly numb
 }
 
 /** The problem of a run the usage limit refused, else none; a `paused` record is appended for it (REQ-015/S-1). */
-export async function usagePause(context: StoryContext, clock: Clock, run: AgentResult): Promise<Problem[]> {
+export async function usagePause(context: { readonly root: string; readonly target: string; readonly config: { readonly level: string } }, clock: Clock, run: AgentResult): Promise<Problem[]> {
   if (!run.ok || run.output.usageLimit === null) return [];
   const at = clock();
   const until = pauseUntil(run.output.usageLimit.resetsAt, at);

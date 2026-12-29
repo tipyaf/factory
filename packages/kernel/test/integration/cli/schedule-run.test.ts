@@ -12,8 +12,11 @@ import { onlyGit } from "../../support/failing-git.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
 import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine, text } from "../../support/schedule-state.ts";
+import { QUESTIONS } from "../../support/screen-question.ts";
+import { NO_PROBE_LINE, passingAfterAnswer, plans, REFUSAL_REASON, SECURITY_LINE, withNewBug } from "../../support/new-request.ts";
+import { judges } from "../../support/spec-correct.ts";
 import { alive, endWithin, leftAfter, tableEnv, until, withProcesses } from "../../support/signals.ts";
-import { ACTOR_MISSING, appendLine, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
+import { ACTOR_MISSING, appendLine, fakeClaude, fx, git, jsonLines, MAIN, PROJECT_FILES, REQ, STORY, withoutTestChecks, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run, type RunResult } from "../../support/temp-workspace.ts";
 
 /**
@@ -405,6 +408,177 @@ describe("fx schedule run after records disappeared", () => {
       await writeFile(join(root, SEEN), '{"format":1,');
       await refusedRun(root, "a cut seen.json");
     });
+  });
+});
+
+const AMENDMENTS = ".factory/state/amendments.jsonl";
+
+describe("fx schedule run after an amendment record disappeared", () => {
+  it("REQ-076/S-2/AC-6 a lost amendment line refuses the run, and a seen.json written before the file was watched does not", async () => {
+    await withRunRepo(async ({ root }) => {
+      await appendLine(root, AMENDMENTS, { at: "2026-12-19T10:00:00.000Z", level: "L0", target: "REQ-010", reason: "Ada changed the Need", files: [] });
+      await endedScheduler(root, "done");
+      await put(root, AMENDMENTS, "");
+      expect(await refusedRun(root, "the amendment removed")).toContain(AMENDMENTS);
+
+      // The same state, remembered by a scheduler that did not watch the file yet.
+      const seen = JSON.parse(await text(root, SEEN)) as { readonly files: Readonly<Record<string, unknown>> };
+      expect(Object.keys(seen.files)).toContain(AMENDMENTS);
+      const files = Object.fromEntries(Object.entries(seen.files).filter(([path]) => path !== AMENDMENTS));
+      await writeFile(join(root, SEEN), JSON.stringify({ ...seen, files }));
+      const older = await scheduleRun(root, ["--json"]);
+      expect(older.code, output(older)).toBe(0);
+      expect((JSON.parse(older.stdout) as RunDocument).problems).toEqual([]);
+    });
+  });
+});
+
+describe("fx schedule run on a request made by fx request new", () => {
+  it("REQ-076/S-2/AC-5 a W3 bug passes its specs gate with the two lines of the spec writer and no hand edit", { timeout: 120_000 }, async () => {
+    await withNewBug(async ({ root, id, requestPath, fake }) => {
+      const main = await git(["rev-parse", "main"], root);
+
+      const result = await scheduleRun(root, ["--json", "--max-starts", "3"], fake.env);
+
+      const document = JSON.parse(result.stdout) as RunDocument;
+      const stages = [["spec", "breakdown", id, "--ask"], ["spec", "architect", id], ["spec", "write", id, "--ask"]];
+      const steps = await jsonLines(root, STEPS);
+      const ended = steps.filter((record) => record["step"] === "schedule_ended");
+      expect(ended.map((record) => [record["command"], record["reason"]]), output(result)).toEqual(stages.map((command) => [command, "done"]));
+      expect(document.started).toHaveLength(3);
+
+      const gate = (await jsonLines(root, GATES)).findLast((record) => record["stage"] === "specs" && record["target"] === id);
+      expect(gate?.["result"], JSON.stringify(gate)).toBe("pass");
+      const request = lines(await text(root, requestPath));
+      expect(request).toContain(SECURITY_LINE);
+      expect(request).toContain(NO_PROBE_LINE);
+      const written = steps.filter((record) => record["step"] === "spec_written");
+      expect(written.map((record) => [record["result"], record["notes"]])).toEqual([["pass", [SECURITY_LINE, NO_PROBE_LINE]]]);
+
+      expect(steps.map((record) => record["step"])).not.toContain("schedule_resumed");
+      expect(await git(["rev-parse", "main"], root)).toBe(main);
+    });
+  });
+
+  it("REQ-076/S-3/AC-4 a W3 bug refused before and by the verifier passes its specs gate with no hand edit", { timeout: 180_000 }, async () => {
+    await withNewBug(
+      async ({ root, id, requestPath, fake }) => {
+        const main = await git(["rev-parse", "main"], root);
+
+        const result = await scheduleRun(root, ["--json", "--max-starts", "3"], fake.env);
+
+        const steps = await jsonLines(root, STEPS);
+        const ended = steps.filter((record) => record["step"] === "schedule_ended");
+        expect(ended.map((record) => [record["command"], record["reason"]]), output(result)).toEqual([
+          [["spec", "breakdown", id, "--ask"], "done"],
+          [["spec", "architect", id], "done"],
+          [["spec", "write", id, "--ask"], "done"],
+        ]);
+        const corrections = steps.filter((record) => record["step"] === "spec_correction");
+        expect(corrections.map((record) => [record["target"], record["stage"], record["round"]])).toEqual([
+          [id, "specs", 1],
+          [id, "specs", 2],
+        ]);
+        const gate = (await jsonLines(root, GATES)).findLast((record) => record["stage"] === "specs" && record["target"] === id);
+        expect(gate?.["result"], JSON.stringify(gate)).toBe("pass");
+        expect(lines(await text(root, requestPath))).toContain(NO_PROBE_LINE);
+        expect(steps.map((record) => record["step"])).not.toContain("schedule_resumed");
+        expect(await git(["rev-parse", "main"], root)).toBe(main);
+      },
+      { refusals: true },
+    );
+  });
+
+  it("REQ-076/S-4/AC-4 what two rounds do not correct waits for an answer, and the next run goes on with it", { timeout: 300_000 }, async () => {
+    await withNewBug(
+      async (bug) => {
+        const { root, id, fake } = bug;
+        const write = ["spec", "write", id, "--ask"];
+
+        const first = await scheduleRun(root, ["--json", "--max-starts", "6"], fake.env);
+
+        expect(first.code, output(first)).toBe(0);
+        const before = await jsonLines(root, STEPS);
+        const ended = before.filter((record) => record["step"] === "schedule_ended");
+        expect(ended.map((record) => [record["command"], record["reason"]]), output(first)).toEqual([
+          [["spec", "breakdown", id, "--ask"], "done"],
+          [["spec", "architect", id], "done"],
+          [write, "done"],
+        ]);
+        expect(before.filter((record) => record["step"] === "spec_correction").map((record) => record["round"])).toEqual([1, 2]);
+        const [asked, ...others] = await jsonLines(root, QUESTIONS);
+        expect(others).toEqual([]);
+        expect(asked).toMatchObject({ record: "question", id: "Q-1", target: id, agent: "kernel", stage: "specs", topic: "correction" });
+        expect(output(await fx(["inbox"], root))).toContain(REFUSAL_REASON);
+
+        // Nothing starts and nothing more is asked while the question is open.
+        const waiting = await scheduleRun(root, ["--json"], fake.env);
+        expect((JSON.parse(waiting.stdout) as RunDocument).started, output(waiting)).toEqual([]);
+        expect(await jsonLines(root, QUESTIONS)).toHaveLength(1);
+
+        const answer = "Give the number that half of 8 is.";
+        const answered = await fx(["question", "answer", "Q-1", "--text", answer], root);
+        expect(answered.code, output(answered)).toBe(0);
+        const passing = await passingAfterAnswer(bug);
+        const second = await scheduleRun(root, ["--json", "--max-starts", "1"], passing.env);
+
+        const after = (await jsonLines(root, STEPS)).slice(before.length);
+        const again = after.filter((record) => record["step"] === "schedule_ended");
+        expect(again.map((record) => [record["command"], record["reason"]]), output(second)).toEqual([[write, "done"]]);
+        expect(after.filter((record) => record["step"] === "spec_written")).toHaveLength(1);
+        // The writer runs first: a refused text is not judged again unchanged.
+        const prompts = await passing.prompts();
+        expect(prompts).toHaveLength(3);
+        expect(prompts[0]).toContain(answer);
+        const gate = (await jsonLines(root, GATES)).findLast((record) => record["stage"] === "specs" && record["target"] === id);
+        expect(gate?.["result"], JSON.stringify(gate)).toBe("pass");
+        expect([...before, ...after].map((record) => record["step"])).not.toContain("schedule_resumed");
+      },
+      { asks: true },
+    );
+  });
+
+  it("REQ-076/S-5/AC-5 after the answer the longer Need is judged once and the planner reads it, with no resume", { timeout: 180_000 }, async () => {
+    await withNewBug(
+      async ({ root, id, requestPath }) => {
+        const breakdown = ["spec", "breakdown", id, "--ask"];
+        const reason = "it does not say who sees the wrong number";
+        const refusing = await fakeClaude(join(root, "..", "fake-refusing"), [judges(["need-described"], "need-described", reason)]);
+        const first = await scheduleRun(root, ["--json", "--max-starts", "3"], refusing.env);
+        const before = await jsonLines(root, STEPS);
+        const endedIn = (records: readonly Record<string, unknown>[]): unknown[] =>
+          records.filter((record) => record["step"] === "schedule_ended").map((record) => [record["command"], record["reason"]]);
+        // The open question is a wait: the breakdown is started once.
+        expect(endedIn(before), output(first)).toEqual([[breakdown, "done"]]);
+        const [asked, ...others] = await jsonLines(root, QUESTIONS);
+        expect(others).toEqual([]);
+        expect(asked).toMatchObject({ record: "question", target: id, topic: "need" });
+        const waiting = await scheduleRun(root, ["--json"], refusing.env);
+        expect((JSON.parse(waiting.stdout) as RunDocument).started, output(waiting)).toEqual([]);
+
+        const answer = "Ada, who bills 40 orders a day, sees it on each bill.";
+        const answered = await fx(["question", "answer", String(asked?.["id"]), "--text", answer], root, { FX_ACTOR: "user" });
+        expect(answered.code, output(answered)).toBe(0);
+        expect(lines(await text(root, requestPath))).toContain(answer);
+        const passing = await fakeClaude(join(root, "..", "fake-passing"), [judges(["need-described"]), plans(id), judges(["stories-sized", "mapping-faithful"])]);
+        const second = await scheduleRun(root, ["--json", "--max-starts", "1"], passing.env);
+
+        const steps = await jsonLines(root, STEPS);
+        expect(endedIn(steps.slice(before.length)), output(second)).toEqual([[breakdown, "done"]]);
+        const judged = steps.filter((record) => record["step"] === "need_judged");
+        expect(judged.map((record) => record["result"])).toEqual(["fail", "pass"]);
+        expect(judged[1]?.["need"]).not.toBe(judged[0]?.["need"]);
+        expect(await refusing.prompts()).toHaveLength(1);
+        // The verifier on the Need, the planner, then the verifier on the breakdown.
+        const prompts = await passing.prompts();
+        expect(prompts).toHaveLength(3);
+        expect(prompts[0]).toContain(answer);
+        expect(prompts[1]).toContain(answer);
+        expect(steps.findLast((record) => record["step"] === "breakdown_written")?.["result"]).toBe("pass");
+        expect(steps.map((record) => record["step"])).not.toContain("schedule_resumed");
+      },
+      { verify: "specs, breakdown" },
+    );
   });
 });
 

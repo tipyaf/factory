@@ -10,6 +10,7 @@ import { problem } from "../spec/common.ts";
 import { readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
+import { judgeNeed } from "./need-judge.ts";
 import { removeInside, writeInside } from "./inside.ts";
 import { readExclude, restoreExclude, type ExcludeFile } from "./scope.ts";
 import { amendSpec } from "./amend.ts";
@@ -17,7 +18,7 @@ import type { GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { GATES_FILE, parseJsonLines } from "../state/records.ts";
 import { requestChanged } from "../story/architect.ts";
-import { readLoopConfig } from "../story/config.ts";
+import { readGateVerify, readLoopConfig } from "../story/config.ts";
 import { breakdownChecklistProblems, breakdownPlan, breakdownPrompt, breakdownWritablePaths, PLANNER_POLICY } from "../story/planner.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { promptTemplates } from "./prompt-templates.ts";
@@ -184,8 +185,11 @@ async function runInSandbox(input: PlannerInput, before: string, dossier: readon
   }
 }
 
+/** The planner's input once the Need is judged: `requestText` is the `request.md` that was. */
+type JudgedInput = PlannerInput & { readonly requestText?: string };
+
 /** `fx spec breakdown <REQ-nnn>`: runs the planner and copies its files to the main checkout, uncommitted (REQ-031/S-4). */
-export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
+export async function runPlanner(input: JudgedInput): Promise<PlannerOutcome> {
   const { root, request } = input;
   const folder = join(root, ".factory", "requests", request);
   const level = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").level;
@@ -193,7 +197,7 @@ export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
   const supported = input.followAny === false ? false : await noFollowAnySupported();
   if (!supported) run = { written: [], stories: 0, problems: [failure("BREAKDOWN_WRITE_COPY_UNSAFE", platformRefusal(PLANNER_POLICY.label))] };
   else {
-    const requestText = await nodeFs.readText(join(folder, "request.md"));
+    const requestText = input.requestText ?? (await nodeFs.readText(join(folder, "request.md")));
     const records = parseJsonLines<GateRecord>((await nodeFs.readText(join(root, GATES_FILE))) ?? "");
     const found = await dossierReadiness({ root, folder: `.factory/requests/${request}`, request, records, steps: await readSteps(root), fs: nodeFs });
     const plan = breakdownPlan({ request, requestText, existing: await existingFiles(folder), ...(found === undefined ? {} : { dossier: { readiness: found.readiness } }) });
@@ -213,6 +217,15 @@ export async function runPlanner(input: PlannerInput): Promise<PlannerOutcome> {
   return { ok, written: files, stories: run.stories, problems: run.problems };
 }
 
+/** Whether the Need is judged first: a planner that would be refused anyway pays no verifier. */
+async function needIsJudged({ root, request, followAny }: PlannerInput): Promise<boolean> {
+  if (!readGateVerify((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "").includes("breakdown")) return false;
+  if (followAny === false || !(await noFollowAnySupported())) return false;
+  const folder = join(root, ".factory", "requests", request);
+  const requestText = await nodeFs.readText(join(folder, "request.md"));
+  return breakdownPlan({ request, requestText, existing: await existingFiles(folder) }).problems.length === 0;
+}
+
 const PLANNER_REASON = "breakdown written by the planner";
 
 export interface PlannerGatedOutcome extends PlannerOutcome {
@@ -224,10 +237,20 @@ export interface PlannerGatedOutcome extends PlannerOutcome {
   readonly gated: boolean;
   /** The files the amendment committed. */
   readonly amendedFiles: readonly string[];
+  /** A question on the Need waits for an answer (REQ-076/S-5). */
+  readonly asked?: boolean;
 }
 
 /** `fx spec breakdown <REQ-nnn>`: S-4's run, then the gate and the commit of `fx spec amend` (REQ-031/S-5). */
-export async function runPlannerGated(input: PlannerInput): Promise<PlannerGatedOutcome> {
+export async function runPlannerGated(given: PlannerInput, ask = false): Promise<PlannerGatedOutcome> {
+  let input: JudgedInput = given;
+  if (await needIsJudged(input)) {
+    const need = await judgeNeed(input.root, input.request, ask);
+    if (need.problems.length > 0) {
+      return { ok: false, written: [], stories: 0, problems: need.problems, gates: [], gateProblems: [], gated: false, amendedFiles: [], asked: need.asked };
+    }
+    if (need.text !== undefined) input = { ...input, requestText: need.text };
+  }
   const written = await runPlanner(input);
   if (!written.ok) return { ...written, gates: [], gateProblems: [], gated: false, amendedFiles: [] };
   const { root, request } = input;
@@ -246,4 +269,9 @@ export async function runPlannerGated(input: PlannerInput): Promise<PlannerGated
     });
   }
   return { ...written, ok: outcome.ok, gates: outcome.gates, gateProblems, gated: true, amendedFiles: outcome.files, problems: [] };
+}
+
+/** `fx spec breakdown <REQ-nnn> --ask`: a Need that does not pass becomes a question (REQ-076/S-5). */
+export function runPlannerAsking(input: PlannerInput): Promise<PlannerGatedOutcome> {
+  return runPlannerGated(input, true);
 }

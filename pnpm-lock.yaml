@@ -79,9 +79,6 @@ importers:
       typescript:
         specifier: 7.1.2
         version: 7.1.2
-      typescript6:
-        specifier: npm:typescript@6.0.3
-        version: typescript@6.0.3
 
   packages/spike:
     dependencies:

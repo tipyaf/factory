@@ -1,11 +1,20 @@
 name: CI
 
-# Pull request and main: the `secrets` job and the `suite` job ("Lint, typecheck, test"), both on Linux. `suite` runs lint,
-# typecheck, the unit tests, the integration tests that work off macOS and Stryker's initial test run
-# (`pnpm mutation --dry-run`). The integration files that need macOS have their own workflow, macos.yml ("macOS
-# sandbox"), run by hand only (docs/bootstrap/04-user-needs.md P-27); their proof is `pnpm test:macos` run locally before
-# a merge of code. Every test file belongs to exactly one of the two workflows.
+# Pull request and main, all on Linux: the `secrets` job, the parts of the checks, and the required check.
+# The parts run side by side (REQ-077 H-4): `lint` runs the workflow linter, the pin check, the gate canaries, lint,
+# typecheck, unused code and import cycles (`pnpm unused`); `unit` runs the two guard scripts of the tests, the unit tests
+# and Stryker's initial test run (`pnpm mutation --dry-run`); `integration` runs the integration tests that work off macOS,
+# in 3 parts. `suite` ("Lint, typecheck, test", the name the ruleset of main requires) fails unless every part succeeded.
+# Together the parts run each command of `pnpm test:linux` once. The integration files that need macOS have their own
+# workflow, macos.yml ("macOS sandbox"), run by hand only (docs/bootstrap/04-user-needs.md P-27); their proof is
+# `pnpm test:macos` run locally before a merge of code. Every test file belongs to exactly one of the two workflows.
 # The full mutation run stays manual (`pnpm mutation`).
+# A pull request of documents onto main runs less (REQ-067, docs/kernel/code-quality.md): each part first asks .github/scripts/scope.sh,
+# which runs `fx check scope` with the kernel and the table of the base commit. A document that no test reads: the parts
+# run no command. A document that tests read: those tests only, the unit tests in `unit`, the others in `integration`
+# part 1. Code, another base branch, a push on main, a manual run or no clear answer: every command. The jobs keep their
+# names and still end in success, so the required check and scripts/merge.ts see the same checks for every kind. The
+# `secrets` job is always whole.
 # The `secrets` job is the CI layer of the secret guard (docs/kernel/secret-guard.md).
 
 on:
@@ -90,16 +99,17 @@ jobs:
       - name: Canary tests of the rules and the git hooks
         run: PATH="$RUNNER_TEMP:$PATH" scripts/secret-guard-canaries.sh
 
-  suite:
-    name: Lint, typecheck, test
+  lint:
+    name: "Part: lint, unused code and types"
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       ZIZMOR_VERSION: 1.33.1
       ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43 # zizmor-x86_64-unknown-linux-gnu.tar.gz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -109,7 +119,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      - name: Kind of the change
+        id: scope
+        run: bash .github/scripts/scope.sh
+
       - name: Lint the workflows with zizmor (pinned by version and checksum)
+        if: steps.scope.outputs.code != 'false'
         # SEC-114. The checksum is the digest GitHub publishes for the release asset:
         # https://github.com/zizmorcore/zizmor/releases/tag/v1.33.1. Settings: .github/zizmor.yml.
         run: |
@@ -122,11 +137,83 @@ jobs:
           "$folder/zizmor" --offline .
 
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.code != 'false'
       - run: node scripts/check-toolchain-pins.ts
+        if: steps.scope.outputs.code != 'false'
       - run: node scripts/gate-canaries.ts
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm lint
+        if: steps.scope.outputs.code != 'false'
       - run: pnpm typecheck
+        if: steps.scope.outputs.code != 'false'
+      - run: pnpm unused
+        if: steps.scope.outputs.code != 'false'
+
+  unit:
+    name: "Part: unit tests and mutation dry run"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Kind of the change
+        id: scope
+        run: bash .github/scripts/scope.sh
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.code != 'false' || steps.scope.outputs.unit == 'true'
+      - name: Tests that read a changed document
+        if: steps.scope.outputs.unit == 'true'
+        run: xargs pnpm exec vitest run <"$RUNNER_TEMP/scope-unit.txt"
+      - run: node scripts/check-tests.ts
+        if: steps.scope.outputs.code != 'false'
+      - run: node scripts/check-platform-tests.ts
+        if: steps.scope.outputs.code != 'false'
+      - run: pnpm exec vitest run
+        if: steps.scope.outputs.code != 'false'
+      - run: pnpm mutation --dry-run
+        if: steps.scope.outputs.code != 'false'
+
+  integration:
+    name: "Part: Linux integration tests ${{ matrix.shard }}/3"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      # Every part ends and shows its own failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Kind of the change
+        id: scope
+        run: bash .github/scripts/scope.sh
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.code != 'false' || (steps.scope.outputs.integration == 'true' && matrix.shard == 1)
       - name: Install the sandbox (bubblewrap, socat) and let bwrap create user namespaces
+        if: steps.scope.outputs.code != 'false' || (steps.scope.outputs.integration == 'true' && matrix.shard == 1)
         # Ubuntu 24.04 restricts unprivileged user namespaces. Same profile as box/install.sh: one profile for
         # /usr/bin/bwrap, never the sysctl, which stays on for every other program.
         run: |
@@ -141,6 +228,31 @@ jobs:
           }
           BOXEOF
           sudo apparmor_parser -r /etc/apparmor.d/factory-bwrap
-      # check-tests, the platform list guard, the unit tests, then the integration tests without the macOS files.
-      - run: pnpm test:linux
-      - run: pnpm mutation --dry-run
+      - name: Integration tests without the macOS files, one part of three
+        if: steps.scope.outputs.code != 'false'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm exec vitest run -c vitest.integration.linux.config.ts --shard="$SHARD/3"
+      - name: Integration tests that read a changed document, all in part 1
+        if: steps.scope.outputs.integration == 'true' && matrix.shard == 1
+        run: xargs pnpm exec vitest run -c vitest.integration.linux.config.ts <"$RUNNER_TEMP/scope-integration.txt"
+
+  suite:
+    # The required check of the ruleset "Protect main". GitHub counts a skipped required check as passed, so this job
+    # always runs and refuses every result but `success`, and an empty or unknown list.
+    name: Lint, typecheck, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: always()
+    needs: [lint, unit, integration]
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          if [[ "${RESULTS-}" =~ ^success(,success)*$ ]]; then
+            echo "every part succeeded"
+          else
+            echo "::error::a part did not succeed (results: ${RESULTS-})"
+            exit 1
+          fi

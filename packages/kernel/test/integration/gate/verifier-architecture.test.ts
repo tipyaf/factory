@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readGateVerify } from "../../../src/story/config.ts";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { appendLine, fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, STEPS, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const GATES = ".factory/state/gates.jsonl";
@@ -180,5 +180,70 @@ describe("REQ-030/S-3 fx gate architecture on a request", () => {
     const verify = readGateVerify(await readFile(join(repoRoot, ".factory", "project.yaml"), "utf8"));
     expect(verify).toContain("specs");
     expect(verify).toContain("architecture");
+  });
+});
+
+const BREAKDOWN = `${REQ}/breakdown.md`;
+const BREAKDOWN_TEXT = [
+  "---",
+  "format: 1",
+  "request: REQ-010",
+  "---",
+  "## Stories",
+  "### S-1 — Double and half",
+  "Component: kernel",
+  "Depends on: none",
+  "Needs: N-1",
+  "",
+  "### S-2 — Square",
+  "Component: kernel",
+  "Depends on: S-1",
+  "Needs: N-1",
+  "",
+].join("\n");
+const BREAKDOWN_CHECKLIST = [
+  "format: 1",
+  "stage: breakdown",
+  "target: REQ-010",
+  "items:",
+  ...["needs-mapped", "graph-acyclic", "stories-sized", "mapping-faithful"].flatMap((id) => [`  - id: ${id}`, "    state: covered", `    anchor: ${BREAKDOWN}#stories`]),
+  "",
+].join("\n");
+
+describe("REQ-076/S-1 a writer's run leaves the breakdown and plan prompts as they were", () => {
+  it("REQ-076/S-1/AC-4 the verifier of both gates gets the same prompt before and after the recorded run", async () => {
+    await withStoryRepo(async (repo) => {
+      await prepare(repo);
+      await writeFile(join(repo.root, ".factory", "project.yaml"), `${PROJECT}gates:\n  verify: [specs, breakdown, architecture]\n`);
+      await writeFile(join(repo.root, BREAKDOWN), BREAKDOWN_TEXT);
+      await writeFile(join(repo.root, REQ, "checklists", "breakdown.yaml"), BREAKDOWN_CHECKLIST);
+      const written = PROJECT_FILES[`${REQ}/request.md`] ?? "";
+      const stories = "- S-1 — Double and half\n- S-2 — Square";
+      expect(written).toContain(stories);
+      const added = ["No security item: it adds two numbers only.", "No probe: it adds two numbers only."];
+      const sized = verdict([["stories-sized", "pass"], ["mapping-faithful", "pass"]]);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [sized, PASS, sized, PASS]);
+      const gateBoth = async (request: string): Promise<void> => {
+        await writeFile(join(repo.root, REQ, "request.md"), request);
+        for (const stage of ["breakdown", "architecture"]) {
+          const result = await fx(["gate", stage, "REQ-010", "--fresh"], repo.root, fake.env);
+          expect(result.code, result.stdout + result.stderr).toBe(0);
+        }
+      };
+
+      // The writer makes the story files too: none exists before its run.
+      const files = ["S-1", "S-2"].map((id) => `${REQ}/stories/${id}.md`);
+      for (const path of files) await rm(join(repo.root, path));
+      await gateBoth(`${written.replace(stories, "None yet.")}\n\n## Notes\nAda asked for this.\n`);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: "REQ-010", step: "spec_written", result: "pass", files: [`${REQ}/request.md`], notes: added });
+      for (const path of files) await writeFile(join(repo.root, path), PROJECT_FILES[path] ?? "");
+      await gateBoth(`${written}\n\n## Notes\nAda asked for this.\n${added.join("\n")}\n`);
+
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(4);
+      expect(prompts[0]).toContain("Ada asked for this.");
+      expect(prompts[2]).toBe(prompts[0]);
+      expect(prompts[3]).toBe(prompts[1]);
+    });
   });
 });

@@ -15,7 +15,7 @@ Copied code, unused code, import cycles, functions that are too complex or too l
 |---|---|---|
 | `node scripts/lint-changed.ts <file> ...` | ESLint on these files (on all when a setting is among them), then the copied code | in a story and in a request check, by rule CODE-001 of the profile |
 | `pnpm lint` | ESLint on all files, then the copied code | before a merge: a type changed in one file can make a line of another file wrong |
-| `pnpm unused` | Knip | in a request check, in the preflight and in the box. Not in a story: an export made for the next story is still unused there |
+| `pnpm unused` | Knip | in a request check, in the preflight, in CI and in the box. Not in a story: an export made for the next story is still unused there |
 
 `node scripts/gate-canaries.ts` proves that each kind of defect is still refused: it runs these commands, with the real settings, on a small project that holds the defect and on one that does not.
 
@@ -85,5 +85,6 @@ A document that a test reads through a name built at run time is not seen. Name 
 Who follows the table:
 
 - `fx box ci`, with the table of `main`: see [the factory box](../install/factory-box.md).
+- Hosted CI (`.github/workflows/ci.yml`), on a pull request onto `main`. Each of the three parts first runs `.github/scripts/scope.sh`, which asks the kernel and the table of the base commit (the first parent of the test merge that CI checks out). For a document that no test reads the parts run no command; for a tested document they run its tests only, the unit tests in the part of the unit tests and the others in the first integration part. The `secrets` job is whole for every kind. The parts and the required check still end in success, so the ruleset and `scripts/merge.ts` see the same checks for every kind. A pull request onto another branch, a push on `main`, a manual run and any doubt run everything: GitHub starts no run when only the base branch changes, so a reduced result must never be one of a comparison with another branch. The summary of the run says the kind, why and what did not run. The decision is per pull request, not per check: a change of code runs every command of the parts. The workflow and the script are those of the pull request, as for every workflow of a pull request; a change of them is code.
 - `scripts/preflight.sh`, with the table of `origin/main`. Its step `scope` names the kind and why; a check that is not needed is `skip not needed for this change`, and a tested document runs its tests only. `scripts/preflight-check.ts` does not read the table again: it accepts that skip for `sast` and the other light steps also when the kind is `code`, so the reviewer reads the skipped steps in the block.
 - `scripts/merge.ts`, to know whether a pull request is code, which also needs CodeQL, no open alert, the macOS proof and a head that holds `main`. It asks the kernel of `main` with the table `main` has now, on the result of the merge. A pull request that changes the table is code, and its own version acts only after its merge. No clear answer is code too.

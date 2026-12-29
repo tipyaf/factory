@@ -129,7 +129,7 @@ describe("REQ-033/S-2 the standing of a request", () => {
     );
     expect(result.states.design).toBe("done");
     expect(result.current).toBe("breakdown");
-    expect(result.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ], true));
+    expect(result.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ, "--ask"], true));
     expect(result.wait).toBeNull();
   });
 
@@ -227,7 +227,7 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
     const result = standing(REQ, beforeSpecsDone());
     expect(result.states.specs).toBe("open");
     expect(result.current).toBe("specs");
-    expect(result.unit).toStrictEqual(unit("specs", ["spec", "write", REQ], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["spec", "write", REQ, "--ask"], true));
     expect(result.wait).toBeNull();
   });
 
@@ -534,7 +534,7 @@ describe("REQ-066/S-3 the design stage of a bug", () => {
     expect(skipped.states.design).toBe("skipped");
     expect(skipped.reasons).toStrictEqual({ design: reason });
     expect(skipped.current).toBe("breakdown");
-    expect(skipped.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ], true));
+    expect(skipped.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ, "--ask"], true));
 
     for (const [screen, what] of [[ask, "screen answer"], [design, "design session"]] as const) {
       const result = standing(REQ, bugFacts(screen));

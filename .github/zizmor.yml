@@ -1,4 +1,4 @@
-# Settings of the workflow linter (job `suite` of ci.yml; ADR-0068, SEC-114).
+# Settings of the workflow linter (job `lint` of ci.yml; ADR-0068, SEC-114).
 rules:
   dependabot-cooldown:
     config:

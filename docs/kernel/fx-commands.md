@@ -139,6 +139,91 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 | `scope --base <commit> [--head <commit>]` | Says what a change is (`document`, `tested-document` or `code`) and which checks it needs, each with its reason, by the table `.factory/check-scope.yaml` of the base commit. No table, a table or a list of changes it cannot read: `code`, and every check. | 0; 1 on `SCOPE_TABLE_INVALID` (the change breaks the table); 2 on wrong usage, or when `<base>` is not an ancestor of `<head>` or one of them is not a commit |
 | `accepted --base <commit> [--head <commit>]` | Refuses a list of accepted findings (`eslint-suppressions.json`, `.knip-suppressions.json`, `.jscpd-baseline.json`) with a new entry or a higher count and no reason in `.factory/quality/accepted.yaml`. | 0; 1 on a problem (`ACCEPTED_...`); 2 on wrong usage, or when `<base>` is not an ancestor of `<head>` or one of them is not a commit |
 
+## `fx clean`
+
+- Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean.ts`, `story/clean.ts`. Added 2026-12-29 (REQ-080/S-1).
+- Usage: `fx clean [--apply]`, run in the main checkout. Any other argument exits 2.
+- Purpose: list, then remove, the branches and worktrees that a merged request left. Without `--apply` nothing changes. It asks `origin` for the commit of the main branch and fetches nothing.
+
+| Item | Goes when the remote main branch |
+|---|---|
+| `fx/REQ-n/S-m` | has the merge `land(REQ-n/S-m)` of its tip. |
+| `fx/REQ-n/integration` | holds its tip and a landing merge of the request, and no story branch of the request stays. |
+| worktree under `<repo>.worktrees/` on such a branch | the branch goes. |
+| detached worktree there, in a folder `REQ-n` or `REQ-n-...` | holds its head, and the integration branch of the request goes. |
+
+A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal.
+
+**Content, not stored state.** `fx clean` and `fx clean checkout` trust neither what git stored about a file nor what the repository tells git to overlook. Beside `git status`, which tells what the index changes against `HEAD`, the program lists the files on the disk itself and compares them with the entries of `git ls-files -s`: names and contents as bytes, the type (file or link) and the executable bit. No setting of the repository (`core.ignoreCase`, `core.symlinks`, `core.fileMode`, `core.autocrlf`, a stored date) hides a file or a change from this. A file that no entry names, and a tracked file that differs, keep the folder and are named. Nothing is written.
+
+A tracked file is unchanged when its bytes are the stored ones, or those that a checkout would write from them (`git cat-file --filters`: line endings, `ident`, `working-tree-encoding`). So a file saved with other line endings than a checkout gives, or text typed inside `$Id:...$`, keeps. Another spelling of a tracked name that the disk takes for the same file (case, form of an accent) is that file. A link or an executable bit that the disk or a setting did not keep reads as changed: a doubt keeps.
+
+Every filter that the configuration names (`filter.<name>.*`, any scope, `lfs` included) is turned off by its name, so none runs, also when git removes the worktree. A file that a filter really changes, git-lfs files included, therefore reads as modified and keeps the folder, and the reason says `compared with every filter off`. A filter name that is not UTF-8 cannot be turned off and keeps.
+
+**Not seen.** Empty folders, times, permissions other than the executable bit and extended attributes are not compared. The program does not enter `node_modules`, `.vitest` and `.fx`: there, only `git status` names what is not ignored.
+
+Run from a linked worktree, the command acts on the main checkout, and that checkout's scheduler and sync guard it.
+
+Each line says `remove` or `keep`, the kind, the name and the reason. The line of a worktree also names the commits that only the reflog of its `HEAD` names. `--json` prints `{ items, problems }`. A kept item is not a problem.
+
+| Code (exit 1) | Cause |
+|---|---|
+| `CLEAN_REMOTE_UNKNOWN` | `origin` does not answer with the main branch. |
+| `CLEAN_REMOTE_UNFETCHED` | The repository does not have that commit: run `git fetch`. |
+| `CLEAN_RUN_LIVE` | `--apply` while a run is alive or cannot be told. |
+| `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
+| `CLEAN_FAILED` | git refused a removal; the other items still go. |
+
+## `fx clean checkout`
+
+- Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean-checkout.ts`, `story/clean-checkout.ts`. Added 2026-12-29 (REQ-080/S-2).
+- Usage: `fx clean checkout <folder> [--raw-to <folder>] [--apply]`. The folder is another checkout of this project: the program looks for none. A relative `<folder>` or `<d>` is read from the folder the command is typed in. A missing folder or another argument exits 2.
+- Purpose: remove a whole checkout when nothing is kept there alone. Without `--apply` nothing is written or removed, and the command says what would be copied and removed, or why the checkout is kept.
+
+The checkout is kept, and each reason is printed, for:
+
+- a modified or untracked file, or an index entry marked `skip-worktree` or `assume-unchanged`;
+- an ignored file outside `node_modules`, `.vitest`, `.fx` and `.factory/state/raw/`;
+- a submodule, a `.git/modules` entry or a `.git` entry below the root;
+- a stash or a linked worktree;
+- a commit, of a ref, `HEAD`, a reflog or no ref at all, that the `origin` of the current checkout does not hold, or an annotated tag it does not have;
+- an `origin` or a current checkout that is, or borrows its objects from, the folder; an `origin` that does not answer;
+- a file under `.fx/torn/`, or `.fx/sync`;
+- a run, a command or a scheduler lease that is alive or cannot be told;
+- anything but outputs of runs in the raw folder;
+- a raw output not older than 30 days, without `--raw-to`, or with other bytes at the destination;
+- a check that cannot be made.
+
+**Not checked.** The folder is removed whole. The hooks, `info/exclude` and the configuration of its `.git` go with it, and another clone that borrows its objects (`git clone --shared`) is not looked for: only the current checkout and its `origin` are asked. The list without `--apply` says so.
+
+With `--raw-to <d>`, each raw output not older than 30 days goes to `<d>/<checkout folder name>/` (mode `0700`, marked by the file `.fx-raw-copy`), with mode `0600`, and is read back and compared. Every reason is then judged again, the checkout is removed, and `<folder>.worktrees` when empty. Only then are the outputs older than 30 days removed from the marked folders directly under `<d>`, each judged again just before; one that stays is named (`oldCopiesLeft`) and does not change the exit code.
+
+`--json` prints `{ plan, removed, problems }`. Without `--apply` the exit code is 0, kept or not; with `--apply` it is 0 when the folder is gone and 1 when a reason keeps it.
+
+| Code (exit 1) | Cause |
+|---|---|
+| `CLEAN_CHECKOUT_REFUSED` | The folder is not judged: it is, holds or lies inside the current checkout, is not a main checkout, is of another project, or is a link; or the destination is a link, lies inside the folder, or holds an unmarked or open folder of that name. |
+| `CLEAN_CHECKOUT_COPY` | A copy failed or differs; nothing of the checkout is removed. |
+| `CLEAN_CHECKOUT_FAILED` | A removal failed. |
+| `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
+
+## `fx clean log`
+
+- Source: `packages/kernel/src/cli/commands/clean.ts`, `loop/clean-log.ts`, `story/clean-log.ts`. Added 2026-12-29 (REQ-080/S-4).
+- Usage: `fx clean log <file> [--keep-days <n>] [--apply]`, `<n>` a whole number of at least 1, 7 by default. A missing `<file>`, a wrong `<n>` or another argument exits 2.
+- Purpose: keep the recent entries of a log and archive the rest. Without `--apply` it says how many entries stay and how many move, and writes nothing.
+
+An entry starts at a line that begins with a UTC time `YYYY-MM-DDTHH:MMZ` or `YYYY-MM-DDTHH:MM:SSZ` and holds the lines up to the next such line; the lines before the first entry are the header.
+
+With `--apply`, when an entry is older than the delay, the file is renamed to `<file>.<YYYYMMDDTHHMMSSZ>.archive` beside it, so the archive holds every byte. The file is then opened for appending, with its old mode, and gets the header, a line that names the archive and the entries not older than the delay. A link made at `<file>` meanwhile is not followed: the run is refused and the archive keeps every entry. Nothing is truncated: a writer that makes the file again meanwhile keeps its lines, and one that holds the old file open writes into the archive. No archive is removed.
+
+`--json` prints `{ counts }`, `{ archive }` with `--apply` (`null` when nothing moved), or `{ problems }`.
+
+| Code (exit 1) | Cause |
+|---|---|
+| `CLEAN_LOG_REFUSED` | The path is not a regular file, is a link or lies under a `.factory` folder; the file has no entry; the archive name is taken; or a link was made at the path during the move. |
+| `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
+
 ## `fx context`
 
 - Source: `packages/kernel/src/cli/commands/context.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
@@ -154,6 +239,12 @@ usage: fx context report [--by agent|step|request|target] [--target <id>] [--jso
 |---|---|
 | `report` | Figures of the recorded runs, grouped by `--by`, for one `--target` when given. |
 | `tune` | Prints the proposed context settings; `--apply` records the tuning and the alerts not already recorded. |
+
+### Agent runs keep no engine session
+
+Added 2026-12-29 (REQ-080/S-3). The call of every agent run, on the host and in a container, has `--no-session-persistence`, so Claude Code saves no session of the run on disk. No run resumes a session: a restarted run is a new one with a handoff.
+
+`scripts/context-cost.mjs` reads the session files of the repository, so it no longer counts the agent runs made after this change. The raw output and the record of each run are unchanged.
 
 ## `fx design`
 
@@ -256,6 +347,11 @@ usage: fx question answer <Q-id> --text "<answer>" [--json]
 | `answer` | `<Q-id>`, `--text "<answer>"` (non-empty text required, `inbox.ts:86`) | Appends an answer record for an agent question (REQ-012/S-7) | `inbox.ts:78`, `inbox.ts:92-99` |
 
 Options: `--text "<answer>"` (required), `--json` accepted in the command arguments (`inbox.ts:83`).
+
+### A question of the kernel (REQ-076)
+
+- **Topic `need`**: the Need of the request is not enough. Only the user answers it, with `FX_ACTOR=user`; without it, or with `orchestrator`, the command exits 1 and records nothing. The text is added, word for word, as a new paragraph at the end of `## Need`. A text with a line that starts with `#`, that holds `<!--` or leaves a code fence open is refused. For a `feature` request with a validated design, the added text makes the design gate and its validation stale, and the question says so.
+- **Topic `correction`**: something that the kernel no longer tries to correct by itself. Do what the question recommends, then answer. The answer adds nothing to the Need; on the `specs` stage it goes into the next run of the spec writer.
 
 ## `fx red-check`
 
@@ -531,9 +627,13 @@ The reason `lost` of a `schedule_ended` record (REQ-074/S-3) is used in two case
 
 While a child of a dead scheduler still lives, a guarded command of a person is refused (`SCHEDULER_RUNNING`).
 
+### A request that waits for an answer
+
+While a stage of a request has an unanswered question, the request waits for it (REQ-076). The answer ends the wait: no `fx schedule resume` is needed. Specs of the spec writer that have no passing specs gate and no later amendment are taken up again by `fx spec write`.
+
 ### Records that disappear
 
-The scheduler remembers the lines of `gates.jsonl`, `steps.jsonl` and `questions.jsonl` in `.fx/scheduler/seen.json` (REQ-074/S-5). When lines are gone, the run ends `refused` with `SCHEDULE_STATE_SHRUNK`. Restore the file, or run `fx schedule run --accept-state`: the files as found become the new base.
+The scheduler remembers the lines of `gates.jsonl`, `steps.jsonl`, `questions.jsonl` and `amendments.jsonl` in `.fx/scheduler/seen.json` (REQ-074/S-5). When lines are gone, the run ends `refused` with `SCHEDULE_STATE_SHRUNK`. Restore the file, or run `fx schedule run --accept-state`: the files as found become the new base.
 
 A last line that was cut in the middle of a write is left out by the readers and named `STATE_TORN_LINE`. The next write sets it aside in `.fx/torn/`.
 
@@ -553,6 +653,22 @@ usage: fx spec check [request-folder]
 | `amend` | `<REQ-nnn/S-n>`, `--reason "<text>"` (both required, `spec-check.ts:16`) | Amends a story spec and re-gates (`amendSpec`, `spec-check.ts:25`; prints "amended ... re-gated ...", `spec-check.ts:36`) | `spec-check.ts:11-40` |
 
 Options: `--reason "<text>"` for `amend`; `--json` is accepted globally and as a trailing argument of `amend` (`spec-check.ts:12-14`). `amend` needs [a declared actor](#commands-that-need-a-declared-actor), and so do `fx spec breakdown`, `architect` and `write` without `--no-gate`.
+
+### Correction and questions (REQ-076)
+
+```
+fx spec breakdown <REQ-nnn> [--no-gate] [--ask]
+fx spec write <REQ-nnn> [--no-gate] [--ask]
+```
+
+- **A refused specs stage** that the spec writer can correct goes back to it with the problems, for at most 2 correction runs, counted since the latest answered question. A story that passed and did not change is not paid again. A usage limit or a cost cap stops the command and asks nothing.
+- **The Need, before the planner.** When `breakdown` is in `gates.verify` and `--no-gate` is not given, `fx spec breakdown` first asks the verifier for `need-described` on `request.md`; the planner runs only when it passes. The verdict is kept for the same text of the Need, and a kept pass removes the item from the specs gate.
+- **`--ask`** (the scheduler passes it) turns some refusals, not all, into a question (`fx inbox`), and the command then exits 0. Without it, none of these questions is written and the command exits 1 with the problems. With `--no-gate`, `--ask` does nothing.
+  - `fx spec breakdown` asks about the Need only: the verifier refused it (topic `need`), or gave no valid verdict in 3 runs (topic `correction`).
+  - `fx spec write` asks about the specs when a person must correct the refusal, when the writer could correct it but its 2 correction runs are spent, or when the specs gate still has no valid verdict after 2 more tries.
+  - **Exit 1 and no question, with `--ask` too:** a usage limit; a cost cap; a refused breakdown or plan; and a problem that no answer corrects, such as a refused commit of the specs, a writer run that ended in error or could not start, an unsafe copy, or files that changed in the main checkout during the run. A refusal of `fx spec write` that also holds a problem a person must correct is asked about, unless a usage limit or a cost cap is in it.
+  - The scheduler blocks a request whose command exits 1 until `fx schedule resume REQ-nnn`; a usage limit only pauses it.
+  - The [screen question](#the-screen-question-of-a-bug) of a bug is another matter: `fx spec breakdown` asks it with or without `--ask`, and exits 1.
 
 ## `fx state`
 

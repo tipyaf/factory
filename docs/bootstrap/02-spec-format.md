@@ -110,6 +110,8 @@ No probe: it changes the text of one page only.
 
 `Probe: <file>` names a file of the request folder that is not blank, without `/`, `\` or `..`, and not a symbolic link (`PROBE_FILE_MISSING`). `No probe: <reason>` holds at least 10 characters. With neither line, or a reason too short, the specs gate of the request reports `PROBE_LINE_MISSING`; the specs verifier judges whether the reason holds.
 
+**Who writes the two lines** (REQ-076). A person may write them. When a line is missing, the spec writer adds it, and the kernel accepts from the writer only added lines of these forms: `**Items this request cites**: SEC-nnn, SEC-nnn`, `No security item: <reason>`, `**Probe**: probe.md` and `No probe: <reason>`, with a reason of 10 to 400 characters that holds no comment opening, three backticks or control character. When `specs` is not in `gates.verify`, only `**Probe**: probe.md` is accepted. Any other change of `Notes` is refused (`SPEC_WRITE_NOTES`). Whoever wrote the lines, the specs verifier judges them (`security-line-true`, `probe-line-true`). The breakdown and plan verdicts read `request.md` without what the kernel accepted from the writer.
+
 ## Story file
 
 ```markdown
@@ -365,6 +367,8 @@ Two fields come from REQ-072, both present only when there is something to say:
 - `closes`, in a record of `corrections.jsonl`: the id of the entry of the error ledger that the correction closes (`fx story correct --closes`).
 
 One step comes from REQ-066: `design_skipped`, in `steps.jsonl`, when the breakdown gate lets a bug go on without design. Its `target` is the request, `reason` says why no screen changes, and `screen_source` says where that comes from: `request` (the `screens` key), `answer` (the user's answer to the screen question) or `component` (no component of the request has a screen). It is appended only when it differs from the last one of the request.
+
+REQ-076 adds, in `steps.jsonl`, the steps `spec_correction` (a correction run of a refused specs stage: `round`, `stage`, `problems`) and `need_judged` (the verdict on the Need before the planner: `result`, `run_id`, `need`, the fingerprint of the text under `## Need`, and `problems` on a refusal), and the field `notes` of `spec_written` (the lines the writer added to `Notes`). In `questions.jsonl`, a question of the kernel has `agent: kernel`, a `stage` (`breakdown` or `specs`) and a `topic`, `need` or `correction`; the answer to a `need` question carries `actor: user`.
 
 They are committed with each landing, on the integration branch (ADR-0062); `.factory/state/raw/` is git-ignored, has mode `0700`, and loses its files older than 30 days when an agent run starts.
 

@@ -5,7 +5,7 @@ import type { StepRecord } from "../story/steps.ts";
 import type { Stage } from "./required-items.ts";
 
 /** Bump on any change of how `buildInvocation` invokes the verifier: its flags and sandbox block are not in the prompt. */
-export const VERDICT_KEY_FORMAT = 1;
+export const VERDICT_KEY_FORMAT = 2;
 
 export interface VerdictKeyInput {
   readonly format: number;

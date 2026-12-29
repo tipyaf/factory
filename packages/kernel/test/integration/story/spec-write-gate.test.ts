@@ -12,6 +12,7 @@ import {
   withSpecRepo,
   type SpecRepo,
 } from "../../support/spec-write-repo.ts";
+import { rewords, S2 } from "../../support/spec-correct.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
 const GATES = ".factory/state/gates.jsonl";
@@ -36,6 +37,8 @@ function verdict(items: readonly (readonly [string, string])[]): FakeRun {
 const WRITER: FakeRun = { write: AGENT_FILES };
 const STORY_PASS = verdict([["behaviour-described", ""], ["ac-verifiable", ""]]);
 const STORY_REFUSE = verdict([["behaviour-described", ""], ["ac-verifiable", REFUSAL_REASON]]);
+/** The correction rounds of a refused S-2 (REQ-076/S-3): each changes S-2 only, and the verifier refuses it again. */
+const ROUNDS: readonly FakeRun[] = ["It rounds up.", "It rounds down."].flatMap((sentence) => [rewords(S2, sentence), STORY_REFUSE]);
 const REQUEST_PASS = verdict([["need-described", ""], ["scope-covered", ""]]);
 
 /** The repository of AC-1: S-5's repository with `gates.verify` listing `specs`, committed, and a fake playing `runs`. */
@@ -171,7 +174,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
 
   it("REQ-028/S-6/AC-3 a failing story gate leaves the files uncommitted and says what to do", async () => {
     await withSpecRepo(async (repo) => {
-      const fake = await prepare(repo, [WRITER, STORY_PASS, STORY_REFUSE]);
+      const fake = await prepare(repo, [WRITER, STORY_PASS, STORY_REFUSE, ...ROUNDS]);
       const result = await fx(["spec", "write", "REQ-010"], repo.root, fake.env);
       if (!DARWIN) {
         await expectRefusedWithoutGate(repo, result, fake);
@@ -191,15 +194,16 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       await expectUncommitted(repo.root);
 
       const gates = await jsonLines(repo.root, GATES);
-      expect(gates.map((record) => [record["target"], record["result"]])).toEqual([
-        ["REQ-010/S-1", "pass"],
-        ["REQ-010/S-2", "fail"],
-      ]);
+      const storyGates = gates.filter((record) => record["target"] === "REQ-010/S-2");
+      expect(storyGates.map((record) => record["result"])).toEqual(["fail", "fail", "fail"]);
+      const others = gates.filter((record) => record["target"] !== "REQ-010/S-2");
+      expect(new Set(others.map((record) => `${String(record["target"])} ${String(record["result"])}`))).toEqual(new Set(["REQ-010/S-1 pass"]));
+      // S-1 did not change: it is judged once.
+      const judged = (await jsonLines(repo.root, RUNS)).filter((run) => run["step"] === "verify").map((run) => run["target"]);
+      expect(judged).toEqual(["REQ-010/S-1", "REQ-010/S-2", "REQ-010/S-2", "REQ-010/S-2"]);
       const gated = await stepRecords(repo.root, "spec_gated");
-      expect(gated).toHaveLength(1);
-      expect(gated[0]?.["target"]).toBe("REQ-010");
-      expect(gated[0]?.["result"]).toBe("fail");
-      const problems = recordedProblems(gated[0] ?? {});
+      expect(gated.map((record) => [record["target"], record["result"]])).toEqual([1, 2, 3].map(() => ["REQ-010", "fail"]));
+      const problems = recordedProblems(gated.at(-1) ?? {});
       const refused = problems.find((problem) => problem.code === "VERIFIER_REFUSED");
       expect(refused?.message, JSON.stringify(problems)).toContain(REFUSAL_REASON);
     });
