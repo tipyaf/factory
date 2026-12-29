@@ -27,6 +27,7 @@ The sandbox is configured to refuse a commit by an agent (`story/sandbox.ts` den
 - The agent runs outside the story branch: the acceptance fix, the spec writer, the architect, the planner and the designer.
 - The run of the verifier that diagnoses a defect: its commit is already undone.
 - A commit that a person puts on the integration branch or on `main`. The review of the pull request judges it.
+- `fx story red`, `green`, `review` and `fix` run by hand: they read no path of earlier commits.
 - A failed check of the gate or a secret behind a commit with a kernel subject: a person takes the commit off by hand.
 - A commit inside the developer's paths made after the review: the landing runs its tests and rules, no story reviewer reads it, the pull request review does.
 - A process of the same user outside the sandbox: it can write the state records and `main` itself.
