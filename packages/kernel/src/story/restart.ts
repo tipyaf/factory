@@ -44,6 +44,14 @@ export function backupTag(target: string, tip: string): string {
   return `backup/${target.replace("/", "-")}-${tip.slice(0, 7)}`;
 }
 
+/** The backup tag of `tip`, numbered when its name is taken by something else; `tags` maps each tag to its object. Pure. */
+export function keptTagName(target: string, tip: string, tags: ReadonlyMap<string, string>): string {
+  const base = backupTag(target, tip);
+  let name = base;
+  for (let n = 2; (tags.get(name) ?? tip) !== tip; n += 1) name = `${base}-${String(n)}`;
+  return name;
+}
+
 /** The defects that only a restart or a commit on the integration branch ends. */
 const RESTART_KINDS: ReadonlySet<DefectKind> = new Set<DefectKind>(["branch_moved", "test_tampering"]);
 

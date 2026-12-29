@@ -18,7 +18,7 @@ import { redEnvironment } from "../engine/toolchain.ts";
 import { redEnvironmentProblems } from "../story/toolchain.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside } from "./inside.ts";
-import { testsRecord } from "./integrity.ts";
+import { runOnStoryBranch, testsRecord } from "./integrity.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners, readStoryRun, runTestChecks, storyTestPaths, storyTestSources } from "./story-tests.ts";
@@ -151,6 +151,26 @@ export function redWritableFiles(context: StoryContext): string[] {
   return context.kind === "tests" ? context.predictedFiles.filter((path) => !isUnder(path, `${context.componentPath}/src`)) : [];
 }
 
+type AuthorRun = { ok: false; problems: readonly Problem[] } | { ok: true; invalid?: readonly Problem[] };
+
+/** One run of the red's test author and its checks: not `ok` ends the step, `invalid` refuses its question file. */
+function testAuthorRun(context: StoryContext, author: Extract<LoadedPlaybook, { ok: true }>) {
+  const { root, target, names, config } = context;
+  const worktree = names.worktree;
+  const writablePaths = [`${context.componentPath}/test/**`, ...redWritableFiles(context), QUESTION_FILE];
+  return async (clock: Clock, prompt: string, attempt: number): Promise<AuthorRun> => {
+    const run = await runOnStoryBranch(context, clock, runAgentWithRetry, { root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths, readOnlyPaths: [], target, step: "red", attempt, stopCheck: { target }, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+    if (!run.ok) return { ok: false, problems: run.problems };
+    const paused = await usagePause(context, clock, run);
+    if (paused.length > 0) return { ok: false, problems: paused };
+    const infra = await infraDefect(context, clock, run);
+    if (infra.length > 0) return { ok: false, problems: infra };
+    const asked = await handleQuestion(context, clock, "test-author");
+    if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
+    return asked.invalid === undefined ? { ok: true } : { ok: true, invalid: asked.invalid };
+  };
+}
+
 /** Runs the test author, checks the red gate, commits a good red; one retry, then a defect. */
 export async function redStep(context: StoryContext, clock: Clock): Promise<StepOutcome> {
   const { root, target, names, config } = context;
@@ -168,6 +188,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const author = await loadPlaybook("test-author", context.agents["test-author"]);
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
+  const runTestAuthor = testAuthorRun(context, author);
   const parsed = parseSpecText(context.storyText);
   const budget = testBudget(readTestBudget(parsed.ok ? parsed.file.frontMatter["test_budget"] : undefined), readProjectBudget((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? ""));
   const answers = await readAnswers(context);
@@ -178,14 +199,17 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = redPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, helpers, problems, component: context.componentPath, runners, budget, kind: context.kind, writableFiles, questionProblems, answers });
-    const run = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, stopCheck: { target }, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
-    if (!run.ok) return { ok: false, problems: run.problems };
-    const paused = await usagePause(context, clock, run);
-    if (paused.length > 0) return { ok: false, problems: paused };
-    const infra = await infraDefect(context, clock, run);
-    if (infra.length > 0) return { ok: false, problems: infra };
-    const asked = await handleQuestion(context, clock, "test-author");
-    if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
+    let asked = await runTestAuthor(clock, prompt, attempt);
+    if (!asked.ok) return asked;
+    if (asked.invalid === undefined) {
+      const precheck = await redPrecheck(context);
+      if (precheck.length > 0) {
+        await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, precheck: true, problems: precheck.map((item) => recorded(item)) });
+        const fixPrompt = redCheckPrompt({ templates: await promptTemplates(), target, testDir, problems: precheck, writableFiles });
+        asked = await runTestAuthor(clock, fixPrompt, attempt);
+        if (!asked.ok) return asked;
+      }
+    }
     if (asked.invalid !== undefined) {
       problems = [];
       questionProblems = [...asked.invalid];
@@ -193,25 +217,6 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     questionProblems = [];
-    const precheck = await redPrecheck(context);
-    if (precheck.length > 0) {
-      await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, precheck: true, problems: precheck.map((item) => recorded(item)) });
-      const fixPrompt = redCheckPrompt({ templates: await promptTemplates(), target, testDir, problems: precheck, writableFiles });
-      const fixRun = await runAgentWithRetry({ root, agent: "test-author", playbook: author.body, prompt: fixPrompt, workdir: worktree, writablePaths: [`${testDir}/**`, ...writableFiles, QUESTION_FILE], readOnlyPaths: [], target, step: "red", attempt, stopCheck: { target }, ...author.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
-      if (!fixRun.ok) return { ok: false, problems: fixRun.problems };
-      const fixPaused = await usagePause(context, clock, fixRun);
-      if (fixPaused.length > 0) return { ok: false, problems: fixPaused };
-      const fixInfra = await infraDefect(context, clock, fixRun);
-      if (fixInfra.length > 0) return { ok: false, problems: fixInfra };
-      const fixAsked = await handleQuestion(context, clock, "test-author");
-      if (fixAsked.stop !== undefined) return { ok: false, problems: fixAsked.stop };
-      if (fixAsked.invalid !== undefined) {
-        problems = [];
-        questionProblems = [...fixAsked.invalid];
-        output = "";
-        continue;
-      }
-    }
     ({ problems, output } = await redGate(context, budget));
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {

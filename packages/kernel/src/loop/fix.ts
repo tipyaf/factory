@@ -17,9 +17,10 @@ import { checkRed, isUnder, storyTestFiles, titleNamesCriterion } from "../story
 import type { ClassifiedFinding } from "../story/review.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { git, gitOk } from "../git/git.ts";
+import type { AgentInput } from "../engine/engine.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
-import { checkIntegrity, checkStoryBranch, restoreTests, testsRecord } from "./integrity.ts";
+import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
 import { discardLeftovers, takeBackCommit } from "./discard.ts";
@@ -236,6 +237,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const author = await loadPlaybook("test-author", context.agents["test-author"]);
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
+  const tampering = await checkIntegrity(context);
+  if (tampering.length > 0) return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
   const subject = `test(${target}): review`;
   const budget = await fixBudget(context);
   const counts = await titleCounts(context, findingCriteria(findings));
@@ -248,11 +251,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, budget, titleCounts: counts, testDir, problems, component: context.componentPath, runners });
-    const tip = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
-    const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
-    const moved = run.ok ? await checkStoryBranch(context, tip) : [];
-    if (moved.length > 0) return { ok: false, problems: await appendDefect(context, clock, "branch_moved", moved) };
-    if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
+    const input = { root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings } satisfies AgentInput;
+    const run = await runOnStoryBranch(context, clock, runAgent, input);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
