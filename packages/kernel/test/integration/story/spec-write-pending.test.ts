@@ -1,10 +1,39 @@
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GATES, RUNS, stepLine } from "../../support/schedule-state.ts";
+import { BREAKDOWN, breakdownText, CHECKLIST, checklistText } from "../../support/planner-repo.ts";
+import { GATES, put, RUNS, stepLine } from "../../support/schedule-state.ts";
 import { QUESTIONS } from "../../support/screen-question.ts";
-import { judges, REQUEST_ITEMS, stepsNamed, STORY_ITEMS, verifySpecs, writer } from "../../support/spec-correct.ts";
-import { AGENT_FILES, branches, DARWIN, output, PLATFORM_MESSAGE, specWrittenRecords, withSpecRepo, type SpecRepo } from "../../support/spec-write-repo.ts";
-import { appendLine, fakeClaude, FIXTURES, fx, git, jsonLines, STEPS, type FakeClaude, type FakeRun } from "../../support/story-repo.ts";
+import {
+  asCheckedBug,
+  checkedBug,
+  judges,
+  LINE_ITEMS,
+  NO_PROBE_LINE,
+  REQUEST_ITEMS,
+  rewords,
+  S1,
+  S2,
+  SECURITY_LINE,
+  stepsNamed,
+  STORY_ITEMS,
+  verifySpecs,
+  writer,
+} from "../../support/spec-correct.ts";
+import {
+  AGENT_FILES,
+  branches,
+  DARWIN,
+  output,
+  PLATFORM_MESSAGE,
+  REQUEST,
+  REQUEST_TEXT,
+  specWrittenRecords,
+  withSpecRepo,
+  WRITTEN_REQUEST,
+  type SpecRepo,
+} from "../../support/spec-write-repo.ts";
+import { appendLine, fakeClaude, FIXTURES, fx, git, jsonLines, PROJECT_FILES, STEPS, type FakeClaude, type FakeRun } from "../../support/story-repo.ts";
 import type { RunResult } from "../../support/temp-workspace.ts";
 
 /** REQ-076/S-4: `fx spec write` on the specs of the writer that no `spec_gated` pass and no amendment followed. */
@@ -175,3 +204,135 @@ async function expectPausedOnly(repo: SpecRepo, { result, fake }: Played): Promi
   expect(await jsonLines(repo.root, QUESTIONS)).toEqual([]);
   expect(await jsonLines(repo.root, GATES)).toEqual([]);
 }
+
+/** Answers the only question of the request with `text`. */
+async function answer(root: string, text: string): Promise<void> {
+  const answered = await fx(["question", "answer", "Q-1", "--text", text], root);
+  expect(answered.code, output(answered)).toBe(0);
+}
+
+/** The text of every question asked, oldest first. */
+async function questionsAsked(root: string): Promise<unknown[]> {
+  return (await jsonLines(root, QUESTIONS)).filter((item) => item["record"] === "question").map((item) => item["question"]);
+}
+
+describe("REQ-076/S-4 a run that corrected nothing changes nothing for the next one", () => {
+  it("REQ-076/S-4/AC-4 after the answer, a failed writer run leaves the stories of a refused scope-covered open to the next round", async () => {
+    await withSpecRepo(async (repo) => {
+      await verifySpecs(repo.root);
+      const refused = judges(REQUEST_ITEMS, "scope-covered", "no story squares a negative number");
+      const rounds = [writer(), STORY_PASS, STORY_PASS, refused, rewords(S2, "One."), STORY_PASS, refused, rewords(S2, "Two."), STORY_PASS, refused];
+      const first = await specWrite(repo, "fake-refused", rounds, ["--ask"]);
+      if (await refusedOffDarwin(first)) return;
+      expect(await questionsAsked(repo.root), output(first.result)).toHaveLength(1);
+      await answer(repo.root, "Cover it in S-2.");
+
+      const invalid: FakeRun = { write: { [S2]: "not a story\n" }, force: true };
+      const corrected = rewords(S2, "The square of -2 is 4.");
+      const { result } = await specWrite(repo, "fake-answered", [invalid, corrected, STORY_PASS, judges(REQUEST_ITEMS)], ["--ask"]);
+
+      expect(output(result)).not.toContain("SPEC_CORRECT_PASSED");
+      expect(result.code, output(result)).toBe(0);
+      expect((await stepsNamed(repo.root, "spec_gated")).at(-1)?.["result"]).toBe("pass");
+    });
+  }, 300_000);
+
+  it("REQ-076/S-4/AC-4 a writer run that ended in error keeps the answer and the recorded problems for the next one", async () => {
+    const crash: FakeRun = { exit: 1 };
+    await withSpecRepo(async (repo) => {
+      await verifySpecs(repo.root);
+      const refused = judges(STORY_ITEMS, "ac-verifiable", "AC-1 names no value");
+      const rounds = [writer(), refused, STORY_PASS, rewords(S1, "One."), refused, STORY_PASS, rewords(S1, "Two."), refused, STORY_PASS];
+      const first = await specWrite(repo, "fake-refused", rounds, ["--ask"]);
+      if (await refusedOffDarwin(first)) return;
+      expect(await questionsAsked(repo.root), output(first.result)).toHaveLength(1);
+      const text = "Say that half of 8 is 4.";
+      await answer(repo.root, text);
+      const crashed = await specWrite(repo, "fake-crash", [crash], ["--ask"]);
+      expect(output(crashed.result)).toContain("SPEC_WRITE_FAILED");
+
+      const next = await specWrite(repo, "fake-next", [rewords(S1, "Half of 8 is 4."), STORY_PASS, STORY_PASS, judges(REQUEST_ITEMS)], ["--ask"]);
+
+      expect.soft((await next.fake.prompts())[0], "the writer runs first, with the answer").toContain(text);
+    });
+    await withSpecRepo(async (repo) => {
+      await recordRefusedRun(repo.root);
+      const crashed = await specWrite(repo, "fake-crash", [crash], ["--ask"]);
+      if (await refusedOffDarwin(crashed)) return;
+      expect(output(crashed.result)).toContain("SPEC_WRITE_FAILED");
+
+      const next = await specWrite(repo, "fake-next", [writer()], ["--ask"]);
+
+      expect.soft((await next.fake.prompts())[0], "with no story, the writer gets the recorded problems").toContain(REFUSED);
+    });
+  }, 300_000);
+});
+
+describe("REQ-076/S-4 a question is asked only when no verdict and no round is left", () => {
+  // One test for four cases: it is the last one the test budget of AC-5 allows. The soft assertions report each case.
+  it("REQ-076/S-4/AC-5 a pause uses no round and no verdict, a refused breakdown is not asked, and a verdict judged again keeps the report", async () => {
+    // A usage limit after the answer: the refusal is still to be judged again.
+    await withSpecRepo(async (repo) => {
+      await asCheckedBug(repo);
+      const lines = [SECURITY_LINE, NO_PROBE_LINE];
+      const items = [...REQUEST_ITEMS, ...LINE_ITEMS];
+      await writeFile(join(repo.root, REQUEST), checkedBug(REQUEST_TEXT, ...lines));
+      const rounds = [writer(checkedBug(WRITTEN_REQUEST, ...lines)), STORY_PASS, STORY_PASS, judges(items, "probe-line-true")];
+      const first = await specWrite(repo, "fake-refused", rounds, ["--ask"]);
+      if (await refusedOffDarwin(first)) return;
+      expect(await questionsAsked(repo.root), output(first.result)).toHaveLength(1);
+      await answer(repo.root, "The line is true: the page is not used yet.");
+      const paused = await specWrite(repo, "fake-paused", [USAGE_LIMIT], ["--ask"]);
+      expect(output(paused.result)).toContain("USAGE_LIMIT");
+
+      const next = await specWrite(repo, "fake-next", [judges(items)], ["--ask"]);
+
+      expect.soft(await next.fake.prompts(), "verifier runs after the pause").toHaveLength(1);
+      expect.soft(await questionsAsked(repo.root), "questions after the pause").toHaveLength(1);
+      expect.soft(next.result.code, output(next.result)).toBe(0);
+    });
+
+    // Two writer runs the usage limit refused: no correction run ever ran.
+    await withSpecRepo(async (repo) => {
+      await recordRefusedRun(repo.root);
+      for (const name of ["fake-paused-1", "fake-paused-2"]) {
+        const paused = await specWrite(repo, name, [USAGE_LIMIT], ["--ask"]);
+        if (await refusedOffDarwin(paused)) return;
+        expect(output(paused.result)).toContain("USAGE_LIMIT");
+      }
+
+      const next = await specWrite(repo, "fake-next", [writer()], ["--ask"]);
+
+      expect.soft(await questionsAsked(repo.root), "questions after two paused writer runs").toEqual([]);
+      expect.soft(await next.fake.prompts(), "writer runs after two paused ones").toHaveLength(1);
+    });
+
+    // No valid verdict on the breakdown: a refused breakdown blocks with its problems.
+    await withSpecRepo(async (repo) => {
+      const project = ".factory/project.yaml";
+      await put(repo.root, project, `${PROJECT_FILES[project] ?? ""}gates:\n  verify: [breakdown, specs]\n`);
+      await git(["commit", "-q", "-a", "-m", "verify breakdown and specs"], repo.root);
+      await put(repo.root, BREAKDOWN, breakdownText());
+      await put(repo.root, CHECKLIST, checklistText());
+
+      const run = await specWrite(repo, "fake", [writer(), NO_VERDICT], ["--ask"]);
+
+      if (await refusedOffDarwin(run)) return;
+      expect(output(run.result)).toContain("VERDICT_INVALID");
+      expect((await jsonLines(repo.root, GATES)).at(-1)?.["stage"]).toBe("breakdown");
+      expect.soft(await questionsAsked(repo.root), "questions on the breakdown").toEqual([]);
+      expect.soft(run.result.code, output(run.result)).toBe(1);
+    });
+
+    // A verdict judged again in the same command: the stories the writer wrote are still reported.
+    await withSpecRepo(async (repo) => {
+      await verifySpecs(repo.root);
+
+      const run = await specWrite(repo, "fake", [writer(), NO_VERDICT, STORY_PASS, STORY_PASS, judges(REQUEST_ITEMS)]);
+
+      if (await refusedOffDarwin(run)) return;
+      expect(run.result.code, output(run.result)).toBe(0);
+      expect.soft(output(run.result)).toContain("2 stories written");
+    });
+  }, 300_000);
+});
