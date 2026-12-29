@@ -12,7 +12,7 @@ A story takes too long, and nobody sees where the time goes (user, 2026-12-29: g
 
 - Of the landed stories of W3, the mean was 25 minutes before 2026-12-28 09:00Z (agents 15, the rest 10) and 54 minutes after it, median 48 (agents 26, the rest 28; 18 stories).
 - The loop runs the same checks twice on the same content: the landing runs the whole of the story checks that the green step, the fix step or the adoption has just passed (3.9 minutes a story at the median, 5.7 at the mean), and the developer step runs the story tests that the red gate has just run (1.0 and 2.6).
-- The checks run the slowest test files several times a story: one test of the slowest file waits 58 s for a deferral of the scheduler, and the story fixtures start each test run through `pnpm`.
+- The checks run the slowest test files several times a story: two tests of the slowest file each wait 58 s for a deferral of the scheduler, and the story fixtures start each test run through `pnpm`.
 - No record holds how long a check took or whether the computer slept, so a slowdown is found by hand.
 
 ## Scope
