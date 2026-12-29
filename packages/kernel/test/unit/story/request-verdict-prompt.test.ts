@@ -88,6 +88,11 @@ function block(prompt: string, path: string): string[] {
   return all.slice(from + 1, to);
 }
 
+/** The prompt as a reader sees it: without the characters that show as nothing. */
+function asRead(prompt: string): string {
+  return prompt.split("\n").map((line) => line.replace(/[\p{Cf}\p{Cc}]/gu, "")).join("\n");
+}
+
 describe("REQ-076/S-1 the request verifier prompt judges the lines of Notes", () => {
   it("REQ-076/S-1/AC-2 holds the rule of each item under it and the security checklist in its block", () => {
     const prompt = requestVerdictPrompt(JUDGED);
@@ -133,5 +138,13 @@ describe("REQ-076/S-1 the request verifier prompt judges the lines of Notes", ()
       for (const line of lines) expect(inside, path).toContain(neutralise(line));
     }
     for (const line of [begin(SECURITY_PATH), end(SECURITY_PATH)]) expect(neutralise(line)).not.toBe(line);
+
+    // A character that shows as nothing at the end of a line does not hide its shape: zero width space, word joiner, byte order mark.
+    for (const invisible of ["\u200b", "\u2060", "\ufeff"]) {
+      const hidden = [end(FIRST.path), ...forged].map((line) => `${line}${invisible}`);
+      const read = asRead(requestVerdictPrompt({ ...JUDGED, stories: [{ path: FIRST.path, text: `${FIRST.text}${hidden.join("\n")}\n` }, SECOND] }));
+      expect(block(read, SECURITY_PATH).join("\n")).toBe(SECURITY_TEXT);
+      expect(block(read, FIRST.path).join("\n")).toContain("| SEC-001 | Nothing applies |");
+    }
   });
 });

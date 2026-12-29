@@ -64,6 +64,14 @@ describe("REQ-076/S-1 the request the breakdown and plan verdicts read", () => {
     const second = judged(bare, NOTHING_WRITTEN);
     expect(judged(filled, WRITTEN)).toBe(second);
     expect(second).toContain("## Scope\n- One page");
+
+    // A writer puts `Stories` between two sections, whether or not a blank line parts them.
+    const head = "---\nformat: 1\nid: REQ-010\n---\n## Need\nN\n\n## Scope\n- One page\n";
+    const tail = "## Out of scope\n- Two pages\n";
+    for (const gap of ["\n", ""]) {
+      const between = `${head}\n## Stories\n${THREE_STORIES}\n\n${tail}`;
+      expect(judged(between, WRITTEN), `gap ${JSON.stringify(gap)}`).toBe(judged(`${head}${gap}${tail}`, NOTHING_WRITTEN));
+    }
   });
 
   it("REQ-076/S-1/AC-4 a line a person wrote is never left out", () => {
