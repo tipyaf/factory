@@ -5,19 +5,23 @@ request: REQ-076
 ## Modules
 The kernel only. New pure files: `gate/notes-items.ts` (which items the two `Notes` lines ask of the verifier), `story/notes-lines.ts` (which lines an agent may add), `story/spec-correct.ts` (who can correct a refusal, and how many rounds are left), `story/stage-question.ts` (the question a refusal becomes), `story/need.ts` (the Need: its fingerprint and the appended answer). The loop, the CLI commands and the scheduler stay thin around them.
 
+The integration tests of the last line of the Scope go through `fx schedule run`: the run with no refusal is in S-2 (AC-5), the run where the gate refuses once in S-3 (AC-4), the question and its answer in S-4 (AC-4).
+
+`Problem`, `RecordedProblem`, `GateRecord`, `StepRecord` and `Stage` are the types of the kernel. A question record is a line of `questions.jsonl`, read as `Record<string, unknown>` (questions and answers in one list).
+
 ## Interfaces
-- `noteItems` — (requestText: string, checklist: boolean) => ("security-line-true" | "probe-line-true")[]
-- `requestAsJudged` — (requestText: string, { written: boolean, lines: string[] }) => string, the `request.md` the breakdown and architecture verdicts read
-- `notesAddition` — ({ before, after, demanded: { security, probe }, judged: boolean, own?: string[], refused?: ("security" | "probe")[] }) => { added: string[], problems: Problem[] }; code `SPEC_WRITE_NOTES`
-- `spec_written.notes` — the lines the writer added, a field of the step record
-- `correctionClass` — ({ stage, problems, judged, own, written, answered }) => "writer" | "person" | "none"
-- `refusedFamilies` — (gateRecords, steps) => ("security" | "probe")[], the families whose `No …` line of the writer the verifier refused
-- `spec_correction` — a step record written before a correction run: target, stage, round, problems
-- `roundsLeft` — (steps, questions, target, stage) => number, of at most 2 since the latest answer
-- `stageQuestion` — ({ request, stage, topic, problems, questions }) => question record with `stage` and `topic` ("correction" | "need")
+- `noteItems` — (requestText: string, checklist: boolean) => ("security-line-true" | "probe-line-true")[]; `requestText` is the text of `request.md`, `checklist` is true when the security checklist was read
+- `requestAsJudged` — (requestText: string, accepted: { written: boolean, lines: readonly string[] }) => string, the `request.md` the breakdown and architecture verdicts read; `written` is true when a `spec_written` step of the request passed, `lines` are the lines of `spec_written.notes`
+- `notesAddition` — (input: { before: string, after: string, demanded: { security: boolean, probe: boolean }, judged: boolean, own?: readonly string[], refused?: readonly ("security" | "probe")[] }) => { added: string[], problems: Problem[] }; code `SPEC_WRITE_NOTES`. `before` and `after` are whole texts of `request.md`; `judged` is true when `specs` is in `gates.verify`; `own` holds the lines the writer added before, which it may replace or remove; `refused` holds the families of `refusedFamilies`
+- `spec_written.notes` — `notes?: readonly string[]`, the lines the writer added, a field of the step record
+- `correctionClass` — (input: { stage: Stage, problems: readonly { stage: Stage, problem: Problem }[], judged: boolean, own: readonly string[], written: boolean, answered: boolean }) => "writer" | "person" | "none". `stage` is the stage being corrected; each problem has the stage of the record that holds it; `judged` is true when `stage` is in `gates.verify`; `own` holds the lines of `spec_written.notes`, so a line of a family that is not in it is a person's line; `written` is true when the request has a `spec_written` step; `answered` is true when a person has answered a question of the request on that stage
+- `refusedFamilies` — (gateRecords: readonly GateRecord[], steps: readonly StepRecord[]) => ("security" | "probe")[], the families whose `No …` line of the writer the verifier refused; both lists hold the records of one request
+- `spec_correction` — a step record written before a correction run: `target: string`, `stage: Stage`, `round: number`, `problems: readonly RecordedProblem[]`
+- `roundsLeft` — (steps: readonly StepRecord[], questions: readonly Record<string, unknown>[], target: string, stage: Stage) => number, of at most 2 since the latest answered question
+- `stageQuestion` — (input: { request: string, stage: Stage, problems: readonly RecordedProblem[], questions: readonly Record<string, unknown>[] }) => { id: string, target: string, agent: "kernel", stage: Stage, topic: "correction" | "need", question: string, recommended: string } | undefined; the topic is taken from the problems, and `undefined` means a question of the request and stage is unanswered
 - `--ask` — option of `fx spec write` and `fx spec breakdown`: a refusal that no round can correct becomes a question and the command exits 0
-- `appendNeed` — (requestText: string, answer: string) => { text: string, problems: Problem[] }
-- `need_judged` — a step record: result, verifier run, and `need`, the fingerprint of the Need text judged
+- `appendNeed` — (requestText: string, answer: string) => { text?: string, problems: Problem[] }; no `text` when there is a problem
+- `need_judged` — a step record: `result: "pass" | "fail"`, `run_id: string` (the verifier run), `need: string` (the fingerprint of the Need text judged)
 
 ## Data changes
 New optional fields of state records: `notes` (step `spec_written`), `stage` and `topic` (question), `actor` (answer of a Need question). Two new step names, `spec_correction` and `need_judged`. Older records stay valid.
