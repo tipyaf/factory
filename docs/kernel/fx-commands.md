@@ -152,7 +152,7 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 | worktree under `<repo>.worktrees/` on such a branch | the branch goes. |
 | detached worktree there, in a folder `REQ-n` or `REQ-n-...` | holds its head, and the integration branch of the request goes. |
 
-A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays.
+A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal. Run from a linked worktree, the command acts on the main checkout, and that checkout's scheduler and sync guard it.
 
 Each line says `remove` or `keep`, the kind, the name and the reason. The line of a worktree also names the commits that only the reflog of its `HEAD` names. `--json` prints `{ items, problems }`. A kept item is not a problem.
 

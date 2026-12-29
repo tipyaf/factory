@@ -8,8 +8,11 @@ import {
   blockedRemoval,
   branchParts,
   cleanItems,
+  keptWorktree,
+  lateKeeps,
   liveRefusal,
   nestedKeeps,
+  operationBranches,
   parseWorktrees,
   remoteCommit,
   stateKeeps,
@@ -40,6 +43,11 @@ async function listWorktrees(root: string): Promise<ListedWorktree[]> {
   return parseWorktrees(listed.stdout);
 }
 
+/** The main checkout of the repository of `cwd`. */
+export async function mainCheckout(cwd: string): Promise<string> {
+  return (await listWorktrees(cwd))[0]?.path ?? cwd;
+}
+
 /** The commit of the main branch on `origin`, which the repository must have; nothing is fetched. */
 async function remoteMain(root: string, branch: string): Promise<{ readonly commit: string } | CleanOutcome> {
   const signal = new AbortController().signal;
@@ -56,7 +64,7 @@ async function isAncestor(root: string, commit: string, of: string): Promise<boo
 }
 
 async function branchFacts(root: string, main: string): Promise<BranchFacts[]> {
-  const log = await gitOk([...SAFE, "log", "--merges", "--format=%P%x09%s", main], root);
+  const log = await gitOk([...SAFE, "log", "--no-show-signature", "--merges", "--format=%P%x09%s", main], root);
   const merges: MergeCommit[] = log.split("\n").map((line) => {
     const [parents = "", subject = ""] = line.split("\t");
     return { parents: parents.split(" "), subject };
@@ -132,10 +140,8 @@ async function worktreeId(common: string, path: string): Promise<string | undefi
 }
 
 /** The commits that the reflog of the worktree's `HEAD` names and that neither `main` nor a local branch holds; undefined when unread. */
-async function reflogOnly(root: string, common: string, path: string, main: string): Promise<string[] | undefined> {
-  const id = await worktreeId(common, path);
-  if (id === undefined) return undefined;
-  const log = await git([...SAFE, "log", "--walk-reflogs", "--format=%H", `worktrees/${id}/HEAD`, "--"], root);
+async function reflogOnly(root: string, id: string, main: string): Promise<string[] | undefined> {
+  const log = await git([...SAFE, "log", "--no-show-signature", "--walk-reflogs", "--format=%H", `worktrees/${id}/HEAD`, "--"], root);
   if (log.code !== 0) return undefined;
   const named = [...new Set(log.stdout.split("\n").filter((line) => line !== ""))];
   if (named.length === 0) return [];
@@ -145,35 +151,66 @@ async function reflogOnly(root: string, common: string, path: string, main: stri
   return named.filter((commit) => commits.has(commit));
 }
 
+const OPERATION_FILES = ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"];
+
+/** The branches that a rebase or a bisect holds, from the git folder of one worktree. */
+async function inUse(gitDir: string): Promise<string[]> {
+  const read = (file: string): Promise<string> =>
+    readFile(join(gitDir, file), "utf8").catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+      throw error;
+    });
+  return operationBranches(await Promise.all(OPERATION_FILES.map(read)));
+}
+
+const realOf = (path: string): Promise<string> => realpath(path).catch(() => path);
+
+/** The facts of a linked worktree; one outside the worktrees folder is only asked which branches it holds. */
+async function linkedFacts(root: string, common: string, main: string, item: ListedWorktree): Promise<WorktreeFacts> {
+  const own = `${await realOf(root)}.worktrees`;
+  const underWorktrees = (await realOf(item.path)).startsWith(`${await realOf(own)}/`);
+  const id = await worktreeId(common, item.path);
+  const held = id === undefined ? [] : await inUse(join(common, "worktrees", id));
+  const base = { path: item.path, branch: item.branch, underWorktrees, inUse: held };
+  if (!underWorktrees) return { ...base, headInMain: false, keeps: [], reflogOnly: [] };
+  const aside = id === undefined ? undefined : await reflogOnly(root, id, main);
+  const keeps = [
+    ...(item.locked ? ["a lock of git"] : []),
+    ...(held.length > 0 ? [`a rebase or a bisect of ${held.join(", ")} is under way`] : []),
+    ...(aside === undefined ? ["its reflog cannot be read"] : []),
+    ...(await contentKeeps(item.path)),
+  ];
+  const headInMain = item.head !== undefined && (await isAncestor(root, item.head, main));
+  return { ...base, headInMain, keeps, reflogOnly: aside ?? [] };
+}
+
+async function commonDir(root: string): Promise<string> {
+  return gitOk([...SAFE, "rev-parse", "--path-format=absolute", "--git-common-dir"], root);
+}
+
 async function worktreeFacts(root: string, main: string): Promise<WorktreeFacts[]> {
-  const real = (path: string): Promise<string> => realpath(path).catch(() => path);
   const [first, ...linked] = await listWorktrees(root);
-  const own = `${await real(root)}.worktrees`;
-  const folder = `${await real(own)}/`;
-  const common = await gitOk([...SAFE, "rev-parse", "--path-format=absolute", "--git-common-dir"], root);
+  const common = await commonDir(root);
   const facts: WorktreeFacts[] = [];
-  if (first !== undefined) facts.push({ path: first.path, branch: first.branch, headInMain: false, underWorktrees: false, keeps: [], reflogOnly: [] });
-  for (const item of linked) {
-    const underWorktrees = (await real(item.path)).startsWith(folder);
-    const base = { path: item.path, branch: item.branch, underWorktrees };
-    if (!underWorktrees) {
-      facts.push({ ...base, headInMain: false, keeps: [], reflogOnly: [] });
-      continue;
-    }
-    const aside = await reflogOnly(root, common, item.path, main);
-    const keeps = [
-      ...(item.locked ? ["a lock of git"] : []),
-      ...(aside === undefined ? ["its reflog cannot be read"] : []),
-      ...(await contentKeeps(item.path)),
-    ];
-    const headInMain = item.head !== undefined && (await isAncestor(root, item.head, main));
-    facts.push({ ...base, headInMain, keeps, reflogOnly: aside ?? [] });
-  }
+  if (first !== undefined) facts.push({ path: first.path, branch: first.branch, headInMain: false, underWorktrees: false, keeps: [], reflogOnly: [], inUse: await inUse(common) });
+  for (const item of linked) facts.push(await linkedFacts(root, common, main, item));
   return facts;
 }
 
-/** Removes what `items` marks, the worktrees first; a problem per removal that git refuses. */
-async function remove(root: string, facts: CleanFacts, items: readonly CleanItem[]): Promise<CleanProblem[]> {
+/** Whether any worktree holds the branch now, by its head or by a rebase or a bisect. */
+async function isHeld(root: string, name: string): Promise<boolean> {
+  if ((await listWorktrees(root)).some((worktree) => worktree.branch === name)) return true;
+  const common = await commonDir(root);
+  const ids = await readdir(join(common, "worktrees")).catch(() => []);
+  for (const gitDir of [common, ...ids.map((id) => join(common, "worktrees", id))]) {
+    if ((await inUse(gitDir)).includes(name)) return true;
+  }
+  return false;
+}
+
+/** Removes what `items` marks, the worktrees first; returns the items as they turned out and a problem per removal that git refuses. */
+async function remove(root: string, main: string, facts: CleanFacts, items: readonly CleanItem[]): Promise<CleanOutcome> {
+  const done: CleanItem[] = [];
   const problems: CleanProblem[] = [];
   const held = new Set<string>();
   const left = new Set(facts.branches.map((branch) => branch.name));
@@ -182,18 +219,34 @@ async function remove(root: string, facts: CleanFacts, items: readonly CleanItem
   };
   for (const item of items) {
     if (item.kind === "worktree") {
-      const branch = facts.worktrees.find((worktree) => worktree.path === item.name)?.branch ?? null;
-      const result = item.remove ? await git([...SAFE, "worktree", "remove", "--", item.name], root) : undefined;
-      if (result !== undefined && result.code !== 0) {
-        failed(item.name, result.stderr);
-        if (branch !== null) held.add(branch);
+      const judged = facts.worktrees.find((worktree) => worktree.path === item.name);
+      if (!item.remove || judged === undefined) {
+        done.push(item);
+        continue;
       }
+      // Each worktree is checked again: its files may have changed while the earlier ones were removed.
+      const listed = (await listWorktrees(root)).find((worktree) => worktree.path === item.name);
+      const now = listed === undefined ? undefined : await linkedFacts(root, await commonDir(root), main, listed);
+      const keeps = lateKeeps(judged, now);
+      const result = keeps.length === 0 ? await git([...SAFE, "worktree", "remove", "--", item.name], root) : undefined;
+      done.push(result === undefined ? keptWorktree(now ?? judged, keeps) : item);
+      if (result !== undefined && result.code !== 0) failed(item.name, result.stderr);
+      if (result?.code !== 0 && judged.branch !== null) held.add(judged.branch);
       continue;
     }
     const tip = facts.branches.find((branch) => branch.name === item.name)?.tip;
-    if (!item.remove || tip === undefined || blockedRemoval(item.name, { held, branches: left })) continue;
-    // `update-ref` would delete a branch that a worktree checked out meanwhile
-    if ((await listWorktrees(root)).some((worktree) => worktree.branch === item.name)) {
+    if (!item.remove || tip === undefined) {
+      done.push(item);
+      continue;
+    }
+    const blocked = blockedRemoval(item.name, { held, branches: left });
+    if (blocked !== undefined) {
+      done.push({ ...item, remove: false, reason: blocked });
+      continue;
+    }
+    done.push(item);
+    // `update-ref` would delete a branch that a worktree took meanwhile
+    if (await isHeld(root, item.name)) {
       failed(item.name, "a worktree holds it");
       continue;
     }
@@ -201,12 +254,12 @@ async function remove(root: string, facts: CleanFacts, items: readonly CleanItem
     if (result.code === 0) left.delete(item.name);
     else failed(item.name, result.stderr);
   }
-  return problems;
+  return { items: done, problems };
 }
 
 /** `fx clean [--apply]` in the main checkout of `cwd`: lists what a merged request left, then removes it (REQ-080/S-1). */
 export async function clean(cwd: string, apply: boolean): Promise<CleanOutcome> {
-  const root = (await listWorktrees(cwd))[0]?.path ?? cwd;
+  const root = await mainCheckout(cwd);
   if (apply) {
     const live = await readLiveRuns(root);
     const problems = liveRefusal(live.runs, live.problems);
@@ -217,5 +270,5 @@ export async function clean(cwd: string, apply: boolean): Promise<CleanOutcome> 
   if (!("commit" in remote)) return remote;
   const facts: CleanFacts = { branches: await branchFacts(root, remote.commit), worktrees: await worktreeFacts(root, remote.commit) };
   const items = cleanItems(facts);
-  return { items, problems: apply ? await remove(root, facts, items) : [] };
+  return apply ? remove(root, remote.commit, facts, items) : { items, problems: [] };
 }

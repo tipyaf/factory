@@ -17,6 +17,8 @@ export interface WorktreeFacts {
   readonly underWorktrees: boolean;
   readonly keeps: readonly string[];
   readonly reflogOnly: readonly string[];
+  /** Branches that a rebase or a bisect of this worktree holds while its head is detached. */
+  readonly inUse?: readonly string[];
 }
 
 export interface CleanFacts {
@@ -58,6 +60,8 @@ function folderRequest(path: string): string | undefined {
 
 /** Why the worktrees that hold the branch keep it; undefined when none does. */
 function heldBy(name: string, worktrees: readonly WorktreeFacts[]): string | undefined {
+  const operation = worktrees.find((item) => item.inUse?.includes(name) === true);
+  if (operation !== undefined) return `a rebase or a bisect in ${operation.path} holds it`;
   const holders = worktrees.filter((item) => item.branch === name);
   const outside = holders.find((item) => !item.underWorktrees);
   if (outside !== undefined) return `checked out in ${outside.path}, the main checkout or outside its worktrees folder`;
@@ -117,15 +121,33 @@ export function cleanItems(facts: CleanFacts): CleanItem[] {
   return [...worktreeItems, ...branchItems];
 }
 
-/** Whether a branch stays although it was to go: its worktree was not removed, or a story branch of its request is still there. */
-export function blockedRemoval(name: string, left: { readonly held: ReadonlySet<string>; readonly branches: ReadonlySet<string> }): boolean {
-  if (left.held.has(name)) return true;
+/** Why a branch stays although it was to go: its worktree was not removed, or a story branch of its request is still there. */
+export function blockedRemoval(name: string, left: { readonly held: ReadonlySet<string>; readonly branches: ReadonlySet<string> }): string | undefined {
+  if (left.held.has(name)) return "its worktree was not removed";
   const parts = branchParts(name);
-  if (parts === undefined || parts.story !== undefined) return false;
-  return [...left.branches].some((other) => {
+  if (parts === undefined || parts.story !== undefined) return undefined;
+  const storyStays = [...left.branches].some((other) => {
     const found = branchParts(other);
     return found?.request === parts.request && found.story !== undefined;
   });
+  return storyStays ? "a story branch of its request stays" : undefined;
+}
+
+/** What keeps a worktree that was to go, judged again just before its removal; `now` is undefined when git no longer lists it. */
+export function lateKeeps(judged: WorktreeFacts, now: WorktreeFacts | undefined): string[] {
+  if (now === undefined) return ["it is no longer listed"];
+  const moved = now.branch !== judged.branch || (now.branch === null && !now.headInMain);
+  return [...now.keeps, ...(moved ? ["its head moved since it was listed"] : [])];
+}
+
+export function keptWorktree(facts: WorktreeFacts, keeps: readonly string[]): CleanItem {
+  return worktreeItem(facts, false, keeps.join("; "));
+}
+
+/** The branches that the state files of a rebase or a bisect name. */
+export function operationBranches(files: readonly string[]): string[] {
+  const names = files.flatMap((text) => text.split("\n")).map((line) => line.trim().replace(/^refs\/heads\//, ""));
+  return [...new Set(names.filter((name) => branchParts(name) !== undefined))];
 }
 
 export interface ListedWorktree {
@@ -197,7 +219,8 @@ export function stateKeeps({ status, marks, stage }: WorktreeState): string[] {
 }
 
 export function nestedKeeps(entries: readonly string[], unreadable: readonly string[]): string[] {
-  return [...named("a .git entry below its root:", entries), ...named("folders that cannot be read:", unreadable)];
+  const found = [...named("a .git entry below its root:", entries), ...named("folders that cannot be read:", unreadable)];
+  return found.length === 0 ? [] : [...found, "its other files were not checked"];
 }
 
 /** The commit that `git ls-remote` gives for the branch itself; its patterns also match the end of longer names. */
