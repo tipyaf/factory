@@ -155,10 +155,10 @@ describe("REQ-020/S-3 Stryker's initial test run on every pull request", () => {
 
   it("REQ-020/S-3/AC-4 CI runs the dry run as its last step, after the tests", async () => {
     const workflow = parse(await readFile(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
-    // The split by platform (P-27): the dry run is the last step of the Linux job, after its tests (`pnpm test:linux`).
+    // CI runs its parts side by side (REQ-077 H-4): the dry run is the last step of the unit test job, after the unit tests.
     const job = Object.values(workflow.jobs).find((candidate) => candidate.steps.some((step) => step.run?.trim() === "pnpm mutation --dry-run"));
     const runs = (job?.steps ?? []).map((step) => step.run?.trim());
     expect(runs.at(-1)).toBe("pnpm mutation --dry-run");
-    expect(runs.slice(0, -1)).toContain("pnpm test:linux");
+    expect(runs.slice(0, -1)).toContain("pnpm exec vitest run");
   });
 });

@@ -406,7 +406,7 @@ lots:
     summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18"]
     estimate: { build_usd: 8, gates_usd: 1 }
     summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies"
   - id: "3.12"
@@ -431,3 +431,9 @@ lots:
     depends_on: ["3.14"]
     estimate: { build_usd: 0, gates_usd: 2 }
     summary: "The box installs on Linux (orchestrator ruling, 2026-12-24, from the rehearsal; UN-36): by hand, no story, in `box/` only. It corrects the five blocking gaps A1 to A5 of the [report](reviews/W3-install-rehearsal.md): the type of the VM chosen from the host; the DNS of the box under QEMU, with a firewall that is not wider; `box-up.sh` fails when its recipe failed; the VPS command starts; the VPS recipe does not touch SSH while `dev` has no key. The steps for Linux (B1 to B4) are documented with it. Proof: the documents followed on a new blank machine, on a desktop and as a VPS"
+  - id: "3.18"
+    wave: W3
+    requests: [REQ-077]
+    depends_on: []
+    estimate: { build_usd: 6, gates_usd: 1 }
+    summary: "Faster checks and CI, and the gaps left in the repository's tools (follow-up of REQ-074; 1 story, and five items by hand): a sandboxed command on macOS finds git before Apple's launcher; by hand, one missing test of the merge rule, the proof of the story on macOS, `pnpm unused` in CI, the CI tests in parallel parts and the end of two TypeScript 7.0 workarounds"

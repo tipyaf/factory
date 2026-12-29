@@ -61,3 +61,22 @@ describe("REQ-026/S-6 a sandboxed command cannot rewrite the worktree's .git", (
     expect(existsSync(join(worktree, "tmp2"))).toBe(false);
   });
 });
+
+// REQ-077/H-2: in the sandbox, Apple's launcher cannot write its cache and starts xcodebuild at each git call.
+describe.runIf(process.platform === "darwin")("REQ-077 a sandboxed command finds git before Apple's launcher", () => {
+  const FOLDERS = ["/var/db/xcode_select_link/usr/libexec/git-core", "/Library/Developer/CommandLineTools/usr/libexec/git-core"];
+
+  it("with the PATH /usr/bin:/bin, git is the one of a developer folder and leaves no xcrun message", async () => {
+    const before = process.env["PATH"];
+    process.env["PATH"] = "/usr/bin:/bin";
+    try {
+      const result = await runSandboxed("sh -c", ["command -v git && git rev-parse HEAD"], worktree, { root });
+      expect(result.code, result.output).toBe(0);
+      expect(FOLDERS.map((folder) => `${folder}/git`)).toContain(result.output.split("\n")[0]);
+      expect(result.output).not.toContain("xcrun_db");
+    } finally {
+      if (before === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = before;
+    }
+  });
+});

@@ -88,7 +88,7 @@ Each group becomes one or more requests when W3 is planned; the plan is not chan
 | D-23 | LOW | Specs gate does not list existing tests that pin a changed prompt/template text ('Existing tests to update', FIX-CANDIDATE 9) | `playbooks/spec-writer.md:34` | W3 debt-gates |
 | D-60 | LOW | verify-153 (REQ-043) residuals: macOS firmlink path lifts context-guard write bounds; `preflight.ts` ignores git exit status and accepts a line added … | `scripts/context-guard.mjs` | W3 debt-security |
 | D-61 | LOW | verify-153 R3D-L1 / FIX-CANDIDATE: `npx --verbose cowsay -p vitest` passes (switch before the command + `-p <declared>` hides the command) | `scripts/npx-check.ts` | W3 debt-gates |
-| D-63 | LOW | verify-154 (REQ-042) TS 7 workarounds: type-aware lint on TS 6.0.3 via alias; no tracked removal of `typescript6` alias, `.pnpmfile.cjs`, Stryker … | — | W3 debt-ci |
+| D-63 | LOW | verify-154 (REQ-042) TS 7 workarounds: type-aware lint on TS 6.0.3 via alias; no tracked removal of `typescript6` alias, `.pnpmfile.cjs` (REQ-077 H-5: alias and Stryker setting removed; the lint redirect of `.pnpmfile.cjs` is what stays), Stryker … | — | W3 debt-ci |
 | D-76 | NIT | verify-156 R2-N1: P-40 says four requests have `request_checked` with no `pr_opened`; the count is five | `docs/bootstrap/04-user-needs.md` | fixed in lot 2.20 |
 | D-77 | LOW | verify-156 R2-L1: P-40/P-37 promise a weekly/CI exit-check that lot 2.19 no longer delivers (moved to 2.20) | `.github/workflows/exit-check.yml:4-5` | fixed in lot 2.20 |
 | D-85 | LOW | Orphan remote branches: 163 remote branches, 160 already merged into origin/main; 2 unmerged dependabot TypeScript 7.0.2 branches; stale local … | — | lot 2.20, branch clean-up |

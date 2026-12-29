@@ -54,12 +54,11 @@ describe("REQ-042/S-1 typescript 7 pins", () => {
     expect(entry?.version).toBe(typescriptPin());
   });
 
-  it("REQ-042/S-1/AC-7 only the typescript6 alias keeps a typescript 6 build among the importers", () => {
+  it("REQ-042/S-1/AC-7 no importer entry resolves a typescript 6 build", () => {
     const sixes = importerEntries().filter(
       ({ name, entry }) => /^typescript@6\./.test(entry.version) || (name === "typescript" && /^6\./.test(entry.version)),
     );
-    const notAlias = sixes.filter(({ name }) => name !== "typescript6");
-    expect(notAlias.map(({ importer, name }) => `${importer} ${name}`)).toEqual([]);
+    expect(sixes.map(({ importer, name }) => `${importer} ${name}`)).toEqual([]);
   });
 
   it("REQ-042/S-1/AC-7 no importer entry named typescript resolves a 6.x version", () => {

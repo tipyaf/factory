@@ -10,11 +10,19 @@
  * - its head is still the tip of main (a superseded head is never re-run);
  * - every failed, cancelled or timed-out job carries the "not acquired" annotation (read from the API, never guessed).
  *
+ * The required check of ci.yml fails when one of its parts got no runner, without the annotation of its own. It is left
+ * out of that last rule only when it does not have the annotation, a part of ci.yml is among the failed jobs, and every
+ * other failed job has the annotation. Re-running a part re-runs the check that needs it.
+ *
  * Usage: RUN_ID=<id> GITHUB_TOKEN=<token> GITHUB_REPOSITORY=<owner/name> node scripts/ci-infra-rerun.ts [--dry-run]
  * With --dry-run it prints the decision and re-runs nothing.
  */
 
 export const NOT_ACQUIRED = "The job was not acquired by Runner";
+
+/** The name of the required check of ci.yml, and the start of the name of each job it needs. */
+export const REQUIRED_CHECK = "Lint, typecheck, test";
+export const PART_PREFIX = "Part: ";
 
 /** Job conclusions that make a run fail. */
 const FAILED = new Set(["failure", "cancelled", "timed_out"]);
@@ -65,17 +73,22 @@ export function decide(run: RunFacts, jobs: readonly JobFacts[]): Decision {
     (job) => job.conclusion !== null && FAILED.has(job.conclusion),
   );
   if (failed.length === 0) return skip("no failed job");
-  const real = failed.filter(
-    (job) => !job.annotations.some((message) => message.includes(NOT_ACQUIRED)),
-  );
-  if (real.length > 0)
+  const stuck = (job: JobFacts): boolean =>
+    job.annotations.some((message) => message.includes(NOT_ACQUIRED));
+  const noted = failed.filter(stuck);
+  const real = failed.filter((job) => !stuck(job));
+  const requiredFollows =
+    real.length === 1 &&
+    real[0]?.name === REQUIRED_CHECK &&
+    noted.some((job) => job.name.startsWith(PART_PREFIX));
+  if (real.length > 0 && !requiredFollows)
     return skip(
       `not a runner failure: ${real.map((job) => job.name).join(", ")}`,
     );
   return {
     rerun: true,
-    jobIds: failed.map((job) => job.id),
-    reason: `runner not acquired: ${failed.map((job) => job.name).join(", ")}`,
+    jobIds: noted.map((job) => job.id),
+    reason: `runner not acquired: ${noted.map((job) => job.name).join(", ")}`,
   };
 }
 

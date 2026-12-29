@@ -27,6 +27,8 @@ const { commandProfile, commandSandbox, commandTempRoot } = sandbox as unknown a
 };
 
 const HOME = "/Users/u";
+/** The folders of the real git, in the order in which they come before `/usr/bin`. */
+const GIT_FOLDERS = "/var/db/xcode_select_link/usr/libexec/git-core:/Library/Developer/CommandLineTools/usr/libexec/git-core";
 const PATHS: ProfileInput = { home: HOME, uid: 501, readablePaths: ["/Users/u/r/node_modules", "/n"], writablePaths: ["/Users/u/w", "/private/tmp/t"] };
 
 const MACH_NAMES = [
@@ -140,7 +142,7 @@ describe("REQ-026/S-3 the sandboxed command", () => {
     expect(problemsOf(result)).toEqual([]);
     expect(argvOf(result)).toEqual(["/usr/bin/sandbox-exec", "-p", commandProfile(PATHS), "sh", "-c", "x"]);
     const env = envOf(result) ?? {};
-    expect(env["PATH"]).toBe("/usr/bin:/bin");
+    expect(env["PATH"]).toBe(`${GIT_FOLDERS}:/usr/bin:/bin`);
     expect(env["HOME"]).toBe(HOME);
     expect(env["LANG"]).toBe("en_US.UTF-8");
     expect(env["TMPDIR"]).toBe("/private/tmp/t");
@@ -173,6 +175,37 @@ describe("REQ-026/S-3 the sandboxed command", () => {
     expect(problemsOf(library).map((item) => item.code)).toEqual(["ENGINE_SANDBOX_PATH_UNSAFE"]);
     expect(problemsOf(library)[0]?.message).toContain("/Users/u/Library");
     expect(argvOf(library)).toBeUndefined();
+  });
+});
+
+describe("REQ-077/S-1 the real git comes before Apple's launcher", () => {
+  function pathOf(path: string): string | undefined {
+    const result = commandSandbox(sandboxInput({ env: { ...ENV, PATH: path } }));
+    expect(problemsOf(result)).toEqual([]);
+    return envOf(result)?.["PATH"];
+  }
+
+  it("REQ-077/S-1/AC-1 puts the two git folders just before /usr/bin", () => {
+    expect(pathOf("/usr/bin:/bin")).toBe(
+      "/var/db/xcode_select_link/usr/libexec/git-core:/Library/Developer/CommandLineTools/usr/libexec/git-core:/usr/bin:/bin",
+    );
+  });
+
+  it("REQ-077/S-1/AC-1 changes the PATH and opens nothing in the sandbox: argv and the profile do not name the git folders", () => {
+    const result = commandSandbox(sandboxInput({}));
+    const argv = argvOf(result);
+    expect(argv).toEqual(["/usr/bin/sandbox-exec", "-p", commandProfile(PATHS), "sh", "-c", "x"]);
+    for (const folder of ["xcode_select_link", "CommandLineTools", "git-core"]) expect(argv?.join("\n"), folder).not.toContain(folder);
+    expect(envOf(result)?.["PATH"]).toContain(GIT_FOLDERS);
+  });
+
+  it("REQ-077/S-1/AC-2 inserts before the first exact /usr/bin only, and leaves a PATH without it, or no PATH, as it is", () => {
+    expect(pathOf("/opt/usr/bin:/usr/bin2:/bin")).toBe("/opt/usr/bin:/usr/bin2:/bin");
+    const without = commandSandbox(sandboxInput({ env: { HOME, LANG: "en_US.UTF-8" } }));
+    expect(problemsOf(without)).toEqual([]);
+    expect(envOf(without)).toBeDefined();
+    expect(envOf(without)).not.toHaveProperty("PATH");
+    expect(pathOf("/opt/homebrew/bin:/usr/bin:/bin:/usr/bin")).toBe(`/opt/homebrew/bin:${GIT_FOLDERS}:/usr/bin:/bin:/usr/bin`);
   });
 });
 

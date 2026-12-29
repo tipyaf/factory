@@ -104,9 +104,9 @@ describe("REQ-045/S-5 the sandbox files run in both jobs", () => {
 });
 
 describe("REQ-045/S-5 CI's Linux job installs the sandbox", () => {
-  it("REQ-045/S-5/AC-2 a step before pnpm test:linux installs bubblewrap and socat and loads the box's AppArmor profile for bwrap", async () => {
-    const steps = (await ciWorkflow()).jobs["suite"]?.steps ?? [];
-    const testIndex = steps.findIndex((step) => step.run?.trim() === "pnpm test:linux");
+  it("REQ-045/S-5/AC-2 a step before the Linux integration tests installs bubblewrap and socat and loads the box's AppArmor profile for bwrap", async () => {
+    const steps = (await ciWorkflow()).jobs["integration"]?.steps ?? [];
+    const testIndex = steps.findIndex((step) => step.run?.includes("vitest run -c vitest.integration.linux.config.ts") === true);
     expect(testIndex).toBeGreaterThan(0);
     const installIndex = steps.findIndex((step) => (step.run ?? "").includes("apt-get install -y --no-install-recommends bubblewrap socat"));
     expect(installIndex).toBeGreaterThanOrEqual(0);
@@ -118,7 +118,7 @@ describe("REQ-045/S-5 CI's Linux job installs the sandbox", () => {
 
   it("REQ-045/S-5/AC-2 user namespaces are granted to /usr/bin/bwrap alone: no step of ci.yml lifts the restriction for every program", async () => {
     const jobs = (await ciWorkflow()).jobs;
-    const install = (jobs["suite"]?.steps ?? []).find((step) => (step.run ?? "").includes("apparmor_parser -r"))?.run ?? "";
+    const install = (jobs["integration"]?.steps ?? []).find((step) => (step.run ?? "").includes("apparmor_parser -r"))?.run ?? "";
     expect(install).toContain("/usr/bin/bwrap");
     const steps = Object.values(jobs).flatMap((job) => job.steps);
     expect(steps.filter((step) => JSON.stringify(step).includes("apparmor_restrict_unprivileged_userns"))).toEqual([]);

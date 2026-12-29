@@ -37,6 +37,14 @@ describe("decide", () => {
     expect(decide(run, [{ ...macos, annotations: [CAPACITY_NOTICE] }])).toEqual({ rerun: false, reason: "not a runner failure: macOS sandbox tests" });
   });
 
+  it("re-runs the parts that got no runner, and leaves out the required check that failed with them", () => {
+    const part: JobFacts = { id: 4, name: "Part: Linux integration tests 2/3", conclusion: "cancelled", annotations: [NOT_ACQUIRED_MESSAGE] };
+    const required: JobFacts = { ...linux, conclusion: "failure", annotations: [REAL_FAILURE] };
+    expect(decide(run, [secrets, part, required])).toEqual({ rerun: true, jobIds: [4], reason: "runner not acquired: Part: Linux integration tests 2/3" });
+    const broken: JobFacts = { id: 5, name: "Part: unit tests and mutation dry run", conclusion: "failure", annotations: [REAL_FAILURE] };
+    expect(decide(run, [part, broken, required])).toEqual({ rerun: false, reason: "not a runner failure: Part: unit tests and mutation dry run, Lint, typecheck, test" });
+  });
+
   it("re-runs once: never a second attempt", () => {
     expect(decide({ ...run, attempt: 2 }, [macos])).toEqual({ rerun: false, reason: "attempt 2: one automatic re-run only" });
   });
