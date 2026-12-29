@@ -37,6 +37,7 @@ function verdict(items: readonly (readonly [string, string])[]): FakeRun {
   return { write: { ".fx/verdict.yaml": `${lines.join("\n")}\n` } };
 }
 
+const NEED_PASS = verdict([["need-described", ""]]);
 const PLANNER: FakeRun = { write: AGENT_FILES };
 const BREAKDOWN_PASS = verdict([["stories-sized", ""], ["mapping-faithful", ""]]);
 const BREAKDOWN_REFUSE = verdict([["stories-sized", ""], ["mapping-faithful", REFUSAL_REASON]]);
@@ -80,7 +81,7 @@ async function expectUntracked(root: string, paths: readonly string[]): Promise<
 describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
   it("REQ-031/S-5/AC-2 the planner's breakdown is gated and committed on the integration branch", async () => {
     await withPlannerRepo(async (repo) => {
-      const fake = await prepare(repo, [PLANNER, BREAKDOWN_PASS]);
+      const fake = await prepare(repo, [NEED_PASS, PLANNER, BREAKDOWN_PASS]);
       const result = await fx(["spec", "breakdown", "REQ-010"], repo.root, fake.env);
       if (!DARWIN) {
         await expectRefusedWithoutGate(repo, result, fake);
@@ -94,7 +95,7 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
       );
       expect(order.every((index) => index >= 0), printed).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
-      expect(await fake.prompts()).toHaveLength(2);
+      expect(await fake.prompts()).toHaveLength(3);
 
       expect(await git(["rev-list", "--count", `main..${BRANCH}`], repo.root)).toBe("1");
       expect(await git(["log", "-1", "--format=%s", BRANCH], repo.root)).toBe("spec(REQ-010): amend");
@@ -125,7 +126,7 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
 
   it("REQ-031/S-5/AC-3 a refused breakdown stays in the main checkout, uncommitted, and says what to do", async () => {
     await withPlannerRepo(async (repo) => {
-      const fake = await prepare(repo, [PLANNER, BREAKDOWN_REFUSE]);
+      const fake = await prepare(repo, [NEED_PASS, PLANNER, BREAKDOWN_REFUSE]);
       const result = await fx(["spec", "breakdown", "REQ-010"], repo.root, fake.env);
       if (!DARWIN) {
         await expectRefusedWithoutGate(repo, result, fake);

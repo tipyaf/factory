@@ -49,10 +49,15 @@ export function passingAfterAnswer({ root, id }: NewBug): Promise<FakeClaude> {
   return fakeClaude(join(root, "..", "fake-answered"), [corrects(id, "Half of 8 is 4."), judges(STORY_ITEMS), judges([...REQUEST_ITEMS, ...LINE_ITEMS])]);
 }
 
-/** A project whose component has no screen and whose verifier judges `specs`, committed. */
-async function configure(root: string): Promise<void> {
+/** The planner's run on the request `id`: a valid breakdown and its checklist. */
+export function plans(id: string): FakeRun {
+  return { write: filesOf(id, { [BREAKDOWN]: BREAKDOWN_TEXT, [BREAKDOWN_CHECKLIST]: breakdownChecklist() }) };
+}
+
+/** A project whose component has no screen and whose verifier judges the stages `verify`, committed. */
+async function configure(root: string, verify: string): Promise<void> {
   const project = (PROJECT_FILES[PROJECT] ?? "").replace("    path: packages/kernel\n", "    path: packages/kernel\n    has_screens: false\n");
-  await put(root, PROJECT, `${project}paths:\n  security_checklist: ${SECURITY_CHECKLIST}\ngates:\n  verify: [specs]\n`);
+  await put(root, PROJECT, `${project}paths:\n  security_checklist: ${SECURITY_CHECKLIST}\ngates:\n  verify: [${verify}]\n`);
   await put(root, SECURITY_CHECKLIST, "| Id | Requirement |\n|---|---|\n| SEC-001 | No secret |\n| SEC-150 | The gate |\n");
   await put(root, ".factory/plan.yaml", 'format: 1\nlots:\n  - id: "3.1"\n    wave: W3\n    requests: []\n    summary: "Small bugs"\n');
   await git(["add", "-A"], root);
@@ -62,12 +67,12 @@ async function configure(root: string): Promise<void> {
 /**
  * Makes the project and the request, and gives them to `fn`; removes everything afterwards. With `refusals`, the spec
  * writer first leaves the probe line out and the verifier first refuses S-1 (REQ-076/S-3): each is corrected in one run. With
- * `asks`, the verifier refuses S-1 each time, after both correction rounds too (REQ-076/S-4).
+ * `asks`, the verifier refuses S-1 each time, after both correction rounds too (REQ-076/S-4). `verify` lists the judged stages.
  */
-export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals = false, asks = false }: { readonly refusals?: boolean; readonly asks?: boolean } = {}): Promise<void> {
+export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals = false, asks = false, verify = "specs" }: { readonly refusals?: boolean; readonly asks?: boolean; readonly verify?: string } = {}): Promise<void> {
   await withArchitectRepo(async ({ parent, root }) => {
     await rm(join(root, REQ), { recursive: true });
-    await configure(root);
+    await configure(root, verify);
     const made = await fx(["request", "new", "bug", "--title", "Double and half", "--wave", "W3", "--component", "kernel", "--need", "Half of 4 is shown as 3."], root);
     const [id = "", ...others] = await readdir(join(root, REQUESTS));
     if (made.code !== 0 || id === "" || others.length > 0) throw new Error(`fx request new failed: ${made.stdout}${made.stderr}`);
@@ -88,7 +93,7 @@ export async function withNewBug(fn: (bug: NewBug) => Promise<void>, { refusals 
     const passes: readonly FakeRun[] = [judges(STORY_ITEMS), judges([...REQUEST_ITEMS, ...LINE_ITEMS])];
     const plan = planText().replace("(cites: P-1)", "(cites: CODE-004)");
     const fake = await fakeClaude(join(parent, "fake"), [
-      { write: filesOf(id, { [BREAKDOWN]: BREAKDOWN_TEXT, [BREAKDOWN_CHECKLIST]: breakdownChecklist() }) },
+      plans(id),
       { write: filesOf(id, { [`${REQ}/architecture.md`]: plan, [`${REQ}/checklists/architecture.yaml`]: architectureChecklist() }) },
       {
         write: {
