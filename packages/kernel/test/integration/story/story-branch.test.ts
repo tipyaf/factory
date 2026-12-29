@@ -207,6 +207,22 @@ describe("REQ-078/S-2 the landing merges the commit that it judged", () => {
       expect(await tipOf(repo.root, STORY_BRANCH)).not.toBe(judged);
       expect(await tipOf(repo.root, INTEGRATION)).toBe(before);
     });
+
+    // A branch that has another name, before the landing or while it reads the commits, is a moved branch too.
+    for (const during of [false, true]) {
+      await withStoryRepo(async (repo) => {
+        const worktree = await greenDone(repo);
+        const before = await tipOf(repo.root, INTEGRATION);
+        const rename = onCall('*" --remerge-diff "*', `'${realGit()}' -C '${worktree}' branch -m '${STORY_BRANCH}' moved >/dev/null 2>&1`);
+        if (!during) await git(["branch", "-m", STORY_BRANCH, "moved"], worktree);
+        const env = during ? await scriptedGit(join(repo.root, "..", "fake-git"), { before: rename }) : {};
+        const result = await fx(["story", "land", TARGET], repo.root, env);
+        expect(result.code, result.stdout + result.stderr).toBe(1);
+        expect(result.stdout).toContain("STORY_BRANCH_MOVED");
+        expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "branch_moved" }]);
+        expect(await tipOf(repo.root, INTEGRATION)).toBe(before);
+      });
+    }
   });
 
   it("REQ-078/S-2/AC-6 checks the diff from the integration branch, not from a tag of the same name", async () => {

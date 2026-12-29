@@ -238,6 +238,19 @@ describe("REQ-078/S-2 a refused landing records a defect, and the story can rest
     expect(added.output).toContain("TEST_ADDED");
     for (const code of ["COMMIT_ORDER", "STORY_BRANCH_MOVED"]) expect(added.output).not.toContain(code);
     expect(added.gate).toEqual({ record: true, checklist: true });
+
+    // git quotes a path with an accent unless it is asked not to: the order judges the path itself.
+    const accent = await refusedAfter(FIX, { ...FIXED, [`${HOST_FOLDER}/hélper.ts`]: "export const person = 1;\n" }, "branch_moved");
+    expect(accent.output).toContain("COMMIT_ORDER");
+    expect(accent.output).not.toContain("STORY_BRANCH_MOVED");
+    await withStoryRepo(async (repo) => {
+      const red = await fakeClaude(join(repo.root, "..", "fake-red"), [{ write: { "packages/kernel/test/unit/méth.test.ts": RED_TEST } }]);
+      const green = await fakeClaude(join(repo.root, "..", "fake-green"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      for (const [step, env] of [["start", {}], ["red", red.env], ["green", green.env], ["land", {}]] as const) {
+        const result = await fx(["story", step, TARGET], repo.root, env);
+        expect(result.code, step + result.stdout + result.stderr).toBe(0);
+      }
+    });
   });
 
   it("REQ-078/S-2/AC-3 records a failed check or a secret behind a commit made outside the loop, and no failed check without one", async () => {
@@ -262,6 +275,18 @@ describe("REQ-078/S-2 a refused landing records a defect, and the story can rest
       expect(output).toContain("CODE-009");
       expect(output).not.toContain("STORY_BRANCH_MOVED");
       expect(defects).toEqual([]);
+    });
+
+    // A token in the subject of a refused commit stays out of the records: the story lands once the commit is taken off.
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      await commitByHand(worktree, `chore: use ${NPM_SECRET}`, CI);
+      expect((await landRefused(repo)).defects).toMatchObject([{ kind: "branch_moved" }]);
+      await git(["reset", "-q", "--hard", "HEAD~1"], worktree);
+      const retry = await fx(["story", "retry", TARGET, "--reason", "the commit was taken off", "--cause", "code"], repo.root);
+      expect(retry.code, retry.stdout + retry.stderr).toBe(0);
+      const land = await fx(["story", "land", TARGET], repo.root);
+      expect(land.code, land.stdout + land.stderr).toBe(0);
     });
   });
 });
