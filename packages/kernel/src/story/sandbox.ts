@@ -293,6 +293,16 @@ function unsafeCharacter(path: string): boolean {
   return false;
 }
 
+// The real git: in the sandbox, Apple's `/usr/bin/git` cannot write its cache and starts `xcodebuild` at each call.
+const GIT_FOLDERS = ["/var/db/xcode_select_link/usr/libexec/git-core", "/Library/Developer/CommandLineTools/usr/libexec/git-core"];
+
+/** `path` with the folders of the real git just before its first `/usr/bin` entry, so an earlier git still wins. */
+function gitBeforeLauncher(path: string): string {
+  const entries = path.split(":");
+  const at = entries.indexOf("/usr/bin");
+  return at === -1 ? path : entries.toSpliced(at, 0, ...GIT_FOLDERS).join(":");
+}
+
 /**
  * The command that runs `argv` under the story-loop profile, with the clean environment of a proof command and a
  * temporary folder of its own; or the problems that forbid it. Pure.
@@ -311,9 +321,10 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
     const unsafe = linuxDestinationProblems(input);
     return unsafe.length > 0 ? { problems: unsafe } : { argv: linuxArgv(input), env };
   }
+  const path = (env as Readonly<Record<string, string | undefined>>)["PATH"];
   return {
     argv: ["/usr/bin/sandbox-exec", "-p", commandProfile(input), ...input.argv],
-    env,
+    env: path === undefined ? env : { ...env, PATH: gitBeforeLauncher(path) },
   };
 }
 

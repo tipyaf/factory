@@ -151,7 +151,7 @@ describe("REQ-045/S-3 the Linux command argv", () => {
 
     const darwin = commandSandbox({ ...INPUT, platform: "darwin", sandboxExec: true });
     expect(darwin.env).toBeDefined();
-    expect(result.env).toEqual(darwin.env);
+    expect({ ...result.env, PATH: "" }).toEqual({ ...darwin.env, PATH: "" });
   });
 
   it("REQ-045/S-3/AC-1 refuses an unchecked mount destination, missing facts and an unsafe bwrap, with no argv", () => {
@@ -169,6 +169,20 @@ describe("REQ-045/S-3 the Linux command argv", () => {
     expect(unsafe.argv).toBeUndefined();
     expect(codes(unsafe.problems)).toEqual(["ENGINE_SANDBOX_UNAVAILABLE"]);
     expect(unsafe.problems?.[0]?.message).toContain("/usr/bin/bwrap");
+  });
+});
+
+describe("REQ-077/S-1 the PATH of a command on each platform", () => {
+  it("REQ-077/S-1/AC-3 puts the git folders in the PATH on darwin only, and every other variable is equal", () => {
+    const linux = commandSandbox(INPUT);
+    const darwin = commandSandbox({ ...INPUT, platform: "darwin", sandboxExec: true });
+    expect(linux.problems ?? []).toEqual([]);
+    expect(darwin.problems ?? []).toEqual([]);
+    expect(linux.env?.["PATH"]).toBe("/usr/bin:/bin");
+    expect({ ...darwin.env, PATH: "" }).toEqual({ ...linux.env, PATH: "" });
+    expect(darwin.env?.["PATH"]).toBe(
+      "/var/db/xcode_select_link/usr/libexec/git-core:/Library/Developer/CommandLineTools/usr/libexec/git-core:/usr/bin:/bin",
+    );
   });
 });
 
