@@ -1,3 +1,4 @@
+import { maskSecrets, secretRules } from "../check/secrets.ts";
 import { branchExists, git, gitOk } from "../git/git.ts";
 import type { Problem } from "../spec/read.ts";
 import { strayStoryCommits, strayStoryProblems, type JudgedCommit, type PathRights } from "../story/adopt.ts";
@@ -20,13 +21,19 @@ export async function pathsOf(context: StoryContext, commit: string): Promise<st
   return shown.stdout.split("\0").filter((path) => path !== "");
 }
 
+/** A subject goes into problems and records, where a secret in it would refuse every later landing. */
+export function maskedSubject(subject: string): string {
+  const made = secretRules({ env: process.env, allowText: undefined, today: new Date().toISOString().slice(0, 10) });
+  return "rules" in made ? maskSecrets(subject, made.rules).text : "";
+}
+
 /** The commits of the range, merges too, oldest first. */
 export async function judgedCommits(context: StoryContext, range: readonly string[]): Promise<JudgedCommit[]> {
   const commits: JudgedCommit[] = [];
   for (const commit of (await gitOk(["rev-list", "--reverse", ...range], context.root)).split("\n").filter((sha) => sha !== "")) {
     const [parents = "", message = ""] = (await gitOk(["log", "-1", "--format=%P%x00%B", commit], context.root)).split("\0");
     const [subject = ""] = message.split("\n");
-    commits.push({ commit, subject, parents: parents.split(" ").length, paths: await pathsOf(context, commit) });
+    commits.push({ commit, subject: maskedSubject(subject), parents: parents.split(" ").length, paths: await pathsOf(context, commit) });
   }
   return commits;
 }

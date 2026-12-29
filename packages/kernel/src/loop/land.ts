@@ -23,7 +23,7 @@ import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { judgedCommits, pathProblems, storyRange } from "./story-paths.ts";
+import { judgedCommits, maskedSubject, pathProblems, storyRange } from "./story-paths.ts";
 import { exists, isEntry, recorded } from "./util.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -39,8 +39,8 @@ export async function storyCommits(context: StoryContext, tip = `refs/heads/${co
   const shas = (await gitOk(["rev-list", "--reverse", "--no-merges", ...(await storyRange(context, tip))], root)).split("\n").filter((sha) => sha !== "");
   const commits: StoryCommit[] = [];
   for (const sha of shas) {
-    const subject = await gitOk(["log", "-1", "--format=%s", sha], root);
-    const files = (await gitOk(["diff-tree", "--no-commit-id", "--name-only", "-r", sha], root)).split("\n").filter((path) => path !== "");
+    const subject = maskedSubject(await gitOk(["log", "-1", "--format=%s", sha], root));
+    const files = (await gitOk(["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", sha], root)).split("\0").filter((path) => path !== "");
     commits.push({ sha, subject, files });
   }
   return commits;
@@ -220,7 +220,8 @@ async function refusedLanding(context: StoryContext, clock: Clock, problems: rea
 
 async function movedSinceChecked(context: StoryContext, checked: string): Promise<Problem[]> {
   const { root, names } = context;
-  const branchTip = await gitOk(["rev-parse", `refs/heads/${names.storyBranch}`], root);
+  // Empty when the branch is gone.
+  const branchTip = (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${names.storyBranch}`], root)).stdout.trim();
   const head = await gitOk(["rev-parse", "HEAD"], names.worktree);
   return checkedTipProblems({ storyBranch: names.storyBranch, checked, branchTip, head });
 }
@@ -234,8 +235,11 @@ export async function landStep(context: StoryContext, clock: Clock): Promise<Ste
   if (uncommitted.length > 0) {
     return { ok: false, problems: [problem("STORY_UNCOMMITTED", `${target} has uncommitted changes: ${uncommitted.join(", ")}`, 1)] };
   }
+  const checkedOut = await checkStoryBranch(context);
+  // With the branch gone, the worktree is on another HEAD and there are no commits to read.
+  if (!(await branchExists(root, names.storyBranch))) return refusedLanding(context, clock, checkedOut, { branch: checkedOut });
   const commits = await storyCommits(context);
-  const branch = [...(await checkStoryBranch(context)), ...roundCommitProblems(await readSteps(root), target, commits.map((commit) => commit.subject))];
+  const branch = [...checkedOut, ...roundCommitProblems(await readSteps(root), target, commits.map((commit) => commit.subject))];
   if (branch.length > 0) return refusedLanding(context, clock, branch, { branch });
   // Read once: what is judged is what is merged.
   const tip = await gitOk(["rev-parse", `refs/heads/${names.storyBranch}`], root);
