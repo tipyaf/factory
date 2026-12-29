@@ -260,7 +260,7 @@ Options: `--text "<answer>"` (required), `--json` accepted in the command argume
 ### A question of the kernel (REQ-076)
 
 - **Topic `need`**: the Need of the request is not enough. Only the user answers it, with `FX_ACTOR=user`; without it, or with `orchestrator`, the command exits 1 and records nothing. The text is added, word for word, as a new paragraph at the end of `## Need`. A text with a line that starts with `#`, that holds `<!--` or leaves a code fence open is refused. For a `feature` request with a validated design, the added text makes the design gate and its validation stale, and the question says so.
-- **Topic `correction`**: something that no run can correct. Do what the question recommends, then answer. The answer adds nothing to the Need; on the `specs` stage it goes into the next run of the spec writer.
+- **Topic `correction`**: something that the kernel no longer tries to correct by itself. Do what the question recommends, then answer. The answer adds nothing to the Need; on the `specs` stage it goes into the next run of the spec writer.
 
 ## `fx red-check`
 
@@ -570,9 +570,14 @@ fx spec breakdown <REQ-nnn> [--no-gate] [--ask]
 fx spec write <REQ-nnn> [--no-gate] [--ask]
 ```
 
-- **A refused specs stage** goes back to the spec writer with the problems, for at most 2 correction runs, counted since the latest answered question. A story that passed and did not change is not paid again. A usage limit or a cost cap stops the command and asks nothing.
+- **A refused specs stage** that the spec writer can correct goes back to it with the problems, for at most 2 correction runs, counted since the latest answered question. A story that passed and did not change is not paid again. A usage limit or a cost cap stops the command and asks nothing.
 - **The Need, before the planner.** When `breakdown` is in `gates.verify` and `--no-gate` is not given, `fx spec breakdown` first asks the verifier for `need-described` on `request.md`; the planner runs only when it passes. The verdict is kept for the same text of the Need, and a kept pass removes the item from the specs gate.
-- **`--ask`**: what no run can correct becomes a question (`fx inbox`), and the command exits 0. Without it, the command exits 1 with the problems. The scheduler passes `--ask`.
+- **`--ask`** (the scheduler passes it) turns some refusals, not all, into a question (`fx inbox`), and the command then exits 0. Without it, none of these questions is written and the command exits 1 with the problems. With `--no-gate`, `--ask` does nothing.
+  - `fx spec breakdown` asks about the Need only: the verifier refused it (topic `need`), or gave no valid verdict in 3 runs (topic `correction`).
+  - `fx spec write` asks about the specs when a person must correct the refusal, when the writer could correct it but its 2 correction runs are spent, or when the specs gate still has no valid verdict after 2 more tries.
+  - **Exit 1 and no question, with `--ask` too:** a usage limit; a cost cap; a refused breakdown or plan; and a problem that no answer corrects, such as a refused commit of the specs, a writer run that ended in error or could not start, an unsafe copy, or files that changed in the main checkout during the run. A refusal of `fx spec write` that also holds a problem a person must correct is asked about, unless a usage limit or a cost cap is in it.
+  - The scheduler blocks a request whose command exits 1 until `fx schedule resume REQ-nnn`; a usage limit only pauses it.
+  - The [screen question](#the-screen-question-of-a-bug) of a bug is another matter: `fx spec breakdown` asks it with or without `--ask`, and exits 1.
 
 ## `fx state`
 
