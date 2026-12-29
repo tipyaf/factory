@@ -22,6 +22,7 @@ import { redStep } from "./red.ts";
 import { reviewStep } from "./review.ts";
 import { startStory, type Clock, type StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
+import { branchPathProblems } from "./story-paths.ts";
 
 const QUESTIONS_FILE = ".factory/state/questions.jsonl";
 /** The steps whose developer may open a dispute. */
@@ -84,7 +85,8 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   if (until !== undefined) return stop([problem("STORY_PAUSED", `${target} is paused by the usage limit until ${until}`, 1)]);
   const defect = openDefect(steps, await readOverrides(root), target, await readAnswers(root));
   if (defect !== undefined) return stop(defectProblems(target, defect, context.names.integrationBranch));
-  if (moved.length > 0) return stop(await appendDefect(context, clock, "branch_moved", moved));
+  const refused = moved.length > 0 ? moved : await branchPathProblems(context);
+  if (refused.length > 0) return stop(await appendDefect(context, clock, "branch_moved", refused));
   const start = await startStory(context, clock);
   entries.push({ name: "start", outcome: start });
   if (!start.ok) return { ok: false, landed: false, entries };

@@ -1,5 +1,11 @@
-import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ofStep } from "../../support/adopt-state.ts";
+import { realGit } from "../../support/failing-git.ts";
+import { CI, CI_FILE, commitByHand, landRefused, named, tipOf } from "../../support/hand-commits.ts";
+import { commitOnBranch } from "../../support/integration-commit.ts";
+import { onCall, scriptedGit } from "../../support/origin-repo.ts";
 import {
   appendLine,
   fakeClaude,
@@ -111,5 +117,122 @@ describe("REQ-029/S-3 the story lands only from its own branch", () => {
       expect(output).toContain(ROUND_COMMIT);
       expect((await jsonLines(repo.root, STEPS)).some((record) => record["step"] === "landed")).toBe(false);
     }, REVIEW_ON);
+  });
+});
+
+/** Adds `CI_FILE` to the index of the worktree. */
+async function stageCi(worktree: string): Promise<void> {
+  await mkdir(dirname(join(worktree, CI_FILE)), { recursive: true });
+  await writeFile(join(worktree, CI_FILE), CI[CI_FILE]);
+  await git(["add", "--", CI_FILE], worktree);
+}
+
+/** Merges `branch` into the story branch, as a person would. */
+async function mergeInto(worktree: string, branch: string): Promise<void> {
+  await git(["merge", "-q", "--no-ff", "-m", `merge ${branch}`, `refs/heads/${branch}`], worktree);
+}
+
+describe("REQ-078/S-2 a merge on the story branch is judged by what the merge commit changes", () => {
+  it("REQ-078/S-2/AC-4 lands a story that merged the integration branch and main, whatever they bring", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      await commitOnBranch(repo.root, { "docs/integration.md": "Integration.\n" });
+      const added = "packages/kernel/test/unit/main.test.ts";
+      await commitByHand(repo.root, "docs: main", { "docs/main.md": "Main.\n" });
+      await commitByHand(repo.root, "test: main", { [added]: "// main\n" });
+      await git(["rm", "-q", "--", added], repo.root);
+      await git(["commit", "-q", "-m", "test: main takes it back"], repo.root);
+      for (const branch of [INTEGRATION, "main"]) await mergeInto(worktree, branch);
+      const result = await fx(["story", "land", TARGET], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(await ofStep(repo.root, "landed")).toHaveLength(1);
+      expect(await git(["show", `refs/heads/${INTEGRATION}:docs/main.md`], repo.root)).toBe("Main.");
+    });
+  });
+
+  it("REQ-078/S-2/AC-4 refuses a merge that adds a file itself, and a merge of three parents", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      await commitOnBranch(repo.root, { "docs/integration.md": "Integration.\n" });
+      await git(["merge", "-q", "--no-ff", "--no-commit", `refs/heads/${INTEGRATION}`], worktree);
+      await stageCi(worktree);
+      await git(["commit", "-q", "-m", "merge integration"], worktree);
+      const merge = await git(["rev-parse", "HEAD"], worktree);
+      const { output } = await landRefused(repo);
+      expect(output).toContain(`${named(merge, "merge integration")}changes ${CI_FILE}, outside what its author may write`);
+      expect(output).not.toContain("docs/integration.md");
+    });
+
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      const sides: string[] = [];
+      for (const side of ["side one", "side two"]) sides.push(await git(["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", side], worktree));
+      await stageCi(worktree);
+      const tree = await git(["write-tree"], worktree);
+      const octopus = await git(["commit-tree", tree, ...["HEAD", ...sides].flatMap((parent) => ["-p", parent]), "-m", "merge all"], worktree);
+      await git(["reset", "-q", "--hard", octopus], worktree);
+      const { output } = await landRefused(repo);
+      expect(output).toContain(`${named(octopus, "merge all")}is a merge of more than two parents, whose own changes cannot be read`);
+    });
+  });
+});
+
+describe("REQ-078/S-2 the landing merges the commit that it judged", () => {
+  it("REQ-078/S-2/AC-6 lands the story branch, not a tag of the same name", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      const tip = await tipOf(repo.root, STORY_BRANCH);
+      const child = await commitByHand(worktree, "chore: child", CI);
+      await git(["reset", "-q", "--hard", tip], worktree);
+      await git(["tag", STORY_BRANCH, child], repo.root);
+      const result = await fx(["story", "land", TARGET], repo.root);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const files = (await git(["ls-tree", "-r", "--name-only", `refs/heads/${INTEGRATION}`], repo.root)).split("\n");
+      expect(files).toContain(MATH_FILE);
+      expect(files).not.toContain(CI_FILE);
+    });
+  });
+
+  it("REQ-078/S-2/AC-6 merges nothing when the story branch moves after its commits were read", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      const judged = await tipOf(repo.root, STORY_BRANCH);
+      const before = await tipOf(repo.root, INTEGRATION);
+      const move = onCall('*" --remerge-diff "*', `'${realGit()}' -C '${worktree}' commit -q --allow-empty -m moved >/dev/null 2>&1`);
+      const result = await fx(["story", "land", TARGET], repo.root, await scriptedGit(join(repo.root, "..", "fake-git"), { before: move }));
+      const output = result.stdout + result.stderr;
+      expect(result.code, output).toBe(1);
+      expect(output).toContain(`STORY_BRANCH_MOVED the story branch ${STORY_BRANCH} is no longer at ${judged.slice(0, 7)}, the commit that was checked`);
+      expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "branch_moved" }]);
+      expect(await tipOf(repo.root, STORY_BRANCH)).not.toBe(judged);
+      expect(await tipOf(repo.root, INTEGRATION)).toBe(before);
+    });
+
+    // A branch that has another name, before the landing or while it reads the commits, is a moved branch too.
+    for (const during of [false, true]) {
+      await withStoryRepo(async (repo) => {
+        const worktree = await greenDone(repo);
+        const before = await tipOf(repo.root, INTEGRATION);
+        const rename = onCall('*" --remerge-diff "*', `'${realGit()}' -C '${worktree}' branch -m '${STORY_BRANCH}' moved >/dev/null 2>&1`);
+        if (!during) await git(["branch", "-m", STORY_BRANCH, "moved"], worktree);
+        const env = during ? await scriptedGit(join(repo.root, "..", "fake-git"), { before: rename }) : {};
+        const result = await fx(["story", "land", TARGET], repo.root, env);
+        expect(result.code, result.stdout + result.stderr).toBe(1);
+        expect(result.stdout).toContain("STORY_BRANCH_MOVED");
+        expect(await ofStep(repo.root, "defect")).toMatchObject([{ kind: "branch_moved" }]);
+        expect(await tipOf(repo.root, INTEGRATION)).toBe(before);
+      });
+    }
+  });
+
+  it("REQ-078/S-2/AC-6 checks the diff from the integration branch, not from a tag of the same name", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      const pattern = ["eslint", "disable"].join("-");
+      const tip = await commitByHand(worktree, "chore: by hand", { "packages/kernel/src/rough.ts": `/* ${pattern} */\nexport const rough = 1;\n` });
+      await git(["tag", INTEGRATION, tip], repo.root);
+      const { output } = await landRefused(repo);
+      expect(output).toContain("forbidden patterns");
+    });
   });
 });

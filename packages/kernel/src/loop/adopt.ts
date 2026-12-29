@@ -1,18 +1,18 @@
 import { branchExists, git, gitOk } from "../git/git.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import type { Problem } from "../spec/read.ts";
-import { adoptions, adoptionSpan, kernelMade, strayProblems, type Adoption, type AdoptionSpan, type KernelCommit, type StrayCommit } from "../story/adopt.ts";
+import { adoptions, adoptionSpan, kernelMade, outsideDeveloperPaths, strayProblems, type Adoption, type AdoptionSpan, type KernelCommit, type StrayCommit } from "../story/adopt.ts";
 import { testsFingerprint } from "../story/integrity.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { DISCARD_REASONS, type StepRecord, type TestsRecord } from "../story/steps.ts";
 import { discardLeftovers, takeBackCommit } from "./discard.ts";
 import { roundHolds } from "./fix.ts";
 import { checkIntegrity, checkStoryBranch, committedTests, restoreTests } from "./integrity.ts";
-import { developerWritablePaths, runChecks } from "./green.ts";
+import { runChecks } from "./green.ts";
 import { isAbandoned, storyCommits } from "./land.ts";
-import { redWritableFiles } from "./red.ts";
 import { startStory, type Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
+import { judgedCommits, pathRights, pathsOf, storyRange } from "./story-paths.ts";
 
 /** Puts the worktree on the commit, clean, for its checks to be done again; false when its tip is another commit. */
 async function checkedOut(context: StoryContext, clock: Clock, commit: string): Promise<boolean> {
@@ -36,26 +36,17 @@ async function greenHolds(context: StoryContext, clock: Clock, commit: string): 
   return false;
 }
 
-/** The paths a commit changes; for a merge, those that differ from the automatic merge. */
-async function pathsOf(context: StoryContext, commit: string): Promise<string[]> {
-  const options = ["--format=", "--name-only", "--no-renames", "--remerge-diff", "--root", "--ignore-submodules=none", "-z"];
-  const shown = await git(["log", "-1", ...options, commit], context.root);
-  if (shown.code !== 0) throw new Error(`commit ${commit} of ${context.target} cannot be read: ${shown.stderr.trim()}`);
-  return shown.stdout.split("\0").filter((path) => path !== "");
-}
-
 /** The commits of the span, merges too, that change something outside the paths of the step's agent, oldest first. */
 async function strayCommits(context: StoryContext, step: Adoption["step"], span: AdoptionSpan): Promise<StrayCommit[]> {
-  const { root, names, componentPath } = context;
-  const writable = step === "green" ? developerWritablePaths(context) : [`${componentPath}/test/**`, ...(step === "red" ? redWritableFiles(context) : [])];
+  const { names, componentPath } = context;
+  const rights = pathRights(context);
+  const testAuthor = [`${componentPath}/test/**`, ...(step === "red" ? rights.red : [])];
   const until = span.before === undefined ? `refs/heads/${names.storyBranch}` : `${span.before}~1`;
-  const range = [until, `^refs/heads/${names.integrationBranch}`, ...(span.after === undefined ? [] : [`^${span.after}`])];
-  const strays: StrayCommit[] = [];
-  for (const commit of (await gitOk(["rev-list", "--reverse", ...range], root)).split("\n").filter((sha) => sha !== "")) {
-    const outside = pathsOutsideWritable(await pathsOf(context, commit), writable);
-    if (outside.length > 0) strays.push({ commit, subject: await gitOk(["log", "-1", "--format=%s", commit], root), outside });
-  }
-  return strays;
+  const range = [...(await storyRange(context, until)), ...(span.after === undefined ? [] : [`^${span.after}`])];
+  return (await judgedCommits(context, range)).flatMap(({ commit, subject, paths }) => {
+    const outside = step === "green" ? outsideDeveloperPaths(paths, rights) : pathsOutsideWritable(paths, testAuthor);
+    return outside.length > 0 ? [{ commit, subject, outside }] : [];
+  });
 }
 
 /**
