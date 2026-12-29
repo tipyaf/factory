@@ -17,7 +17,6 @@ rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 
 ## Scope
 - A sandboxed command on macOS reaches git without Apple's launcher
-- By hand in the pull request, with no story (H-1 to H-5 of `Notes`): one missing test of the merge rule, the proof of S-1 on macOS, `pnpm unused` in CI, the CI tests in parallel parts and the end of two TypeScript workarounds
 
 ## Out of scope
 - The import cycles with Knip 6.58.0, and the changed files that a review session says it read but never displayed: both change `packages/kernel/src/loop`, so they belong to REQ-079. Two requests never change that folder at the same time.
