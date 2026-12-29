@@ -17,7 +17,7 @@ import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord, type Recorde
 import { appendStep, readSteps } from "../state/steps.ts";
 import { withQuestionsLock } from "../state/questions-lock.ts";
 import { answeredQuestions } from "../story/question.ts";
-import { answerWaiting, latestRefusal, specsPending, stageQuestion, stopped, verdictOnly } from "../story/stage-question.ts";
+import { answerWaiting, latestRefusal, specsPending, stageQuestion, stopped, verdictAsked, verdictOnly } from "../story/stage-question.ts";
 import { readGateVerify, readLoopConfig } from "../story/config.ts";
 import { demandedLines, notesAddition, personLines, writerLines, type Demanded, type Family } from "../story/notes-lines.ts";
 import { answerTimes, correctionClass, correctionFiles, frozenStories, nextRound, passedChanges, refusedDraft, refusedFamilies, roundsLeft, scopeRefused, specCorrectPrompt, type StagedProblem } from "../story/spec-correct.ts";
@@ -416,7 +416,8 @@ async function askAbout(root: string, request: string, clock: Clock, problems: r
   const found = problems.map((item) => item.problem);
   if (stopped(found)) return false;
   const facts = await correctionFacts(root, request);
-  if (!verdictOnly(found) && ownerClass(request, facts, problems) === "none") return false;
+  const askable = verdictOnly(found) ? verdictAsked(STAGE, problems) : ownerClass(request, facts, problems) !== "none";
+  if (!askable) return false;
   await withQuestionsLock(root, async () => {
     const questions = await readLines<Record<string, unknown>>(root, QUESTIONS_FILE);
     const { judged, own, persons, level } = facts;
@@ -463,6 +464,8 @@ interface Start {
   readonly correction?: Correction;
   /** The verifier judges again where a verdict could be reused. */
   readonly fresh?: boolean;
+  /** The refusal it goes on from was on the scope. */
+  readonly scope?: boolean;
 }
 
 /** How a command goes on from what is on disk when the writer's specs are pending; a `SpecWriteGatedOutcome` when no way is left. */
@@ -475,13 +478,13 @@ async function resume(root: string, request: string, clock: Clock, ask: boolean)
   if ((await requestStories(root, request)).length === 0) {
     // A failure that is nobody's to correct (an unsafe copy, a changed request) costs no round: the writer just runs again.
     if (problems.length === 0 || ownerClass(request, facts, refusal.problems) === "none") return { write: true };
-    if (facts.left > 0) return { write: true, correction: await startRound(root, request, clock, facts, refusal) };
+    if (facts.left > 0) return { write: true, correction: await startRound(root, request, clock, facts, refusal), scope: refusal.scopeRefused };
     const asked = ask && (await askAbout(root, request, clock, refusal.problems));
     return ungated({ ...NOTHING_WRITTEN, ok: false, problems }, asked);
   }
   if (!answerWaiting(facts.steps, facts.questions, request)) return { write: false };
   const correction = await nextCorrection(root, request, clock, refusal);
-  return correction === undefined ? { write: false, fresh: true } : { write: true, correction };
+  return correction === undefined ? { write: false, fresh: true } : { write: true, correction, scope: refusal.scopeRefused };
 }
 
 /**
@@ -494,11 +497,12 @@ export async function specWriteGated(root: string, request: string, clock: Clock
   let { write, correction, fresh = false } = start;
   let retries = 0;
   let draft: ReadonlyMap<string, Buffer> = new Map();
-  let scope = false;
+  let scope = start.scope ?? false;
+  // What the latest writer run of this command copied: gating again keeps it.
+  let written = NOTHING_WRITTEN;
   // The latest gate record of each target: a later round gates only what changed.
   const gates = new Map<string, GateRecord>();
   for (;;) {
-    let written = NOTHING_WRITTEN;
     if (write) {
       const { draft: refused, ...run } = await writeOnce(root, request, clock, correction);
       written = run;

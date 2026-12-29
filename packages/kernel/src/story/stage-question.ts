@@ -4,7 +4,7 @@ import type { GateRecord, RecordedProblem } from "../state/records.ts";
 import { lineFamily, type Family } from "./notes-lines.ts";
 import { answersOf, nextQuestionId } from "./question.ts";
 import { SCHEDULE_STAGES, type ScheduleStage } from "./schedule.ts";
-import { answerTimes, LINE_ITEMS, refusedItem } from "./spec-correct.ts";
+import { answerTimes, correctedNothing, LINE_ITEMS, refusedItem } from "./spec-correct.ts";
 import type { StepRecord } from "./steps.ts";
 
 /** The decisions on the specs of the writer and the question on what no round corrects (REQ-076/S-4); no I/O. */
@@ -58,7 +58,7 @@ export function verdictOnly(problems: readonly { readonly code: string }[]): boo
   return problems.length > 0 && problems.every((item) => item.code === "VERDICT_INVALID");
 }
 
-/** The problems of the latest recorded refusal of the specs, a stopped run left out. */
+/** The problems of the latest recorded refusal of the specs, the runs that gave nothing to correct left out. */
 export function latestRefusal(steps: readonly StepRecord[], request: string): readonly RecordedProblem[] {
   const refusals = steps.filter(
     (record) =>
@@ -66,7 +66,7 @@ export function latestRefusal(steps: readonly StepRecord[], request: string): re
       (((record.step === "spec_written" || record.step === "spec_gated") && record.result === "fail") || (record.step === "spec_correction" && record.stage === "specs")),
   );
   for (const record of refusals.reverse()) {
-    const problems = (record.problems ?? []).filter((item) => !STOPPED.test(item.code));
+    const problems = (record.problems ?? []).filter((item) => !correctedNothing(item.code));
     if (problems.length > 0) return problems;
   }
   return [];
@@ -76,7 +76,14 @@ export function latestRefusal(steps: readonly StepRecord[], request: string): re
 export function answerWaiting(steps: readonly StepRecord[], questions: Records, request: string): boolean {
   const answered = answerTimes(questions, request, "specs").sort().at(-1);
   if (answered === undefined) return false;
-  return !steps.some((record) => record.target === request && record.at >= answered && (record.step === "spec_gated" || (record.step === "spec_written" && record.result === "pass")));
+  // A gating that was stopped judged nothing anew.
+  const gating = (record: StepRecord): boolean => record.step === "spec_gated" && !stopped(record.problems ?? []);
+  return !steps.some((record) => record.target === request && record.at >= answered && (gating(record) || (record.step === "spec_written" && record.result === "pass")));
+}
+
+/** Whether a `VERDICT_INVALID` alone is asked about: that of another stage blocks with its problems. */
+export function verdictAsked(stage: Stage, problems: readonly { readonly stage: Stage; readonly problem: Problem }[]): boolean {
+  return verdictOnly(problems.map((item) => item.problem)) && problems.every((item) => item.stage === stage);
 }
 
 export interface StageQuestionInput {

@@ -41,6 +41,11 @@ const REASONED_STARTS: Readonly<Record<Family, string>> = { security: "No securi
 const SCOPE_ITEM = "scope-covered";
 const STORY_PATH = /\/stories\/(S-[1-9]\d*)\.md$/;
 
+/** Whether a problem is one of a run that gave nothing to correct: stopped, ended in error or not copied. */
+export function correctedNothing(code: string): boolean {
+  return /^(USAGE_LIMIT|COST_CAP_REACHED)$/.test(code) || (code.startsWith("SPEC_WRITE_") && !WRITER_CODES.has(code));
+}
+
 export function refusedItem(item: Problem): string | undefined {
   return item.code === "VERIFIER_REFUSED" ? item.message.split(":")[0] : undefined;
 }
@@ -108,10 +113,20 @@ export function answerTimes(questions: QuestionRecords, request: string, stage: 
   return answersOf(questions).filter((answer) => ids.has(answer.id)).map((answer) => answer.at);
 }
 
-/** The correction runs still allowed: 2, less those recorded since the latest answered question. Pure. */
+const STOPPED_CODE = /^(USAGE_LIMIT|COST_CAP_REACHED)$/;
+
+/** Whether the writer run of a correction was stopped by a usage limit or a cost cap. */
+function neverRan(after: readonly StepRecord[], request: string): boolean {
+  const run = after.find((record) => record.target === request && (record.step === "spec_written" || record.step === "spec_correction"));
+  return run?.step === "spec_written" && (run.problems ?? []).some((item) => STOPPED_CODE.test(item.code));
+}
+
+/** The correction runs still allowed: 2, less those that ran since the latest answered question. Pure. */
 export function roundsLeft(steps: readonly StepRecord[], questions: QuestionRecords, request: string, stage: Stage): number {
   const since = answerTimes(questions, request, stage).sort().at(-1) ?? "";
-  const run = steps.filter((record) => record.step === "spec_correction" && record.target === request && record.stage === stage && record.at > since);
+  const run = steps.filter(
+    (record, index) => record.step === "spec_correction" && record.target === request && record.stage === stage && record.at > since && !neverRan(steps.slice(index + 1), request),
+  );
   return Math.max(0, ROUNDS - run.length);
 }
 
