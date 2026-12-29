@@ -1,5 +1,5 @@
 import { findSection, type Section } from "../spec/common.ts";
-import { parseSpecText } from "../spec/read.ts";
+import { findHeadings, parseSpecText } from "../spec/read.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { notesLines } from "./security-items.ts";
 
@@ -41,6 +41,20 @@ function isEmpty(lines: readonly string[]): boolean {
   return lines.every((line) => line.trim() === "");
 }
 
+/** One blank line before each section heading, so that a section added or removed leaves no trace in the spacing. */
+function spacedSections(lines: readonly string[], bodyStart: number): string[] {
+  const headings = new Set(findHeadings(lines, bodyStart).filter((heading) => heading.level <= 2).map((heading) => heading.line - 1));
+  const spaced: string[] = [];
+  lines.forEach((line, index) => {
+    if (headings.has(index)) {
+      while (spaced.at(-1)?.trim() === "") spaced.pop();
+      spaced.push("");
+    }
+    spaced.push(line);
+  });
+  return spaced;
+}
+
 /** `request.md` as the breakdown and plan verdicts read it: without what the kernel accepted from the writer. Pure. */
 export function requestAsJudged(requestText: string, accepted: Accepted): string {
   const read = parseSpecText(requestText);
@@ -54,14 +68,12 @@ export function requestAsJudged(requestText: string, accepted: Accepted): string
   if (notes !== undefined) {
     const kept = withoutRecorded(notes.lines, accepted.lines);
     const heading = read.file.lines[notes.heading - 1] ?? "";
-    // One blank line ends the section, however many the removed lines leave behind.
-    const body = kept.join("\n").trimEnd().split("\n");
-    edits.push({ section: notes, replacement: isEmpty(kept) ? [] : [heading, ...body, ""] });
+    edits.push({ section: notes, replacement: isEmpty(kept) ? [] : [heading, ...kept] });
   }
   const lines = [...read.file.lines];
   // From the bottom up, so that the line numbers above stay true.
   for (const { section, replacement } of edits.sort((a, b) => b.section.heading - a.section.heading)) {
     lines.splice(section.heading - 1, section.lines.length + 1, ...replacement);
   }
-  return `${lines.join("\n").trimEnd()}\n`;
+  return `${spacedSections(lines, read.file.bodyLine - 1).join("\n").trimEnd()}\n`;
 }

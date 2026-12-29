@@ -346,11 +346,14 @@ export interface ArchitectureVerdictPromptInput {
 
 const ARCHITECTURE_RULE_ITEMS: readonly string[] = ["stories-mapped", "interfaces-defined"];
 
+// Characters that show as nothing; white space controls stay, the shape below reads them.
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?!\s)\p{Cc}/gu;
+
 /** Prefixes every line shaped like a BEGIN or END line so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
     .split(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/)
-    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line) ? `(quoted) ${line.trim()}` : line))
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line.replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
