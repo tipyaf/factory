@@ -11,6 +11,7 @@ import { disputePrompt } from "../story/prompts.ts";
 import { appendDefect } from "./diagnose.ts";
 import { rulingTestProblems } from "./fix.ts";
 import { storyCommits } from "./land.ts";
+import { commitRecorded } from "./committing.ts";
 import { discardLeftovers } from "./discard.ts";
 import { takeHandoff } from "./inside.ts";
 import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
@@ -18,7 +19,7 @@ import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners } from "./story-tests.ts";
-import { changedFiles, commitAll, discardChanges } from "./worktree.ts";
+import { changedFiles, discardChanges } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 
@@ -80,7 +81,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
       await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "rejected", reason: ruling.reason });
       return { ok: true, detail: `dispute ${String(n)} rejected` };
     }
-    await commitAll(worktree, recordMessage(`test(${target}): dispute ${String(n)}`, { n }));
+    await commitRecorded(context, clock, recordMessage(`test(${target}): dispute ${String(n)}`, { n }), { of: "ruling", n });
     const tests = await testsRecord(context);
     await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, tests });
     return { ok: true, detail: `dispute ${String(n)} accepted` };

@@ -20,6 +20,7 @@ import { appendDefect } from "./diagnose.ts";
 import { checkIntegrity, protectTests, runOnStoryBranch } from "./integrity.ts";
 import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
+import { commitRecorded } from "./committing.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside, takeHandoff } from "./inside.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -146,7 +147,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
-      await commitAll(worktree, options.step === "green" ? recordMessage(options.subject, {}) : options.subject);
+      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green" });
+      else await commitAll(worktree, options.subject);
       const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
       if (open.length > 0) {

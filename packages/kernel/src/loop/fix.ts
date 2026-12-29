@@ -23,6 +23,7 @@ import { replayAll } from "./review.ts";
 import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
+import { commitRecorded } from "./committing.ts";
 import { discardLeftovers, takeBackCommit } from "./discard.ts";
 import { readTextInside } from "./inside.ts";
 import { DISCARD_REASONS } from "../story/steps.ts";
@@ -146,14 +147,6 @@ async function testEdits(context: StoryContext, changed: readonly string[], resu
   return roundTestEdits({ head, sources, results, criteria, ...inputs });
 }
 
-/** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
-async function commitRoundTests(worktree: string, testDir: string, message: string): Promise<string[]> {
-  const paths = (await changedFiles(worktree, { renames: false })).filter((path) => isUnder(path, testDir));
-  await gitOk(["add", "-A", "--", testDir], worktree);
-  await gitOk(["commit", "--quiet", "--no-verify", "-m", message, "--", testDir], worktree);
-  return paths;
-}
-
 /** Replays every proof on the committed round; when the tests alone close all the findings, the checks must pass too. */
 async function judgeRound(context: StoryContext, findings: readonly ClassifiedFinding[], tests: RoundGate["tests"]): Promise<FixRoundPlan> {
   const worktree = context.names.worktree;
@@ -266,7 +259,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const changedTests = gate.edits?.changed ?? [];
     const supportChanged = gate.edits?.support ?? [];
     const facts: RoundFacts = { ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) };
-    const paths = await commitRoundTests(worktree, testDir, recordMessage(subject, { ...facts }));
+    const paths = (await changedFiles(worktree, { renames: false })).filter((path) => isUnder(path, testDir));
+    await commitRecorded(context, clock, recordMessage(subject, { ...facts }), { of: "review_red", ...facts }, testDir);
     const plan = await judgeRound(context, findings, gate.tests);
     problems = plan.problems;
     if (problems.length > 0) {
