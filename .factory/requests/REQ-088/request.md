@@ -59,12 +59,12 @@ SEC-134, the other parts: no operational log is kept today (`core serve` writes 
 - T-4: the backup sits on the same disk. For the kind `disk` the device is compared at each backup: this proves another volume, not another physical disk, and the command says so. For `synced` the factory cannot check that a program copies the folder: it says so (S-1).
 - T-5: a wrong clock or a full folder deletes good backups. Retention counts files, runs after the new file is whole, and touches only names of its own form (S-1), in a subfolder that belongs to one installation (S-2).
 - T-6: a false backup is put in the place of a good one. `age` does not say who made a file. A trial compares it with the trail when the database is there; on a new machine only the chain inside it is checked, and the command says so (S-3).
-- T-7: the trail is computed again as a whole. Its last hash differs from the anchors (S-1, S-4), and an unplugged disk does not clear the alert (S-5). Residual: a program that can write the database can add a false `restored` or `audit_accepted` event, which hides what a true one would; each is an alert for a week (S-5). One that can also write the backup folder can change the clear anchors. The encrypted one, opened in a restore, and the push of lot 4.18 are out of its reach.
+- T-7: the trail is computed again as a whole. Its last hash differs from the anchors (S-1, S-4), and an unplugged disk does not clear the alert (S-5). Residual: a program that can write the database can add a false `restored` or `audit_accepted` event, which hides what a true one would. Neither counts with a date in the future, nor an acceptance dated before the anchors that it follows (S-3, S-4), so each is an alert for a week (S-5). One that can also write the backup folder can change the clear anchors. The encrypted one, opened in a restore, and the push of lot 4.18 are out of its reach.
 - T-8: a restore brings an old state back over a good one. It is refused while a database exists, or a server runs (S-3).
 - T-9: the backup stops and nobody sees it. A set-up whose first backup failed, a late backup and a deleted recipient are alerts (S-5).
 
 **Order.** After REQ-087. S-5 changes `packages/core/src/cli/service.ts` and `rules/service.ts`, as REQ-084 S-2 and REQ-085 S-6 do: both are W3 and are merged first.
 
-**Second reading**: one red team (Opus, 2026-12-30) on REQ-087 and this request together. Its findings are applied here, and nobody read the result again.
+**Second reading**: one red team (Opus, 2026-12-30) on REQ-087 and this request together. Its findings are applied here. A second reader (Opus, the same day) read the corrections of its 2 blockers and 12 majors, and found 8 more points, which are applied too; nobody read these last ones again.
 
 **Points for the user**, which hold back no story: where the backups go (another disk, or a synchronised folder), and which password manager keeps the private key.

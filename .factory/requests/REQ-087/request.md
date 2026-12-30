@@ -69,4 +69,4 @@ The user decided on 2026-12-30 to start all work that depends on nothing else. T
 
 **By hand in the pull request**: the rows of the runbook; `docs/kernel/secret-guard.md`; `FACTORY_ENV_FILE` with an empty file in `scripts/gate-canaries.ts` and `scripts/secret-guard-canaries.sh`, which start `fx` with the real home folder.
 
-**Second reading**: one red team (Opus, 2026-12-30) on this request and REQ-088 together. Its findings are applied here, and nobody read the result again.
+**Second reading**: one red team (Opus, 2026-12-30) on this request and REQ-088 together. Its findings are applied here. A second reader (Opus, the same day) read the corrections of its 2 blockers and 12 majors; one point of theirs concerned this request (a unit criterion missing in S-3, S-5 and S-6) and is applied; nobody read it again.
