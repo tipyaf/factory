@@ -174,18 +174,22 @@ export function namesOf(home: ServiceHome): string[] {
 }
 
 /**
- * Waits for what `check` expects, with no limit of duration (ADR-0076): it gives up only when the service has ended and
- * `check` still fails. The output of the service is in the error.
+ * Waits for what `check` expects, with no limit of duration (ADR-0076): it gives up when the service has ended and
+ * `check` still fails. A wait on a time that the product promises gives that time in `promised`, and also gives up once
+ * it has passed although the service lives. The output of the service is in the error.
  */
-export async function soon(service: Service, check: () => void | Promise<void>, every = 100): Promise<void> {
+export async function soon(service: Service, check: () => void | Promise<void>, every = 100, promised = Infinity): Promise<void> {
+  const until = performance.now() + promised;
   for (;;) {
-    // Read before the check, so that one check runs after the end.
+    // Read before the check, so that one check runs after the end and one after the promised time.
     const last = service.closed();
+    const late = performance.now() >= until;
     try {
       await check();
       return;
     } catch (error) {
       if (last) throw new Error(`the service ended and printed:\n${service.output()}`, { cause: error });
+      if (late) throw new Error(`not within ${String(promised)} ms; the service still runs and printed:\n${service.output()}`, { cause: error });
     }
     await pause(every);
   }
