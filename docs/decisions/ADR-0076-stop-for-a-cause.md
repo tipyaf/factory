@@ -30,8 +30,8 @@
 6. Kept as they are: a time that a test asserts, a time that the product promises, a wait on a network, and the spending caps.
 
 ## Consequences
-- The integration tests have no limit per test or per hook (`testTimeout` and `hookTimeout` 0 in
-  `vitest.integration.config.ts`). Until the watcher is built, a person applies the table above, and a hung test on a
+- The unit and integration tests have no limit per test or per hook (`testTimeout` and `hookTimeout` 0 in
+  `vitest.config.ts` and `vitest.integration.config.ts`). Until the watcher is built, a person applies the table above, and a hung test on a
   developer's computer stays until someone looks at it.
 - `runner.time_minutes` (45 minutes for an agent run) and the minutes of `fx review run` stop work by duration too: a later
   request replaces them with the same causes.

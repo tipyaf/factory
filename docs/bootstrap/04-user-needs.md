@@ -85,7 +85,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-41 | W3, lot 3.20 (user decision 2026-12-29); REQ-081 specifies it, but its `request.md` does not name the need yet | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | to specify |
 | UN-42 | W3, lot 3.11; REQ-082 takes a first part of it (its `request.md` names UN-42), the rest is lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | to specify |
 | UN-43 | Working rule since 2026-12-30: build process rules of [README](README.md#build-process-rules-trial-2026-12-16), and the first adjustments in the playbook of the spec writer; what a script does of it is P-57 | An adjustment learned from the work is kept in the factory, not in a session | applied (docs/bootstrap/README.md) |
-| UN-49 | Working rule since 2026-12-30 for the integration tests ([ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md)); the watcher and the other limits by duration wait for their lot | A run is stopped for a named cause, never for its duration | to specify |
+| UN-49 | Working rule since 2026-12-30 for the unit and integration tests ([ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md)); the watcher and the other limits by duration wait for their lot | A run is stopped for a named cause, never for its duration | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 

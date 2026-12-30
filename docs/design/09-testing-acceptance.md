@@ -28,7 +28,7 @@ A test with different results on the same commit is flagged **flaky** by script,
 
 ## Stopping a run
 A test run is stopped for a named cause shown by facts (lost, blocked, endless loop, useless result, danger), never because
-it lasts: integration tests and their hooks have no time limit, and they write none of their own. Causes, facts and the
+it lasts: unit and integration tests and their hooks have no time limit, and they write none of their own. Causes, facts and the
 record of a stop: [ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md). A time that a test asserts, or that the product
 promises, is behaviour and stays.
 

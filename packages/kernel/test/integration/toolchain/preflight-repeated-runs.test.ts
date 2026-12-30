@@ -43,12 +43,15 @@ function timedTest(marks: string, file: string, failing = 0): string {
     '  console.log(["second", file, id].join(" "));',
     "  writeFileSync(join(marks, prefix + id), JSON.stringify({ file, start, end: Date.now() }));",
     `  expect(before + 1).not.toBe(${String(failing)});`,
-    "}, 60_000);",
+    "}, 0);",
     "",
   ].join("\n");
 }
 
-/** A test file whose run passes only when a second run starts within 20 s, and never more than one other is under way. */
+/**
+ * A test file whose run passes only when a second run starts while it is under way, and never more than one other is.
+ * No limit of duration (ADR-0076): runs made one after the other stop at this wait, and the job limit of the CI ends it.
+ */
 function pairedTest(marks: string): string {
   return [
     'import { randomUUID } from "node:crypto";',
@@ -64,9 +67,7 @@ function pairedTest(marks: string): string {
     '  writeFileSync(join(marks, "started-" + id), "");',
     '  writeFileSync(running, "");',
     "  try {",
-    "    const limit = Date.now() + 600_000;",
-    '    while (count("started-") < 2 && Date.now() < limit) await sleep(50);',
-    '    expect(count("started-")).toBeGreaterThanOrEqual(2);',
+    '    while (count("started-") < 2) await sleep(50);',
     "    let most = 0;",
     "    const stay = Date.now() + 2000;",
     "    while (Date.now() < stay) {",
@@ -77,7 +78,7 @@ function pairedTest(marks: string): string {
     "  } finally {",
     "    rmSync(running);",
     "  }",
-    "}, 60_000);",
+    "}, 0);",
     "",
   ].join("\n");
 }

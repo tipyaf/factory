@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setTimeout as pause } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commitToMain, core, makeCheckout, dataFolder, makeHome, record, writeList, writeState } from "../../support/import-home.ts";
 import { get, importedHome, MAIN, openStream, startServer, stopServer, type Served } from "../../support/served.ts";
 
@@ -124,7 +125,9 @@ describe("core serve on its socket", () => {
     try {
       child.stdout.destroy();
       child.stderr.destroy();
-      await vi.waitFor(() => { expect(existsSync(socket)).toBe(true); }, { timeout: 600_000, interval: 20 });
+      // No limit of duration (ADR-0076): the wait ends with the socket, or with the server.
+      while (!existsSync(socket) && child.exitCode === null && child.signalCode === null) await pause(20);
+      expect(existsSync(socket)).toBe(true);
       for (let request = 1; request <= 3; request += 1) expect((await get(socket, "/api/nowhere")).status, `request ${String(request)}`).toBe(404);
       const ended = once(child, "exit");
       child.kill("SIGTERM");
