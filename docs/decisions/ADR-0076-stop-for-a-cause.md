@@ -35,13 +35,15 @@
   hook. It reads the text of the file, not what Vitest does with it:
   - Seen: a last argument, or a `timeout` in options written as an object, on `it`, `test`, `describe`, `suite` and the
     hooks `beforeEach`, `afterEach`, `beforeAll` and `afterAll`, also after `.each(table)` or `.for(table)`; the bare
-    keys `testTimeout` and `hookTimeout`.
+    keys `testTimeout` and `hookTimeout`, also in their short form (`{ testTimeout }`).
   - Not seen: `.each` or `.for` with a type or with a table in a template; `.runIf(…)` or `.skipIf(…)` before
     `.each(…)`; a quoted key (`{ "timeout": 5000 }`); options spread from another object; `onTestFinished`,
-    `onTestFailed`, `aroundEach` and `aroundAll`; a test or a hook under another name (`test.extend`); a call whose code
-    divides right after a `!` (`size! / 2`). A limit written in one of these ways passes the script.
-  - Refused even when there is no limit: shared options in the second place (`it("name", RETRY, run)`), and `undefined`
-    as the last argument. Write the options as an object in the call.
+    `onTestFailed`, `aroundEach` and `aroundAll`; a test or a hook under another name (`test.extend`, `vitest.it`); a
+    call whose code divides after a `!`, a `++` or a string (`size! / 2`), or holds a regex right after a `)` or a `}`.
+    A limit written in one of these ways passes the script.
+  - Refused even when there is no limit: shared options in the second place (`it("name", RETRY, run)`), `undefined` as
+    the last argument, and `testTimeout` or `hookTimeout` alone between braces or commas, even where the code only reads
+    it. Write the options as an object in the call.
 - A test that never ends therefore stays until someone looks at it. This holds on a developer's computer and for the runs
   that the kernel starts with nobody there: the red and green gates of the unattended story loop, the request check, and the
   scheduler (`fx schedule run`, which `core service` starts), which waits for its run and, with `scheduler.max_parallel` 1,
@@ -85,7 +87,9 @@ Kept until a later request, or because it is what a test asserts or a wait on so
     `box/box-install-run.test.ts` and `box/box-install-proxy-answers.test.ts` (2 s), `cli/check-sast.test.ts` (5 s),
     `engine/egress-proxy.test.ts` (5 s), `engine/run-agent-context.test.ts` (2 s after the signal),
     `host/box-hidden-path.test.ts` (5 s, then the test fails), `host/command-sandbox-reach.test.ts` (5 s for a
-    connection), `story/spec-stage.test.ts` (3 s, then a writer), `story/schedule-run.test.ts` (its child ends itself
+    connection), `host/pull-review-replay.test.ts` (`expect.poll`, 1 s), `engine/spawn-command.test.ts` (the process it
+    leaves behind ends itself after 20 s), `story/schedule-run-recover.test.ts` (600 looks of 0.1 s for a held check,
+    5 and 60 s for processes to end), `story/spec-stage.test.ts` (3 s, then a writer), `story/schedule-run.test.ts` (its child ends itself
     after 60 s), `host/run-limits.test.ts` (5 and 13 s), `host/box-install-linux.test.ts`, `host/egress-deny.test.ts`
     (10 s for one child), `host/agent-sandbox-story-tests.test.ts` (the 10 minutes of an agent's tool call),
     `story/signal-stop.test.ts` (its command ends itself after 120 s), `toolchain/preflight-repeated-runs.test.ts` (the
@@ -93,5 +97,7 @@ Kept until a later request, or because it is what a test asserts or a wait on so
   - `packages/kernel/test/support`: `review-claude.ts` (20 s for the description), `review-run-cli.ts` (a script is
     killed after the seconds that its caller gives), `schedule-run.ts` and `fake-podman-program.ts` (a fixed number of
     looks).
+  - `scripts/test/integration`: `watch-run.test.ts` (the command it watches ends itself after 30 s).
   - This list is not complete. To find the others:
-    `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|timeout" packages/*/test`, then read each hit.
+    `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|poll|sleep|timeout" packages/*/test scripts/test`,
+    then read each hit.
