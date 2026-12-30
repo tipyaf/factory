@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquettes de la factory</title>
+<meta name="claude:search" content="Clickable mockups of a web application that follows software requests from idea to delivery: board, questions, plan, summary, reader, settings. A reviewer clicks through every screen, answers sample questions and switches size, theme, language and state. Quiet neutral interface with one blue accent. Prototype, wireframe, UI review.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+/* tokens:start (written from docs/design-system/tokens.json) */
+:root{
+--surface-page:light-dark(#F6F7F9,#111317);
+--surface-panel:light-dark(#FFFFFF,#181B21);
+--surface-raised:light-dark(#FFFFFF,#1F232B);
+--line:light-dark(#E3E6EB,#2A2F38);
+--line-strong:light-dark(#848D9B,#6A7282);
+--ink:light-dark(#16191F,#E7EAF0);
+--ink-muted:light-dark(#5B6472,#9AA3B2);
+--accent:light-dark(#2F5BD3,#7FA2FF);
+--accent-ink:light-dark(#FFFFFF,#0B1020);
+--accent-soft:light-dark(#E8EEFC,#1E2A4A);
+--status-done:light-dark(#5C6B80,#8E9AAD);
+--status-running:light-dark(#2F5BD3,#7FA2FF);
+--status-waiting:light-dark(#A04F00,#F0A050);
+--status-blocked:light-dark(#B42318,#F07B70);
+--status-todo:light-dark(#848D9B,#6A7282);
+--focus-ring:var(--accent);
+--scrim:light-dark(rgba(10,12,16,0.35),rgba(0,0,0,0.55));
+--space-1:4px;
+--space-2:8px;
+--space-3:12px;
+--space-4:16px;
+--space-5:20px;
+--space-6:24px;
+--space-8:32px;
+--radius-sm:6px;
+--radius-md:8px;
+--radius-lg:10px;
+--radius-xl:12px;
+--radius-pill:999px;
+--control-sm:28px;
+--control-md:32px;
+--touch-target:44px;
+--rail-width:168px;
+--panel-width:300px;
+--dock-height:44px;
+--tab-bar-height:52px;
+--board-column-min:136px;
+--reading-max:720px;
+--z-dock:10;
+--z-drawer:20;
+--z-overlay:30;
+--shadow-overlay:0 12px 40px light-dark(rgba(16,19,24,0.18),rgba(0,0,0,0.55));
+--sans:Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+--mono:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+--text-title-lg:600 22px/28px var(--sans);
+--text-title:600 18px/24px var(--sans);
+--text-title-sm:600 15px/20px var(--sans);
+--text-body:400 13px/20px var(--sans);
+--text-body-strong:600 13px/20px var(--sans);
+--text-small:400 12px/16px var(--sans);
+--text-caption:500 11px/16px var(--sans);
+--text-body-touch:400 15px/22px var(--sans);
+--text-reading:400 15px/24px var(--sans);
+--text-code:400 12px/18px var(--mono);
+}
+/* tokens:end */
+/* ---------- Library: the only place with style ---------- */
+:root{color-scheme:light dark}
+:root[data-theme=light],[data-app][data-theme=light]{color-scheme:light}
+:root[data-theme=dark],[data-app][data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--surface-page);color:var(--ink);font:var(--text-body);overflow:hidden}
+.app{position:relative;height:100%;background:var(--surface-page);color:var(--ink);font:var(--text-body);overflow:hidden;contain:layout}
+.app button,.app input,.app textarea,.app select{font:inherit;color:inherit;letter-spacing:inherit}
+.app a{color:inherit;text-decoration:none}
+.app :focus-visible,.rv :focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.app ul,.app ol,.app dl,.app dd,.app p,.app h1,.app h2,.app h3,.app h4,.app figure,.app fieldset{margin:0;padding:0;list-style:none;border:0}
+.app [hidden]{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Text, Icon, Stack, Inline, Grid, ScrollArea */
+.tx{font:var(--text-body);overflow-wrap:break-word}.tx--strong{font:var(--text-body-strong)}.tx--small{font:var(--text-small)}
+.tx--muted{font:var(--text-small);color:var(--ink-muted)}.tx--quiet{color:var(--ink-muted)}.tx--caption{font:var(--text-caption);color:var(--ink-muted)}
+.tx--title-sm{font:var(--text-title-sm)}.tx--title{font:var(--text-title);letter-spacing:-.01em}.tx--title-lg{font:var(--text-title-lg);letter-spacing:-.015em}
+.tx--reading{font:var(--text-reading);max-width:72ch}.tx--figure{font:var(--text-title-lg);font-variant-numeric:tabular-nums}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.stack{display:flex;flex-direction:column}.inline{display:flex;align-items:center}
+.g1{gap:var(--space-1)}.g2{gap:var(--space-2)}.g3{gap:var(--space-3)}.g4{gap:var(--space-4)}.g6{gap:var(--space-6)}
+.inline--wrap{flex-wrap:wrap}.inline--between{justify-content:space-between}.inline--top{align-items:flex-start}.grow{flex:1}
+.grid{display:grid;gap:var(--space-3);align-items:start}
+.grid--board{grid-template-columns:repeat(4,minmax(208px,1fr));align-items:stretch}
+.grid--two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-6)}
+.grid--figures{grid-template-columns:repeat(4,minmax(0,1fr))}
+.scroll{overflow:auto}.scroll--x{overflow-x:auto;overflow-y:hidden;padding:3px;margin:-3px}
+/* Card, Overlay, Disclosure */
+.card{display:flex;flex-direction:column;gap:var(--space-2);width:100%;text-align:left;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-panel)}
+a.card,button.card{cursor:pointer;transition:border-color 120ms ease-out}a.card:hover,button.card:hover{border-color:var(--line-strong)}
+.card--well{background:transparent;border-radius:var(--radius-lg);padding:var(--space-2)}
+.card--soft{background:var(--accent-soft);border-color:transparent}
+.card--sign{max-width:400px;margin:auto;padding:var(--space-8) var(--space-6);gap:var(--space-4);border-radius:var(--radius-xl)}
+.ov{position:absolute;inset:0;z-index:var(--z-overlay);background:var(--scrim);display:flex;justify-content:center;align-items:flex-start;padding:48px 16px}
+.ov__box{background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-xl);box-shadow:var(--shadow-overlay);width:min(560px,100%);max-height:100%;overflow:auto;animation:in 160ms ease-out}
+.ov--dialog{align-items:center}.ov--dialog .ov__box{padding:var(--space-6);width:min(480px,100%)}
+.ov--sheet{padding:0;justify-content:flex-end}.ov--sheet .ov__box{padding:var(--space-5) var(--space-6);width:min(860px,88%);height:100%;border-radius:0;border-width:0 0 0 1px}
+.ov--drawer{padding:0;justify-content:flex-end;z-index:var(--z-drawer)}.ov--drawer .ov__box{width:min(360px,88%);height:100%;border-radius:0;border-width:0 0 0 1px;padding:var(--space-4)}
+[data-still] .ov__box{animation:none}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.disc>summary{display:flex;align-items:center;gap:var(--space-2);cursor:pointer;list-style:none;min-height:var(--control-md)}
+.disc>summary::-webkit-details-marker{display:none}.disc>summary .ic{transition:transform 120ms}.disc[open]>summary>.ic{transform:rotate(90deg)}
+/* Button, Link, Menu, ToggleGroup */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:var(--control-md);padding:4px var(--space-3);border-radius:var(--radius-sm);border:1px solid transparent;background:transparent;cursor:pointer;font-weight:500!important;text-align:center;transition:background-color 120ms ease-out}
+.app a.btn--primary,.app .btn--primary{background:var(--accent);color:var(--accent-ink)}.btn--secondary{background:var(--surface-panel);border-color:var(--line-strong)}
+.app .btn--quiet{color:var(--accent);padding:4px var(--space-2)}.btn--icon{width:var(--control-md);padding:0;flex:none}.btn--block{width:100%}
+.btn--secondary:hover,.btn--quiet:hover,.btn--icon:hover{background:var(--accent-soft)}
+.btn[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.app a.lk{color:var(--accent);font-weight:500;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}.app a.lk:has(.ic){display:inline-flex;align-items:center;gap:var(--space-1)}.app a.lk:hover{text-decoration-color:currentColor}
+.menu{position:relative}.menu__list{position:absolute;right:0;top:calc(100% + 6px);z-index:var(--z-overlay);min-width:220px;padding:var(--space-1);background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-overlay)}
+.menu__list>*{width:100%;justify-content:flex-start;text-align:left}
+.tg{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.tg button{display:inline-flex;align-items:center;gap:6px;min-height:var(--control-md);padding:0 var(--space-3);border:1px solid var(--line-strong);border-radius:var(--radius-pill);background:var(--surface-panel);cursor:pointer;font-weight:500}
+.tg button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+/* Form */
+.lb{font:var(--text-body-strong)}.msg{font:var(--text-small);color:var(--ink-muted)}.msg--error{color:var(--status-blocked);font-weight:500}
+.inp{width:100%;min-height:var(--control-md);padding:6px var(--space-3);border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--surface-panel)}
+textarea.inp{resize:vertical;min-height:88px;display:block}.inp[aria-invalid=true]{border-color:var(--status-blocked);box-shadow:inset 0 0 0 1px var(--status-blocked)}
+.inp::placeholder{color:var(--ink-muted);opacity:1}
+.inp--bare{border:0;border-radius:0;padding:14px var(--space-4);font-size:15px!important;background:transparent}
+.rg{display:flex;flex-direction:column;gap:var(--space-2)}
+.opt{display:flex;gap:var(--space-3);align-items:flex-start;padding:var(--space-2) var(--space-3);border:1px solid var(--line-strong);border-radius:var(--radius-sm);cursor:pointer;background:var(--surface-panel)}
+.opt:has(:checked){background:var(--accent-soft);border-color:var(--accent)}.opt--off{cursor:not-allowed;opacity:.65}
+.opt--bare{border:0;padding:0;background:none!important}
+.opt input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent);flex:none}
+.sw{display:flex;align-items:center;gap:var(--space-3);width:100%;border:0;background:none;padding:var(--space-1) 0;text-align:left;cursor:pointer}
+.sw i{width:36px;height:20px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-page);flex:none;position:relative;transition:background-color 120ms}
+.sw i::after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:var(--line-strong);transition:transform 120ms}
+.sw[aria-checked=true] i{background:var(--accent);border-color:var(--accent)}.sw[aria-checked=true] i::after{transform:translateX(16px);background:var(--accent-ink)}
+.sl{display:block}.sl input{width:100%;margin:0;height:var(--control-md);accent-color:var(--accent)}
+.sl__n{display:grid;grid-template-columns:repeat(3,1fr);font:var(--text-small);color:var(--ink-muted)}.sl__n>:nth-child(2){text-align:center}.sl__n>:nth-child(3){text-align:right}
+.sl__n .is-on{color:var(--ink);font-weight:600}.sl__n .is-off{text-decoration:line-through}
+/* Status */
+.st{display:inline-flex;align-items:center;gap:6px;font:var(--text-small);font-weight:500;flex:none}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;flex:none}
+.st--done{color:var(--status-done)}.st--done::before{background:currentColor}
+.st--running{color:var(--status-running)}.st--running::before{border:2px solid;background:radial-gradient(circle,currentColor 0 40%,transparent 41%)}
+.st--waiting{color:var(--status-waiting)}.st--waiting::before{border:2px solid}
+.st--blocked{color:var(--status-blocked)}.st--blocked::before{background:currentColor;border-radius:2px}
+.st--todo{color:var(--ink-muted)}.st--todo::before{border:1px solid var(--status-todo)}
+.cb{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 5px;border-radius:var(--radius-pill);border:1px solid var(--line);font:var(--text-caption);color:var(--ink-muted);background:var(--surface-panel)}
+.cb--waiting{color:var(--status-waiting);border-color:currentColor;font-weight:600}
+.sb{display:flex;gap:2px}.sb i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.sb .done{background:var(--status-done)}.sb .running{background:var(--status-running)}.sb .waiting{background:var(--status-waiting)}.sb .blocked{background:var(--status-blocked)}
+.ld{display:flex;flex-direction:column;gap:var(--space-3)}.ld i{height:12px;border-radius:var(--radius-sm);background:var(--line);animation:ld 1.6s ease-in-out infinite}.ld i:nth-child(odd){width:72%}
+@keyframes ld{50%{opacity:.45}}
+/* NavItem */
+.nv{display:flex;align-items:center;gap:var(--space-2);min-height:var(--control-md);padding:0 var(--space-2);border-radius:var(--radius-sm);border:0;background:none;cursor:pointer;width:100%;font-weight:500;text-align:left}
+.nv:hover{background:var(--accent-soft)}.nv[aria-current=page]{background:var(--accent-soft);font-weight:600}.nv>.nv__l{flex:1}
+.nv--dock{width:auto;border:1px solid var(--line);font:var(--text-small);gap:6px;min-height:28px}.nv--dock[aria-current=page]{border-color:var(--accent)}
+.nv--tab{flex-direction:column;justify-content:center;gap:2px;min-height:var(--tab-bar-height);border-radius:0;color:var(--ink-muted)!important;font-size:12px;position:relative;padding:0}
+.nv--tab:hover{background:none}.nv--tab[aria-current=page]{background:none;color:var(--accent)!important}.nv--tab>.nv__l{flex:none}.nv--tab .ic{width:20px;height:20px}
+.nv--tab .cb{position:absolute;top:3px;left:calc(50% + 8px)}
+/* Data */
+.dl{display:grid;grid-template-columns:minmax(120px,180px) minmax(0,1fr);gap:var(--space-2) var(--space-4)}.dl dt{color:var(--ink-muted)}
+.nt__t>.inline{margin-top:6px}[data-bp=narrow] .dl{grid-template-columns:minmax(72px,30%) minmax(0,1fr)}
+.dl--stacked{display:block!important}.dl--stacked dd{margin:0 0 10px}
+.tb{width:100%;border-collapse:collapse}.tb th{font:var(--text-small);font-weight:500;color:var(--ink-muted);text-align:left;white-space:nowrap}.tb th,.tb td{padding:var(--space-2) var(--space-3) var(--space-2) 0;border-bottom:1px solid var(--line);vertical-align:top}
+.tb .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.tb tr>:last-child{padding-right:0}
+.ol>*{display:flex;justify-content:space-between;gap:var(--space-3);align-items:center;padding:9px var(--space-4);cursor:pointer}.ol [aria-selected=true]{background:var(--accent-soft)}
+/* Documents */
+.dv{display:flex;flex-direction:column;gap:var(--space-4);max-width:var(--reading-max)}.dv ul{padding-left:20px!important;list-style:disc!important;font:var(--text-reading)}.dv li{margin-bottom:var(--space-1)}
+.cv{margin:0;overflow-x:auto;font:var(--text-code);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-page);padding:var(--space-2) 0}
+.cv span{display:block;padding:0 var(--space-3);white-space:pre;width:max-content;min-width:100%}
+.cv .add{background:color-mix(in srgb,var(--status-running) 13%,transparent)}.cv .del{background:color-mix(in srgb,var(--status-blocked) 13%,transparent)}
+/* Molecules */
+.fd{display:flex;flex-direction:column;gap:6px}
+.dg{display:flex;flex-direction:column;gap:var(--space-4)}.dg__a{display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end}
+.sp{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.sp>li>*{height:100%;width:100%;text-align:left;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-panel);cursor:pointer}
+.sp [aria-current=step]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.sp--chips{display:flex;gap:var(--space-2)}.sp--chips>li{flex:none}.sp--chips>li>*{flex-direction:row;align-items:center;min-height:var(--touch-target);padding:0 var(--space-3);gap:var(--space-2)}
+.lr{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-3) 0;border-bottom:1px solid var(--line)}.lr:last-child{border-bottom:0}.lr__t{flex:1;display:flex;flex-direction:column;gap:2px}
+.nt{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--line-strong);border-radius:var(--radius-md);background:var(--surface-panel)}
+.nt>.ic{margin-top:2px}.nt--warn>.ic{color:var(--status-waiting)}.nt--bad>.ic{color:var(--status-blocked)}.nt--info>.ic{color:var(--accent)}.nt--ok>.ic{color:var(--status-done)}.nt__t{flex:1;display:flex;flex-direction:column;gap:2px}
+.es{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--space-2);padding:var(--space-8) var(--space-4);max-width:460px;margin:0 auto}
+.sc{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface-panel);padding:var(--space-2) var(--space-4)}.sc__b{padding:var(--space-1) 0 var(--space-3);display:flex;flex-direction:column;gap:var(--space-3)}
+.sc>.disc>summary .tx{flex:0 1 auto}[data-bp=narrow] .disc>summary{flex-wrap:nowrap}.sc>.disc>summary>.sc__a{margin-left:auto}
+/* AppFrame: three layouts (ADR-0050) */
+.af{display:grid;height:100%;grid-template:"h h h" 52px "r m p" minmax(0,1fr) "r d p" auto / var(--rail-width) minmax(0,1fr) auto}
+.af__h{grid-area:h;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-4);border-bottom:1px solid var(--line);background:var(--surface-panel);z-index:11}
+.af__h>.grow{align-items:center}[data-bp=narrow] .af__h>.grow{align-items:flex-start}.af__h .find{min-width:300px;justify-content:space-between;color:var(--ink-muted)}
+.af__r{grid-area:r;border-right:1px solid var(--line);background:var(--surface-panel);padding:var(--space-3) var(--space-2);overflow:auto;display:flex;flex-direction:column;gap:2px}
+.af__m{grid-area:m;overflow:auto;padding:var(--space-5);outline:none}.af__m>.stack{max-width:1180px;margin:0 auto}
+.af__p{grid-area:p;width:var(--panel-width);border-left:1px solid var(--line);background:var(--surface-panel);overflow:auto;padding:var(--space-4)}
+.af__d{grid-area:d;display:flex;align-items:center;gap:6px;height:var(--dock-height);padding:0 var(--space-4);border-top:1px solid var(--line);background:var(--surface-panel);overflow-x:auto}
+.af__t{display:none}
+.af--bare{display:flex;height:100%;overflow:auto;padding:var(--space-4)}
+[data-bp=medium] .af{grid-template-columns:76px minmax(0,1fr) 0}
+[data-bp=medium] .af__r .nv{flex-direction:column;gap:2px;padding:6px 0;font-size:11px;line-height:14px;text-align:center;position:relative}[data-bp=medium] .af__r .cb{position:absolute;top:2px;right:8px}[data-bp=medium] .af__r .nv .ic{width:18px;height:18px}
+[data-bp=medium] .find{min-width:220px}[data-bp=medium] .af__r .nv[aria-current=page]{font-weight:500}
+[data-bp=narrow] .af{grid-template:"h" 52px "m" minmax(0,1fr) "t" auto / minmax(0,1fr)}
+[data-bp=narrow] .af__r,[data-bp=narrow] .af__d,[data-bp=narrow] .af__p{display:none}
+[data-bp=narrow] .af__t{grid-area:t;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--surface-panel);padding-bottom:env(safe-area-inset-bottom);z-index:var(--z-dock)}
+[data-bp=narrow] .af__m{padding:var(--space-4)}
+/* Touch: 44 px targets, 15 px text, 16 px inputs */
+[data-bp=narrow]{font:var(--text-body-touch)}
+[data-bp=narrow] .tx:not(.tx--small,.tx--muted,.tx--caption,.tx--title,.tx--title-lg,.tx--title-sm,.tx--strong,.tx--reading,.tx--figure){font:var(--text-body-touch)}
+[data-bp=narrow] .tx--strong,[data-bp=narrow] .lb{font:600 15px/22px var(--sans)}[data-bp=narrow] .tx--muted,[data-bp=narrow] .tx--small,[data-bp=narrow] .msg{font-size:13px;line-height:18px}
+[data-bp=narrow] .btn,[data-bp=narrow] .tg button,[data-bp=narrow] .sw,[data-bp=narrow] .disc>summary,[data-bp=narrow] .nv--row,[data-bp=narrow] .ol>*{min-height:var(--touch-target)}
+[data-bp=narrow] .btn--icon{width:var(--touch-target)}[data-bp=narrow] .inp{min-height:var(--touch-target);font-size:16px!important}[data-bp=narrow] .opt:not(.opt--bare){min-height:var(--touch-target);padding:10px var(--space-3)}[data-bp=narrow] .opt--bare{min-height:var(--touch-target);align-items:center}
+[data-bp=narrow] a.lk{display:inline-flex;align-items:center;min-height:var(--touch-target)}[data-bp=narrow] .sl input{height:var(--touch-target)}
+[data-bp=narrow] .grid--two{grid-template-columns:minmax(0,1fr)}[data-bp=narrow] .grid--figures{grid-template-columns:1fr 1fr}
+[data-bp=narrow] .ov--sheet .ov__box{width:100%;border:0}[data-bp=narrow] .ov--dialog{align-items:flex-end;padding:var(--space-2)}[data-bp=narrow] .ov--dialog .ov__box{padding:var(--space-4)}[data-bp=narrow] .dg__a .btn{width:100%}
+[data-bp=narrow] .lr{flex-wrap:wrap}[data-bp=narrow] .lr__t{flex:1 1 100%;order:1}[data-bp=narrow] .lr__a{order:2}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---------- Review bar: not part of the application ---------- */
+.shell{height:100%;display:flex;flex-direction:column}
+.rv{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#22252c;color:#fff;font:500 13px/20px var(--sans);position:relative;z-index:50}
+.rv label{display:flex;align-items:center;gap:6px}.rv select,.rv button{font:500 13px/20px var(--sans);color:#fff;background:#383d48;border:1px solid #858d9c;border-radius:6px;min-height:32px;padding:0 8px;cursor:pointer}
+.rv>button{flex:none;white-space:nowrap}.rv .rv__s{flex:0 1 270px;width:100%}.rv__more{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rv__n{margin-left:auto;color:#c9ced8;font-weight:400}.rv button[aria-pressed=true]{background:#fff;color:#22252c}
+.rv :focus-visible{outline-color:#fff}
+.stage{flex:1;min-height:0;overflow:hidden;display:flex;justify-content:center;align-items:flex-start;background:#d5d8de}
+.stage>.app{flex:none;transform-origin:top center}
+.prop{display:flex;gap:10px;align-items:center;justify-content:center;background:#22252c;color:#fff;border-top:1px dashed #858d9c;font:500 13px/18px var(--sans);padding:6px 12px;text-align:center}.prop[hidden]{display:none}
+.show-mol [data-lib^="molecule"]{outline:2px dashed var(--status-waiting);outline-offset:2px}
+.rv__c{position:absolute;right:8px;top:calc(100% + 6px);width:min(440px,calc(100vw - 16px));max-height:70vh;overflow:auto;background:#22252c;border:1px solid #858d9c;border-radius:10px;padding:14px;display:grid;gap:12px}.rv__c a{color:#fff}.rv__c p,.rv__c ol{margin:0}.rv__c ol{padding-left:22px;display:grid;gap:10px;font-weight:400}
+@media(max-width:900px){.rv__more:not(.open){display:none}.rv__more.open{position:absolute;inset:100% 0 auto;background:#22252c;padding:12px;display:grid;grid-template-columns:1fr 1fr}.rv__more label{display:grid}.rv__n{display:none}.rv select,.rv button{min-height:44px;font-size:16px}}
+@media(min-width:901px){#rv-more{display:none}}
+</style>
+</head>
+<body>
+<div class="shell">
+<div class="rv" id="rv" role="region" aria-label="Outils de relecture (hors application)"></div>
+<div class="prop" id="prop" hidden></div>
+<div class="stage" id="stage"><div class="app" id="app" data-app></div></div>
+</div>
+<!-- Icons: redrawn from memory in the style of Lucide (lucide.dev, ISC licence). The build copies the original drawings with their notices. -->
+<script>
+'use strict';
+/* ---------- State and texts ---------- */
+const S={route:'board',back:'',mode:'normal',lang:'fr',theme:'auto',size:'auto',bp:'wide',panel:true,filter:'all',step:2,q:'',sel:0,open:{},form:{},err:{},menu:false,overlay:null,flash:null,mol:false};
+const REC={on:false,texts:new Map()};
+// t(French, English, values): a closed text of the interface. The inventory records the pairs of each screen.
+const t=(fr,en,v={})=>{if(REC.on)REC.texts.set(fr,en);return (S.lang==='fr'?fr:en).replace(/\{(\w+)\}/g,(_,k)=>v[k]??'')};
+// tr({fr,en}): sample content (requests, questions, summaries), not a text of the interface.
+const tr=x=>x==null?'':typeof x==='string'?x:x[S.lang];
+const esc=s=>{let r=String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);return S.lang==='fr'?r.replace(/ (?=[:;?!»%$](?!\w))/g,'\u00a0').replace(/« /g,'«\u00a0'):r};
+const at=o=>Object.entries(o).map(([k,v])=>v===false||v==null?'':v===true?` ${k}`:` ${k}="${esc(v)}"`).join('');
+const kid=k=>[k].flat(9).filter(x=>x!=null&&x!==false&&x!=='').join('');
+const el=(tag,cls,o,k)=>`<${tag} class="${cls}"${at(o)}>${kid(k)}</${tag}>`;
+const N=()=>S.bp==='narrow',W=()=>S.bp==='wide';
+
+/* ---------- Atoms: foundations ---------- */
+const Text=(s,v='body',o={})=>el(o.as||(v.startsWith('title')?'h2':'p'),`tx tx--${v}`,{id:o.id,lang:o.lang,'data-lib':'atom:Text'},esc(s));
+const DRAW={board:'M3 4h5v16H3zM10 4h5v10h-5zM17 4h4v13h-4z',inbox:'M22 12h-6l-2 3h-4l-2-3H2M5.5 5 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.500-7z',search:'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.300-4.300',more:'M5 12h.01M12 12h.01M19 12h.01',plus:'M12 5v14M5 12h14',x:'M18 6 6 18M6 6l12 12',check:'M20 6 9 17l-5-5',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',file:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5',layers:'M12 3 2 8l10 5 10-5zM2 13l10 5 10-5',clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2',sliders:'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M14 4v4M6 10v4M12 16v4',bell:'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0',user:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0',alert:'M12 3 2 20h20zM12 10v4M12 17h.01',lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',panel:'M3 4h18v16H3zM15 4v16',info:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 11v5M12 8h.01',chat:'M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z',stop:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9 9h6v6H9z'};
+const Icon=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" data-lib="atom:Icon"><path d="${DRAW[n]}"/></svg>`;
+const Stack=(k,g=3,o={})=>el(o.as||'div',`stack g${g}${o.grow?' grow':''}`,{'data-lib':'atom:Stack','aria-label':o.label,role:o.role},k);
+const Inline=(k,g=2,o={})=>el('div',`inline g${g}${o.wrap?' inline--wrap':''}${o.between?' inline--between':''}${o.top?' inline--top':''}`,{'data-lib':'atom:Inline'},k);
+const Grid=(k,kind)=>el('div',`grid grid--${kind}`,{'data-lib':'atom:Grid'},k);
+const ScrollArea=(k,label)=>el('div','scroll scroll--x',{'data-lib':'atom:ScrollArea',role:'group','aria-label':label,tabindex:0},k);
+const AppFrame=p=>p.bare?el('div','af--bare',{'data-lib':'atom:AppFrame'},el('main','stack grow',{id:'main',tabindex:-1},p.main)):el('div','af',{'data-lib':'atom:AppFrame'},[el('header','af__h',{},p.header),!N()&&el('nav','af__r',{'aria-label':t('Menu','Menu')},p.rail),el('main','af__m',{id:'main',tabindex:-1},Stack(p.main,4)),W()&&p.panel&&el('aside','af__p',{'aria-label':p.panelLabel},p.panel),!N()&&el('nav','af__d',{'aria-label':t('Demandes ouvertes','Open requests')},p.dock),el('nav','af__t',{'aria-label':t('Menu du téléphone','Phone menu')},p.tabs)]);
+/* ---------- Atoms: surfaces ---------- */
+const Card=(k,o={})=>el(o.to?'a':o.act?'button':'div',`card${o.tone?' card--'+o.tone:''}`,{'data-lib':'atom:Card',href:o.to&&'#'+o.to,'data-act':o.act,type:o.act&&'button','aria-label':o.label,role:o.role,id:o.id},k);
+const Overlay=(k,kind,label)=>el('div',`ov ov--${kind}`,{'data-lib':'atom:Overlay','data-act':'scrim'},el('div','ov__box',{role:'dialog','aria-modal':'true','aria-label':label,id:'overlay',tabindex:-1},k));
+const Disclosure=(id,head,k,open=true)=>el('details','disc',{'data-lib':'atom:Disclosure',id,open:S.open[id]??open},[`<summary>${Icon('right')}${kid(head)}</summary>`,k]);
+/* ---------- Atoms: actions ---------- */
+const Button=(label,v,act,o={})=>el('button',`btn btn--${v}${o.iconOnly?' btn--icon':''}${o.block?' btn--block':''}${o.find?' find':''}`,{'data-lib':'atom:Button',type:'button','data-act':o.off?null:act,'aria-disabled':o.off?'true':null,'aria-describedby':o.why,'aria-label':o.iconOnly?label:o.aria,'aria-expanded':o.expanded==null?null:String(o.expanded),id:o.id},[o.icon&&Icon(o.icon),!o.iconOnly&&`<span>${esc(label)}</span>`,o.keys&&Text(o.keys,'caption',{as:'span'})]);
+const Link=(label,to,o={})=>el('a',o.btn?`btn btn--${o.btn}${o.block?' btn--block':''}`:'lk',{'data-lib':'atom:Link',href:'#'+to,'aria-label':o.aria},[o.icon&&Icon(o.icon),esc(label)]);
+const Menu=(id,label,open,items)=>el('div','menu',{'data-lib':'atom:Menu'},[Button(label,'quiet','menu',{iconOnly:true,icon:'user',id,expanded:open}),open&&el('div','menu__list',{role:'group','aria-label':label},items)]);
+const ToggleGroup=(label,items)=>el('div','tg',{'data-lib':'atom:ToggleGroup',role:'group','aria-label':label},items.map(i=>`<button type="button" id="tg-${i.id}" data-act="${i.act}" aria-pressed="${i.on}">${esc(i.label)}${i.n==null?'':CounterBadge(i.n)}</button>`));
+/* ---------- Atoms: form ---------- */
+const Label=(s,id)=>`<label class="lb" for="${id}" data-lib="atom:Label">${esc(s)}</label>`;
+const FieldMessage=(s,id,bad)=>el('p',`msg${bad?' msg--error':''}`,{id,'data-lib':'atom:FieldMessage',role:bad?'alert':null},esc(s));
+const TextInput=(id,o={})=>{const v=S.form[id]??o.value??'',a={'data-lib':'atom:TextInput',id,'data-in':id,placeholder:o.ph,'aria-invalid':o.bad?'true':null,'aria-describedby':o.desc,'aria-label':o.label,role:o.role,'aria-controls':o.controls,'aria-expanded':o.role?'true':null,'aria-activedescendant':o.active,autocomplete:'off'};return o.lines?el('textarea','inp',{...a,rows:o.lines},esc(v)):`<input class="inp${o.bare?' inp--bare':''}" type="${o.type||'text'}"${at({...a,value:v})}>`};
+const Select=(id,value,opts,act)=>el('select','inp',{'data-lib':'atom:Select',id,'data-ch':act},opts.map(([v,l])=>`<option value="${v}"${v===value?' selected':''}>${esc(l)}</option>`));
+const Checkbox=(id,label,on,act)=>`<label class="opt opt--bare" data-lib="atom:Checkbox"><input type="checkbox" id="${id}" data-ch="${act}"${on?' checked':''}><span class="tx">${esc(label)}</span></label>`;
+const RadioGroup=(name,legend,value,opts,act,hide)=>el('fieldset','rg',{'data-lib':'atom:RadioGroup'},[`<legend class="${hide?'sr':'lb'}">${esc(legend)}</legend>`,opts.map(o=>`<label class="opt${o.off?' opt--off':''}"><input type="radio" name="${name}" id="${name}-${o.v}" value="${o.v}" data-ch="${act}"${o.v===value?' checked':''}${o.off?' disabled':''}><span class="stack">${Text(o.l,'strong',{as:'span'})}${o.h?Text(o.h,'muted',{as:'span'}):''}</span></label>`)]);
+const Switch=(id,label,on,act,hint)=>`<button type="button" class="sw" role="switch" id="${id}" aria-checked="${on}" data-act="${act}" data-lib="atom:Switch"><i></i><span class="stack">${Text(label,'body',{as:'span'})}${hint?Text(hint,'muted',{as:'span'}):''}</span></button>`;
+const Slider=(id,label,value,limit,names,act)=>`<div class="sl" data-lib="atom:Slider"><input type="range" id="${id}" min="0" max="2" step="1" value="${value}" aria-label="${esc(label)}" aria-valuetext="${esc(names[value])}" data-ch="${act}"><div class="sl__n" aria-hidden="true">${names.map((n,i)=>`<span class="${i===value?'is-on':i>limit?'is-off':''}">${esc(n)}</span>`).join('')}</div></div>`;
+/* ---------- Atoms: status, navigation, data, documents ---------- */
+const STATUS=()=>({done:t('Terminé','Done'),running:t('En cours','Running'),waiting:t('Vous attend','Waiting on you'),blocked:t('Bloqué','Blocked'),todo:t('Pas commencé','Not started')});
+const StatusBadge=(s,label)=>el('span',`st st--${s}`,{'data-lib':'atom:StatusBadge'},esc(label||STATUS()[s]));
+const CounterBadge=(n,tone,label)=>n?el('span',`cb${tone?' cb--'+tone:''}`,{'data-lib':'atom:CounterBadge'},[esc(n),label&&`<span class="sr">${esc(' '+label)}</span>`]):'';
+const SegmentBar=a=>`<span class="sb" aria-hidden="true" data-lib="atom:SegmentBar">${a.map(s=>`<i class="${s}"></i>`).join('')}</span>`;
+const Loading=(label,n=5)=>el('div','ld',{'data-lib':'atom:Loading',role:'status'},[Text(label,'quiet'),'<i></i>'.repeat(n)]);
+const NavItem=(label,kind,o)=>el(o.to?'a':'button',`nv nv--${kind}`,{'data-lib':'atom:NavItem',href:o.to&&'#'+o.to,type:o.to?null:'button','data-act':o.act,'aria-current':o.on?'page':null},[o.icon&&Icon(o.icon),o.status&&el('span',`st st--${o.status}`,{},`<span class="sr">${esc(STATUS()[o.status])}</span>`),`<span class="nv__l">${esc(label)}</span>`,CounterBadge(o.n,'waiting',t('à traiter','to handle'))]);
+const DetailList=(rows,stacked=N())=>el('dl',`dl${stacked?' dl--stacked':''}`,{'data-lib':'atom:DetailList'},rows.filter(Boolean).map(([k,v,raw])=>`<dt class="tx">${esc(k)}</dt><dd class="tx">${raw?v:esc(v)}</dd>`));
+const Table=(caption,cols,rows)=>`<table class="tb" data-lib="atom:Table"><caption class="sr">${esc(caption)}</caption><thead><tr>${cols.map(c=>`<th scope="col"${c.num?' class="num"':''}>${esc(c.l)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td${cols[i].num?' class="num"':''}>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const OptionList=(id,items,sel)=>el('div','ol',{'data-lib':'atom:OptionList',role:'listbox',id,'aria-label':t('Résultats','Results')},items.map((x,i)=>`<div role="option" id="${id}-${i}" aria-selected="${i===sel}" data-act="go:${x.to}">${Stack([Text(x.l,'body',{as:'span'}),x.m&&Text(x.m,'muted',{as:'span'})],1)}${Text(x.k,'muted',{as:'span'})}</div>`));
+const loc=()=>S.lang==='fr'?'fr-FR':'en-GB';
+const when=(iso,o={weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})=>new Intl.DateTimeFormat(loc(),o).format(new Date(iso)).replace(/, (?=\d\d:)/,' ');
+const span=(a,b)=>{const m=Math.round((new Date(b)-new Date(a))/6e4),d=Math.floor(m/1440),h=Math.floor(m%1440/60);return (d?`${d} ${t('j','d')}${h?` ${h} h`:''}`:h?`${h} h ${String(m%60).padStart(2,'0')}`:`${m} min`).replace(/ /g,'\u00a0')};
+const DateTime=(from,to,as='p')=>el(as,'tx tx--muted',{'data-lib':'atom:DateTime'},esc(!from?t('Pas commencé','Not started'):to?t('Du {a} au {b} · {d}','{a} to {b} · {d}',{a:when(from),b:when(to),d:span(from,to)}):t('Depuis le {a} · {d}','Since {a} · {d}',{a:when(from),d:span(from,NOW)})));
+const money=n=>new Intl.NumberFormat(loc(),{style:'currency',currency:'USD',currencyDisplay:'narrowSymbol'}).format(n);
+const DocumentView=(blocks,lang)=>el('article','dv',{'data-lib':'atom:DocumentView',lang},blocks.map(([k,v])=>k==='h'?Text(v,'title-sm',{as:'h3'}):k==='l'?`<ul>${v.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:Text(v,'reading')));
+const CodeView=(label,lines)=>el('pre','cv',{'data-lib':'atom:CodeView',tabindex:0,'aria-label':label},lines.map(l=>`<span class="${l[0]==='+'?'add':l[0]==='-'?'del':''}">${esc(l)}</span>`));
+
+/* ---------- Molecules: 9 of the 10 places. A molecule imports atoms only; k (content) is free. ---------- */
+const mol=(n,tag,cls,o,k)=>el(tag,cls,{'data-lib':'molecule:'+n,...o},k);
+const Field=(id,label,control,o={})=>mol('Field','div','fd',{},[Label(label,id),o.hint&&FieldMessage(o.hint,id+'-h'),control,S.err[id]&&FieldMessage(S.err[id],id+'-e',true)]);
+const Dialog=(title,k,actions)=>Overlay(mol('Dialog','div','dg',{},[Text(title,'title'),k,el('div','dg__a',{},actions)]),'dialog',title);
+const Steps=(label,items,chips)=>{const b=mol('Steps','ol',`sp${chips?' sp--chips':''}`,{'aria-label':label},items.map(i=>`<li><button type="button" id="${i.id}" data-act="${i.act}"${i.on?' aria-current="step"':''}>${chips?'':SegmentBar([i.status])}${Text(i.l,chips?'body':'strong',{as:'span'})}${i.status&&!i.plain?StatusBadge(i.status):''}${CounterBadge(i.n)}</button></li>`));return chips?ScrollArea(b,label):b};
+const ListRow=o=>mol('ListRow',o.as||'li','lr',{},[el('div','lr__t',{},[o.status&&StatusBadge(o.status,o.statusLabel),o.to?Link(o.title,o.to):Text(o.title,'body'),o.meta&&Text(o.meta,'muted'),o.time]),o.action&&el('div','lr__a',{},o.action)]);
+const List=(rows,label)=>Stack(rows,1,{as:'ul',label});
+const Notice=(tone,title,text,action,o={})=>mol('Notice','div',`nt nt--${tone}`,{role:o.live?'status':null,id:o.id},[Icon({info:'info',warn:'alert',bad:'stop',ok:'check'}[tone]),el('div','nt__t',{},[Text(title,'strong'),text&&Text(text),action&&Inline(action,2,{wrap:true})]),o.close&&Button(t('Fermer','Close'),'quiet',o.close,{iconOnly:true,icon:'x'})]);
+const EmptyState=(icon,title,text,action)=>mol('EmptyState','div','es',{},[Icon(icon),Text(title,'title-sm'),Text(text,'quiet'),action]);
+const DataTable=(caption,cols,rows)=>mol('DataTable','div','stack g3',{},N()?rows.map(r=>Card(DetailList(cols.map((c,i)=>[c.l,r[i],true]),false),{tone:'well'})):Table(caption,cols,rows));
+const SearchList=(id,items,ph)=>mol('SearchList','div','stack',{},[TextInput('q',{bare:true,type:'search',ph,label:ph,role:'combobox',controls:id,active:items.length?`${id}-${S.sel}`:null}),items.length?OptionList(id,items,S.sel):null]);
+const Section=(id,title,k,o={})=>mol('Section','section','sc',{},Disclosure(id,[Text(title,'title-sm',{as:'h2'}),CounterBadge(o.n,o.tone),o.action&&el('span','sc__a',{},o.action)],el('div','sc__b',{},k),o.open));
+</script>
+<!-- Sample data: all invented (a bookshop, no real person, address or amount). -->
+<script>
+'use strict';
+const NOW='2026-12-30T09:12',PROJECT='Librairie du Canal',USER='Camille';
+const x=(fr,en)=>({fr,en});
+// Eight stages; step = one of the four columns of the board.
+const STAGES=()=>[
+ [t('Conception','Design'),t('La factory décrit ce que vous voulez, puis vous validez.','The factory describes what you want, then you approve it.')],
+ [t('Découpage','Splitting'),t('La demande est coupée en petites parties, livrables une par une.','The request is cut into small parts, delivered one by one.')],
+ [t('Plan technique','Technical plan'),t('La factory choisit comment construire et ce qu\'elle peut réutiliser.','The factory chooses how to build and what it can reuse.')],
+ [t('Description détaillée','Detailed description'),t('Chaque partie reçoit une description précise et ses vérifications.','Each part gets a precise description and its checks.')],
+ [t('Construction','Building'),t('Les parties sont écrites et testées.','The parts are written and tested.')],
+ [t('Vérification finale','Final check'),t('Un second agent essaie de prendre le travail en défaut.','A second agent tries to find a fault in the work.')],
+ [t('Contrôles et intégration','Checks and merge'),t('Les contrôles automatiques passent, puis le travail rejoint le projet.','The automatic checks pass, then the work joins the project.')],
+ [t('Mise en ligne','Going online'),t('La nouveauté devient visible pour vos clients.','The change becomes visible to your customers.')]];
+const D='done',R='running',B='blocked',Y='waiting',O='todo';
+const REQS=[
+ {id:145,title:x('Retirer sa commande en boutique','Pick up an order in the shop'),stage:1,status:Y,from:'2026-12-30T08:20',cost:[0,.4],sum:x('Un client commande en ligne et vient chercher ses livres à la librairie.','A customer orders online and collects the books at the shop.'),now:x('Il reste un point à préciser avec vous.','One point is left to settle with you.')},
+ {id:147,title:x('Prévenir quand un livre est de retour','Tell customers when a book is back'),stage:1,status:Y,from:'2026-12-29T16:05',cost:[0,1.1],sum:x('Un client laisse son adresse sur un livre épuisé et reçoit un message quand il revient.','A customer leaves an address on a sold-out book and gets a message when it is back.'),now:x('Le projet est décrit. Il attend votre accord.','The plan is written. It waits for your approval.'),docs:['design-147']},
+ {id:144,title:x('Chercher un auteur plus vite','Find an author faster'),stage:3,status:R,from:'2026-12-29T10:30',cost:[6,1.8],sum:x('Les noms apparaissent dès les premières lettres.','Names appear from the first letters.'),now:x('La factory choisit comment construire.','The factory is choosing how to build.')},
+ {id:146,title:x('Afficher les avis des lecteurs','Show the readers\' reviews'),stage:2,status:R,from:'2026-12-29T21:40',cost:[9,.7],sum:x('Chaque fiche de livre montre les avis, du plus récent au plus ancien.','Each book page shows the reviews, newest first.'),now:x('La demande est en train d\'être découpée en parties.','The request is being cut into parts.')},
+ {id:142,title:x('Payer avec une carte cadeau','Pay with a gift card'),stage:5,status:B,from:'2026-12-28T09:10',cost:[14,11.2],sum:x('Un client saisit le code de sa carte cadeau et le montant est retiré du panier.','A customer types the code of a gift card and the amount is taken off the basket.'),now:x('La partie 4 est arrêtée : elle attend votre réponse. La partie 5 commence ensuite.','Part 4 is stopped: it waits for your answer. Part 5 starts after it.'),after:x('Votre réponse est partie. La partie 4 reprend.','Your answer is sent. Part 4 starts again.'),docs:['spec-142','change-142'],
+  parts:[[x('Reconnaître une carte cadeau valable','Recognise a valid gift card'),D,'2026-12-28T14:00','2026-12-28T17:25'],[x('Retirer le montant du panier','Take the amount off the basket'),D,'2026-12-28T17:30','2026-12-29T09:15'],[x('Garder le solde restant sur la carte','Keep the remaining balance on the card'),D,'2026-12-29T09:20','2026-12-29T15:40'],[x('Compléter avec un autre moyen de paiement','Pay the rest in another way'),B,'2026-12-29T15:45'],[x('Montrer la carte cadeau sur la facture','Show the gift card on the invoice'),O]],
+  work:[[0,'2 h 10',1,.8],[1,'0 h 25',.5,.4],[2,'0 h 40',1,.9],[3,'1 h 15',2.5,2.3],[4,'17 h 30',7,6.8],[5,'',1.5,0],[6,'',.5,0]]},
+ {id:139,title:x('Corriger l\'arrondi de la TVA','Fix the rounding of VAT'),stage:5,status:B,from:'2026-12-29T08:00',cost:[5,3.1],sum:x('Le total de la facture tombe juste, au centime près.','The total of the invoice is right, to the cent.'),now:x('Une règle du projet contredit la description. La factory ne choisit pas seule.','A rule of the project contradicts the description. The factory does not choose alone.'),after:x('Votre réponse est partie. La construction reprend.','Your answer is sent. Building starts again.'),parts:[[x('Calculer la TVA de chaque article','Compute the VAT of each item'),D,'2026-12-29T13:10','2026-12-29T16:20'],[x('Arrondir le total','Round the total'),B,'2026-12-29T16:25']]},
+ {id:143,title:x('Annoncer la fermeture des fêtes','Announce the holiday closing'),stage:5,status:R,from:'2026-12-29T14:00',cost:[3,1.4],sum:x('Un bandeau en haut du site donne les jours de fermeture.','A banner at the top of the site gives the closing days.'),now:x('La deuxième partie est en cours d\'écriture.','The second part is being written.'),parts:[[x('Afficher le bandeau','Show the banner'),D,'2026-12-29T19:00','2026-12-29T21:10'],[x('Choisir les dates depuis l\'administration','Choose the dates from the back office'),R,'2026-12-30T07:50']]},
+ {id:141,title:x('Exporter les ventes du mois','Export the sales of the month'),stage:6,status:R,from:'2026-12-27T10:00',cost:[8,7.6],sum:x('Un bouton prépare un tableau des ventes pour le comptable.','A button prepares a table of the sales for the accountant.'),now:x('Un second agent relit le travail.','A second agent is reviewing the work.'),parts:[[x('Rassembler les ventes','Gather the sales'),D,'2026-12-28T08:00','2026-12-28T13:00'],[x('Préparer le tableau','Prepare the table'),D,'2026-12-28T13:05','2026-12-29T11:30']]},
+ {id:138,title:x('Suivre son colis','Track a parcel'),stage:8,status:D,from:'2026-12-26T09:00',to:'2026-12-29T22:15',cost:[12,10.9],sum:x('Le client voit où se trouve son colis.','The customer sees where the parcel is.'),now:x('En ligne depuis hier soir.','Online since last night.'),parts:[[x('Lire l\'état du colis','Read the state of the parcel'),D,'2026-12-27T08:00','2026-12-28T10:00'],[x('Afficher le trajet','Show the route'),D,'2026-12-28T10:05','2026-12-29T18:00'],[x('Prévenir à chaque étape','Tell the customer at each step'),D,'2026-12-29T18:05','2026-12-29T21:30']]},
+ {id:136,title:x('Entrer plus vite dans son compte','Get into an account faster'),stage:8,status:D,from:'2026-12-24T11:00',to:'2026-12-30T06:40',cost:[7,7.4],sum:x('Le client reste connecté sur son appareil habituel.','The customer stays signed in on the usual device.'),now:x('En ligne depuis ce matin.','Online since this morning.'),parts:[[x('Reconnaître l\'appareil','Recognise the device'),D,'2026-12-26T09:00','2026-12-27T17:00'],[x('Laisser le choix au client','Let the customer choose'),D,'2026-12-29T08:00','2026-12-29T20:00']]}];
+const QUESTIONS=[
+ {id:'q1',req:142,stop:true,ask:x('Que proposer quand la carte cadeau ne couvre pas tout le panier ?','When the gift card does not cover the whole basket, what do we offer?'),why:x('La description ne le dit pas. Sans réponse, la partie 4 reste arrêtée.','The description does not say. Without an answer, part 4 stays stopped.'),opts:[[x('Payer le reste par carte bancaire','Pay the rest by bank card'),x('Le plus courant. Aucun travail en plus.','The most common choice. No extra work.')],[x('Refuser la carte cadeau','Refuse the gift card'),x('Plus simple, mais le client peut abandonner son panier.','Simpler, but the customer may give up the basket.')]]},
+ {id:'q2',req:139,stop:true,ask:x('Faut-il arrondir la TVA sur le total ou article par article ?','Do we round VAT on the total or item by item?'),why:x('Votre règle « Factures » dit : sur le total. La description de la demande dit : par article.','Your rule "Invoices" says: on the total. The description of the request says: item by item.'),opts:[[x('Sur le total, comme la règle','On the total, as the rule says'),x('Les anciennes factures ne changent pas.','The older invoices do not change.')],[x('Article par article','Item by item'),x('La règle « Factures » sera à modifier.','The rule "Invoices" will have to change.')]]},
+ {id:'q3',req:145,stop:false,ask:x('Combien de temps garde-t-on une commande mise de côté ?','How long do we keep an order that is set aside?'),why:x('C\'est le dernier point avant de décrire le projet.','It is the last point before the plan is written.'),opts:[[x('7 jours','7 days'),x('Votre délai actuel pour les réservations par téléphone.','Your present delay for bookings by phone.')],[x('3 jours','3 days'),x('Les livres reviennent plus vite en rayon.','The books go back on the shelves sooner.')]]}];
+const DECIDED=[
+ {id:'d1',req:142,on:'2026-12-29T09:20',t:x('Le code de la carte cadeau se saisit dans le panier, pas à l\'étape du paiement.','The gift card code is typed in the basket, not at the payment step.'),why:x('Le client voit le nouveau total plus tôt.','The customer sees the new total sooner.'),effect:x('Deux parties déjà faites seront reprises, soit environ une demi-journée.','Two finished parts will be done again, about half a day.')},
+ {id:'d2',req:138,on:'2026-12-29T20:10',t:x('Un client reçoit au plus un message de suivi par jour.','A customer gets at most one tracking message a day.'),why:x('Le transporteur envoie parfois cinq états le même jour.','The carrier sometimes sends five states on the same day.'),effect:x('Le suivi reste en ligne. Une correction sera préparée à côté.','Tracking stays online. A fix is prepared beside it.')},
+ {id:'d3',req:143,on:'2026-12-30T07:50',t:x('Le bandeau disparaît seul le lendemain de la réouverture.','The banner goes away by itself the day after reopening.'),why:x('Personne n\'aura à y penser.','Nobody will have to think of it.'),effect:x('La partie en cours s\'arrête et attend votre consigne.','The running part stops and waits for your instruction.')}];
+const ALERTS=[
+ {id:'a1',tone:'bad',on:'2026-12-30T03:18',t:x('Un agent a voulu lire un fichier interdit','An agent tried to read a forbidden file'),d:x('La lecture a été refusée et rien n\'est sorti. L\'agent a été arrêté.','The reading was refused and nothing got out. The agent was stopped.')},
+ {id:'a2',tone:'warn',on:'2026-12-30T06:00',t:x('Le code d\'accès au transporteur a plus de 90 jours','The access code of the carrier is more than 90 days old'),d:x('Créez-en un nouveau chez le transporteur, puis remplacez-le sur votre ordinateur.','Create a new one at the carrier, then replace it on your computer.')}];
+const DOCS={
+ 'spec-142':{req:142,on:'2026-12-28T13:40',title:x('Description : payer avec une carte cadeau','Description: pay with a gift card'),short:x('Description détaillée','Detailed description'),
+  sum:[['h',x('Ce que le client pourra faire','What the customer will be able to do')],['l',[x('Saisir le code de sa carte cadeau dans le panier.','Type the code of a gift card in the basket.'),x('Voir tout de suite le nouveau total.','See the new total at once.'),x('Garder sur sa carte la somme non dépensée.','Keep the unspent sum on the card.')]],['h',x('Ce qui n\'est pas prévu','What is not included')],['p',x('Acheter une carte cadeau en ligne. C\'est une autre demande, prévue dans la vague 3.','Buying a gift card online. That is another request, planned in wave 3.')]],
+  en:[['h','Rules'],['l',['R1. A gift card code has 16 characters and is checked on the server.','R2. The discount never exceeds the total of the basket.','R3. The remaining balance is written in the same transaction as the order.']],['h','Checks'],['l',['T1. An unknown code is refused with one generic message.','T2. A 50.00 card on a 32.40 basket leaves 17.60.','T3. Ten wrong codes in a row stop new tries for 15 minutes.']]]},
+ 'change-142':{req:142,on:'2026-12-29T15:40',title:x('Changement : garder le solde de la carte','Change: keep the balance of the card'),short:x('Dernier changement du code','Latest change of the code'),
+  sum:[['p',x('Quand le panier coûte moins que la carte, la différence reste sur la carte. Avant ce changement, elle était perdue.','When the basket costs less than the card, the difference stays on the card. Before this change it was lost.')],['p',x('Les 14 vérifications de cette partie passent.','The 14 checks of this part pass.')]],
+  files:[['src/basket/gift-card.ts',12,3,['  const used = Math.min(card.balance, basket.total);','- card.balance = 0;','+ card.balance = card.balance - used;','+ if (card.balance < 0) throw new BalanceError(card.id);','  return { ...basket, total: basket.total - used };']],['src/basket/gift-card.test.ts',21,0,['+ it("keeps what is left on the card", () => {','+   const card = giftCard(5000);','+   pay(basket(3240), card);','+   expect(card.balance).toBe(1760);','+ });']]]},
+ 'design-147':{req:147,on:'2026-12-30T08:55',title:x('Projet : prévenir quand un livre est de retour','Plan: tell customers when a book is back'),short:x('Projet à valider','Plan to approve'),
+  sum:[['h',x('Ce qui sera construit','What will be built')],['l',[x('Un bouton « Me prévenir » sur chaque livre épuisé.','A "Tell me" button on each sold-out book.'),x('Un seul message, le jour où le livre revient.','One message, on the day the book is back.'),x('Un lien dans le message pour ne plus rien recevoir.','A link in the message to stop receiving anything.')]],['h',x('Ce qui ne le sera pas','What will not be built')],['l',[x('L\'envoi par SMS.','Text messages.'),x('La réservation automatique du livre.','Booking the book automatically.')]],['h',x('Bon à savoir','Good to know')],['p',x('L\'adresse du client est effacée 30 jours après le message.','The address of the customer is erased 30 days after the message.')]],
+  en:[['h','Scope'],['l',['One subscription per customer and per book.','The message is sent once, then the subscription is closed.','The address is erased after 30 days.']],['h','Out of scope'],['l',['Text messages.','Automatic booking.']]]}};
+const WAVES=[
+ {id:'w1',n:1,title:x('Commander en ligne','Order online'),status:D,lots:[['1.1',x('Panier et compte','Basket and account'),D,'2026-12-01T09:00','2026-12-12T17:00',[]],['1.2',x('Livraison','Delivery'),D,'2026-12-12T17:10','2026-12-22T12:00',[]]]},
+ {id:'w2',n:2,title:x('Payer et suivre','Pay and track'),status:R,open:true,lots:[['2.1',x('Suivi et compte','Tracking and account'),D,'2026-12-24T11:00','2026-12-30T06:40',[138,136]],['2.2',x('Paiement et factures','Payment and invoices'),B,'2026-12-27T10:00',null,[142,139,141]],['2.3',x('Vie du site','Life of the site'),R,'2026-12-29T10:30',null,[143,144,146]],['2.4',x('Boutique','Shop'),O,null,null,[145,147]]]},
+ {id:'w3',n:3,title:x('Fidéliser les lecteurs','Keep the readers'),status:O,lots:[['3.1',x('Acheter une carte cadeau','Buy a gift card'),O,null,null,[]],['3.2',x('Listes de lecture','Reading lists'),O,null,null,[]]]}];
+const SESSIONS=[{id:'s1',t:x('Cet ordinateur · Safari','This computer · Safari'),m:x('Session en cours','Current session'),me:true},{id:'s2',t:x('Cet ordinateur · Firefox','This computer · Firefox'),m:x('Dernière activité hier à 18:40','Last active yesterday at 18:40')}];
+const PERIODS={visit:'2026-12-29T18:40',day:'2026-12-29T09:12',week:'2026-12-23T09:12'};
+const COST={visit:[[136,2,2.3],[138,3,2.6],[141,2,1.9],[142,1,.9],[143,3,1.4],[146,1,.7]],day:[[136,3,3.4],[138,5,4.2],[139,4,3.1],[141,4,3.7],[142,4,3.6],[143,3,1.4],[144,2,1.8],[146,1,.7],[147,1,1.1]],week:REQS.map(r=>[r.id,r.cost[0],r.cost[1]]).filter(r=>r[1])};
+</script>
+<!-- Screens: compositions of the application. No style here: the library gives all of it. -->
+<script>
+'use strict';
+Object.assign(S,{ans:{},val:null,con:{},seen:{},ended:{},stage:null,period:'visit',dock:[142,139,147],reread:false,ch:{2:'A',3:'A',4:'A',5:'A',6:'A',7:'A',8:'A',9:'A'}});
+const NAV=[],ROUTES={},DIALOGS={},EXT={requestTop:[],away:[],account:[]};
+const B2=n=>S.ch[n]==='B';
+/* ---------- What the state says ---------- */
+const req=id=>REQS.find(r=>r.id==id),parse=r=>{const m=/^([a-z]+)-?(.*)$/.exec(r)||[];return {n:m[1],a:m[2]}};
+const off=()=>S.mode==='offline'||S.mode==='stopped';
+const sent=q=>!!S.ans[q.id]?.sent,openQ=()=>QUESTIONS.filter(q=>!sent(q)),qOf=r=>QUESTIONS.find(q=>q.req===r.id);
+const stageOf=r=>r.id===147&&S.val==='yes'?2:r.stage;
+const statusOf=r=>{const q=qOf(r);return q&&sent(q)||r.id===147&&S.val?'running':r.status};
+const nowOf=r=>r.id===147&&S.val?(S.val==='yes'?t('Vous avez validé. La demande est en train d\'être découpée.','You approved it. The request is being cut into parts.'):t('Vos remarques sont parties. La factory reprend le projet.','Your remarks are sent. The factory is reworking the plan.')):tr(r.after&&sent(qOf(r))?r.after:qOf(r)&&sent(qOf(r))?x('Votre réponse est partie. La factory écrit le projet.','Your answer is sent. The factory is writing the plan.'):r.now);
+const partStatus=(r,p)=>p[1]==='blocked'?statusOf(r):p[1];
+const stepOf=r=>r.to?3:stageOf(r)===1?0:stageOf(r)<5?1:B2(2)&&stageOf(r)>5?3:2;
+const waiting=r=>['blocked','waiting'].includes(statusOf(r));
+const alerts=()=>ALERTS.filter(a=>!S.seen[a.id]);
+const todo=()=>openQ().length+(S.val?0:1)+alerts().length;
+const STEPS4=()=>[[t('À préciser','To settle'),t('La factory écrit le projet avec vous.','The factory writes the plan with you.')],[t('En préparation','In preparation'),t('Découpage, plan technique, description détaillée.','Splitting, technical plan, detailed description.')],[t('En construction','Being built'),B2(2)?t('Les parties sont écrites et testées.','The parts are written and tested.'):t('Construction, vérifications, mise en ligne.','Building, checks, going online.')],[t('Terminé','Done'),B2(2)?t('Vérifications en cours, ou déjà en ligne.','Checks running, or already online.'):t('En ligne, visible par vos clients.','Online, visible to your customers.')]];
+/* ---------- Small shared compositions ---------- */
+const Act=(label,v,act,o={})=>Button(label,v,act,{...o,off:o.off||off(),why:off()?'why-off':o.why});
+const idText=id=>B2(5)?'':Text('REQ-'+id,'caption',{as:'span'});
+const progress=r=>{if(r.parts&&stageOf(r)===5){const d=r.parts.filter(p=>p[1]==='done').length;return [r.parts.map(p=>partStatus(r,p)),t('Parties faites : {a} sur {b}','Parts done: {a} of {b}',{a:d,b:r.parts.length})]}
+ const s=stepOf(r),first=[1,2,5][s],n=[1,3,4][s];if(r.to||n===1)return null;const k=stageOf(r)-first;return [Array.from({length:n},(_,i)=>i<k?'done':i===k?statusOf(r):''),STAGES()[stageOf(r)-1][0]+' · '+t('étape {a} sur {b}','step {a} of {b}',{a:k+1,b:n})]};
+const RequestCard=r=>{const p=progress(r);return Card([Inline([StatusBadge(statusOf(r)),idText(r.id)],2,{between:true}),Text(tr(r.title),'strong',{as:'h3'}),p&&Stack([SegmentBar(p[0]),Text(p[1],'small')],1),waiting(r)&&Text(nowOf(r),'small'),DateTime(r.from,r.to),B2(8)&&Text(money(r.cost[1]),'muted')],{to:'request-'+r.id})};
+const QuestionCard=(q,o={})=>{const a=S.ans[q.id],r=req(q.req),head=[Inline([StatusBadge(q.stop?'blocked':'waiting',q.stop?t('Bloque la demande','Stops the request'):t('À préciser','To settle')),!o.here&&Link(tr(r.title),'request-'+r.id)],2,{wrap:true}),Text(tr(q.ask),'title-sm',{as:'h3'})];
+ if(a)return Card([...head,a.sent?Notice('ok',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('Envoyée. Le travail reprend.','Sent. The work starts again.'),Act(t('Changer ma réponse','Change my answer'),'quiet','undo:'+q.id,{id:'undo-'+q.id}),{live:true}):Notice('info',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('Elle part dans 10 secondes.','It leaves in 10 seconds.'),[Act(t('Annuler','Cancel'),'secondary','undo:'+q.id,{id:'undo-'+q.id}),Act(t('Envoyer maintenant','Send now'),'quiet','sendnow:'+q.id)],{live:true})]);
+ const other=Disclosure('other-'+q.id,Text(t('Répondre autre chose','Answer something else'),'body',{as:'span'}),Stack([Field('txt-'+q.id,t('Votre réponse','Your answer'),TextInput('txt-'+q.id,{lines:3,bad:S.err['txt-'+q.id],desc:'txt-'+q.id+'-e'})),Act(t('Envoyer ma réponse','Send my answer'),'secondary','answer:'+q.id+'.txt',{block:N()})],2),false);
+ const pick=S.form['pick-'+q.id]??'0';
+ return Card([...head,Text(tr(q.why),'quiet'),B2(6)?Stack([RadioGroup('pick-'+q.id,t('Votre choix','Your choice'),pick,q.opts.map(([l,h],i)=>({v:String(i),l:tr(l)+(i?'':' · '+t('recommandé','recommended')),h:tr(h)})),'pick:'+q.id,true),Act(t('Confirmer ma réponse','Confirm my answer'),'primary','confirm:'+q.id,{block:true})],3):Stack(q.opts.map(([l,h],i)=>Stack([Act(tr(l),i?'secondary':'primary',`answer:${q.id}.${i}`,{block:true,id:`${q.id}-${i}`}),Text((i?'':t('Recommandé.','Recommended.')+' ')+tr(h),'muted')],1)),3),other])};
+const DecidedRow=(d,o={})=>ListRow({title:tr(d.t),status:S.con[d.id]?'waiting':null,statusLabel:t('Contesté','Contested'),meta:S.con[d.id]?t('La factory prépare une autre solution.','The factory is preparing another solution.'):tr(d.why),time:Text((o.here?'':tr(req(d.req).title)+' · ')+when(d.on),'muted'),action:S.con[d.id]?Act(t('Annuler','Cancel'),'quiet','uncontest:'+d.id,{id:'c-'+d.id,aria:t('Annuler la contestation','Cancel the objection')}):Act(t('Contester','Object'),'secondary','dialog:contest.'+d.id,{id:'c-'+d.id})});
+const DocRow=id=>ListRow({title:tr(DOCS[id].short),to:'doc-'+id,meta:when(DOCS[id].on)});
+const RequestRow=r=>ListRow({title:tr(r.title),to:'request-'+r.id,status:statusOf(r),meta:nowOf(r),time:DateTime(r.from,r.to)});
+const Costs=(caption,rows)=>DataTable(caption,[{l:t('Demande','Request')},{l:t('Prévu','Planned'),num:true},{l:t('Réel','Actual'),num:true}],[...rows.map(([id,p,c])=>[Link(tr(req(id).title),'request-'+id),p?money(p):'–',money(c)]),[Text(t('Total','Total'),'strong'),money(rows.reduce((s,r)=>s+r[1],0)),Text(money(rows.reduce((s,r)=>s+r[2],0)),'strong')]]);
+const flash=()=>S.flash&&Notice('ok',S.flash[0],S.flash[1],null,{close:'unflash',live:true});
+/* ---------- Page: title, then content or one of the states ---------- */
+const StateNotice=()=>S.mode==='offline'?Notice('warn',t('Connexion perdue','Connection lost'),t('Vous voyez l\'état de 09:12. Vous pouvez lire, mais pas répondre. La page se reconnecte seule.','You see the state of 09:12. You can read, but not answer. The page reconnects by itself.'),null,{id:'why-off',live:true}):Notice('warn',t('La factory est arrêtée','The factory is stopped'),t('Rien n\'avance et vos réponses ne partent pas. Pour la relancer, ouvrez l\'icône Factory sur votre ordinateur.','Nothing moves forward and your answers are not sent. To start it again, open the Factory icon on your computer.'),null,{id:'why-off',live:true});
+const Page=p=>{const head=Stack([p.back&&Link(p.back[0],p.back[1],{icon:'left'}),Inline([Text(p.title,'title-lg',{as:'h1'}),p.side],3,{between:true,wrap:true}),p.sub&&Text(p.sub,'quiet')],1);
+ if(S.mode==='loading')return [head,Loading(t('Chargement…','Loading…'),7)];
+ if(S.mode==='error')return [head,Notice('bad',t('Cette page n\'a pas pu s\'afficher','This page could not be shown'),t('Votre travail n\'est pas perdu. Réessayez dans un instant. Si cela continue, donnez ce code : {c}.','Your work is not lost. Try again in a moment. If it goes on, give this code: {c}.',{c:'E-7F3K'}),Button(t('Réessayer','Try again'),'secondary','mode:normal'),{live:true})];
+ if(S.mode==='empty'&&p.empty)return [head,EmptyState(...p.empty)];
+ return [off()&&StateNotice(),head,flash(),...[p.k].flat()]};
+const NewButton=(v='primary')=>Link(t('Nouvelle demande','New request'),'new',{btn:v,icon:'plus'});
+/* ---------- Frame ---------- */
+NAV.push({id:'board',icon:'board',l:()=>t('Tableau','Board')},{id:'inbox',icon:'inbox',l:()=>t('À traiter','To handle'),n:todo},{id:'away',icon:'clock',l:()=>t('Résumé','Summary')},{id:'plan',icon:'layers',l:()=>t('Plan','Plan')},{id:'account',icon:'user',l:()=>t('Compte','Account')});
+const nav=()=>NAV.filter(i=>!(i.id==='plan'&&B2(9)));
+const PARENT={request:'board',new:'board',validate:'inbox',doc:'board'};
+const FactoryState=()=>S.mode==='offline'?StatusBadge('todo',t('Connexion perdue','Connection lost')):S.mode==='stopped'?StatusBadge('blocked',t('Factory arrêtée','Factory stopped')):StatusBadge('running',t('La factory travaille','The factory is working'));
+const ContextPanel=(n,a)=>{const r=n==='request'&&req(a),d=DECIDED.filter(d=>!r||d.req===r.id),q=r?QUESTIONS.filter(q=>q.req===r.id):openQ().filter(q=>q.stop).slice(0,1),rest=todo()-(q.length&&!r?1:0),inPage=r&&!W();
+ return Stack([Text(r?t('Cette demande','This request'):t('En ce moment','Right now'),'title-sm'),!inPage&&q.map(q=>QuestionCard(q,{here:!!r})),!r&&(rest?Link(t('Voir les autres points à traiter ({n})','See the other points to handle ({n})',{n:rest}),'inbox'):Text(t('Rien ne vous attend.','Nothing waits for you.'),'quiet')),r&&Stack([Text(t('Coût','Cost'),'strong',{as:'h3'}),Text(t('{a} sur {b} prévus','{a} of {b} planned',{a:money(r.cost[1]),b:r.cost[0]?money(r.cost[0]):'–'}))],1),d.length&&Stack([Text(t('Décidé sans vous','Decided without you'),'strong',{as:'h3'}),List(d.slice(0,r?9:2).map(d=>ListRow({title:tr(d.t),meta:when(d.on)})))],1),r&&r.docs&&Stack([Text(t('Documents','Documents'),'strong',{as:'h3'}),List(r.docs.map(DocRow))],1)],4)};
+const AccountMenu=()=>Menu('account-menu',t('Compte de {u}','Account of {u}',{u:USER}),S.menu,[NavItem(t('Compte et réglages','Account and settings'),'row',{to:'account',icon:'user'}),NavItem(t('Se déconnecter','Sign out'),'row',{act:'dialog:signout',icon:'x'})]);
+const Frame=(n,a,p)=>{const cur=PARENT[n]||n,canPanel=p.panel&&!N(),panelOn=canPanel&&W()&&S.panel;
+ return AppFrame({header:N()?[Stack([Text(PROJECT,'strong',{as:'span'}),FactoryState()],1,{grow:true}),n!=='new'&&Link('','new',{btn:'icon',icon:'plus',aria:t('Nouvelle demande','New request')}),AccountMenu()]:[Text(PROJECT,'title-sm',{as:'span'}),FactoryState(),Stack(Button(t('Rechercher','Search'),'secondary','dialog:search',{icon:'search',keys:'Ctrl K',find:true,id:'find'}),1,{grow:true}),n!=='new'&&NewButton(),canPanel&&Button(t('Panneau d\'informations','Information panel'),'quiet','panel',{iconOnly:true,icon:'panel',expanded:W()?S.panel:S.overlay?.k==='panel',id:'panel-btn'}),AccountMenu()],
+ rail:nav().map(i=>NavItem(i.l(),'row',{to:i.id,icon:i.icon,on:cur===i.id,n:i.n?.()})),panel:panelOn&&ContextPanel(n,a),panelLabel:t('Informations','Information'),
+ dock:[Text(t('Ouvertes','Open'),'caption',{as:'span'}),...S.dock.map(id=>NavItem(tr(req(id).title),'dock',{to:'request-'+id,status:statusOf(req(id)),on:n==='request'&&a==id}))],
+ tabs:[['inbox','inbox',t('À traiter','To handle'),todo()],['board','board',t('Tableau','Board')],['search','search',t('Rechercher','Search')],['more','more',t('Plus','More')]].map(([to,icon,l,c])=>NavItem(l,'tab',{to,icon,n:c,on:cur===to||to==='more'&&!['inbox','board','search'].includes(cur)})),main:Page(p)})};
+/* ---------- Screens ---------- */
+ROUTES.signin=()=>{const m={refused:['bad',t('Connexion impossible','Could not sign you in'),t('Vérifiez le compte choisi, puis réessayez. Si cela continue, demandez à la personne qui gère la factory.','Check the account you chose, then try again. If it goes on, ask the person who runs the factory.')],many:['warn',t('Trop d\'essais','Too many tries'),t('Attendez 15 minutes avant de réessayer.','Wait 15 minutes before you try again.')],ended:['info',t('Votre session est terminée','Your session has ended'),t('Reconnectez-vous pour reprendre où vous en étiez.','Sign in again to go on where you were.')]}[S.mode];
+ return Card(S.mode==='loading'?[Text('Factory','title-lg',{as:'h1'}),Loading(t('Connexion en cours…','Signing you in…'),2)]:[Stack([Text('Factory','title-lg',{as:'h1'}),Text(t('Connectez-vous pour suivre vos demandes et répondre aux questions.','Sign in to follow your requests and answer questions.'),'quiet')],1),m&&Notice(...m,null,{live:true}),Stack([Button(t('Continuer avec GitHub','Continue with GitHub'),'primary','signin',{block:true,off:S.mode==='many'}),Button(t('Continuer avec Google','Continue with Google'),'secondary','signin',{block:true,off:S.mode==='many'})],2),Text(t('La factory lit seulement votre nom et votre adresse e-mail. Elle ne voit jamais votre mot de passe.','The factory only reads your name and e-mail address. It never sees your password.'),'muted')],{tone:'sign'})};
+ROUTES.board=()=>{const f=r=>S.filter==='all'||(S.filter==='you'?waiting(r):statusOf(r)==='blocked'),cols=STEPS4().map(([l,h],i)=>({l,h,rs:REQS.filter(r=>stepOf(r)===i&&f(r))})),col=(c,i)=>Card([!N()&&Inline([Text(c.l,'title-sm'),CounterBadge(c.rs.length)],2),Text(c.h,'muted'),c.rs.length?c.rs.map(RequestCard):Text(t('Aucune demande ici.','No request here.'),'quiet')],{tone:'well'});
+ const n=REQS.filter(r=>r.to&&r.to>PERIODS.visit).length;
+ return {title:t('Tableau','Board'),panel:true,empty:['board',t('Aucune demande pour l\'instant','No request yet'),t('Décrivez ce que vous voulez avec vos mots. La factory pose ses questions, puis construit.','Describe what you want in your own words. The factory asks its questions, then builds.'),NewButton()],
+ k:[!S.seen.notice&&!B2(3)&&Notice('info',t('Depuis votre dernière visite. Demandes terminées : {a}. Demandes bloquées : {b}.','Since your last visit. Requests done: {a}. Requests blocked: {b}.',{a:n,b:REQS.filter(r=>statusOf(r)==='blocked').length}),null,Link(t('Lire le résumé','Read the summary'),'away'),{close:'seen:notice'}),
+ ToggleGroup(t('Filtrer','Filter'),[['all',t('Tout','All'),REQS.length],['you',t('À vous','Yours'),REQS.filter(waiting).length],['blocked',t('Bloqué','Blocked'),REQS.filter(r=>statusOf(r)==='blocked').length]].map(([id,label,n])=>({id,label,n,on:S.filter===id,act:'filter:'+id}))),
+ N()?[Steps(t('Étapes','Steps'),cols.map((c,i)=>({id:'step-'+i,l:c.l,n:c.rs.length,on:S.step===i,act:'step:'+i})),true),col(cols[S.step])]:ScrollArea(Grid(cols.map(col),'board'),t('Tableau des demandes','Board of requests'))]}};
+ROUTES.request=a=>{const r=req(a);if(!r)return ROUTES.missing();const cur=stageOf(r),sel=S.stage||cur,st=i=>r.to||i<cur?'done':i===cur?statusOf(r):'todo',q=qOf(r),dec=DECIDED.filter(d=>d.req===r.id),stages=STAGES();
+ return {title:tr(r.title),sub:tr(r.sum),panel:true,back:[t('Tableau','Board'),'board'],side:Inline([StatusBadge(statusOf(r)),idText(r.id)],2),
+ k:[DateTime(r.from,r.to),EXT.requestTop.map(f=>f(r)),r.id===147&&!S.val&&Notice('warn',t('Le projet attend votre accord','The plan waits for your approval'),t('Lisez ce qui sera construit, puis validez ou demandez un changement.','Read what will be built, then approve it or ask for a change.'),Link(t('Lire et décider','Read and decide'),'validate-147',{btn:'primary'})),q&&!(W()&&S.panel)&&QuestionCard(q,{here:true}),
+ Section('where',t('Où en est la demande','Where the request is'),[Text(nowOf(r)),Steps(t('Les huit étapes','The eight steps'),stages.map((s,i)=>({id:'stage-'+(i+1),l:s[0],status:st(i+1),on:sel===i+1,act:'stage:'+(i+1),plain:N()&&st(i+1)==='todo'})),N()),Stack([Text(t('Étape {n} sur 8 : {l}','Step {n} of 8: {l}',{n:sel,l:stages[sel-1][0]}),'strong'),Text(stages[sel-1][1],'quiet')],1)]),
+ r.parts?Section('parts',t('Parties','Parts'),List(r.parts.map(p=>ListRow({title:tr(p[0]),status:partStatus(r,p),time:p[2]&&DateTime(p[2],p[3])})),t('Parties','Parts')),{n:r.parts.length}):Section('parts',t('Parties','Parts'),Text(t('La demande n\'est pas encore découpée.','The request is not cut into parts yet.'),'quiet')),
+ dec.length&&Section('decided',t('Décidé sans vous','Decided without you'),List(dec.map(d=>DecidedRow(d,{here:true}))),{n:dec.length}),
+ r.docs&&Section('docs',t('Documents','Documents'),List(r.docs.map(DocRow)),{n:r.docs.length}),
+ Section('work',t('Temps et coût','Time and cost'),r.work?DataTable(t('Temps et coût par étape','Time and cost per step'),[{l:t('Étape','Step')},{l:t('Durée','Duration'),num:true},{l:t('Prévu','Planned'),num:true},{l:t('Réel','Actual'),num:true}],[...r.work.map(([i,d,p,c])=>[stages[i][0],d||'–',money(p),c?money(c):'–']),[Text(t('Total','Total'),'strong'),'',money(r.cost[0]),Text(money(r.cost[1]),'strong')]]):DetailList([[t('Prévu','Planned'),r.cost[0]?money(r.cost[0]):t('Connu après le découpage','Known after the splitting')],[t('Réel','Actual'),money(r.cost[1])]]),{open:!N()})]}};
+ROUTES.missing=()=>({title:t('Page introuvable','Page not found'),k:EmptyState('search',t('Cette page n\'existe pas ou plus','This page does not exist any more'),t('Le lien est peut-être ancien.','The link may be old.'),Link(t('Aller au tableau','Go to the board'),'board',{btn:'primary'}))});
+ROUTES.plan=()=>({title:t('Plan','Plan'),sub:t('Une vague réunit les demandes qui vont ensemble. Un lot est un morceau de la vague.','A wave groups the requests that belong together. A lot is a piece of the wave.'),panel:true,empty:['layers',t('Pas encore de plan','No plan yet'),t('Le plan apparaît dès que deux demandes doivent se suivre.','The plan appears as soon as two requests must follow each other.'),NewButton()],
+ k:[WAVES.map(w=>Section(w.id,t('Vague {n} : {l}','Wave {n}: {l}',{n:w.n,l:tr(w.title)}),[SegmentBar(w.lots.map(l=>l[2])),Text(t('Lots terminés : {a} sur {b}','Lots done: {a} of {b}',{a:w.lots.filter(l=>l[2]==='done').length,b:w.lots.length}),'small'),DataTable(tr(w.title),[{l:t('Lot','Lot')},{l:t('État','State')},{l:t('Demandes','Requests')},{l:t('Dates','Dates')}],w.lots.map(l=>[Text(l[0]+' · '+tr(l[1]),'body'),StatusBadge(l[2]),l[5].length?Stack(l[5].map(id=>Link(tr(req(id).title),'request-'+id)),1):Text(l[2]==='done'?t('Toutes en ligne','All online'):t('À écrire','To be written'),'muted'),DateTime(l[3],l[4])]))],{open:!!w.open,action:StatusBadge(w.status)})),
+ Section('openq',t('Questions ouvertes','Open questions'),openQ().length?List(openQ().map(q=>ListRow({title:tr(q.ask),to:'inbox',meta:tr(req(q.req).title)}))):Text(t('Aucune question ouverte.','No open question.'),'quiet'),{n:openQ().length})]});
+ROUTES.inbox=()=>{const qs=QUESTIONS,al=alerts();
+ return {title:t('À traiter','To handle'),sub:t('Ce qui a besoin de vous, le plus urgent d\'abord.','What needs you, the most urgent first.'),empty:['check',t('Rien ne vous attend','Nothing waits for you'),t('La factory continue seule. Vous pouvez fermer cette page.','The factory goes on by itself. You can close this page.'),Link(t('Lire le résumé','Read the summary'),'away')],
+ k:[al.length&&Section('alerts',t('Alertes','Alerts'),al.map(a=>Notice(a.tone,tr(a.t),t('Le {d}. {x}','{d}. {x}',{d:when(a.on),x:tr(a.d)}),Act(t('J\'ai compris','Understood'),'secondary','seen:'+a.id,{id:'seen-'+a.id}))),{n:al.length,tone:'waiting'}),
+ Section('questions',t('Questions','Questions'),Grid(qs.map(q=>QuestionCard(q)),'two'),{n:openQ().length,tone:'waiting'}),
+ Section('approve',t('À valider','To approve'),S.val?Text(t('Rien à valider.','Nothing to approve.'),'quiet'):List([ListRow({title:tr(req(147).title),to:'validate-147',status:'waiting',meta:t('Projet écrit, environ 2 minutes de lecture','Plan written, about 2 minutes to read'),action:Link(t('Lire et décider','Read and decide'),'validate-147',{btn:'secondary'})})]),{n:S.val?0:1,tone:'waiting'}),
+ Section('decided',t('Décidé sans vous','Decided without you'),[Text(t('La factory a tranché ces points de détail. Vous pouvez les contester, même plus tard.','The factory settled these details. You can object to them, even later.'),'quiet'),List(DECIDED.map(d=>DecidedRow(d)))],{n:DECIDED.length})]}};
+const docBlocks=bs=>bs.map(([k,v])=>[k,Array.isArray(v)?v.map(tr):tr(v)]);
+ROUTES.validate=()=>{const d=DOCS['design-147'],ch=S.mode==='changed'&&!S.reread;
+ return {title:tr(req(147).title),sub:t('Projet écrit le {d}. Rien n\'est construit avant votre accord.','Plan written on {d}. Nothing is built before you approve.',{d:when(d.on)}),back:[t('À traiter','To handle'),'inbox'],
+ k:S.val?EmptyState('check',S.val==='yes'?t('Projet validé','Plan approved'):t('Remarques envoyées','Remarks sent'),nowOf(req(147)),Link(t('Voir la demande','See the request'),'request-147',{btn:'primary'})):[ch&&Notice('warn',t('Le projet a changé pendant votre lecture','The plan changed while you were reading'),t('Nouveau : l\'adresse du client est effacée après 30 jours, et non 90. Relisez avant de valider.','New: the address of the customer is erased after 30 days, not 90. Read it again before you approve.'),Button(t('J\'ai relu','I have read it again'),'secondary','reread'),{live:true,id:'why-changed'}),
+ Section('project',t('Le projet','The plan'),[DocumentView(docBlocks(d.sum),S.lang),Text(t('Coût prévu : {c}. Durée prévue : environ un jour et demi.','Planned cost: {c}. Planned time: about a day and a half.',{c:money(8)})),Link(t('Lire le texte complet','Read the full text'),'doc-design-147',{icon:'file'})]),
+ Inline([Act(t('Valider le projet','Approve the plan'),'primary','dialog:approve',{off:ch,why:ch?'why-changed':null,id:'approve',block:N()}),Act(t('Demander un changement','Ask for a change'),'secondary','dialog:change',{id:'change',block:N()})],2,{wrap:true})]}};
+ROUTES.new=()=>({title:t('Nouvelle demande','New request'),sub:t('Écrivez comme vous parlez. La factory pose ensuite ses questions.','Write as you speak. The factory asks its questions afterwards.'),back:[t('Tableau','Board'),'board'],
+ k:Stack([Field('what',t('Que voulez-vous ?','What do you want?'),TextInput('what',{lines:4,bad:S.err.what,desc:S.err.what?'what-e':'what-h'}),{hint:t('Exemple : « Je voudrais que les clients puissent offrir un livre. »','Example: "I would like customers to be able to offer a book."')}),
+ Field('why',t('Pourquoi ? (facultatif)','Why? (optional)'),TextInput('why',{lines:2,desc:'why-h'}),{hint:t('Ce que cela change pour vous ou pour vos clients.','What it changes for you or your customers.')}),
+ RadioGroup('type',t('De quoi s\'agit-il ?','What is it about?'),S.form.type||'none',[{v:'none',l:t('Je ne sais pas','I do not know'),h:t('La factory le détermine pour vous.','The factory works it out for you.')},{v:'new',l:t('Une nouveauté','Something new')},{v:'better',l:t('Une amélioration','An improvement')},{v:'bug',l:t('Un problème à corriger','A problem to fix')}],'form:type'),
+ Inline([Act(t('Envoyer la demande','Send the request'),'primary','create',{block:N()}),Link(t('Abandonner','Discard'),'board')],3,{wrap:true})],4)});
+ROUTES.away=()=>{const from=PERIODS[S.period],done=REQS.filter(r=>r.to&&r.to>from),bl=REQS.filter(r=>statusOf(r)==='blocked'),dec=DECIDED.filter(d=>d.on>from),c=COST[S.period],sum=i=>c.reduce((s,r)=>s+r[i],0),fig=(n,l)=>Card([Text(n,'figure'),Text(l,'muted')]);
+ return {title:t('Pendant votre absence','While you were away'),sub:t('Du {a} à maintenant.','From {a} to now.',{a:when(from)}),panel:false,side:Select('period',S.period,[['visit',t('Depuis ma dernière visite','Since my last visit')],['day',t('Depuis 24 heures','Last 24 hours')],['week',t('Depuis 7 jours','Last 7 days')]],'period'),
+ empty:['clock',t('Rien de nouveau','Nothing new'),t('Rien n\'a changé depuis votre dernière visite.','Nothing has changed since your last visit.'),Link(t('Aller au tableau','Go to the board'),'board')],
+ k:[todo()>0&&Notice('warn',t('Points qui vous attendent : {n}','Points that wait for you: {n}',{n:todo()}),null,Link(t('Les traiter','Handle them'),'inbox',{btn:'primary'})),Grid([fig(done.length,t('Demandes terminées','Requests done')),fig(bl.length,t('Demandes bloquées','Requests blocked')),fig(dec.length,t('Décisions prises sans vous','Decisions made without you')),fig(money(sum(2)),t('Dépensés, pour {p} prévus','Spent, {p} planned',{p:money(sum(1))}))],'figures'),
+ Section('a-done',t('Terminé','Done'),done.length?List(done.map(RequestRow)):Text(t('Aucune demande terminée.','No request done.'),'quiet'),{n:done.length}),Section('a-blocked',t('Bloqué','Blocked'),bl.length?List(bl.map(RequestRow)):Text(t('Rien n\'est bloqué.','Nothing is blocked.'),'quiet'),{n:bl.length}),
+ Section('a-decided',t('Décidé sans vous','Decided without you'),dec.length?List(dec.map(d=>DecidedRow(d))):Text(t('Aucune décision prise sans vous.','No decision made without you.'),'quiet'),{n:dec.length}),Section('a-cost',t('Coût','Cost'),Costs(t('Coût par demande','Cost per request'),c),{open:!N()}),EXT.away.map(f=>f())]}};
+ROUTES.account=()=>({title:t('Compte','Account'),k:[Section('me',t('Vous','You'),DetailList([[t('Nom','Name'),USER],[t('Connexion','Sign-in'),'GitHub · camille-demo'],[t('Adresse','Address'),'camille@example.com']])),
+ Section('look',t('Affichage','Display'),[Field('lang',t('Langue','Language'),Select('lang',S.lang,[['fr','Français'],['en','English']],'lang'),{hint:t('Les questions et les résumés suivent cette langue. Les documents de référence restent en anglais.','Questions and summaries follow this language. Reference documents stay in English.')}),Stack([Text(t('Couleurs','Colours'),'strong',{as:'h3'}),ToggleGroup(t('Couleurs','Colours'),[['auto',t('Comme l\'appareil','Same as the device')],['light',t('Clair','Light')],['dark',t('Sombre','Dark')]].map(([id,label])=>({id:'th-'+id,label,on:S.theme===id,act:'theme:'+id})))],1)]),
+ Section('sessions',t('Appareils connectés','Signed-in devices'),List(SESSIONS.filter(s=>!S.ended[s.id]).map(s=>ListRow({title:tr(s.t),meta:tr(s.m),action:!s.me&&Act(t('Déconnecter','Sign out'),'secondary','dialog:endsession.'+s.id,{id:'end-'+s.id})})))),EXT.account.map(f=>f()),B2(9)&&Section('dev',t('Pour les développeurs','For developers'),Link(t('Plan : vagues et lots','Plan: waves and lots'),'plan',{icon:'layers'})),Inline(Button(t('Se déconnecter','Sign out'),'secondary','dialog:signout',{id:'signout'}))]});
+ROUTES.more=()=>({title:t('Plus','More'),k:Card(nav().filter(i=>!['board','inbox'].includes(i.id)).map(i=>NavItem(i.l(),'row',{to:i.id,icon:i.icon})))});
+/* ---------- Search ---------- */
+const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const found=()=>{const q=plain(S.form.q||''),all=[...REQS.map(r=>({l:tr(r.title),m:STATUS()[statusOf(r)],k:B2(5)?t('Demande','Request'):'REQ-'+r.id,to:'request-'+r.id})),...nav().map(i=>({l:i.l(),k:t('Page','Page'),to:i.id})),...Object.keys(DOCS).map(d=>({l:tr(DOCS[d].title),k:t('Document','Document'),to:'doc-'+d}))];return q?all.filter(i=>plain(i.l+' '+i.k).includes(q)).slice(0,8):S.dock.map(id=>all.find(i=>i.to==='request-'+id)).concat(all.filter(i=>i.to==='new'))};
+const Search=()=>{const r=found();return [SearchList('results',r,t('Chercher une demande, une page, un document','Search a request, a page, a document')),!r.length&&EmptyState('search',t('Aucun résultat','No result'),t('Essayez un autre mot, ou créez la demande.','Try another word, or create the request.'),NewButton('secondary'))]};
+ROUTES.search=()=>({title:t('Rechercher','Search'),k:[Card(Search()),!S.form.q&&Text(t('Vos demandes ouvertes apparaissent d\'abord.','Your open requests come first.'),'muted')]});
+/* ---------- Reader ---------- */
+const Reader=id=>{const d=DOCS[id];return [Text(t('{a} · mis à jour le {d}','{a} · updated on {d}',{a:tr(req(d.req).title),d:when(d.on)}),'muted'),DocumentView(docBlocks(d.sum),S.lang),
+ d.en&&Section('ref-'+id,t('Texte de référence (en anglais)','Reference text'),[S.lang==='fr'&&Text(t('Les agents suivent ce texte. Le résumé au-dessus dit la même chose avec des mots simples.','Agents follow this text. The summary above says the same in plain words.'),'muted'),DocumentView(d.en,'en')],{open:false}),
+ d.files&&Section('files',t('Fichiers modifiés (pour les développeurs)','Changed files (for developers)'),d.files.map(([f,p,m,l])=>Stack([Inline([Text(f,'strong',{as:'h3'}),Text(t('{a} lignes ajoutées, {b} retirées','{a} lines added, {b} removed',{a:p,b:m}),'muted')],3,{wrap:true}),CodeView(f,l)],2)),{n:d.files.length,open:false}),
+ id==='design-147'&&!S.val&&Link(t('Revenir à la décision','Back to the decision'),'validate-147',{btn:'secondary'})]};
+ROUTES.doc=id=>DOCS[id]?{title:tr(DOCS[id].title),back:[tr(req(DOCS[id].req).title),'request-'+DOCS[id].req],k:Reader(id)}:ROUTES.missing();
+/* ---------- Dialogs ---------- */
+const cancel=()=>Button(t('Annuler','Cancel'),'secondary','close');
+DIALOGS.search=()=>Overlay(Search(),'search',t('Rechercher','Search'));
+DIALOGS.panel=()=>{const {n,a}=parse(S.route);return Overlay([Inline(Button(t('Fermer','Close'),'quiet','close',{icon:'x'})),ContextPanel(n,a)],'drawer',t('Informations','Information'))};
+DIALOGS.contest=id=>{const d=DECIDED.find(d=>d.id===id);return Dialog(t('Contester cette décision ?','Object to this decision?'),[Text(tr(d.t),'strong'),Stack([Text(t('Ce qui va se passer','What will happen'),'muted'),Text(tr(d.effect))],1),Field('reason',t('Que préférez-vous ?','What do you prefer?'),TextInput('reason',{lines:3,bad:S.err.reason,desc:S.err.reason&&'reason-e'}))],[cancel(),Act(t('Contester','Object'),'primary','contest:'+id)])};
+DIALOGS.approve=()=>Dialog(t('Valider ce projet ?','Approve this plan?'),[Text(t('La factory commence aussitôt. Coût prévu : {c}.','The factory starts at once. Planned cost: {c}.',{c:money(8)})),Text(t('Vous pourrez encore demander un changement, mais il faudra refaire une partie du travail.','You can still ask for a change later, but part of the work will be done again.'),'quiet')],[cancel(),Act(t('Valider le projet','Approve the plan'),'primary','approve:yes')]);
+DIALOGS.change=()=>Dialog(t('Demander un changement','Ask for a change'),[Field('remark',t('Que faut-il changer ?','What must change?'),TextInput('remark',{lines:4,bad:S.err.remark,desc:S.err.remark&&'remark-e'})),Text(t('La factory reprend le projet et vous le présente à nouveau.','The factory reworks the plan and shows it to you again.'),'quiet')],[cancel(),Act(t('Envoyer','Send'),'primary','approve:no')]);
+DIALOGS.endsession=id=>Dialog(t('Déconnecter cet appareil ?','Sign this device out?'),[Text(tr(SESSIONS.find(s=>s.id===id).t),'strong'),Text(t('Il faudra s\'y connecter à nouveau.','You will have to sign in on it again.'))],[cancel(),Button(t('Déconnecter','Sign out'),'primary','endsession:'+id)]);
+DIALOGS.signout=()=>Dialog(t('Se déconnecter ?','Sign out?'),Text(t('La factory continue son travail sans vous.','The factory goes on working without you.')),[cancel(),Button(t('Se déconnecter','Sign out'),'primary','signout')]);
+/* ---------- The whole application as one string ---------- */
+const App=()=>{const {n,a}=parse(S.route);if(n==='signin')return AppFrame({bare:true,main:ROUTES.signin()});
+ const sheet=n==='doc'&&DOCS[a]&&!B2(7),b=sheet?parse(S.back):{n,a},page=(ROUTES[b.n]||ROUTES.missing)(b.a),o=S.overlay;
+ return Frame(b.n,b.a,page)+(o?DIALOGS[o.k](o.a):sheet?Overlay(Stack([Inline([Text(tr(DOCS[a].title),'title',{as:'h1'}),Button(t('Fermer','Close'),'quiet','closedoc',{iconOnly:true,icon:'x',id:'doc-x'})],3,{between:true,top:true}),Reader(a)],4),'sheet',tr(DOCS[a].title)):'')};
+</script>
+<!-- PROPOSED: conversation, notifications, autonomy. Not decided by the user. Removing this one block removes the three screens and every way to reach them. -->
+<script id="proposed">
+'use strict';
+{
+const PROPOSED=['conversation','notifications','autonomy'];
+Object.assign(S,{talk:[],notify:'need',morning:false,quiet:true,profile:'balanced',level:{1:1,2:2,3:1,4:2,6:1,7:0}});
+window.isProposed=r=>PROPOSED.includes(parse(r).n);
+NAV.splice(-1,0,{id:'autonomy',icon:'sliders',l:()=>t('Autonomie','Autonomy')},{id:'notifications',icon:'bell',l:()=>t('Notifications','Notifications')});
+PARENT.conversation='board';
+EXT.requestTop.push(r=>r.id===145&&Notice('info',t('Vous pouvez en parler avec la factory','You can talk it over with the factory'),t('Précisez votre idée en quelques messages.','Settle your idea in a few messages.'),Link(t('Ouvrir la conversation','Open the conversation'),'conversation-145',{btn:'secondary',icon:'chat'})));
+const say=(who,text,k)=>Card([Text(who,'caption',{as:'h3'}),Text(text),k],{tone:who===USER?'soft':null});
+ROUTES.conversation=()=>{const F='Factory',a=S.ans.q3,known=[[t('Pour qui','For whom'),t('Les clients du site','Customers of the site')],[t('Paiement','Payment'),t('En ligne, avant le retrait','Online, before the pick-up')],[t('Prévenir le client','Tell the customer'),t('Un message quand la commande est prête','One message when the order is ready')],[t('Garde de la commande','Order kept for'),a?a.text:t('À préciser','To settle')]];
+ const talk=Stack([say(USER,t('Je voudrais que les gens commandent en ligne et passent prendre leurs livres.','I would like people to order online and come to pick up their books.')),say(F,t('Compris. Est-ce qu\'ils paient en ligne ou à la caisse ?','Understood. Do they pay online or at the till?')),say(USER,t('En ligne, c\'est plus simple.','Online, it is simpler.')),QuestionCard(QUESTIONS[2],{here:true}),...S.talk.map(m=>say(m.me?USER:F,m.me?m.text:t('C\'est noté. J\'ajoute ce point au projet, à droite ou en dessous.','Noted. I add this point to the plan, on the right or below.'))),
+ Field('msg',t('Votre message','Your message'),TextInput('msg',{lines:2,bad:S.err.msg,desc:S.err.msg&&'msg-e'})),Inline(Act(t('Envoyer','Send'),'primary','talk',{id:'talk',block:N()}))],3);
+ const plan=Section('draft',t('Ce que la factory a compris','What the factory understood'),[DetailList(known,true),...S.talk.filter(m=>m.me).map(m=>Text('+ '+m.text,'small')),a?Text(t('Tout est clair. Le projet vous sera présenté pour accord.','Everything is clear. The plan will be shown to you for approval.')):Text(t('Il reste un point à préciser.','One point is left to settle.'),'quiet')]);
+ return {title:tr(req(145).title),sub:t('Conversation pour préciser la demande.','Conversation to settle the request.'),back:[t('La demande','The request'),'request-145'],k:Grid([talk,plan],'two')}};
+ROUTES.notifications=()=>({title:t('Notifications','Notifications'),sub:t('Choisissez quand la factory peut vous déranger.','Choose when the factory may disturb you.'),k:Grid([Stack([
+ RadioGroup('notify',t('Me prévenir','Tell me'),S.notify,[{v:'need',l:t('Seulement si on a besoin de moi','Only when I am needed'),h:t('Une demande est bloquée, un projet est à valider, ou une alerte.','A request is blocked, a plan is to approve, or an alert.')},{v:'done',l:t('Aussi quand une demande est terminée','Also when a request is done')},{v:'none',l:t('Jamais','Never'),h:t('Vous verrez tout en ouvrant la factory.','You will see everything when you open the factory.')}],'set:notify'),
+ Switch('morning',t('Un résumé chaque matin à 8 h','A summary each morning at 8'),S.morning,'flip:morning'),Switch('quiet',t('Silence de 20 h à 8 h','Silence from 20:00 to 8:00'),S.quiet,'flip:quiet',t('Les alertes de sécurité passent quand même.','Security alerts still come through.'))],4),
+ Stack([Section('preview',t('Sur votre téléphone','On your phone'),S.notify==='none'?Text(t('Aucun message ne sera envoyé.','No message will be sent.'),'quiet'):[Card([Text(t('Factory · maintenant','Factory · now'),'caption'),Text(t('Une question attend votre réponse','A question waits for your answer'),'strong'),Text(t('Ouvrez la factory pour la lire.','Open the factory to read it.'))]),Text(t('Le message ne dit jamais de quoi il s\'agit : il passe par des services extérieurs.','The message never says what it is about: it goes through outside services.'),'muted')]),
+ Section('install',t('Recevoir les messages sur le téléphone','Get the messages on the phone'),[Text(t('1. Ouvrez cette page sur le téléphone.','1. Open this page on the phone.')),Text(t('2. Dans le menu Partager, choisissez « Sur l\'écran d\'accueil ».','2. In the Share menu, choose "Add to Home Screen".')),Text(t('3. Ouvrez l\'icône Factory et acceptez les notifications.','3. Open the Factory icon and accept the notifications.'))])],4)],'two')});
+const LEVELS=()=>[t('Me demander','Ask me'),t('Me prévenir','Tell me'),t('Faire seule','Do it alone')],LIMIT={1:2,2:2,3:2,4:2,6:1,7:0},PROFILE={careful:{1:0,2:0,3:0,4:0,6:0,7:0},balanced:{1:1,2:2,3:1,4:2,6:1,7:0},free:{1:2,2:2,3:2,4:2,6:1,7:0}};
+window.LIMIT=LIMIT;window.PROFILE=PROFILE;
+ROUTES.autonomy=()=>{const st=STAGES(),lv=LEVELS(),by=n=>Object.keys(S.level).filter(i=>S.level[i]===n).map(i=>st[i][0].toLowerCase()),alone=by(2),tell=by(1),ask=[st[0][0].toLowerCase(),...by(0)];
+ return {title:t('Autonomie','Autonomy'),sub:t('Ce que la factory peut faire sans vous attendre.','What the factory may do without waiting for you.'),k:[
+ Notice('info',t('Ce qui se passera sans vous','What will happen without you'),[alone.length&&t('Seule : {l}.','Alone: {l}.',{l:alone.join(', ')}),tell.length&&t('En vous prévenant : {l}.','Telling you: {l}.',{l:tell.join(', ')}),t('Après votre accord : {l}.','After your approval: {l}.',{l:ask.join(', ')})].filter(Boolean).join(' '),null,{live:true}),
+ RadioGroup('profile',t('Réglage général','General setting'),S.profile,[{v:'careful',l:t('Prudent','Careful'),h:t('Elle vous demande à chaque étape.','It asks you at each stage.')},{v:'balanced',l:t('Équilibré','Balanced'),h:t('Elle avance seule sur les détails et vous prévient des choix.','It moves alone on details and tells you about choices.')},{v:'free',l:t('Autonome','On its own'),h:t('Elle avance seule partout où elle l\'a mérité.','It moves alone wherever it has earned it.')},...(S.profile==='custom'?[{v:'custom',l:t('Personnalisé','Custom'),h:t('Vos propres réglages, étape par étape.','Your own settings, stage by stage.')}]:[])],'profile'),
+ Section('levels',t('Étape par étape','Stage by stage'),[ListRow({as:'div',title:st[0][0],meta:t('Toujours avec votre accord.','Always with your approval.'),action:Icon('lock')}),Grid(Object.keys(LIMIT).map(i=>Card([Text(st[i][0],'strong',{as:'h3'}),Slider('lv-'+i,st[i][0],S.level[i],LIMIT[i],lv,'level:'+i),LIMIT[i]<2&&Text(LIMIT[i]?t('« Faire seule » s\'ouvrira après 20 demandes sans erreur. Aujourd\'hui : 12.','"Do it alone" opens after 20 requests without error. Today: 12.'):t('Les autres positions s\'ouvriront après 10 mises en ligne sans retour en arrière. Aujourd\'hui : 4.','The other positions open after 10 releases without going back. Today: 4.'),'muted')])),'two'),ListRow({as:'div',title:st[5][0],meta:t('Toujours faite par un second agent. Elle ne peut pas être retirée.','Always done by a second agent. It cannot be removed.'),action:Icon('lock')})]),
+ Section('guards',t('Protections toujours actives','Protections that are always on'),List([t('Aucun agent ne lit vos mots de passe ni vos codes d\'accès.','No agent reads your passwords or access codes.'),t('Une dépense qui s\'emballe arrête le travail et vous prévient.','Spending that runs away stops the work and tells you.'),t('Rien n\'est supprimé pour toujours sans votre accord.','Nothing is deleted for ever without your approval.')].map(s=>ListRow({title:s,action:Icon('lock')}))))]}};
+}
+</script>
+<!-- Runtime of the mockup, then the review bar (not part of the application). -->
+<script>
+'use strict';
+const $=id=>document.getElementById(id),app=$('app');
+let lastRoute='',opener=null,timers={};
+const go=r=>{if(location.hash==='#'+r)route();else location.hash=r};
+function render(focus){
+ const a=document.activeElement,keep=focus||(app.contains(a)&&a.id),sel=a&&a.selectionStart!=null&&/text|search|textarea/.test(a.type)?[a.selectionStart,a.selectionEnd]:null,main=$('main'),top=lastRoute===S.route&&main?main.scrollTop:0,box=$('overlay'),btop=lastRoute===S.route&&box?box.scrollTop:0;
+ app.toggleAttribute('data-still',!!box);app.innerHTML=App();const chip=app.querySelector('.sp--chips [aria-current]');if(chip){const sc=chip.closest('.scroll');sc.scrollLeft=chip.offsetLeft-(sc.clientWidth-chip.offsetWidth)/2}const ov=app.querySelector('.ov');if(ov)[...app.children].forEach(c=>{if(c!==ov)c.inert=true});
+ if($('main'))$('main').scrollTop=top;if($('overlay'))$('overlay').scrollTop=btop;
+ const f=keep&&$(keep);if(f&&!f.closest('[inert]')){f.focus({preventScroll:!focus});if(sel&&f.setSelectionRange&&!focus)try{f.setSelectionRange(...sel)}catch{}}else if(ov)(ov.querySelector('input[type=search]')||$('overlay')).focus();
+ lastRoute=S.route;document.documentElement.lang=S.lang;app.dataset.theme=S.theme==='auto'?'':S.theme;if(S.theme==='auto')delete app.dataset.theme;app.classList.toggle('show-mol',S.mol);bar();
+}
+function route(){let r=location.hash.slice(1)||(B2(3)?'away':'board');const p=parse(r);if(p.n!=='doc')S.back=r;else if(!S.back)S.back='request-'+(DOCS[p.a]?.req||142);
+ if(p.n==='request'&&req(p.a)&&!S.dock.includes(+p.a))S.dock=[+p.a,...S.dock].slice(0,5);
+ const moved=r!==S.route;S.route=r;S.overlay=null;S.menu=false;if(moved){S.stage=null;S.err={};if(!STATES(p.n).some(s=>s[0]===S.mode))S.mode='normal'}
+ render();if(moved&&!app.querySelector('.ov'))$('main')?.focus({preventScroll:true});if(moved&&S.flash&&S.flash[2]!==r)S.flash=null}
+const close=()=>{const back=opener;S.overlay=null;opener=null;render(back)};
+const need=(id,msg)=>{if((S.form[id]||'').trim()){delete S.err[id];return true}S.err[id]=msg;render(id);return false};
+const answer=(q,text)=>{S.ans[q]={text};clearTimeout(timers[q]);timers[q]=setTimeout(()=>{if(S.ans[q]){S.ans[q].sent=true;render()}},1e4);render('undo-'+q)};
+const optText=(q,i)=>tr(QUESTIONS.find(k=>k.id===q).opts[i][0]);
+const ACT={
+ go:a=>go(a),menu:()=>{S.menu=!S.menu;render('account-menu')},panel:()=>{if(W()){S.panel=!S.panel;render()}else{opener='panel-btn';S.overlay={k:'panel'};render()}},
+ dialog:a=>{const [k,i]=a.split('.');opener=S.menu?'account-menu':document.activeElement?.id;S.menu=false;S.err={};if(k==='search'){S.form.q='';S.sel=0}S.overlay={k,a:i};render()},close,closedoc:()=>go(S.back||'board'),scrim:()=>S.overlay?close():go(S.back||'board'),
+ mode:a=>{S.mode=a;render()},filter:a=>{S.filter=a;render()},step:a=>{S.step=+a;render()},stage:a=>{S.stage=+a;render()},theme:a=>{S.theme=a;render()},unflash:()=>{S.flash=null;render('main')},seen:a=>{S.seen[a]=1;render('main')},reread:()=>{S.reread=true;render('approve')},
+ answer:a=>{const [q,i]=a.split('.');if(i!=='txt')return answer(q,optText(q,i));if(need('txt-'+q,t('Écrivez votre réponse avant de l\'envoyer.','Write your answer before you send it.')))answer(q,S.form['txt-'+q].trim())},confirm:q=>{S.ans[q]={text:optText(q,S.form['pick-'+q]??0),sent:true};render('undo-'+q)},
+ undo:q=>{clearTimeout(timers[q]);delete S.ans[q];render(q+'-0')},sendnow:q=>{clearTimeout(timers[q]);S.ans[q].sent=true;render('undo-'+q)},
+ contest:d=>{if(need('reason',t('Dites en quelques mots ce que vous préférez.','Say in a few words what you prefer.'))){S.con[d]=S.form.reason;S.form.reason='';close()}},uncontest:d=>{delete S.con[d];render('c-'+d)},
+ approve:v=>{if(v==='no'&&!need('remark',t('Dites ce qu\'il faut changer.','Say what must change.')))return;S.val=v;S.overlay=null;render('main')},
+ create:()=>{if(!need('what',t('Dites en une phrase ce que vous voulez.','Say in one sentence what you want.')))return;const w=S.form.what.trim(),title=w.length>60?w.slice(0,57)+'…':w,id=Math.max(...REQS.map(r=>r.id))+1;REQS.unshift({id,title,stage:1,status:'running',from:NOW,cost:[0,0],sum:w,now:x('La factory lit votre demande. Ses questions arrivent dans quelques minutes.','The factory is reading your request. Its questions come in a few minutes.')});S.form={};S.flash=[t('Demande envoyée','Request sent'),t('Vous pouvez fermer cette page.','You can close this page.'),'request-'+id];go('request-'+id)},
+ endsession:s=>{S.ended[s]=1;S.overlay=null;render('main')},signout:()=>{S.overlay=null;go('signin')},signin:()=>{S.mode='normal';go(B2(3)?'away':'board')},
+ flip:k=>{S[k]=!S[k];render()},talk:()=>{if(!need('msg',t('Écrivez un message avant de l\'envoyer.','Write a message before you send it.')))return;S.talk.push({me:1,text:S.form.msg.trim()},{});S.form.msg='';render('msg')}};
+const CH={lang:v=>S.lang=v,period:v=>S.period=v,pick:(v,q)=>S.form['pick-'+q]=v,form:(v,k)=>S.form[k]=v,set:(v,k)=>S[k]=v,profile:v=>{S.profile=v;if(PROFILE[v])S.level={...PROFILE[v]}},level:(v,i)=>{S.level[i]=Math.min(+v,LIMIT[i]);S.profile=Object.keys(PROFILE).find(p=>Object.keys(LIMIT).every(k=>PROFILE[p][k]===S.level[k]))||'custom'}};
+app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(S.menu&&!e.target.closest('.menu')){S.menu=false;render();return}if(!b)return;if(b.dataset.act==='scrim'&&e.target!==b)return;const [n,...a]=b.dataset.act.split(':');ACT[n]?.(a.join(':'))});
+app.addEventListener('change',e=>{const c=e.target.dataset.ch;if(!c)return;const [n,a]=c.split(':');CH[n](e.target.value,a);render(e.target.id)});
+app.addEventListener('input',e=>{const i=e.target.dataset.in;if(!i)return;S.form[i]=e.target.value;if(i==='q'){S.sel=0;render()}});
+app.addEventListener('toggle',e=>{if(e.target.id)S.open[e.target.id]=e.target.open},true);
+addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&S.route!=='signin'){e.preventDefault();N()?go('search'):ACT.dialog('search');return}
+ const ov=app.querySelector('.ov');
+ if(e.key==='Escape'){if(S.overlay)close();else if(ov)ACT.closedoc();else if(S.menu){S.menu=false;render('account-menu')}else if($('choices-box'))choices(false)}
+ if(e.target.id==='q'){const r=found();if(['ArrowDown','ArrowUp'].includes(e.key)&&r.length){e.preventDefault();S.sel=(S.sel+(e.key==='ArrowDown'?1:-1)+r.length)%r.length;render()}if(e.key==='Enter'&&r[S.sel])go(r[S.sel].to)}
+ if(e.key==='Tab'&&ov){const f=[...ov.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')].filter(n=>n.offsetParent),i=f.indexOf(document.activeElement);if(f.length&&(e.shiftKey?i<=0:i===f.length-1)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}});
+/* ---------- Review bar ---------- */
+const STATES=n=>n==='signin'?[['normal','Normal'],['loading','Connexion en cours'],['refused','Refusée'],['many','Trop d\'essais'],['ended','Session terminée']]:[['normal','Normal'],['loading','Chargement'],...(['board','inbox','away','plan'].includes(n)?[['empty','Vide']]:[]),['error','Erreur'],['offline','Connexion perdue'],['stopped','Factory arrêtée'],...(n==='validate'?[['changed','Projet modifié entre-temps']]:[])];
+const SCREENS=[['signin','Connexion'],['board','Tableau'],['request-142','Demande bloquée'],['request-138','Demande terminée'],['inbox','À traiter'],['validate-147','Valider un projet'],['new','Nouvelle demande'],['doc-spec-142','Lire un document'],['doc-change-142','Lire un changement'],['away','Pendant votre absence'],['plan','Plan : vagues et lots'],['account','Compte'],['search','Rechercher (téléphone)'],['more','Plus (téléphone)'],...(window.isProposed?[['conversation-145','Proposé : conversation'],['notifications','Proposé : notifications'],['autonomy','Proposé : autonomie']]:[])];
+const SIZES={auto:null,phone:[390,844],tablet:[1024,768],desk:[1440,900]};
+const CHOICES=[
+ [1,'La factory vous parle','Vous : « Votre réponse est partie. »','Tu : « Ta réponse est partie. »','inbox'],
+ [2,'Contrôles et mise en ligne dans le tableau','Dans « En construction » : « Terminé » veut dire en ligne','Dans « Terminé »','board'],
+ [3,'Page d\'ouverture','Le tableau, avec un message sur ce qui a changé','Le résumé de votre absence','board'],
+ [4,'Panneau d\'informations sur ordinateur','Ouvert','Fermé, un bouton l\'ouvre','board'],
+ [5,'Numéros des demandes (REQ-142)','Affichés en petit','Cachés','board'],
+ [6,'Répondre à une question','Un seul clic, puis 10 secondes pour annuler','Choisir, puis confirmer','inbox'],
+ [7,'Lire un document','Par-dessus la page','En pleine page','doc-spec-142'],
+ [8,'Coût','Dans la demande et le résumé seulement','Aussi sur les cartes du tableau','board'],
+ [9,'Page « Plan »','Dans le menu, pour tous','Rangée dans Compte, pour les développeurs','plan']];
+const opt=(v,l,c)=>`<option value="${v}"${v===c?' selected':''}>${esc(l)}</option>`;
+let shown=false,more=false;
+function choices(on){shown=on;bar();$('rv-choices').focus()}
+function bar(){const f=document.activeElement?.closest?.('#rv')&&document.activeElement.id,{n}=parse(S.route),box=$('choices-box')?.scrollTop||0;
+ $('rv').innerHTML=`<select class="rv__s" id="rv-screen" aria-label="Écran">${SCREENS.some(s=>s[0]===S.route)?'':opt(S.route,'Autre écran',S.route)}${SCREENS.map(s=>opt(s[0],s[1],S.route)).join('')}</select>
+ <button type="button" id="rv-choices" aria-expanded="${shown}">Vos choix</button><button type="button" id="rv-more" aria-expanded="${more}">Réglages</button>
+ <div class="rv__more${more?' open':''}"><label>État <select id="rv-mode">${STATES(n).map(s=>opt(s[0],s[1],S.mode)).join('')}</select></label><label>Taille <select id="rv-size">${opt('auto','Cet écran',S.size)}${opt('phone','Téléphone 390',S.size)}${opt('tablet','Tablette 1024',S.size)}${opt('desk','Ordinateur 1440',S.size)}</select></label><label>Couleurs <select id="rv-theme">${opt('auto','Automatique',S.theme)}${opt('light','Clair',S.theme)}${opt('dark','Sombre',S.theme)}</select></label><label>Langue <select id="rv-lang">${opt('fr','Français',S.lang)}${opt('en','English',S.lang)}</select></label><button type="button" id="rv-mol" aria-pressed="${S.mol}">Montrer les pièces</button></div>
+ <span class="rv__n">Maquette, données inventées</span>
+ ${shown?`<div class="rv__c" id="choices-box"><p>Neuf choix. A est recommandé ; appuyez pour voir l'autre version.</p><ol>${CHOICES.map(([i,q,a,b,r])=>`<li><b>${esc(q)}</b><br>A : ${esc(a)}<br>B : ${esc(b)}<br><a href="#${r}" data-see="1">Voir l'écran</a>${i===1?'':` <button type="button" id="ch-${i}A" data-choice="${i}A" aria-pressed="${S.ch[i]==='A'}">A</button> <button type="button" id="ch-${i}B" data-choice="${i}B" aria-pressed="${S.ch[i]==='B'}">B</button>`}</li>`).join('')}</ol><button type="button" id="rv-close">Fermer</button></div>`:''}`;
+ if($('choices-box'))$('choices-box').scrollTop=box;if(f)$(f)?.focus();
+ const p=window.isProposed?.(S.route);$('prop').hidden=!p;$('prop').textContent=p?'Écran proposé : vous n\'avez encore rien décidé à ce sujet. Il peut être retiré seul.':''}
+$('rv').addEventListener('change',e=>{const v=e.target.value,k=e.target.id.slice(3);if(k==='screen'){go(v);return}S[k]=v;if(k==='mode')S.reread=false;if(k==='size')fit();render()});
+$('rv').addEventListener('click',e=>{const b=e.target.closest('button'),see=e.target.closest('[data-see]');if(see){shown=false;setTimeout(bar);return}if(!b)return;if(b.dataset.choice){const [i,v]=b.dataset.choice;S.ch[i]=v;if(i==='4')S.panel=v==='A';render()}else if(b.id==='rv-choices'){more=false;choices(!shown)}else if(b.id==='rv-close')choices(false);else if(b.id==='rv-more'){shown=false;more=!more;bar()}else if(b.id==='rv-mol'){S.mol=!S.mol;render()}});
+function fit(){const s=SIZES[S.size],st=$('stage');if(!s){app.style.cssText='width:100%;height:100%';return}const k=Math.min(1,st.clientWidth/s[0],st.clientHeight/s[1]);app.style.cssText=`width:${s[0]}px;height:${s[1]}px;transform:scale(${k});margin:0 ${Math.min(0,(st.clientWidth-s[0])/2)}px`}
+const bpOf=w=>w<768?'narrow':w<1280?'medium':'wide';
+const ro=new ResizeObserver(()=>{fit();const b=bpOf(app.offsetWidth);if(b!==S.bp||app.dataset.bp!==b){S.bp=b;app.dataset.bp=b;render()}});
+const KEEP=['ans','val','con','seen','ended','form','lang','theme','size','ch','panel','dock','period','talk','notify','morning','quiet','profile','level','filter'];
+function start(d){if(d)for(const k of KEEP)if(k in d)S[k]=d[k];for(const q in S.ans)S.ans[q].sent=true;fit();S.bp=bpOf(app.offsetWidth);app.dataset.bp=S.bp;ro.observe(app);ro.observe($('stage'));addEventListener('hashchange',route);route()}
+window.claude?.hot?.snapshot?.(()=>Object.fromEntries(KEEP.map(k=>[k,S[k]])));
+if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
+</script>
+</body>
+</html>

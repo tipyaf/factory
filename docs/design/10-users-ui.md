@@ -40,6 +40,8 @@ One responsive web app (ADR-0050), installable as a PWA. Three layouts: wide (ra
 
 Principles, tokens and components: `docs/design-system/` (ADR-0051).
 
+Clickable mockups of the W4 screens, not validated yet: [`w4-mockups/`](w4-mockups/README.md).
+
 ## Design principles for 8 hours a day
 - **Perceived speed**: instant navigation (prefetching, cached data), live updates through SSE, optimistic feedback on every action.
 - **Efficiency**: keyboard shortcuts for every frequent action, command palette, resume where you left off.
