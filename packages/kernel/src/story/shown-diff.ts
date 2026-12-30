@@ -1,3 +1,5 @@
+import { alwaysCode } from "../check/check-scope.ts";
+
 interface DiffFile {
   /** As git writes it: in quotes when it holds a character that git escapes. */
   readonly path: string;
@@ -35,18 +37,17 @@ export interface ShownDiff {
   readonly missing: string;
 }
 
-const LAST = [
-  // The documents and the records of the factory.
-  /\.(?:md|mdx|txt)$/i, /^docs\//, /^\.factory\//,
-  // The tests of any package.
-  /(?:^|\/)(?:tests?|__tests__)\//, /\.(?:test|spec)\.[^/]+$/,
-];
+const TEST = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[^/]+$/;
+const DOCUMENT = /\.(?:md|mdx|txt)$|^docs\/|^\.factory\/(?:requests|state)\//i;
+const PLAIN_MODE = "100644";
 
 /** The turn of a file when not all fit: a source of the component, any other source, then documents, records and tests. */
-function turn(path: string, component: string | undefined): number {
-  const name = path.replace(/^"|"$/g, "");
-  if (LAST.some((pattern) => pattern.test(name))) return 2;
-  return component !== undefined && name.startsWith(`${component}/`) ? 0 : 1;
+function turn(quoted: string, component: string | undefined): number {
+  const path = quoted.replace(/^"|"$/g, "");
+  // As in the review of a pull request, what the agents obey is code whatever its extension: a playbook, a rule.
+  const isCode = alwaysCode({ path, oldMode: PLAIN_MODE, newMode: PLAIN_MODE }) !== undefined;
+  if (TEST.test(path) || (DOCUMENT.test(path) && !isCode)) return 2;
+  return component !== undefined && path.startsWith(`${component}/`) ? 0 : 1;
 }
 
 /**

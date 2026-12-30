@@ -59,16 +59,24 @@ describe("REQ-011/S-3 the review prompt", () => {
     const reviewPrompt = await loadReviewPrompt();
     // Each is over half of the limit: one alone fits.
     const long = (path: string): string => added(path, [`// ${path}`, "x".repeat(45_000)]);
+    /** The path of `paths` whose diff is in the prompt; every other one is named after it, with the file that holds its diff. */
     const shown = (paths: readonly string[]): string[] => {
       const [, diff = ""] = reviewPrompt({ ...INPUT, diff: paths.map(long).join("") }).split("## Diff of the story branch");
-      return paths.filter((path) => diff.includes(`+// ${path}\n`));
+      const [, left = ""] = diff.split("too long");
+      expect(left).toContain("`.fx/story.diff`");
+      const kept = paths.filter((path) => diff.includes(`+// ${path}\n`));
+      expect(paths.filter((path) => left.includes(`\n- ${path}\n`))).toEqual(paths.filter((path) => !kept.includes(path)));
+      return kept;
     };
     const [own, other] = ["packages/demo/src/pay.ts", "packages/core/src/sum.ts"];
     expect(shown([other, own])).toEqual([own]);
-    for (const path of ["CHANGELOG.md", "docs/kernel/schema.json", ".factory/state/gates.jsonl", "packages/core/test/sum.ts", "packages/core/src/sum.test.ts", "packages/demo/test/support/pay.ts"]) {
+    for (const path of ["CHANGELOG.md", "docs/kernel/schema.json", ".factory/state/gates.jsonl", "packages/core/test/sum.ts", "packages/core/src/sum.test.ts", "packages/demo/test/support/pay.ts", "packages/demo/test/fixtures/playbooks/a.md"]) {
       expect(shown([path, own]), path).toEqual([own]);
       expect(shown([path, other]), path).toEqual([other]);
     }
+    // What the agents or the kernel obey is a source, whatever its extension.
+    for (const path of ["packages/demo/playbooks/developer.md", "packages/demo/playbooks/prompts/green.md", ".factory/rules/TST-001.md", ".factory/project.yaml", "CLAUDE.md"]) expect(shown(["CHANGELOG.md", path]), path).toEqual([path]);
+    expect(shown([other, "packages/demo/playbooks/developer.md"])).toEqual(["packages/demo/playbooks/developer.md"]);
   });
 
   it.each([["a carriage return", "\r"], ["a line separator", "\u2028"]])("REQ-011/S-3/AC-1 %s in a line of code does not start another file", async (_, mark) => {
