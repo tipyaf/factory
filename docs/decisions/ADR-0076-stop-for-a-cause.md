@@ -64,13 +64,16 @@
     can be seen to end: such a command is reported after that number of looks, and the report says that no progress
     file exists.
 - Each of the two is reported once for one row of looks. A look that found no sign and could not read the processes
-  counts for neither number and reports nothing.
+  counts for neither number and reports nothing. A report holds the processes of the run: when the look that reaches the
+  number cannot read them, those of the last reading that worked, with the time of that reading; when no reading has
+  worked yet, the report waits for one.
 - A stop, and a signal to the watcher, end every process of the run that the watcher has seen, and their groups, by the
   rule of the kernel (`packages/kernel/src/engine/process.ts`). It reads the process table when the command starts, at
   each look and at least every 10 seconds. A process that left the group of the command, and whose parents all ended
   between two readings, is never seen and stays. A stop reads the table again after a reading that failed. When a process
   it has seen is still there, or the table stays unreadable, the watcher says so and the record holds it. Once a stop has
-  begun, no look is written and no report is added.
+  begun, no look is written and no report is added. A report whose facts were still being gathered is then named, on
+  stderr and in the entry of the stop, as not recorded.
 - The processes end before anything is written. A record that cannot be written is said on stderr and changes neither a
   stop nor the result of the command; a record that can be seen to be unusable is refused before the command starts.
 - A tool that gathers the facts is ended after 60 seconds, or 5 seconds after the command has ended: the report then says
@@ -118,9 +121,9 @@ Kept until a later request, or because it is what a test asserts or a wait on so
   - `packages/kernel/test/support`: `review-claude.ts` (20 s for the description), `review-run-cli.ts` (a script is
     killed after the seconds that its caller gives), `schedule-run.ts` and `fake-podman-program.ts` (a fixed number of
     looks).
-  - `scripts/test/integration`: `watch-run.test.ts` (the commands it watches end themselves after 30 s, the processes
-    they leave are `sleep 30`, its test file that hangs while imported gives up after 20 s, and its slow reader starts
-    after 1.5 s).
+  - `scripts/test/integration`: `watch-run.test.ts` (each command that it watches ends itself after 30 or 60 s at the
+    latest, the processes they leave are `sleep 30`, its stand-in for a tool that does not answer is `sleep 600`, its
+    test file that hangs while imported gives up after 20 s, and its slow reader starts after 1.5 s).
   - This list is not complete. To find the others:
     `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|poll|sleep|timeout" packages/*/test scripts/test`,
     then read each hit.
