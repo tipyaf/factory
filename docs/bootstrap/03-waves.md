@@ -289,7 +289,7 @@ The login lot opens the first TCP port ([ADR-0068](../decisions/ADR-0068-securit
 Also in W4, from [04-user-needs.md](04-user-needs.md): the live board (UN-3) with each item's start and end times (UN-18); adjustable autonomy with breaking-change migrations as a mandatory input (UN-14, P-16); the full intake agent (`docs/design/02-agents.md`; C-34; the minimal command that creates a request is in W3); question classification by script, recommended answers applied and traced, reminders (`docs/design/03-gates-questions.md`; C-36); the "while you were away" summary (C-37); knowledge import with conversion (C-38, W4 or W6); sprints and suggested reordering, not planned before W4 (P-41); product analytics computed in the factory (ADR-0044; C-39), to place or mark not planned at W4's specs. An idea to refine, not a decision: a tracking view of waves, lots and stories in the factory UI, at least in the dev section, computed from the plan and records (UN-27).
 ### Lots of W4 (proposed, 2026-12-30)
 
-Status: **accepted as a base by the orchestrator on 2026-12-30**, with P-W4-1 and the reading of checkpoint A3. The user decided P-W4-2 the same day. P-W4-3 and what is placed outside W4 stay proposals: the user answers. It cuts the content above into lots. The user decided on 2026-12-30 that the specs of W4 start before the close-out of W3; **no W4 build starts before `reviews/W3.md` is signed GO**. The table is written by hand: the ids of the requests are taken by the specs, and the lots enter `.factory/plan.yaml` then.
+Status: **accepted as a base by the orchestrator on 2026-12-30**, with P-W4-1 and the reading of checkpoint A3. The user decided P-W4-2 the same day. P-W4-3 and what is placed outside W4 stay proposals: the user answers. It cuts the content above into lots. The user decided on 2026-12-30 that the specs of W4 start before the close-out of W3; **no W4 build starts before `reviews/W3.md` is signed GO**. The first table is written by hand. A lot enters `.factory/plan.yaml` when its specs are accepted; the generated table after it then holds its requests, stories and estimate.
 
 Four points shape the cut. The first two are decided; the third changes an earlier text and waits for the user:
 - **P-W4-1, the interface writes through `fx`** (accepted by the orchestrator, 2026-12-30; it amends its own ruling R-A1-1). The core runs a closed list of `fx` commands (answer or contest a question, create a request, validate a design, change the autonomy), as `core service` already runs `fx schedule run`. The kernel stays the only writer and the files stay the truth, so the first screen that writes no longer waits for the switch of authority. The switch goes to W5, before Postgres, with row A2-L-2. Three conditions are part of the ruling. The tables that exist only in the database (sign-in, audit, push) are not a copy: lot 4.5 brings their backup, and `core` must never delete them with the copy. The interface writes in one checkout only, the one of the service: ids of questions are counted per checkout, so a question seen elsewhere is shown and not answered there. ADR-0062 is amended with it: audit events exist before the switch.
@@ -316,8 +316,8 @@ Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4
 | 4.2 | Make the factory able to build a screen: a probe of the browser in the sandbox, tests in `.tsx`, a stack profile for the interface, tests in a real browser at 390, 1024 and 1440 px, an empty application with its route table and its API client. The packages of ADR-0060 are pinned and installed by hand first | 4 | 4.0 for the list of packages only | 24 + 2 |
 | 4.3 | Build the library as code: the atoms, at most ten reusable molecules and the layout, the two themes, the texts in French and English, and the check that refuses any CSS in the application (UN-15, UN-29 closed texts) | 5 | 4.0, 4.2 | 30 + 2 |
 | 4.4 | Give the screens what they must show: the state of a lot and a request from plan to merge with start and end times (UN-18), titles, the text of questions and documents, the alerts and the costs, no full reset after a branch switch (A2-L-4), and a status that does not block the server (A2-L-5) | 6 | 3.8, 3.10 | 36 + 2 |
-| 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested (SEC-003 to SEC-007, 011, 015 for the event, 032, 033, 131, 132, 134). Two requests: [REQ-087](../../.factory/requests/REQ-087/request.md), the secrets and the trail, then [REQ-088](../../.factory/requests/REQ-088/request.md), the backup | 6 + 5 | REQ-087: —; REQ-088: REQ-087 | 66 + 4 |
-| 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, REQ-087 of 4.5, A3 first part; b: 4.3. No real account is made before a backup is set up (REQ-088) | 66 + 6 |
+| 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested. In the plan since its specs: lot 4.5a, [REQ-087](../../.factory/requests/REQ-087/request.md), the secrets and the trail, then lot 4.5b, [REQ-088](../../.factory/requests/REQ-088/request.md), the backup | table below | table below | table below |
+| 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, REQ-087 (4.5a), A3 first part; b: 4.3. No real account is made before a backup is set up (REQ-088) | 66 + 6 |
 | 4.7 | Give the interface its frame: the three layouts, the menu, the search, the open requests, the context panel | 4 | 4.1, 4.3, 4.4 | 24 + 2 |
 | 4.8 | Show live what is being done and what is blocked: the board, a request, the waves and lots (UN-3, UN-18, UN-27) | 5 | 4.1, 4.3, 4.4 | 30 + 2 |
 | 4.9 | Sort questions by script, apply the recommended answer when nothing important depends on it, let the person contest it, and remind them (C-36). Kernel, and the reader of these records in the core, which refuses an unknown record today (`rules/boundary.ts:273`). It also records who answered, lets a request be created while the scheduler runs, and lets a design be validated without a terminal, bound to the fingerprints of its gate | 6 | 3.8, 3.22 | 36 + 2 |
@@ -333,6 +333,15 @@ Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4
 | 4.19 | Prove the factory on a real Linux computer and hold its agents in containers there: the scheduler on Linux, rows N-42 and N-44, a verifier in a container, and section C of the [rehearsal](reviews/W3-install-rehearsal.md#c-what-stays-unproved) | 5 | 3.22, answer 10; its scheduler story: 4.9 | 30 + 2 |
 | 4.20 | Understand a request written in one's own words: its type, a duplicate, what is missing (the full intake agent of `docs/design/02-agents.md`). Kernel; the screen is the one of 4.11 | 4 | 4.9 | 24 + 2 |
 | 4.21 | Close-out: exit check and `reviews/W4.md` | 2 | all | 12 + 1 |
+
+Lots of W4 whose specs are accepted, generated from the plan:
+
+<!-- plan-table: W4 -->
+| Lot | Request | Stories | Depends on | Estimate (USD) |
+|---|---|---|---|---|
+| 4.5a | REQ-087 Keep secrets, and a trail of every sensitive action (SEC-003 to SEC-007, 011, 015 for the event, 131, 132). It adds the first tables that exist only in the database, and the command that makes the copy again without touching them. Lot 4.6a needs it. Its build waits for the signed GO of W3, as every W4 build | 6 | — | 36 + 2 |
+| 4.5b | REQ-088 An encrypted backup made each day, whose restore is tested (SEC-032, 033, 134). No real account is made in lot 4.6 before a backup is set up. By hand before the build: the package `age-encryption` 0.4.0 | 5 | 4.5a | 30 + 2 |
+<!-- /plan-table -->
 
 Estimates use the 6.0 USD a story measured in W3; the gates and the number of stories are guesses until the specs. A1 to A5 of the rehearsal are not here: they are lot 3.17. Lot 3.22 (several requests in parallel, REQ-083) was added to W3 by the user on 2026-12-30; its specs pull request adds it to the table of W3.
 
@@ -364,10 +373,10 @@ Estimates use the 6.0 USD a story measured in W3; the gates and the number of st
 
 - **Today, no build**: 4.0, the first part of A3 and the probe of 4.2; the specs of 4.2 and 4.5; the free parts of 4.4, 4.9, 4.19 and 4.20; 4.1.
 - **Step 1, on the GO of W3**: 4.2, 4.4, 4.5, 4.9, and the container and box stories of 4.19.
-- **Step 2**: 4.3 (after 4.2), 4.6a (after 4.2 and REQ-087 of 4.5), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
+- **Step 2**: 4.3 (after 4.2), 4.6a (after 4.2 and REQ-087, lot 4.5a), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
 - **Step 3**: 4.7, 4.8, 4.12 and 4.13 (after 4.3 and 4.4); the routes of 4.10 (after 4.6a); 4.6b (after 4.6a and 4.3).
 - **Step 4**: 4.11, 4.15 and 4.16 (after 4.10); 4.17 and 4.18 (after 4.6b). **Step 5**: 4.21.
-- A lot starts when its own dependencies are merged, not when a step ends. The longest chain is REQ-087 of 4.5, 4.6a, 4.6b, 4.18, 4.21, about 24 stories: the sign-in decides the length of W4, so REQ-087 and 4.6a get the first free places. REQ-088 is built beside 4.6a where they share no file.
+- A lot starts when its own dependencies are merged, not when a step ends. The longest chain is REQ-087 (4.5a), 4.6a, 4.6b, 4.18, 4.21, about 24 stories: the sign-in decides the length of W4, so REQ-087 and 4.6a get the first free places. REQ-088 is built beside 4.6a where they share no file.
 - Two lots may change `packages/kernel/src/loop` at the same time when they share no file (user, 2026-12-30: what shares no file starts). In W4 this replaces the W3 rule "never two lots in that folder". The specs of 4.2, 4.9, 4.14, 4.19 and 4.20 list their files; two stories with a common file wait for each other.
 
 Why each dependency stays:
@@ -381,8 +390,8 @@ Why each dependency stays:
 | views on 4.1 | a screen is built from a design that the user validated |
 | 4.4 on 3.8 and 3.10 | they change the state files and the record of the merge that it reads |
 | 4.7, 4.8, 4.12, 4.13 on 4.4 | they show titles, states and texts that no route serves today |
-| 4.6a on REQ-087 (4.5) | the sign-in brings the first secrets, and its events go into the audit trail |
-| the first real account of 4.6 on REQ-088 (4.5) | an account exists only in the database: it must not be lost with the disk |
+| 4.6a on REQ-087 (4.5a) | the sign-in brings the first secrets, and its events go into the audit trail |
+| the first real account of 4.6 on REQ-088 (4.5b) | an account exists only in the database: it must not be lost with the disk |
 | 4.6a on 4.2 | the port serves the files of the application |
 | 4.6b on 4.3 | the list of sessions is a screen |
 | the routes of 4.10 on 4.6a | no route writes before a real login (condition of A2) |
