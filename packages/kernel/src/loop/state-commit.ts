@@ -9,7 +9,7 @@ import type { Problem } from "../spec/read.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { stateCommitFiles } from "../story/land.ts";
-import { stateCommitPlan, stateOnlyCommit, type FileChange, type StateFileTexts } from "../story/state-commit.ts";
+import { commitKind, stateCommitPlan, type FileChange, type StateFileTexts } from "../story/state-commit.ts";
 
 export type StateCommitOutcome =
   | { readonly state: "committed"; readonly commit: string }
@@ -106,8 +106,9 @@ async function attempt(root: string, ref: string, tip: string, paths: readonly s
   }
 }
 
-export async function changesOf(root: string, commit: string, env: Readonly<Record<string, string>> = {}): Promise<FileChange[]> {
+export async function changesOf(root: string, commit: string, env: Readonly<Record<string, string>> = {}): Promise<FileChange[] | undefined> {
   const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root, env);
+  if (raw.code !== 0) return undefined;
   const fields = raw.stdout.split("\0");
   const changes: FileChange[] = [];
   for (let at = 0; at + 1 < fields.length; at += 2) {
@@ -115,22 +116,28 @@ export async function changesOf(root: string, commit: string, env: Readonly<Reco
     const path = fields[at + 1] ?? "";
     const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root, env);
     const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root, env);
-    changes.push({ path, status, mode, before: before?.stdout, after: after?.stdout });
+    changes.push({ path, status, mode, before: before?.code === 0 ? before.stdout : undefined, after: after?.code === 0 ? after.stdout : undefined });
   }
   return changes;
 }
 
-/** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not. */
-export async function sameHeads(root: string, head: string, env: Readonly<Record<string, string>> = {}): Promise<Set<string>> {
+/** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not; `unread` when git could not tell what that one is. */
+export async function walkSameHeads(root: string, head: string, env: Readonly<Record<string, string>> = {}): Promise<{ readonly heads: Set<string>; readonly unread: boolean }> {
   const heads = new Set([head]);
   let commit = head;
   for (;;) {
     const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root, env)).stdout.trim().split(" ").slice(1);
     const [parent] = parents;
-    if (parents.length !== 1 || parent === undefined || !stateOnlyCommit(await changesOf(root, commit, env))) return heads;
+    if (parents.length !== 1 || parent === undefined) return { heads, unread: false };
+    const kind = commitKind(await changesOf(root, commit, env));
+    if (kind !== "state") return { heads, unread: kind === "unread" };
     heads.add(parent);
     commit = parent;
   }
+}
+
+export async function sameHeads(root: string, head: string): Promise<Set<string>> {
+  return (await walkSameHeads(root, head)).heads;
 }
 
 /** Commits the main checkout's new state records on `fx/<request>/integration` through a temporary index, leaving its `HEAD`, index and files alone (REQ-034/S-1). */

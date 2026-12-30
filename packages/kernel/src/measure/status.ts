@@ -203,3 +203,8 @@ export function lotStatus(facts: StatusFacts, lotId: string): LotStatus {
 export function inFlight(statuses: readonly LotStatus[]): LotStatus[] {
   return statuses.filter((status) => IN_FLIGHT.includes(status.state));
 }
+
+/** The requests of `unread` that would be `merged` if no branch of theirs held code: their state cannot be told. Pure (REQ-083/S-4). */
+export function undecidedMerges(facts: StatusFacts, unread: readonly string[]): string[] {
+  return unread.filter((request) => !facts.ahead.includes(request) && requestStatus(facts, request).state === "merged");
+}

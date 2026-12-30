@@ -36,7 +36,7 @@ import {
 } from "../story/schedule-world.ts";
 import type { AmendStory } from "../story/amend.ts";
 import { AMENDMENTS_FILE, requestStories } from "./amend.ts";
-import { sameHeads } from "./state-commit.ts";
+import { sameHeads, walkSameHeads } from "./state-commit.ts";
 
 export interface StandingRead {
   readonly standing: Standing | undefined;
@@ -285,15 +285,17 @@ async function readStoryFiles(root: string, request: string, ids: readonly strin
   return stories;
 }
 
-export async function branchStateOf(root: string, ref: string, main: string, env: Readonly<Record<string, string>> = {}): Promise<DeliveredInput["branch"]> {
+export async function branchStateOf(root: string, ref: string, main: string, env: Readonly<Record<string, string>> = {}): Promise<DeliveredInput["branch"] | "unread"> {
   const found = await git(["rev-parse", "--verify", "--quiet", ref], root, env);
   if (found.code !== 0) return "absent";
   const merged = async (commit: string): Promise<boolean> => (await git(["merge-base", "--is-ancestor", commit, main], root, env)).code === 0;
   if (await merged(ref)) return "ancestor";
   // State commits aside: the last of the same heads is the first commit that is not one.
   const tip = found.stdout.trim();
-  const content = [...(await sameHeads(root, tip, env))].at(-1) ?? tip;
-  return content !== tip && (await merged(content)) ? "ancestor" : "ahead";
+  const { heads, unread } = await walkSameHeads(root, tip, env);
+  const content = [...heads].at(-1) ?? tip;
+  if (content !== tip && (await merged(content))) return "ancestor";
+  return unread ? "unread" : "ahead";
 }
 
 /** The files `main` changed since the branch left it. */
@@ -326,7 +328,8 @@ export async function readWorld(root: string, clock: () => string, backlog: Back
     const ids = stories.map((story) => story.id);
     const targets = new Set([request, ...ids.map((id) => `${request}/${id}`)]);
     const { landed } = landedFacts(request, ids, steps, gates);
-    const branch = await branchStateOf(root, `refs/heads/fx/${request}/integration`, main);
+    const branchRead = await branchStateOf(root, `refs/heads/fx/${request}/integration`, main);
+    const branch = branchRead === "unread" ? "ahead" : branchRead;
     const delivered = isDelivered({ stories: ids.length, landed: ids.filter(landed).length, branch });
     const started = steps.filter((record) => record.step === "started" && targets.has(record.target)).length;
     const footprint = footprintOf(files);
