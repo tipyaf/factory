@@ -45,9 +45,10 @@ Two related gaps:
 
 **Where the records go.** `.factory/state/<REQ-n>/<kind>.jsonl`, with the seven kinds of today. A record whose target is `factory` names no request and stays in the flat file. ADR-0074.
 
-**By hand, after the pull request of the request is merged** (no story).
+**By hand** (no story).
 
-- **H-1, the move of this repository.** On a branch from `main`, run `fx state split`, commit and open a pull request that holds only the move. Done when the records check accepts it and `fx status check` gives the same problems as before the move.
+- **H-0, before the pull request of this request is merged: the tracking board.** It reads the flat record files of `origin/main`; it must read the folders and the flat files. Done when it shows the same figures on a fixture split in two.
+- **H-1, the move of this repository, after the merge.** It starts when every checkout has run `fx state sync` on the merge of this request (an older kernel would write the flat files back) and no reviewed pull request waits for its merge (the move ends a kept GO). On a branch from `main`, run `fx state split`, commit and open a pull request that holds only the move. Done when the records check accepts it, `fx status check` on the result of its merge gives the same problems as before, and after `fx state sync` no checkout holds a flat line of a request.
 
 **Forecast.**
 

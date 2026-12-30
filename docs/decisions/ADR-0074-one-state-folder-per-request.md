@@ -9,19 +9,22 @@ Every request appends to the same seven files of `.factory/state/`, so each merg
 
 ## Decision
 1. A record of a request is in `.factory/state/<REQ-n>/<kind>.jsonl`, with the seven kinds of today. A record of target `factory` names no request and stays in the flat file `.factory/state/<kind>.jsonl`. `raw/` does not change.
-2. One module of the kernel reads the records. The records of a kind are the lines of all its files, merged: each file keeps its order, the smallest `at` goes first, on a tie the flat file and then the request numbers; a line that two files hold counts once.
+2. One module of the kernel reads the records, and one writes them, from a kind and not a path. The records of a kind are first grouped by request: the request of the folder, or the one a flat line names (an answer belongs to the latest question of its id that is not later than it). Inside a request, the flat lines its folder already holds are left out and the others are merged with the folder file, each side keeping its order, the smallest `at` first, the flat line on a tie. The requests are then merged the same way, the lines that name no request first on a tie. So the order inside a request does not depend on where its lines are; the order between requests is not the order of the flat file.
 3. The change is made in five stories that each leave the repository working: the reader, the database copy, the git steps, the writers, then the move of the records already written.
-4. The state commit of a request takes only the records of that request.
+4. The state commit of a request takes only the records of that request, and the `factory` records.
 5. A `landed` record names the commit of its `land(...)` merge. `fx status check` refuses a live `landed` record of `main` whose commit is not on `main`.
 6. The files stay the truth for all of W3 (ADR-0062, amendment of 2026-12-23). The export of the database stays one file per project and kind; an export per request is decided with the switch in W4.
 
 ## Consequences
 - Two pull requests of two requests no longer change the same record file. Two branches of one request still do, and the union by lines stays.
-- The `factory` records keep one shared file; today there are none.
+- The `factory` records keep one shared file, which a state commit of any request takes.
+- The move removes files that the join of a reviewed pull request compares, so it ends a kept GO: it is run when no reviewed pull request waits. A checkout with an older kernel would write the flat files back, so the move waits for every checkout to have the new one.
+- Question ids are not unique (two `Q-6` exist): an answer is given to the latest question of its id that is not later than it.
 - Point 5 needs pull requests merged with a merge commit. A project that squashes would see every record refused; the merge step of the factory makes a merge commit.
 - Readers read all the files of a kind: the cost grows with the number of requests, not with the number of lines.
 
 ## Rejected
+- One merge by `at` over all files: the flat files are not in time order (1,686 of the 4,072 lines of `steps.jsonl` come after a later one), so a new record of a request could be read before an older one of the same request, and the move could then never prove that the order is kept.
 - A folder per story: the question and answer records and the request gates are per request, and a story adds no conflict of its own.
 - `merge=union` in `.gitattributes`: it does not keep the lines of `main` first, so the records check fails (P-46).
 - Moving the records in the same pull request as the change of the writers: the move would conflict with every open branch before the branches can follow it.
