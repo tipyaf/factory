@@ -1,6 +1,6 @@
 # ADR-0076 — A running process is stopped for a cause, never for its duration
 
-- Status: Accepted (user, 2026-12-30), the five causes included. The watcher that applies them is not built yet.
+- Status: Accepted (user, 2026-12-30), the five causes included. `scripts/watch-run.ts` applies them to a command; the kernel's own runs wait for a later request.
 - Date: 2026-12-30
 - Need: [UN-49](../bootstrap/04-user-needs.md#user-needs)
 - Builds on: ADR-0043 (flaky tests); the spending caps of ADR-0066 stay as they are
@@ -31,8 +31,12 @@
 
 ## Consequences
 - The unit and integration tests have no limit per test or per hook (`testTimeout` and `hookTimeout` 0 in
-  `vitest.config.ts` and `vitest.integration.config.ts`). Until the watcher is built, a person applies the table above, and a hung test on a
-  developer's computer stays until someone looks at it.
+  `vitest.config.ts` and `vitest.integration.config.ts`). For a run a person or a script starts, `node scripts/watch-run.ts`
+  watches and reports; a hung test stays until someone reads the report.
+- The watcher stops a run by itself for three causes only: its owner is gone, the commit it tests was replaced, the
+  free disk is under the floor. "Blocked" on the lock of a dead process has no subject today: every lock of the factory
+  refuses, takes over or gives up by itself. All other cases are reported with their facts and a person judges.
+- A command is over when its process exits, even when a process it left behind still holds its output.
 - `runner.time_minutes` (45 minutes for an agent run) and the minutes of `fx review run` stop work by duration too: a later
   request replaces them with the same causes.
 - Hosted CI keeps its limit per job: the machine is rented and nobody can examine a process there.

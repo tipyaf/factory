@@ -81,4 +81,4 @@ One short file per decision. An accepted decision is not reopened unless a new A
 |---|---|---|
 | [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
 | [0073](ADR-0073-runner-container-exceptions.md) | Runner container: no image, a root made from the machine's own folders, and one exception on `/proc` | Accepted (user, 2026-12-23) |
-| [0076](ADR-0076-stop-for-a-cause.md) | A running process is stopped for a named cause, never for its duration (UN-49) | Accepted (user, 2026-12-30), the five causes included. The watcher that applies them is not built yet. |
+| [0076](ADR-0076-stop-for-a-cause.md) | A running process is stopped for a named cause, never for its duration (UN-49) | Accepted (user, 2026-12-30), the five causes included. `scripts/watch-run.ts` applies them to a command; the kernel's own runs wait for a later request. |
