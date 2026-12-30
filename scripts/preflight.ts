@@ -19,7 +19,7 @@ import { integrationTestFiles, readMacosList } from "./test-platform.ts";
  * Writes nothing in the repository.
  *
  * The commit of HEAD and the state of the files are read at the start and again after the last step: `clean` fails when
- * HEAD moved or a file changed in between. The repeated runs of the changed test files go side by side, the host tests
+ * HEAD moved or a file changed in between, or when git cannot read the state of the files. The repeated runs of the changed test files go side by side, the host tests
  * last and one at a time. Test files that a full run shows as slow are named on stderr.
  *
  * The step `scope` says what kind of change this is, by the table of origin/main (docs/kernel/code-quality.md); a check that the
@@ -57,17 +57,22 @@ function isHostTest(path: string): boolean {
 
 interface TreeState {
   readonly head: string;
-  readonly changes: readonly string[];
+  /** Undefined when git could not read them. */
+  readonly changes: readonly string[] | undefined;
 }
 
 /** The step `clean`, from the state read at the start and at the end of the run. */
 function cleanResult(start: TreeState, end: TreeState): StepResult {
   const short = (head: string): string => head.slice(0, 12);
-  const moved = end.changes.length > 0 && end.changes.join("\n") !== start.changes.join("\n");
+  const before = start.changes ?? [];
+  const after = end.changes ?? [];
+  const moved = after.length > 0 && after.join("\n") !== before.join("\n");
   const problems = [
-    ...(start.changes.length === 0 ? [] : [`uncommitted changes: ${String(start.changes.length)} paths`]),
+    ...(start.changes === undefined ? ["git status failed at the start of the run"] : []),
+    ...(before.length === 0 ? [] : [`uncommitted changes: ${String(before.length)} paths`]),
     ...(start.head === end.head ? [] : [`HEAD moved during the run: ${short(start.head)} to ${short(end.head)}`]),
-    ...(moved ? [`uncommitted changes at the end of the run: ${String(end.changes.length)} paths`] : []),
+    ...(end.changes === undefined ? ["git status failed at the end of the run"] : []),
+    ...(moved ? [`uncommitted changes at the end of the run: ${String(after.length)} paths`] : []),
   ];
   return problems.length === 0 ? outcome("clean", "pass", "no uncommitted change") : outcome("clean", "fail", problems.join("; "));
 }
@@ -242,10 +247,9 @@ class Checks {
   }
 
   state(): TreeState {
-    return {
-      head: this.git(["rev-parse", "HEAD"]).stdout.trim(),
-      changes: lines(this.git(["status", "--porcelain", "--untracked-files=all"]).stdout),
-    };
+    const head = this.git(["rev-parse", "HEAD"]).stdout.trim();
+    const status = this.git(["status", "--porcelain", "--untracked-files=all"]);
+    return { head, changes: status.status === 0 ? lines(status.stdout) : undefined };
   }
 
   merge(): StepResult {
@@ -481,7 +485,7 @@ async function main(args: readonly string[]): Promise<number> {
     step("npx", () => checks.npx()),
   ];
   const end = checks.state();
-  for (const path of end.changes) process.stderr.write(`preflight: uncommitted at the end of the run: ${path}\n`);
+  for (const path of end.changes ?? []) process.stderr.write(`preflight: uncommitted at the end of the run: ${path}\n`);
   const steps = [cleanResult(start, end), ...later];
   process.stdout.write(renderBlock(head, base, platform, steps, relied?.relies));
   return resultOf(steps, platform) === "pass" ? 0 : 1;
