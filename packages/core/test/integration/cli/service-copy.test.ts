@@ -8,6 +8,7 @@ import { addRecord, cleanServices, fxEvents, IDLE, isAlive, linesWith, namesOf, 
 afterEach(cleanServices);
 
 describe("REQ-074/S-7 the copy of core service", () => {
+  // How soon: asserted in test/unit/rules/service.test.ts (AC-3), with the time as an input. Here: it is copied.
   it("REQ-074/S-7/AC-3 copies a new record within the minute while the scheduler runs, and leaves the scheduler alone", async () => {
     const home = await serviceHome({ answers: [IDLE], hold: true });
     const service = startService(home);

@@ -53,6 +53,19 @@ describe("REQ-074/S-7 nextAction", () => {
     expect(cases.map(([name, change]) => [name, nextAction(facts(change)).kind])).toEqual(cases.map(([name, , kind]) => [name, kind]));
   });
 
+  // "Within the minute" without the wall clock (ADR-0076): the service asks this function at each look, with its own time.
+  it("REQ-074/S-7/AC-3 a change of the records is copied at most a minute after the last import, also while the scheduler runs", () => {
+    for (const running of [false, true]) {
+      const change = { scheduler: { running }, copy: { startedAt: END, changed: true } };
+      for (const now of [END, END + SECOND, END + MINUTE - 1]) {
+        const action = nextAction(facts({ ...change, now }));
+        expect(action.kind).toBe("wait");
+        expect(action.kind === "wait" ? action.until : undefined).toBeLessThanOrEqual(END + MINUTE);
+      }
+      expect(nextAction(facts({ ...change, now: END + MINUTE })).kind).toBe("import");
+    }
+  });
+
   it("REQ-074/S-7/AC-1 gives the time to wait for, up to the millisecond before what is due", () => {
     const refused = [1, 2, 5, 15, 15].map((minutes, index): readonly [string, Change, number, string] => [
       `refusal ${String(index + 1)}`,

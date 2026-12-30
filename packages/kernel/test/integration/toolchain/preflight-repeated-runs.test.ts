@@ -108,6 +108,7 @@ function repoWithTests(files: (marks: string) => Files): PreflightRepo {
 }
 
 describe("the repeated runs of the preflight", () => {
+  // Runs made one after the other hang here, until the job limit of the CI (ADR-0076).
   it("REQ-082/S-1/AC-3 runs one file beside itself, never more than VITEST_MAX_WORKERS at one time", async () => {
     const { clone } = repoWithTests((marks) => ({ "test/pair.test.ts": pairedTest(marks) }));
     const result = await preflight(clone, "2");
