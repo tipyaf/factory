@@ -43,7 +43,8 @@ describe("REQ-031/S-4 a stray write hidden from git status copies nothing", () =
       expect(result.code, printed).toBe(1);
       expect(printed).toContain("BREAKDOWN_WRITE_SCOPE");
       expect(printed).toContain(STRAY);
-      expect(await readFile(exclude, "utf8").catch(() => null)).toBe(before);
+      // The kernel's own lines stay (REQ-083/S-2); the file already had `node_modules`.
+      expect(await readFile(exclude, "utf8").catch(() => null)).toBe(`${before ?? ""}.vitest\n.fx\n`);
       await expectNothingCopied(repo.root);
       expect(await exists(join(repo.root, STRAY))).toBe(false);
       expect(await expectFailRecord(repo.root, 1, printed)).toContain("BREAKDOWN_WRITE_SCOPE");
