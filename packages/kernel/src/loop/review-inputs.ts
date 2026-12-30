@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { treeEntries } from "../check/box-kernel.ts";
 import { parseRawDiff } from "../check/check-scope.ts";
-import { coverNext, type Cover, type FourTexts } from "../check/review-round.ts";
+import { coverNext, reviewKind, type Cover, type FourTexts } from "../check/review-round.ts";
 import type { Since } from "../check/review-proof.ts";
 import { conform, type Answers, type BrokenRecord, type Envelope, type Replay, type ReviewFile, type ReviewRecord } from "../check/review-shape.ts";
 import { isStory, renderPrompt, reviewFiles, startReview, testTargets, type Versions } from "../check/review-subject.ts";
@@ -235,7 +235,7 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
     records_broken: broken,
     text_sha256: sha256(text),
     schema_sha256: sha256(schemaText),
-    review_kind: changed.some((file) => file.kind === "code") ? "code" : "documents",
+    review_kind: reviewKind(changed),
     facts_sha256: sha256(facts),
     description_sha256: sha256(description),
     answers_sha256: answers === undefined ? null : sha256(answers),

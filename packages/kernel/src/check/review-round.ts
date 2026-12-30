@@ -1,4 +1,4 @@
-import type { ReviewFile, ReviewRecord } from "./review-shape.ts";
+import type { Envelope, ReviewFile, ReviewRecord } from "./review-shape.ts";
 
 /** What a file is (mode and content) at four commits; null when it is not there. */
 export interface FourTexts {
@@ -21,6 +21,13 @@ export interface Cover {
 }
 
 const CRITERION_TARGET = /^(REQ-\d+)\/(S-\d+)\/AC-\d+$/;
+
+/** Whether the change touches a code file, one that it put back included: its proofs may need the dependencies. */
+export const hasCode = (files: readonly ReviewFile[]): boolean => files.some((file) => file.kind === "code");
+
+/** The kind of a review: a file that the change put back is no longer in it. */
+export const reviewKind = (files: readonly ReviewFile[]): Envelope["review_kind"] =>
+  hasCode(files.filter((file) => file.change !== "reverted")) ? "code" : "documents";
 
 /** The files that the last review left out. */
 function leftOut({ envelope, result, seen }: ReviewRecord): string[] {

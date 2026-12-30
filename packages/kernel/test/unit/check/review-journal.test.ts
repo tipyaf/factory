@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { answerProblems, findingPrint, nextReview, openAttempt, readJournal, stateNow } from "../../../src/check/review-journal.ts";
+import { answerProblems, decisionProblems, findingPrint, nextReview, openAttempt, readJournal, stateNow } from "../../../src/check/review-journal.ts";
 import type { Problem } from "../../../src/spec/read.ts";
 import { cleanReview, edited, HEAD, reviewSchema, STORY_FILE, TEST_FILE, type Json } from "../../support/review-file.ts";
 import { chained, HIGH, JournalBuilder, linesOf, LOW, MEDIUM, type RoundInput } from "../../support/review-journal.ts";
+import { threeRefusals as threeRefusalsOn } from "../../support/review-keep.ts";
 
 const NEXT_HEAD = "d4".repeat(20);
 const OTHER_HEAD = "e5".repeat(20);
@@ -45,14 +46,7 @@ describe("REQ-068/S-2 the round", () => {
     return "problems" in answer ? codesOf(answer) : answer;
   }
 
-  /** Three rounds on three heads, each a NO-GO for the same finding. */
-  const threeRefusals = (): JournalBuilder =>
-    new JournalBuilder()
-      .round(refusal())
-      .answers(HEAD, NEXT_HEAD, [disputed(MEDIUM)])
-      .round(again(2, NEXT_HEAD))
-      .answers(NEXT_HEAD, OTHER_HEAD, [corrected(MEDIUM, OTHER_HEAD)])
-      .round(again(3, OTHER_HEAD));
+  const threeRefusals = (): JournalBuilder => threeRefusalsOn(HEAD, NEXT_HEAD, OTHER_HEAD);
 
   it("REQ-068/S-2/AC-1 starts at round 1, and an attempt without a record is the same round, next attempt", () => {
     expect(next(new JournalBuilder(), HEAD)).toEqual({ round: 1, attempt: 1 });
@@ -402,5 +396,38 @@ describe("REQ-070/S-1 the end of an attempt", () => {
     expect(opened(new JournalBuilder().attempt(input))).toBe(1);
     expect(opened(new JournalBuilder().attempt(input).attemptEnd(1, 1))).toEqual(["REVIEW_ATTEMPT"]);
     expect(opened(new JournalBuilder().attempt(input).attemptEnd(1, 1).attempt({ ...input, attempt: 2 }))).toBe(2);
+  });
+});
+
+describe("REQ-068/S-2 who writes a decision", () => {
+  const REASON = "The correction is small and proved.";
+  const three = (): JournalBuilder => threeRefusalsOn(HEAD, NEXT_HEAD, OTHER_HEAD);
+
+  function decided(journal: JournalBuilder, ask: Json): string[] {
+    const usual = { action: "one-more-round", finding: null, file: null, head: OTHER_HEAD, actor: "orchestrator", name: "Orchestrator", changed_by_me: null, reason: REASON };
+    const [entries, whole]: [object, object] = [journal.entries, { ...usual, ...ask }];
+    return codesOf({ problems: decisionProblems(entries as Parameters<typeof decisionProblems>[0], whole as Parameters<typeof decisionProblems>[1]) });
+  }
+
+  it("REQ-068/S-2/AC-5 lets the user and the orchestrator allow one more round, once, after round 3, with a name and a reason", () => {
+    const early = new JournalBuilder().round({ round: 1, head: OTHER_HEAD, review: reviewWith([MEDIUM]) });
+    for (const actor of ["user", "orchestrator"]) {
+      expect(decided(three(), { actor }), actor).toEqual([]);
+      expect(decided(early, { actor }), `${actor}, before round 3`).toEqual(["REVIEW_ROUNDS_USED"]);
+      for (const before of ["user", "orchestrator"]) {
+        const used = three().decision(OTHER_HEAD, { ...ONE_MORE, actor: before });
+        expect(decided(used, { actor }), `${actor}, after that of the ${before}`).toEqual(["REVIEW_ROUNDS_USED"]);
+      }
+      expect(decided(three(), { actor, head: HEAD }), `${actor}, on another head`).toEqual(["REVIEW_DECISION"]);
+      expect(decided(three(), { actor, reason: "Fine by me." }), `${actor}, with a short reason`).toEqual(["REVIEW_DECISION"]);
+      expect(decided(three(), { actor, name: " O " }), `${actor}, with a short name`).toEqual(["REVIEW_DECISION"]);
+    }
+  });
+
+  it("REQ-068/S-2/AC-5 lets nobody but the user pass a finding or a file, also after round 3", () => {
+    const pass = { action: "let-pass", finding: named(MEDIUM) };
+    expect(decided(three(), { ...pass, actor: "user" })).toEqual([]);
+    expect(decided(three(), pass)).toEqual(["REVIEW_USER_ONLY"]);
+    expect(decided(three(), { action: "let-pass", file: STORY_FILE })).toEqual(["REVIEW_USER_ONLY"]);
   });
 });

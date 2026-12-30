@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Json } from "../../support/review-file.ts";
+import { threeRefusals } from "../../support/review-keep.ts";
 import {
   about,
   chainFaults,
@@ -154,6 +155,29 @@ describe("REQ-068/S-2 who decides", () => {
         ["a reason that is too short", "REVIEW_DECISION", () => decide([...high, "--name", "Ada", "--reason", "Fine by me."])],
         ["a file that was read", "REVIEW_DECISION", () => decide(["--file", GUIDE_FILE, ...BY_ADA])],
         ["one more round before the third", "REVIEW_ROUNDS_USED", () => decide(["--one-more-round", ...BY_ADA])],
+      ]);
+    });
+  });
+
+  it("REQ-068/S-2/AC-5 lets the orchestrator allow one more round under its own name, once, after round 3", async () => {
+    await withRefusal(async ({ repo, decide, finding }) => {
+      const builder = threeRefusals("a1".repeat(20), "d4".repeat(20), repo.head);
+      for (const [name, bytes] of [...builder.files, ["journal.jsonl", builder.text] as const]) await writeFile(join(repo.kept, name), bytes, { mode: 0o600 });
+      const more = ["--one-more-round", "--name", "Orchestrator", "--reason", REASON];
+      const pass = ["--finding", "R1-1", "--print", finding(HIGH).print, ...BY_ADA];
+      await expectRefusals(repo, [
+        ["a finding, by the orchestrator", "REVIEW_USER_ONLY", () => decide(pass, ORCHESTRATOR)],
+        ["a file, by the orchestrator", "REVIEW_USER_ONLY", () => decide(["--file", GUIDE_FILE, ...BY_ADA], ORCHESTRATOR)],
+        ["one more round, inside an agent run", "ACTOR_AGENT_RUN", () => decide(more, { ...ORCHESTRATOR, ...AGENT })],
+        ["one more round, by nobody", "ACTOR_MISSING", () => decide(more, NOBODY)],
+      ]);
+      const allowed = await decide(more, ORCHESTRATOR);
+      expect(allowed.code, said(allowed)).toBe(0);
+      expect(await lastLine(repo)).toMatchObject({ kind: "decision", action: "one-more-round", head: repo.head, actor: "orchestrator", name: "Orchestrator", reason: REASON });
+      expect(await chainFaults(repo)).toEqual([]);
+      await expectRefusals(repo, [
+        ["a second one, by the orchestrator", "REVIEW_ROUNDS_USED", () => decide(more, ORCHESTRATOR)],
+        ["a second one, by the user", "REVIEW_ROUNDS_USED", () => decide(more)],
       ]);
     });
   });
