@@ -4,6 +4,7 @@ import type { Problem } from "../spec/read.ts";
 import { adoptions, adoptionSpan, committingRecord, outsideDeveloperPaths, strayProblems, unlistedRed, unrecordedProblem, type Adoption, type AdoptionSpan, type CommitIdentity, type KernelCommit, type StrayCommit } from "../story/adopt.ts";
 import { testsFingerprint } from "../story/integrity.ts";
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
+import { skippedField, skippedOf } from "../story/green.ts";
 import { DISCARD_REASONS, type StepRecord, type TestsRecord } from "../story/steps.ts";
 import { discardLeftovers, takeBackCommit } from "./discard.ts";
 import { roundHolds } from "./fix.ts";
@@ -25,15 +26,19 @@ async function checkedOut(context: StoryContext, clock: Clock, commit: string): 
 }
 
 /**
- * Whether the checks of the green step pass on a commit that nothing shows the kernel made. When they fail it is taken
- * back: left there, the run would skip the green step, pay a review, and `land` would refuse the story for ever.
+ * The skipped impacted tests when the checks of the green step pass on a commit that nothing shows the kernel made;
+ * undefined when they do not. When they fail it is taken back: left there, the run would skip the green step, pay a
+ * review, and `land` would refuse the story for ever.
  */
-async function greenHolds(context: StoryContext, clock: Clock, commit: string): Promise<boolean> {
-  if (!(await checkedOut(context, clock, commit))) return false;
-  if ((await checkIntegrity(context)).length === 0 && (await runChecks(context)).every((check) => check.ok)) return true;
+async function greenHolds(context: StoryContext, clock: Clock, commit: string): Promise<readonly string[] | undefined> {
+  if (!(await checkedOut(context, clock, commit))) return undefined;
+  if ((await checkIntegrity(context)).length === 0) {
+    const checks = await runChecks(context);
+    if (checks.every((check) => check.ok)) return skippedOf(checks);
+  }
   const paths = (await gitOk(["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", commit], context.names.worktree)).split("\n").filter((path) => path !== "");
   await takeBackCommit(context, clock, paths, DISCARD_REASONS.unprovenGreen);
-  return false;
+  return undefined;
 }
 
 /** The commits of the span, merges too, that change something outside the paths of the step's agent, oldest first. */
@@ -82,7 +87,8 @@ async function recordOf(context: StoryContext, clock: Clock, adoption: Adoption,
   const { commit } = adoption;
   const base = { level: config.level, target };
   if (adoption.step === "green") {
-    return made !== undefined || (await greenHolds(context, clock, commit)) ? { at: clock(), ...base, step: "green" } : undefined;
+    const skipped = made === undefined ? await greenHolds(context, clock, commit) : (made.skipped ?? []);
+    return skipped === undefined ? undefined : { at: clock(), ...base, step: "green", ...skippedField(skipped) };
   }
   // A round without its record is left to the fix step, which takes it back.
   if (adoption.step === "review_red" && (made === undefined || !((await checkedOut(context, clock, commit)) && (await roundHolds(context, commit))))) return undefined;
@@ -100,7 +106,8 @@ async function recordOf(context: StoryContext, clock: Clock, adoption: Adoption,
 }
 
 export interface Adopted {
-  readonly adopted: readonly Adoption[];
+  /** With the skipped impacted tests of an adopted green, as its record names them. */
+  readonly adopted: readonly (Adoption & { readonly skipped?: readonly string[] })[];
   /** The commits that only a person can judge; nothing after them was adopted. */
   readonly moved: readonly Problem[];
 }
@@ -118,7 +125,7 @@ export async function adoptCommits(context: StoryContext, clock: Clock): Promise
     const [parents = "", ...message] = (await git(["log", "-1", "--format=%P%n%s%n%n%b", sha], root)).stdout.split("\n");
     (parents.includes(" ") ? merges : commits).push({ commit: sha, message: message.join("\n") });
   }
-  const adopted: Adoption[] = [];
+  const adopted: Adopted["adopted"][number][] = [];
   const input = { commits, steps: await readSteps(root), target };
   const red = unlistedRed(input, merges);
   if (red !== undefined) return { adopted, moved: [unrecordedProblem(target, red, "red")] };
@@ -134,7 +141,7 @@ export async function adoptCommits(context: StoryContext, clock: Clock): Promise
     }
     if (record === undefined) continue;
     await appendStep(root, record);
-    adopted.push(adoption);
+    adopted.push({ ...adoption, ...skippedField(record.skipped) });
   }
   return { adopted, moved: [] };
 }

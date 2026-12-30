@@ -7,7 +7,7 @@ import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
-import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedTestLines, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
 import { recordMessage } from "../story/adopt.ts";
@@ -138,7 +138,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const disputed = await handleDispute(context, clock);
     if (disputed.outcome !== undefined) return disputed.outcome;
     const checks = await runChecks(context);
-    const skipped = checks.flatMap((check) => check.skipped ?? []);
+    const skipped = skippedOf(checks);
     failures = [
       ...(outside.length === 0 ? [] : [{ name: "writable paths", ok: false, output: outside.map((path) => `${path} is outside the writable paths and was restored`).join("\n") }]),
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
@@ -154,7 +154,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
-      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green" });
+      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green", ...skippedField(skipped) });
       else await commitAll(worktree, options.subject);
       const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
@@ -168,9 +168,9 @@ export async function developerStep(context: StoryContext, clock: Clock, options
         failures = [{ name: "review proofs", ok: false, output: lines.join("\n") }];
         continue;
       }
-      await appendStep(root, { at: clock(), level: config.level, target, step: options.step, ...(skipped.length === 0 ? {} : { skipped }) });
+      await appendStep(root, { at: clock(), level: config.level, target, step: options.step, ...skippedField(skipped) });
       const committed = `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}`;
-      return { ok: true, detail: [committed, ...skipped].join("; ") };
+      return { ok: true, detail: withSkipped(committed, skipped) };
     }
   }
   const problems = checkProblems(failures);

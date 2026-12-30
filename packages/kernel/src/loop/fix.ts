@@ -5,7 +5,7 @@ import { usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
-import { checkProblems, testCheckProblems } from "../story/green.ts";
+import { checkProblems, skippedField, skippedOf, testCheckProblems, withSkipped } from "../story/green.ts";
 import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, refusedProofs, roundResults, roundTestEdits, type FindingProof, type FixRoundPlan, type RoundTestEdits, type TestRef } from "../story/fix.ts";
 import { recordMessage, type RoundFacts } from "../story/adopt.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
@@ -147,8 +147,11 @@ async function testEdits(context: StoryContext, changed: readonly string[], resu
   return roundTestEdits({ head, sources, results, criteria, ...inputs });
 }
 
-/** Replays every proof on the committed round; when the tests alone close all the findings, the checks must pass too. */
-async function judgeRound(context: StoryContext, findings: readonly ClassifiedFinding[], tests: RoundGate["tests"]): Promise<FixRoundPlan> {
+/**
+ * Replays every proof on the committed round; when the tests alone close all the findings, the checks must pass too,
+ * and the impacted tests they skipped come back with the plan.
+ */
+async function judgeRound(context: StoryContext, findings: readonly ClassifiedFinding[], tests: RoundGate["tests"]): Promise<FixRoundPlan & { readonly skipped?: readonly string[] }> {
   const worktree = context.names.worktree;
   const replays = await replayAll(findings, worktree, context.root);
   const plan = fixRoundPlan({ findings, replays, tests });
@@ -156,9 +159,9 @@ async function judgeRound(context: StoryContext, findings: readonly ClassifiedFi
   await discardChanges(worktree);
   if (refused.length > 0) return { ...plan, problems: refused };
   if (plan.problems.length > 0 || plan.developer.length > 0) return plan;
-  const problems = checkProblems(await runChecks(context));
+  const checks = await runChecks(context);
   await discardChanges(worktree);
-  return { ...plan, problems };
+  return { ...plan, problems: checkProblems(checks), skipped: skippedOf(checks) };
 }
 
 /**
@@ -198,10 +201,14 @@ async function resumeRound(context: StoryContext, clock: Clock, findings: readon
   await discardChanges(worktree);
   const refused = refusedProofs(findings, replays);
   if (refused.length > 0) return { ok: false, problems: refused };
-  if (open.length === 0 && checkProblems(await runChecks(context)).length === 0) {
-    await discardChanges(worktree);
-    await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
-    return { ok: true, detail: `review closed on resume: ${String(findings.length)} proof${findings.length === 1 ? "" : "s"} pass` };
+  if (open.length === 0) {
+    const checks = await runChecks(context);
+    if (checkProblems(checks).length === 0) {
+      const skipped = skippedOf(checks);
+      await discardChanges(worktree);
+      await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed", ...skippedField(skipped) });
+      return { ok: true, detail: withSkipped(`review closed on resume: ${String(findings.length)} proof${findings.length === 1 ? "" : "s"} pass`, skipped) };
+    }
   }
   return developerStep(context, clock, { step: "review_fixed", subject: `feat(${target}): review fix`, findings: open.length > 0 ? open : findings, proofs: open });
 }
@@ -272,8 +279,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     await appendStep(root, { at: clock(), level: config.level, target, step: "review_red", tests, ...facts });
     if (plan.developer.length > 0) return developerStep(context, clock, { step: "review_fixed", subject: `feat(${target}): review fix`, findings: plan.developer, proofs: plan.developer });
     await discardChanges(worktree);
-    await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed" });
-    return { ok: true, detail: `review closed by tests: ${String(plan.closed.length)} proof${plan.closed.length === 1 ? "" : "s"} now pass` };
+    await appendStep(root, { at: clock(), level: config.level, target, step: "review_fixed", ...skippedField(plan.skipped) });
+    return { ok: true, detail: withSkipped(`review closed by tests: ${String(plan.closed.length)} proof${plan.closed.length === 1 ? "" : "s"} now pass`, plan.skipped) };
   }
   await discardChanges(worktree);
   return { ok: false, problems: await appendDefect(context, clock, "review_red_failed", problems, output) };

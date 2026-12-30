@@ -62,6 +62,21 @@ export function skippedTestLines(results: readonly TestFileResult[]): string[] {
   return results.flatMap(({ file, tests }) => tests.filter((test) => test.status === "skipped").map((test) => `${file}: "${test.title}" was skipped`));
 }
 
+/** The skipped impacted tests of one run of the checks. Pure. */
+export function skippedOf(checks: readonly CheckResult[]): string[] {
+  return checks.flatMap((check) => check.skipped ?? []);
+}
+
+/** The `skipped` field of a record, absent when no test was skipped. Pure. */
+export function skippedField(skipped: readonly string[] = []): { readonly skipped?: readonly string[] } {
+  return skipped.length === 0 ? {} : { skipped };
+}
+
+/** The line a command prints, then each skipped test. Pure. */
+export function withSkipped(line: string, skipped: readonly string[] = []): string {
+  return [line, ...skipped].join("; ");
+}
+
 /** The `DISPUTE_INVALID` problems of a dispute file check, from its `CODE message` lines. Pure. */
 function disputeProblems(output: string): Problem[] {
   return output
