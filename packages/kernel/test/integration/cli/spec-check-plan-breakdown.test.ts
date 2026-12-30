@@ -117,5 +117,5 @@ describe("REQ-031/S-6 fx spec check compares the plan with the breakdown", () =>
       const third = await specCheck(dir);
       expect(third.code, third.stdout + third.stderr).toBe(0);
     });
-  }, 60_000);
+  });
 });

@@ -27,6 +27,8 @@ export interface AgentInput {
   readonly restarts?: number;
   /** A Stop hook that shows the author the problems the red pre-check would refuse (REQ-050/S-1). */
   readonly stopCheck?: { readonly target: string };
+  /** Told the process ID of each engine as it starts; not of one in a container. */
+  readonly onSpawn?: (pid: number) => void;
   /** End every process of the agent's group when it exits, and wait until none is left (REQ-028/S-7). */
   readonly reapProcesses?: boolean;
 }

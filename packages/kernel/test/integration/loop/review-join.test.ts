@@ -113,6 +113,23 @@ describe("REQ-069/S-1 fx review keep", () => {
     });
   });
 
+  it("REQ-069/S-1/AC-3 runs the proofs on an installed copy when the only code file of the last review was put back, and on none without one", async () => {
+    await withKeep(async (repo) => {
+      const [before = ""] = (await journalLines(repo)).filter((line) => line["kind"] === "record").map((line) => String(line["head"]));
+      const { head } = await automatic(repo);
+      const guide = { path: "docs/guide.md", kind: "document", change: "modified" };
+      for (const [files, installed] of [
+        [[guide, { path: SOURCE_FILE, kind: "code", change: "reverted" }], true],
+        [[guide], false],
+      ] as const) {
+        await repo.journal(goJournal(before, repo.reviewed, { envelope: { merge_base: repo.main, review_kind: "documents", changed_files: files } }));
+        await expectKept(repo, head);
+        expect(await replaysAsked(repo)).toHaveLength(1);
+        expect((await repo.calls()).some((call) => "args" in call && call.args[1] === "installed" && call.args[2] === head)).toBe(installed);
+      }
+    });
+  });
+
   it("REQ-069/S-1/AC-3 writes an entry that the journal reads, that changes no verdict and no round, and that breaks with one key more", async () => {
     await withKeep(async (repo) => {
       const { head } = await automatic(repo);

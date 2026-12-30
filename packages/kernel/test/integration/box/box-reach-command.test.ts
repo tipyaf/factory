@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { closeSync, constants, openSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
@@ -187,14 +188,30 @@ describe("fx box reach review findings", () => {
     const world = await reachWorld();
     await mkdir(world.folder, { recursive: true, mode: 0o700 });
     await promisify(execFile)("mkfifo", [world.file]);
-    for (const args of [["reach", "list"], ["reach", "add", "10.0.0.1:1"]]) {
-      const ran = await runBox(world.deps, args);
-      expect({ args, exit: ran.exit }).toEqual({ args, exit: 1 });
-      expect(boxCodesIn(ran)).toContain("BOX_REACH_UNSAFE");
+    // An open that waits for a writer gets one: a failure, not a hang, as in box-guard.test.ts. It is tried every 5 s and
+    // it opens only while a reader holds the FIFO, so a slow run is not taken for a blocked one.
+    let waitedForWriter = false;
+    const writer = setInterval(() => {
+      try {
+        closeSync(openSync(world.file, constants.O_WRONLY | constants.O_NONBLOCK));
+        waitedForWriter = true;
+      } catch {
+        // ENXIO: nobody waits at the FIFO.
+      }
+    }, 5_000);
+    try {
+      for (const args of [["reach", "list"], ["reach", "add", "10.0.0.1:1"]]) {
+        const ran = await runBox(world.deps, args);
+        expect({ args, exit: ran.exit }).toEqual({ args, exit: 1 });
+        expect(boxCodesIn(ran)).toContain("BOX_REACH_UNSAFE");
+      }
+    } finally {
+      clearInterval(writer);
     }
+    expect(waitedForWriter).toBe(false);
     expect((await stat(world.file)).isFIFO()).toBe(true);
     expect(await readdir(world.folder)).toEqual(["reach.list"]);
-  }, 5000);
+  });
 
   it("REQ-051/S-3/AC-4 --json after a refused pair of a readable file reports the pairs of the file", async () => {
     const world = await reachWorld();

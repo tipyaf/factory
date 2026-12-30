@@ -3,7 +3,7 @@ import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { outOfScope } from "../story/scope.ts";
 import { entriesInside, entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
-import type { Clock } from "./start.ts";
+import { excludeDependencyFolders, type Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { changedFiles } from "./worktree.ts";
 
@@ -34,6 +34,12 @@ async function readFiles(worktree: string): Promise<Map<string, Entry>> {
 export async function readExclude(cwd: string): Promise<ExcludeFile> {
   const gitFolder = await gitOk(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
   return { gitFolder, entry: await entryInside(gitFolder, EXCLUDE) };
+}
+
+/** `readExclude` once the file holds the kernel's lines, so that putting it back never takes them from another run. */
+export async function readKeptExclude(root: string): Promise<ExcludeFile> {
+  await excludeDependencyFolders(root);
+  return readExclude(root);
 }
 
 /** Puts the exclude file back as it stood, when it changed. */

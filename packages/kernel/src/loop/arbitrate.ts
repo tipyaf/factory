@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
-import { usagePause } from "./agent.ts";
+import { unfinishedRun, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -13,7 +13,7 @@ import { rulingTestProblems } from "./fix.ts";
 import { storyCommits } from "./land.ts";
 import { commitRecorded } from "./committing.ts";
 import { discardLeftovers } from "./discard.ts";
-import { takeHandoff } from "./inside.ts";
+import { clearHandoff, takeHandoff } from "./inside.ts";
 import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -61,11 +61,15 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = disputePrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
+    // An older dispute, or the run before this one, may have left a ruling: only the file of this run counts.
+    await clearHandoff(worktree, RULING_FILE);
     const run = await runOnStoryBranch(context, clock, runAgent, { root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, RULING_FILE], readOnlyPaths: [], target, step: "arbitrate", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
-    const read = await takeRuling(worktree);
+    const taken = await takeRuling(worktree);
+    const unfinished = unfinishedRun(run);
+    const read = unfinished.length > 0 ? { problems: unfinished } : taken;
     if (read.ruling === undefined) {
       problems = [...read.problems];
       continue;

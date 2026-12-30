@@ -478,6 +478,31 @@ describe("REQ-068/S-3 a second round", () => {
     });
   });
 
+  it("REQ-068/S-3/AC-5 is a review of documents when the only code file was put back, and of code while another one differs", async () => {
+    await withRounds(async ({ repo, trunk, first, build }) => {
+      const { root } = repo;
+      const [source = "", doubled] = [BASE_FILES[SOURCE_FILE], HEAD_FILES[SOURCE_FILE] ?? ""];
+      const coded = await commitOnBranch(root, { [SOURCE_FILE]: doubled }, "documents", "a line of code");
+      const { envelope: before } = await build({ main: trunk, head: coded });
+      expect(before["review_kind"]).toBe("code");
+      const files = [...DOCUMENTS, SOURCE_FILE].map((path) => read(path));
+      const record = reviewRecord({ envelope: before, review: documentsReview(files), open: [], result: goResult() });
+
+      const answers = { format: 1, answers: [] };
+      const later = async (head: string): Promise<Json> => (await build({ main: trunk, head, round: 2, previous: [record], answers })).envelope;
+      const back = await commitOnBranch(root, { [SOURCE_FILE]: source }, "documents", "the code put back");
+      expect(await git(["diff", "--name-only", first, back], root)).toBe("");
+      const documents = await later(back);
+      // The file is still named and read again: only the kind of the review follows what differs from main.
+      expect(documents["changed_files"]).toContainEqual({ path: SOURCE_FILE, kind: "code", change: "reverted" });
+      expect([documents["review_kind"], documents["files_to_cover"]]).toEqual(["documents", [SOURCE_FILE]]);
+
+      const other = await later(await commitOnBranch(root, { [TEST_FILE]: HEAD_FILES[TEST_FILE] ?? "" }, "documents", "another code file"));
+      expect(other["changed_files"]).toContainEqual({ path: SOURCE_FILE, kind: "code", change: "reverted" });
+      expect(other["review_kind"]).toBe("code");
+    });
+  });
+
   it("REQ-068/S-3/AC-5 lints with an earlier record of another schema, and refuses a file that is no record", async () => {
     await withRounds(async ({ repo, trunk, first, build, linter }) => {
       const record = firstRecord((await build({ main: trunk, head: first })).envelope, read(GUIDE_FILE));

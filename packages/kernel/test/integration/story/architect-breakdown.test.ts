@@ -115,7 +115,7 @@ describe("REQ-031/S-6 fx spec architect is given the breakdown and keeps to it",
       expect(await readFile(join(repo.root, PLAN), "utf8")).toBe(planText());
       await expectCleanedUp(repo);
     });
-  }, 180_000);
+  });
 
   it("REQ-031/S-6/AC-5 a plan whose story title is not the breakdown's is refused and not copied", async () => {
     await withBreakdownRepo(async (repo) => {
@@ -133,7 +133,7 @@ describe("REQ-031/S-6 fx spec architect is given the breakdown and keeps to it",
       expect(await exists(join(repo.root, PLAN))).toBe(false);
       await expectCleanedUp(repo);
     });
-  }, 180_000);
+  });
 
   it("REQ-031/S-6/AC-5 a breakdown with no breakdown record ends the run before the agent and before any worktree", async () => {
     await withBreakdownRepo(async (repo) => {
@@ -149,5 +149,5 @@ describe("REQ-031/S-6 fx spec architect is given the breakdown and keeps to it",
       expect(await exists(repo.worktree)).toBe(false);
       expect(await exists(join(repo.root, PLAN))).toBe(false);
     }, false);
-  }, 120_000);
+  });
 });

@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, STORY, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { judges, STORY_ITEMS } from "../../support/spec-correct.ts";
+import { CUT, fakeClaude, fx, jsonLines, PROJECT_FILES, STORY, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
@@ -92,6 +93,18 @@ describe("REQ-012/S-5 the verifier on the specs gate", () => {
       expect(record).toMatchObject({ stage: "specs", target: TARGET, result: "fail" });
       expect(record).not.toHaveProperty("verifier");
       expect(await fake.prompts()).toHaveLength(0);
+    });
+  });
+
+  it("REQ-012/S-5/AC-3 the verdict of a run that did not end passes nothing and is not kept", async () => {
+    await withStoryRepo(async (repo) => {
+      await writeFile(join(repo.root, ".factory", "project.yaml"), VERIFY);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-verifier"), [{ ...judges(STORY_ITEMS), ...CUT }]);
+      const result = await fx(["gate", "specs", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      const record = (await jsonLines(repo.root, GATES)).at(-1);
+      expect(record).toMatchObject({ stage: "specs", target: TARGET, result: "fail", problems: [{ code: "VERDICT_INVALID" }] });
+      expect(record).not.toHaveProperty("verifier");
     });
   });
 });

@@ -312,7 +312,10 @@ async function openAlerts(pull: string, sha: string): Promise<readonly string[] 
   ]);
   if (!done.ok || !open.ok) return `no answer: ${short(done.ok ? open.err : done.err)}`;
   for (const category of ["/language:actions", "/language:javascript-typescript"]) {
-    if (!done.out.split("\n").includes(category)) return `no analysis ${category} for this head`;
+    if (!done.out.split("\n").includes(category)) {
+      // CodeQL's default setup starts on a push only, not when a pull request is opened or reopened.
+      return `no analysis ${category} for this head yet: wait for a CodeQL run that is still going; if none started, push an empty commit, and the new head then needs its review and its macOS proof again`;
+    }
   }
   return open.out.split("\n").filter((line) => line !== "");
 }

@@ -1,6 +1,7 @@
 import type { Trial, VersionCounts } from "./review-compare.ts";
 import { dueProofs, unproved } from "./review-join.ts";
 import type { KeptEntry, State } from "./review-journal.ts";
+import { reviewKind } from "./review-round.ts";
 import { gatePrint, type Comparison, type KeptVersion, type SetCase } from "./review-set.ts";
 import type { ReviewFile, ReviewRecord } from "./review-shape.ts";
 
@@ -95,7 +96,7 @@ export function measureOf(comparisons: readonly Comparison[], version: VersionOf
 }
 
 export function changeKind(files: readonly ReviewFile[], last: ReviewRecord | undefined): ReviewKind {
-  return last?.envelope.review_kind === "code" || files.some((file) => file.kind === "code") ? "code" : "documents";
+  return last?.envelope.review_kind === "code" ? "code" : reviewKind(files);
 }
 
 /** The cases that a trial reviewed with this kind, and those without any record. */

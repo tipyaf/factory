@@ -1,0 +1,90 @@
+# ADR-0076 — A running process is stopped for a cause, never for its duration
+
+- Status: Accepted (user, 2026-12-30), the five causes included. The watcher that applies them is not built yet.
+- Date: 2026-12-30
+- Need: [UN-49](../bootstrap/04-user-needs.md#user-needs)
+- Builds on: ADR-0043 (flaky tests); the spending caps of ADR-0066 stay as they are
+
+## Context
+- The integration tests had a limit of 180 seconds each. On a loaded computer it stopped tests that were still working:
+  twice the request check of REQ-082, then two full macOS runs in a row, each on another test; passing tests took up to 174 s.
+- A stopped run starts again from zero, on a computer that is just as loaded: the limit creates the delay it wants to prevent.
+- A larger number is as arbitrary as a small one. It stops a slow run that works, and leaves a dead run in place until it ends.
+
+## Decision
+1. **Duration is a reason to look, never a reason to stop.** The same holds for a silent log, many files or a loaded computer.
+2. **A run is stopped only for a cause that is named and shown by facts:**
+
+| Cause | Facts that show it |
+|---|---|
+| Lost | The process that started it is dead and nothing reads its result any more |
+| Blocked | No process of its tree uses CPU, writes or starts a child over several looks, AND what it waits for cannot come: a lock of a dead process, a child that ended, an answer nobody will give |
+| Endless loop | It uses CPU, no test ends, and stacks taken at several moments show the same place with no new effect |
+| Useless result | Its commit was replaced, or its setup failed so that no result can count |
+| Danger | The disk is nearly full, or its memory or number of processes grows without end |
+
+3. **First understand, then act.** A run that shows no progress is examined: which test, how many files done and left, what each
+   process does or waits for. Slow because there is much to do: it goes on. Dead: it is stopped.
+4. **A stop leaves a record**: the cause, the facts, the test. The cause is corrected before the run starts again.
+5. The interval between two looks is a setting. It says when to look; it never decides a stop.
+6. Kept as they are: a time that a test asserts, a time that the product promises, a wait on a network, and the spending caps.
+
+## Consequences
+- The unit and integration tests have no limit per test or per hook (`testTimeout` and `hookTimeout` 0 in `vitest.config.ts`
+  and `vitest.integration.config.ts`), and `scripts/check-tests.ts` refuses the usual ways to write one on a test or a
+  hook. It reads the text of the file, not what Vitest does with it:
+  - Seen: a last argument, or a `timeout` in options written as an object, on `it`, `test`, `describe`, `suite` and the
+    hooks `beforeEach`, `afterEach`, `beforeAll` and `afterAll`, also after `.each(table)` or `.for(table)`; the bare
+    keys `testTimeout` and `hookTimeout`.
+  - Not seen: `.each` or `.for` with a type or with a table in a template; `.runIf(…)` or `.skipIf(…)` before
+    `.each(…)`; a quoted key (`{ "timeout": 5000 }`); options spread from another object; `onTestFinished`,
+    `onTestFailed`, `aroundEach` and `aroundAll`; a test or a hook under another name (`test.extend`); a call whose code
+    divides right after a `!` (`size! / 2`). A limit written in one of these ways passes the script.
+  - Refused even when there is no limit: shared options in the second place (`it("name", RETRY, run)`), and `undefined`
+    as the last argument. Write the options as an object in the call.
+- A test that never ends therefore stays until someone looks at it. This holds on a developer's computer and for the runs
+  that the kernel starts with nobody there: the red and green gates of the unattended story loop, the request check, and the
+  scheduler (`fx schedule run`, which `core service` starts), which waits for its run and, with `scheduler.max_parallel` 1,
+  starts no other work meanwhile. No output names the test while it hangs: the output of a test command is read once the
+  command has ended.
+- The watcher (`scripts/watch-run.ts`, next pull request) covers a run that a person or a session starts through it. The
+  runs that the kernel starts itself get the same causes later, under the need UN-49. Until then a person applies the table.
+- To find the test that hangs:
+  1. `ps -ax -o pid=,ppid=,etime=,command= | grep vitest` gives the running command: its config, its files and, after
+     `-t`, its filter. `lsof -a -p <pid> -d cwd` gives the folder it runs in.
+  2. In that folder, run the same config, files and filter twice by hand: `pnpm exec vitest list` writes every test;
+     `pnpm exec vitest run ... --reporter=verbose` writes a line for each test as it ends.
+  3. In a file that does not end, the first test of the list with no line is the one that hangs. A hook that hangs shows
+     as the first test after it with no line. When every test of the file has its line and the file does not end, a hook
+     that runs after the last test (`afterAll`) hangs.
+- This ADR replaces the times that older specs write for a test: the 60 s limit of a run in the notes of REQ-082/S-1, the
+  limits that H-2 of REQ-082 measures against (the measure is now in the row UN-42 of
+  `docs/bootstrap/04-user-needs.md`), and the canary "by timeout" of REQ-051/S-3 (the FIFO test now fails because it had
+  to send a writer). The 20 seconds of REQ-082/S-1/AC-3 stay: a test asserts them.
+
+## What still stops a test run, or a test, by its duration
+Kept until a later request, or because it is what a test asserts or a wait on something that may not come:
+- `runner.time_minutes` (45 minutes for an agent run) and the minutes of `fx review run`: a later request replaces them
+  with the causes above.
+- `fx box ci` stops each check at its `timeout_min` in `box/checks.yaml`, 20 minutes for the whole suite (`test-box`) and
+  10 for `gate-canaries`.
+- Stryker (`pnpm mutation`) keeps its default limits for the dry run and for each mutant: `stryker.config.json` sets none.
+- Hosted CI keeps its limit per job: the machine is rented and nobody can examine a process there.
+- Waits with a deadline that stay in the tests:
+  - `vi.waitFor` and `expect.poll` with no `timeout` written wait 1 second (their default).
+  - `packages/core/test`: `support/served.ts` (15 s for a line of the stream), `integration/api/server.test.ts` (5 s),
+    `integration/host/serve.test.ts` (15 s, then the server is killed).
+  - `packages/kernel/test/integration`: `box/box-guard.test.ts` (5 s, then a writer), `box/installer.test.ts` (10 s),
+    `box/box-install-run.test.ts` and `box/box-install-proxy-answers.test.ts` (2 s), `cli/check-sast.test.ts` (5 s),
+    `engine/egress-proxy.test.ts` (5 s), `engine/run-agent-context.test.ts` (2 s after the signal),
+    `host/box-hidden-path.test.ts` (5 s, then the test fails), `host/command-sandbox-reach.test.ts` (5 s for a
+    connection), `story/spec-stage.test.ts` (3 s, then a writer), `story/schedule-run.test.ts` (its child ends itself
+    after 60 s), `host/run-limits.test.ts` (5 and 13 s), `host/box-install-linux.test.ts`, `host/egress-deny.test.ts`
+    (10 s for one child), `host/agent-sandbox-story-tests.test.ts` (the 10 minutes of an agent's tool call),
+    `story/signal-stop.test.ts` (its command ends itself after 120 s), `toolchain/preflight-repeated-runs.test.ts` (the
+    20 s of the criterion).
+  - `packages/kernel/test/support`: `review-claude.ts` (20 s for the description), `review-run-cli.ts` (a script is
+    killed after the seconds that its caller gives), `schedule-run.ts` and `fake-podman-program.ts` (a fixed number of
+    looks).
+  - This list is not complete. To find the others:
+    `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|timeout" packages/*/test`, then read each hit.

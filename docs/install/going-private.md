@@ -15,7 +15,7 @@ The ruleset "Protect main" (Settings, Rules, Rulesets; read on 2026-12-24) asks 
 
 ## Checklist
 
-The order matters: after each step, `main` still has a guard that works. Each step starts with who does it: **you**, a **pull request** (a session writes it, you decide the merge), or a **session on your Mac** (work that needs this Mac).
+The order matters: after each step, `main` still has a guard that works. Each step starts with who does it: **you**, a **pull request** (a session writes it; who merges it is in [ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md), amendment of 2026-12-30), or a **session on your Mac** (work that needs this Mac).
 
 0. **You.** The files that exist only on this Mac have a recent backup, made by your own means: check the date of the last one. No repository is asked for. From step 6 on, the script on this Mac is the only gate of `main`, and work that is not pushed exists only here.
 1. **You.** The box has the recipe of REQ-062, and its token has "Commit statuses: Read and write" and "Contents: Read-only" ([factory-box.md](factory-box.md), "CI in the box"). `factory-box/gate` was posted on at least three pull requests.

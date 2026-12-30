@@ -222,7 +222,7 @@ describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () 
       const questions = (await jsonLines(root, QUESTIONS)).map((record) => String(record["question"]));
       expect(questions.filter((question) => question.includes(reason)), questions.join("\n")).toHaveLength(1);
     });
-  }, 120_000);
+  });
 
   it("REQ-076/S-5/AC-1 no verdict is judged three times, then asked, and the answer judges again and leaves the Need as it is", async () => {
     await withNeedRepo(async ({ parent, root }) => {
@@ -243,7 +243,7 @@ describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () 
       await expectOnlyVerifier(root, 4);
       expect((await stepsNamed(root, "need_judged")).map((record) => record["result"])).toEqual(["fail"]);
     });
-  }, 120_000);
+  });
 
   it("REQ-076/S-5/AC-1 a refusal with no --ask is a problem, kept too, and a usage limit is a pause, never a question", async () => {
     await withNeedRepo(async ({ parent, root }) => {
@@ -280,5 +280,5 @@ describe("REQ-076/S-5 fx spec breakdown judges the Need before the planner", () 
       const judged = prompts.slice(0, Math.max(planner, 0)).some((prompt) => prompt.startsWith("Judge the Need") && prompt.includes(words));
       expect(planner === -1 || judged, "the planner was paid on a Need that no verifier judged").toBe(true);
     });
-  }, 120_000);
+  });
 });

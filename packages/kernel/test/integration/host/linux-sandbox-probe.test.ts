@@ -76,7 +76,6 @@ beforeAll(async () => {
   const output = execFileSync(process.execPath, ["--input-type=module", "-e", CHILD], {
     env: { ...process.env, PATH: `${bin}:${process.env["PATH"] ?? ""}` },
     encoding: "utf8",
-    timeout: 60_000,
   });
   report = JSON.parse(output) as ChildReport;
 });

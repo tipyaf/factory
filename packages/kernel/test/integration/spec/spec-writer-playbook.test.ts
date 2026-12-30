@@ -48,6 +48,11 @@ describe("REQ-007/S-6 the spec writer playbook", () => {
     expect(steps).not.toContain("fx gate");
   });
 
+  it("Steps asks which tests and which earlier ACs a new refusal changes (UN-43)", async () => {
+    const steps = section(await readFile(PLAYBOOK, "utf8"), "Steps");
+    for (const term of ["adds a refusal", "starts the command line by its path", "ACs of the earlier stories"]) expect(steps, term).toContain(term);
+  });
+
   it("REQ-007/S-6/AC-4 Never forbids statuses, vague results, REQ-010 and code", async () => {
     const never = section(await readFile(PLAYBOOK, "utf8"), "Never");
     for (const term of ["status", "correctly", "REQ-010", "code"]) {

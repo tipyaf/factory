@@ -254,7 +254,7 @@ export function maskSecrets(text: string, rules: SecretRules): { readonly text: 
 }
 
 /** A path of a `+++` line, without git's quoting and `b/` prefix. */
-function diffPath(named: string): string {
+export function diffPath(named: string): string {
   const bare = named.replace(/\t$/, "");
   const escapes: Readonly<Record<string, string>> = { t: "\t", n: "\n", r: "\r" };
   const unquoted = bare.startsWith('"')

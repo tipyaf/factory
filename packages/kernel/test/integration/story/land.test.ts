@@ -188,7 +188,9 @@ describe("REQ-057/S-1 a secret is never committed with the records", () => {
 
       // Without the allow file, a diff that git cannot make is refused too, never read as an empty one.
       await rm(join(repo.root, ALLOW_FILE));
-      await expectNotLanded(repo, "SECRET_SCAN_FAILED", "the diff to scan could not be made", await failingGit(join(repo.root, "..", "fake-git"), "--no-textconv"));
+      // The range names the scan of the landing alone: the build gate, which runs first, makes a diff of the story too.
+      const scanned = `refs/heads/${INTEGRATION}...${await git(["rev-parse", STORY_BRANCH], repo.root)}`;
+      await expectNotLanded(repo, "SECRET_SCAN_FAILED", "the diff to scan could not be made", await failingGit(join(repo.root, "..", "fake-git"), scanned));
     });
   });
 });
