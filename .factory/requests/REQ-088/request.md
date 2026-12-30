@@ -25,15 +25,17 @@ A person who is not technical must be able to set the backup up once, forget it,
 - The state files and `checkouts.yaml`: the first go to git when a story lands, the second is a list of paths that the person writes again (the paths are in the backup, in the table `checkouts`).
 - The secret file: secrets are made again, not restored.
 - The push of the anchor to the phone: lot 4.18. A screen for the backup, and the reminder of the restore of each quarter: the inbox of W4. Postgres: W5.
-- An alert while no backup is set up: the lot that makes the first account (4.6a) decides if it refuses to start without one.
+- An alert while no backup was ever set up. Until lot 4.6a only the trail would be lost. The plan says that no real account is made before a backup is set up (`docs/bootstrap/03-waves.md`, lot 4.6).
 
 ## Stories
-- S-1 — Set up and make an encrypted backup
-- S-2 — Restore a backup, or try a restore
-- S-3 — The backup and the check of the trail run every day
+- S-1 — Make an encrypted backup
+- S-2 — Set up the backup, and change its key
+- S-3 — Restore a backup, or try a restore
+- S-4 — One command does what is due each day
+- S-5 — The service does it every day, and a failure is told
 
 ## Notes
-**Items this request cites**: SEC-032 (S-1), SEC-033 (S-2), SEC-132, the anchor (S-1, S-3), SEC-133, for a broken chain and a failed backup (S-3), SEC-134, for the trail (S-3), SEC-015, the event of the rotation of the backup key (S-1), SEC-006 (S-1: three variables). SEC-091: the only value kept on the machine is a public key, so no exception is needed.
+**Items this request cites**: SEC-032 (S-1, S-2, S-5), SEC-033 (S-3), SEC-132, the anchor (S-1, S-3, S-4), SEC-133, for a broken chain and a failed backup, as a cause and not yet as a notification (S-5), SEC-134, for the trail (S-4), SEC-015, the event of the rotation of the backup key (S-2), SEC-006 (S-1: three variables). SEC-091: the only value kept on the machine is a public key, so no exception is needed.
 
 SEC-134, the other parts: no operational log is kept today (`core serve` writes to its error output, `core service` replaces its two files), so nothing is older than 30 days; sessions and records of the rate limit come with lot 4.6.
 
@@ -42,24 +44,27 @@ SEC-134, the other parts: no operational log is kept today (`core serve` writes 
 **Choice of the tool: the npm package `age-encryption`, version 0.4.0.**
 - Need covered: ADR-0068 section 2.4 names `age`; the package encrypts to a public key and decrypts with the private one, in the process, so no clear copy touches the disk and no program is to be installed on each machine.
 - Security: it is written by the author of `age`; the format is public and versioned ([age-encryption.org/v1](https://c2sp.org/age)); the npm release has a provenance attestation and no install script. **Its page names no independent audit.**
-- Maintenance: release of 2026-12-20; four dependencies, of the `noble` and `scure` families; licence BSD-3-Clause.
+- Maintenance: release of 2026-12-20; five dependencies, of the `noble` and `scure` families; licence BSD-3-Clause.
 - Way out: the standard `age` program, 1.3.0 or later, opens the files without the factory ([README](https://github.com/FiloSottile/age)).
 - Looked at and left: the `age` program (to install and find on each machine; it stays the way out); a format of our own over `node:crypto` (home-made cryptography); SQLCipher (refused by ADR-0068, 2.1).
 
 **The keys resist a quantum computer.** `generateIdentity()` of the package gives a hybrid key ([README](https://github.com/FiloSottile/typage)); one file cannot be for a hybrid and an older key at once. So the factory accepts only recipients that start with `age1pq1`. The private key starts with `AGE-SECRET-KEY-PQ-1`.
 
-**By hand before the build**: a person adds the package, pinned, to `packages/core/package.json` and to the lockfile (an agent has no network), with the release-age rule and the audit green. **By hand before the lot closes**: a backup made by the factory is opened with the `age` program (not proved yet), and the person restores one from their own disk.
+**By hand before the build**: a person adds the package, pinned, to `packages/core/package.json` and to the lockfile (an agent has no network), with the release-age rule and the audit green; in `.factory/project.yaml`, for the `io` of the core, `src/backup/**`, and for the `io` of the kernel, `src/config/write.ts`. Without these lines the green step refuses the stories. **By hand before the lot closes**: a backup made by the factory is opened with the `age` program (not proved yet), and the person restores one from their own disk.
 
 **Threat model.**
 - T-1: the backup is read by whoever holds the disk or the synchronised folder. It is encrypted to a key whose private half is not on the machine (S-1).
-- T-2: the private key leaks at its birth. It is shown on a terminal only, once, never written, never an argument, refused in an agent run (S-1). Residual: the scroll-back of the terminal; the command says to clear it.
-- T-3: the person did not keep the key, and finds out on the day of the loss. The key is typed back before anything is written (S-1), and a restore is tried with it (S-2).
-- T-4: the backup sits on the same disk. For the kind `disk` the device is compared at each backup. For `synced` the factory cannot check that a program copies the folder: it says so (S-1).
-- T-5: a wrong clock or a full folder deletes good backups. Retention counts files, runs after the new file is whole, and touches only names of its own form (S-1).
-- T-6: a false backup is put in the place of a good one. `age` does not say who made a file. A trial compares it with the trail when the database is there; on a new machine only the chain inside it is checked, and the command says so (S-2).
-- T-7: the trail is computed again as a whole. Its last hash differs from the anchors (S-1, S-3). Residual: a program that can write both the database and the backup folder can change the clear anchors too; the encrypted one, opened in a restore, and the push of lot 4.18 are out of its reach.
-- T-8: a restore brings an old state back over a good one. It is refused while a database exists (S-2).
+- T-2: the private key leaks at its birth. It is shown on a terminal only, once, never written, never an argument, refused in an agent run (S-2). Residual: the scroll-back of the terminal; the command says to clear it.
+- T-3: the person did not keep the key, and finds out on the day of the loss. The key is typed back before anything is written (S-2), and a restore is tried with it (S-3).
+- T-4: the backup sits on the same disk. For the kind `disk` the device is compared at each backup: this proves another volume, not another physical disk, and the command says so. For `synced` the factory cannot check that a program copies the folder: it says so (S-1).
+- T-5: a wrong clock or a full folder deletes good backups. Retention counts files, runs after the new file is whole, and touches only names of its own form (S-1), in a subfolder that belongs to one installation (S-2).
+- T-6: a false backup is put in the place of a good one. `age` does not say who made a file. A trial compares it with the trail when the database is there; on a new machine only the chain inside it is checked, and the command says so (S-3).
+- T-7: the trail is computed again as a whole. Its last hash differs from the anchors (S-1, S-4), and an unplugged disk does not clear the alert (S-5). Residual: a program that can write the database can add a false `restored` or `audit_accepted` event, which hides what a true one would; each is an alert for a week (S-5). One that can also write the backup folder can change the clear anchors. The encrypted one, opened in a restore, and the push of lot 4.18 are out of its reach.
+- T-8: a restore brings an old state back over a good one. It is refused while a database exists, or a server runs (S-3).
+- T-9: the backup stops and nobody sees it. A set-up whose first backup failed, a late backup and a deleted recipient are alerts (S-5).
 
-**Order.** After REQ-087. S-3 changes `packages/core/src/cli/service.ts` and `rules/service.ts`, as REQ-084 S-2 and REQ-085 S-6 do: both are W3 and are merged first.
+**Order.** After REQ-087. S-5 changes `packages/core/src/cli/service.ts` and `rules/service.ts`, as REQ-084 S-2 and REQ-085 S-6 do: both are W3 and are merged first.
+
+**Second reading**: one red team (Opus, 2026-12-30) on REQ-087 and this request together. Its findings are applied here, and nobody read the result again.
 
 **Points for the user**, which hold back no story: where the backups go (another disk, or a synchronised folder), and which password manager keeps the private key.
