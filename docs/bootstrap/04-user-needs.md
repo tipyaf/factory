@@ -35,8 +35,8 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-5 | W3 | CI resilience owned by the factory | to specify |
 | P-6 | W3 | Merge queue; the dependents of a parked PR stay parked. Automatic merge built switched off, on only at level L4 (user, 2026-12-22; ADR-0016) | to specify |
 | P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | to specify |
-| P-47 | W2 now (user OK 2026-12-20) | Lean resume of a session, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
-| P-48 | W2 now (user OK 2026-12-20); every pull request is reviewed since 2026-12-24 (UN-37) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (orchestrator working rules, outside the repository) |
+| P-47 | W2 now (user OK 2026-12-20) | Lean resume of a session, applied as a working rule of the orchestrator, no request | applied (docs/bootstrap/orchestrator.md, section 5) |
+| P-48 | W2 now (user OK 2026-12-20); every pull request is reviewed since 2026-12-24 (UN-37) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (docs/bootstrap/orchestrator.md, sections 6 and 7) |
 | P-49 | W3, lot 3.3 | A wall-clock limit on an agent run, in the kernel | to specify |
 | P-50 | W4 or later (orchestrator ruling 2026-12-23) | In the box, the kernel runs the registry-window install itself | to discuss |
 | P-51 | after W3 (user decision 2026-12-23; it was W3 by the decision of 2026-12-22): it cannot be tested on the user's Mac | WSL2 recipe of the factory box | to specify |
@@ -44,6 +44,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-53 | not in lot 3.16 (orchestrator ruling 2026-12-24) | actionlint and ShellCheck in CI | to discuss |
 | P-54 | not now (orchestrator ruling 2026-12-24) | CodeQL suite `security-extended` | to discuss |
 | P-55 | not placed (proposed by the orchestrator, 2026-12-24) | The Mac tests run only when the change touches what they import | to discuss |
+| P-57 | not placed (proposed by the orchestrator, 2026-12-30) | Adjustments as records, and a script for the rule that exists | to discuss |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
@@ -67,7 +68,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-30 | W2, before lot 2.16 (user, 2026-12-20: efficiency first); then every wave | Efficiency: orchestration costs far less; the kernel defects that caused rulings, restarts and re-runs are fixed before the next chain builds (REQ-049, with the root causes of UN-25 referenced, not repeated); lean orchestrator, specs rounds and session titles are process measures | specified (REQ-049) |
 | UN-31 | W2 close-out (A0), W3 entry and close-out (A1/A2), W4 (A3), W5 (A4) | Staged technical audit: efficiency first, full audit finalized on the W3 core vertical slice, then W4 deltas and W5 readiness; bounded investigations; local `audit/` files never committed | to specify |
 | P-41 | Not before W4 (user, 2026-12-16: "not planned until W4") | Sprints and suggested reordering | to specify |
-| P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
+| P-42 | W3 (user, 2026-12-30; it was the W2 close-out) | Orchestrator process rules as a repository document; a rule that a script can check becomes a script. Done: the working rules ([orchestrator.md](orchestrator.md)) and the handoff ([context-handoff.md](context-handoff.md)). Still open: the brief contract and the standing rulings for known build cases | to specify |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
 | P-45 | W4 or later, or earlier for an item that blocks a build (orchestrator ruling 2026-12-23) | Kernel follow-ups left out of REQ-043 | to discuss |
@@ -80,6 +81,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-38 | W3, lot 3.15, before lot 3.5 (user decision 2026-12-24) | A refused pull request goes back to development with its reasons, is corrected by someone else than the reviewer, and passes once validated; the review follows our own review text, at senior level | specified (REQ-068) |
 | UN-39 | W3, lot 3.16, beside lot 3.15 (user decision 2026-12-24) | Scripts check code quality (copied code, unused code, import cycles, functions too complex or too long, plain mistakes), and only new defects block | specified (REQ-067) |
 | UN-40 | W3, lot 3.16 (user decision 2026-12-24) | One table says which checks run for which kind of file; a change of documents only starts no code check; each check has the smallest perimeter that can hold its fault | specified (REQ-067) |
+| UN-43 | Working rule since 2026-12-30: build process rules of [README](README.md#build-process-rules-trial-2026-12-16), and the first adjustments in the playbook of the spec writer; what a script does of it is P-57 | An adjustment learned from the work is kept in the factory, not in a session | applied (docs/bootstrap/README.md) |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -129,6 +131,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-38 | **A refused pull request comes back corrected.** It goes back to development with its reasons, someone else than the reviewer corrects it, it is reviewed again, and it passes once it is validated. The review follows our own review text, at the level of a senior engineer, and is as deterministic as scripts can make it (said by the user on 2026-12-24, rephrased). | Add | W3, lot 3.15 |
 | UN-39 | **Scripts check the quality of the code.** Tools, chosen after a research and a study, find copied code, unused code, import cycles, functions that are too complex or too long, and some plain mistakes, before any reviewer reads the change (asked by the user on 2026-12-24, rephrased; their first idea was SonarQube Community, set aside because the free edition does not analyse pull requests, needs a server, and its analysers' licence, as we read it, excludes AI from reading the results). Not covered, by choice: the share of lines run by the tests, and layers between the kernel's folders. | Add | W3, lot 3.16 |
 | UN-40 | **A check runs only where it is useful.** Inspecting the code is useless when only documents changed, and each check and script covers only what it needs, so that none lasts longer than useful. A perimeter wider than the changed files needs a reason: its fault can show in another file (types, copied code, unused code, import cycles, dependencies). The secret and private e-mail checks, the checks of documents and the review always run; the scan of the git history reads the new commits only (said by the user on 2026-12-24, rephrased). | Add | W3, lot 3.16 |
+| UN-43 | **What the work teaches stays in the factory.** An adjustment decided after a story, a lot or a review must be kept for the factory; noted in the memory of a session, it is lost (said by the user on 2026-12-30, rephrased). Found that day: the adjustments of lots 3.5 and 3.18 to 3.20 were only in the coordination log and in handoffs, both outside the repository; and one of them, at most 6 ACs a story, repeated a rule of the spec writer (at most 5) that no script checks: REQ-074/S-8 had 8. | Add | W3 |
 
 ## Proposals (to discuss, not decided)
 
@@ -191,6 +194,7 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-53 | **actionlint and ShellCheck in CI.** Errors in workflows (inputs, `needs`) and in shell files, both pinned like zizmor. ShellCheck is GPL-3.0 and is run as a program only. | Same study. zizmor looks at the security of workflows only, and ShellCheck runs in the preflight on the Mac, not in CI. Not measured yet. | UN-39 |
 | P-54 | **CodeQL suite `security-extended`.** More queries on files, for example a check then a use of the same file, and an unsafe temporary file. It is a setting of the repository, so the user decides. | Same study. GitHub warns that this suite gives more false alarms; and CodeQL stops when the repository becomes private (P-35). | UN-39 |
 | P-55 | **The Mac tests run only when the change touches what they import.** Today any change of code starts the whole list of `scripts/macos-integration-tests.txt` (`test-macos` in `.factory/check-scope.yaml`). `fx check impacted` already lists the tests that import a file, directly or not. | The macOS proof runs before each merge of code, on the user's Mac, whatever the code changed. To measure first: how many merges it would spare, and what an import does not show (a script started by its path, a settings file). | UN-40 |
+| P-57 | **Adjustments as records.** A record for each story, lot and review: forecast, real cost, cause, adjustment, and the file or the script that holds it. The exit check of a wave refuses an adjustment that names no file and is not marked as a forecast only, and the retrospective (P-12) lists them. With it, `fx spec check` says when a story file has more than 5 ACs or 7 predicted files, which only the playbook asks today for a story file (a script already refuses more than 7 files for a story of the architecture plan). | Today the cost and the cause are in the coordination log, by hand, and nothing tells an adjustment that was forgotten. | UN-43, UN-5 |
 
 P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../analyses/autonomy-settings-study.md)), 2026-12-15.
 
@@ -234,6 +238,7 @@ P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../a
 | P-34 | Agreed (2026-12-16) | In R-C, lot 2.17. |
 | P-35 | Agreed (2026-12-16) | Make the repository private, but first measure what Actions minutes would cost in a private repository (macOS minutes count ten times) and tell the user; the switch likely comes once R-B moves CI into the box. On 2026-12-22: private once most CI runs in the box and locally, because a private repository has fewer or slower hosted runners; a condition, with no date; the user makes the switch. On 2026-12-23: prepare first; the replacement of CodeQL must be free ("Les remplaçants doivent être gratuits"); Opengrep with our own rules ("oui pour Opengrep avec nos propres règles"). |
 | P-41 | Not planned until W4 (2026-12-16) | |
+| P-42 | Agreed (2026-12-30) | Ten rules and three traps of the orchestrator's memory, listed to the user, who answered "OK, we keep them for the factory" (translated from French). The same day the user took out the trap on the Mac that sleeps: it describes one installation, not the factory. Not every rule has a script: P-57 is the next step. |
 | P-46 | Agreed (2026-12-20) | Conflicts must be avoided whenever they are predictable; this one recurs on every merge. Until it is built, the orchestrator names the open pull requests a merge will put in conflict and has their state union-merged in the same step. |
 | P-47 | Agreed (2026-12-20) | User OK, relayed by the orchestrator. |
 | P-48 | Agreed (2026-12-20) | User OK, relayed by the orchestrator; each verification states its tier. |

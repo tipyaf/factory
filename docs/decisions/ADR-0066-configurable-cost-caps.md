@@ -16,3 +16,7 @@ From W1 every story runs several agents, some of them on Opus with effort high (
 ## Consequences
 - Specified in REQ-014 (lot 1.0b, right after lot 1.0), so every later lot runs under the caps.
 - The factory's values are set in `project.yaml` and revised at each wave review with the measured costs.
+
+## Amendments
+
+- Amendment 2026-12-30, which records user decisions of 2026-12-19 and 2026-12-26: the person has handed the raise of a cap to the orchestrator, the session that steers the build. The cost is tracked to use fewer tokens; it is never an amount that the person is asked to approve, and a cap only stops a run that loops. The orchestrator raises a cap in `project.yaml` only for a request of the planned scope, after reading why the cost went over, and says it in one line with that cause. A run that loops is not given a higher cap: its cause is corrected, or the story is stopped. This act is not given to the agents that the kernel starts, and the person may take it back at any time. The check before every agent run does not change.
