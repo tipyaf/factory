@@ -313,8 +313,8 @@ Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4
 |---|---|---|---|---|
 | 4.0 | Decide what the component library may hold, from proven design systems, and write the ADR (by hand) | — | — | 0 + 0 |
 | 4.1 | Draw every W4 screen, on a phone and on a computer, and have the user validate them in one session (by hand; the dossiers of the requests cite it) | — | — | 0 + 0 |
-| 4.2 | Make the factory able to build a screen: a probe of the browser in the sandbox, tests in `.tsx`, a stack profile for the interface, tests in a real browser at 390, 1024 and 1440 px, an empty application with its route table and its API client. The packages of ADR-0060 are pinned and installed by hand first | 4 | 4.0 for the list of packages only | 24 + 2 |
-| 4.3 | Build the library as code: the atoms, at most ten reusable molecules and the layout, the two themes, the texts in French and English, and the check that refuses any CSS in the application (UN-15, UN-29 closed texts). About 33 atoms and 9 molecules by [ADR-0075](../decisions/ADR-0075-component-library.md): its specs review the number of stories | 5 | 4.0, 4.2; its molecules: 4.1 | 30 + 2 |
+| 4.2 | Make the factory able to build a screen. In the plan since its specs: lot 4.2a, [REQ-089](../../.factory/requests/REQ-089/request.md), the kernel's side, then lot 4.2b, [REQ-090](../../.factory/requests/REQ-090/request.md), an empty application proven in a real browser at 390, 1024 and 1440 px. The stack profile of the interface moves to 4.3. The packages of ADR-0060 are pinned and installed by hand first | table below | table below | table below |
+| 4.3 | Build the library as code: the atoms, at most ten reusable molecules and the layout, the two themes, the texts in French and English, the stack profile of the interface, and the check that refuses any CSS in the application (UN-15, UN-29 closed texts). About 33 atoms and 9 molecules by [ADR-0075](../decisions/ADR-0075-component-library.md): its specs review the number of stories | 5 | 4.0, 4.2; its molecules: 4.1 | 30 + 2 |
 | 4.4 | Give the screens what they must show: the state of a lot and a request from plan to merge with start and end times (UN-18), titles, the text of questions and documents, the alerts and the costs, no full reset after a branch switch (A2-L-4), and a status that does not block the server (A2-L-5) | 6 | 3.8, 3.10 | 36 + 2 |
 | 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested. In the plan since its specs: lot 4.5a, [REQ-087](../../.factory/requests/REQ-087/request.md), the secrets and the trail, then lot 4.5b, [REQ-088](../../.factory/requests/REQ-088/request.md), the backup | table below | table below | table below |
 | 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, REQ-087 (4.5a), A3 first part; b: 4.3. No real account is made before a backup is set up (REQ-088) | 66 + 6 |
@@ -417,7 +417,7 @@ Shared files to watch: `db/migrations.ts` (4.4, 4.5, 4.6, 4.18: the specs give e
 |---|---|
 | 4.0 | one page with the pieces of the interface: what is kept, joined or removed |
 | 4.1 | the screens to click through on their phone and their computer, before anything is built |
-| 4.2 | an empty page in the colours of the factory, built by the factory itself |
+| 4.2 | an empty page built by the factory itself; its colours come with 4.3 |
 | 4.3 | a page with every button, label and field, in light and dark, in French and English |
 | 4.4 | nothing alone: a short text report of one real request, from its plan to its merge |
 | 4.5 | a file is lost on purpose, then restored in front of them |
