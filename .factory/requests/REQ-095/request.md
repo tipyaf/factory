@@ -32,12 +32,17 @@ Some tests of the factory work only on a Mac. Today a person writes the name of 
 - S-4 — A refused landing names its failed tests
 
 ## Notes
-**Items this request cites**: SEC-011, SEC-023, SEC-061, SEC-089.
+**Items this request cites**: SEC-011, SEC-023, SEC-061, SEC-069, SEC-115, SEC-116, SEC-150.
 
 - SEC-011: a refused landing now writes the titles of failed tests in a record. A title or a message in which the secret scan finds a secret is not shown, and the output of a command is never quoted (S-4 AC-3).
 - SEC-023: no SQL is added.
 - SEC-061: the request adds two inputs, both written in the repository. The signs in `.factory/check-scope.yaml`: a value of the wrong form is refused, and every check then runs (S-1 AC-3). The line in a test file: a wrong one is refused by name (S-1 AC-2). The titles of the tests, which S-4 puts in a message, are cleaned and cut (S-4 AC-1).
-- SEC-089: the sandbox of the commands and of the agents does not change.
+- SEC-069: no file upload is added.
+- SEC-115 (review item): S-2 and S-3 change only comments in `.github/workflows/ci.yml` and `.github/workflows/macos.yml`, those that speak of the list and of the workflow a test belongs to. The steps, `permissions`, `persist-credentials` and `timeout-minutes` stay as they are, and the linter of the workflows runs on this change.
+- SEC-116 (review item): no secret, no model key and no command is added to a workflow, so CI still runs no agent.
+- SEC-150 (review item): this list; each item names its AC, is a review item, or says that nothing of it is touched.
+
+SEC-089 is not cited: the sandbox of the commands and of the agents does not change.
 
 Probe: probe.md
 
