@@ -34,6 +34,7 @@ components:
     has_screens: true
     business_logic: ["src/routes/**"]
     io: ["src/api/**", "src/pages/**", "src/main.tsx"]
+    screen_paths: ["src/pages/**"]   # a bug that says "no screen changes" may not predict a file here (REQ-066)
 agents:                         # ADR-0063: model and effort per agent; playbook headers give the defaults
   test-author: { model: opus@latest, effort: medium, cache_ttl: 5m }   # 5-minute cache trial of lots 2.3 and 2.4 (docs/bootstrap/03-waves.md); the reviewer keeps the current TTL, its trial runs then
   developer:   { model: sonnet@latest, effort: medium, cache_ttl: 5m }
