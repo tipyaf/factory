@@ -35,7 +35,17 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 - S-6 — The core service runs the queue
 
 ## Notes
-**Items this request cites**: SEC-091, SEC-096, SEC-011.
+**Items this request cites**: SEC-023, SEC-061, SEC-069, SEC-089, SEC-091, SEC-096, SEC-098, SEC-115, SEC-011, SEC-150.
+
+- SEC-023 (every lot): no query and no change of the lint. The journal of the queue is a JSONL file; the lock of `fx merge run` is the named lock of REQ-083 (`state/held-lock.ts`), which lands first.
+- SEC-061 (every lot, review item): each input added here is read through a check of its form: the answers of `gh` (S-1, S-3, S-5), the lines of the queue journal and of the review journal (S-1, S-2), the settings of the environment (S-3), the result of the commands run in the box (S-2) and of the repair run (S-4), `merge.auto` and the commit given to `--after` (S-5).
+- SEC-069 and SEC-115 (every lot): no file upload and no change of a workflow file.
+- SEC-089: the repair run is an agent run in the engine sandbox of a story, and writes only the files in conflict (S-4, AC-2).
+- SEC-091 (review item): no new secret. What stays exposed on the Mac is said in the threat model.
+- SEC-096 (review item): the queue gets no identity of its own here; a switch-on needs one (open point 4).
+- SEC-098 (review item): a fork's code is never run; a pull request by hand gets a review and nothing else (S-2, AC-1; S-3, AC-1).
+- SEC-011: the secret scan runs before each push of a join or of a repair (S-3; S-4, AC-2). The journal holds no secret.
+- SEC-150 (every lot): this list.
 
 **What exists before the build.** `planTick` (`story/schedule-plan.ts`) already holds back a request whose stage is `build`, `acceptance` or `pr` when its `predicted_files` (all of them) collide with those of a request in flight, running or chosen; an unknown footprint collides with everything. A request stays in flight until its integration branch is in `main`. Missing: a shared document blocks like a shared source file (S-1 changes that), and nothing measures a wrong prediction (ADR-0024; not built here).
 
@@ -81,5 +91,7 @@ Not protected: the macOS proof runs code of a reviewed pull request on the Mac, 
 4. The switch of S-5 can only be turned on after the rule that restricts updates of `main` is removed, and after the queue has an identity of its own without bypass. Both are GitHub settings that only the user changes.
 
 **Order.** S-1, then S-2, then S-3; S-4 and S-5 after S-3; S-6 last.
+
+**Order among lots.** REQ-083 and REQ-086 first (lot 3.22), then REQ-084 (lot 3.8), then this request. REQ-083 changes `loop/request-pr.ts` and brings the lock module; REQ-086 changes `story/config.ts`.
 
 **Forecast.** About 36 USD of build and 6 USD of gates (estimate), against 17 + 2 in the plan: two stories more than planned (the combined check and the repair), and the fixes of the red team (scan before push, one place for the merge rules, the queue beside the scheduler).
