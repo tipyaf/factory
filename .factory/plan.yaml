@@ -391,9 +391,10 @@ lots:
     summary: "Error ledger (UN-5, P-1), alerts (ADR-0028), measurement and comparability groups (ADR-0047) and known usage limits (UN-11, P-13), read from the copy (after checkpoint A2; user; 6 stories). Flaky-test detection (ADR-0043) and usage-aware scheduling go to a later request. Since A2: one bad checkout no longer stops the copy of the others, and one mutation run on the core comes first; the status route that blocks the server stays an open debt"
   - id: "3.8"
     wave: W3
+    requests: [REQ-084]
     depends_on: ["3.5"]
-    estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "One state folder per request, one reader, and a `landed` record that names its commit (P-46, agreed by the user; improvement 6; about 4 stories)"
+    estimate: { build_usd: 30, gates_usd: 4 }
+    summary: "One state folder per request, one reader, and a `landed` record that names its commit (P-46, agreed by the user; improvement 6; 5 stories, and the move of the records of this repository by hand)"
   - id: "3.9"
     wave: W3
     requests: [REQ-080]

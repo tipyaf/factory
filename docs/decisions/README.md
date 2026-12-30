@@ -81,3 +81,4 @@ One short file per decision. An accepted decision is not reopened unless a new A
 |---|---|---|
 | [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
 | [0073](ADR-0073-runner-container-exceptions.md) | Runner container: no image, a root made from the machine's own folders, and one exception on `/proc` | Accepted (user, 2026-12-23) |
+| [0074](ADR-0074-one-state-folder-per-request.md) | State records: one folder per request, one reader, and a `landed` record that names its commit | Proposed (with the specs of REQ-084); the need is agreed (user, 2026-12-20) |
