@@ -1,3 +1,4 @@
+import type { AgentInput, AgentResult } from "../engine/engine.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -6,8 +7,11 @@ import { fingerprintText } from "../gate/fingerprint.ts";
 import { compareHostTests, compareTests, digestProblems, redBaseline, testsFingerprint } from "../story/integrity.ts";
 import type { TestsRecord } from "../story/steps.ts";
 import { hostFolder, isHostTest } from "../story/host-tests.ts";
-import { branchProblems } from "../story/land.ts";
+import { branchProblems, keptTipProblem, unkeptTipProblem } from "../story/land.ts";
+import { keptTagName } from "../story/restart.ts";
+import { appendDefect } from "./diagnose.ts";
 import { chmodInside } from "./inside.ts";
+import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { filesUnder, fingerprintFiles, fingerprintLink } from "./worktree.ts";
 
@@ -18,6 +22,50 @@ export async function checkStoryBranch(context: StoryContext, before?: string): 
   const headRef = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
   const ancestor = before === undefined ? undefined : (await git(["merge-base", "--is-ancestor", before, "HEAD"], worktree)).code === 0;
   return branchProblems({ branch: `refs/heads/${context.names.storyBranch}`, headRef, ...(ancestor === undefined ? {} : { ancestor }) });
+}
+
+/** Tags `tip` when the story branch no longer holds it; returns the problem that names the tag. */
+async function keepTip(context: StoryContext, tip: string): Promise<Problem[]> {
+  const worktree = context.names.worktree;
+  if ((await git(["merge-base", "--is-ancestor", tip, `refs/heads/${context.names.storyBranch}`], worktree)).code === 0) return [];
+  const listed = await gitOk(["for-each-ref", "--format=%(refname:lstrip=2) %(objectname)", "refs/tags/backup/"], worktree);
+  const tags = new Map(listed.split("\n").map((line): [string, string] => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]));
+  const tag = keptTagName(context.target, tip, tags);
+  if (tags.get(tag) === tip) return [keptTipProblem(tag, tip)];
+  // `update-ref` reads no tag settings of the user (a signed tag needs a message); "" refuses to move an existing ref.
+  const made = await git(["update-ref", `refs/tags/${tag}`, tip, ""], worktree);
+  return [made.code === 0 ? keptTipProblem(tag, tip) : unkeptTipProblem(tip, made.stderr.trim())];
+}
+
+/** Ends a merge the run left pending, keeping its content: it would block the reset, or give the step's commit a parent nobody judged. */
+async function endPendingMerge(worktree: string): Promise<void> {
+  await gitOk(["merge", "--quit"], worktree);
+  const unmerged = (await git(["diff", "--name-only", "--diff-filter=U", "-z"], worktree)).stdout.split("\0").filter((path) => path !== "");
+  if (unmerged.length > 0) await gitOk(["--literal-pathspecs", "add", "-A", "-f", "--", ...unmerged], worktree);
+}
+
+/**
+ * After an agent run in the story worktree, whatever its end: a moved branch ends the step with a `branch_moved` defect;
+ * else a pending merge is ended and the commits
+ * of the run are undone to `tip`, their content kept.
+ */
+async function settleRunBranch(context: StoryContext, clock: Clock, tip: string): Promise<Problem[]> {
+  const worktree = context.names.worktree;
+  const moved = await checkStoryBranch(context, tip);
+  if (moved.length > 0) return appendDefect(context, clock, "branch_moved", [...moved, ...(await keepTip(context, tip))]);
+  await endPendingMerge(worktree);
+  if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
+  return [];
+}
+
+type AgentRunner = (input: AgentInput, delays: readonly number[]) => Promise<AgentResult>;
+
+/** Runs `runner` in the story worktree and settles the branch before anything reads the result; a moved branch is a refused run. */
+export async function runOnStoryBranch(context: StoryContext, clock: Clock, runner: AgentRunner, input: AgentInput, delays: readonly number[] = []): Promise<AgentResult> {
+  const tip = (await gitOk(["rev-parse", "HEAD"], context.names.worktree)).trim();
+  const run = await runner(input, delays);
+  const moved = await settleRunBranch(context, clock, tip);
+  return moved.length > 0 ? { ok: false, problems: moved } : run;
 }
 
 function testDir(context: StoryContext): string {

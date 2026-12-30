@@ -1,6 +1,7 @@
-import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ofStep } from "../../support/adopt-state.ts";
 import { INTEGRATION, moveIntegration, RESTART_ARGS, RESTART_REASON } from "../../support/integration-commit.ts";
 import {
   ACTOR_MISSING,
@@ -261,6 +262,98 @@ describe("REQ-056/S-3 fx story restart names its actor", () => {
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(await branchTip(repo.root)).toBeUndefined();
       expect(await Promise.all(RECORDS.map((file) => text(repo.root, file)))).toEqual(records);
+    });
+  });
+});
+
+interface Detached {
+  /** The tip of the story branch, and its backup tag. */
+  readonly tip: string;
+  readonly tag: string;
+  /** The commit that only the worktree's `HEAD` holds, and its backup tag. */
+  readonly head: string;
+  readonly headTag: string;
+}
+
+/** A story with its red recorded and an open `branch_moved` defect, whose worktree holds a commit on no branch. */
+async function detachedStory(repo: StoryRepo): Promise<Detached> {
+  const worktree = await redDone(repo);
+  const tip = await git(["rev-parse", STORY_BRANCH], repo.root);
+  await git(["checkout", "-q", "--detach"], worktree);
+  await mkdir(join(worktree, "docs"), { recursive: true });
+  await writeFile(join(worktree, "docs", "h.md"), "Made on no branch.\n");
+  await git(["add", "--", "docs/h.md"], worktree);
+  await git(["commit", "-q", "-m", "docs: on no branch"], worktree);
+  const head = await git(["rev-parse", "HEAD"], worktree);
+  const problem = { path: "docs/h.md", line: 1, code: "STORY_BRANCH_MOVED", message: `commit ${head.slice(0, 7)} changes docs/h.md` };
+  await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "defect", kind: "branch_moved", problems: [problem] });
+  return { tip, tag: `backup/REQ-010-S-1-${tip.slice(0, 7)}`, head, headTag: `backup/REQ-010-S-1-${head.slice(0, 7)}-head` };
+}
+
+/** Checks that both tips are tagged and that the worktree and the branch are gone. */
+async function expectBothKept(repo: StoryRepo, { tip, tag, head, headTag }: Detached): Promise<void> {
+  expect((await git(["tag", "--list", "backup/*"], repo.root)).split("\n").sort()).toEqual([tag, headTag].sort());
+  expect(await git(["rev-parse", tag], repo.root)).toBe(tip);
+  expect(await git(["rev-parse", headTag], repo.root)).toBe(head);
+  expect(await branchTip(repo.root)).toBeUndefined();
+  expect(await exists(worktreeOf(repo))).toBe(false);
+}
+
+describe("REQ-078/S-1 fx story restart keeps a commit made on no branch", () => {
+  it("REQ-078/S-1/AC-6 tags the commit of a detached HEAD and names both tags", async () => {
+    await withStoryRepo(async (repo) => {
+      const story = await detachedStory(repo);
+      const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const first = result.stdout.indexOf(story.tag);
+      expect(first).toBeGreaterThanOrEqual(0);
+      expect(result.stdout.indexOf(story.headTag)).toBeGreaterThan(first);
+      await expectBothKept(repo, story);
+    });
+    await withStoryRepo(async (repo) => {
+      const story = await detachedStory(repo);
+      const result = await fx(["--json", ...RESTART_ARGS], repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ tag: story.tag, head_tag: story.headTag });
+      await expectBothKept(repo, story);
+    });
+    // The worktree folder is gone, but git still lists the worktree and its detached HEAD.
+    await withStoryRepo(async (repo) => {
+      const story = await detachedStory(repo);
+      await rm(worktreeOf(repo), { recursive: true });
+      expect(await git(["worktree", "list", "--porcelain"], repo.root)).toContain(`HEAD ${story.head}\ndetached`);
+      const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(story.headTag);
+      await expectBothKept(repo, story);
+    });
+  });
+
+  it("REQ-078/S-1/AC-6 refuses to restart when the second tag names another commit, and loses nothing", async () => {
+    await withStoryRepo(async (repo) => {
+      const { tip, head, headTag } = await detachedStory(repo);
+      await git(["tag", headTag, tip], repo.root);
+      const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(result.stdout + result.stderr).toContain("RESTART_GIT_FAILED");
+      expect(await git(["rev-parse", headTag], repo.root)).toBe(tip);
+      expect(await git(["rev-parse", "HEAD"], worktreeOf(repo))).toBe(head);
+      expect(await branchTip(repo.root)).toBe(tip);
+      expect(await ofStep(repo.root, "restarted")).toEqual([]);
+    });
+  });
+
+  it("REQ-078/S-1/AC-6 tags the commit of a detached HEAD when it finishes a cut restart", async () => {
+    await withStoryRepo(async (repo) => {
+      const story = await detachedStory(repo);
+      const integration = await git(["rev-parse", INTEGRATION], repo.root);
+      await git(["tag", story.tag, story.tip], repo.root);
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "restarted", reason: RESTART_REASON, cause: "kernel", from: story.tip, integration, backup: story.tag });
+      const result = await fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" });
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.stdout).toContain(story.headTag);
+      await expectBothKept(repo, story);
+      expect(await ofStep(repo.root, "restarted")).toHaveLength(1);
     });
   });
 });

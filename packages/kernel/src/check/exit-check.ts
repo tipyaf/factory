@@ -42,7 +42,7 @@ const STEP_NAMES = Object.keys({
   alert: true, verify: true, spec_written: true, spec_gated: true, spec_correction: true, architect_written: true, architect_gated: true,
   context_restart: true, context_alert: true, context_tuned: true, restarted: true, breakdown_written: true, breakdown_gated: true, need_judged: true,
   design_written: true, design_gated: true, design_validated: true, design_skipped: true, scheduled: true, schedule_held: true, schedule_resumed: true,
-  schedule_ended: true,
+  schedule_ended: true, committing: true,
 } satisfies Readonly<Record<StepName, true>>);
 
 function isObject(value: unknown): value is Record<string, unknown> {

@@ -2,7 +2,7 @@ import type { OverrideCause, RecordedProblem } from "../state/records.ts";
 import type { Diagnosis } from "./diagnosis.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
-export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "spec_correction" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated" | "design_skipped" | "scheduled" | "schedule_held" | "schedule_resumed" | "schedule_ended" | "need_judged";
+export type StepName = "started" | "red" | "green" | "landed" | "discard" | "defect" | "dispute" | "ruling" | "review" | "review_red" | "review_fixed" | "review_superseded" | "paused" | "red_refused" | "environment_refused" | "request_checked" | "acceptance_fix" | "pr_opened" | "alert" | "verify" | "spec_written" | "spec_gated" | "spec_correction" | "architect_written" | "architect_gated" | "breakdown_written" | "breakdown_gated" | "context_restart" | "context_alert" | "context_tuned" | "restarted" | "design_validated" | "design_written" | "design_gated" | "design_skipped" | "scheduled" | "schedule_held" | "schedule_resumed" | "schedule_ended" | "need_judged" | "committing";
 export type DefectKind = "red_failed" | "stuck" | "test_tampering" | "conflict" | "dispute_limit" | "ruling_failed" | "review_failed" | "review_red_failed" | "infrastructure" | "question" | "branch_moved";
 
 export type RulingVerdict = "accepted" | "rejected";
@@ -104,6 +104,10 @@ export interface StepRecord {
   readonly from?: string;
   readonly integration?: string;
   readonly backup?: string;
+  /** `committing` (REQ-078/S-4): the step the commit will prove, HEAD before it and the tree it will hold. */
+  readonly of?: "red" | "green" | "ruling" | "review_red";
+  readonly parent?: string;
+  readonly tree?: string;
   /** `spec_written`, `architect_written` and `breakdown_written`: the paths copied to the main checkout. */
   readonly files?: readonly string[];
   /** `spec_written`: the lines the writer added to `Notes`. */

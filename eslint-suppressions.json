@@ -72,11 +72,6 @@
       "count": 1
     }
   },
-  "packages/kernel/src/loop/fix.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/kernel/src/loop/green.ts": {
     "complexity": {
       "count": 1
