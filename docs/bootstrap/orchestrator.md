@@ -29,7 +29,7 @@ A rule that a script can check becomes a script, and its line here then names th
 - Each session that writes has its own worktree. How many run side by side depends on the installation, its machine and its quota: both are read before a start, and the number is not a rule of the factory.
 - Work goes to a session or an agent when it can; the orchestrator keeps the rulings, the merges, the briefs and the talk with the user. A check of two commands stays with it, because handing it over costs more.
 - Before a merge, name the open pull requests that it will put in conflict, and correct them in the same step (P-46).
-- A session that resumes reads its handoff, the tail of the coordination log and `fx status`, and derives nothing again (P-47).
+- A session that resumes reads its handoff, the tail of the coordination log and `fx status`, and derives nothing again, with a cap of about 60 tool calls or 5 USD (P-47).
 - After a merge, the sessions and the worktrees that serve no more are closed, once nothing in them is left to save.
 
 ## 6. Reviews
@@ -53,11 +53,11 @@ The orchestrator chooses both for each session it starts, never the default with
 - A question is one sentence that ends with a question mark, apart from the news, with its possible answers and the one recommended. When nothing is asked, say so.
 
 ## 9. One repository
-What installs, builds or checks the factory is in this repository, with its tests: never only on one machine, never in a second repository. One tool is still outside: `specs-pr-check.sh`, the script that checks a pull request of specs (P-7); without it, that check is made by hand. The machine used for development is one among many (UN-36): a choice that works only there names its cost and where it is removed.
+What installs, builds or checks the factory is in this repository, with its tests: never only on one machine, never in a second repository. Some tools are still outside, on the development machine: `specs-pr-check.sh`, which checks a pull request of specs (P-7); `review-in-box.sh`, the review of a pull request before `fx review run` did it ([fx-commands.md](../kernel/fx-commands.md)); `pilot-cost.mjs`, which measures the cost of the steering (P-3); and helpers for the notes, the cost tables and the backup of one installation. Another installation has none of them: it checks specs by hand, reviews with `fx review run`, and does not measure the cost of the steering. The machine used for development is one among many (UN-36): a choice that works only there names its cost and where it is removed.
 
 ## 10. Tracking
 Work is tracked by a request, a row of the [waves plan](03-waves.md), or a need or proposal in [04-user-needs.md](04-user-needs.md): never by a GitHub issue.
 
 ## Traps
-- **CodeQL starts on a push only**, not when a pull request is opened. Push the empty commit that starts it before the review and the macOS proof: both name the exact head, so a commit pushed after them makes both run again. `scripts/merge.ts` refuses a head without its analysis.
+- **CodeQL starts on a push only**, not when a pull request is opened. For a change of code, `scripts/merge.ts` refuses a head without its analysis: push the empty commit that starts it before the review and the macOS proof, because both name the exact head and a commit pushed after them makes both run again. For a change of documents (`fx check scope`), the merge asks neither the analysis nor the macOS proof (UN-37): no empty commit.
 - **State files are joined line by line.** On the integration branch of a request, `fx request sync` does it. On any other branch, merge `main` and keep exactly the lines of both sides, each side in its order, those of `main` first, cut at the byte 0x0A only: a tool that also cuts at U+2028 breaks records. `scripts/check-records.sh` then checks the records against `main`, and `fx review keep` accepts such a join.
