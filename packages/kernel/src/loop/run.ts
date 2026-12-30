@@ -12,6 +12,7 @@ import { restartSuffix } from "../story/restart.ts";
 import { nextAfterGreen, openDefect, type AnswerRecord, pausedUntil, planRun } from "../story/run.ts";
 import { currentReview, reviewClosed } from "../story/review.ts";
 import { hasStep, liveSteps, type StepRecord } from "../story/steps.ts";
+import { skippedField } from "../story/green.ts";
 import { adoptCommits } from "./adopt.ts";
 import { arbitrateStep } from "./arbitrate.ts";
 import { appendDefect } from "./diagnose.ts";
@@ -31,7 +32,7 @@ const DISPUTED_STEPS = new Set(["green", "fix"]);
 export type RunEntry =
   | { readonly name: string; readonly outcome: StepOutcome }
   | { readonly name: string; readonly skipped: string }
-  | { readonly name: "adopted"; readonly record: string; readonly commit: string };
+  | { readonly name: "adopted"; readonly record: string; readonly commit: string; readonly skipped?: readonly string[] };
 
 export interface StoryRun {
   readonly ok: boolean;
@@ -78,7 +79,7 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   if (finished !== undefined) return { ok: finished.ok, landed: false, entries: [{ name: "land", outcome: finished }] };
   if (hasStep(await readSteps(root), target, "landed")) return { ok: true, landed: true, entries: [] };
   const { adopted, moved } = await adoptCommits(context, clock);
-  const entries: RunEntry[] = adopted.map((item) => ({ name: "adopted", record: item.step, commit: item.commit }));
+  const entries: RunEntry[] = adopted.map((item) => ({ name: "adopted", record: item.step, commit: item.commit, ...skippedField(item.skipped) }));
   const stop = (problems: readonly Problem[]): StoryRun => ({ ok: false, landed: false, entries: [...entries, { name: "run", outcome: { ok: false, problems } }] });
   const steps = await readSteps(root);
   const until = pausedUntil(steps, target, clock());

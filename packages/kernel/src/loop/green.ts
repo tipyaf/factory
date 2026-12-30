@@ -7,7 +7,7 @@ import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
-import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
 import { recordMessage } from "../story/adopt.ts";
@@ -37,11 +37,16 @@ import { promptTemplates } from "./prompt-templates.ts";
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
 
-/** The check of one test run: refused commands and what the run hides fail it; the latter's lines end the output. */
+/**
+ * The check of one test run: refused commands and what the run hides fail it; the latter's lines end the output.
+ * The skipped impacted tests are named before them.
+ */
 function testsCheck(name: string, passed: boolean, files: readonly string[], run: Awaited<ReturnType<typeof runStoryTests>>, impacted: boolean): CheckResult {
   const hidden = testRunProblems({ files, results: run.results, runs: run.runs, impacted });
-  const output = hidden.length === 0 ? run.output : `${run.output.trimEnd()}\n${problemLines(hidden)}`;
-  return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden] };
+  const skipped = impacted ? skippedTestLines(run.results) : [];
+  const added = [...skipped, ...(hidden.length === 0 ? [] : [problemLines(hidden)])];
+  const output = added.length === 0 ? run.output : `${run.output.trimEnd()}\n${added.join("\n")}`;
+  return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden], ...(skipped.length === 0 ? {} : { skipped }) };
 }
 
 /** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
@@ -54,7 +59,7 @@ export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
   const storyPaths = await storyTestPaths(context, worktree);
   const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
   const impactedRun = await runStoryTests(context, worktree, impacted);
-  checks.push(testsCheck("impacted tests", impacted.length === 0 || storyTestsPass(impactedRun.results), impacted, impactedRun, true));
+  checks.push(testsCheck("impacted tests", impacted.length === 0 || impactedTestsPass(impactedRun.results), impacted, impactedRun, true));
   const profile = await profileChecks(context);
   for (const rule of profile.rules) {
     const run = await runSandboxed("sh", ["-c", ruleCommand(rule.check, changed)], worktree, { root: context.root });
@@ -132,11 +137,13 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
     const disputed = await handleDispute(context, clock);
     if (disputed.outcome !== undefined) return disputed.outcome;
+    const checks = await runChecks(context);
+    const skipped = skippedOf(checks);
     failures = [
       ...(outside.length === 0 ? [] : [{ name: "writable paths", ok: false, output: outside.map((path) => `${path} is outside the writable paths and was restored`).join("\n") }]),
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
       ...(disputed.failures ?? []),
-      ...(await runChecks(context)).filter((check) => !check.ok),
+      ...checks.filter((check) => !check.ok),
     ];
     let sourceLinted = false;
     if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
@@ -147,7 +154,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
-      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green" });
+      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green", ...skippedField(skipped) });
       else await commitAll(worktree, options.subject);
       const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
@@ -161,8 +168,9 @@ export async function developerStep(context: StoryContext, clock: Clock, options
         failures = [{ name: "review proofs", ok: false, output: lines.join("\n") }];
         continue;
       }
-      await appendStep(root, { at: clock(), level: config.level, target, step: options.step });
-      return { ok: true, detail: `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
+      await appendStep(root, { at: clock(), level: config.level, target, step: options.step, ...skippedField(skipped) });
+      const committed = `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}`;
+      return { ok: true, detail: withSkipped(committed, skipped) };
     }
   }
   const problems = checkProblems(failures);
