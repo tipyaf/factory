@@ -96,7 +96,7 @@ describe("REQ-043/S-5 the red pre-check", () => {
       expect(result.prompts[1]).toContain("Your tests are kept");
       expect(result.prompts[1]).toContain("RED_LINT");
       const records = await steps(repo.root);
-      expect(records.map((record) => record["step"])).toEqual(["red_refused", "red"]);
+      expect(records.map((record) => record["step"])).toEqual(["red_refused", "committing", "red"]);
       expect(records[0]?.["attempt"]).toBe(1);
       expect(records[0]?.["precheck"]).toBe(true);
       expect(new Set(codes(records[0]))).toEqual(new Set(["RED_LINT"]));
@@ -110,7 +110,7 @@ describe("REQ-043/S-5 the red pre-check", () => {
       expect(result.code, result.output).toBe(0);
       expect(result.output).toContain("red committed after 1 attempt");
       expect(result.prompts).toHaveLength(1);
-      expect((await steps(repo.root)).map((record) => record["step"])).toEqual(["red"]);
+      expect((await steps(repo.root)).map((record) => record["step"])).toEqual(["committing", "red"]);
       expect(await redAttempts(repo.root)).toEqual([1]);
     }, ESLINT_CONFIG);
   });
@@ -126,7 +126,7 @@ describe("REQ-043/S-5 the red pre-check", () => {
       expect(result.output).toContain("red committed after 2 attempt");
       expect(result.prompts).toHaveLength(3);
       const records = await steps(repo.root);
-      expect(records.map((record) => record["step"])).toEqual(["red_refused", "red_refused", "red"]);
+      expect(records.map((record) => record["step"])).toEqual(["red_refused", "red_refused", "committing", "red"]);
       expect(records[0]?.["attempt"]).toBe(1);
       expect(records[0]?.["precheck"]).toBe(true);
       expect(records[1]?.["attempt"]).toBe(1);
