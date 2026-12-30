@@ -23,7 +23,7 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 - Scanners of CI running from the code of `main`: a condition of any switch-on, not built here. A change of the gate waits for a person (S-5).
 - Correcting the findings of a NO-GO review: the pull request is parked with them (see Notes, open point 1).
 - A second machine, speculative or batched merges, GitHub's merge queue (not offered for a repository owned by a user).
-- `max_parallel` and the machine turn for wide checks (REQ-083).
+- `max_parallel` and the machine turn for wide checks (REQ-086).
 - Moving the checkout of the service while agents run (see Notes, open point 3).
 
 ## Stories
@@ -37,7 +37,7 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 ## Notes
 **Items this request cites**: SEC-023, SEC-061, SEC-069, SEC-089, SEC-091, SEC-096, SEC-098, SEC-115, SEC-011, SEC-150.
 
-- SEC-023 (every lot): no query and no change of the lint. The journal of the queue is a JSONL file; the lock of `fx merge run` is the named lock of REQ-083 (`state/held-lock.ts`), which lands first.
+- SEC-023 (every lot): no query and no change of the lint. The journal of the queue is a JSONL file; the lock of `fx merge run` is the named lock of `state/held-lock.ts` (REQ-083, in `main` since PR 258).
 - SEC-061 (every lot, review item): each input added here is read through a check of its form: the answers of `gh` (S-1, S-3, S-5), the lines of the queue journal and of the review journal (S-1, S-2), the settings of the environment (S-3, S-6), the result of the commands run in the box (S-2) and of the repair run (S-4), `merge.auto`, the components of `project.yaml`, the paths and modes of a change, the stop file and the commit given to `--after` (S-5).
 - SEC-069 and SEC-115 (every lot): no file upload and no change of a workflow file.
 - SEC-089: the repair run is an agent run in the engine sandbox of a story, and writes only the files in conflict; the commands that judge it run in the command sandbox (S-4, AC-1 and AC-2).
@@ -49,7 +49,7 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 
 **Probe**: probe.md
 
-**What exists before the build.** `planTick` (`story/schedule-plan.ts`) already holds back a request whose stage is `build`, `acceptance` or `pr` when its `predicted_files` (all of them) collide with those of a request in flight, running or chosen; an unknown footprint collides with everything. A request stays in flight until its integration branch is in `main`. Missing: a shared document blocks like a shared source file (S-1 changes that), and nothing measures a wrong prediction (ADR-0024; not built here).
+**What exists before the build.** `planTick` (`story/schedule-plan.ts`) already holds back a request whose stage is `build`, `acceptance` or `pr` when its `predicted_files` (all of them) collide with those of a request in flight, or of one whose build, acceptance or pull request command is running or chosen (of two requests in flight, only the worse ranked one waits); an unknown footprint collides with everything. A request stays in flight until its integration branch is in `main`. Missing: a shared document blocks like a shared source file (S-1 changes that), and nothing measures a wrong prediction (ADR-0024; not built here).
 
 **The order, and what was challenged in it.**
 - `git merge-tree` of two heads is not the merge that happens. The queue simulates `main` + A, then + B (S-1). It takes about 0.01 s (measured on PR 245 and 246, 2026-12-30).
@@ -89,11 +89,11 @@ Not protected: the macOS proof runs code of a reviewed pull request on the Mac, 
 **Open points.**
 1. A NO-GO still needs a session or a person: the chain is without a session only when the review passes. Who corrects (a developer run, in a lot that is not in the plan yet) is a decision.
 2. A ready pull request never waits for one that is not ready, even when the other would be cheaper to merge first.
-3. Each merge moves `main`; the scheduler moves its checkout only when no agent runs (`schedule-run.ts`, `keepMain`), so with `max_parallel` above 1 a merge can hold new starts until the running ones end. Measured by S-3, changed later if it costs.
+3. Each merge moves `main`; the scheduler moves its checkout only when no agent runs (`schedule-run.ts`, `keepMain`), so with `max_parallel` above 1 a merge can hold new starts until the running ones end. REQ-083 names this lot for it; no story here takes it: H-1 of REQ-086 counts the time lost, and it is changed later if it costs.
 4. The switch of S-5 can only be turned on after the rule that restricts updates of `main` is removed, and after the queue has an identity of its own without bypass (two GitHub settings that only the user changes), after the scanners of CI run from the code of `main`, and after the list of condition 4 of S-5 is narrowed: the security checklist, `docs/kernel/attack-checklist.md`, `docs/decisions/`, `.factory/requests/` and `.factory/state/` come off it.
 
 **Order.** S-1, then S-2, then S-3; S-4 and S-5 after S-3; S-6 last.
 
-**Order among lots.** REQ-083 and REQ-086 first (lot 3.22, which the build of REQ-083 adds to the plan), then REQ-084 (lot 3.8), then this request. REQ-083 changes `loop/request-pr.ts` and brings the lock module; REQ-086 changes `story/config.ts`.
+**Order among lots.** REQ-083 and REQ-086 first (lot 3.22, on which lot 3.10 depends; REQ-083 is in `main`, REQ-086 is not built yet), then REQ-084 (lot 3.8), then this request. REQ-083 changed `loop/request-pr.ts` and brought the lock module; REQ-086 changes `story/config.ts`.
 
 **Forecast.** About 36 USD of build and 6 USD of gates (estimate), against 17 + 2 in the plan: two stories more than planned (the combined check and the repair), and the fixes of the red team (scan before push, one place for the merge rules, the queue beside the scheduler).
