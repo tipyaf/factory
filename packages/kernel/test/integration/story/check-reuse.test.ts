@@ -23,6 +23,7 @@ import {
   jsonLines,
   MATH_FILE,
   MATH_GOOD,
+  NODE_RUNNER,
   PROJECT_FILES,
   RED_TEST,
   RED_TEST_FILE,
@@ -194,7 +195,7 @@ describe("a landing by a new command", () => {
   });
 });
 
-const RUNNER = "vitest run";
+const RUNNER = NODE_RUNNER;
 
 /** The red step, `change`, then the green step, all in this process. */
 async function developAfterRed(repo: StoryRepo, change: (worktree: string) => Promise<unknown>): Promise<{ readonly red: string; readonly again: readonly string[]; readonly prompt: string }> {

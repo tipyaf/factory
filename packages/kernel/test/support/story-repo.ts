@@ -137,13 +137,17 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
   }
 }
 
+/** How the runners of the stack profile start Vitest, and how those of the fixtures do: without `pnpm`, each run starts seconds sooner. */
+export const PNPM_RUNNER = "pnpm vitest run";
+export const NODE_RUNNER = "node node_modules/vitest/vitest.mjs run";
+
 /**
  * Drops the `test_checks` and `install` keys, and their indented entries, from a stack profile: the
  * factory's own test checks need its `scripts/` folder, and its install needs a lockfile, which a
  * fixture project does not have. A rule that runs the kernel of the worktree (SEC-001) stays, and runs
- * the kernel of this checkout.
+ * the kernel of this checkout. The `unit` and `integration` runners start Vitest with `runner`; `PNPM_RUNNER` keeps the profile's own.
  */
-export function withoutTestChecks(profile: string): string {
+export function withoutTestChecks(profile: string, runner = NODE_RUNNER): string {
   const lines = profile.split("\n");
   const kept: string[] = [];
   let dropping = false;
@@ -153,7 +157,11 @@ export function withoutTestChecks(profile: string): string {
     if (!dropping) kept.push(line);
   }
   // The small project has its own `lint` script, and not the scripts of this repository.
-  return kept.join("\n").replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`).replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint");
+  return kept
+    .join("\n")
+    .replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`)
+    .replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint")
+    .replaceAll(PNPM_RUNNER, runner);
 }
 
 /**
