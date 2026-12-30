@@ -102,6 +102,8 @@ export async function signedReflogCommit(root: string, worktree: string): Promis
   const gpg = join(root, "..", "gpg");
   const lines = [
     "#!/bin/sh",
+    // Reads what git writes to it: git fails on the closed pipe when gpg ends first.
+    "cat > /dev/null",
     'case "$*" in *--verify*) echo "gpg: Good signature" >&2; echo "[GNUPG:] GOODSIG 1234567890ABCDEF Ada"; exit 0;; esac',
     'echo "[GNUPG:] SIG_CREATED " >&2',
     "printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nabc\\n-----END PGP SIGNATURE-----\\n'",
