@@ -32,7 +32,7 @@ A command that records a decision says who made it (REQ-056). Write the actor in
 | `fx spec amend` | before any write or agent run | `amendments.jsonl` |
 | `fx spec breakdown`, `architect`, `write` (not with `--no-gate`) | before any agent run | `amendments.jsonl` |
 | `fx design <REQ-nnn>` (not with `--no-gate`, not `validate`) | before the terminal check and any agent run | `amendments.jsonl` |
-| `fx review accept`, `decide` (`decide`: `user` only) | before the journal is changed | the journal of the review, outside the repository |
+| `fx review accept`, `decide` (`decide --finding` and `--file`: `user` only; `--one-more-round`: `user`, or `orchestrator` that records the user's yes) | before the journal is changed | the journal of the review, outside the repository |
 | `fx schedule run` | before the lease; its children inherit the value | none of its own |
 | `fx question answer` on a `need` question (`user` only) | before `request.md` or the answer is written | `questions.jsonl` |
 
@@ -481,7 +481,7 @@ What the reliance on a request check gives up:
 | `check --pr <n> --head <sha> --review <file> --log <file>` | Checks the file for the last attempt, computes the verdict and adds the record. One attempt gives one record at most. |
 | `answer --pr <n> --head <sha> --file <file>` | One answer for each open finding of a NO-GO: `corrected`, `disputed` or `left`. |
 | `accept --pr <n> --head <sha> --finding <id> --print <fingerprint> --changed-by-me yes\|no --reason <text>` | Accepts a medium or low finding. |
-| `decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> \| --file <path> \| --one-more-round) --name <name> --reason <text>` | The user lets a finding or an unread file pass, or allows a fourth round. |
+| `decide --pr <n> --head <sha> (--finding <id> --print <fingerprint> \| --file <path> \| --one-more-round) --name <name> --reason <text>` | Only the user lets a finding or an unread file pass (`REVIEW_USER_ONLY`). The user allows a fourth round; the command is run by the user, or by the orchestrator that records the user's yes under its own name and quotes it in `--reason`. The kernel does not check that yes: the journal keeps the actor and the reason. |
 | `status --pr <n> [--head <sha>]` | The rounds, the verdict of now, and each open finding with its fingerprint. |
 | `run --pr <n> --head <sha>` | The whole review: `prepare`, the session in the box, the proofs, `check`, the record. It starts on the machine that holds the records. |
 | `keep --pr <n> --head <sha>` | Keeps the GO of the last record for a new head that did nothing but join `main`. It starts on the machine that holds the records, with the kernel of `main`. |
@@ -492,7 +492,7 @@ What the reliance on a request check gives up:
 | `compare show <id>` | The counts of each version. No text of a finding. |
 | `prepare --trial`, `check --trial` | The same for any two commits, without a pull request and without a kept record. `check --trial` never exits with 0. A review text older than REQ-070 is refused (`REVIEW_SCHEMA`). |
 
-**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, only the user can allow one more, once. `prepare --pr`, `check --pr`, `run`, `keep`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only. An attempt prepared before REQ-070 cannot be checked (`REVIEW_SCHEMA`): run `prepare` again, which uses no round.
+**From a refusal to a GO.** `prepare`, the session, `check`: a NO-GO. Correct or dispute, push, then `answer` for the new head, `prepare` again (it says the round) and `check`. After round 3, the user can allow one more, once; the orchestrator may record the user's yes. The kind of a round is `code` when the change still touches a code file, else `documents`: a code file that the change put back does not count. In the round that puts it back, that file is still read, and the proofs run with the dependencies installed. A later round does the same only while the last one left the file unread; after that, the proofs of a change without another code file run without the dependencies. `prepare --pr`, `check --pr`, `run`, `keep`, `answer`, `compare run` and `compare label` are refused inside an agent run (`ACTOR_AGENT_RUN`): the session that reviews runs `lint` only. An attempt prepared before REQ-070 cannot be checked (`REVIEW_SCHEMA`): run `prepare` again, which uses no round.
 
 **`fx review run`** reads the section `review` of `.factory/project.yaml` on `origin/main` ([configuration.md](configuration.md)). It needs the box (`limactl shell`), and it costs money: one session at most `session_usd`, one run at most `total_usd`, with the reserve that a session can pass its ceiling by one answer.
 - The session gets a new folder in the box, removed at the end: a clone with the merge base and the head only, the inputs, and for a review of kind `code` the head with its dependencies. The files that the kernel puts in the box come from `origin/main`, never from the change. It has no network but the one of its model, no home folder, and no description until it wrote its guarantees.

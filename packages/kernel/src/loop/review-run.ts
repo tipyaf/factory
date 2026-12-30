@@ -22,6 +22,7 @@ import {
   type ReplayProof,
 } from "../check/review-proof.ts";
 import { tellsSomething } from "../check/review-compare.ts";
+import { hasCode } from "../check/review-round.ts";
 import { MODES } from "../check/review-set.ts";
 import {
   changedRequests,
@@ -662,7 +663,7 @@ async function proofsOf(run: Run, envelope: Envelope, proofs: readonly ReplayPro
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, stop);
   try {
-    const input = { base: envelope.merge_base, head: envelope.head, proofs, install: envelope.review_kind === "code" };
+    const input = { base: envelope.merge_base, head: envelope.head, proofs, install: hasCode(envelope.changed_files) };
     const { replays, left } = await proofsRun(run.root, input, run.ports, () => run.interrupted);
     if (left !== undefined) run.stays.push(leftProblem(left));
     return replays;

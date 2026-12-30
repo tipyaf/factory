@@ -73,7 +73,7 @@ Exposed: the owner, whose `main` receives what a review let through, and who pay
 1. A review refuses: the record holds the findings, in a form that a script reads.
 2. Someone else than the reviewer corrects each finding, or disputes it once with evidence, or leaves a medium or low one with a reason. In this request, a session started by hand.
 3. Another new session reads the correction as new code, and judges the disputes.
-4. After the third review, what is left goes to a person: the user for a high finding, the orchestrator for the rest. The user may decide, or allow one more round by name.
+4. After the third review, what is left goes to a person: the user for a high finding, the orchestrator for the rest. The user may decide, or allow one more round by name; the orchestrator may record this yes to one more round for them (amendment of 2026-12-30, in Notes).
 5. When a class of defect comes back, the record says so before a new correction: the approach changes, not the example.
 
 **The present review stays the only gate.** `scripts/merge.ts` (PR #218) refuses a pull request without `verify-pr-<number>.md`, whose first line is `VERDICT GO <full head sha>`. It does not change, and it never reads a record of the new review. No file with the name of today's report is ever written by the new review, so one can never pass for the other.
@@ -104,5 +104,9 @@ Not guarded against; the layer that covers each one is named:
 **Cost.** Kernel runs: 3 stories, at most 18 USD at the 6.0 USD that the plan counts for a story, gates and restarts included. The build of a story alone was 2.93 USD on average for the last 39 stories (since REQ-054), 4.17 with everything; 4 of the 39 passed 5 USD. The gates of these texts are apart: 11.88 USD before this cut, with a ceiling of 15 for all of them.
 
 **At the build**: row 3.15 of the plan gets `requests: [REQ-068, REQ-070, REQ-069]`, 3 stories in each, in the pull request of the build.
+
+**Amendment 2026-12-30** (PR 252). The orchestrator may write the decision `one-more-round` under its own name. Source: the user, in the chat of 2026-12-30, about `fx review decide --one-more-round` of PR 245, which only the user could run after they had already said yes in the chat; translated from French: "why must I do it by hand? You must be able to do it yourself." What it gives, and no more: the user still decides the fourth round; the orchestrator records it once the user said yes in the chat, and quotes that yes in `--reason`. The kernel does not check the yes; the journal keeps the actor and the reason, so that a reader can. Only the user lets a finding or a file pass, as before.
+
+**No probe:** the rule came after this request was merged, and no script was kept. The outside tools are `git` and `gh pr view`; the tests run the real `git` and a stub of `gh`, and both tools have since served the reviews of real pull requests (236 to 251).
 
 Items this request cites: SEC-061, SEC-098, SEC-135.
