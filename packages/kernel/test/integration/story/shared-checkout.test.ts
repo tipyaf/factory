@@ -51,7 +51,7 @@ describe("REQ-083/S-2 the shared exclude file keeps the kernel's lines", () => {
       expect(await fake.prompts(), planner.output(result)).not.toEqual([]);
       await expectKept(exclude);
     });
-  }, 120_000);
+  });
 
   it("REQ-083/S-2/AC-2 after a designer run that hid a file, the kernel's lines stay and the agent's goes", async () => {
     await designer.withDesignerRepo(async (repo) => {
@@ -65,7 +65,7 @@ describe("REQ-083/S-2 the shared exclude file keeps the kernel's lines", () => {
       expect(await fake.prompts(), designer.problemLines(result)).toHaveLength(1);
       await expectKept(exclude);
     });
-  }, 120_000);
+  });
 
   it("REQ-083/S-2/AC-2 without the folder of the exclude file, a planner run and a designer run are recorded and throw nothing", async () => {
     const planned = await planner.withPlannerRepo(async (repo) => {
@@ -82,7 +82,7 @@ describe("REQ-083/S-2 the shared exclude file keeps the kernel's lines", () => {
     });
     const recorded = { internalError: false, records: 1 };
     expect({ planned, designed }).toEqual({ planned: recorded, designed: recorded });
-  }, 120_000);
+  });
 });
 
 const ORIGIN_MAIN = "refs/remotes/origin/main";
@@ -99,7 +99,10 @@ interface Locked {
   times(): Promise<number[]>;
 }
 
-/** Moves the remote's main branch and locks its ref in the checkout; when `leaves`, the lock goes away once a fetch was refused. */
+/**
+ * Moves the remote's main branch and locks its ref in the checkout; when `leaves`, the lock goes away once a fetch was
+ * refused. A lock that stays goes away at the 20th fetch: a fetch that is run for ever passes then and fails its test.
+ */
 async function lockedRef(root: string, origin: Origin, leaves: boolean): Promise<Locked> {
   await git(["fetch", "-q", "origin", `+refs/heads/main:${ORIGIN_MAIN}`], root);
   const old = await git(["rev-parse", ORIGIN_MAIN], root);
@@ -112,7 +115,7 @@ async function lockedRef(root: string, origin: Origin, leaves: boolean): Promise
   await mkdir(times, { recursive: true });
   const env = await scriptedGit(dir, {
     before: onCall(FETCH, `echo "\${LC_ALL-}" >> '${languages}'; : > '${times}'/$(($n))`),
-    after: leaves ? onCall(FETCH, `[ "$code" -ne 0 ] && rm -f '${lock}'`) : "",
+    after: onCall(FETCH, `[ "$code" -ne 0 ] && [ $(ls '${times}' | wc -l) -ge ${leaves ? "1" : "20"} ] && rm -f '${lock}'`),
   });
   return {
     old,
@@ -139,7 +142,7 @@ describe("REQ-083/S-2 the scheduler's fetch that meets another tries again", () 
       expect(await refOf(root, ORIGIN_MAIN)).toBe(locked.head);
       expect(await locked.languages()).toEqual(["C", "C"]);
     });
-  }, 60_000);
+  });
 
   it("REQ-083/S-2/AC-3 a lock that stays is reported at the fifth refusal, and any other failure at the first", async () => {
     await withArchitectRepo(async ({ root }) => {
@@ -160,7 +163,7 @@ describe("REQ-083/S-2 the scheduler's fetch that meets another tries again", () 
       expect(await schedulerFetch(root)).toEqual(expect.any(String));
       expect(await locked.times()).toHaveLength(6);
     });
-  }, 60_000);
+  });
 
   it("REQ-083/S-2/AC-3 a ref that stands in the way of origin/main is no held lock, and is reported at the first fetch", async () => {
     await withArchitectRepo(async ({ root }) => {
@@ -175,7 +178,7 @@ describe("REQ-083/S-2 the scheduler's fetch that meets another tries again", () 
       expect(said).toContain(`'${ORIGIN_MAIN}/x' exists`);
       expect(linesOf(await readFile(join(dir, "fetches"), "utf8")), said).toHaveLength(1);
     });
-  }, 60_000);
+  });
 });
 
 const INTEGRATION = "fx/REQ-010/integration";
@@ -243,7 +246,7 @@ describe("REQ-083/S-2 the fetch of fx request pr that meets another tries again"
       expect(await refOf(root, ORIGIN_MAIN)).toBe(locked.head);
       expect(await locked.languages()).toEqual(["C", "C"]);
     });
-  }, 60_000);
+  });
 
   it("REQ-083/S-2/AC-4 a lock that stays is refused with PR_WORKFLOWS after five fetches, and opens nothing", async () => {
     await withLockedPr(false, async ({ root, locked, gh, result }) => {
@@ -254,7 +257,7 @@ describe("REQ-083/S-2 the fetch of fx request pr that meets another tries again"
       expect(await openedUrls(root)).toEqual([]);
       expect(await locked.times()).toHaveLength(5);
     });
-  }, 60_000);
+  });
 });
 
 /** A content whose write fails after its first bytes, as on a full disk. */

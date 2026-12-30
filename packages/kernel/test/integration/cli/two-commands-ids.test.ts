@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runAgentOnce } from "../../../src/engine/claude-code-run.ts";
 import { handleQuestion } from "../../../src/loop/question.ts";
 import { withQuestionsLock } from "../../../src/state/questions-lock.ts";
-import { startHolder } from "../../support/holder-process.ts";
+import { QUESTIONS_HOLDER, startHolder } from "../../support/holder-process.ts";
 import { put, withLinkRepo } from "../../support/link-repo.ts";
 import { appendLine, fakeClaude, jsonLines, SUCCESS_OUTPUT, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
@@ -14,7 +14,6 @@ const RUNS = ".factory/state/runs.jsonl";
 const RAW = ".factory/state/raw";
 const QUESTIONS = ".factory/state/questions.jsonl";
 const LOCK = ".factory/state/questions.lock";
-const HOLDER = "questions-holder.ts";
 
 const saved = { ...process.env };
 
@@ -75,7 +74,7 @@ describe("REQ-083/S-1 the lock of the questions", () => {
     await withLinkRepo(async ({ root, worktree, context }) => {
       const question = "Should half round down?";
       await put(worktree, ".fx/question.yaml", `format: 1\nquestion: ${question}\nblocks: The rounding is not known.\nrecommended: Round down.\nwhy: The story does not say it.\n`);
-      const holder = await startHolder(HOLDER, [root, "append"]);
+      const holder = await startHolder(QUESTIONS_HOLDER, [root, "append"]);
       try {
         const handled = await handleQuestion(context, () => "2026-01-01T00:00:00.000Z", "developer");
         expect(handled.invalid).toBeUndefined();
@@ -92,7 +91,7 @@ describe("REQ-083/S-1 the lock of the questions", () => {
   it("REQ-083/S-1/AC-4 the next command takes the lock of a killed one within 5 seconds, and still waits for a folder with no mark", async () => {
     await withLinkRepo(async ({ root }) => {
       const lock = join(root, LOCK);
-      await (await startHolder(HOLDER, [root, "hold"])).kill();
+      await (await startHolder(QUESTIONS_HOLDER, [root, "hold"])).kill();
       expect(existsSync(lock)).toBe(true);
       const start = Date.now();
       expect(await withQuestionsLock(root, () => Promise.resolve(existsSync(lock)))).toBe(true);
@@ -100,7 +99,7 @@ describe("REQ-083/S-1 the lock of the questions", () => {
       expect(existsSync(lock)).toBe(false);
 
       // Killed while the folder is not there: its mark alone is left, and the next holder takes it away.
-      await (await startHolder(HOLDER, [root, "hold"])).kill();
+      await (await startHolder(QUESTIONS_HOLDER, [root, "hold"])).kill();
       await rm(lock, { recursive: true });
       await withQuestionsLock(root, () => Promise.resolve());
       expect(existsSync(lock)).toBe(false);
@@ -122,7 +121,7 @@ describe("REQ-083/S-1 the lock of the questions", () => {
 
   it("REQ-083/S-1/AC-4 commands that find the lock of a killed one at once hold it one after the other", async () => {
     await withLinkRepo(async ({ root }) => {
-      await (await startHolder(HOLDER, [root, "hold"])).kill();
+      await (await startHolder(QUESTIONS_HOLDER, [root, "hold"])).kill();
       let inside = 0;
       const seen: number[] = [];
       await Promise.all(
@@ -162,7 +161,7 @@ describe("REQ-083/S-1 the lock of the questions", () => {
     await withLinkRepo(async ({ root }) => {
       const [a, b] = [join(root, "a"), join(root, "b")];
       for (const folder of [a, b]) await mkdir(join(folder, ".factory", "state"), { recursive: true });
-      await (await startHolder(HOLDER, [a, "hold"])).kill();
+      await (await startHolder(QUESTIONS_HOLDER, [a, "hold"])).kill();
       expect(existsSync(join(a, LOCK))).toBe(true);
       await withQuestionsLock(b, () => Promise.resolve());
 

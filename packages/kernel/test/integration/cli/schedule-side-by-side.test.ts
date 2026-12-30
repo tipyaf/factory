@@ -114,7 +114,7 @@ async function recordsOf(root: string, file: string, fields: readonly string[], 
 }
 
 describe("fx schedule run with two requests at their breakdown", () => {
-  it("REQ-083/S-3/AC-3 runs both planners at once, and each breakdown is written and amended with its own records, run id and worktree", { timeout: 240_000 }, async () => {
+  it("REQ-083/S-3/AC-3 runs both planners at once, and each breakdown is written and amended with its own records, run id and worktree", async () => {
     await withArchitectRepo(async ({ root, parent }) => {
       await put(root, PROJECT, `${await text(root, PROJECT)}scheduler:\n  max_parallel: 2\n`);
       await git(["add", PROJECT], root);
@@ -146,7 +146,7 @@ describe("fx schedule run with two requests at their breakdown", () => {
 });
 
 describe("runSchedule beside a breakdown that runs", () => {
-  it("REQ-083/S-3/AC-5 starts the second command of a request while the breakdown of another still runs", { timeout: 120_000 }, async () => {
+  it("REQ-083/S-3/AC-5 starts the second command of a request while the breakdown of another still runs", async () => {
     await withRunRepo(
       async ({ root }) => {
         await addBug(root, ONE);
@@ -187,7 +187,7 @@ describe("runSchedule beside a breakdown that runs", () => {
 });
 
 describe("fx schedule run with a worktree removed while another is made", () => {
-  it("REQ-083/S-3/AC-3 writes both breakdowns when one planner removes its worktree while git makes the worktree of the other", { timeout: 240_000 }, async () => {
+  it("REQ-083/S-3/AC-3 writes both breakdowns when one planner removes its worktree while git makes the worktree of the other", async () => {
     await withArchitectRepo(async ({ root, parent }) => {
       await put(root, PROJECT, `${await text(root, PROJECT)}scheduler:\n  max_parallel: 2\n`);
       await git(["add", PROJECT], root);

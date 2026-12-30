@@ -49,7 +49,7 @@ describe("REQ-083/S-2 a refused amendment writes no record", () => {
       expect(report.problems.map((item) => [item.code, item.path])).toEqual([["SECRET_FOUND", STORY]]);
       expect(await Promise.all(RECORDS.map((path) => stateOf(root, path)))).toEqual(before);
     });
-  }, 60_000);
+  });
 
   it("REQ-083/S-2/AC-1 an amendment whose commit fails leaves the state files untouched, times included", async () => {
     await withAmended("Halving rounds down.", async (root) => {
@@ -64,5 +64,5 @@ describe("REQ-083/S-2 a refused amendment writes no record", () => {
       expect(await git(["branch", "--list", BRANCH], root)).toBe("");
       expect(await Promise.all(RECORDS.map((path) => stateOf(root, path)))).toEqual(before);
     });
-  }, 60_000);
+  });
 });

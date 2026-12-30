@@ -5,9 +5,11 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { NAMED_PATH, type EngineConfig } from "./verdict-engine.ts";
+import type { EngineConfig } from "./verdict-engine.ts";
 
 const WAIT_MS = 60_000;
+/** The line that ends the prompt of a run whose verdict file is not `.fx/verdict.yaml`. */
+const NAMED_PATH = /\nWrite the verdict to (\S+), not to \.fx\/verdict\.yaml\.\n?$/;
 
 const [file = "", ...args] = process.argv.slice(2);
 const config = JSON.parse(readFileSync(file, "utf8")) as EngineConfig;

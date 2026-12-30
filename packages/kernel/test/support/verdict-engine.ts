@@ -2,13 +2,10 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { jsonLines, SUCCESS_OUTPUT } from "./story-repo.ts";
-import { repoRoot } from "./temp-workspace.ts";
 
 /** REQ-083/S-1: the engine of verifications that run at once in one checkout. */
-
-/** The line that ends the prompt of a run whose verdict file is not `.fx/verdict.yaml`. */
-export const NAMED_PATH = /\nWrite the verdict to (\S+), not to \.fx\/verdict\.yaml\.\n?$/;
 
 export interface EngineRun {
   /** The name of the run: a file of that name is made once its verdict is written. */
@@ -58,7 +55,7 @@ export async function verdictEngine(dir: string, runs: readonly EngineRun[]): Pr
   const config: EngineConfig = { version: "2.1.307", folder, log: join(dir, "calls.jsonl"), output: SUCCESS_OUTPUT, runs };
   await writeFile(join(dir, "config.json"), JSON.stringify(config));
   const bin = join(dir, "claude");
-  const script = join(repoRoot, "packages", "kernel", "test", "support", "verdict-engine-program.ts");
+  const script = fileURLToPath(new URL("verdict-engine-program.ts", import.meta.url));
   await writeFile(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "${join(dir, "config.json")}" "$@"\n`, { mode: 0o755 });
   return {
     env: { FX_CLAUDE_BIN: bin },
