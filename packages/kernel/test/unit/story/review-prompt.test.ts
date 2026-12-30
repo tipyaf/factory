@@ -58,24 +58,26 @@ describe("REQ-011/S-3 the review prompt", () => {
   it("REQ-011/S-3/AC-1 over the limit, a source of the component goes before any other source, and any source before a document, a record or a test", async () => {
     const reviewPrompt = await loadReviewPrompt();
     // Each is over half of the limit: one alone fits.
-    const long = (path: string): string => added(path, [`// ${path}`, "x".repeat(45_000)]);
-    /** The path of `paths` whose diff is in the prompt; every other one is named after it, with the file that holds its diff. */
+    const long = (path: string): string => added(path, [`// ${path}`, "x".repeat(45_000), `// end of ${path}`]);
+    /** The path of `paths` whose diff is in the prompt, whole; every other one is named after it, with the file that holds its diff. */
     const shown = (paths: readonly string[]): string[] => {
       const [, diff = ""] = reviewPrompt({ ...INPUT, diff: paths.map(long).join("") }).split("## Diff of the story branch");
       const [, left = ""] = diff.split("too long");
       expect(left).toContain("`.fx/story.diff`");
       const kept = paths.filter((path) => diff.includes(`+// ${path}\n`));
       expect(paths.filter((path) => left.includes(`\n- ${path}\n`))).toEqual(paths.filter((path) => !kept.includes(path)));
+      for (const path of kept) expect(diff.includes(long(path).trimEnd()), `${path} is whole`).toBe(true);
       return kept;
     };
     const [own, other] = ["packages/demo/src/pay.ts", "packages/core/src/sum.ts"];
     expect(shown([other, own])).toEqual([own]);
+    expect(shown([other, own, "CHANGELOG.md"]), "two files left out").toEqual([own]);
     for (const path of ["CHANGELOG.md", "docs/kernel/schema.json", ".factory/state/gates.jsonl", "packages/core/test/sum.ts", "packages/core/src/sum.test.ts", "packages/demo/test/support/pay.ts", "packages/demo/test/fixtures/playbooks/a.md"]) {
       expect(shown([path, own]), path).toEqual([own]);
       expect(shown([path, other]), path).toEqual([other]);
     }
     // What the agents or the kernel obey is a source, whatever its extension.
-    for (const path of ["packages/demo/playbooks/developer.md", "packages/demo/playbooks/prompts/green.md", ".factory/rules/TST-001.md", ".factory/project.yaml", "CLAUDE.md"]) expect(shown(["CHANGELOG.md", path]), path).toEqual([path]);
+    for (const path of ["packages/demo/playbooks/developer.md", "packages/demo/playbooks/prompts/green.md", ".factory/rules/TST-001.md", ".factory/project.yaml", "CLAUDE.md", "scripts/macos-integration-tests.txt"]) expect(shown(["CHANGELOG.md", path]), path).toEqual([path]);
     expect(shown([other, "packages/demo/playbooks/developer.md"])).toEqual(["packages/demo/playbooks/developer.md"]);
   });
 
