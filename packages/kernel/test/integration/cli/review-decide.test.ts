@@ -159,7 +159,7 @@ describe("REQ-068/S-2 who decides", () => {
     });
   });
 
-  it("REQ-068/S-2/AC-5 lets the orchestrator allow one more round under its own name, once, after round 3", async () => {
+  it("REQ-068/S-2/AC-5 lets the orchestrator record one more round under its own name, once, after round 3, and pass nothing", async () => {
     await withRefusal(async ({ repo, decide, finding }) => {
       const builder = threeRefusals("a1".repeat(20), "d4".repeat(20), repo.head);
       for (const [name, bytes] of [...builder.files, ["journal.jsonl", builder.text] as const]) await writeFile(join(repo.kept, name), bytes, { mode: 0o600 });

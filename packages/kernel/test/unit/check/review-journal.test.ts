@@ -409,7 +409,7 @@ describe("REQ-068/S-2 who writes a decision", () => {
     return codesOf({ problems: decisionProblems(entries as Parameters<typeof decisionProblems>[0], whole as Parameters<typeof decisionProblems>[1]) });
   }
 
-  it("REQ-068/S-2/AC-5 lets the user and the orchestrator allow one more round, once, after round 3, with a name and a reason", () => {
+  it("REQ-068/S-2/AC-5 lets the user and the orchestrator write one more round, once, after round 3, with a name and a reason", () => {
     const early = new JournalBuilder().round({ round: 1, head: OTHER_HEAD, review: reviewWith([MEDIUM]) });
     for (const actor of ["user", "orchestrator"]) {
       expect(decided(three(), { actor }), actor).toEqual([]);
