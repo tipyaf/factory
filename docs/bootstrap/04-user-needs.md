@@ -85,6 +85,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-41 | W3, lot 3.20 (user decision 2026-12-29); REQ-081 specifies it, but its `request.md` does not name the need yet | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | to specify |
 | UN-42 | W3, lot 3.11; REQ-082 takes a first part of it (its `request.md` names UN-42), the rest is lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | to specify |
 | UN-43 | Working rule since 2026-12-30: build process rules of [README](README.md#build-process-rules-trial-2026-12-16), and the first adjustments in the playbook of the spec writer; what a script does of it is P-57 | An adjustment learned from the work is kept in the factory, not in a session | applied (docs/bootstrap/README.md) |
+| UN-49 | Working rule since 2026-12-30 for the integration tests ([ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md)); the watcher and the other limits by duration wait for their lot | A run is stopped for a named cause, never for its duration | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -137,6 +138,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-41 | **Stories are faster, with the same quality and control.** A story takes too long; it must go faster without fewer checks, reviews or gates (said by the user on 2026-12-29, rephrased; "Oui, ajoute-le"). Measured: mean 25 minutes a landed story before 2026-12-28 09:00Z, 54 after it (18 stories). | Add | W3, lot 3.20 |
 | UN-42 | **Audit of the processes and of their time.** The close-out audit of W3 also covers the processes: how long each one takes, what is done twice, what can be improved, and what makes the factory much faster, with the same level of quality and the same demands on robustness (said by the user on 2026-12-30, rephrased). | Add | W3, lot 3.11 |
 | UN-43 | **What the work teaches stays in the factory.** An adjustment decided after a story, a lot or a review must be kept for the factory; noted in the memory of a session, it is lost (said by the user on 2026-12-30, rephrased). Found that day: the adjustments of lots 3.5 and 3.18 to 3.20 were only in the coordination log and in handoffs, both outside the repository; and one of them, at most 6 ACs a story, repeated a rule of the spec writer (at most 5) that no script checks: REQ-074/S-8 had 8. | Add | W3 |
+| UN-49 | **A run is stopped for a cause, never for its duration.** A process that works is not cut because it is long: a cut makes it start again from zero. Before any stop, facts must show that it is blocked, in error or lost (said by the user on 2026-12-30, rephrased). Found that day: the limit of 180 seconds per integration test stopped tests that were still working, in two request checks and two full macOS runs. | Fix | W3 |
 
 ## Proposals (to discuss, not decided)
 
