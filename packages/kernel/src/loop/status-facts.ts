@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { DocFacts } from "../check/doc-invariants.ts";
 import { gateStatus } from "../gate/run.ts";
-import { requestStatus } from "../measure/status.ts";
+import { requestStatus, undecidedMerges } from "../measure/status.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
 import { parseRecords, waveOf } from "../measure/status-format.ts";
@@ -16,6 +16,7 @@ import type { GateRecord } from "../state/records.ts";
 import { readLoopConfig } from "../story/config.ts";
 import type { StepRecord } from "../story/steps.ts";
 import { readPlan, storyCounts } from "./plan-file.ts";
+import { branchStateOf } from "./schedule-state.ts";
 
 const STEPS = ".factory/state/steps.jsonl";
 const RUNS = ".factory/state/runs.jsonl";
@@ -143,6 +144,8 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
   const reviews = (await names(root, main.sha, REVIEWS)).flatMap((name) => (/^W\d+\.md$/.test(name) ? [name.slice(0, -3)] : []));
   const branches: Record<string, BranchTip[]> = {};
   const sourceProblems: Problem[] = [];
+  const ahead = new Set<string>();
+  const unread = new Set<string>();
 
   const places = [{ cwd: root, prefix: "" }, ...options.clones.map((clone) => ({ cwd: clone, prefix: `${clone}:` }))];
   for (const { cwd, prefix } of places) {
@@ -150,6 +153,10 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
     for (const ref of listed.stdout.split("\n")) {
       const request = (prefix === "" ? INTEGRATION : LOCAL_INTEGRATION).exec(ref)?.[1];
       if (request === undefined) continue;
+      // A clone's branches do not make a request ahead.
+      const branch = prefix === "" ? await branchStateOf(root, ref, main.sha, NO_FETCH) : undefined;
+      if (branch === "ahead") ahead.add(request);
+      if (branch === "unread") unread.add(request);
       const name = `${prefix}${ref}`;
       const records = await recordsAt(cwd, ref, name);
       if ("problem" in records) {
@@ -162,7 +169,14 @@ export async function readStatusFacts(root: string, options: StatusReadOptions):
     }
   }
 
-  return { ok: true, main, facts: { plan: planRead.plan, requests, sources, branches, reviews }, sourceProblems };
+  const facts: StatusFacts = { plan: planRead.plan, requests, sources, branches, reviews, ahead: [...ahead] };
+  const undecided = undecidedMerges(facts, [...unread]).map((request) =>
+    problem("STATUS_RECORDS_INVALID", `${request}: whether its integration branch holds code that ${main.ref} does not cannot be told, an object is absent`, 1),
+  );
+  if (undecided.length > 0 && options.lenient !== true) return { ok: false, usage: false, problems: undecided };
+  sourceProblems.push(...undecided);
+
+  return { ok: true, main, facts: { ...facts, ahead: [...new Set([...ahead, ...unread])] }, sourceProblems };
 }
 
 export type ExitRead = Exclude<StatusRead, { ok: true }> | { readonly ok: true; readonly facts: ExitFacts; readonly main: { readonly ref: string; readonly sha: string }; readonly sourceProblems: readonly Problem[] };

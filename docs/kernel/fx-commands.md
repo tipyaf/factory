@@ -154,7 +154,7 @@ Two more subcommands come from REQ-067 (added 2026-12-24; [code-quality.md](code
 | worktree under `<repo>.worktrees/` on such a branch | the branch goes. |
 | detached worktree there, in a folder `REQ-n` or `REQ-n-...` | holds its head, and the integration branch of the request goes. |
 
-A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again just before its removal.
+A worktree is kept, with its branch, when it has a modified or untracked file, an index entry marked `skip-worktree` or `assume-unchanged`, an ignored file outside `node_modules`, `.vitest` and `.fx`, a submodule, a `.git` entry below its root, a lock of git, or a check that cannot be made. A branch held by the main checkout or by a worktree elsewhere stays, as does one that a rebase or a bisect holds in any worktree. Each worktree is checked again once the lock of the list of worktrees is held, so no wait for that lock stands between the check and its removal.
 
 **Content, not stored state.** `fx clean` and `fx clean checkout` trust neither what git stored about a file nor what the repository tells git to overlook. Beside `git status`, which tells what the index changes against `HEAD`, the program lists the files on the disk itself and compares them with the entries of `git ls-files -s`: names and contents as bytes, the type (file or link) and the executable bit. No setting of the repository (`core.ignoreCase`, `core.symlinks`, `core.fileMode`, `core.autocrlf`, a stored date) hides a file or a change from this. A file that no entry names, and a tracked file that differs, keep the folder and are named. Nothing is written.
 
@@ -174,7 +174,7 @@ Each line says `remove` or `keep`, the kind, the name and the reason. The line o
 | `CLEAN_REMOTE_UNFETCHED` | The repository does not have that commit: run `git fetch`. |
 | `CLEAN_RUN_LIVE` | `--apply` while a run is alive or cannot be told. |
 | `ACTOR_AGENT_RUN` | `--apply` inside an agent run. |
-| `CLEAN_FAILED` | git refused a removal; the other items still go. |
+| `CLEAN_FAILED` | git refused a removal, or the lock of the list of worktrees stayed held for 60 seconds; the other items still go. |
 
 ## `fx clean checkout`
 
@@ -756,7 +756,7 @@ A kill between a commit of the story loop and its record does not make the next 
   - For a green, the paths are those of "any other" subject in [the paths of the commits](#the-paths-of-the-commits). For a red, a ruling and a review round they are the test folder (and, for the red of a test-only story, its predicted files outside `src/`).
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
 
-A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. The scheduler never runs `fx story restart`.
+A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. It looks again once it holds the lock of the list of worktrees: a file, a commit or a checkout made meanwhile fails the command (`RESTART_GIT_FAILED`) and nothing is removed, as does a lock that stays held for 60 seconds; run the command again. The scheduler never runs `fx story restart`.
 
 ### The paths of the commits
 

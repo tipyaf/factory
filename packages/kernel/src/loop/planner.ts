@@ -12,7 +12,7 @@ import type { Problem } from "../spec/read.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { judgeNeed } from "./need-judge.ts";
 import { removeInside, writeInside } from "./inside.ts";
-import { readExclude, restoreExclude, type ExcludeFile } from "./scope.ts";
+import { readExclude, readKeptExclude, restoreExclude, type ExcludeFile } from "./scope.ts";
 import { amendSpec } from "./amend.ts";
 import type { GateRecord } from "../state/records.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -169,7 +169,7 @@ async function runInSandbox(input: PlannerInput, before: string, dossier: readon
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/planner`;
-  const excludeOriginal = await readExclude(root);
+  const excludeOriginal = await readKeptExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-planner`);
   try {
     await removeWorktree(root, worktree, branch);

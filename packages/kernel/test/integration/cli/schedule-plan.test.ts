@@ -1,6 +1,7 @@
 import { chmod, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { withRunRepo } from "../../support/schedule-run.ts";
 import { GATES, put, RUNS, STEPS, text } from "../../support/schedule-state.ts";
 import { INTEGRATION_010, secondState, withWorldRepo } from "../../support/schedule-world.ts";
 import { fx, git, REQ, type StoryRepo } from "../../support/story-repo.ts";
@@ -70,7 +71,7 @@ describe("fx schedule plan", () => {
       expect(human.code, output(human)).toBe(0);
       const printed = lines(human.stdout);
       expect(printed).toContain("1. REQ-011 specs start -> fx gate specs REQ-011/S-1");
-      expect(printed).toContain("2. REQ-010 specs wait: exclusive REQ-011");
+      expect(printed).toContain("2. REQ-010 specs start -> fx gate specs REQ-010");
       expect(printed.filter((line) => line.startsWith("deviations:") || line.startsWith("delivered:") || line.startsWith("ignored"))).toEqual([]);
 
       const json = await fx(["--json", "schedule", "plan"], root);
@@ -79,7 +80,7 @@ describe("fx schedule plan", () => {
       const doc = JSON.parse(json.stdout) as PlanDocument;
       expect(doc.entries.map((entry) => entry["request"])).toEqual(["REQ-011", "REQ-010"]);
       expect(doc.entries.map((entry) => entry["groups"])).toEqual([[["S-1"]], [["S-1"], ["S-2"]]]);
-      expect(doc.start).toHaveLength(1);
+      expect(doc.start).toHaveLength(2);
       expect(doc.deviations).toEqual([]);
       expect(doc.delivered).toEqual([]);
       expect(doc.ignored).toEqual([]);
@@ -141,5 +142,44 @@ describe("fx schedule plan", () => {
         await chmod(path, 0o644);
       }
     }, false);
+  });
+});
+
+/** Puts `request` in `wave`, with `predicted` as the file of its story S-1 when given, and gates the story again. */
+async function inWave(root: string, request: string, wave: string, predicted?: string): Promise<void> {
+  const folder = `.factory/requests/${request}`;
+  await put(root, `${folder}/request.md`, (await text(root, `${folder}/request.md`)).replace("wave: W0", `wave: ${wave}`));
+  if (predicted !== undefined) {
+    const story = await text(root, `${folder}/stories/S-1.md`);
+    await put(root, `${folder}/stories/S-1.md`, story.replace(`packages/kernel/src/${request.toLowerCase()}.ts`, predicted));
+  }
+  const gate = await fx(["gate", "specs", `${request}/S-1`], root);
+  expect(gate.code, output(gate)).toBe(0);
+}
+
+describe("fx schedule plan of requests of different stages and waves", () => {
+  it("REQ-083/S-3/AC-2 starts each request that shares no file, whatever its stage and wave, and the one that shares a file waits for it", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        await inWave(root, "REQ-011", "W3");
+        await inWave(root, "REQ-013", "W4");
+        await inWave(root, "REQ-014", "W3", "packages/kernel/src/req-011.ts");
+        // The story of REQ-012 changed since its gate: its next stage is specs.
+        const story = ".factory/requests/REQ-012/stories/S-1.md";
+        await put(root, story, (await text(root, story)).replace("Area.\n", "Area, rounded.\n"));
+        await put(root, BACKLOG, "format: 1\norder: [REQ-011, REQ-012, REQ-013, REQ-014, REQ-010]\n");
+
+        const plan = await fx(["schedule", "plan"], root);
+
+        expect(plan.code, output(plan)).toBe(0);
+        expect(lines(plan.stdout).filter((line) => PLAN_LINE.test(line)).slice(0, 4)).toEqual([
+          "1. REQ-011 build start -> fx request run REQ-011",
+          "2. REQ-012 specs start -> fx gate specs REQ-012/S-1",
+          "3. REQ-013 build start -> fx request run REQ-013",
+          "4. REQ-014 build wait: overlap REQ-011 (packages/kernel/src/req-011.ts)",
+        ]);
+      },
+      { others: ["REQ-011", "REQ-012", "REQ-013", "REQ-014"], ceiling: 4 },
+    );
   });
 });

@@ -81,3 +81,12 @@ function isAppend(change: FileChange): boolean {
 export function stateOnlyCommit(changes: readonly FileChange[]): boolean {
   return changes.length > 0 && changes.every(isAppend);
 }
+
+/** `unread` when a commit that may be state-only has a content git could not give; `changes` is undefined when git could not list them. Pure (REQ-083/S-4). */
+export function commitKind(changes: readonly FileChange[] | undefined): "state" | "code" | "unread" {
+  if (changes === undefined) return "unread";
+  if (stateOnlyCommit(changes)) return "state";
+  const mayBeState = changes.length > 0 && changes.every((change) => STATE_FILE.test(change.path) && change.mode === "100644");
+  const unread = changes.some((change) => (change.status !== "A" && change.before === undefined) || change.after === undefined);
+  return mayBeState && unread ? "unread" : "code";
+}

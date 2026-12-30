@@ -8,11 +8,12 @@ const CORE_TESTS = "packages/core/test/**";
 const SERVER = "packages/core/src/api/server.ts";
 const CORE_SRC = "packages/core/src/**";
 const KERNEL = "packages/kernel/**";
+const HELD_LOCK = "packages/kernel/src/state/held-lock.ts";
 
 // A module name of packages/core: the package, a path below it, or a relative path into its folder.
 const CORE_MODULE = "^(@factory/core|(?=\\.\\.?/)(.*/)?\\.\\./(\\./|/)*(packages/(\\./|/)*)?core)(/|$)";
 
-const SQLITE_MESSAGE = "Only packages/core/src/db/database.ts uses node:sqlite.";
+const SQLITE_MESSAGE = "Only packages/core/src/db/database.ts and the kernel's lock module use node:sqlite.";
 const CORE_MESSAGE = "The kernel never imports core.";
 const MODULE_MESSAGE = "packages/core does not load modules through node:module.";
 const YAML_MESSAGE = "Only src/rules/boundary.ts parses.";
@@ -102,6 +103,7 @@ export default [
   imports(["packages/**/*.ts", "scripts/**/*.ts"], [sqliteImport], [], [DATABASE, CORE_TESTS]),
   imports([KERNEL], [], [coreImport]),
   imports([`${KERNEL}/*.ts`], [sqliteImport], [coreImport]),
+  imports([HELD_LOCK], [], [coreImport]),
   imports([CORE_SRC], [sqliteImport, ...moduleImports], [yamlImport, networkImport]),
   imports([SERVER], [sqliteImport, ...moduleImports, serverHttp], [yamlImport, serverNetworkImport]),
   imports([BOUNDARY], [sqliteImport, ...moduleImports], [networkImport]),
@@ -112,6 +114,7 @@ export default [
   syntax(["packages/**/*.ts"], sqliteCalls, [DATABASE, CORE_TESTS]),
   syntax([KERNEL], coreCalls),
   syntax([`${KERNEL}/*.ts`], [...sqliteCalls, ...coreCalls]),
+  syntax([HELD_LOCK], [...sqliteCalls, ...coreCalls, ...builtSql]),
   syntax([CORE_SRC], [...sqliteCalls, ...loaderCalls, ...parseCalls, ...yamlCalls, ...networkCalls]),
   syntax([BOUNDARY], [...sqliteCalls, ...loaderCalls, ...networkCalls]),
   syntax([DATABASE], [...loaderCalls, ...parseCalls, ...yamlCalls, ...networkCalls, ...builtSql]),

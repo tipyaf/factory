@@ -36,9 +36,11 @@ A persistent workspace, never reloaded (SPA, ADR-0010):
 The layout follows ADR-0049: a stage board as home, a request opened at full width with its stage strip, a dock of open requests and a scoped context panel.
 
 ## Responsive and smartphone
-One responsive web app (ADR-0050), installable as a PWA. Three layouts: wide (rail, main area, context panel), medium (icon rail, panel as drawer), narrow under 768 px (bottom tabs Inbox, Board, Search, More; board one stage at a time; requests stacked; documents full screen). Answering questions, contesting decisions, following progress, creating requests and approving deployments are fully supported on a phone. UI acceptance runs at 390, 1024 and 1440 px.
+One responsive web app (ADR-0050), installable as a PWA. Three layouts: wide (rail, main area, context panel), medium (icon rail, panel as drawer), narrow under 768 px (bottom tabs Inbox, Board, Search, More; board one stage at a time; requests stacked; documents full screen). Answering questions, contesting decisions, following progress, creating requests and approving deployments are fully supported on a phone. UI acceptance runs at 390, 768, 1024 and 1440 px.
 
 Principles, tokens and components: `docs/design-system/` (ADR-0051).
+
+Clickable mockups of the W4 screens, with the ten decisions of the user of 2026-12-30: [`w4-mockups/`](w4-mockups/README.md).
 
 ## Design principles for 8 hours a day
 - **Perceived speed**: instant navigation (prefetching, cached data), live updates through SSE, optimistic feedback on every action.

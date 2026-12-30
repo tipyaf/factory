@@ -25,6 +25,7 @@ export interface EngineCall {
   readonly detached: boolean;
   readonly reap: boolean;
   readonly onLine?: (line: string) => boolean;
+  readonly onSpawn?: (pid: number) => void;
   /** Called once, after every refusal and right before the engine starts. */
   readonly ready: () => Promise<void>;
   /** Masks the secrets of a text, with the rules of the run's prompt. */
@@ -44,8 +45,8 @@ export const directStart: EngineStart = {
   async start(call) {
     await call.ready();
     const { command, args, cwd, stdin, env } = call.invocation;
-    const { detached, reap, settings, onLine } = call;
-    return { ok: true, end: await execute({ command, args, cwd, stdin, env, detached, reap, limits: settings, ...(onLine === undefined ? {} : { onLine }) }) };
+    const { detached, reap, settings, onLine, onSpawn } = call;
+    return { ok: true, end: await execute({ command, args, cwd, stdin, env, detached, reap, limits: settings, ...(onLine === undefined ? {} : { onLine }), ...(onSpawn === undefined ? {} : { onSpawn }) }) };
   },
 };
 

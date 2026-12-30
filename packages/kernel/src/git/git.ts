@@ -4,7 +4,8 @@ import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { gated } from "../engine/running.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { gitSafetyArgs, nestedRepoProblems, worktreeGitProblems, worktreeOf, type DotGitEntry } from "../story/worktree-git.ts";
+import { takeLockIn } from "../state/held-lock.ts";
+import { gitSafetyArgs, nestedRepoProblems, worktreeGitProblems, worktreeListUse, worktreeOf, type DotGitEntry, type WorktreeListUse } from "../story/worktree-git.ts";
 
 export interface GitResult {
   readonly code: number;
@@ -42,6 +43,60 @@ export async function worktreeFolderProblem(path: string): Promise<Problem | und
   return problem("WORKTREE_GIT_TAMPERED", `${given} does not lead to a real folder of the worktree ${place.worktree}`, 1);
 }
 
+const WORKTREE_LOCK_WAIT_MS = 60_000;
+export const LIST_LOCK_HELD = "the lock of the list of worktrees is still held";
+
+/** The common directory is one for the main checkout and all its worktrees, and so is the lock. */
+const takeListLock = (common: string, waitMs: number): ReturnType<typeof takeLockIn> => takeLockIn(join(common, "fx-locks"), "worktrees", waitMs);
+
+const commonDirOf = (cwd: string, deadline?: number): Promise<GitResult> => run(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, {}, deadline);
+
+const isThere = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
+
+/** A command with nothing to remove or unlock fails without writing anything: it takes no lock, which all stages share. */
+async function hasTarget(use: WorktreeListUse, cwd: string, common: string, deadline: number | undefined): Promise<boolean> {
+  if (use.kind === "always") return true;
+  if (use.kind === "branch") return (await run(["rev-parse", "--verify", "--quiet", `refs/heads/${use.name}`], cwd, {}, deadline)).code === 0;
+  const entry = join(common, "worktrees", basename(use.path));
+  if (use.kind === "unlock") return isThere(join(entry, "locked"));
+  return (await isThere(resolvePath(cwd, use.path))) || (await isThere(entry));
+}
+
+/** Git does not lock its list of worktrees: a `prune` or `remove` can take away the entry another `add` is writing. */
+async function withWorktreeListLock(use: WorktreeListUse, cwd: string, deadline: number | undefined, action: () => Promise<GitResult>): Promise<GitResult> {
+  // Outside a repository git fails by itself.
+  const found = await commonDirOf(cwd, deadline);
+  const common = found.stdout.trim();
+  if (found.code !== 0 || !(await hasTarget(use, cwd, common, deadline))) return action();
+  const held = await takeListLock(common, deadline === undefined ? WORKTREE_LOCK_WAIT_MS : deadline - Date.now());
+  if (held === undefined) return { code: 1, stdout: "", stderr: LIST_LOCK_HELD };
+  try {
+    return await action();
+  } finally {
+    held.release();
+  }
+}
+
+/** Git in the main checkout whose lock of the list of worktrees is already held: it takes none. */
+export type LockedGit = (args: readonly string[], env?: Readonly<Record<string, string>>) => Promise<GitResult>;
+
+/**
+ * Runs `action` under the lock of the list of worktrees of the main checkout `root`, so that what it checks there is
+ * still so when it removes: a wait for the lock comes before the check. Inside it, a change of the list goes through
+ * `locked`, as `git` would wait for the lock its own process holds. Undefined when the lock is still held after `waitMs`.
+ */
+export async function holdingWorktreeList<T>(root: string, action: (locked: LockedGit) => Promise<T>, waitMs: number = WORKTREE_LOCK_WAIT_MS): Promise<T | undefined> {
+  const found = await commonDirOf(root);
+  if (found.code !== 0) throw new Error(`the repository of ${root} cannot be read: ${found.stderr.trim()}`);
+  const held = await takeListLock(found.stdout.trim(), waitMs);
+  if (held === undefined) return undefined;
+  try {
+    return await action(async (args, env = {}) => run([...gitSafetyArgs(await hooksDirOf(root)), ...args], root, env));
+  } finally {
+    held.release();
+  }
+}
+
 /**
  * Runs git in `cwd`, with `env` added to the environment; never throws on a non-zero exit. In a story worktree, git
  * runs only on the worktree's own repository (`GIT_DIR`), and rejects with `WORKTREE_GIT_TAMPERED` when `.git` was redirected
@@ -55,7 +110,11 @@ export async function git(args: readonly string[], cwd: string, env: Readonly<Re
   const place = worktreeOf(await realpath(cwd).catch(() => cwd));
   const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd, deadline));
   if (signal !== undefined && place === undefined) return runGroup([...safety, ...args], cwd, env, signal, deadline);
-  if (place === undefined) return run([...safety, ...args], cwd, env, deadline, encoding);
+  if (place === undefined) {
+    const plain = (): Promise<GitResult> => run([...safety, ...args], cwd, env, deadline, encoding);
+    const use = worktreeListUse(args);
+    return use === undefined ? plain() : withWorktreeListLock(use, cwd, deadline, plain);
+  }
   const found = await readDotGit(place.worktree);
   const problems = worktreeGitProblems({ ...place, dotGit: found.entry, gitDir: found.gitDir, backPointer: found.backPointer });
   if (problems.length > 0 || found.gitDir === undefined) throw new Error(`${problems[0]?.code ?? "WORKTREE_GIT_TAMPERED"}: ${problems[0]?.message ?? place.worktree}`);
