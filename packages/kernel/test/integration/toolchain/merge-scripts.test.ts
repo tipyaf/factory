@@ -365,7 +365,9 @@ describe("scripts/merge.ts", () => {
     expect(run().out).toContain("- open CodeQL alerts: #5 packages/kernel/src/x.ts");
     answer("alerts", "");
     answer("analyses", "/language:actions\n");
-    expect(run().out).toContain("- CodeQL alerts: no analysis /language:javascript-typescript for this head");
+    expect(run().out).toContain(
+      "- CodeQL alerts: no analysis /language:javascript-typescript for this head yet: wait for a CodeQL run that is still going; if none started, push once more (an empty commit is enough)",
+    );
     answer("analyses", analyses);
     rmSync(proof);
     write(join(proofs, "notes.log"), block("pnpm test:macos exit 0, 182 test files and 720 tests passed"));
