@@ -18,12 +18,14 @@ export type RunStatus = "success" | "error" | "incomplete";
 export interface RunReason {
   readonly code: string;
   readonly message: string;
+  /** The last text of the run when `message` is not all of it, until `withShownTexts` has scanned it. Not in the run record. */
+  readonly whole?: string;
 }
 
 /** A call of a tool that failed or was refused. */
 export interface FailedCall {
   readonly tool: string;
-  /** For a write only, as the tool said it until `withShownCall`: what a command printed is never kept, it may hold a secret. */
+  /** For a write only, as the tool said it until `withShownTexts`: what a command printed is never kept, it may hold a secret. */
   readonly reason?: string;
 }
 
@@ -234,7 +236,10 @@ export function deriveReason(
       : status === "incomplete"
         ? "no_result"
         : (nonEmpty(result?.["api_error"]) ?? nonEmpty(result?.["terminal_reason"]) ?? "run_error");
-  return { code, message: nonEmpty(oneLine(text(result?.["result"]) ?? "")) ?? problems[0]?.message ?? code };
+  const whole = text(result?.["result"]) ?? "";
+  const message = nonEmpty(oneLine(whole));
+  if (message === undefined) return { code, message: problems[0]?.message ?? code };
+  return message === whole ? { code, message } : { code, message, whole };
 }
 
 /** Reads the stream-JSON output of a headless Claude Code run, one event per line. */

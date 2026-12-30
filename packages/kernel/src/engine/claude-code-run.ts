@@ -8,7 +8,7 @@ import { parseRunOutput } from "../measure/claude-code-output.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { feedEvent, splitLines, withPartialUsage, type LiveState } from "../measure/context-live.ts";
 import { expiredRawFiles, nextRunId, rawDirProblems, RAW_DIR, type PathKind } from "../measure/record.ts";
-import { withShownCall } from "../measure/failed-call.ts";
+import { withShownTexts } from "../measure/shown-texts.ts";
 import { runAlerts } from "../measure/thresholds.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
@@ -274,7 +274,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const stop = live?.stop ?? null;
   const parsed = parseRunOutput(stop === null ? result.stdout : withoutResult(result.stdout));
   const watched = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };
-  const output = withShownCall(limit === null ? watched : limitedOutput(lines, limit), secrets.rules);
+  const output = withShownTexts(limit === null ? watched : limitedOutput(lines, limit), secrets.rules);
   const recorded = await recordRun({
     root: input.root,
     at,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRunOutput } from "../../../src/measure/claude-code-output.ts";
-import { withShownCall } from "../../../src/measure/failed-call.ts";
+import { withShownTexts } from "../../../src/measure/shown-texts.ts";
 import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
 import { sessionLog } from "../../support/review-file.ts";
 
@@ -11,8 +11,26 @@ const write = (output: string, answer?: "refused", name = "Write") => ({ command
 const grep = { command: "grep -c absent docs/a.md", output: "Exit code 1", answer: "refused" } as const;
 
 function failedCall(calls: Parameters<typeof sessionLog>[0]): unknown {
-  return withShownCall(parseRunOutput(sessionLog(calls)), RULES).failedCall;
+  return withShownTexts(parseRunOutput(sessionLog(calls)), RULES).failedCall;
 }
+
+describe("REQ-025/S-2 the reason of a failed run", () => {
+  const reason = (result: string): unknown => withShownTexts(parseRunOutput(JSON.stringify({ type: "result", is_error: true, terminal_reason: "max_turns", result })), RULES).reason;
+
+  it("REQ-025/S-2/AC-6 holds nothing of a text with a secret, whole, split or across the cut", () => {
+    const [start, end] = [GITHUB_SECRET.slice(0, 20), GITHUB_SECRET.slice(20)];
+    const held = [GITHUB_SECRET, `a ${start}\u001b[0m${end}`, `a ${start}\u200b${end}`, `a ${start}\n${end}`, `${"x ".repeat(145)}${GITHUB_SECRET}`, `${"x ".repeat(400)}${GITHUB_SECRET}`];
+    for (const text of held) expect(reason(text), JSON.stringify(text)).toEqual({ code: "max_turns", message: HIDDEN });
+  });
+
+  it("REQ-025/S-2/AC-6 is one short line without a private path, and keeps a slash command", () => {
+    expect(reason(`  see /Users/jane.doe/Dev/app/docs/a.md\n\u001b[31mthen\u001b[0m run /login (Europe/Paris) ${"y".repeat(400)}`)).toEqual({ code: "max_turns", message: `see a.md then run /login (Europe/Paris) ${"y".repeat(400)}`.slice(0, 300) });
+  });
+
+  it("REQ-025/S-2/AC-6 is null for a success", () => {
+    expect(withShownTexts(parseRunOutput(sessionLog([])), RULES).reason).toBeNull();
+  });
+});
 
 describe("REQ-028/S-2 the last call that failed in a run", () => {
   it("REQ-028/S-2/AC-4 is the refused write, although another call of its message succeeded and a search failed after it", () => {
