@@ -90,7 +90,7 @@ describe("the kept result of the story checks", () => {
       await expect(runChecks(context)).rejects.toThrow("the check was cut off");
       expect(keptChecks(worktree), "a call that throws").toBeUndefined();
     });
-  }, 300_000);
+  });
 
   it("REQ-081/S-2/AC-3 canary: a pass that writes a file, or leaves a tool cache that cannot be removed, is not kept", async () => {
     await withCheckedStory(async ({ context, worktree, setRule, pass }) => {
@@ -113,5 +113,5 @@ describe("the kept result of the story checks", () => {
         await unlockRunnerFolder(worktree);
       }
     });
-  }, 300_000);
+  });
 });
