@@ -44,7 +44,9 @@ A factory exists to save a lot of time and to do things in parallel (user, 2026-
 **Tests of earlier requests that turn red, on purpose** (S-2). `unit/story/schedule-inputs` (an absent key gives 1). `unit/story/schedule-plan`, REQ-033/S-8/AC-1 (REQ-009 starts beside a paused REQ-007; it now waits for the quota). `test/support/schedule-run.ts` writes `max_parallel: 1` when a test gives no ceiling, so the run tests keep their meaning. Another test that fails only because of the new default is given `max_parallel: 1` in its fixture, expectations unchanged.
 
 **By hand in the pull request** (no story).
-- **H-1, the measure, after REQ-083 and this request are merged.** Two small real requests are built twice from one base: one after the other (`max_parallel: 1`), then side by side (2). Written down for each: wall time per story and in all (step times of REQ-081, S-3), tests out of time, failures, cost, and the cost of merging the second pull request (conflict, sync, new request check). Done when the pull request holds the two tables.
+- **H-1, the measure, after REQ-083 and this request are merged.** Two small real requests are built twice from one base: one after the other (`max_parallel: 1`), then side by side (2). Written down for each: wall time per story and in all (step times of REQ-081, S-3), tests out of time, failures, cost, how long the two builds really ran at once, how long no start was made because `main` had moved, and the cost of merging the second pull request (conflict, sync, new request check). Done when the pull request holds the two tables.
 - **H-2, the ceiling.** `max_parallel: 2` is written in `.factory/project.yaml` only if H-1 shows a gain; 3 by the same rule after a measure with three. If the cost of the second merge eats the gain, it stays 1 until lot 3.8.
+
+- **H-3, the tests of macOS.** Each new integration test that needs macOS is listed in `scripts/macos-integration-tests.txt`. Done when `pnpm test:macos` runs them.
 
 **Forecast.** 3 stories at 6.0 USD (`03-waves.md`, measured on W3): 18 USD. Gates: about 4 USD (HYPOTHESIS). Lot 3.22 in all: 42 USD and 10 USD of gates.

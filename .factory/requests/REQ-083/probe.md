@@ -5,7 +5,7 @@ What the request touches outside the kernel's code: the file system, git, and pr
 ## Measured
 | Probe | Result |
 |---|---|
-| Two processes append records of 4 KB, 70 KB, 700 KB and 3 MB to one file | every line whole, none lost, no torn-line cut; the largest real record is 83 KB |
+| Two processes append records to one file with the kernel's `appendRecord`, 20 each, two runs a size | 4 KB and 80 KB: every line whole; 700 KB: 4 broken lines of 40 in one run; 3 MB: 2 of 40 in one run. The largest real record is 83 KB |
 | 2 × 25 `git worktree add`, `prune`, `remove` at once in one repository | no error |
 | `git fetch origin` of the main branch twice at once, after it moved | 25 of 50 fail on the lock of the ref |
 | Two append-only state files changed on two branches, merged by git | conflict; `fx request sync` repairs it |

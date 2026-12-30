@@ -8,7 +8,7 @@ What the request touches outside the kernel's code: the load and memory of the m
 | Two builds of 4 test workers each, 12 cores (2026-12-29, coordination notes) | load 204; two proofs lost to the 180 s limit |
 | Three integration runs at once, a 6-CPU virtual machine (`box/MEASUREMENTS.md`) | 2.9 times one run: no gain |
 | Two heavy runs side by side against one after the other | 26 min against 24 |
-| `sysctl -n kern.memorystatus_vm_pressure_level`, this Mac, while proofs ran | 2 (warning) |
+| `sysctl -n kern.memorystatus_vm_pressure_level`, this Mac, while proofs ran | 2 (warning), and 2 again the same day: an ordinary state, so the rule holds at 4 only |
 | `node:sqlite` `BEGIN EXCLUSIVE`, Node 26.14.0 | a second process is refused; free at once after `SIGKILL` of the holder |
 
 ## Read in the code (under `packages/kernel/src/`)
