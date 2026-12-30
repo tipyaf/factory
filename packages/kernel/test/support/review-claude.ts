@@ -22,6 +22,8 @@ export interface Act {
   readonly lint?: Json;
   /** Moves the head of the pull request, moves its branch to a fork, prepares the next attempt by hand, or stops the command that runs the review. */
   readonly meanwhile?: "head" | "fork" | "attempt" | "stop";
+  /** It displays the correction too: a file that the change put back is not in `change.diff`. */
+  readonly correction?: boolean;
   /** `hang` leaves a child and never ends by itself; `gone` ends right after the list of guarantees. */
   readonly end: "finished" | "cut" | "declined" | "hang" | "gone";
   /** The model that answers, when it is not the one asked. */
@@ -186,8 +188,9 @@ async function session(config: ClaudeConfig, args: readonly string[]): Promise<n
     return 1;
   }
 
-  assistant({ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "cat ../input/change.diff" } });
-  say({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: texts["change.diff"] ?? "", is_error: false }] }, parent_tool_use_id: null });
+  const shown = ["change.diff", ...(act.correction === true ? ["correction.diff"] : [])];
+  assistant({ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: `cat ${shown.map((name) => `../input/${name}`).join(" ")}` } });
+  say({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: shown.map((name) => texts[name] ?? "").join(""), is_error: false }] }, parent_tool_use_id: null });
   if (act.end === "cut") return 124;
   // No refusal could be produced in the probe: this event is known from the engine only.
   if (act.end === "declined") say({ type: "system", subtype: "model_refusal_no_fallback" });

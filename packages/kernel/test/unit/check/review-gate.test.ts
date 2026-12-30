@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { gateAnswer, measureOf } from "../../../src/check/review-gate.ts";
+import { changeKind, gateAnswer, measureOf } from "../../../src/check/review-gate.ts";
 import { stateNow } from "../../../src/check/review-journal.ts";
 import { gatePrint } from "../../../src/check/review-set.ts";
-import { cleanReview, edited, HEAD, type Json } from "../../support/review-file.ts";
+import { cleanReview, edited, HEAD, reviewEnvelope, reviewRecord, type Json } from "../../support/review-file.ts";
 import { HIGH, JournalBuilder, MEDIUM } from "../../support/review-journal.ts";
 import { DUE, goJournal, printOf, type Made } from "../../support/review-keep.ts";
 
@@ -200,6 +200,22 @@ describe("REQ-069/S-2 the measure", () => {
       ["the newest one started without the threshold", { comparisons: [newest, measured(newer)] }, "closed", NOT_ON_MAIN],
       ["the same, the newest at the end", { comparisons: [measured(newer), newest] }, "closed", NOT_ON_MAIN],
     ]);
+  });
+});
+
+describe("REQ-069/S-2 the kind of the change", () => {
+  it("REQ-069/S-2/AC-2 is code while a code file differs or the last review was one of code, else documents", () => {
+    type Input = Parameters<typeof changeKind>;
+    const kind = (files: readonly Json[], last?: string): string => {
+      const record: object | undefined = last === undefined ? undefined : reviewRecord({ envelope: reviewEnvelope({ review_kind: last }) });
+      const given: object = files;
+      return changeKind(given as Input[0], record as Input[1]);
+    };
+    const [source, guide] = [{ path: "src/half.ts", kind: "code", change: "modified" }, { path: "docs/guide.md", kind: "document", change: "modified" }];
+    expect([kind([source, guide]), kind([guide]), kind([])], "no record").toEqual(["code", "documents", "documents"]);
+    // One code file that still differs is never judged by the rule of the documents, whatever the last record says.
+    expect([kind([guide, source], "documents"), kind([guide], "documents")], "after documents").toEqual(["code", "documents"]);
+    expect([kind([source], "code"), kind([guide], "code")], "after code").toEqual(["code", "code"]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { readLoopConfig } from "../../../src/story/config.ts";
-import { checkProblems, greenPrompt, storyTestsPass, tail, type GreenPromptInput } from "../../../src/story/green.ts";
+import { checkProblems, greenPrompt, impactedTestsPass, skippedTestLines, storyTestsPass, tail, type GreenPromptInput } from "../../../src/story/green.ts";
 
 const INPUT: GreenPromptInput = {
   target: "REQ-010/S-1",
@@ -95,5 +95,31 @@ describe("REQ-004/S-5 green decisions", () => {
     const long = "a".repeat(12_000) + "END";
     expect(tail(long)).toBe(`[… 3 characters cut]\n${long.slice(3)}`);
     expect(tail(long.slice(3))).toBe(long.slice(3));
+  });
+});
+
+describe("REQ-015/S-3 impacted tests with a skip", () => {
+  const skipped = { title: "needs a case-sensitive disk", status: "skipped" };
+
+  it("REQ-015/S-3/AC-2 a skipped impacted test counts beside a passed one, a story test never does", () => {
+    expect(impactedTestsPass([{ file: "a", tests: [passed] }, { file: "b", tests: [passed, skipped] }])).toBe(true);
+    expect(storyTestsPass([{ file: "a", tests: [passed, skipped] }])).toBe(false);
+    expect(impactedTestsPass([])).toBe(false);
+    expect(impactedTestsPass([{ file: "a", tests: [] }])).toBe(false);
+    expect(impactedTestsPass([{ file: "a", tests: [passed] }, { file: "b", tests: [skipped, skipped] }])).toBe(false);
+    expect(impactedTestsPass([{ file: "a", loadError: "boom", tests: [passed, skipped] }])).toBe(false);
+    // The report gives the tests behind a broken `beforeAll` as skipped, and the file as failed.
+    expect(impactedTestsPass([{ file: "a", fileError: "no fixture", tests: [passed, skipped] }])).toBe(false);
+    for (const status of ["failed", "todo", "pending", "unknown"]) {
+      expect(impactedTestsPass([{ file: "a", tests: [passed, skipped, { title: "u", status }] }]), status).toBe(false);
+    }
+  });
+
+  it("REQ-015/S-3/AC-2 each skipped test is named with its file", () => {
+    expect(skippedTestLines([{ file: "a", tests: [passed, skipped] }, { file: "b", tests: [{ title: "u", status: "failed" }, { title: "v", status: "skipped" }] }])).toEqual([
+      'a: "needs a case-sensitive disk" was skipped',
+      'b: "v" was skipped',
+    ]);
+    expect(skippedTestLines([{ file: "a", tests: [passed] }])).toEqual([]);
   });
 });
