@@ -23,8 +23,8 @@ export interface RunReason {
 /** A call of a tool that failed or was refused. */
 export interface FailedCall {
   readonly tool: string;
-  /** One line, without the folders of an absolute path. */
-  readonly reason: string;
+  /** For a write only, as the tool said it until `withShownCall`: what a command printed is never kept, it may hold a secret. */
+  readonly reason?: string;
 }
 
 /** What a run reported about one limit window of the subscription (REQ-072/S-2). */
@@ -190,22 +190,12 @@ function nonEmpty(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-function oneLine(value: string): string {
+export function oneLine(value: string): string {
   const cut = value.replace(/\s+/g, " ").trim().slice(0, MESSAGE_LENGTH);
   return cut.isWellFormed() ? cut : cut.slice(0, -1);
 }
 
 const WRITERS: ReadonlySet<string> = new Set(["Write", "Edit"]);
-const ABSOLUTE_PATH = /(?<![\w.<:/-])~?(?:\/[^\s'"`:/,;()<>]+)+\/?/g;
-
-/** An absolute path names a person or a machine: only the name of a file is kept, and a folder is not named. */
-function withoutFolders(value: string): string {
-  return value.replace(ABSOLUTE_PATH, (path) => {
-    const parts = path.split("/");
-    const name = parts.at(-1) ?? "";
-    return parts.length > 3 && name.includes(".") ? name : "<path>";
-  });
-}
 
 /** The last call that failed. A write goes first: a search that finds nothing after it must not hide it. */
 function readFailedCall(events: readonly Json[]): { failedCall?: FailedCall } {
@@ -216,9 +206,14 @@ function readFailedCall(events: readonly Json[]): { failedCall?: FailedCall } {
     for (const block of Array.isArray(content) ? (content as unknown[]).filter(isObject) : []) {
       if (block["type"] === "tool_use") tools.set(block["id"], text(block["name"]) ?? "");
       if (block["type"] !== "tool_result" || block["is_error"] !== true) continue;
+      const tool = tools.get(block["tool_use_id"]) ?? "unknown";
+      if (!WRITERS.has(tool)) {
+        failed.push({ tool });
+        continue;
+      }
       const given = block["content"];
       const said = Array.isArray(given) ? (given as unknown[]).filter(isObject).map((part) => text(part["text"]) ?? "").join(" ") : (text(given) ?? "");
-      failed.push({ tool: tools.get(block["tool_use_id"]) ?? "unknown", reason: oneLine(withoutFolders(said.replace(/<\/?tool_use_error>/g, ""))) });
+      failed.push({ tool, reason: said.replace(/<\/?tool_use_error>/g, "") });
     }
   }
   const last = failed.findLast((call) => WRITERS.has(call.tool)) ?? failed.at(-1);

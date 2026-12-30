@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
 import { withPlannerRepo } from "../../support/planner-repo.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { sessionLog } from "../../support/review-file.ts";
@@ -39,8 +40,12 @@ const REFUSE = verdict([["need-described", "pass"], ["scope-covered", "refuse", 
 const STORY_ITEMS = verdict([["behaviour-described", "pass"], ["ac-verifiable", "pass"]]);
 
 /** The output of a run that asks to read and to write `path` in one message, whose write is refused, and that succeeds. */
-function refusedWrite(path: string): Pick<FakeRun, "stream"> {
-  const calls = [{ command: "cat request.md", output: "text" }, { command: { name: "Write", input: { file_path: path, content: "format: 1" } }, output: "File has not been read yet", answer: "refused" }] as const;
+function refusedWrite(path: string, reason = "File has not been read yet"): Pick<FakeRun, "stream"> {
+  return stream([{ command: "cat request.md", output: "text" }, { command: { name: "Write", input: { file_path: path, content: "format: 1" } }, output: reason, answer: "refused" }]);
+}
+
+/** The output of a run that makes `calls` in one message and succeeds. */
+function stream(calls: Parameters<typeof sessionLog>[0][number]): Pick<FakeRun, "stream"> {
   return { stream: sessionLog([calls]).trimEnd().split("\n").map((line) => ({ line })) };
 }
 
@@ -104,6 +109,9 @@ describe("REQ-028/S-2 fx gate specs on a request", () => {
       [{}, /VERDICT_INVALID.*no verdict/i],
       // The write is refused, then the run goes on and ends on a success.
       [refusedWrite(".fx/verdict.yaml"), /VERDICT_INVALID.*no verdict; its last failed call: Write \(File has not been read yet\)/],
+      // The record is committed: nothing that a command printed is in it, and no part of a secret.
+      [stream([{ command: "env", output: `Exit code 1\n${GITHUB_SECRET}`, answer: "refused" }]), /VERDICT_INVALID.*no verdict; its last failed call: Bash$/m],
+      [refusedWrite(".fx/verdict.yaml", `${"x ".repeat(145)}${GITHUB_SECRET}`), /VERDICT_INVALID.*no verdict; its last failed call: Write \(\[not shown: it holds a secret\]\)/],
     ];
     for (const [run, expected] of cases) {
       await withStoryRepo(async (repo) => {
@@ -116,6 +124,7 @@ describe("REQ-028/S-2 fx gate specs on a request", () => {
         const record = (await jsonLines(repo.root, GATES)).at(-1);
         expect(record).toMatchObject({ target: "REQ-010", stage: "specs", result: "fail" });
         expect(record).not.toHaveProperty("verifier");
+        expect(JSON.stringify(record) + result.stdout + result.stderr).not.toContain(GITHUB_SECRET.slice(0, 8));
       });
     }
   });
