@@ -270,6 +270,8 @@ export interface FakeRun {
   readonly append?: Readonly<Record<string, string>>;
   /** Absolute path of a folder whose `mode` and entry `names` are logged, with `inspected`, as soon as the run starts. */
   readonly inspect?: string;
+  /** Files whose text is logged, with `read`, as soon as the run starts, by path in the working folder. */
+  readonly read?: readonly string[];
   /** Name of a folder of mode 0000, with a file in it, left under `CLAUDE_CODE_TMPDIR`: clean it with `removeSessionFolders`. */
   readonly closedFolder?: string;
 }

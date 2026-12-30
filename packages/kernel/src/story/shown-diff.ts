@@ -35,21 +35,34 @@ export interface ShownDiff {
   readonly missing: string;
 }
 
+const LAST = [
+  // The documents and the records of the factory.
+  /\.(?:md|mdx|txt)$/i, /^docs\//, /^\.factory\//,
+  // The tests of any package.
+  /(?:^|\/)(?:tests?|__tests__)\//, /\.(?:test|spec)\.[^/]+$/,
+];
+
+/** The turn of a file when not all fit: a source of the component, any other source, then documents, records and tests. */
+function turn(path: string, component: string | undefined): number {
+  const name = path.replace(/^"|"$/g, "");
+  if (LAST.some((pattern) => pattern.test(name))) return 2;
+  return component !== undefined && name.startsWith(`${component}/`) ? 0 : 1;
+}
+
 /**
- * The diff a reviewer is given. Up to `limit` characters it is whole. Over it, whole files are kept while they fit, those
- * of the product before those under `testDir`, and the others are named: a file is never cut nor left out without a word.
+ * The diff a reviewer is given. Up to `limit` characters it is whole. Over it, whole files are kept while they fit, each
+ * in its `turn`, and the others are named: a file is never cut nor left out without a word.
  */
-export function shownDiff(diff: string, limit: number, testDir: string): ShownDiff {
+export function shownDiff(diff: string, limit: number, component: string | undefined): ShownDiff {
   // A line of a file starts with `+`, `-` or a space, so only a header starts this way. Git ends a line with `\n` alone,
   // while `^` with the flag `m` also matches after a `\r` or a U+2028 inside a line.
   const files = diff.split(/(?<=^|\n)(?=diff --git )/).filter((text) => text.startsWith("diff --git ")).map(readFile);
   const list = files.map(({ path, note }) => `- ${path}: ${note}`).join("\n");
   if (diff.length <= limit) return { files: list, diff: diff.trimEnd(), missing: "" };
-  const isTest = (file: DiffFile): boolean => file.path.replace(/^"/, "").startsWith(`${testDir}/`);
   const kept: string[] = [];
   const missing: DiffFile[] = [];
   let left = limit;
-  for (const file of [...files.filter((item) => !isTest(item)), ...files.filter(isTest)]) {
+  for (const file of files.toSorted((a, b) => turn(a.path, component) - turn(b.path, component))) {
     if (file.text.length > left) missing.push(file);
     else {
       kept.push(file.text);

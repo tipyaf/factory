@@ -175,7 +175,7 @@ const DIFF_LIMIT = 80_000;
 
 /** The prompt of a reviewer run (REQ-011/S-3). Pure. */
 export function reviewPrompt(input: ReviewPromptInput): string {
-  const shown = shownDiff(input.diff, DIFF_LIMIT, input.component === undefined ? "test" : `${input.component}/test`);
+  const shown = shownDiff(input.diff, DIFF_LIMIT, input.component);
   return render(input.templates, "review", {
     target: input.target,
     "story-path": input.storyPath,

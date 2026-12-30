@@ -43,14 +43,16 @@ describe("REQ-039/S-3 no file of the story is hidden from its checks", () => {
     { name: "a NUL byte", change: { "src/a.ts": `${CODE}// \0\n` } },
     { name: "an attribute of the story", change: { "src/a.ts": CODE, "src/.gitattributes": "*.ts -diff\n" } },
     { name: "an attribute that was there before", change: { "src/a.ts": CODE }, before: { ".gitattributes": "*.ts binary\n" } },
-    { name: "an encoding of the story", change: { "src/a.ts": `${CODE}\n`, "src/.gitattributes": "*.ts working-tree-encoding=UTF-16LE\n" }, storyOnly: true },
+    // The exception, named in the CHANGELOG: git stores this file in other characters, which are what the diff of a pull request
+    // shows, while a checkout gives the code back. The diff of a story reads the file of the worktree.
+    { name: "an encoding of the story", change: { "src/a.ts": `${CODE}\n`, "src/.gitattributes": "*.ts working-tree-encoding=UTF-16LE\n" }, pullShows: false },
     { name: "the settings of the machine", change: { "src/a.ts": CODE }, config: [["color.ui", "always"], ["diff.noprefix", "true"], ["diff.suppressBlankEmpty", "true"], ["core.quotePath", "true"]] as const },
-  ])("REQ-039/S-3/AC-1 $name does not hide a line", async ({ change, before, config, storyOnly }) => {
+  ])("REQ-039/S-3/AC-1 $name does not hide a line", async ({ change, before, config, pullShows = true }) => {
     await withTempDir(async (root) => {
       const { story, pull } = await diffsOf(root, change, { ...(before === undefined ? {} : { before }), ...(config === undefined ? {} : { config }) });
-      for (const diff of storyOnly === true ? [story] : [story, pull]) {
+      for (const [diff, shows] of [[story, true], [pull, pullShows]] as const) {
         expect(diff).toMatch(/^\+\+\+ b\/src\/a\.ts$/m);
-        expect(diff).toMatch(/^\+\/\/ @ts-ignore$/m);
+        expect(/^\+\/\/ @ts-ignore$/m.test(diff)).toBe(shows);
       }
     });
   });

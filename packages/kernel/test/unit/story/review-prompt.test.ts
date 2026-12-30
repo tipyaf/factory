@@ -36,6 +36,7 @@ describe("REQ-011/S-3 the review prompt", () => {
     const prompt = reviewPrompt({ ...INPUT, diff });
     for (const text of [".fx/review.yaml", "8", STORY_TEXT, "TST-001", diff]) expect(prompt).toContain(text);
     expect(prompt).not.toContain("too long");
+    expect(prompt).not.toContain(".fx/story.diff");
   });
 
   it("REQ-011/S-3/AC-1 over the limit, the product code comes first and each file left out is named, none is cut", async () => {
@@ -50,6 +51,24 @@ describe("REQ-011/S-3 the review prompt", () => {
     expect(left).toContain("- packages/demo/test/unit/large.test.ts");
     expect(left).not.toContain("small.test.ts");
     expect(left).not.toContain("pay.ts");
+    // The lines that a file left out has lost are in no file of the worktree but this one.
+    expect(left).toContain("`.fx/story.diff`");
+  });
+
+  it("REQ-011/S-3/AC-1 over the limit, a source of the component goes before any other source, and any source before a document, a record or a test", async () => {
+    const reviewPrompt = await loadReviewPrompt();
+    // Each is over half of the limit: one alone fits.
+    const long = (path: string): string => added(path, [`// ${path}`, "x".repeat(45_000)]);
+    const shown = (paths: readonly string[]): string[] => {
+      const [, diff = ""] = reviewPrompt({ ...INPUT, diff: paths.map(long).join("") }).split("## Diff of the story branch");
+      return paths.filter((path) => diff.includes(`+// ${path}\n`));
+    };
+    const [own, other] = ["packages/demo/src/pay.ts", "packages/core/src/sum.ts"];
+    expect(shown([other, own])).toEqual([own]);
+    for (const path of ["CHANGELOG.md", "docs/kernel/schema.json", ".factory/state/gates.jsonl", "packages/core/test/sum.ts", "packages/core/src/sum.test.ts", "packages/demo/test/support/pay.ts"]) {
+      expect(shown([path, own]), path).toEqual([own]);
+      expect(shown([path, other]), path).toEqual([other]);
+    }
   });
 
   it.each([["a carriage return", "\r"], ["a line separator", "\u2028"]])("REQ-011/S-3/AC-1 %s in a line of code does not start another file", async (_, mark) => {
