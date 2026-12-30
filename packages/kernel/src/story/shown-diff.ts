@@ -1,6 +1,7 @@
+import { stripVTControlCharacters } from "node:util";
 import { alwaysCode } from "../check/check-scope.ts";
 import { hunkLines } from "../check/review-subject.ts";
-import { displayed } from "../check/review-verdict.ts";
+import { answeredCalls, logEvents, namePattern } from "../check/review-verdict.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -77,16 +78,45 @@ export function shownDiff(diff: string, limit: number, component: string | undef
   return { files: list, diff: kept.join("").trimEnd(), missing };
 }
 
+/** What the display of a file is known by: pieces of its changed lines, so that a line cut by a tool counts; short lines only when it has no other. */
+function changedPieces(text: string): string[] {
+  const { added, removed } = hunkLines(text);
+  const lines = [...added, ...removed].map((line) => stripVTControlCharacters(line.text).trim()).filter((line) => line !== "");
+  const pieces = lines.flatMap((line) => line.match(/.{12,40}/gu) ?? []);
+  return pieces.length > 0 ? pieces : lines;
+}
+
+/** What a command may hold beside the file that it opens: the folder of the run, and where its messages go. */
+const HARMLESS = /^\s*cd \s*&&|2>&1|[12&]?>\s*\/dev\/null/g;
+/** A path, a pattern of names or a second command: what the command gave back may then come from another file. */
+const OTHER_FILE = /[*?;&`\n]|\$\(|\|\||[/.]\w|\w\//;
+/** The first line of a file in a diff, after what a tool writes before a line, but not after the sign of a diff. */
+const HEADER = /^(?:[ \t]*\S*\d[-:→|\t ][ \t]*)?diff --git /m;
+
 /**
- * One problem that names the files left out of the prompt whose change the run never displayed, from its event log; none
- * when it read them all. The prompt asks for this reading, and a sentence does not make sure that it was done.
+ * One problem that names the files left out of the prompt that the run did not read, from its event log; none when it
+ * read them all. A file is read when a call that was answered without an error gave back a piece of its change, and it is
+ * sure that it came from this file: the call opened no other one, or the piece is under the header of the file in a diff.
  */
 export function unreadProblems(missing: ShownDiff["missing"], log: string): readonly Problem[] {
-  const changed = new Map(missing.map(({ path, text }) => [path, hunkLines(text)]));
-  // A binary file or a change of mode has no line to read.
-  const files = [...changed].flatMap(([path, { added, removed }]) => (added.length + removed.length > 0 ? [{ path, read: "reviewed" }] : []));
-  const seen = displayed({ logs: [log], files, changed });
-  if ("problems" in seen) return seen.problems;
-  if (seen.not_seen.length === 0) return [];
-  return [problem("REVIEW_UNREAD", `the run read no changed line of these files, which are not in the diff of the prompt: ${seen.not_seen.join(", ")}`, 1)];
+  // As in the reader of the run, a line that is not JSON is passed over.
+  const events = log.split("\n").flatMap((line) => logEvents(line)?.events ?? []);
+  const folders = events.flatMap((event) => (event["subtype"] === "init" && typeof event["cwd"] === "string" ? [event["cwd"]] : []));
+  const calls = answeredCalls(events).map(({ asked, given }) => ({ asked: folders.reduce((text, folder) => text.replace(`cd ${folder} &&`, "cd &&"), asked.trim()), given: stripVTControlCharacters(given) }));
+  const unread = missing.filter(({ path, text }) => {
+    const pieces = changedPieces(text);
+    const shows = (output: string): boolean => pieces.some((piece) => output.includes(piece));
+    const pattern = namePattern(path, events);
+    const header = text.slice(0, text.indexOf("\n") + 1);
+    const read = calls.some(({ asked, given }) => {
+      const beside = asked.replace(pattern, "");
+      if (beside !== asked && !OTHER_FILE.test(beside.replace(HARMLESS, "")) && shows(given)) return true;
+      return given.split(header).slice(1).some((part) => shows(part.split(HEADER)[0] ?? ""));
+    });
+    // A binary file, a change of mode or of blank lines has nothing to read.
+    return pieces.length > 0 && !read;
+  });
+  if (unread.length === 0) return [];
+  const way = "open each one with Read, or with one command that names no other file, or show its part of `.fx/story.diff` from its `diff --git` line on";
+  return [problem("REVIEW_UNREAD", `no call showed a changed line of these files, which are not in the diff of the prompt: ${unread.map(({ path }) => path).join(", ")}; ${way}`, 1)];
 }

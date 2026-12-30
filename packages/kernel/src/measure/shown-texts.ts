@@ -3,24 +3,52 @@ import { findSecrets, type SecretRules } from "../check/secrets.ts";
 import { oneLine, type RunOutput } from "./claude-code-output.ts";
 
 const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
-/** Two parts, or one after `~`: a single one is a command such as `/login`. */
-const ABSOLUTE_PATH = /(?<![\w.<:/-])(?:~(?:\/[^\s'"`:/,;()<>]+)+|(?:\/[^\s'"`:/,;()<>]+){2,})\/?/g;
+const PART = String.raw`[^\s'"\x60<>/]+`;
+/** What an absolute path starts with. After a letter, a digit, a dot or a slash, a path is taken for a relative one. */
+const PATH_STARTS = [
+  String.raw`~[\w.-]*(?=/)`,
+  String.raw`(?<![\p{L}\p{N}_.-])~[\p{L}_][\w.-]*`,
+  // Two parts: a single one is a command such as `/login`.
+  String.raw`(?<![\p{L}\p{N}./]|[\p{L}\p{N}.][-_])/+${PART}(?=/+${PART})`,
+  // After the letters of an option, as in `-I/usr/include`; the slash is asked first, else a long word is slow.
+  String.raw`(?=/)(?<=(?<![\p{L}\p{N}_.-])-{1,2}\p{L}+)/+${PART}(?=/+${PART})`,
+  // The name that Claude Code gives to the folder of a project.
+  String.raw`(?<![\p{L}\p{N}_.-])-(?:Users|home)-`,
+];
+const PRIVATE_PATH = new RegExp(
+  [
+    String.raw`(?<web>https?://[^\s'"\x60<>,;|]+)`,
+    // In quotes, a name may hold blanks.
+    String.raw`(?<=(?<quote>['"\x60]))(?:~[\w.-]*/|/+${PART}/)(?:(?!\k<quote>).)+(?=\k<quote>)`,
+    String.raw`(?:${PATH_STARTS.join("|")})(?:\\.|[^\s'"\x60<>])*`,
+  ].join("|"),
+  "gu",
+);
+/** A name without one of these endings may be the one of a folder, thus of a person. */
+const FILE_NAME = /^[\w@+-][\w.@+-]*\.(?:[cm]?[jt]sx?|jsonl?|mdx?|ya?ml|toml|txt|log|sh|py|html|css)(?::\d+)*$/;
 
 /** An absolute path names a person or a machine: only the name of a file is kept, and a folder is not named. */
 function withoutFolders(value: string): string {
-  return value.replace(ABSOLUTE_PATH, (path) => {
-    const parts = path.split("/");
+  return value.replace(PRIVATE_PATH, (path, web: string | undefined) => {
+    if (web !== undefined) return web.replace(/\/(?:Users|home)\/.*/, "/<path>");
+    const whole = path.replace(/(?<![),;:.\]}!?])[),;:.\]}!?]+$/, "");
+    const parts = whole.split(/\/+/);
     const name = parts.at(-1) ?? "";
-    return parts.length > 3 && name.includes(".") ? name : "<path>";
+    return `${parts.length > 3 && FILE_NAME.test(name) ? name : "<path>"}${path.slice(whole.length)}`;
   });
 }
 
+/** The text in one piece: without blanks, without a character outside printable ASCII, and without the frame at a line break. */
+function joined(text: string): string {
+  return text.replace(/[^\x21-\x7e\n]/g, "").replace(/[|>]*\n[|>\n]*/g, "");
+}
+
 /**
- * Whether the scan finds a secret in the text: as it is, or once the characters that a reader does not see are out of it,
- * with or without the rest of the escape sequence that they start. Any of them can cut a secret in two.
+ * Whether the scan finds a secret in the text: as it is, once the characters that a reader does not see are out of it, or
+ * once it is in one piece, with or without the rest of the escape sequences. Any of them can cut a secret in two.
  */
 function holdsSecret(text: string, rules: SecretRules): boolean {
-  const forms = [text, stripVTControlCharacters(text)].flatMap((form) => [form, form.replace(INVISIBLE, "")]);
+  const forms = [text, stripVTControlCharacters(text)].flatMap((form) => [form, form.replace(INVISIBLE, ""), joined(form)]);
   return findSecrets(forms.map((form) => ({ name: "reason", file: false, line: 1, text: form })), rules).length > 0;
 }
 

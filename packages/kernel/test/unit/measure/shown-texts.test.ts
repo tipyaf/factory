@@ -27,6 +27,38 @@ describe("REQ-025/S-2 the reason of a failed run", () => {
     expect(reason(`  see /Users/jane.doe/Dev/app/docs/a.md\n\u001b[31mthen\u001b[0m run /login (Europe/Paris) ${"y".repeat(400)}`)).toEqual({ code: "max_turns", message: `see a.md then run /login (Europe/Paris) ${"y".repeat(400)}`.slice(0, 300) });
   });
 
+  it("REQ-025/S-2/AC-6 joins a token that a wrapped line or a character without a form splits", () => {
+    const [start, end] = [GITHUB_SECRET.slice(0, 20), GITHUB_SECRET.slice(20)];
+    const splits = [" ", "\n    ", "\r\n\t", "\n\u2502 ", " \u2502\n\u2502 ", " |\n| ", "\n> ", "\u2028", "\ufe0f", "\u034f", "\u3164", "\u2800"];
+    for (const split of splits) expect(reason(`denied ${start}${split}${end}`), JSON.stringify(split)).toEqual({ code: "max_turns", message: HIDDEN });
+    const sentence = "The run stopped after 40 turns: npm_config_cache is not set, see docs/a.md | 3 files \u2014 na\u00efve caf\u00e9.";
+    expect(reason(sentence)).toEqual({ code: "max_turns", message: sentence });
+  });
+
+  it("REQ-025/S-2/AC-6 shows no folder of an absolute path, whatever comes before it and however the home folder is written", () => {
+    const [mac, linux] = ["/Users/jane.doe/Dev/app", "/home/jane.doe"];
+    const hidden: Record<string, string> = {
+      [`open ${linux}/app/a.md`]: "open a.md",
+      [`cwd:${mac}/docs/a.md`]: "cwd:a.md",
+      [`at file://${mac}/x.mjs:3:1`]: "at file:x.mjs:3:1",
+      [`(${mac}/x.ts:3:1)`]: "(x.ts:3:1)",
+      [`PATH=/usr/local/bin:${linux}/bin`]: "PATH=<path>",
+      [`dev@host:${linux}/app`]: "dev@host:<path>",
+      [`cc -I${linux}/include -isystem${mac}/x --root=${mac}`]: "cc -I<path> -isystem<path> --root=<path>",
+      [`-${linux}/a _${mac}_`]: "-<path> _<path>",
+      "in ~jane.doe/Dev/app, or ~jane.doe.": "in <path>, or <path>.",
+      "in /srv/people/jane.doe now": "in <path> now",
+      "in /private/tmp/-Users-jane-Dev-app and -Users-jane-Dev-app": "in <path> and <path>",
+      "open '/Users/Jane Doe/my app/a.md' or \"/Users/Jane Doe/notes b.md\"": "open 'a.md' or \"<path>\"",
+      "cd /Users/x/Application\\ Support/jane": "cd <path>",
+      [`see http://localhost:3000/@fs${mac}/x.ts`]: "see http://localhost:3000/@fs/<path>",
+    };
+    for (const [text, shown] of Object.entries(hidden)) expect(reason(text), text).toEqual({ code: "max_turns", message: shown });
+    for (const text of ["see https://example.com/help/me.html, docs/a/b.md, ./x/y and ../x/y", "run /login or `/clear`", "Europe/Paris, and/or, HEAD~1, ~5 minutes", "</tool_use_error>"]) {
+      expect(reason(text), text).toEqual({ code: "max_turns", message: text });
+    }
+  });
+
   it("REQ-025/S-2/AC-6 is null for a success", () => {
     expect(withShownTexts(parseRunOutput(sessionLog([])), RULES).reason).toBeNull();
   });

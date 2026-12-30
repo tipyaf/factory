@@ -427,7 +427,7 @@ An order between two actions of an agent is guaranteed by code, never by a sente
 - **The second input comes late**: the script gives it only once the first action is recorded. The reviewer of a pull request gets the description of the author after it wrote its guarantees.
 - **The result is checked**: the script reads the event log or the file after the run, and refuses what the order did not produce. The review of a story over the limit of its prompt needs the reading of each file left out (`REVIEW_UNREAD`).
 
-A call counts only when the log holds its result, without an error. A test of such an order has two cases: two calls in one message, and a refused call before the success. The sentence may stay: it helps the agent, it proves nothing.
+A call that only names a file counts when the log holds its result, without an error. What a call displayed counts for the file that it opened, never for another file that holds the same line. `fx review check` is wider on both points: a changed line of the pull request counts whatever call gave it back, one that ended on an error included, since `cat a b` shows `a` when `b` is absent. A test of such an order has two cases: two calls in one message, and a refused call before the success. The sentence may stay: it helps the agent, it proves nothing.
 
 ## Agent output files (from W1, ADR-0064)
 
