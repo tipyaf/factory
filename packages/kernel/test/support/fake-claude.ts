@@ -54,6 +54,8 @@ interface FakeRun {
   readonly inspect?: string;
   /** Name of a folder of mode 0000, with a file in it, to leave under `CLAUDE_CODE_TMPDIR`. */
   readonly closedFolder?: string;
+  /** Absolute path of a file: after its changes, the run waits until it exists before it prints and exits. */
+  readonly until?: string;
 }
 
 interface Scenario {
@@ -132,6 +134,7 @@ for (const [path, text] of Object.entries(run.after ?? {})) {
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, text);
 }
+while (run.until !== undefined && !existsSync(run.until)) await new Promise((resolve) => setTimeout(resolve, 50));
 if (run.stream !== undefined) await playStream(run, run.stream);
 if (run.background !== undefined) {
   const child = spawn("sleep", ["60"], { stdio: "ignore" });

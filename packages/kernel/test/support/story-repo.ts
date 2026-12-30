@@ -278,6 +278,8 @@ export interface FakeRun {
   readonly inspect?: string;
   /** Name of a folder of mode 0000, with a file in it, left under `CLAUDE_CODE_TMPDIR`: clean it with `removeSessionFolders`. */
   readonly closedFolder?: string;
+  /** Absolute path of a file: after its changes, the run waits until it exists before it prints and exits. */
+  readonly until?: string;
 }
 
 export interface StreamLine {
