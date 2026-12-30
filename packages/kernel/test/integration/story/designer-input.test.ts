@@ -104,5 +104,5 @@ describe("REQ-032/S-5 the platform is asked before the input, and an unfit input
         input.extra,
       );
     }
-  }, 300_000);
+  });
 });

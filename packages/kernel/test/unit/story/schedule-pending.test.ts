@@ -5,7 +5,7 @@ import { askedStages, specsPending } from "../../../src/story/stage-question.ts"
 import type { StepRecord } from "../../../src/story/steps.ts";
 
 const REQ = "REQ-010";
-const ASK = { request: REQ, stage: "specs", argv: ["spec", "write", REQ, "--ask"], exclusive: true };
+const ASK = { request: REQ, stage: "specs", argv: ["spec", "write", REQ, "--ask"], exclusive: false };
 const QUESTION = { kind: "human", what: "question" };
 
 const none: GateFact = { state: "none", changed: [] };

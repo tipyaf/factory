@@ -29,5 +29,5 @@ describe("REQ-032/S-1 fx spec check reads the dossier's entries as files", () =>
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });

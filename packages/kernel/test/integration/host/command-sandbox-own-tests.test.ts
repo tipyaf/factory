@@ -52,5 +52,5 @@ describe("REQ-026/S-3 the story loop's own commands in the command sandbox", () 
     } finally {
       await rm(worktree, { recursive: true, force: true });
     }
-  }, 900_000);
+  });
 });

@@ -83,6 +83,18 @@ describe("REQ-001/S-2 test runner with tests under test/ only", () => {
   });
 });
 
+describe("REQ-001 check-tests refuses a time limit (ADR-0076)", () => {
+  it("names the file and the line of a limit written on a test", async () => {
+    await withTempWorkspace(async (dir) => {
+      const limited = passingTest("limited").replace("});\n", "}, 5000);\n");
+      await write(dir, "packages/kernel/test/unit/limited.test.ts", limited);
+      const result = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("time limit on a test or a hook: packages/kernel/test/unit/limited.test.ts:5:");
+    }, OMIT);
+  });
+});
+
 describe("REQ-020/S-1 check-tests ignores string literals", () => {
   const fixtureTest =
     'import { expect, it } from "vitest";\n\nconst text = "describe.skip(";\n\nit("fixture text", () => {\n  expect(text.length).toBe(14);\n});\n';

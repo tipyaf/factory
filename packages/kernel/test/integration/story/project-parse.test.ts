@@ -105,7 +105,7 @@ describe("REQ-053/S-1 a project.yaml that does not parse stops the agents", () =
         expect(await jsonLines(repo.root, RUNS), label).toEqual([]);
       });
     }
-  }, 300_000);
+  });
 
   it("REQ-053/S-1/AC-3 openStory returns the problem once", async () => {
     await withStoryRepo(async ({ root }) => {

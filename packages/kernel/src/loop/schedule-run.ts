@@ -524,7 +524,7 @@ class Scheduler {
     look?.remember();
     this.noteWaits(commands.persons);
     const running = [
-      ...this.live.map((item) => ({ request: item.unit.request, exclusive: item.unit.exclusive })),
+      ...this.live.map((item) => ({ request: item.unit.request, stage: item.unit.stage, exclusive: item.unit.exclusive })),
       ...commands.persons.map((person) => ({ request: null, exclusive: true, label: `pid ${String(person.pid)}` })),
     ];
     const plan = planTick({ requests: input.world.requests, backlog: input.backlog, ceiling: input.ceiling, running, now: this.iso(), openPr: this.options.openPr });

@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setTimeout as pause } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commitToMain, core, makeCheckout, dataFolder, makeHome, record, writeList, writeState } from "../../support/import-home.ts";
 import { get, importedHome, MAIN, openStream, startServer, stopServer, type Served } from "../../support/served.ts";
 
@@ -100,7 +101,10 @@ describe("core serve on its socket", () => {
       const served = await start(home);
       const stream = await openStream(served.socket);
       await stream.until("event: ready");
+      // A server that never stops is killed, long after the promised time: a failure, not a hang (ADR-0076).
+      const kill = setTimeout(() => { served.child.kill("SIGKILL"); }, 15_000);
       const stopped = await stopServer(served, ...signals);
+      clearTimeout(kill);
       expect(stopped).toMatchObject({ code: 0, signal: null });
       expect(stopped.ms).toBeLessThan(5000);
       await stream.closed;
@@ -124,7 +128,9 @@ describe("core serve on its socket", () => {
     try {
       child.stdout.destroy();
       child.stderr.destroy();
-      await vi.waitFor(() => { expect(existsSync(socket)).toBe(true); }, { timeout: 15_000, interval: 20 });
+      // No limit of duration (ADR-0076): the wait ends with the socket, or with the server.
+      while (!existsSync(socket) && child.exitCode === null && child.signalCode === null) await pause(20);
+      expect(existsSync(socket)).toBe(true);
       for (let request = 1; request <= 3; request += 1) expect((await get(socket, "/api/nowhere")).status, `request ${String(request)}`).toBe(404);
       const ended = once(child, "exit");
       child.kill("SIGTERM");

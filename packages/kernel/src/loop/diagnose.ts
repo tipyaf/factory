@@ -5,7 +5,7 @@ import { needsDiagnosis, readDiagnosis, type Diagnosis } from "../story/diagnosi
 import { diagnosisPrompt } from "../story/prompts.ts";
 import { withRestartWays } from "../story/restart.ts";
 import type { DefectKind } from "../story/steps.ts";
-import { usagePause } from "./agent.ts";
+import { unfinishedRun, usagePause } from "./agent.ts";
 import { clearHandoff, takeHandoff } from "./inside.ts";
 import { loadPlaybook } from "./red.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
@@ -31,7 +31,7 @@ async function diagnose(context: StoryContext, clock: Clock, kind: DefectKind, p
   const text = await takeHandoff(worktree, DIAGNOSIS_FILE);
   const paused = await usagePause(context, clock, run);
   if (paused.length > 0) return { paused };
-  if (!run.ok || text === undefined) return null;
+  if (!run.ok || text === undefined || unfinishedRun(run).length > 0) return null;
   return readDiagnosis(text).diagnosis ?? null;
 }
 

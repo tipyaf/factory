@@ -19,10 +19,13 @@ packages/kernel/test/integration/cli/schedule-guard.test.ts
 packages/kernel/test/integration/cli/schedule-hold.test.ts
 packages/kernel/test/integration/cli/schedule-plan.test.ts
 packages/kernel/test/integration/cli/schedule-run.test.ts
+packages/kernel/test/integration/cli/schedule-side-by-side.test.ts
 packages/kernel/test/integration/cli/schedule-status.test.ts
 packages/kernel/test/integration/cli/schedule-stop.test.ts
 packages/kernel/test/integration/cli/spec-check-dossier.test.ts
 packages/kernel/test/integration/cli/spec-check-plan.test.ts
+packages/kernel/test/integration/cli/two-commands-ids.test.ts
+packages/kernel/test/integration/cli/two-commands-verdicts.test.ts
 packages/kernel/test/integration/engine/make-temp-dir.test.ts
 packages/kernel/test/integration/engine/run-agent-alert.test.ts
 packages/kernel/test/integration/engine/run-agent-cleanup.test.ts
@@ -155,6 +158,7 @@ packages/kernel/test/integration/story/signal-stop.test.ts
 packages/kernel/test/integration/story/spec-write-pending.test.ts
 packages/kernel/test/integration/story/start.test.ts
 packages/kernel/test/integration/story/story-branch.test.ts
+packages/kernel/test/integration/story/story-diff-hidden.test.ts
 packages/kernel/test/integration/story/story-diff.test.ts
 packages/kernel/test/integration/story/story-kind-refusals.test.ts
 packages/kernel/test/integration/story/subscription-login.test.ts
