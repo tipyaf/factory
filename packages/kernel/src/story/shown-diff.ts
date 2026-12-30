@@ -1,5 +1,3 @@
-import { isUnder } from "./red.ts";
-
 interface DiffFile {
   /** As git writes it: in quotes when it holds a character that git escapes. */
   readonly path: string;
@@ -47,7 +45,7 @@ export function shownDiff(diff: string, limit: number, testDir: string): ShownDi
   const files = diff.split(/(?<=^|\n)(?=diff --git )/).filter((text) => text.startsWith("diff --git ")).map(readFile);
   const list = files.map(({ path, note }) => `- ${path}: ${note}`).join("\n");
   if (diff.length <= limit) return { files: list, diff: diff.trimEnd(), missing: "" };
-  const isTest = (file: DiffFile): boolean => isUnder(file.path.replace(/^"/, ""), testDir);
+  const isTest = (file: DiffFile): boolean => file.path.replace(/^"/, "").startsWith(`${testDir}/`);
   const kept: string[] = [];
   const missing: DiffFile[] = [];
   let left = limit;
