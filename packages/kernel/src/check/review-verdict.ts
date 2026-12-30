@@ -97,11 +97,15 @@ function resultTexts(event: Json): string[] {
 const NAMING: Readonly<Record<string, string>> = { Bash: "command", Read: "file_path", Grep: "path" };
 const HEREDOC = /((?<!<)<<-?[ \t]*(["']?)([A-Za-z_]\w*)\2[^\n]*\n)[\s\S]*?(?:^\t*\3$|(?![\s\S]))/gm;
 
-/** What the session asked to read, without the text of a here-document. */
-function commandTexts(event: Json): string[] {
-  if (event["type"] !== "assistant") return [];
-  return blocks(event)
-    .filter((block) => block["type"] === "tool_use")
+/**
+ * What one session asked to read and was given, without the text of a here-document. A call that failed, was refused or
+ * was never answered displayed nothing: a session may ask for two calls at once, and the second be refused.
+ */
+function commandTexts(events: readonly Json[]): string[] {
+  const given = (type: string): Json[] => events.filter((event) => event["type"] === type).flatMap(blocks);
+  const answered = new Set(given("user").flatMap((block) => (block["type"] === "tool_result" && block["is_error"] !== true ? [block["tool_use_id"]] : [])));
+  return given("assistant")
+    .filter((block) => block["type"] === "tool_use" && answered.has(block["id"]))
     .flatMap((block) => {
       const key = NAMING[String(block["name"])];
       const value = key !== undefined && isJson(block["input"]) ? block["input"][key] : undefined;
@@ -169,7 +173,7 @@ export function displayed({ logs, files, changed }: DisplayedInput): Seen | { re
   if (sound.length !== read.length) return { problems: [problem("REVIEW_LOG", "a line of an event log is not JSON", 1)] };
   const events = sound.flatMap((log) => log.events);
   const lines = events.flatMap(resultTexts).flatMap((text) => text.replace(ANSI, "").split("\n")).map((line) => line.trimEnd());
-  const commands = events.flatMap(commandTexts);
+  const commands = sound.flatMap((log) => commandTexts(log.events));
   const needed = candidates(changed);
   const shown = shownTexts(new Set([...needed.values()].flat().map(({ text }) => text.trimEnd())), lines);
 

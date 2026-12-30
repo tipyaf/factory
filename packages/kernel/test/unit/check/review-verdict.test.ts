@@ -141,6 +141,31 @@ describe("REQ-068/S-1 the verdict", () => {
     });
   });
 
+  it("REQ-068/S-1/AC-3 counts a command that names a file only when it was answered without an error", () => {
+    const changed = { "docs/short.md": { added: lines("Tiny.") } };
+    const read = { command: "cat docs/short.md", output: "Tiny." };
+    const refused = { ...read, output: "Exit code 1", answer: "refused" } as const;
+    const other = { command: "ls docs", output: "short.md" };
+    const notSeen = (calls: Parameters<typeof sessionLog>[0]): unknown => {
+      const seen = shown([sessionLog(calls)], changed);
+      return "problems" in seen ? seen.problems : seen.not_seen;
+    };
+    expect({
+      refused: notSeen([refused]),
+      unanswered: notSeen([{ ...read, answer: "none" }]),
+      "refused beside a call of the same message that succeeds": notSeen([[refused, other]]),
+      "refused, then answered": notSeen([refused, read]),
+    }).toEqual({
+      refused: ["docs/short.md"],
+      unanswered: ["docs/short.md"],
+      "refused beside a call of the same message that succeeds": ["docs/short.md"],
+      "refused, then answered": [],
+    });
+    // Two sessions may give the same ID to two calls: the answer of one is not the answer of the other.
+    const twoSessions = shown([sessionLog([refused]), sessionLog([other])], changed);
+    expect("problems" in twoSessions ? twoSessions.problems : twoSessions.not_seen).toEqual(["docs/short.md"]);
+  });
+
   it("REQ-068/S-1/AC-3 knows a session that was cut from one that finished, and refuses a broken log", () => {
     const text = "export const early = 1;";
     const changed = { "src/early.ts": { added: lines(text) } };

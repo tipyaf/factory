@@ -1,4 +1,8 @@
 import { alwaysCode } from "../check/check-scope.ts";
+import { hunkLines } from "../check/review-subject.ts";
+import { displayed } from "../check/review-verdict.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
 
 interface DiffFile {
   /** As git writes it: in quotes when it holds a character that git escapes. */
@@ -33,8 +37,8 @@ export interface ShownDiff {
   /** One line per changed file, with its lines added and removed; never cut. */
   readonly files: string;
   readonly diff: string;
-  /** One line per file whose diff is not in `diff`; empty when all are. */
-  readonly missing: string;
+  /** The files whose diff is not in `diff`; empty when all are. */
+  readonly missing: readonly Pick<DiffFile, "path" | "text">[];
 }
 
 const TEST = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[^/]+$/;
@@ -59,7 +63,7 @@ export function shownDiff(diff: string, limit: number, component: string | undef
   // while `^` with the flag `m` also matches after a `\r` or a U+2028 inside a line.
   const files = diff.split(/(?<=^|\n)(?=diff --git )/).filter((text) => text.startsWith("diff --git ")).map(readFile);
   const list = files.map(({ path, note }) => `- ${path}: ${note}`).join("\n");
-  if (diff.length <= limit) return { files: list, diff: diff.trimEnd(), missing: "" };
+  if (diff.length <= limit) return { files: list, diff: diff.trimEnd(), missing: [] };
   const kept: string[] = [];
   const missing: DiffFile[] = [];
   let left = limit;
@@ -70,5 +74,19 @@ export function shownDiff(diff: string, limit: number, component: string | undef
       left -= file.text.length;
     }
   }
-  return { files: list, diff: kept.join("").trimEnd(), missing: missing.map(({ path }) => `- ${path}`).join("\n") };
+  return { files: list, diff: kept.join("").trimEnd(), missing };
+}
+
+/**
+ * One problem that names the files left out of the prompt whose change the run never displayed, from its event log; none
+ * when it read them all. The prompt asks for this reading, and a sentence does not make sure that it was done.
+ */
+export function unreadProblems(missing: ShownDiff["missing"], log: string): readonly Problem[] {
+  const changed = new Map(missing.map(({ path, text }) => [path, hunkLines(text)]));
+  // A binary file or a change of mode has no line to read.
+  const files = [...changed].flatMap(([path, { added, removed }]) => (added.length + removed.length > 0 ? [{ path, read: "reviewed" }] : []));
+  const seen = displayed({ logs: [log], files, changed });
+  if ("problems" in seen) return seen.problems;
+  if (seen.not_seen.length === 0) return [];
+  return [problem("REVIEW_UNREAD", `the run read no changed line of these files, which are not in the diff of the prompt: ${seen.not_seen.join(", ")}`, 1)];
 }

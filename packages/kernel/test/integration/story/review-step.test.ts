@@ -1,7 +1,8 @@
 import { access, mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { appendLine, CUT, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STEPS, STORY, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { sessionLog } from "../../support/review-file.ts";
+import { appendLine, CUT, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STEPS, STORY, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
 const DIFF_FILE = ".fx/story.diff";
@@ -25,6 +26,29 @@ const REVIEW = [
 ].join("\n");
 
 const INVALID: FakeRun = { write: { [REVIEW_FILE]: "format: 1\nfindings:\n  - title: No severity\n" } };
+
+/** The output of a run that made `calls`. */
+const ran = (calls: Parameters<typeof sessionLog>[0]): Pick<FakeRun, "stream"> => ({ stream: sessionLog(calls).trimEnd().split("\n").map((line) => ({ line })) });
+
+const [CHANGED, DELETED] = ["packages/kernel/src/changed.ts", "packages/kernel/src/deleted.ts"];
+const longFile = (name: string): string => Array.from({ length: 2000 }, (_, index) => `// ${name} ${String(index)} ${"x".repeat(40)}\n`).join("");
+/** A story that shortens one long file and deletes another. */
+const LONG_FILES = {
+  [CHANGED]: longFile("changed"),
+  [DELETED]: longFile("deleted"),
+  [STORY]: PROJECT_FILES[STORY]?.replace("  - packages/kernel/src/math.ts", ["packages/kernel/src/math.ts", CHANGED, DELETED, ".gitignore"].map((path) => `  - ${path}`).join("\n")) ?? "",
+};
+
+/** Takes the story of `LONG_FILES` to green, its diff over the limit of the prompt; its worktree. */
+async function greenOverLimit(repo: StoryRepo): Promise<string> {
+  await redDone(repo);
+  // The story takes `.fx` out of what git ignores: the diff file must not depend on it.
+  const write = { [MATH_FILE]: MATH_GOOD, [CHANGED]: "export const changed = 1;\n", ".gitignore": "node_modules/\n!.fx\n" };
+  const developer = await fakeClaude(join(repo.root, "..", "fake-green"), [{ write, delete: [DELETED] }]);
+  const green = await fx(["story", "green", TARGET], repo.root, developer.env);
+  expect(green.code, green.stdout + green.stderr).toBe(0);
+  return join(repo.worktrees, "REQ-010-S-1");
+}
 
 async function exists(path: string): Promise<boolean> {
   return access(path).then(
@@ -109,24 +133,17 @@ describe("REQ-011/S-3 fx story review", () => {
   });
 
   it("REQ-011/S-3/AC-4 over the limit, the reviewer reads the removed lines of a changed and of a deleted file, and the file that holds them stays nowhere", async () => {
-    const [changed, deleted] = ["packages/kernel/src/changed.ts", "packages/kernel/src/deleted.ts"];
-    const long = (name: string): string => Array.from({ length: 2000 }, (_, index) => `// ${name} ${String(index)} ${"x".repeat(40)}\n`).join("");
     await withStoryRepo(
       async (repo) => {
-        await redDone(repo);
-        // The story takes `.fx` out of what git ignores: the file must not depend on it.
-        const write = { [MATH_FILE]: MATH_GOOD, [changed]: "export const changed = 1;\n", ".gitignore": "node_modules/\n!.fx\n" };
-        const developer = await fakeClaude(join(repo.root, "..", "fake-green"), [{ write, delete: [deleted] }]);
-        const green = await fx(["story", "green", TARGET], repo.root, developer.env);
-        expect(green.code, green.stdout + green.stderr).toBe(0);
-        const worktree = join(repo.worktrees, "REQ-010-S-1");
+        const worktree = await greenOverLimit(repo);
         const head = await git(["rev-parse", "HEAD"], worktree);
         // A review that was killed left its file.
         await mkdir(join(worktree, ".fx"), { recursive: true });
         await writeFile(join(worktree, DIFF_FILE), "old");
         // The first run is cut, so the second one must find the file again; the proof fails while the file is there.
         const proof = REVIEW.replace('command: "false"', "command: test ! -e .fx/story.diff && false").replace('command: "true"', "command: test ! -e .fx/story.diff");
-        const fake = await fakeClaude(join(repo.root, "..", "fake-review"), [{ read: [DIFF_FILE], ...CUT }, { read: [DIFF_FILE], write: { [REVIEW_FILE]: proof } }]);
+        const shown = ran([{ command: `grep -n '^[-+]' ${DIFF_FILE}`, output: "9:+export const changed = 1;\n2020:-// deleted 0 " + "x".repeat(40) }]);
+        const fake = await fakeClaude(join(repo.root, "..", "fake-review"), [{ read: [DIFF_FILE], ...CUT }, { read: [DIFF_FILE], write: { [REVIEW_FILE]: proof }, ...shown }]);
         const result = await fx(["story", "review", TARGET], repo.root, fake.env);
         expect(result.code, result.stdout + result.stderr).toBe(0);
         for (const prompt of await fake.prompts()) {
@@ -143,7 +160,32 @@ describe("REQ-011/S-3 fx story review", () => {
         expect(await git(["status", "--porcelain"], worktree)).toBe("");
         expect(await git(["rev-parse", "HEAD"], worktree)).toBe(head);
       },
-      { [changed]: long("changed"), [deleted]: long("deleted"), [STORY]: PROJECT_FILES[STORY]?.replace("  - packages/kernel/src/math.ts", ["packages/kernel/src/math.ts", changed, deleted, ".gitignore"].map((path) => `  - ${path}`).join("\n")) ?? "" },
+      LONG_FILES,
     );
+  });
+
+  it("REQ-011/S-3/AC-4 over the limit, a review that did not read a file left out of the prompt is refused, and the reviewer runs again", async () => {
+    await withStoryRepo(async (repo) => {
+      await greenOverLimit(repo);
+      const clean = { [REVIEW_FILE]: "format: 1\nfindings: []\n" };
+      const readChanged = { command: { name: "Read", input: { file_path: CHANGED } }, output: "     1\texport const changed = 1;" };
+      const readDiff = { command: `sed -n '2020,2024p' ${DIFF_FILE}`, output: `-// deleted 0 ${"x".repeat(40)}` };
+      // The reading of the diff and the review are asked in one message: the reading is refused, the review is written.
+      const written = { command: { name: "Write", input: { file_path: REVIEW_FILE, content: "findings: []" } }, output: "File created" };
+      const refused = { ...readDiff, output: "Permission denied", answer: "refused" } as const;
+      const fake = await fakeClaude(join(repo.root, "..", "fake-review"), [
+        { write: clean, ...ran([readChanged, [refused, written]]) },
+        { write: clean, ...ran([readChanged, readDiff, written]) },
+      ]);
+      const result = await fx(["story", "review", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(2);
+      const [, problems = ""] = (prompts[1] ?? "").split("## The previous review file was refused");
+      expect(problems).toContain("REVIEW_UNREAD");
+      expect(problems).toContain(DELETED);
+      expect(problems).not.toContain(CHANGED);
+      expect((await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "review")).toHaveLength(1);
+    }, LONG_FILES);
   });
 });

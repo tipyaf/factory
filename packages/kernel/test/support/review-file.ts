@@ -227,10 +227,12 @@ interface ToolCall {
   readonly command: string | { readonly name: string; readonly input: Json };
   /** What the tool gave back: a text, or the list of blocks that some tools give. */
   readonly output: string | readonly Json[];
+  /** `refused`: the output is the error of a call that failed; `none`: the call was never answered. */
+  readonly answer?: "refused" | "none";
 }
 
-/** An event log of Claude Code (`stream-json`) where the session said `said` and ran `calls`; `end` alters its last event. */
-export function sessionLog(calls: readonly ToolCall[], said = "I read the change.", end: Json = {}): string {
+/** An event log of Claude Code (`stream-json`) where the session said `said` and ran `calls`, a list being the calls of one message; `end` alters its last event. */
+export function sessionLog(calls: readonly (ToolCall | readonly ToolCall[])[], said = "I read the change.", end: Json = {}): string {
   const session = { session_id: "a12cbb26-27d8-4079-8235-1c602665df6f" };
   const assistant = (id: string, block: Json): Json => ({
     type: "assistant",
@@ -241,12 +243,13 @@ export function sessionLog(calls: readonly ToolCall[], said = "I read the change
   return jsonl([
     { type: "system", subtype: "init", cwd: "/work", tools: ["Bash", "Read"], model: "claude-opus-5-5", claude_code_version: "2.1.307", ...session },
     assistant("msg_0", { type: "text", text: said }),
-    ...calls.flatMap(({ command, output }, index) => {
-      const id = `toolu_${String(index)}`;
-      const use = typeof command === "string" ? { name: "Bash", input: { command } } : command;
+    ...calls.flatMap((group, index) => {
+      const asked = [group].flat().map((call, place) => ({ ...call, id: `toolu_${String(index)}_${String(place)}` }));
       return [
-        assistant(`msg_${String(index + 1)}`, { type: "tool_use", id, ...use }),
-        { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: output, is_error: false }] }, parent_tool_use_id: null, ...session },
+        ...asked.map(({ command, id }) => assistant(`msg_${String(index + 1)}`, { type: "tool_use", id, ...(typeof command === "string" ? { name: "Bash", input: { command } } : command) })),
+        ...asked
+          .filter(({ answer }) => answer !== "none")
+          .map(({ id, output, answer }) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: output, is_error: answer === "refused" }] }, parent_tool_use_id: null, ...session })),
       ];
     }),
     { type: "result", subtype: "success", is_error: false, num_turns: calls.length + 1, result: "done", terminal_reason: "completed", ...session, ...end },

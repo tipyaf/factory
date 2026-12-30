@@ -31,6 +31,7 @@ You turn a request into stories that a test author and a developer can build see
 - List `predicted_files` and `depends_on`.
 - Put decisions in `business_logic` folders, and give each story that touches such a folder at least one `unit` AC (CODE-004).
 - When a story adds an input to an existing function, make that input optional.
+- When a story needs an agent to do one action before another, say which code guarantees the order (the second input comes late, or the result is checked), never a sentence of a prompt alone.
 - Run `fx check impacted <file> ...` on each story's predicted files and read the test files it lists.
 - When a story changes the expectation of an existing test, name every such test file in the story's `Notes`, under "Existing tests to update".
 - When a story adds a refusal or makes a check stricter, look for every existing test that now meets it, and name its file there too. `fx check impacted` does not list a test that starts the command line by its path: search the test folder for the command and for the state that is now refused.

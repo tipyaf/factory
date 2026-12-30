@@ -11,7 +11,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { designGoesStale, keptNeed, NEED_ITEM, needFingerprint, needQuestion } from "../story/need.ts";
 import { needVerdictPrompt } from "../story/prompts.ts";
-import { unfinishedRun, usagePause } from "./agent.ts";
+import { noVerdict, unfinishedRun, usagePause } from "./agent.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -56,7 +56,7 @@ async function verifyNeed(root: string, request: string, requestText: string, le
     const capped = run.problems.filter((item) => item.code === "COST_CAP_REACHED");
     return capped.length > 0 ? { kind: "stopped", problems: capped } : invalid(`the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`);
   }
-  if (text === undefined) return invalid("the verifier wrote no verdict");
+  if (text === undefined) return invalid(noVerdict(run));
   const read = readVerdict(text, [NEED_ITEM]);
   if (read.entries === undefined) return { kind: "invalid", problems: read.problems.map((item) => ({ ...item, path: VERDICT_FILE })) };
   const refused = read.entries

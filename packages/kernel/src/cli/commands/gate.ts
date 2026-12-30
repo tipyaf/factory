@@ -12,7 +12,7 @@ import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
-import { unfinishedRun, usagePause } from "../../loop/agent.ts";
+import { noVerdict, unfinishedRun, usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
@@ -263,7 +263,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const stopped = paused ?? (run.ok ? undefined : run.problems.find((item) => item.code === "COST_CAP_REACHED"));
   if (stopped !== undefined) return { record, stopped };
   if (!run.ok) return { record: invalidVerdict(record, `the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`) };
-  if (text === undefined) return { record: invalidVerdict(record, "the verifier wrote no verdict"), runId: run.runId };
+  if (text === undefined) return { record: invalidVerdict(record, noVerdict(run)), runId: run.runId };
   const read = readVerdict(text, items);
   if (read.entries === undefined) {
     const failed: GateRecord = { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: VERDICT_FILE, line: item.line, code: item.code, message: item.message }))] };

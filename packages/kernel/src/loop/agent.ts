@@ -36,6 +36,12 @@ export function unfinishedRun(run: AgentResult): Problem[] {
   return [problem("ENGINE_FAILED", `the engine failed: exit code ${String(run.exitCode)}, status ${run.status}`, 1)];
 }
 
+/** Why a verifier run gave nothing to read, with the call that failed in it: a run can end on a success after a refused write. */
+export function noVerdict(run: AgentResult): string {
+  const call = run.ok ? run.output.failedCall : undefined;
+  return `the verifier wrote no verdict${call === undefined ? "" : `; its last failed call: ${call.tool} (${call.reason})`}`;
+}
+
 /** The problems of a run that ended on an infrastructure failure, else none; a defect is appended for them. */
 export async function infraDefect(context: StoryContext, clock: Clock, run: AgentResult): Promise<Problem[]> {
   if (!run.ok || run.output.usageLimit !== null || !isInfraFailure(run)) return [];
