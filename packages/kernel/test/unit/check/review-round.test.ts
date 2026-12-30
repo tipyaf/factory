@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverNext } from "../../../src/check/review-round.ts";
+import { coverNext, hasCode, reviewKind } from "../../../src/check/review-round.ts";
 import { CRITERION, goResult, reviewEnvelope, reviewRecord, STORY_FILE, TEST_FILE, type Json } from "../../support/review-file.ts";
 
 const SOURCE_FILE = "packages/kernel/src/math.ts";
@@ -145,5 +145,27 @@ describe("REQ-068/S-3 coverNext", () => {
       expectCover(`${kind} never displayed`, moved, [GUIDE_FILE], [reverted], lastRecord({ envelope, result: { not_seen: [GUIDE_FILE] } }));
       expectCover(`${kind} read`, moved, [], [], lastRecord({ envelope }));
     }
+  });
+});
+
+describe("REQ-068/S-3 the kind of a round", () => {
+  type Files = Parameters<typeof reviewKind>[0];
+  const files = (...given: readonly (readonly [kind: string, change: string])[]): Files => {
+    const made: object = given.map(([kind, change], index) => ({ path: `file-${String(index)}`, kind, change }));
+    return made as Files;
+  };
+
+  it("REQ-068/S-3/AC-5 is documents when every code file was put back, and code while one still differs", () => {
+    const cases: readonly (readonly [name: string, files: Files, kind: string, code: boolean])[] = [
+      ["no file", files(), "documents", false],
+      ["documents and records", files(["document", "modified"], ["record", "modified"]), "documents", false],
+      ["a code file put back, alone", files(["code", "reverted"]), "documents", true],
+      ["a code file put back, and a document", files(["code", "reverted"], ["document", "added"]), "documents", true],
+      ["a code file put back, then one that differs", files(["code", "reverted"], ["code", "modified"]), "code", true],
+      ["one that differs, then one put back", files(["code", "modified"], ["code", "reverted"]), "code", true],
+      ["a code file added", files(["document", "reverted"], ["code", "added"]), "code", true],
+      ["a code file deleted", files(["code", "deleted"]), "code", true],
+    ];
+    for (const [name, given, kind, code] of cases) expect([reviewKind(given), hasCode(given)], name).toEqual([kind, code]);
   });
 });
