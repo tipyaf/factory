@@ -352,7 +352,7 @@ Two optional keys of a component of `.factory/project.yaml` say what it shows. T
 
 ## State records (L0–L2)
 
-JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`) and `questions.jsonl` (the question inbox). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
+JSON Lines, append-only, one file per kind: `runs.jsonl`, `gates.jsonl`, `overrides.jsonl`, `steps.jsonl`, `amendments.jsonl` (`fx spec amend`), `corrections.jsonl` (`fx story correct`), `times.jsonl` and `questions.jsonl` (the question inbox). Each record carries `at` (ISO time of the moment it is written), `level`, and the full ID of its target. `questions.jsonl` holds two kinds of line, told apart by a `record` key, `question` or `answer`; an answer names its question by `id` and carries no target. The other files hold one kind each and have no `record` key. Records are never rewritten; the current state of a story is the last record per target. The target `factory` names no request: the `context_tuned` records (ADR-0070) use it, and the "last record per target" rule applies to story steps only.
 
 Two fields come from REQ-056:
 
@@ -360,6 +360,8 @@ Two fields come from REQ-056:
 - `actor`, `user` or `orchestrator`, in every new record of `overrides.jsonl`, `corrections.jsonl` and `amendments.jsonl`: who declared the decision with `FX_ACTOR`. It stands next to `by`, which is `git config user.name`. Older records may have none and stay valid.
 
 One field comes from REQ-057: `warnings`, in a record of `gates.jsonl`, present only when not empty. It has the form of `problems` and never changes `result`.
+
+One field comes from REQ-081: `reuse`, in the `build` record of `gates.jsonl` that a landing writes. It is `{ "reused": true, "checked_at", "identity" }` when the landing used the checks of the green step (`checked_at` is when they ended, `identity` the sha256 of what they read), else `{ "reused": false, "differs" }`, where `differs` is the part of the content that changed, `none_kept` or `unreadable`. Nothing reads it to decide anything.
 
 Two fields come from REQ-072, both present only when there is something to say:
 

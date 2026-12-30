@@ -10,6 +10,30 @@ export function differingPart(a: CheckIdentity, b: CheckIdentity): IdentityPart 
   return IDENTITY_PARTS.find((part) => a[part] !== b[part]);
 }
 
+/** The identity a run read from its start to its end; `undefined` when it changed or cannot be told. */
+export function unchangedIdentity(before: CheckIdentity | undefined, after: CheckIdentity | undefined): CheckIdentity | undefined {
+  if (before === undefined || after === undefined) return undefined;
+  return differingPart(before, after) === undefined ? after : undefined;
+}
+
+/** Whether the landing used the kept checks, and if not why. */
+export type CheckReuse =
+  | { readonly reused: true; readonly checked_at: string; readonly identity: string }
+  | { readonly reused: false; readonly differs: IdentityPart | "none_kept" | "unreadable" };
+
+export function checkReuse(kept: { readonly checkedAt: string; readonly identity: CheckIdentity } | undefined, now: CheckIdentity | undefined): CheckReuse {
+  if (kept === undefined) return { reused: false, differs: "none_kept" };
+  if (now === undefined) return { reused: false, differs: "unreadable" };
+  const differs = differingPart(kept.identity, now);
+  return differs === undefined ? { reused: true, checked_at: kept.checkedAt, identity: identityDigest(now) } : { reused: false, differs };
+}
+
+/** The output of the kept red run, when it ran the same test files on the same content. */
+export function keptRedOutput(kept: { readonly identity: CheckIdentity; readonly files: readonly string[]; readonly output: string }, files: readonly string[], now: CheckIdentity | undefined): string | undefined {
+  const sameFiles = kept.files.length === files.length && kept.files.every((file, index) => file === files[index]);
+  return sameFiles && unchangedIdentity(kept.identity, now) !== undefined ? kept.output : undefined;
+}
+
 /** One sha256 of a value that JSON can write. */
 export function valueDigest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
