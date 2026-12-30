@@ -438,12 +438,18 @@ lots:
     depends_on: []
     estimate: { build_usd: 6, gates_usd: 1 }
     summary: "Faster checks and CI, and the gaps left in the repository's tools (follow-up of REQ-074; 1 story, and five items by hand): a sandboxed command on macOS finds git before Apple's launcher; by hand, one missing test of the merge rule, the proof of the story on macOS, `pnpm unused` in CI, the CI tests in parallel parts and the end of two TypeScript 7.0 workarounds"
-  - id: "4.2"
+  - id: "4.2a"
     wave: W4
     requests: [REQ-089]
     depends_on: []
     estimate: { build_usd: 24, gates_usd: 2 }
-    summary: "The factory can build a screen (UN-15): tests in `.tsx`, the install setting the interface packages need, tests in a real browser at 390, 1024 and 1440 px, an empty application with its route table and API client. The packages are pinned and installed by hand first; which ones follows the library study of lot 4.0 (REQ-089)"
+    summary: "The factory can build a screen (UN-15), the kernel's side: tests in `.tsx`, the reading of JSX, the install setting the interface packages need, the folder of the browsers readable in the sandbox. Its last story lands after S-1 and S-7 of REQ-087"
+  - id: "4.2b"
+    wave: W4
+    requests: [REQ-090]
+    depends_on: ["4.2a"]
+    estimate: { build_usd: 12, gates_usd: 2 }
+    summary: "An empty application with its route table and API client, proven in a real browser at 390, 1024 and 1440 px (UN-15). By hand before: the packages, the browser, the package of the application and the settings for `.tsx`; the packages follow the library study of lot 4.0"
   - id: "4.5a"
     wave: W4
     requests: [REQ-087]

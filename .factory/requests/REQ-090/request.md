@@ -1,0 +1,48 @@
+---
+format: 1
+id: REQ-090
+type: improvement
+title: "The application starts and is proven in a real browser"
+wave: W4
+components: [app]
+rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
+---
+## Need
+The interface of the factory (UN-15) has no application and no way to prove a screen. This request is the second half of lot 4.2 of `03-waves.md` (4.2b): an empty application with its route table and its API client, proven in a real browser at 390, 1024 and 1440 px. REQ-089 gave the kernel what it needs for that.
+
+## Scope
+- An empty application with its route table and its API client
+- Tests in a real browser at 390, 1024 and 1440 px, with no port open
+
+## Out of scope
+- The component library, the tokens as code, the CSS and its check: lot 4.3.
+- Any screen, the sign-in, a port, the headers of the files served: lots 4.6 and after.
+
+## Stories
+- S-1 — The application has a route table and an API client
+- S-2 — The application is proven in a real browser at three widths
+
+## Notes
+**Probe**: `.factory/requests/REQ-089/probe.md`.
+
+**Threat model.** No port, no secret, no rule added to a sandbox. The test browser runs with `--single-process` and without its own sandbox, inside the sandbox of the run that starts it.
+
+**Why a request of its own.** A story's worktree takes its packages from the `node_modules` of the main checkout, and the check of a request waits for all its stories: the packages must be on `main` and installed before the first story starts.
+
+**Order.** REQ-089 is on `main` and the kernel is updated. Then one pull request by hand (H-2 to H-5), merged and installed on the main checkout. Then S-1, then S-2.
+
+**By hand before the stories** (one pull request, no story).
+- **H-2, the packages.** The interface packages of ADR-0060, React, React DOM, Vite and `playwright-core` are pinned and installed by hand; this is a download, asked of the user. `knip.json` names those that no file imports yet. Done when the lock file holds them and `pnpm audit` and the supply-chain check pass.
+- **H-3, the browser.** The headless shell of the pinned `playwright-core` is installed once, in a real folder (not a link): `PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/pnpm/fx-browsers"`, then `playwright-core install --only-shell chromium`. About 190 MB, asked of the user. In CI, the job `integration` installs it too, in all three parts, with `--with-deps`, in Playwright's own cache. Done when the folder starts the browser on this Mac and the CI step passes.
+- **H-4, the component.** `project.yaml` declares `app` (committed with the specs). `packages/app` gets a `package.json` with the dependency `@factory/core: workspace:*`, one source file and the lock file, as REQ-059 did for `core`. It uses `profiles/node-ts.yaml`: the profile of the interface is made by lot 4.3, whose CSS check is its first difference.
+- **H-5, the settings for `.tsx`.** vitest reads `test/**/*.test.tsx`; ESLint applies its `.ts` rules to `.tsx`, the ban on `node:sqlite` of `packages/core/lint.config.js` included; `scripts/mutation.ts` mutates `.tsx` business logic; `.factory/check-scope.yaml` names `**/*.tsx`; `knip.json` names the entry of the application; the application has a `tsconfig.json` with JSX and the types of the browser; `vitest.integration.box.config.ts` leaves out the browser test, since the box has no browser. Done when a `.tsx` test of the application runs under the unit command, and `pnpm lint` and `pnpm typecheck` read it.
+
+**Open points, before lot 4.3.**
+- **Part (b) of the probe**, after H-2: React, React Aria and CodeMirror under the strict `style-src`, in the headless shell with `--single-process`. Lot 4.2 is not closed without it: ADR-0075 places this probe there. HYPOTHESIS: they work with a nonce and no exception (SEC-064).
+- The policy of the core is `style-src 'self'`, with no nonce (`rules/responses.ts`). If part (b) shows that a nonce is needed, the core must change, and no lot says so yet.
+
+**Not covered.** The story loop and the request check on Linux or in the box have no browser.
+
+**Existing tests that turn red**: none found (HYPOTHESIS: no suite was run).
+
+**Forecast.** Two stories and the gates: about 7 USD (the median story of `runs.jsonl` cost 2.22 USD). Caps: 5 a story, 40 a request. The plan keeps the 6 USD a story of the other W4 rows.

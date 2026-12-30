@@ -339,6 +339,8 @@ Lots of W4 whose specs are accepted, generated from the plan:
 <!-- plan-table: W4 -->
 | Lot | Request | Stories | Depends on | Estimate (USD) |
 |---|---|---|---|---|
+| 4.2a | REQ-089 The factory can build a screen (UN-15), the kernel's side: tests in `.tsx`, the reading of JSX, the install setting the interface packages need, the folder of the browsers readable in the sandbox. Its last story lands after S-1 and S-7 of REQ-087 | 4 | — | 24 + 2 |
+| 4.2b | REQ-090 An empty application with its route table and API client, proven in a real browser at 390, 1024 and 1440 px (UN-15). By hand before: the packages, the browser, the package of the application and the settings for `.tsx`; the packages follow the library study of lot 4.0 | 2 | 4.2a | 12 + 2 |
 | 4.5a | REQ-087 Keep secrets, and a trail of every sensitive action (SEC-003 to SEC-007, 011, 015 for the event, 131, 132). It adds the first tables that exist only in the database, and the command that makes the copy again without touching them. Lot 4.6a needs it. Its build waits for the signed GO of W3, as every W4 build | 7 | — | 42 + 2 |
 | 4.5b | REQ-088 An encrypted backup made each day, whose restore is tested (SEC-032, 033, 134). No real account is made in lot 4.6 before a backup is set up. By hand before the build: the package `age-encryption` 0.4.0 | 5 | 4.5a | 30 + 2 |
 <!-- /plan-table -->

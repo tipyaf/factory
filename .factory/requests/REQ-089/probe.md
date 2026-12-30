@@ -15,6 +15,20 @@ Can a test open a real browser inside the command sandbox, where no port can be 
 | Browser folder under a denied home, only that folder reopened for reading | starts; not reopened: does not start |
 | Vite 8.4.1 builds a two-file application in memory, profile unchanged | passes, no added rule |
 
+## Narrower: no Mach rule (red team, 2026-12-30)
+Headless shell 145, command profile **unchanged**.
+| Launch | Result |
+|---|---|
+| default flags | dies: `bootstrap_check_in … Permission denied (1100)` |
+| `--single-process` | works: same page, the three widths, same policy results and event stream |
+| `--single-process`, 24 browsers in a row, and two such series at once | 24 of 24 each |
+| `--single-process`, a second context in the same browser | fails: one context a browser |
+| the same in a rebuilt copy of the sandbox of agents (public `sandbox-runtime` source) | 24 of 24; the default flags fail. No real agent session was run |
+
+Runs with the flag leave macOS crash reports (`SIGTRAP`); they do not fail.
+
+**Why the two rules are not added.** With them, one sandboxed run passed an open file to another one through a name it registered, and took the names of future processes, so that a browser outside the sandbox did not start. A real Chromium server answers a stranger with no port.
+
 ## What the browser does under `style-src 'self' 'nonce-…'`
 | A script adds a style by | Applied |
 |---|---|
@@ -36,4 +50,4 @@ Can a test open a real browser inside the command sandbox, where no port can be 
 React, React Aria and CodeMirror are not on this Mac; no download was made. HYPOTHESIS: both work under the policy with a nonce and no exception (SEC-064). It is measured right after the packages are installed (H-2 of the request), before lot 4.3.
 
 ## Not probed
-Linux (CI without a sandbox, the box). The sandbox of an agent's own session (it needs a paid run). Another Playwright or Chromium version: the Mach name may change, which the browser test of the application would show. Whether another program's rendezvous server answers a sandboxed process that looks it up (HYPOTHESIS: no, Chromium answers its own children only).
+Linux (CI without a sandbox, the box). The sandbox of an agent's own session (it needs a paid run). Another Playwright or Chromium version: the Mach name may change, which the browser test of the application would show. React, React Aria and CodeMirror with `--single-process`.
