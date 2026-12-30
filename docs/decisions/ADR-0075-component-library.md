@@ -1,6 +1,7 @@
 # ADR-0075 — The component library: atoms, at most ten molecules, and entry rules
 
-- Status: Accepted (2026-12-30). The user decided three points: at most ten molecules, the business pieces that several screens share in a shared folder of the application, and no CSS in the application. The rest follows from them and is technical
+- Status: Accepted (2026-12-30)
+- Decided by: the user for three points (at most ten molecules, the business pieces that several screens share in a shared folder of the application, and no CSS in the application). The rest follows from them and is technical
 - Date: 2026-12-30
 - Need: UN-15 ([04-user-needs.md](../bootstrap/04-user-needs.md)); the closed texts of UN-29
 - Builds on: ADR-0010, ADR-0015, ADR-0049, ADR-0050, ADR-0068

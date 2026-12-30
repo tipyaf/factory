@@ -47,7 +47,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
-| UN-15 | W4 (before the first screen) | Design system completed and built as code, then used by every W4 screen | to specify; the tools to build a screen: lots 4.2a and 4.2b (REQ-089, REQ-090) |
+| UN-15 | W4 (before the first screen) | Design system completed and built as code, then used by every W4 screen; the tools to build a screen: lots 4.2a and 4.2b (REQ-089, REQ-090) | to specify |
 | UN-18 | W4 (with UN-3) | Start and end date and time of every work item, shown on the board | to specify |
 | UN-19 + P-32 | GitHub baseline (Q4) now; pilot planned in the wave plan (W3 or W4); `pentest` gate advisory W5, blocking W6 | Security of the built apps and of the factory itself: tools, gates, where each fits; decided 2026-12-15, see [05-security-study.md](05-security-study.md) | to specify |
 | UN-20 + P-33 | Study done 2026-12-15 ([06](06-local-inference-study.md)); built with UN-7 and UN-8 in W6 | Local inference engine (Ollama now, vLLM kept open) and per-task local models, configurable; the study's owner questions are answered when UN-7 and UN-8 come near | to specify |

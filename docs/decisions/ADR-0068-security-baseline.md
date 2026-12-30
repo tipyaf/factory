@@ -235,7 +235,7 @@ Its acceptance test runs a real agent invocation and proves that reading `~/.ssh
 
 - Amendment 2026-12-30 (specs of lot 4.5, REQ-087 and REQ-088), sections 1.2, 2.4 and 7. What the code read for these specs changes in the text above:
   - **The loader is a folder of the kernel** (`packages/kernel/src/config`), not a small package of its own. The core already imports the kernel, and a new package changes the lockfile, which an agent cannot do.
-  - **An unknown variable stops a process that needs the configuration, not a scan.** The hook of a branch runs the kernel of that branch: a branch cut before a new variable could no longer commit or land. The scan looks for the value of the unknown variable too, and never shows its name.
+  - **An unknown variable stops a process that needs the configuration, not a scan.** The hook of a branch runs the kernel of that branch: a branch cut before a new variable could no longer commit or land. The scan looks for the value of the unknown variable too, and for each version of a list in it, from 16 characters on; it says that it looks for no more, and never shows the name.
   - **A secret file with a variable must be below the home folder**, by its real path: the command sandbox hides the home folder from agents, not the rest of the disk (point P0-1 of the draft report of checkpoint A3).
   - **`db-admin.env` is also read by the scans**, which look for its values. A server never reads it for its own use; `core serve` keeps its values only as texts to look for.
   - **The command that checks the audit trail is `core audit verify`**, not `fx audit verify`. The database belongs to the core, and the kernel cannot import the core.

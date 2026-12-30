@@ -23,7 +23,9 @@ The interface of the factory (UN-15) has no application and no way to prove a sc
 - S-2 — The application is proven in a real browser at three widths
 
 ## Notes
-**Probe**: `.factory/requests/REQ-089/probe.md`.
+**No probe**: the headless browser inside the sandbox was measured for REQ-089 before this request (`.factory/requests/REQ-089/probe.md`); part (b), which needs the packages, is an open point below.
+
+**Items this request cites**: SEC-062 (the client asks only the addresses of `ROUTES`, no other origin, S-1), SEC-063 (the built pages are tried under the policy of the core, S-2; the headers of served files are lot 4.6), SEC-064 (open point below: a nonce), SEC-097 and SEC-113 (H-2: the install baseline does not get weaker).
 
 **Threat model.** No port, no secret, no rule added to a sandbox. The test browser runs with `--single-process` and without its own sandbox, inside the sandbox of the run that starts it.
 
