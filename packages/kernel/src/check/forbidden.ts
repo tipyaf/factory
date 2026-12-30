@@ -1,3 +1,5 @@
+import { diffPath } from "./secrets.ts";
+
 /** A forbidden-pattern problem (CODE-002): a stable code, a message, and the file and line when there is one. */
 export interface ForbiddenProblem {
   readonly code: "FORBIDDEN_PATTERN" | "PATTERN_INVALID";
@@ -49,7 +51,8 @@ export function findForbidden(input: ForbiddenInput): readonly ForbiddenProblem[
       const mark = text[0];
       if (mark === "+") {
         if (path !== null && !underDir(path, input.testDir)) {
-          const added = text.slice(1);
+          // A text in UTF-16 has a NUL between its letters.
+          const added = text.slice(1).replaceAll("\0", "");
           for (const { source, regex } of valid) {
             if (regex.test(added)) {
               found.push({
@@ -83,7 +86,7 @@ export function findForbidden(input: ForbiddenInput): readonly ForbiddenProblem[
       path = null;
     } else if (text.startsWith("+++ ")) {
       const target = text.slice(4);
-      path = target.startsWith("b/") ? target.slice(2) : null;
+      path = target === "/dev/null" ? null : diffPath(target);
     } else {
       const hunk = HUNK.exec(text);
       if (hunk) {

@@ -2,7 +2,7 @@ import { realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
-import { usagePause } from "./agent.ts";
+import { unfinishedRun, usagePause } from "./agent.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -26,6 +26,8 @@ import { namedTestRunners, profileMutation, storyDiff } from "./story-tests.ts";
 import { exists, recorded } from "./util.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
+/** The whole diff, for the reviewer: the sandbox hides git from it, and no file of the worktree holds a removed line. */
+const DIFF_FILE = ".fx/story.diff";
 const PROOFS_DIR = ".fx/proofs";
 const ATTEMPTS = 2;
 const MACOS_LIST = "scripts/macos-integration-tests.txt";
@@ -125,7 +127,11 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     // A crash, or the run before this one, may have left a review: only the file of this run counts.
     await clearHandoff(worktree, REVIEW_FILE);
     const before = await takeSnapshot(worktree);
+    // Written after the snapshot and removed before the scope check and the proofs: neither ever sees it.
+    await clearHandoff(worktree, DIFF_FILE);
+    await writeInside(worktree, DIFF_FILE, diff);
     const run = await runOnStoryBranch(context, clock, runAgent, { root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
+    await clearHandoff(worktree, DIFF_FILE);
     if (!run.ok) {
       await clearHandoff(worktree, PROOFS_DIR);
       return { ok: false, problems: run.problems };
@@ -136,7 +142,9 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
       return { ok: false, problems: paused };
     }
     await restoreOutOfScope(context, clock, before, [REVIEW_FILE], "reviewer");
-    const read = await takeReview(worktree);
+    const taken = await takeReview(worktree);
+    const unfinished = unfinishedRun(run);
+    const read = unfinished.length > 0 ? { problems: unfinished } : taken;
     if (read.findings === undefined) {
       await clearHandoff(worktree, PROOFS_DIR);
       problems = read.problems;
