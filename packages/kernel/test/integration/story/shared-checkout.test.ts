@@ -175,8 +175,11 @@ describe("REQ-083/S-2 the scheduler's fetch that meets another tries again", () 
 
       const said = await schedulerFetch(root);
 
-      expect(said).toContain(`'${ORIGIN_MAIN}/x' exists`);
+      // Git versions word this refusal differently: its removal shows the cause, not a sentence of git.
+      expect(said).toEqual(expect.stringMatching(/\S/));
       expect(linesOf(await readFile(join(dir, "fetches"), "utf8")), said).toHaveLength(1);
+      await git(["update-ref", "-d", `${ORIGIN_MAIN}/x`], root);
+      expect(await schedulerFetch(root)).toBeUndefined();
     });
   });
 });
