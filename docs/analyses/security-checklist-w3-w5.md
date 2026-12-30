@@ -176,7 +176,7 @@ expires: 2027-03-31
 <!-- /exception -->
 
 - `secrets`: the GitHub client secret, alone. `version` follows the `secret_rotated` events of the audit trail (REQ-087 S-5); it is 1 while there is none. A rotation of the same secret changes the version here and needs no new question.
-- The exception ends on the day the review named by `ends_with` is signed, or after the day `expires` (UTC), whichever comes first. The user accepted "une date de fin" and was told that it is at the latest the close of W4. **The day in `expires` was set by the factory**, so that a script has a date to read while W4 has none; the user has not been told it.
+- The exception ends on the day the review named by `ends_with` is signed, after the day `expires` (UTC), or when no process driven by an agent runs any more under the account that can read the file (the kernel's runs, the sessions and the tests on the Mac), whichever comes first. The user accepted "une date de fin" and was told that it is at the latest the close of W4. **The day in `expires` was set by the factory**, so that a script has a date to read while W4 has none; the user has not been told it.
 - Conditions, each one a criterion of lot 4.6a or 4.18:
   1. the page answers on this Mac only, and the core refuses any other address;
   2. the key of the sessions is made at each start and never written, and `BETTER_AUTH_SECRETS` is not in the file until lot 4.18;

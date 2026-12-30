@@ -356,6 +356,7 @@ const DOCS={
  'design-147':{req:147,on:'2026-12-30T08:55',title:x('Projet : prévenir quand un livre est de retour','Plan: tell customers when a book is back'),short:x('Projet à valider','Plan to approve'),
   sum:[['h',x('Ce qui sera construit','What will be built')],['l',[x('Un bouton « Me prévenir » sur chaque livre épuisé.','A "Tell me" button on each sold-out book.'),x('Un seul message, le jour où le livre revient.','One message, on the day the book is back.'),x('Un lien dans le message pour ne plus rien recevoir.','A link in the message to stop receiving anything.')]],['h',x('Ce qui ne le sera pas','What will not be built')],['l',[x('L\'envoi par SMS.','Text messages.'),x('La réservation automatique du livre.','Booking the book automatically.')]],['h',x('Bon à savoir','Good to know')],['p',x('L\'adresse du client est effacée 30 jours après le message.','The address of the customer is erased 30 days after the message.')]],
   en:[['h','Scope'],['l',['One subscription per customer and per book.','The message is sent once, then the subscription is closed.','The address is erased after 30 days.']],['h','Out of scope'],['l',['Text messages.','Automatic booking.']]]}};
+Object.setPrototypeOf(DOCS,null);
 const WAVES=[
  {id:'w1',n:1,title:x('Commander en ligne','Order online'),status:D,lots:[['1.1',x('Panier et compte','Basket and account'),D,'2026-12-01T09:00','2026-12-12T17:00',[]],['1.2',x('Livraison','Delivery'),D,'2026-12-12T17:10','2026-12-22T12:00',[]]]},
  {id:'w2',n:2,title:x('Payer et suivre','Pay and track'),status:R,open:true,lots:[['2.1',x('Suivi et compte','Tracking and account'),D,'2026-12-24T11:00','2026-12-30T06:40',[138,136]],['2.2',x('Paiement et factures','Payment and invoices'),B,'2026-12-27T10:00',null,[142,139,141]],['2.3',x('Vie du site','Life of the site'),R,'2026-12-29T10:30',null,[143,144,146]],['2.4',x('Boutique','Shop'),O,null,null,[145,147]]]},
@@ -368,7 +369,7 @@ const COST={visit:[[136,2,2.3],[138,3,2.6],[141,2,1.9],[142,1,.9],[143,3,1.4],[1
 <script>
 'use strict';
 Object.assign(S,{ans:{},val:null,con:{},seen:{},ended:{},stage:null,period:'visit',dock:[142,139,147],reread:false});
-const NAV=[],ROUTES={},DIALOGS={},EXT={requestTop:[],away:[],account:[]};
+const NAV=[],ROUTES=Object.create(null),DIALOGS={},EXT={requestTop:[],away:[],account:[]};
 /* ---------- What the state says ---------- */
 const req=id=>REQS.find(r=>r.id==id),parse=r=>{const m=/^([a-z]+)-?(.*)$/.exec(r)||[];return {n:m[1],a:m[2]}};
 const off=()=>S.mode==='offline'||S.mode==='stopped';
@@ -491,7 +492,7 @@ DIALOGS.endsession=id=>Dialog(t('Déconnecter cet appareil ?','Sign this device 
 DIALOGS.signout=()=>Dialog(t('Se déconnecter ?','Sign out?'),Text(t('La factory continue son travail sans vous.','The factory goes on working without you.')),[cancel(),Button(t('Se déconnecter','Sign out'),'primary','signout')]);
 /* ---------- The whole application as one string ---------- */
 const App=()=>{const {n,a}=parse(S.route);if(n==='signin')return AppFrame({bare:true,main:ROUTES.signin()});
- const sheet=n==='doc'&&DOCS[a],b=sheet?parse(S.back):{n,a},page=(ROUTES[b.n]||ROUTES.missing)(b.a),o=S.overlay;
+ const sheet=n==='doc'&&DOCS[a],b=sheet?parse(S.back):{n,a},page=(Object.hasOwn(ROUTES,b.n)?ROUTES[b.n]:ROUTES.missing)(b.a),o=S.overlay;
  return Frame(b.n,b.a,page)+(o?DIALOGS[o.k](o.a):sheet?Overlay(Stack([Inline([Text(tr(DOCS[a].title),'title',{as:'h1'}),Button(t('Fermer','Close'),'quiet','closedoc',{iconOnly:true,icon:'x',id:'doc-x'})],3,{between:true,top:true}),Reader(a)],4),'sheet',tr(DOCS[a].title)):'')};
 </script>
 <!-- Conversation, notifications, autonomy: decided by the user on 2026-12-30 (questions 8, 4 and 9 of the W4 plan). -->
@@ -520,7 +521,7 @@ ROUTES.autonomy=()=>{const st=STAGES(),lv=LEVELS(),by=n=>Object.keys(S.level).fi
  Notice('info',t('Ce qui se passera sans vous','What will happen without you'),[alone.length&&t('Seule : {l}.','Alone: {l}.',{l:alone.join(', ')}),tell.length&&t('En vous prévenant : {l}.','Telling you: {l}.',{l:tell.join(', ')}),t('Après votre accord : {l}.','After your approval: {l}.',{l:ask.join(', ')})].filter(Boolean).join(' '),null,{live:true}),
  RadioGroup('profile',t('Réglage général','General setting'),S.profile,[{v:'careful',l:t('Prudent','Careful'),h:t('Elle vous demande à chaque étape.','It asks you at each stage.')},{v:'balanced',l:t('Équilibré','Balanced'),h:t('Elle avance seule sur les détails et vous prévient des choix.','It moves alone on details and tells you about choices.')},{v:'free',l:t('Autonome','On its own'),h:t('Elle avance seule partout où elle l\'a mérité.','It moves alone wherever it has earned it.')},...(S.profile==='custom'?[{v:'custom',l:t('Personnalisé','Custom'),h:t('Vos propres réglages, étape par étape.','Your own settings, stage by stage.')}]:[])],'profile'),
  Section('levels',t('Étape par étape','Stage by stage'),[ListRow({as:'div',title:st[0][0],meta:t('Toujours avec votre accord.','Always with your approval.'),action:Icon('lock')}),Grid(Object.keys(LIMIT).map(i=>Card([Text(st[i][0],'strong',{as:'h3'}),Slider('lv-'+i,st[i][0],S.level[i],LIMIT[i],lv,'level:'+i),LIMIT[i]<2&&Text(LIMIT[i]?t('« Faire seule » s\'ouvrira après 20 demandes sans erreur. Aujourd\'hui : 12.','"Do it alone" opens after 20 requests without error. Today: 12.'):t('Les autres positions s\'ouvriront après 10 mises en ligne sans retour en arrière. Aujourd\'hui : 4.','The other positions open after 10 releases without going back. Today: 4.'),'muted')])),'two'),ListRow({as:'div',title:st[5][0],meta:t('Toujours faite par un second agent. Elle ne peut pas être retirée.','Always done by a second agent. It cannot be removed.'),action:Icon('lock')})]),
- Section('guards',t('Protections toujours actives','Protections that are always on'),List([t('Aucun agent ne lit vos mots de passe ni vos codes d\'accès.','No agent reads your passwords or access codes.'),t('Une dépense qui s\'emballe arrête le travail et vous prévient.','Spending that runs away stops the work and tells you.'),t('Rien n\'est supprimé pour toujours sans votre accord.','Nothing is deleted for ever without your approval.')].map(s=>ListRow({title:s,action:Icon('lock')}))))]}};
+ Section('guards',t('Protections toujours actives','Protections that are always on'),List([t('Les agents lancés par la factory ne peuvent pas lire ses codes d\'accès.','The agents that the factory starts cannot read its access codes.'),t('Une dépense qui s\'emballe arrête le travail et vous prévient.','Spending that runs away stops the work and tells you.'),t('Rien n\'est supprimé pour toujours sans votre accord.','Nothing is deleted for ever without your approval.')].map(s=>ListRow({title:s,action:Icon('lock')}))))]}};
 }
 </script>
 <!-- Runtime of the mockup, then the review bar (not part of the application). -->

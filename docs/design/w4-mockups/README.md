@@ -41,7 +41,7 @@ The two settings are offered on "To handle" (first question) and on a request th
 |---|---|---|
 | Notifications | Yes, through the service worker, only when the factory needs the person. The choices "also when a request is done" and "a summary each morning" of the first drawing are gone, and so are the steps to install the page on a phone | 4.18 |
 | Conversation | In W4. Annotations on mockups stay in W5 | 4.16 |
-| Autonomy | One setting for each step, exactly as drawn. The design and the final acceptance stay with the user | 4.14, 4.15 |
+| Autonomy | One setting for each step, as drawn. The design and the final acceptance stay with the user. The drawing locks the design, and shows no step for the final acceptance: lots 4.14 and 4.15 add it | 4.14, 4.15 |
 
 Two details of the notifications screen are proposals of the mockup, not decisions: the quiet hours, and one switch for each device.
 
@@ -448,7 +448,7 @@ Address: `#autonomy`
 | Les autres positions s'ouvriront après 10 mises en ligne sans retour en arrière. Aujourd'hui : 4. | The other positions open after 10 releases without going back. Today: 4. |
 | Toujours faite par un second agent. Elle ne peut pas être retirée. | Always done by a second agent. It cannot be removed. |
 | Protections toujours actives | Protections that are always on |
-| Aucun agent ne lit vos mots de passe ni vos codes d'accès. | No agent reads your passwords or access codes. |
+| Les agents lancés par la factory ne peuvent pas lire ses codes d'accès. | The agents that the factory starts cannot read its access codes. |
 | Une dépense qui s'emballe arrête le travail et vous prévient. | Spending that runs away stops the work and tells you. |
 | Rien n'est supprimé pour toujours sans votre accord. | Nothing is deleted for ever without your approval. |
 

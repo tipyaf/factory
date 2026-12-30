@@ -308,7 +308,7 @@ Four points shape the cut. The first three are decided; the third changes an ear
 - **6, the steps of the board**: four simple steps, "À préciser", "En préparation", "En construction", "Terminé"; the eight technical steps are in the detail.
 - **7, the language**: agents write their questions and summaries directly in the language of the user; specs stay in English; buttons and states are in French and English.
 - **8, the design conversation**: in W4, lot 4.16. Annotations on mockups stay in W5.
-- **9, the autonomy**: one setting for each step, as drawn in the [mockups](../design/w4-mockups/README.md) of lot 4.1. The design and the final acceptance stay with the user.
+- **9, the autonomy**: one setting for each step, as drawn in the [mockups](../design/w4-mockups/README.md) of lot 4.1. The design and the final acceptance stay with the user. The drawing locks the design, and shows no step for the final acceptance: lots 4.14 and 4.15 add it.
 - **The library** (three questions of the study of lot 4.0): at most ten molecules; the business pieces that several screens share (`QuestionCard`, `RequestCard`) live in a shared folder of the application, not in the library; the application holds no CSS, so the library also gives the layout, and a script checks it. [ADR-0075](../decisions/ADR-0075-component-library.md) holds them.
 
 Decided by the orchestrator the same day, technical: TanStack Router stays, with `blockExoticSubdeps: true` before any package of the interface is installed (`fx check supply-chain` refuses this key until a story of REQ-089, lot 4.2, accepts it); the Lucide icons are copied with their licence.
