@@ -22,8 +22,8 @@ describe("REQ-074/S-7 the copy of core service", () => {
     await soon(service, async () => {
       expect(rowsOf(home.home, "SELECT line FROM records").map((row) => row["line"]), service.output()).toContain(record("added"));
       expect(statusOf(await core(home.home, ["--json", "status"])).state).toBe("current");
-    }, 1_000);
-    // The wait has no limit (ADR-0076); the time that the criterion promises is asserted once the copy is there.
+    }, 1_000, COPY_MS);
+    // The criterion promises this time, so the wait ends on it too (ADR-0076); here a copy that is there late fails.
     const copiedAfter = Math.round(performance.now() - added);
     expect(copiedAfter, `copied after ${String(copiedAfter)} ms`).toBeLessThan(COPY_MS);
     // The change started no second scheduler, and the first one still runs.
@@ -38,7 +38,8 @@ describe("REQ-074/S-7 the copy of core service", () => {
     await runsEnded(home, service, 1);
     appendFileSync(join(home.one, statePath("steps")), "not json\n");
 
-    await soon(service, () => { expect(service.output()).toContain("RECORD_MALFORMED"); });
+    // A refused import is an import: it comes within the same promised time.
+    await soon(service, () => { expect(service.output()).toContain("RECORD_MALFORMED"); }, 100, COPY_MS);
     await pause(5_000);
     expect(linesWith(service.output(), "RECORD_MALFORMED")).toHaveLength(1);
     expect(isAlive(service.pid), service.output()).toBe(true);

@@ -182,6 +182,10 @@ function finalCall(code: string, from: number): readonly Argument[] {
 /**
  * Line numbers (from 1) of time limits written on a test or a hook: a last argument other than 0, a `timeout` option
  * other than 0, or a `testTimeout` or `hookTimeout` (ADR-0076). Text in strings and comments is not code.
+ * It reads the text, so some forms are not seen: `.each` or `.for` with a type or a table in a template, `.runIf(…)` or
+ * `.skipIf(…)` before `.each(…)`, a quoted or spread option, `onTestFinished`, `onTestFailed`, `aroundEach`,
+ * `aroundAll`, a test under another name (`test.extend`), and a call whose code divides right after a `!`. Shared
+ * options in the second place (`it("name", RETRY, run)`) are refused, whatever they hold.
  */
 export function timeLimitLines(source: string): readonly number[] {
   const code = maskStrings(source, true);
