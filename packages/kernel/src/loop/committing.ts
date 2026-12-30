@@ -10,6 +10,8 @@ export interface CommittingFields {
   readonly n?: number;
   readonly changedTests?: readonly TestTitle[];
   readonly supportChanged?: readonly string[];
+  /** Of a green commit: the impacted tests skipped in the run that passed, for an adoption that runs no check. */
+  readonly skipped?: readonly string[];
 }
 
 /** Records the commit that follows, then makes it: the record is the proof that the kernel made it (REQ-078/S-4). */
