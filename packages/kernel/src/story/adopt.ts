@@ -2,6 +2,10 @@ import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { planFixRound } from "./fix.ts";
 import { openDispute } from "./dispute.ts";
+import { isHostTest } from "./host-tests.ts";
+import { DECLARATION_FILE } from "./land.ts";
+import { isUnder } from "./red.ts";
+import { pathsOutsideWritable } from "./spec-stage.ts";
 import { hasStep, liveSteps, type StepRecord } from "./steps.ts";
 import { localOnlyRecords } from "./sync.ts";
 
@@ -73,11 +77,6 @@ function roundFacts(facts: Readonly<Record<string, unknown>>): RoundFacts | unde
   };
 }
 
-/** Whether the kernel wrote the commit: an agent's commit under a kernel subject has no `Fx-Record` line. Pure. */
-export function kernelMade(message: string): boolean {
-  return factsOf(message) !== undefined;
-}
-
 /** The story tip that the latest restart put aside: its commits belong to the abandoned attempt. Pure. */
 export function abandonedTip(steps: readonly StepRecord[], target: string): string | undefined {
   return steps.findLast((record) => record.target === target && record.step === "restarted")?.from;
@@ -131,6 +130,40 @@ export function adoptions({ commits, steps, target }: AdoptionInput): Adoption[]
     }
   });
   return found;
+}
+
+export interface CommitIdentity {
+  readonly parent: string;
+  readonly tree: string;
+}
+
+/** The latest record that the kernel was about to make this very commit (REQ-078/S-4). Pure. */
+export function committingRecord(steps: readonly StepRecord[], target: string, adoption: Adoption, commit: CommitIdentity): StepRecord | undefined {
+  return steps.findLast(
+    (record) =>
+      record.target === target &&
+      record.step === "committing" &&
+      record.of === adoption.step &&
+      record.parent === commit.parent &&
+      record.tree === commit.tree &&
+      (adoption.step !== "ruling" || record.n === adoption.facts.n),
+  );
+}
+
+/** A red commit with no record that `adoptions` does not list: a merge, or one without a valid `Fx-Record` line. Pure. */
+export function unlistedRed(input: AdoptionInput, merges: readonly KernelCommit[]): KernelCommit | undefined {
+  const { commits, steps, target } = input;
+  if (hasStep(steps, target, "red")) return undefined;
+  const isRed = (item: KernelCommit): boolean => subjectOf(item.message) === `test(${target}): red`;
+  const merged = merges.find(isRed);
+  if (merged !== undefined || adoptions(input).some((adoption) => adoption.step === "red")) return merged;
+  return commits.find(isRed);
+}
+
+/** The problem of a commit that would need the kernel's record to be adopted. Pure. */
+export function unrecordedProblem(target: string, { commit, message }: KernelCommit, step: Adoption["step"]): Problem {
+  const found = namedCommit(target, { commit, subject: subjectOf(message) });
+  return problem("STORY_BRANCH_MOVED", `${found} has no record that the kernel made it, so ${step} is not adopted; ${TAKE_OFF}`, 1);
 }
 
 /** The subject of the commit that a record follows; undefined for a record that follows none. */
@@ -188,6 +221,81 @@ export function strayProblems(target: string, step: Adoption["step"], strays: re
     const keep = step === "green" ? "name the paths in predicted_files with fx spec amend to keep it, or " : "";
     return problem("STORY_BRANCH_MOVED", `${found}, so ${step} is not adopted; ${keep}take it off the story branch, then run fx story retry`, 1);
   });
+}
+
+export interface JudgedCommit {
+  /** The full object id. */
+  readonly commit: string;
+  readonly subject: string;
+  readonly parents: number;
+  readonly paths: readonly string[];
+}
+
+export interface PathRights {
+  readonly target: string;
+  readonly componentPath: string;
+  /** The patterns of `greenWritablePaths`. */
+  readonly developer: readonly string[];
+  /** What the red may write outside `test/`. */
+  readonly red: readonly string[];
+}
+
+type Author = "red" | "tests" | "developer";
+
+function authorOf(subject: string, target: string): Author {
+  if (subject === `test(${target}): red`) return "red";
+  const dispute = `test(${target}): dispute `;
+  if (subject === `test(${target}): review` || (subject.startsWith(dispute) && /^\d+$/.test(subject.slice(dispute.length)))) return "tests";
+  return "developer";
+}
+
+/** The paths that neither the developer nor a person adding a host test may change. Pure. */
+export function outsideDeveloperPaths(paths: readonly string[], rights: PathRights): string[] {
+  const others = paths.filter((path) => !isHostTest(path, rights.componentPath) || DECLARATION_FILE.test(path));
+  return pathsOutsideWritable(others, rights.developer);
+}
+
+function outsideAuthorPaths({ subject, paths }: JudgedCommit, rights: PathRights): string[] {
+  const author = authorOf(subject, rights.target);
+  if (author === "developer") return outsideDeveloperPaths(paths, rights);
+  const tests = `${rights.componentPath}/test/**`;
+  return pathsOutsideWritable(paths, author === "red" ? [tests, ...rights.red] : [tests]);
+}
+
+/** One entry per commit that changes a path its author may not write, or whose changes cannot be read. Pure. */
+export function strayStoryCommits(commits: readonly JudgedCommit[], rights: PathRights): StrayCommit[] {
+  return commits.flatMap((judged) => {
+    // git lists no path for a merge of more than two parents.
+    const octopus = judged.parents > 2;
+    const outside = octopus ? [] : outsideAuthorPaths(judged, rights);
+    return octopus || outside.length > 0 ? [{ commit: judged.commit, subject: judged.subject, outside }] : [];
+  });
+}
+
+function namedCommit(target: string, { commit, subject }: { readonly commit: string; readonly subject: string }): string {
+  return `commit ${commit.slice(0, 7)} "${subject}" of ${target}`;
+}
+
+const TAKE_OFF = "take it off the story branch, then run fx story retry";
+
+/** The problems of the refused commits of the story branch. Pure. */
+export function strayStoryProblems(strays: readonly StrayCommit[], rights: PathRights): Problem[] {
+  return strays.map((stray) => {
+    const { subject, outside } = stray;
+    const found = namedCommit(rights.target, stray);
+    if (outside.length === 0) return problem("STORY_BRANCH_MOVED", `${found} is a merge of more than two parents, whose own changes cannot be read; ${TAKE_OFF}`, 1);
+    const keepable = authorOf(subject, rights.target) === "developer" && !outside.some((path) => isUnder(path, `${rights.componentPath}/test`));
+    const keep = keepable ? "name the paths in predicted_files with fx spec amend to keep them, or " : "";
+    return problem("STORY_BRANCH_MOVED", `${found} changes ${outside.join(", ")}, outside what its author may write; ${keep}${TAKE_OFF}`, 1);
+  });
+}
+
+/** One problem per commit whose subject is none that the story loop gives. Pure. */
+export function outsideLoopProblems(commits: readonly JudgedCommit[], target: string): Problem[] {
+  const developer = [`feat(${target}): green`, `feat(${target}): review fix`];
+  return commits
+    .filter(({ subject }) => authorOf(subject, target) === "developer" && !developer.includes(subject))
+    .map((judged) => problem("STORY_BRANCH_MOVED", `${namedCommit(target, judged)} was made outside the story loop; ${TAKE_OFF}`, 1));
 }
 
 export interface MergeCommit {

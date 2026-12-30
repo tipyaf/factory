@@ -3,6 +3,7 @@ import type { Problem } from "../spec/read.ts";
 import { appendStep } from "../state/steps.ts";
 import { needsDiagnosis, readDiagnosis, type Diagnosis } from "../story/diagnosis.ts";
 import { diagnosisPrompt } from "../story/prompts.ts";
+import { withRestartWays } from "../story/restart.ts";
 import type { DefectKind } from "../story/steps.ts";
 import { usagePause } from "./agent.ts";
 import { clearHandoff, takeHandoff } from "./inside.ts";
@@ -43,5 +44,5 @@ export async function appendDefect(context: StoryContext, clock: Clock, kind: De
     diagnosis = { diagnosis: diagnosed };
   }
   await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind, problems: problems.map((item) => recorded(item)), ...diagnosis, ...(checkOutput === "" ? {} : { output: checkOutput.slice(-OUTPUT_TAIL) }) });
-  return [...problems];
+  return withRestartWays(problems, kind, context.target, context.names.integrationBranch);
 }

@@ -9,6 +9,7 @@ import { checkProblems, testCheckProblems } from "../story/green.ts";
 import { blockingRedProblems, fixFindings, fixRoundPlan, fullBudgetProblems, openProofs, planFixRound, refusedProofs, roundResults, roundTestEdits, type FindingProof, type FixRoundPlan, type RoundTestEdits, type TestRef } from "../story/fix.ts";
 import { recordMessage, type RoundFacts } from "../story/adopt.ts";
 import { fixRedPrompt } from "../story/prompts.ts";
+import { withRestartWays } from "../story/restart.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readProjectBudget, readTestBudget, testBudget } from "../story/config.ts";
 import { testTitles } from "../check/coverage.ts";
@@ -16,11 +17,13 @@ import { checkRed, isUnder, storyTestFiles, titleNamesCriterion } from "../story
 import type { ClassifiedFinding } from "../story/review.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { git, gitOk } from "../git/git.ts";
+import type { AgentInput } from "../engine/engine.ts";
 import { developerStep, runChecks } from "./green.ts";
 import { replayAll } from "./review.ts";
-import { checkIntegrity, checkStoryBranch, restoreTests, testsRecord } from "./integrity.ts";
+import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
 import { appendDefect } from "./diagnose.ts";
 import { storyCommits } from "./land.ts";
+import { commitRecorded } from "./committing.ts";
 import { discardLeftovers, takeBackCommit } from "./discard.ts";
 import { readTextInside } from "./inside.ts";
 import { DISCARD_REASONS } from "../story/steps.ts";
@@ -144,14 +147,6 @@ async function testEdits(context: StoryContext, changed: readonly string[], resu
   return roundTestEdits({ head, sources, results, criteria, ...inputs });
 }
 
-/** Commits the changes under the test folder only, as the round's review commit; returns the committed paths. */
-async function commitRoundTests(worktree: string, testDir: string, message: string): Promise<string[]> {
-  const paths = (await changedFiles(worktree, { renames: false })).filter((path) => isUnder(path, testDir));
-  await gitOk(["add", "-A", "--", testDir], worktree);
-  await gitOk(["commit", "--quiet", "--no-verify", "-m", message, "--", testDir], worktree);
-  return paths;
-}
-
 /** Replays every proof on the committed round; when the tests alone close all the findings, the checks must pass too. */
 async function judgeRound(context: StoryContext, findings: readonly ClassifiedFinding[], tests: RoundGate["tests"]): Promise<FixRoundPlan> {
   const worktree = context.names.worktree;
@@ -193,7 +188,7 @@ async function resumeRound(context: StoryContext, clock: Clock, findings: readon
   const tampering = await checkIntegrity(context);
   if (tampering.length > 0) {
     await appendStep(root, { at: clock(), level: config.level, target, step: "defect", kind: "test_tampering", problems: tampering.map((item) => recorded(item)) });
-    return { ok: false, problems: tampering };
+    return { ok: false, problems: withRestartWays(tampering, "test_tampering", target, names.integrationBranch) };
   }
   const replays = await replayAll(findings, worktree, root);
   const open = findings.filter((item, index) => {
@@ -235,6 +230,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   const author = await loadPlaybook("test-author", context.agents["test-author"]);
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
+  const tampering = await checkIntegrity(context);
+  if (tampering.length > 0) return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
   const subject = `test(${target}): review`;
   const budget = await fixBudget(context);
   const counts = await titleCounts(context, findingCriteria(findings));
@@ -247,11 +244,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = fixRedPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, findings, budget, titleCounts: counts, testDir, problems, component: context.componentPath, runners });
-    const tip = (await gitOk(["rev-parse", "HEAD"], worktree)).trim();
-    const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings });
-    const moved = run.ok ? await checkStoryBranch(context, tip) : [];
-    if (moved.length > 0) return { ok: false, problems: await appendDefect(context, clock, "branch_moved", moved) };
-    if ((await gitOk(["rev-parse", "HEAD"], worktree)).trim() !== tip) await gitOk(["reset", "--soft", tip], worktree);
+    const input = { root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`], readOnlyPaths: [], target, step: "review_red", attempt, ...author.settings } satisfies AgentInput;
+    const run = await runOnStoryBranch(context, clock, runAgent, input);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
@@ -265,7 +259,8 @@ export async function fixStep(context: StoryContext, clock: Clock): Promise<Step
     const changedTests = gate.edits?.changed ?? [];
     const supportChanged = gate.edits?.support ?? [];
     const facts: RoundFacts = { ...(changedTests.length > 0 ? { changedTests } : {}), ...(supportChanged.length > 0 ? { supportChanged } : {}) };
-    const paths = await commitRoundTests(worktree, testDir, recordMessage(subject, { ...facts }));
+    const paths = (await changedFiles(worktree, { renames: false })).filter((path) => isUnder(path, testDir));
+    await commitRecorded(context, clock, recordMessage(subject, { ...facts }), { of: "review_red", ...facts }, testDir);
     const plan = await judgeRound(context, findings, gate.tests);
     problems = plan.problems;
     if (problems.length > 0) {

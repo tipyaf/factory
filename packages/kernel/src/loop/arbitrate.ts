@@ -11,14 +11,15 @@ import { disputePrompt } from "../story/prompts.ts";
 import { appendDefect } from "./diagnose.ts";
 import { rulingTestProblems } from "./fix.ts";
 import { storyCommits } from "./land.ts";
+import { commitRecorded } from "./committing.ts";
 import { discardLeftovers } from "./discard.ts";
 import { takeHandoff } from "./inside.ts";
-import { restoreTests, testsRecord } from "./integrity.ts";
+import { checkIntegrity, restoreTests, runOnStoryBranch, testsRecord } from "./integrity.ts";
 import { loadPlaybook, redGate } from "./red.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 import { namedTestRunners } from "./story-tests.ts";
-import { changedFiles, commitAll, discardChanges } from "./worktree.ts";
+import { changedFiles, discardChanges } from "./worktree.ts";
 import { exists } from "./util.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 
@@ -53,12 +54,14 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
   if (!author.ok) return { ok: false, problems: [...author.problems] };
   const runners = await namedTestRunners(context);
   const afterGreen = (await storyCommits(context)).some((commit) => commit.subject === `feat(${target}): green`);
+  const tampering = await checkIntegrity(context);
+  if (tampering.length > 0) return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
   let problems: readonly Problem[] = [];
   let output = "";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) await discardChanges(worktree);
     const prompt = disputePrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, testDir, n, dispute: input, problems, component: context.componentPath, runners });
-    const run = await runAgent({ root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, RULING_FILE], readOnlyPaths: [], target, step: "arbitrate", attempt, ...author.settings });
+    const run = await runOnStoryBranch(context, clock, runAgent, { root, agent: "test-author", playbook: author.body, prompt, workdir: worktree, writablePaths: [`${testDir}/**`, RULING_FILE], readOnlyPaths: [], target, step: "arbitrate", attempt, ...author.settings });
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
@@ -78,7 +81,7 @@ export async function arbitrateStep(context: StoryContext, clock: Clock): Promis
       await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "rejected", reason: ruling.reason });
       return { ok: true, detail: `dispute ${String(n)} rejected` };
     }
-    await commitAll(worktree, recordMessage(`test(${target}): dispute ${String(n)}`, { n }));
+    await commitRecorded(context, clock, recordMessage(`test(${target}): dispute ${String(n)}`, { n }), { of: "ruling", n });
     const tests = await testsRecord(context);
     await appendStep(root, { at: clock(), level: config.level, target, step: "ruling", n, verdict: "accepted", reason: ruling.reason, tests });
     return { ok: true, detail: `dispute ${String(n)} accepted` };

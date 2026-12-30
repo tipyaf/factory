@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptions, adoptionSpan } from "../../../src/story/adopt.ts";
+import { adoptions, adoptionSpan, committingRecord } from "../../../src/story/adopt.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
 
 const T = "REQ-010/S-1";
@@ -90,5 +90,29 @@ describe("REQ-074/S-1 the records that commits prove", () => {
     const second = commit("6", `test(${T}): review`, "{}");
     const withdrawn = [red, step("green"), OPEN_REVIEW, recorded("review_red", REVIEW), step("review_fixed"), step("review_superseded"), step("review", { findings: [] })];
     expect(span([RED, GREEN, REVIEW, fix, second], withdrawn)).toEqual([{ after: fix.commit }]);
+  });
+});
+
+describe("REQ-078/S-4 the record that the kernel made a commit", () => {
+  const MADE = { parent: "1".repeat(40), tree: "2".repeat(40) };
+  const RULING = { step: "ruling", commit: DISPUTE.commit, facts: { n: 1 } } as const;
+  const committing = (extra: Partial<StepRecord> = {}): StepRecord => step("committing", { of: "ruling", n: 1, ...MADE, ...extra });
+
+  it("REQ-078/S-4/AC-2 answers the latest record of the same step, parent, tree and dispute", () => {
+    const record = committing();
+    expect(committingRecord([step("started"), record, OPEN_DISPUTE], T, RULING, MADE)).toBe(record);
+
+    const again = committing({ at: "2026-12-29T00:00:00.000Z" });
+    const later = committing({ at: "2026-12-30T00:00:00.000Z", tree: "3".repeat(40) });
+    expect(committingRecord([record, again, later], T, RULING, MADE)).toBe(again);
+  });
+
+  it("REQ-078/S-4/AC-2 answers nothing when one value differs", () => {
+    const steps = [step("started"), committing()];
+    expect(committingRecord(steps, T, RULING, { ...MADE, parent: "4".repeat(40) }), "parent").toBeUndefined();
+    expect(committingRecord(steps, T, RULING, { ...MADE, tree: "4".repeat(40) }), "tree").toBeUndefined();
+    expect(committingRecord(steps, T, { step: "red", commit: RED.commit, facts: { story: STORY_HASH } }, MADE), "step").toBeUndefined();
+    expect(committingRecord(steps, OTHER, RULING, MADE), "target").toBeUndefined();
+    expect(committingRecord(steps, T, { ...RULING, facts: { n: 2 } }, MADE), "dispute").toBeUndefined();
   });
 });

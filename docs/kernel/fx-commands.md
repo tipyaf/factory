@@ -34,6 +34,7 @@ A command that records a decision says who made it (REQ-056). Write the actor in
 | `fx design <REQ-nnn>` (not with `--no-gate`, not `validate`) | before the terminal check and any agent run | `amendments.jsonl` |
 | `fx review accept`, `decide` (`decide`: `user` only) | before the journal is changed | the journal of the review, outside the repository |
 | `fx schedule run` | before the lease; its children inherit the value | none of its own |
+| `fx question answer` on a `need` question (`user` only) | before `request.md` or the answer is written | `questions.jsonl` |
 
 Every other command needs no actor, `fx story run` and `fx request run` included. A refusal exits 1 and writes nothing:
 
@@ -42,6 +43,7 @@ Every other command needs no actor, `fx story run` and `fx request run` included
 | `ACTOR_MISSING` | `FX_ACTOR` is unset or empty. |
 | `ACTOR_INVALID` | `FX_ACTOR` is neither `user` nor `orchestrator`. |
 | `ACTOR_AGENT_RUN` | `FX_AGENT_RUN` is set: the command runs inside an agent run, where no decision is made. An agent run never receives `FX_ACTOR`. |
+| `NEED_ANSWER_USER_ONLY` | `FX_ACTOR` is `orchestrator` on the answer of a `need` question. |
 
 The actor is a declaration, not a proof, and the refusal inside an agent run stops a mistake, not an attack: the sandbox of the run is what denies the write to the main checkout.
 
@@ -666,8 +668,8 @@ fx spec write <REQ-nnn> [--no-gate] [--ask]
 - **`--ask`** (the scheduler passes it) turns some refusals, not all, into a question (`fx inbox`), and the command then exits 0. Without it, none of these questions is written and the command exits 1 with the problems. With `--no-gate`, `--ask` does nothing.
   - `fx spec breakdown` asks about the Need only: the verifier refused it (topic `need`), or gave no valid verdict in 3 runs (topic `correction`).
   - `fx spec write` asks about the specs when a person must correct the refusal, when the writer could correct it but its 2 correction runs are spent, or when the specs gate still has no valid verdict after 2 more tries.
-  - **Exit 1 and no question, with `--ask` too:** a usage limit; a cost cap; a refused breakdown or plan; and a problem that no answer corrects, such as a refused commit of the specs, a writer run that ended in error or could not start, an unsafe copy, or files that changed in the main checkout during the run. A refusal of `fx spec write` that also holds a problem a person must correct is asked about, unless a usage limit or a cost cap is in it.
-  - The scheduler blocks a request whose command exits 1 until `fx schedule resume REQ-nnn`; a usage limit only pauses it.
+  - **Exit 1 and no question, with `--ask` too:** a usage limit; a cost cap; a refused breakdown or plan; and a problem that no answer corrects, such as a commit of the specs refused with an `AMEND_*` or `ACTOR_*` code (a commit refused with `SECRET_FOUND` or `SECRET_ALLOW_INVALID` is asked about, and the command then exits 0), a writer run that ended in error or could not start, an unsafe copy, or files that changed in the main checkout during the run. A refusal of `fx spec write` that also holds a problem a person must correct is asked about, unless a usage limit or a cost cap is in it.
+  - The scheduler blocks a request whose command exits 1 until `fx schedule resume REQ-nnn`; a usage limit of a run of the spec writer or of the verifier only pauses it. One during the planner run of `fx spec breakdown` gives `BREAKDOWN_WRITE_FAILED`, and the request is blocked like after any other refusal.
   - The [screen question](#the-screen-question-of-a-bug) of a bug is another matter: `fx spec breakdown` asks it with or without `--ask`, and exits 1.
 
 ## `fx state`
@@ -738,12 +740,44 @@ usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-
 A kill between a commit of the story loop and its record does not make the next run pay the same agent again. `fx story run`, and so `fx request run`, first reads the commits of the story branch (REQ-074/S-1). No agent runs for this.
 
 - **A landing cut after its merge** is finished: the `landed` record, the state commit, the removal of the worktree.
-- **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made. The output line is `adopted <step> from <commit>`; with `--json`, `{ step: "adopted", target, record, commit }`. A `review_red` commit is adopted only if its proofs and checks still pass.
-- **A green commit with no proof that the kernel made it** is adopted only if the checks of the green step pass on it. Else it is taken back, with a `discard` record: `a green commit that fails the checks of the green step taken back`.
-- **A change outside the writable paths** of the step's agent, in any commit since the last one that a record proves, refuses the adoption before any check, also when the message has the `Fx-Record` line.
+- **A missing `red`, `green`, `ruling` or `review_red` record** is written from the commit that the kernel made (see below for the proof). The output line is `adopted <step> from <commit>`; with `--json`, `{ step: "adopted", target, record, commit }`. A `review_red` commit is adopted only if its proofs and checks still pass.
+- **What proves a commit of the kernel** (REQ-078/S-4): before each `test(<T>): red`, `feat(<T>): green`, `test(<T>): review` and `test(<T>): dispute n` commit, the kernel appends a `committing` step to `.factory/state/steps.jsonl`, which a sandboxed agent cannot write. It holds the step the commit will prove, the parent and the tree of the commit, and the facts of the record (`story`, `n`, `changedTests`, `supportChanged`). A commit is the kernel's only when such a record matches it, and the facts come from that record. The `Fx-Record` line of the message is still written and read, but proves nothing.
+- **A red or a ruling with no `committing` record** is not adopted: `STORY_BRANCH_MOVED` and a `branch_moved` defect. So is any `test(<T>): red` commit with no `red` record and no `Fx-Record` line. Take the commit off the story branch, then run `fx story retry`, or restart the story.
+- **A review round with no `committing` record** is not adopted: the fix step takes the commit back and the test author runs again.
+- **A green commit with no `committing` record** is adopted only if the checks of the green step pass on it. Else it is taken back, with a `discard` record: `a green commit that fails the checks of the green step taken back`.
+- **A change outside the writable paths** of the step's agent, in any commit since the last one that a record proves, refuses the adoption before any check, also when the kernel's record matches.
   - Only the commit to adopt makes the change: it is taken back, with a `discard` record: `a commit with changes outside the writable paths taken back: <paths>`.
   - Another commit makes it: it may be yours, so the branch stays as it is and a `branch_moved` defect names the commit and its paths (`STORY_BRANCH_MOVED`). To keep it before a green, name the paths in `predicted_files`, run `fx spec amend`, then `fx story retry`; a path under `test/` cannot be kept this way. To drop it, take it off the story branch, then `fx story retry`. A retry alone gives the same defect again.
+  - For a green, the paths are those of "any other" subject in [the paths of the commits](#the-paths-of-the-commits). For a red, a ruling and a review round they are the test folder (and, for the red of a test-only story, its predicted files outside `src/`).
 - **`GREEN_MISSING`**: `fx story land` refuses a story with no `green` record (a test-only story has none). Run `fx story run`.
+
+A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an open `branch_moved` or `test_tampering` defect even when the integration branch did not move, and the messages of these two defects name both ways out. To drop the attempt, run `fx story restart <REQ-nnn/S-n> --reason "<text>" --cause <cause>`: the old tip of the story branch stays in a backup tag, and the next `fx story run` starts again at the integration tip. To keep a commit, put it on the integration branch first, then run that command. A commit made on a detached `HEAD` of the worktree is kept in a second tag, `backup/<REQ>-<S>-<7>-head`, which the command prints after the first one (`head_tag` with `--json`). A restart refuses uncommitted files (`STORY_UNCOMMITTED`): keep what you need, then run `git reset --hard` and `git clean -fd` in the worktree of the story. The scheduler never runs `fx story restart`.
+
+### The paths of the commits
+
+A story does not land on a commit that changes a path its author may not write (REQ-078/S-2).
+
+- **Which commits**: every commit of the story branch that neither the integration branch of the request nor the local main branch (`main_branch`, left out when it does not exist) has, merges included, whatever their subject. A commit that reverts an earlier one does not hide it. For a merge, only what differs from the automatic merge is read, resolved conflicts included. A merge of more than two parents is refused as it is.
+- **Where**: `fx story run`, after the adoption and the open defect, before any agent; `fx story land` and the land step of the run, before the `build` gate. Nothing is removed from the branch.
+
+| Subject of the commit | It may change |
+|---|---|
+| `test(<T>): red` | `<component>/test/**`; for a story of `kind: tests`, also its predicted files outside `<component>/src/` |
+| `test(<T>): dispute <n>`, `test(<T>): review` | `<component>/test/**` |
+| any other | `<component>/src/**`, the predicted files outside `src/` and `test/`, and the files of `<component>/test/integration/host/` that are no declaration file |
+
+A refused commit gives `STORY_BRANCH_MOVED`. Take it off the story branch, then run `fx story retry`; when its author is not the test author and no refused path is under `test/`, you may instead name the paths in `predicted_files` with `fx spec amend`.
+
+`fx story land` also reads the story branch once: it checks and merges that commit, and refuses with `STORY_BRANCH_MOVED` when the branch or the `HEAD` of the worktree has left it.
+
+**Which refusals of a landing record a defect**, so that `fx story restart` can run:
+
+| Refusal | Defect |
+|---|---|
+| The branch checks, the moved commit, the paths of the commits, the commit order | `branch_moved` |
+| The integrity of the tests alone | `test_tampering` |
+| A failed check of the gate, or a secret in the story's diff, with a commit made outside the story loop on the branch | `branch_moved`, which names that commit |
+| `RED_MISSING` alone, `STORY_UNCOMMITTED`, `GREEN_MISSING`, a failed check or a secret with no such commit | none |
 
 Note: a test-only story has no `green`, `review` or `fix` step; running one of them fails with `STORY_KIND_TESTS` (`story.ts:21-22`, `story.ts:94-96`).
 

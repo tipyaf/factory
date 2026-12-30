@@ -32,9 +32,7 @@ The proof of a pull request takes too long, and two of its results can be wrong 
 - S-2 — A run that ends twice keeps its whole duration and all its turns
 
 ## Notes
-**Items this request cites**: SEC-089.
-
-- SEC-089: no sandbox changes. The repeated runs are the same commands with the same environment; only their number at one time changes.
+**No security item:** S-1 changes how the preflight script reads the state of the repository, when its repeated test runs start and which slow files it names; S-2 changes two sums in the reader of a run's output. Neither starts an agent run or changes a sandbox, a permission or a network rule, and the repeated runs are the same commands with the same environment.
 
 **Probe**: probe.md
 

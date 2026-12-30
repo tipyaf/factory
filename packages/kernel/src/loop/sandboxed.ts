@@ -12,7 +12,7 @@ import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { gated, keepGroup } from "../engine/running.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
-import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
+import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, GIT_FOLDERS, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
 
 export interface CommandResult {
   readonly code: number;
@@ -316,6 +316,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
     const unusable = hiddenProblems({ platform: process.platform, mode: "profile", hidden: hiddenPaths, used: [realWorktree, ...roots, ...writable, ...protectedPaths] });
     if (unusable.length > 0) return refuse(unusable);
     const facts = await sandboxFacts();
+    const gitRealPaths = Object.fromEntries(await Promise.all(GIT_FOLDERS.map(async (folder) => [folder, await real(folder)] as const)));
     const onLinux = process.platform === "linux";
     const destinations = onLinux ? destinationKinds(await protectedState([...readable, ...writable, ...protectedPaths], writable)) : undefined;
     const before = onLinux ? await protectedState(protectedPaths, writable) : {};
@@ -334,6 +335,7 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
       env,
       tempDir,
       hidden: hiddenPaths,
+      gitRealPaths,
     });
     if ("problems" in sandbox) return refuse(sandbox.problems);
     const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
