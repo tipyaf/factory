@@ -396,3 +396,27 @@ describe("REQ-083/S-3 fx story restart loses nothing made while it waits for the
     });
   }
 });
+
+describe("REQ-083/S-3 fx story restart removes nothing when git cannot tell what the worktree holds", () => {
+  it("REQ-083/S-3/AC-3 a git status that fails stops the restart, at its first look and under the lock", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await redDone(repo);
+      await moveIntegration(repo.root);
+      const index = await git(["rev-parse", "--path-format=absolute", "--git-path", "index"], worktree);
+      const sound = await readFile(index);
+      const spoil = (): Promise<void> => writeFile(index, "no index");
+
+      await spoil();
+      const first = await refused(repo);
+      expect(first.code, first.output).toBe(1);
+      expect(first.output).toContain("RESTART_GIT_FAILED git status failed");
+
+      await writeFile(index, sound);
+      const second = await duringListLockWait(repo.root, () => fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" }), spoil);
+      expect(second.code, second.stdout + second.stderr).toBe(1);
+      expect(second.stdout + second.stderr).toContain("RESTART_GIT_FAILED git status failed");
+      expect(await exists(worktree)).toBe(true);
+      expect(await branchTip(repo.root)).toBeDefined();
+    });
+  });
+});

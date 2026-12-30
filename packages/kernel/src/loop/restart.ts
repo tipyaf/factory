@@ -37,8 +37,10 @@ async function listWorktrees(root: string): Promise<Worktree[]> {
   return Promise.all(worktrees.map(async (entry) => ({ ...entry, path: await real(entry.path) })));
 }
 
-async function uncommittedIn(worktree: string): Promise<string[]> {
-  return changedPaths((await git(["status", "--porcelain", "--untracked-files=all"], worktree)).stdout);
+/** The paths changed in the worktree, or why git cannot tell: a worktree that cannot be read is not a clean one. */
+async function uncommittedIn(worktree: string): Promise<{ readonly files: readonly string[] } | { readonly failure: string }> {
+  const status = await git(["status", "--porcelain", "--untracked-files=all"], worktree);
+  return status.code === 0 ? { files: changedPaths(status.stdout) } : { failure: `git status failed in ${worktree}: ${status.stderr.trim()}` };
 }
 
 /** What the restart found at its first look, and judged. */
@@ -48,20 +50,22 @@ interface Looked {
   readonly ownWorktree: string;
 }
 
-/** What was written or committed since that look; undefined when nothing was. */
-async function madeMeanwhile({ root, names }: StoryContext, { storyTip, own, ownWorktree }: Looked): Promise<string | undefined> {
+/** Why nothing may be removed: something was written or committed since that look, or git cannot tell; else undefined. */
+async function whyKept({ root, names }: StoryContext, { storyTip, own, ownWorktree }: Looked): Promise<string | undefined> {
   const now = (await listWorktrees(root)).find((entry) => entry.path === ownWorktree);
-  const files = now !== undefined && (await exists(names.worktree)) ? await uncommittedIn(names.worktree) : [];
-  if (files.length > 0) return `uncommitted changes of ${names.worktree}: ${files.join(", ")}`;
+  const made = (what: string): string => `made while the restart ran, so nothing was removed (run it again): ${what}`;
+  const status = now !== undefined && (await exists(names.worktree)) ? await uncommittedIn(names.worktree) : { files: [] };
+  if ("failure" in status) return status.failure;
+  if (status.files.length > 0) return made(`uncommitted changes of ${names.worktree}: ${status.files.join(", ")}`);
   const moved = now?.head !== own?.head || now?.branch !== own?.branch || (await tipOf(root, `refs/heads/${names.storyBranch}`)) !== storyTip;
-  return moved ? `a commit or a checkout in ${names.worktree} or on ${names.storyBranch}` : undefined;
+  return moved ? made(`a commit or a checkout in ${names.worktree} or on ${names.storyBranch}`) : undefined;
 }
 
 /** Removes the worktree and the story branch, unless something was made there meanwhile; why they stay, or null. */
 async function removeStory(context: StoryContext, looked: Looked, locked: LockedGit): Promise<string | null> {
   const { names } = context;
-  const made = await madeMeanwhile(context, looked);
-  if (made !== undefined) return `made while the restart ran, so nothing was removed (run it again): ${made}`;
+  const kept = await whyKept(context, looked);
+  if (kept !== undefined) return kept;
   if (looked.own === undefined) {
     await locked(["worktree", "prune"]);
   } else {
@@ -94,7 +98,8 @@ export async function restartStory(context: StoryContext, reason: string, cause:
   const held = loose !== undefined && storyTip !== undefined && (await git(["merge-base", "--is-ancestor", loose, storyTip], root)).code === 0;
   const head = storyTip === undefined || held ? undefined : loose;
   const detached = head === undefined ? undefined : { commit: head, tagAt: await tipOf(root, `refs/tags/${backupTag(target, head)}-head`) };
-  const uncommitted = present ? await uncommittedIn(names.worktree) : [];
+  const status = present ? await uncommittedIn(names.worktree) : { files: [] };
+  if ("failure" in status) return failed(status.failure);
   const projectText = (await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "";
   const caps = readCostCaps(projectText);
   const spent = checkCostCaps(await readRunRecords(root), target, caps, await readSteps(root)).story;
@@ -113,7 +118,7 @@ export async function restartStory(context: StoryContext, reason: string, cause:
     storyTip,
     integrationTip,
     integrationInStory,
-    uncommitted,
+    uncommitted: status.files,
     checkedOutElsewhere,
     tagAt: tagFor === undefined ? undefined : await tipOf(root, `refs/tags/${tagFor}`),
     spent,
