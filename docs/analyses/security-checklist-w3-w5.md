@@ -5,6 +5,7 @@
 - Amended 2026-12-23 (user need UN-34): SEC-031 extended and SEC-070 added for installs on another machine, from [ADR-0072](../decisions/ADR-0072-installs-on-another-machine.md) (proposed).
 - Amended 2026-12-23 (checkpoint A1; rulings in [03-waves.md](../bootstrap/03-waves.md#w3--core)): SEC-021, SEC-052 and SEC-060, and the lots of the items that leave W3. "Switch lot" is the switch of authority to the database.
 - Amended 2026-12-30 (ruling on the plan of W4): the switch goes to W5, and its W4 items go to lot 4.5 (secrets, audit trail, encrypted backup).
+- Amended 2026-12-30 (user): SEC-091 has one dated exception, in [Exceptions](#exceptions).
 - If an item becomes an executable rule (ADR-0022), the rule file keeps the same id (for example `.factory/rules/SEC-001.md`).
 - Ids are grouped by section (secrets 001–019, database 020–039, authentication 040–059, API and web 060–074, SSE and push 075–088, Runner and agents 089–109, supply chain 110–129, logging and audit 130–149, process 150–); gaps are reserved for later items of the same section. An id is never reused for another requirement.
 
@@ -113,7 +114,7 @@ How an item is proved:
 |---|---|---|---|
 | SEC-089 | **Before any further agent run, ahead of lot 3.0**: every agent run has the engine's OS sandbox in strict mode, through the settings the kernel already passes (`--settings`): `sandbox.enabled: true`, `sandbox.allowUnsandboxedCommands: false`, `sandbox.failIfUnavailable: true`; read denied for sandboxed commands (`sandbox.filesystem.denyRead`, `sandbox.credentials.files` deny entries) and for the built-in `Read` tool (`Read(...)` deny rules) on `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.config/factory`, `~/.local/share/factory`, `~/.aws`, `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/Library/Keychains` and the engine's credential file if on disk; `Bash(gh *)` and `Bash(security *)` denied; network limited to `sandbox.network.allowedDomains` (engine and registry hosts). AC: a real agent invocation fails to read `~/.ssh` through `Read`, `cat`, `node -e` and `python -c`, `gh auth token` fails, a host outside the allowlist is unreachable. Setting names re-checked against the installed CLI version | AC | its own one-story request (format of the ADR-0067 lane), before lot 3.0 |
 | SEC-090 | One container per agent run: non-root, read-only root filesystem, only the run's worktree read-write (plus the engine's config directory), `tmpfs` for temporary files, all capabilities dropped, `no-new-privileges`, no Docker socket, no host network, no host home, no secret files, no SSH or `gh` configuration (a test inspects the run's container configuration) | AC | W3 Runner |
-| SEC-091 | No **new** secret of value (anything but a local development database password) on a machine where agents run before SEC-090 lands; the secrets already there (SSH keys, `gh` token, engine login) are protected by SEC-089 meanwhile; W4's authentication lot depends on the Runner lot | REVIEW (wave plan and lot dependencies) | W3 plan; W4 plan |
+| SEC-091 | No **new** secret of value (anything but a local development database password) on a machine where agents run before SEC-090 lands; the secrets already there (SSH keys, `gh` token, engine login) are protected by SEC-089 meanwhile; W4's authentication lot depends on the Runner lot. One exception, for one secret on the user's Mac: [Exceptions](#exceptions) | REVIEW (wave plan and lot dependencies) | W3 plan; W4 plan |
 | SEC-092 | Egress allowlist through a logging proxy (engine hosts, package registry); no inbound port | AC | W3 Runner |
 | SEC-093 | Per-run limits: CPU, memory, process count, worktree disk quota, wall-clock timeout, output size; a ceiling of concurrent runs; the cost caps (ADR-0066) | AC | W3 Runner |
 | SEC-094 | The engine sandbox of SEC-089 stays on inside the container (a test runs the SEC-089 checks in a container run) | AC | W3 Runner |
@@ -156,6 +157,34 @@ How an item is proved:
 | SEC-151 | The reviewer's playbook gets a security section: it checks the cited SEC items and reports a missing one as a `fix` finding | AC | 3.0 |
 | SEC-152 | Each wave review re-checks ADR-0068 and the library facts it relies on (Better Auth, Postgres, Claude Code) | REVIEW | W3, W4, W5 reviews |
 
+## Exceptions
+
+An exception names its item, each secret it covers and its end. What it does not name stays refused.
+
+**SEC-091, the sign-in on the user's Mac.** Reasons, the user's words and what stays open: [ADR-0068, amendment of 2026-12-30](../decisions/ADR-0068-security-baseline.md#amendments). A script reads the block below (lot 4.6a); its form changes only with that script.
+
+<!-- exception: SEC-091 -->
+```yaml
+item: SEC-091
+accepted: 2026-12-30
+secrets:
+  - name: GITHUB_CLIENT_SECRET
+    version: 1
+ends_with: docs/bootstrap/reviews/W4.md
+expires: 2027-03-31
+```
+<!-- /exception -->
+
+- `secrets`: the GitHub client secret, alone. `version` follows the `secret_rotated` events of the audit trail (REQ-087 S-5); it is 1 while there is none. A rotation of the same secret changes the version here and needs no new question.
+- The exception ends on the day the review named by `ends_with` is signed, or after the day `expires` (UTC), whichever comes first. The user accepted "une date de fin" and was told that it is at the latest the close of W4. **The day in `expires` was set by the factory**, so that a script has a date to read while W4 has none; the user has not been told it.
+- Conditions, each one a criterion of lot 4.6a or 4.18:
+  1. the page answers on this Mac only, and the core refuses any other address;
+  2. the key of the sessions is made at each start and never written, and `BETTER_AUTH_SECRETS` is not in the file until lot 4.18;
+  3. a real agent run and a command of the loop fail to read a marker file in the two folders of the factory, proved before the user puts the secret in the file;
+  4. past the end, the page and the inbox say so and the question is asked again;
+  5. before the page is reached from elsewhere: a new answer of the user, a new secret, the old one deleted at GitHub, every session ended.
+- **Not covered by the protection**: every program that runs as the user (Claude Code sessions, tests run directly on the Mac, an installed package, another application). This is the risk that the user accepted.
+
 ## Lots and items
 
 | Area of the outline | Items |
@@ -166,7 +195,7 @@ How an item is proved:
 | 3.2 API | SEC-055 (route table), SEC-056 (API limits), SEC-060 to SEC-063, SEC-067, SEC-068, SEC-130 |
 | 3.2 Event stream | SEC-075 |
 | 3.3 Runner | SEC-012, SEC-068, SEC-090, SEC-092 to SEC-095 |
-| W3 and W4 plans | SEC-091 |
+| W3 and W4 plans | SEC-091 (its exception: 4.6a and 4.18) |
 | 4.5 Secrets, audit trail, backup | SEC-001 (canaries), SEC-003 to SEC-007, SEC-011 (redaction), SEC-015 (event), SEC-032, SEC-033, SEC-131, SEC-132, SEC-134 |
 | First lot that brings the machine account | SEC-096 |
 | 3.7 Measurement and alerts | SEC-133 |
