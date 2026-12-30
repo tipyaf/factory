@@ -24,9 +24,9 @@ export default defineConfig({
     allowOnly: false,
     passWithNoTests: true,
     reporters: ["verbose"],
-    // Guards against a hang only: a test that is slow on a loaded computer is never cut for its duration (rule of
-    // 2026-12-30). A test or a hook writes no limit of its own under these two; all four integration configs use them.
-    testTimeout: 1_800_000,
-    hookTimeout: 600_000,
+    // No limit per test or per hook (0 starts no timer): a run is stopped for a named cause, never for its duration
+    // (ADR-0076). A test or a hook writes no limit of its own; all four integration configs take these two values.
+    testTimeout: 0,
+    hookTimeout: 0,
   },
 });
