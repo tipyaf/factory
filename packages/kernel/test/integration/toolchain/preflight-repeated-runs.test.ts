@@ -1,6 +1,7 @@
 /** The 3 runs of each changed test file: how many go side by side, the host tests last, and the output of each. */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { MACOS_SUMMARY, preflight, preflightRepo, removePreflightRepos, stepLine, type Files, type PreflightRepo } from "../../support/preflight-repo.ts";
 
@@ -140,13 +141,19 @@ describe("the repeated runs of the preflight", () => {
 
   it("REQ-082/S-1/AC-5 runs one at a time without VITEST_MAX_WORKERS, each output whole under its name, and no run again", async () => {
     const [passing, failing] = ["test/one.test.ts", "test/two.test.ts"];
-    const { clone, marks } = repoWithTests((folder) => ({ [passing]: timedTest(folder, passing), [failing]: timedTest(folder, failing, 2) }));
+    const { clone, marks } = repoWithTests((folder) => ({
+      // Under a coding agent, Vitest picks a reporter that hides the printed lines of a passing run.
+      "vitest.config.ts": 'export default { test: { reporters: ["default"] } };\n',
+      [passing]: timedTest(folder, passing),
+      [failing]: timedTest(folder, failing, 2),
+    }));
     const result = await preflight(clone);
     const runs = intervals(marks);
     expect(runs).toHaveLength(6);
     expect(mostAtOnce(runs)).toBe(1);
 
-    const [before = "", ...outputs] = result.stderr.split(/^(?=preflight: flaky )/m);
+    // Vitest writes colour codes before a printed line, even into a pipe.
+    const [before = "", ...outputs] = stripVTControlCharacters(result.stderr).split(/^(?=preflight: flaky )/m);
     const printed = (text: string): string[] => text.split("\n").filter((line) => /^(first|second) \S+ [0-9a-f-]{36}$/.test(line));
     expect(printed(before)).toEqual([]);
     const heads = outputs.map((output) => output.split("\n")[0] ?? "");
