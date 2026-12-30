@@ -1,6 +1,7 @@
 node_modules/
 reports/
 .stryker-tmp/
+.vitest/
 .DS_Store
 .factory/state/raw/
 .fx/
