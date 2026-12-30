@@ -287,6 +287,158 @@ Every W4 lot obeys [ADR-0068](../decisions/ADR-0068-security-baseline.md) (OAuth
 The login lot opens the first TCP port ([ADR-0068](../decisions/ADR-0068-security-baseline.md), amendment).
 **Entry item of the first board lot** ([REQ-060](../../.factory/requests/REQ-060/request.md)): the state of a lot or request, from its plan to its merge, is not in the database copy, which holds neither `plan.yaml`, nor the request folders, nor the branches. The read API does not serve it, and the board needs it.
 Also in W4, from [04-user-needs.md](04-user-needs.md): the live board (UN-3) with each item's start and end times (UN-18); adjustable autonomy with breaking-change migrations as a mandatory input (UN-14, P-16); the full intake agent (`docs/design/02-agents.md`; C-34; the minimal command that creates a request is in W3); question classification by script, recommended answers applied and traced, reminders (`docs/design/03-gates-questions.md`; C-36); the "while you were away" summary (C-37); knowledge import with conversion (C-38, W4 or W6); sprints and suggested reordering, not planned before W4 (P-41); product analytics computed in the factory (ADR-0044; C-39), to place or mark not planned at W4's specs. An idea to refine, not a decision: a tracking view of waves, lots and stories in the factory UI, at least in the dev section, computed from the plan and records (UN-27).
+### Lots of W4 (proposed, 2026-12-30)
+
+Status: **proposal of the W4 planning session, not accepted yet**. It cuts the content above into lots. The user decided on 2026-12-30 that the specs of W4 start before the close-out of W3; **no W4 build starts before `reviews/W3.md` is signed GO**. The table is written by hand: the ids of the requests are taken by the specs, and the lots enter `.factory/plan.yaml` then.
+
+Four proposals shape the cut. The first three change an earlier ruling or text, so each needs a word from the orchestrator or the user:
+- **P-W4-1, the interface writes through `fx`.** The core runs a closed list of `fx` commands (answer or contest a question, create a request, validate a design, change the autonomy), as `core service` already runs `fx schedule run`. The kernel stays the only writer and the files stay the truth, so the first screen that writes no longer waits for the switch of authority. This changes the trigger of ruling R-A1-1; the switch goes to W5, before Postgres, with row A2-L-2. The tables that exist only in the database (sign-in, audit, push) are not a copy: lot 4.5 brings their backup, and `core` must never delete them with the copy. The interface writes in one checkout only, the one of the service: ids of questions are counted per checkout, so a question seen elsewhere is shown and not answered there. If this is accepted, ADR-0062's table is amended too: audit events exist before the switch.
+- **P-W4-2, where the sign-in secrets live.** SEC-091 allows no new secret of value where agents run outside a container. The Mac runs them with `direct`, the container does not start on macOS and the scheduler does not start on Linux. So no machine can hold both the factory and its sign-in today. Either the user accepts a written, dated exception for the Mac, or lot 4.19 comes before 4.6, or the sign-in runs in a small virtual machine without agents that forwards to the Unix socket (an idea, not tried) (question 1). An exception names each secret it covers; Google, the notifications and the phone add secrets and are asked again.
+- **P-W4-3, a design conversation in W4.** `fx design` runs on a terminal only, and its screen is in W5. Without it, a person who is not technical can create a feature in W4 but not take it to a validated design. Lot 4.16 brings the conversation; annotations on mockups stay in W5 (question 8).
+- **P-W4-4, each screen is its own lot.** Lot 4.2 gives the empty application, the route table, the client of the API and the test support; lot 4.3 gives the library. After them, the views share no file but one line each in the route table, so they are built side by side. They are tested against the real API handler in the test process, so none of them opens a port or waits for the sign-in. HYPOTHESIS, for the probe that opens lot 4.2: a real browser starts inside the command sandbox, where no port can be opened (`story/sandbox.ts:83`), and gets its answers by intercepted requests. A live event stream cannot be tested that way: a fake source stands for it, and the real one is a host test after 4.6a.
+
+| Lot | Purpose, in one sentence | Stories | Depends on | Estimate (USD) |
+|---|---|---|---|---|
+| 4.0 | Decide what the component library may hold, from proven design systems, and write the ADR (by hand) | — | — | 0 + 0 |
+| 4.1 | Draw every W4 screen, on a phone and on a computer, and have the user validate them in one session (by hand; the dossiers of the requests cite it) | — | answers 5, 6, 7 | 0 + 0 |
+| 4.2 | Make the factory able to build a screen: a probe of the browser in the sandbox, tests in `.tsx`, a stack profile for the interface, tests in a real browser at 390, 1024 and 1440 px, an empty application with its route table and its API client. The packages of ADR-0060 are pinned and installed by hand first | 4 | 4.0 for the list of packages only | 24 + 2 |
+| 4.3 | Build the library as code: the atoms, the two themes, the texts in French and English, and the check that refuses a style written by hand (UN-15, UN-29 closed texts) | 5 | 4.0, 4.2 | 30 + 2 |
+| 4.4 | Give the screens what they must show: the state of a lot and a request from plan to merge with start and end times (UN-18), titles, the text of questions and documents, the alerts and the costs, no full reset after a branch switch (A2-L-4), and a status that does not block the server (A2-L-5) | 6 | 3.8, 3.10 | 36 + 2 |
+| 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested (SEC-003 to SEC-007, 011, 015 for the event, 032, 033, 131, 132, 134) | 5 | — | 30 + 2 |
+| 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, 4.5, A3 first part, answers 1, 3; b: 4.3 | 66 + 6 |
+| 4.7 | Give the interface its frame: the three layouts, the menu, the search, the open requests, the context panel | 4 | 4.1, 4.3, 4.4 | 24 + 2 |
+| 4.8 | Show live what is being done and what is blocked: the board, a request, the waves and lots (UN-3, UN-18, UN-27) | 5 | 4.1, 4.3, 4.4 | 30 + 2 |
+| 4.9 | Sort questions by script, apply the recommended answer when nothing important depends on it, let the person contest it, and remind them (C-36). Kernel, and the reader of these records in the core, which refuses an unknown record today (`rules/boundary.ts:273`). It also records who answered, lets a request be created while the scheduler runs, and lets a design be validated without a terminal, bound to the fingerprints of its gate | 6 | 3.8, 3.22 | 36 + 2 |
+| 4.10 | Let the interface act: the few allowed `fx` commands behind a signed-in route (P-W4-1) | 4 | 4.9; the stories with a route: 4.6a | 24 + 2 |
+| 4.11 | Give one place where the person answers, contests, validates and creates a request; it also reminds them of an old secret (SEC-015) | 5 | 4.1, 4.3, 4.4, 4.10 | 30 + 2 |
+| 4.12 | Read a document or a change comfortably, without any danger from its content (SEC-065) | 3 | 4.1, 4.3, 4.4 | 18 + 2 |
+| 4.13 | Say what happened while the person was away, what was decided without them, what went wrong and what it cost (C-37, SEC-133) | 3 | 4.1, 4.3, 4.4, 4.9 | 18 + 2 |
+| 4.14 | Let the person choose how much the factory decides alone, without lowering the fixed protections (UN-14); the change of format comes with its migration (P-16). Kernel, the command that changes the setting, and the route that reads it | 5 | 3.22, 4.9, answer 9 | 30 + 2 |
+| 4.15 | The screen of that choice | 2 | 4.1, 4.3, 4.10, 4.14 | 12 + 2 |
+| 4.16 | Hold the design conversation in the interface, up to the validation, while the scheduler runs (P-W4-3; a probe first: the engine without a terminal) | 6 | 4.10, 4.12, answer 8 | 36 + 2 |
+| 4.17 | Start the whole factory with one action, and again after a restart of the computer; say it when something is stopped | 3 | 4.6 | 18 + 2 |
+| 4.18 | Install the application on the phone and send it a notification when the factory needs the person (ADR-0061; SEC-053, 068, 077 to 080, and the daily anchor of SEC-132). For the phone: HTTPS, the allowed `Host` and the return address of the sign-in | 5 | 4.6b, 4.7, answers 2, 4; its last story: 4.11 | 30 + 2 |
+| 4.19 | Prove the factory on a real Linux computer and hold its agents in containers there: the scheduler on Linux, rows N-42 and N-44, a verifier in a container, and section C of the [rehearsal](reviews/W3-install-rehearsal.md#c-what-stays-unproved) | 5 | 3.22, answer 10; its scheduler story: 4.9 | 30 + 2 |
+| 4.20 | Understand a request written in one's own words: its type, a duplicate, what is missing (the full intake agent of `docs/design/02-agents.md`). Kernel; the screen is the one of 4.11 | 4 | 4.9 | 24 + 2 |
+| 4.21 | Close-out: exit check and `reviews/W4.md` | 2 | all | 12 + 1 |
+
+Estimates use the 6.0 USD a story measured in W3; the gates and the number of stories are guesses until the specs. A1 to A5 of the rehearsal are not here: they are lot 3.17. Lot 3.22 (several requests in parallel, REQ-083) was added to W3 by the user on 2026-12-30; its specs pull request adds it to the table of W3.
+
+**Checkpoint A3.** Its first part runs today, beside 4.0, and ends before the specs of 4.3 and 4.6 and of every screen. Reading of this plan, to confirm: 4.2 (tools) and 4.5 (secrets, trail, backup) are neither interface nor authentication, so their specs do not wait. Its second part follows 4.6a, 4.7 and 4.8, not the close-out.
+
+**What each lot needs from W3** ("on main" was read at `24a6056d`)
+
+| Lot | Files or interfaces of W3 | On main? | Specs today? |
+|---|---|---|---|
+| 4.0 | none (`docs/design-system/`, ADR-0051, ADR-0060 are read) | yes | **yes** |
+| 4.1 | none (ADR-0049, ADR-0050) | yes | after answers 5, 6, 7 |
+| 4.2 | the test rules of the loop: `story/red.ts:58`, `story/fix.ts:278`, `loop/story-tests.ts:195` and `cli/commands/check.ts:43` accept `*.test.ts` only; `.factory/profiles/`; `createApi` handler of `packages/core/src/api/api.ts` | yes; REQ-078 to REQ-083 may change these loop files | **yes**, except the list of packages; citations read again after them |
+| 4.3 | none | — | after the ADR of 4.0 |
+| 4.4 | the layout of the state files and the `landed` record (3.8); the record of the merge (3.10); `import/`, `rules/routes.ts`, `db/database.ts:402` (new epoch); `core alerts`, `usage`, `errors` (3.7) | 3.8 and 3.10 no (in specs); the rest yes | **in part**: alerts, costs and texts; the state from plan to merge after the specs of 3.8 and 3.10 |
+| 4.5 | `db/database.ts`, `db/migrations.ts`; ADR-0068 sections 1, 2 and 7 | yes | **yes** |
+| 4.6 | `rules/routes.ts` (`authorize`), `api/server.ts`, `api/api.ts` (answers JSON and events only, no file), C-8 | yes | after A3's first part and answers 1, 3 |
+| 4.7, 4.8, 4.12, 4.13 | through 4.4 only (4.13: 4.9 too) | — | after 4.0 and 4.1 |
+| 4.9 | `questions.jsonl`, `cli/commands/inbox.ts`, `story/schedule-guard.ts`; the layout of 3.8, the scheduler of 3.22 | the files yes, 3.8 and 3.22 no | **in part**: rules and records; the files once 3.8 and 3.22 are specified |
+| 4.10 | `fx question answer` (allowed while the scheduler runs), `fx design validate` (allowed, but it needs a terminal), `fx request new` (refused then) | yes | after the specs of 4.6a and 4.9 |
+| 4.11 | none beyond 4.4 and 4.10 | — | after 4.0, 4.1 and the specs of 4.10 |
+| 4.14 | `story/config.ts`, the scheduler of 3.22, the merge of 3.10 | 3.10 and 3.22 no | after answer 9 and the specs of 3.22 |
+| 4.15, 4.16 | `fx design` (needs a terminal: `cli/commands/design.ts:42`) | yes | 4.16: the probe after answer 8 |
+| 4.17 | `core migrate`, `import`, `serve`, `service` | yes | after the specs of 4.6a |
+| 4.18 | none | — | after answers 2 and 4 and the specs of 4.6 |
+| 4.20 | `fx request new`, `questions.jsonl` | yes, but 3.8 and 3.22 change what is around them | **in part**: the agent and its answers |
+| 4.19 | the scheduler, `box/`, ADR-0073 | yes, but 3.22 changes the scheduler | **in part**: containers and the plan of the trial |
+
+**Order that builds the most side by side**
+
+- **Today, no build**: 4.0, the first part of A3 and the probe of 4.2; the specs of 4.2 and 4.5; the free parts of 4.4, 4.9, 4.19 and 4.20; 4.1 when the user has answered questions 5 to 7.
+- **Step 1, on the GO of W3**: 4.2, 4.4, 4.5, 4.9, and the container and box stories of 4.19.
+- **Step 2**: 4.3 (after 4.2), 4.6a (after 4.2 and 4.5), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
+- **Step 3**: 4.7, 4.8, 4.12 and 4.13 (after 4.3 and 4.4); the routes of 4.10 (after 4.6a); 4.6b (after 4.6a and 4.3).
+- **Step 4**: 4.11, 4.15 and 4.16 (after 4.10); 4.17 and 4.18 (after 4.6b). **Step 5**: 4.21.
+- A lot starts when its own dependencies are merged, not when a step ends. The longest chain is 4.5, 4.6a, 4.6b, 4.18, 4.21, about 23 stories: the sign-in decides the length of W4, so 4.5 and 4.6a get the first free places.
+- Two lots may change `packages/kernel/src/loop` at the same time when they share no file (user, 2026-12-30: what shares no file starts). In W4 this replaces the W3 rule "never two lots in that folder". The specs of 4.2, 4.9, 4.14, 4.19 and 4.20 list their files; two stories with a common file wait for each other.
+
+Why each dependency stays:
+
+| Dependency | Reason |
+|---|---|
+| 4.3 on 4.0 | the user's decision: the ADR on the library comes before any interface specs |
+| the packages of 4.2 on 4.0 | the ADR of 4.0 may change the list of ADR-0060 |
+| 4.3 on 4.2 | the loop does not see a test in `.tsx`, so it cannot build a component |
+| views on 4.3 | they may use library components only |
+| views on 4.1 | a screen is built from a design that the user validated |
+| 4.4 on 3.8 and 3.10 | they change the state files and the record of the merge that it reads |
+| 4.7, 4.8, 4.12, 4.13 on 4.4 | they show titles, states and texts that no route serves today |
+| 4.6a on 4.5 | the sign-in brings the first secrets, and its events go into the audit trail |
+| 4.6a on 4.2 | the port serves the files of the application |
+| 4.6b on 4.3 | the list of sessions is a screen |
+| the routes of 4.10 on 4.6a | no route writes before a real login (condition of A2) |
+| 4.10 on 4.9 | it calls the commands that 4.9 adds |
+| 4.9 on 3.8 | it adds records to the state files, whose layout 3.8 changes |
+| 4.13 and 4.20 on 4.9 | they use its records: decided without the person, and the question of what is missing |
+| 4.9 and 4.14 on 3.22, then 4.14 on 4.9 | all three change the scheduler and what a story waits for |
+| 4.16 on 4.12 | the person reads the design file before they approve it |
+| 4.17 on 4.6 | it opens the port at each start, so the lockout must be there |
+| 4.18 on 4.7 | what is installed on the phone is the frame |
+| the last story of 4.18 on 4.11 | a notification must open the place where the person answers |
+| 4.18 on 4.6b | a subscription ends with its session, whose list and end are in 4.6b |
+| 4.19 on 3.22, and its scheduler story on 4.9 | all change the scheduler |
+
+Shared files to watch: `db/migrations.ts` (4.4, 4.5, 4.6, 4.18: the specs give each one its schema number) and `rules/routes.ts` (4.4, 4.6, 4.10, 4.14, 4.18).
+
+**What each lot shows to a person who is not technical**
+
+| Lot | What they see or do |
+|---|---|
+| 4.0 | one page with the pieces of the interface: what is kept, joined or removed |
+| 4.1 | the screens to click through on their phone and their computer, before anything is built |
+| 4.2 | an empty page in the colours of the factory, built by the factory itself |
+| 4.3 | a page with every button, label and field, in light and dark, in French and English |
+| 4.4 | nothing alone: a short text report of one real request, from its plan to its merge |
+| 4.5 | a file is lost on purpose, then restored in front of them |
+| 4.6 | they sign in with their account; another account is refused |
+| 4.7 | the same page on a phone and on a computer; they find a request by its name |
+| 4.8 | a card moves while the factory works, with its start time and its duration |
+| 4.9 | a list of what the factory decided alone and why, each line open to contest |
+| 4.10 | an answer sent from the browser appears in the factory's records under their name |
+| 4.11 | they create a request, answer a question, and see the work start again |
+| 4.12 | they open a specification from a card and read it without leaving the page |
+| 4.13 | in the morning, one page: done, blocked, decided without you, cost |
+| 4.14, 4.15 | they move a slider and read in one sentence what will now happen without them; the protections are shown locked |
+| 4.16 | they describe an idea, answer questions, see a proposal and approve it, with no terminal |
+| 4.17 | they click one icon: the factory starts and its page opens |
+| 4.18 | their phone rings when a question waits; one touch opens it |
+| 4.19 | the same request built on a Linux computer |
+| 4.20 | they write an idea in their own words; the factory says what it understood and what it misses |
+| 4.21 | the review in plain words, and their decision GO or NO-GO |
+
+**What W3 lacks for W4, each with its place**
+
+| # | What is missing | Place |
+|---|---|---|
+| 1 | No machine can hold both agents in containers and the scheduler, so no sign-in secret has a place (P-W4-2) | question 1; else 4.19 before 4.6 |
+| 2 | The loop counts only `*.test.ts` as tests, and `node-ts.yaml` is the only stack profile | 4.2, first story |
+| 3 | An agent cannot install packages: those of the interface must be there before the first story | 4.2, by hand |
+| 4 | The API serves no free text: not the title of a request, the question, its recommended answer, nor a specification | 4.4 |
+| 5 | The API does not know the plan, the branches or the merge | 4.4, on 3.8 and 3.10 |
+| 6 | Alerts, errors and usage limits are commands, not routes | 4.4 |
+| 7 | No record of a decision taken without the person, and no contest | 4.9 |
+| 8 | `fx request new` is refused while the scheduler runs, which is all the time with `core service` | 4.9 |
+| 9 | An answer is signed with the `user.name` of git, not with the person signed in | 4.9 |
+| 10 | No secret loader, audit trail or backup (ruling R-A1-4 left them out) | 4.5 |
+| 11 | The role of three routes is ignored (C-8) | 4.6a |
+| 12 | The factory is started by hand with four commands and a list of folders; nothing starts it again after a restart | 4.17 |
+| 13 | `max_parallel` is 1: without lot 3.22, the order above is built one request at a time | 3.22, already in W3 |
+| 14 | `fx design validate` refuses without a terminal (`story/design.ts:56`) | 4.9 |
+| 15 | `fx design` needs a terminal and is refused while the scheduler runs | 4.16 |
+| 16 | The core sends JSON and events only: nothing serves the files of an application | 4.6a |
+| 17 | One unknown kind of record stops the import of its checkout (`rules/boundary.ts:273`): a kernel lot that adds a record changes the core with it | 4.9, 4.14 |
+| 18 | The script that refuses a W4 build without a signed review ([W2 review](reviews/W2.md)) | 3.11, to confirm in its specs |
+
+**Placed outside W4 by this plan** (proposal): sprints and suggested order (P-41), import of knowledge (C-38) and usability measures (ADR-0044, C-39) in W6; the security template and gates of the applications built and the pentest pilot ([05-security-study.md](05-security-study.md), steps 5, 6 and 9) at the start of W5, before the first deployment. The other items of "W4 or later" above have no lot: each joins a lot that already changes its file, and W4's close-out gives a place to those that are left.
+
+The questions that only the user can answer are numbered 1 to 10 as in the planning session's list: 1 where it runs and its secrets, 2 the phone, 3 who signs in, 4 notifications, 5 one validation session for all screens, 6 the words of the steps, 7 the language, 8 the design conversation, 9 the autonomy, 10 the Linux computer.
+
 **Toward the goal**: the person gives designs and follows the work in the factory's own interface.
 **Exit**: the close-out review `reviews/W4.md` signed GO by the user.
 
