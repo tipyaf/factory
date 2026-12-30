@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { parse } from "yaml";
 import { nodeFs } from "../cli/node-fs.ts";
 import { git } from "../git/git.ts";
+import { BINARY_FILES, diffText, plainDiff, TEXT_FILES } from "../git/text-diff.ts";
 import type { Problem } from "../spec/read.ts";
 import { readProfileChecks, REFUSED_EXIT, testRunRefused, type ProfileChecks } from "../story/green.ts";
 import { readMutationSetting, type MutationSetting } from "../story/review.ts";
@@ -91,12 +92,18 @@ export async function storyChangedFiles(context: StoryContext, worktree: string)
   return [...committed.split("\0").filter((path) => path !== ""), ...(await changedFiles(worktree))];
 }
 
-/** What the story changed: the worktree against the merge base with its integration branch, committed or not. */
+/**
+ * What the story changed: the worktree against the merge base with its integration branch, committed or not. Nothing the
+ * story writes takes a file out of it; an image or another file of `BINARY_FILES` is named, without its bytes.
+ */
 export async function storyDiff(context: StoryContext, worktree: string): Promise<string> {
   const integration = `refs/heads/${context.names.integrationBranch}`;
   const base = await git(["merge-base", "HEAD", integration], worktree);
   const sha = base.stdout.trim();
-  return (await git(["diff", base.code === 0 && sha !== "" ? sha : integration], worktree)).stdout;
+  const from = base.code === 0 && sha !== "" ? sha : integration;
+  const read = async (options: readonly string[], files: readonly string[]): Promise<string> =>
+    diffText(await git(plainDiff(from, [...options, "--find-renames", from, "--", ...files]), worktree));
+  return (await read(["--text"], TEXT_FILES)) + (await read([], BINARY_FILES));
 }
 
 /**

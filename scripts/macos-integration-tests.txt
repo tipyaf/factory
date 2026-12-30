@@ -160,6 +160,7 @@ packages/kernel/test/integration/story/signal-stop.test.ts
 packages/kernel/test/integration/story/spec-write-pending.test.ts
 packages/kernel/test/integration/story/start.test.ts
 packages/kernel/test/integration/story/story-branch.test.ts
+packages/kernel/test/integration/story/story-diff-hidden.test.ts
 packages/kernel/test/integration/story/story-diff.test.ts
 packages/kernel/test/integration/story/story-kind-refusals.test.ts
 packages/kernel/test/integration/story/subscription-login.test.ts

@@ -227,6 +227,8 @@ export async function appendLine(root: string, file: string, record: Readonly<Re
 
 export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code");
 export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
+/** A run that dies before its result event, whatever it wrote before. */
+export const CUT = { exit: 1, output: join(FIXTURES, "success-2.1.307-cut.jsonl") } as const;
 
 /** The start of a test file that leaves a folder whose file nobody can remove where the test runner keeps its files. */
 export const LOCK_RUNNER_FOLDER = [
@@ -276,6 +278,8 @@ export interface FakeRun {
   readonly append?: Readonly<Record<string, string>>;
   /** Absolute path of a folder whose `mode` and entry `names` are logged, with `inspected`, as soon as the run starts. */
   readonly inspect?: string;
+  /** Files whose text is logged, with `read`, as soon as the run starts, by path in the working folder. */
+  readonly read?: readonly string[];
   /** Name of a folder of mode 0000, with a file in it, left under `CLAUDE_CODE_TMPDIR`: clean it with `removeSessionFolders`. */
   readonly closedFolder?: string;
   /** Absolute path of a file: after its changes, the run waits until it exists before it prints and exits. */
