@@ -43,7 +43,7 @@ describe("REQ-001/S-1 workspace with strict TypeScript and lint", () => {
       expect(result.code).not.toBe(0);
       expect(result.stdout + result.stderr).toContain("eslint-suppression.ts");
     });
-  }, 600_000);
+  });
 
   it("REQ-001/S-1/AC-3 lint rejects a type suppression comment", async () => {
     await withTempWorkspace(async (dir) => {
@@ -56,7 +56,7 @@ describe("REQ-001/S-1 workspace with strict TypeScript and lint", () => {
       expect(result.code).not.toBe(0);
       expect(result.stdout + result.stderr).toContain("ts-suppression.ts");
     });
-  }, 600_000);
+  });
 
   it("REQ-001/S-1/AC-4 the delivered workspace passes type check and lint", async () => {
     await withTempWorkspace(async (dir) => {
@@ -65,5 +65,5 @@ describe("REQ-001/S-1 workspace with strict TypeScript and lint", () => {
       const lint = await run("pnpm", ["lint"], dir);
       expect(lint.code).toBe(0);
     });
-  }, 600_000);
+  });
 });

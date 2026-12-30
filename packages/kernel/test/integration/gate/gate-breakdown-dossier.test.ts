@@ -32,5 +32,5 @@ describe("REQ-032/S-7 fx gate breakdown follows the validation of the dossier", 
       undefined,
       FILES,
     );
-  }, 120_000);
+  });
 });

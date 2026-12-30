@@ -43,12 +43,16 @@ function timedTest(marks: string, file: string, failing = 0): string {
     '  console.log(["second", file, id].join(" "));',
     "  writeFileSync(join(marks, prefix + id), JSON.stringify({ file, start, end: Date.now() }));",
     `  expect(before + 1).not.toBe(${String(failing)});`,
-    "}, 60_000);",
+    "}, 0);",
     "",
   ].join("\n");
 }
 
-/** A test file whose run passes only when a second run starts within 20 s, and never more than one other is under way. */
+/**
+ * A test file whose run passes only when a second run starts within 20 s, and never more than one other is under way.
+ * The 20 s are a time that the criterion asserts (REQ-082/S-1/AC-3), which ADR-0076 keeps: runs made one after the other
+ * fail here. The `0` takes away the 5 s limit that Vitest sets by itself in the fixture, which has no config.
+ */
 function pairedTest(marks: string): string {
   return [
     'import { randomUUID } from "node:crypto";',
@@ -77,7 +81,7 @@ function pairedTest(marks: string): string {
     "  } finally {",
     "    rmSync(running);",
     "  }",
-    "}, 60_000);",
+    "}, 0);",
     "",
   ].join("\n");
 }

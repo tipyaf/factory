@@ -244,7 +244,7 @@ describe("REQ-050/S-1 fx red-check prints the problems the pre-check refuses", (
       expect(printed[0]).toContain("missingName");
       expect(result.stdout + result.stderr).not.toContain("TS2307");
     }, PRECHECK_CONFIG);
-  }, 300_000);
+  });
 
   it("REQ-050/S-1/AC-2 a clean red, whose only tsc error is the missing predicted module, exits 0 and prints nothing", async () => {
     await withStoryRepo(async (repo) => {
@@ -254,7 +254,7 @@ describe("REQ-050/S-1 fx red-check prints the problems the pre-check refuses", (
       expect(result.stdout).toBe("");
       expect(result.stderr).toBe("");
     }, PRECHECK_CONFIG);
-  }, 300_000);
+  });
 
   it("REQ-050/S-1/AC-2 no target, a request target, no or a relative --root and an unknown option exit 2 and name the usage", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "fx-red-check-usage-")));
@@ -292,7 +292,7 @@ describe("REQ-050/S-1 fx red-check --stop-hook", () => {
       expect(printed[1]?.startsWith(TYPE_LINE), printed[1]).toBe(true);
       expect(result.stderr).not.toContain("TS2307");
     }, PRECHECK_CONFIG);
-  }, 300_000);
+  });
 
   it("REQ-050/S-1/AC-3 an active stop hook, input that is not JSON, a usage error, a root without the story and a question exit 0 silently", async () => {
     const other = await realpath(await mkdtemp(join(tmpdir(), "fx-red-check-other-")));
@@ -319,7 +319,7 @@ describe("REQ-050/S-1 fx red-check --stop-hook", () => {
     } finally {
       await rm(other, { recursive: true, force: true });
     }
-  }, 300_000);
+  });
 
   it("REQ-050/S-1/AC-3 a check that throws, on a nested or a redirected .git in the worktree, exits 0 silently", async () => {
     await withStoryRepo(async (repo) => {
@@ -336,7 +336,7 @@ describe("REQ-050/S-1 fx red-check --stop-hook", () => {
       const second = await fxHook(hook, worktree, hookInput(false));
       expect({ code: second.code, stdout: second.stdout, stderr: second.stderr }, "redirected .git").toEqual(silent);
     }, PRECHECK_CONFIG);
-  }, 300_000);
+  });
 });
 
 interface HookEntry {
@@ -382,5 +382,5 @@ describe("REQ-050/S-1 the loop gives the Stop hook to the red run and its fix ru
       expect(verifierCalls).toHaveLength(1);
       for (const call of verifierCalls) expect(settingsOf(call["args"] as string[])).not.toHaveProperty("hooks");
     }, ESLINT_CONFIG);
-  }, 300_000);
+  });
 });

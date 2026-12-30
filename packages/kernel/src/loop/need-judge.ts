@@ -10,7 +10,7 @@ import { readLoopConfig } from "../story/config.ts";
 import { designGoesStale, keptNeed, NEED_ITEM, needFingerprint, needQuestion } from "../story/need.ts";
 import { needVerdictPrompt } from "../story/prompts.ts";
 import { VERDICT_FILE } from "../story/verdict-path.ts";
-import { usagePause } from "./agent.ts";
+import { unfinishedRun, usagePause } from "./agent.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -57,6 +57,8 @@ async function verifyNeed(root: string, request: string, requestText: string, le
   const refused = read.entries
     .filter((entry) => entry.verdict === "refuse")
     .map((entry) => ({ ...problem("VERIFIER_REFUSED", `${entry.id}: ${entry.reason ?? ""}`, 1), path: requestPath }));
+  const [unfinished] = unfinishedRun(run);
+  if (unfinished !== undefined) return invalid(`the verifier did not finish: ${unfinished.message}`, verdictFile);
   return { kind: "verdict", problems: refused, runId: run.runId };
 }
 

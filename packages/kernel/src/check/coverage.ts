@@ -80,7 +80,7 @@ const REGEX_KEYWORDS = new Set([
 ]);
 
 /** Whether a `/` after the code ending at index `last` (-1 when none) starts a regex literal rather than a division. */
-function startsRegex(source: string, last: number): boolean {
+export function startsRegex(source: string, last: number): boolean {
   if (last < 0) return true;
   const c = source.charAt(last);
   if (/[A-Za-z0-9_$]/.test(c)) {
@@ -91,7 +91,7 @@ function startsRegex(source: string, last: number): boolean {
 }
 
 /** Index after the regex literal starting at `start` (a `/`): to its closing `/` and flags, or to the end of the line. */
-function regexEnd(source: string, start: number): number {
+export function regexEnd(source: string, start: number): number {
   let i = start + 1;
   let inClass = false;
   while (i < source.length && source.charAt(i) !== "\n") {

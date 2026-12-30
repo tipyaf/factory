@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, RED_TEST_FILE, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { CUT, fakeClaude, fx, jsonLines, PROJECT_FILES, RED_TEST_FILE, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const PROJECT = PROJECT_FILES[".factory/project.yaml"] ?? "";
 const ONE_RUN = PROJECT.replace("max_green_runs: 3", "max_green_runs: 1");
@@ -73,5 +73,16 @@ describe("REQ-012/S-4 a stuck story carries its diagnosis", () => {
       expect(verifier).toContain(".fx/diagnosis.yaml");
       expect(verifier).toContain("expected 1 to be 2");
     }, { ".factory/project.yaml": RED_DIAGNOSE });
+  });
+
+  it("REQ-012/S-4/AC-3 the diagnosis of a run that did not end is not recorded", async () => {
+    await withStoryRepo(async (repo) => {
+      await redDone(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-green"), [HALF_WRONG, { ...DIAGNOSIS, ...CUT }]);
+      const result = await fx(["story", "green", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(1);
+      expect(await fake.prompts()).toHaveLength(2);
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "defect", kind: "stuck", diagnosis: null });
+    }, { ".factory/project.yaml": DIAGNOSE });
   });
 });

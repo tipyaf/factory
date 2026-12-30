@@ -7,5 +7,8 @@ export default defineConfig({
     allowOnly: false,
     passWithNoTests: true,
     reporters: ["verbose"],
+    // No limit per test or per hook, as in the integration tests (ADR-0076).
+    testTimeout: 0,
+    hookTimeout: 0,
   },
 });

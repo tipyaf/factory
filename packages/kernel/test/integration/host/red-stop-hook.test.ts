@@ -135,7 +135,7 @@ describe.runIf(process.platform === "darwin")("REQ-050/S-1 the Stop hook of the 
       // Claude Code may put its own words before the first line on the same line: count the problems, they are exactly the expected ones.
       expect((feedback ?? "").match(/- RED_[A-Z]+ /g)?.length).toBe(expected.length);
     });
-  }, 900_000);
+  });
 
   it("REQ-050/S-1/AC-5 ends at the first stop, with no extra request, when the pre-check finds no problem", async () => {
     await session(CLEAN_SOURCES, ({ model, expected, output }) => {
@@ -143,5 +143,5 @@ describe.runIf(process.platform === "darwin")("REQ-050/S-1 the Stop hook of the 
       expect(model.requests.filter((request) => request.conversation).length, output).toBe(2);
       expect(feedbackOf(model)).toBeUndefined();
     });
-  }, 900_000);
+  });
 });

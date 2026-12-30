@@ -50,7 +50,7 @@ describe("REQ-031/S-4 a stray write hidden from git status copies nothing", () =
       expect(await expectFailRecord(repo.root, 1, printed)).toContain("BREAKDOWN_WRITE_SCOPE");
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 
   it("REQ-031/S-4/AC-4 a stray write hidden by a self-ignoring .gitignore or by a commit in the worktree is refused", async () => {
     await withPlannerRepo(async (repo) => {
@@ -74,5 +74,5 @@ describe("REQ-031/S-4 a stray write hidden from git status copies nothing", () =
         await expectCleanedUp(repo);
       }
     });
-  }, 240_000);
+  });
 });

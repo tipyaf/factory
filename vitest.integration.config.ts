@@ -24,7 +24,9 @@ export default defineConfig({
     allowOnly: false,
     passWithNoTests: true,
     reporters: ["verbose"],
-    testTimeout: 180_000,
-    hookTimeout: 60_000,
+    // No limit per test or per hook (0 starts no timer): a run is stopped for a named cause, never for its duration
+    // (ADR-0076). A test or a hook writes no limit of its own; all four integration configs take these two values.
+    testTimeout: 0,
+    hookTimeout: 0,
   },
 });
