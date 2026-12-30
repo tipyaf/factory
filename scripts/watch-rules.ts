@@ -17,8 +17,8 @@ export interface Look {
   /** `null` when the processes could not be read. */
   readonly tree: readonly Sample[] | null;
   readonly outputBytes: number;
-  /** From the progress file; `null` without one. */
-  readonly testsEnded: number | null;
+  /** Tests and test files that ended, from the progress file; `null` without one. */
+  readonly ended: number | null;
 }
 
 export type Sign = "test ended" | "output" | "new process" | "cpu" | "disk wait";
@@ -31,7 +31,8 @@ export interface Judged {
 /** `before.tree` is the last tree that was read. A failed reading is UNKNOWN, never a sign that nothing moves. */
 export function judge(before: Look, now: Look, cpuFloorMs: number): Judged {
   const signs: Sign[] = [];
-  if (now.testsEnded !== null && now.testsEnded > (before.testsEnded ?? 0)) signs.push("test ended");
+  // Any change counts: a second test run of the same command starts again at 0.
+  if (now.ended !== null && now.ended !== (before.ended ?? 0)) signs.push("test ended");
   if (now.outputBytes > before.outputBytes) signs.push("output");
   if (now.tree !== null && before.tree !== null) {
     const old = new Map(before.tree.map((row) => [`${String(row.pid)} ${row.start}`, row.cpuMs]));
@@ -53,23 +54,28 @@ export function judge(before: Look, now: Look, cpuFloorMs: number): Judged {
 export interface Counts {
   /** Looks in a row without any sign. */
   readonly still: number;
-  /** Looks in a row where the CPU was used and nothing ended. */
+  /** Looks in a row in which no test ended; without a progress file, looks with CPU used and no output. */
   readonly busy: number;
 }
 
-/** An UNKNOWN look neither counts nor starts again. Without a progress file, output is what shows that something ended. */
+/**
+ * An UNKNOWN look neither counts nor starts again. With a progress file only a test or a test file that ends starts the
+ * count of `busy` again: no output, new process or idle CPU does. Without one, output is what shows that something ended.
+ */
 export function count(counts: Counts, judged: Judged, hasProgress: boolean): Counts {
   const ended = judged.signs.includes(hasProgress ? "test ended" : "output");
   if (judged.verdict === "UNKNOWN") return counts;
   return {
     still: judged.verdict === "STILL" ? counts.still + 1 : 0,
-    busy: !ended && judged.signs.includes("cpu") ? counts.busy + 1 : 0,
+    busy: !ended && (hasProgress || judged.signs.includes("cpu")) ? counts.busy + 1 : 0,
   };
 }
 
 export interface Proofs {
   /** The process that reads the result of the run; `undefined` for a run that was detached on purpose. */
   readonly owner: { readonly pid: number; readonly start: string } | undefined;
+  /** The state of the owner as `ps` or `/proc` gives it; `undefined` when it was not read. */
+  readonly ownerState: string | undefined;
   /** `null` when the processes could not be read: nothing is proven then. */
   readonly table: readonly { readonly pid: number; readonly start: string }[] | null;
   /** `now` is `null` when the ref could not be read. */
@@ -89,8 +95,11 @@ export interface Cause {
  * person's judgement.
  */
 export function stopCause(proofs: Proofs): Cause | undefined {
-  const { owner, table, ref, disks, diskFloorMb } = proofs;
-  if (owner !== undefined && table !== null && !table.some((row) => row.pid === owner.pid && row.start === owner.start)) {
+  const { owner, ownerState, table, ref, disks, diskFloorMb } = proofs;
+  // An owner that ended stays in the table, in state Z, until its parent reads its exit code.
+  const there = (table: NonNullable<Proofs["table"]>, pid: number, start: string): boolean =>
+    ownerState?.startsWith("Z") !== true && table.some((row) => row.pid === pid && row.start === start);
+  if (owner !== undefined && table !== null && !there(table, owner.pid, owner.start)) {
     return { cause: "lost", fact: `the owner ${String(owner.pid)} is gone` };
   }
   if (ref !== undefined && ref.now !== null && ref.now !== ref.atStart) {

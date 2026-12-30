@@ -5,15 +5,20 @@
  *   node scripts/watch-run.ts (--owner <pid> | --no-owner) [--ref <ref>] [--record <file>] [settings] -- <command> [args]
  *
  * Settings, with their values when not given: --interval-s 60 (time between two looks), --still-looks 5 (looks without
- * any sign before "NO PROGRESS"), --busy-looks 30 (looks with CPU and nothing ending before "BUSY, NO TEST ENDS"),
- * --cpu-floor-s 1 (CPU time between two looks that counts as a sign), --disk-floor-mb 1024.
+ * any sign before "NO PROGRESS"), --busy-looks 30 (with a progress file: looks in which no test ends before
+ * "NO TEST ENDS"; without one: looks with CPU and no output before "BUSY, NO TEST ENDS"), --cpu-floor-s 1 (CPU time
+ * between two looks that counts as a sign), --disk-floor-mb 1024.
  * The facts of a run that does not move, and every stop, are added to the record file, one JSON value a line.
- * Ends with the command's exit code, or 3 when the watcher stopped it.
+ * A record that cannot be written is said on stderr and changes nothing else.
+ * Ends with the command's exit code, 3 when the watcher stopped it for a cause, 128 and the signal when the watcher
+ * received one, or 2 for a wrong usage; then only once its reader has every byte, or on a signal.
  */
 import { execFile, spawn } from "node:child_process";
-import { appendFile, readdir, readFile, readlink, rm, statfs } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import { access, appendFile, readdir, readFile, readlink, rm, stat, statfs } from "node:fs/promises";
 import { constants, loadavg, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 import { endProcessGroup, readProcesses } from "../packages/kernel/src/engine/process.ts";
@@ -25,6 +30,10 @@ const USAGE = 2;
 /** As for the process table of the kernel: a reading that fails is UNKNOWN, it stops nothing. */
 const READING_MS = 2000;
 const DRAIN_MS = 200;
+/** As in engine/process.ts: how often the process table is read at least, and how long a stop insists. */
+const TABLE_MS = 10_000;
+const SWEEP_MS = 5000;
+const POLL_MS = 50;
 
 const run = promisify(execFile);
 const text = (program: string, args: readonly string[], timeout = 0): Promise<string> =>
@@ -38,24 +47,38 @@ function usage(message: string): never {
   process.exit(USAGE);
 }
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    owner: { type: "string" },
-    "no-owner": { type: "boolean" },
-    ref: { type: "string" },
-    record: { type: "string" },
-    "interval-s": { type: "string", default: "60" },
-    "still-looks": { type: "string", default: "5" },
-    "busy-looks": { type: "string", default: "30" },
-    "cpu-floor-s": { type: "string", default: "1" },
-    "disk-floor-mb": { type: "string", default: "1024" },
-  },
-});
+function options() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        owner: { type: "string" },
+        "no-owner": { type: "boolean" },
+        ref: { type: "string" },
+        record: { type: "string" },
+        "interval-s": { type: "string", default: "60" },
+        "still-looks": { type: "string", default: "5" },
+        "busy-looks": { type: "string", default: "30" },
+        "cpu-floor-s": { type: "string", default: "1" },
+        "disk-floor-mb": { type: "string", default: "1024" },
+      },
+    });
+  } catch (error) {
+    return usage((error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "");
+  }
+}
 
-function setting(name: "interval-s" | "still-looks" | "busy-looks" | "cpu-floor-s" | "disk-floor-mb"): number {
+const { values, positionals } = options();
+
+/** The upper bounds: a timer holds no more than 24 days, and a count of looks past a million is never reached. */
+const BOUNDS = { "interval-s": 86_400, "still-looks": 1_000_000, "busy-looks": 1_000_000, "cpu-floor-s": 86_400, "disk-floor-mb": Number.MAX_SAFE_INTEGER };
+
+function setting(name: keyof typeof BOUNDS): number {
   const value = Number(values[name]);
-  if (!(value > 0)) usage(`--${name} takes a number above 0`);
+  const whole = name.endsWith("-looks");
+  if (!(value > 0 && value <= BOUNDS[name]) || (whole && !Number.isInteger(value))) {
+    usage(`--${name} takes a ${whole ? "whole number" : "number"} above 0 and at most ${String(BOUNDS[name])}`);
+  }
   return value;
 }
 
@@ -71,7 +94,7 @@ const settings = {
 };
 
 async function commitOf(ref: string): Promise<string | null> {
-  return run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then((done) => done.stdout.trim(), () => null);
+  return run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { timeout: READING_MS }).then((done) => done.stdout.trim(), () => null);
 }
 
 async function ownerRow(pid: string): Promise<ProcessRow> {
@@ -83,8 +106,21 @@ const owner = values.owner === undefined ? undefined : await ownerRow(values.own
 const refName = values.ref;
 const refAtStart = refName === undefined ? undefined : ((await commitOf(refName)) ?? usage(`--ref ${refName} names no commit`));
 const commit = await commitOf("HEAD");
-const record = values.record ?? join(tmpdir(), `fx-watch-${String(process.pid)}.jsonl`);
-const progressFile = join(tmpdir(), `fx-watch-progress-${String(process.pid)}.json`);
+const record = resolve(values.record ?? join(tmpdir(), `fx-watch-${String(process.pid)}.jsonl`));
+
+/** Refuses, before the command starts, a record that can be seen not to take an entry. */
+async function checkRecord(): Promise<void> {
+  const there = await stat(record).catch(() => undefined);
+  const folder = await stat(dirname(record)).then((found) => found.isDirectory(), () => false);
+  const writable = await access(there === undefined ? dirname(record) : record, fsConstants.W_OK).then(() => true, () => false);
+  if (!writable || (there === undefined ? !folder : there.isDirectory())) usage(`--record ${record} cannot be written`);
+}
+
+await checkRecord();
+/** Never the name of an earlier run: a watcher that was killed leaves its file behind. */
+const progressFile = join(tmpdir(), `fx-watch-progress-${String(process.pid)}-${randomUUID()}.json`);
+/** Kept from the start: the folder of the command may be removed while it runs. */
+const here = process.cwd();
 
 interface Progress {
   readonly filesTotal: number;
@@ -94,13 +130,19 @@ interface Progress {
 }
 
 async function progress(): Promise<Progress | null> {
-  return readFile(progressFile, "utf8").then((body) => JSON.parse(body) as Progress, () => null);
+  return readFile(progressFile, "utf8").then((body) => JSON.parse(body) as Progress).catch(() => null);
 }
 
 const say = (message: string): void => void process.stderr.write(`[watch] ${new Date().toISOString()} ${message}\n`);
 
-const note = (entry: Readonly<Record<string, unknown>>): Promise<void> =>
-  appendFile(record, `${JSON.stringify({ time: new Date().toISOString(), commit, ...entry })}\n`, { mode: 0o600 });
+/** Never fails: a record that cannot be written is said, and nothing else depends on it. */
+async function note(entry: Readonly<Record<string, unknown>> & { readonly kind: string }): Promise<void> {
+  try {
+    await appendFile(record, `${JSON.stringify({ time: new Date().toISOString(), commit, ...entry })}\n`, { mode: 0o600 });
+  } catch (error) {
+    say(`${entry.kind} not recorded in ${record}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 async function states(pids: readonly number[]): Promise<Map<number, { state: string; cpuMs: number }> | null> {
   if (process.platform !== "linux") {
@@ -116,7 +158,7 @@ async function freeMb(path: string): Promise<{ path: string; freeMb: number | nu
   return { path, freeMb: free };
 }
 
-const disks = (): Promise<{ path: string; freeMb: number | null }[]> => Promise.all([process.cwd(), tmpdir()].map(freeMb));
+const disks = (): Promise<{ path: string; freeMb: number | null }[]> => Promise.all([here, tmpdir()].map(freeMb));
 
 /** What each process does or waits for. A network wait shows here as an open socket. */
 async function waits(rows: readonly ProcessRow[]): Promise<Record<string, unknown>> {
@@ -171,6 +213,7 @@ child.stderr.on("data", through(process.stderr));
 
 const ended = new AbortController();
 let code: number | undefined;
+let exited = false;
 const over = new Promise<void>((resolve) => {
   const finish = (result: number): void => {
     code = result;
@@ -183,6 +226,7 @@ const over = new Promise<void>((resolve) => {
   });
   // The command is over when its process exits: what it left behind may hold the pipes for ever.
   child.on("exit", (exit, signal) => {
+    exited = true;
     const result = exit ?? (signal === null ? 1 : 128 + constants.signals[signal]);
     setTimeout(() => {
       setImmediate(() => {
@@ -192,44 +236,113 @@ const over = new Promise<void>((resolve) => {
   });
 });
 
+/** Every process seen, by pid and start: a group whose leader has ended is still of the run. */
 let known: ProcessRow[] = [];
 let gathering: Promise<void> | undefined;
 let stopping: Promise<never> | undefined;
 
+const selfIn = (table: readonly ProcessRow[]): { pid: number; pgid: number } => ({
+  pid: process.pid,
+  pgid: table.find((row) => row.pid === process.pid)?.pgid ?? process.pid,
+});
+
+/** One reading of the process table, and the processes of the run in it (the rule of `execute` in engine/process.ts). */
+async function readRun(): Promise<{ table: ProcessRow[]; rows: ProcessRow[] } | null> {
+  // Taken before the reading: a command that ends during it is still the parent in that table.
+  const engine = exited ? null : (child.pid ?? null);
+  const table = await readProcesses();
+  if (table === null) return null;
+  const rows = runTree({ table, known, engine, self: selfIn(table) });
+  known = [...new Map([...known, ...rows].map((row) => [`${String(row.pid)} ${row.start}`, row])).values()];
+  return { table, rows };
+}
+
+/** SIGKILL to every process of the run, until none is left. Says what may stay, `null` when nothing does. */
+async function endProcesses(): Promise<string | null> {
+  const deadline = performance.now() + SWEEP_MS;
+  for (;;) {
+    const found = await readRun();
+    if (found === null) {
+      // Without the table no start time can be checked: only the group of a command that still runs is surely its own.
+      if (child.pid !== undefined && !exited) await endProcessGroup(child.pid);
+      return "the processes could not be read: some of the run may stay";
+    }
+    // The watcher's own readers (`ps`, `git`) are its children too and are not of the run.
+    const table = found.table.filter((row) => row.ppid !== process.pid || row.pid === child.pid);
+    const rows = toEnd({ table, known, self: selfIn(found.table) });
+    const read = await states(rows.map((row) => row.pid));
+    const left = read === null ? rows : rows.filter((row) => read.get(row.pid)?.state.startsWith("Z") === false);
+    if (left.length === 0) return null;
+    for (const row of left) {
+      try {
+        process.kill(row.pid, "SIGKILL");
+      } catch {
+        // Gone already.
+      }
+    }
+    if (performance.now() >= deadline) return `processes still there: ${left.map((row) => String(row.pid)).join(", ")}`;
+    await sleep(POLL_MS);
+  }
+}
+
+/** Set while the watcher only waits for its reader; a signal then ends that wait. */
+let flushing = false;
+
+/** Ends once the reader has every byte of the command: `process.exit` drops what the pipe has not taken yet. */
 async function quit(result: number): Promise<never> {
-  await rm(progressFile, { force: true });
+  for (const file of [progressFile, `${progressFile}.part`]) await rm(file, { force: true }).catch(() => undefined);
+  // What the command left behind may write for ever, and that is not waited for.
+  child.stdout.destroy();
+  child.stderr.destroy();
+  flushing = true;
+  await Promise.all(
+    [process.stdout, process.stderr].map(
+      (stream) =>
+        new Promise<void>((done) => {
+          stream.once("error", () => {
+            done();
+          });
+          stream.write("", () => {
+            done();
+          });
+        }),
+    ),
+  );
   process.exit(result);
 }
 
-/** Ends the whole tree of the run, leaves a record of why, then ends the watcher. */
+/**
+ * Ends the whole tree of the run, then says why and records it, then ends the watcher. The processes come first: nothing
+ * that can fail or wait stands before their end (ADR-0076).
+ */
 function stop(cause: string, fact: string, result: number): Promise<never> {
   stopping ??= (async () => {
+    const left = await endProcesses();
     say(`STOPPED (${cause}): ${fact}`);
-    await note({ kind: "stop", cause, fact, test: (await progress())?.running ?? null, record });
-    const table = await readProcesses();
-    if (table !== null) {
-      const pgid = table.find((row) => row.pid === process.pid)?.pgid ?? process.pid;
-      for (const row of toEnd({ table, known, self: { pid: process.pid, pgid } })) {
-        try {
-          process.kill(row.pid, "SIGKILL");
-        } catch {
-          // Gone already.
-        }
-      }
-    }
-    if (child.pid !== undefined && !(await endProcessGroup(child.pid))) say(`processes of group ${String(child.pid)} are still there`);
+    if (left !== null) say(left);
+    await note({ kind: "stop", cause, fact, left, test: (await progress())?.running ?? null, record });
+    // What the command wrote before its end is read first; a command that cannot die is not waited for.
+    await Promise.race([over, sleep(SWEEP_MS)]);
     return quit(result);
   })();
   return stopping;
 }
 
 for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  process.on(name, () => void stop("signal", `the watcher received ${name}`, 128 + constants.signals[name]));
+  process.on(name, () => {
+    const result = 128 + constants.signals[name];
+    if (flushing) void endProcesses().then(() => process.exit(result));
+    else void stop("signal", `the watcher received ${name}`, result);
+  });
 }
 
 say(`watching ${[command, ...args].join(" ")} (pid ${String(child.pid)}), record ${record}`);
-let before: Look = { tree: [], outputBytes: 0, testsEnded: null };
+// Read between two looks too, as the kernel does: what is seen once stays of the run.
+child.on("spawn", () => void readRun());
+setInterval(() => void readRun(), TABLE_MS);
+let before: Look = { tree: [], outputBytes: 0, ended: null };
 let counts: Counts = { still: 0, busy: 0 };
+let done: Progress | null = null;
 
 /** Read through a call: the run may end during any wait. */
 const isOver = (): boolean => ended.signal.aborted;
@@ -237,36 +350,41 @@ const isOver = (): boolean => ended.signal.aborted;
 for (;;) {
   await sleep(settings.intervalMs, undefined, { signal: ended.signal }).catch(() => undefined);
   if (isOver()) break;
-  const table = await readProcesses();
-  if (table !== null) {
-    const pgid = table.find((row) => row.pid === process.pid)?.pgid ?? process.pid;
-    known = runTree({ table, known, engine: child.pid ?? null, self: { pid: process.pid, pgid } });
-  }
-  const read = table === null ? null : await states(known.map((row) => row.pid));
-  const tree = read === null ? null : known.flatMap((row) => {
-    const found = read.get(row.pid);
-    return found === undefined ? [] : [{ pid: row.pid, start: row.start, ...found }];
+  const found = await readRun();
+  const rows = found?.rows ?? [];
+  const pids = rows.map((row) => row.pid);
+  const read = found === null ? null : await states(owner === undefined ? pids : [...pids, owner.pid]);
+  const tree = read === null ? null : rows.flatMap((row) => {
+    const state = read.get(row.pid);
+    return state === undefined ? [] : [{ pid: row.pid, start: row.start, ...state }];
   });
-  const done = await progress();
-  const now: Look = { tree, outputBytes, testsEnded: done?.testsEnded ?? null };
+  // A reading that fails keeps what the last one said.
+  done = (await progress()) ?? done;
+  const now: Look = { tree, outputBytes, ended: done === null ? null : done.testsEnded + done.filesDone };
   const judged = judge(before, now, settings.cpuFloorMs);
   before = { ...now, tree: tree ?? before.tree };
   counts = count(counts, judged, done !== null);
   const files = done === null ? "" : `, ${String(done.filesDone)}/${String(done.filesTotal)} files`;
   say(`${judged.verdict}${judged.signs.length > 0 ? ` (${judged.signs.join(", ")})` : ""}${files}`);
 
-  const alert = counts.still === settings.stillLooks ? "NO PROGRESS" : counts.busy === settings.busyLooks ? "BUSY, NO TEST ENDS" : undefined;
+  const noEnd = done === null ? "BUSY, NO TEST ENDS" : "NO TEST ENDS";
+  const alert = counts.still === settings.stillLooks ? "NO PROGRESS" : counts.busy === settings.busyLooks ? noEnd : undefined;
   if (alert !== undefined && gathering === undefined) {
     say(`${alert}: the run goes on, its facts are added to ${record}`);
-    const rows = known;
-    gathering = facts(rows, tree ?? []).then((found) => note({ kind: alert, ...found })).finally(() => {
-      gathering = undefined;
-    });
+    gathering = facts(rows, tree ?? [])
+      .then((gathered) => note({ kind: alert, ...gathered }))
+      .catch((error: unknown) => {
+        say(`${alert}: the facts were not gathered: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .finally(() => {
+        gathering = undefined;
+      });
   }
 
   const cause = stopCause({
     owner,
-    table,
+    ownerState: owner === undefined ? undefined : read?.get(owner.pid)?.state,
+    table: found?.table ?? null,
     ref: refName === undefined || refAtStart === undefined ? undefined : { name: refName, atStart: refAtStart, now: await commitOf(refName) },
     disks: await disks(),
     diskFloorMb: settings.diskFloorMb,
@@ -276,6 +394,6 @@ for (;;) {
 }
 
 await over;
-await stopping;
 await gathering;
+await stopping;
 await quit(code ?? 1);

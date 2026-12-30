@@ -1,6 +1,6 @@
 # ADR-0076 — A running process is stopped for a cause, never for its duration
 
-- Status: Accepted (user, 2026-12-30), the five causes included. `scripts/watch-run.ts` applies them to a command; the kernel's own runs wait for a later request.
+- Status: Accepted (user, 2026-12-30), the five causes included. `scripts/watch-run.ts` stops a command by itself for three of them (lost, useless result, a nearly full disk); a person judges the rest, and the kernel's own runs wait for a later request.
 - Date: 2026-12-30
 - Need: [UN-49](../bootstrap/04-user-needs.md#user-needs)
 - Builds on: ADR-0043 (flaky tests); the spending caps of ADR-0066 stay as they are
@@ -50,11 +50,29 @@
   starts no other work meanwhile. No output names the test while it hangs: the output of a test command is read once the
   command has ended.
 - `node scripts/watch-run.ts` watches a command that a person or a session starts through it: one line per look, and
-  the facts of a run that does not move, with the test files that were running. A hung test stays until someone reads
-  that report.
+  the facts of a run that does not move, with the test files that a worker had taken and not ended. A hung test stays
+  until someone reads that report.
 - The watcher stops a run by itself for three causes only: its owner is gone, the commit it tests was replaced, the
   free disk is under the floor. "Blocked" on the lock of a dead process has no subject today: every lock of the factory
-  refuses, takes over or gives up by itself. All other cases are reported with their facts and a person judges.
+  refuses, takes over or gives up by itself. Of `danger` it sees the disk only.
+- What it reports, without stopping the run, for a person to judge:
+  - `NO PROGRESS`: `--still-looks` looks in a row without any sign (no test or test file ended, no output, no new
+    process, no CPU above the floor, no process that waits for a disk).
+  - With a progress file (Vitest, through `scripts/watch-reporter.ts`), `NO TEST ENDS`: `--busy-looks` looks in a row in
+    which no test and no test file ended, whatever else the run does. The file stays when the Vitest run of the command
+    is over, so a long step that follows it is reported too.
+  - Without one, `BUSY, NO TEST ENDS`: `--busy-looks` looks in a row with CPU above the floor and no output.
+- Not reported: a command without a progress file, while it prints, or while it starts processes or waits for a disk
+  without using the CPU. It can loop, or grow its memory or its number of processes, in this way without end; only the
+  line of each look shows it.
+- A stop, and a signal to the watcher, end every process of the run that the watcher has seen, and their groups, by the
+  rule of the kernel (`packages/kernel/src/engine/process.ts`). It reads the process table when the command starts, at
+  each look and at least every 10 seconds. A process that left the group of the command, and whose parents all ended
+  between two readings, is never seen and stays. When a process it has seen is still there, or the table cannot be read,
+  the watcher says so and the record holds it.
+- The processes end before anything is written. A record that cannot be written is said on stderr and changes neither a
+  stop nor the result of the command; a record that can be seen to be unusable is refused before the command starts.
+- The watcher ends once its reader has every byte of the output; a signal ends that wait.
 - The runs that the kernel starts itself get the same causes later, under the need UN-49. Until then a person applies the
   table.
 - A command is over when its process exits, even when a process it left behind still holds its output.
@@ -97,7 +115,9 @@ Kept until a later request, or because it is what a test asserts or a wait on so
   - `packages/kernel/test/support`: `review-claude.ts` (20 s for the description), `review-run-cli.ts` (a script is
     killed after the seconds that its caller gives), `schedule-run.ts` and `fake-podman-program.ts` (a fixed number of
     looks).
-  - `scripts/test/integration`: `watch-run.test.ts` (the command it watches ends itself after 30 s).
+  - `scripts/test/integration`: `watch-run.test.ts` (the commands it watches end themselves after 30 s, the processes
+    they leave are `sleep 30`, its test file that hangs while imported gives up after 20 s, and its slow reader starts
+    after 1.5 s).
   - This list is not complete. To find the others:
     `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|poll|sleep|timeout" packages/*/test scripts/test`,
     then read each hit.

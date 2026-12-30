@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -36,8 +36,7 @@ interface Watch {
   readonly record: () => Promise<Record<string, unknown>[]>;
 }
 
-function watch(flags: readonly string[], command: readonly string[]): Watch {
-  const record = join(folder, "record.jsonl");
+function watch(flags: readonly string[], command: readonly string[], record = join(folder, "record.jsonl")): Watch {
   const child = spawn(process.execPath, [WATCHER, "--record", record, "--interval-s", "0.2", ...flags, "--", ...command], { cwd: folder, stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
   let err = "";
@@ -57,6 +56,24 @@ function watch(flags: readonly string[], command: readonly string[]): Watch {
     record: async () => (await readFile(record, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>),
   };
 }
+
+/** Looks until `done` says yes; the watched command of each test ends by itself, so a failure never hangs. */
+const until = async (done: () => boolean | Promise<boolean>, over: () => boolean, what: string): Promise<void> => {
+  while (!(await done())) {
+    if (over()) throw new Error(`ended without ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+const read = (file: string): Promise<string> => readFile(join(folder, file), "utf8").then((body) => body, () => "");
+
+/** Whether the process still runs: one that ended and waits to be reaped does not. */
+const alive = (pid: number): boolean => {
+  try {
+    return !execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+  } catch {
+    return false;
+  }
+};
 
 const gone = async (pid: number): Promise<void> => {
   // Killed, then taken away by its parent or by the system: `kill` throws once the pid is gone.
@@ -116,6 +133,169 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     await watched.said("BUSY, NO TEST ENDS");
     await writeFile(join(folder, "release"), "");
     expect(await watched.exit).toBe(7);
+  });
+
+  /** A record that the start accepts and that cannot be written afterwards: its folder is taken away. */
+  const lostRecord = async (): Promise<{ record: string; remove: () => Promise<void> }> => {
+    await mkdir(join(folder, "records"));
+    return { record: join(folder, "records", "record.jsonl"), remove: () => rm(join(folder, "records"), { recursive: true }) };
+  };
+
+  it("UN-49 it ends the run and says it when the stop cannot be recorded", async () => {
+    const { record, remove } = await lostRecord();
+    const owner = spawn("sleep", ["30"]);
+    const watched = watch(["--owner", String(owner.pid)], fakeRun("wait"), record);
+    const pid = await watched.pid;
+    await remove();
+    owner.kill("SIGKILL");
+    expect(await watched.exit).toBe(3);
+    await gone(pid);
+    await watched.said("not recorded");
+  });
+
+  it("UN-49 it ends the run on a signal when the stop cannot be recorded", async () => {
+    const { record, remove } = await lostRecord();
+    const watched = watch(["--no-owner"], fakeRun("wait"), record);
+    const pid = await watched.pid;
+    await remove();
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    await gone(pid);
+    await watched.said("not recorded");
+  });
+
+  it("UN-49 an alert that cannot be recorded leaves the watcher and the result of the run as they are", async () => {
+    const { record, remove } = await lostRecord();
+    const watched = watch(["--no-owner", "--still-looks", "3", "--cpu-floor-s", "0.15"], fakeRun("wait"), record);
+    await watched.pid;
+    await remove();
+    await watched.said("not recorded");
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
+  });
+
+  it("UN-49 a wrong usage is refused with one line and 2 before the command starts", async () => {
+    const started = join(folder, "started");
+    const mark = [process.execPath, "-e", `require("node:fs").writeFileSync(${JSON.stringify(started)}, "")`];
+    const wrong = [
+      ["--still-look", "3"],
+      ["--still-looks", "2.5"],
+      ["--busy-looks", "1e9"],
+      ["--interval-s", "3000000"],
+      ["--record", join(folder, "missing", "record.jsonl")],
+      ["--record", folder],
+    ];
+    for (const flags of wrong) {
+      const child = spawn(process.execPath, [WATCHER, "--no-owner", ...flags, "--", ...mark], { cwd: folder, stdio: ["ignore", "ignore", "pipe"] });
+      let err = "";
+      child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
+      const [code] = (await once(child, "close")) as [number];
+      expect({ flags, code, lines: err.trim().split("\n").length }).toEqual({ flags, code: 2, lines: 1 });
+    }
+    expect(await readdir(folder)).not.toContain("started");
+  });
+
+  it("UN-49 a slow reader gets every byte of the output", async () => {
+    const child = spawn(process.execPath, [WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", "head", "-c", "5000000", "/dev/zero"], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    let bytes = 0;
+    child.stdout.on("data", (chunk: Buffer) => (bytes += chunk.length));
+    // The reader is busy while the command writes and ends.
+    child.stdout.pause();
+    const closed = once(child, "close");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    child.stdout.resume();
+    expect((await closed)[0]).toBe(0);
+    expect(bytes).toBe(5_000_000);
+  });
+
+  it("UN-49 a reader that closed its pipe does not keep the watcher", async () => {
+    const child = spawn(process.execPath, [WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", "head", "-c", "5000000", "/dev/zero"], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    const exit = once(child, "exit");
+    child.stdout.once("data", () => child.stdout.destroy());
+    expect((await exit)[0]).toBe(0);
+  });
+
+  it("UN-49 a stop ends a process whose group leader and parent ended during the run", async () => {
+    // The command starts a leader in its own session; the leader starts a process that, once both are gone, starts one
+    // more and ends. Each step waits for the test, which waits for two looks of the watcher.
+    const step = (name: string): string =>
+      `const fs = require("node:fs"); const end = Date.now() + 30_000; const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(join(folder, name))}) || Date.now() > end) { clearInterval(t); next(); } }, 20);`;
+    const pidFile = JSON.stringify(join(folder, "left.pid"));
+    const member = `${step("go-spawn")} function next() { const c = require("node:child_process").spawn("sleep", ["30"], { stdio: "ignore" }); fs.writeFileSync(${pidFile}, String(c.pid)); c.unref(); }`;
+    const leader = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(member)}], { stdio: "ignore" }).unref(); ${step("go-leave")} function next() { process.exit(0); }`;
+    const command = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(leader)}], { stdio: "ignore", detached: true }).unref(); console.log(process.pid); setTimeout(() => {}, 30_000);`;
+    const watched = watch(["--no-owner"], [process.execPath, "-e", command]);
+    await watched.pid;
+    let looks = 0;
+    watched.child.stderr?.on("data", (chunk: Buffer) => (looks += chunk.toString().split(/ ADVANCING| STILL| UNKNOWN/).length - 1));
+    const twoLooks = async (): Promise<void> => {
+      const wanted = looks + 2;
+      await until(() => looks >= wanted, () => watched.child.exitCode !== null, "two looks");
+    };
+    await twoLooks();
+    await writeFile(join(folder, "go-leave"), "");
+    await twoLooks();
+    await writeFile(join(folder, "go-spawn"), "");
+    await until(async () => (await read("left.pid")) !== "", () => watched.child.exitCode !== null, "the last process");
+    const left = Number(await read("left.pid"));
+    await twoLooks();
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    const running = alive(left);
+    if (running) process.kill(left, "SIGKILL");
+    expect(running).toBe(false);
+  });
+
+  it("UN-49 an owner that ended and that nobody has reaped is gone", async () => {
+    // The shell becomes `sleep`, which never reads the exit code of its child: killed, the child stays in state Z.
+    const parent = spawn("sh", ["-c", "sleep 30 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] });
+    const [first] = (await once(parent.stdout, "data")) as [Buffer];
+    const owner = Number(String(first));
+    const watched = watch(["--owner", String(owner)], fakeRun("wait"));
+    const pid = await watched.pid;
+    process.kill(owner, "SIGKILL");
+    expect(await watched.exit).toBe(3);
+    await gone(pid);
+    expect(await watched.record()).toMatchObject([{ kind: "stop", cause: "lost" }]);
+    parent.kill("SIGKILL");
+  });
+
+  it("UN-49 it shows the progress of its own run only, and leaves no progress file", async () => {
+    const old = `'{"filesTotal":9,"filesDone":5,"testsEnded":40,"running":["old.test.ts"]}'`;
+    // The shell writes a file under the pid that the watcher then has, as an earlier watcher of that pid would have left it.
+    const script = `echo ${old} > "$TMPDIR/fx-watch-progress-$$.json"; exec "$0" "$1" --no-owner --record "$TMPDIR/record.jsonl" --interval-s 0.2 -- sh -c 'printf %s "$FX_WATCH_PROGRESS" > "$TMPDIR/named"; echo "{}" > "$FX_WATCH_PROGRESS.part"; sleep 1'`;
+    const child = spawn("sh", ["-c", script, process.execPath, WATCHER], { cwd: folder, env: { ...process.env, TMPDIR: folder }, stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
+    expect((await once(child, "close"))[0]).toBe(0);
+    expect(err).not.toContain("files");
+    const named = await read("named");
+    expect(named).not.toBe(join(folder, `fx-watch-progress-${String(child.pid)}.json`));
+    expect((await readdir(folder)).filter((name) => join(folder, name).startsWith(named))).toEqual([]);
+  });
+
+  it("UN-49 a run whose tests do not end is reported while it prints, and a file that ends starts the count again", async () => {
+    const release = JSON.stringify(join(folder, "release"));
+    const body = `const fs = require("node:fs"); const end = Date.now() + 30_000; fs.writeFileSync(process.env.FX_WATCH_PROGRESS, JSON.stringify({ filesTotal: 9, filesDone: 5, testsEnded: 40, running: ["a.test.ts"] })); setInterval(() => { console.log("line"); if (fs.existsSync(${release}) || Date.now() > end) process.exit(Date.now() > end ? 9 : 7); }, 50);`;
+    const watched = watch(["--no-owner", "--busy-looks", "3"], [process.execPath, "-e", body]);
+    await watched.said("NO TEST ENDS");
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
+    expect(await watched.record()).toMatchObject([{ kind: "NO TEST ENDS" }]);
+  });
+
+  it("UN-49 the Vitest reporter names a file that hangs while it is imported", async () => {
+    await writeFile(join(folder, "vitest.config.mjs"), "export default { test: { globals: true } };\n");
+    await writeFile(
+      join(folder, "hung.test.js"),
+      `import { existsSync, writeFileSync } from "node:fs";\nwriteFileSync("imported", "");\nconst end = Date.now() + 20_000;\nwhile (!existsSync("release")) {\n  if (Date.now() > end) throw new Error("never released");\n  await new Promise((resolve) => setTimeout(resolve, 20));\n}\nit("one", () => {});\n`,
+    );
+    const progress = join(folder, "progress.json");
+    const child = spawn(process.execPath, [VITEST, "run", "--root", folder, `--reporter=${REPORTER}`], { cwd: folder, env: { ...process.env, FX_WATCH_PROGRESS: progress }, stdio: "ignore" });
+    const exit = once(child, "exit");
+    await until(async () => (await read("progress.json")).includes("hung.test.js"), () => child.exitCode !== null, "the name of the hung file");
+    await writeFile(join(folder, "release"), "");
+    expect((await exit)[0]).toBe(0);
   });
 
   it("UN-49 the Vitest reporter writes how far a run is", async () => {

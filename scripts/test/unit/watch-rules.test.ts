@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { count, judge, parseStat, parseStates, stopCause, type Look, type Proofs, type Sample } from "../../watch-rules.ts";
 
 const row = (pid: number, cpuMs: number, state = "S"): Sample => ({ pid, start: "s", state, cpuMs });
-const look = (tree: readonly Sample[] | null, outputBytes = 0, testsEnded: number | null = null): Look => ({ tree, outputBytes, testsEnded });
+const look = (tree: readonly Sample[] | null, outputBytes = 0, ended: number | null = null): Look => ({ tree, outputBytes, ended });
 
 describe("UN-49 what a look says", () => {
   it("UN-49 a slow run that writes, uses the CPU, starts a process or waits for a disk is advancing; a silent one is still", () => {
@@ -25,9 +25,25 @@ describe("UN-49 what a look says", () => {
     expect(count({ still: 0, busy: 1 }, judged, true)).toEqual({ still: 0, busy: 2 });
   });
 
+  it("UN-49 a look that moves starts the count of still looks again", () => {
+    const judged = judge(look([row(1, 100)]), look([row(1, 100)], 5), 1000);
+    expect(count({ still: 4, busy: 0 }, judged, false).still).toBe(0);
+  });
+
+  it("UN-49 with a progress file only a test or a test file that ends starts the count of looks without one again", () => {
+    const printing = judge(look([row(1, 0)], 0, 45), look([row(1, 0), row(2, 0)], 10, 45), 1000);
+    expect(count({ still: 0, busy: 1 }, printing, true)).toEqual({ still: 0, busy: 2 });
+    const silent = judge(look([row(1, 0)], 0, 45), look([row(1, 0)], 0, 45), 1000);
+    expect(count({ still: 0, busy: 1 }, silent, true)).toEqual({ still: 1, busy: 2 });
+    // A second test run of the same command counts from 0 again: the change is what moves, not the number.
+    const again = judge(look([row(1, 0)], 0, 45), look([row(1, 0)], 0, 1), 1000);
+    expect(count({ still: 1, busy: 2 }, again, true)).toEqual({ still: 0, busy: 0 });
+  });
+
   it("UN-49 nothing is proven by a reading that failed", () => {
     const proofs: Proofs = {
       owner: { pid: 7, start: "s" },
+      ownerState: undefined,
       table: null,
       ref: { name: "main", atStart: "a", now: null },
       disks: [{ path: "/", freeMb: null }],
@@ -36,6 +52,10 @@ describe("UN-49 what a look says", () => {
     expect(stopCause(proofs)).toBeUndefined();
     // The same pid with another start is another process: the owner is gone.
     expect(stopCause({ ...proofs, table: [{ pid: 7, start: "later" }] })?.cause).toBe("lost");
+    // Ended and not reaped: it is still in the table, and it reads nothing any more.
+    const zombie = { ...proofs, table: [{ pid: 7, start: "s" }] };
+    expect(stopCause(zombie)).toBeUndefined();
+    expect(stopCause({ ...zombie, ownerState: "Z+" })?.cause).toBe("lost");
   });
 
   it("UN-49 the state and the CPU time of ps and of /proc are read", () => {

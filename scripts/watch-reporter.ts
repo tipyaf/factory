@@ -20,7 +20,8 @@ export default class WatchReporter implements Reporter {
     this.write();
   }
 
-  onTestModuleStart(module: TestModule): void {
+  /** A worker has taken the file: it is running before its import, which may be what hangs. */
+  onTestModuleQueued(module: TestModule): void {
     this.progress.running.add(relative(process.cwd(), module.moduleId));
     this.write();
   }

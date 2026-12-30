@@ -125,6 +125,12 @@ describe("time limits written on a test or a hook", () => {
       "vi.setConfig({ hookTimeout: 5000 });",
       "vi.setConfig({ testTimeout });",
       "vi.setConfig({ retry: 1, hookTimeout });",
+      "vi.setConfig({ hookTimeout, retry: 1 });",
+      "vi.setConfig({ testTimeout, retry: 1 });",
+      "vi.setConfig({ retry: 1, testTimeout });",
+      "vi.setConfig({\n  testTimeout,\n  retry: 1,\n});",
+      "vi.setConfig({\n  retry: 1,\n  hookTimeout,\n});",
+      "vi.setConfig({\n  hookTimeout\n});",
     ];
     expect(cases.filter((text) => timeLimitLines(text).length !== 1)).toEqual([]);
     expect(timeLimitLines(source(['it("name", async () => {', "  await run(/[),]/, `${a})`); // ), 5)", "}, 60_000);"]))).toEqual([3]);
