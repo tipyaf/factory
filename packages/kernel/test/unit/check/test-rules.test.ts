@@ -138,7 +138,7 @@ describe("time limits written on a test or a hook", () => {
       "it(`name`, () => { wait(a, b, 60_000); }, );",
       'it.each([1, 2, 3])("name %s", (n) => {});',
       'expect(/x/.test(line, 1, 2)).toBe(true);',
-      "const text = \'it(\"x\", run, 60_000);\';",
+      "const text = 'it(\"x\", run, 60_000);';",
       '// it("x", run, 60_000);',
       'await vi.waitFor(check, { timeout: 5000 });',
       'export default { test: { testTimeout: 0, hookTimeout: 0 } };',
