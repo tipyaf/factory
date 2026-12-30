@@ -75,6 +75,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0069](ADR-0069-session-context-guard.md) | Session context guard: compact at 35-45 %, hand off and clear at 55 %, stop at 60 % (project hook) | Accepted |
 | [0070](ADR-0070-kernel-agent-context-management.md) | Kernel agent context management (ADR-0069's rule for the agents the kernel runs: working window, measure first, hard stop in enforce, bounded tuning) | Accepted |
 | [0071](ADR-0071-factory-box-linux-sandbox.md) | The factory box: a Linux sandbox machine, local or remote | Accepted with amendments (design agreed with the user on 2026-12-15; the spike of the same day confirmed it on a Mac and amended it, see "Amendments from the spike") |
+| [0075](ADR-0075-component-library.md) | The component library: atoms, at most ten molecules, and entry rules (UN-15) | Accepted (2026-12-30) |
 
 ## Open (proposed, not decided)
 | ADR | Subject | Status |

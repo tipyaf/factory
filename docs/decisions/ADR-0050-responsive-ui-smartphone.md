@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Amended by: ADR-0061
+- Amended: 2026-12-30 (checked widths, one threshold, what "phone" means in W4; below)
 
 ## Context
 The factory UI (ADR-0049) must also be usable on a smartphone, not only on a desktop screen. This is about the factory's own UI; acceptance of mobile apps built for projects stays an open decision.
@@ -21,3 +22,9 @@ The factory UI (ADR-0049) must also be usable on a smartphone, not only on a des
 ## Consequences
 - Every screen is designed narrow-first for the phone-supported tasks above; the design system defines the breakpoints, touch sizes and the three layouts.
 - Mockups of new factory screens show the narrow layout next to the wide one.
+
+## Amendments
+- Amendment 2026-12-30 (decided by the user: one code for several displays, "desktop, mobile, tablette"; the width is the orchestrator's correction of the same day):
+  - **Four checked widths: 390, 768, 1024 and 1440 px.** 768 px is a tablet held upright and the first width of the medium layout; no check covered it. This replaces "three widths" above, and applies wherever a document names the three.
+  - **One threshold between narrow and medium: 768 px**, as decided above. No other width switches the layout. A piece may still arrange its own content by the room it has (container queries): the mockups of lot 4.1 needed it for the strip of eight steps, which breaks words when it has less than 840 px.
+  - **"Phone" means the display, not remote access.** In W4 the page is reached on the user's Mac only. What this ADR and ADR-0061 say a person can do on a phone describes the screens; reaching the factory from a phone is not planned in W4.
