@@ -103,38 +103,3 @@ describe("preflight block checker", () => {
     expect(messages(checkPreflight(block({ lines: [...S1_STEPS.map(stepLine), "step npx pass"] }), { head: A }))).toEqual([]);
   });
 });
-
-describe("the machine before a preflight that starts tests", () => {
-  const { lidClosed, powerState, sleepRisk } = checker;
-  const lid = (state: string): string => `    |   "AppleClamshellCausesSleep" = No\n    |   "AppleClamshellState" = ${state}\n`;
-  const power = (source: string, percent: number): string => `Now drawing from '${source}'\n -InternalBattery-0 (id=1)\t${String(percent)}%; discharging; present: true\n`;
-  const onBattery = (percent: number) => ({ onBattery: true, percent });
-  const onMains = { onBattery: false, percent: 100 };
-
-  it("reads the lid and the power, and nothing from an answer it does not know", () => {
-    expect(lidClosed(lid("Yes"))).toBe(true);
-    expect(lidClosed(lid("No"))).toBe(false);
-    expect(lidClosed("")).toBeUndefined();
-    expect(powerState(power("Battery Power", 45))).toEqual(onBattery(45));
-    expect(powerState(power("AC Power", 100))).toEqual(onMains);
-    expect(powerState("Now drawing from 'AC Power'\n")).toEqual({ onBattery: false, percent: undefined });
-    expect(powerState("")).toBeUndefined();
-  });
-
-  it("refuses a battery with the lid closed or below 50 %", () => {
-    expect(sleepRisk(true, onBattery(100))).toEqual({ refusal: expect.stringContaining("lid") as unknown });
-    expect(sleepRisk(false, onBattery(49))).toEqual({ refusal: expect.stringContaining("49 %") as unknown });
-    expect(sleepRisk(undefined, onBattery(10))).toEqual({ refusal: expect.stringContaining("10 %") as unknown });
-  });
-
-  it("only warns for a closed lid on mains power", () => {
-    expect(sleepRisk(true, onMains)).toEqual({ warning: expect.stringContaining("lid") as unknown });
-  });
-
-  it("says nothing of an open lid at 50 % or more, of a desktop Mac, or of an unreadable answer", () => {
-    expect(sleepRisk(false, onBattery(50))).toBeUndefined();
-    expect(sleepRisk(false, { onBattery: false, percent: 3 })).toBeUndefined();
-    expect(sleepRisk(undefined, { onBattery: false, percent: undefined })).toBeUndefined();
-    expect(sleepRisk(true, undefined)).toBeUndefined();
-  });
-});

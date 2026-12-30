@@ -93,20 +93,7 @@ function fixture(mainFiles: Readonly<Record<string, string>> = {}): Fixture {
   return { parent, clone };
 }
 
-/** A folder with `ioreg` and `pmset` that answer for a chosen lid and power, so that the machine that runs these tests has no say. */
-function machine(lid: "Yes" | "No" = "No", power = "AC Power", percent = 100): string {
-  const bin = mkdtempSync(join(tmpdir(), "preflight-machine-"));
-  dirs.push(bin);
-  const answers = { ioreg: `"AppleClamshellState" = ${lid}`, pmset: `Now drawing from '${power}'\n -InternalBattery-0\t${String(percent)}%;` };
-  for (const [tool, answer] of Object.entries(answers)) writeFileSync(join(bin, tool), `#!/bin/sh\ncat <<'END'\n${answer.replaceAll("\\n", "\n")}\nEND\n`, { mode: 0o755 });
-  return bin;
-}
-
-function onMachine(bin: string): Readonly<Record<string, string>> {
-  return { PATH: `${bin}:${process.env["PATH"] ?? ""}` };
-}
-
-function preflight(clone: string, env: Readonly<Record<string, string>> = onMachine(machine())): Promise<RunResult> {
+function preflight(clone: string, env: Readonly<Record<string, string>> = {}): Promise<RunResult> {
   return run(PREFLIGHT, [], clone, env);
 }
 
@@ -157,18 +144,6 @@ describe("scripts/preflight.sh", () => {
     expect(refused.stdout).toContain(`head is ${head}, expected ${base}`);
   });
 
-  it("on macOS, starts no step and prints no block on a battery with the lid closed, and only warns on mains power", async () => {
-    const { clone } = fixture();
-    const closed = await preflight(clone, onMachine(machine("Yes", "Battery Power")));
-    expect(closed.code).toBe(mac ? 1 : 0);
-    expect(closed.stdout === "").toBe(mac);
-    expect(/^preflight: refused: .*lid/.test(closed.stderr)).toBe(mac);
-    const mains = await preflight(clone, onMachine(machine("Yes")));
-    expect(mains.code).toBe(0);
-    expect(/^preflight: warning: .*lid/m.test(mains.stderr)).toBe(mac);
-    expect(mains.stdout).toMatch(/^result pass$/m);
-  });
-
   it("gives the counts of the macOS tests, and fails the step when the command passed without running a test", async () => {
     const { clone } = fixture();
     expect(stepLine((await preflight(clone)).stdout, "test-macos")).toBe(mac ? "step test-macos pass pnpm test:macos exit 0, 2 test files and 5 tests passed" : "step test-macos skip not macOS");
@@ -200,8 +175,7 @@ describe("scripts/preflight.sh", () => {
     const code = ["typecheck", "lint", "unused", "sast", "test-linux", ...(mac ? ["test-macos"] : []), "flaky", "shellcheck", "npx"];
 
     commit(clone, { "docs/a.md": "text\n" }, "a document");
-    // A change of documents starts no test run, so the state of the machine does not matter.
-    const document = await preflight(clone, onMachine(machine("Yes", "Battery Power", 5)));
+    const document = await preflight(clone);
     expect(document.stdout).toMatch(/^step scope pass document docs\/a\.md: /m);
     expect(skipped(document.stdout)).toEqual(code);
     expect(document.code).toBe(0);

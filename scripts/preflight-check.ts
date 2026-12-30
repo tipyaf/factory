@@ -85,38 +85,6 @@ export function skipAllowed({ name, detail }: BlockStep, platform: string | unde
   return SKIP_DETAILS[name] === detail;
 }
 
-export interface PowerState {
-  readonly onBattery: boolean;
-  readonly percent: number | undefined;
-}
-
-export type SleepRisk = { readonly refusal: string } | { readonly warning: string };
-
-/** The lid as `ioreg -r -k AppleClamshellState` gives it; undefined on a Mac without a lid. Pure. */
-export function lidClosed(text: string): boolean | undefined {
-  const state = /"AppleClamshellState" = (Yes|No)\b/.exec(text)?.[1];
-  return state === undefined ? undefined : state === "Yes";
-}
-
-/** The power as `pmset -g batt` gives it, or undefined when it does not say. Pure. */
-export function powerState(text: string): PowerState | undefined {
-  const source = /Now drawing from '(AC|Battery) Power'/.exec(text)?.[1];
-  if (source === undefined) return undefined;
-  const percent = /\b(\d+)%/.exec(text)?.[1];
-  return { onBattery: source === "Battery", percent: percent === undefined ? undefined : Number(percent) };
-}
-
-/** Why a long test run would be cut by sleep: `caffeinate -i` does not keep awake a Mac with its lid closed on battery. Pure. */
-export function sleepRisk(closed: boolean | undefined, power: PowerState | undefined): SleepRisk | undefined {
-  if (power === undefined) return undefined;
-  if (!power.onBattery) {
-    return closed === true ? { warning: "the lid is closed: the Mac stays awake only with an external display on mains power" } : undefined;
-  }
-  if (closed === true) return { refusal: "the lid is closed and the Mac is on battery, so it would sleep during the tests: open the lid or plug it in" };
-  const { percent } = power;
-  return percent !== undefined && percent < 50 ? { refusal: `the battery is at ${String(percent)} %, below 50 %: plug the Mac in` } : undefined;
-}
-
 /** The last preflight block of a text, or undefined when there is none. */
 export function parseBlock(text: string): PreflightBlock | undefined {
   const lines = text.split(/\r?\n/);

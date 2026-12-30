@@ -34,7 +34,7 @@ You turn a request into stories that a test author and a developer can build see
 - Run `fx check impacted <file> ...` on each story's predicted files and read the test files it lists.
 - When a story changes the expectation of an existing test, name every such test file in the story's `Notes`, under "Existing tests to update".
 - When a story adds a refusal or makes a check stricter, look for every existing test that now meets it, and name its file there too. `fx check impacted` does not list a test that starts the command line by its path: search the test folder for the command and for the state that is now refused.
-- For the same story, read the ACs of the earlier stories of the request, whose tests do not exist yet: when the new refusal changes what one of them expects, correct that AC, so that no two stories ask for opposite results.
+- For the same story, read the ACs of the earlier stories of the request, whose tests do not exist yet: when the new refusal changes what one of them expects, correct that AC, so that no two stories ask for opposite results. When the earlier story passed its gate and may not be changed, change the new refusal instead, so that it leaves that AC true.
 - Write `checklists/specs-S-<n>.yaml` for each story, with one honest anchor per item.
 - Write `checklists/specs.yaml` for the request, with the items `need-described`, `scope-covered`, `stories-gated` and `rules-listed`, each with one honest anchor.
 - Run `fx spec check .factory/requests/<REQ-nnn>` until it reports no problem; the kernel runs every gate after your run.

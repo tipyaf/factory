@@ -366,7 +366,7 @@ describe("scripts/merge.ts", () => {
     answer("alerts", "");
     answer("analyses", "/language:actions\n");
     expect(run().out).toContain(
-      "- CodeQL alerts: no analysis /language:javascript-typescript for this head yet: wait for a CodeQL run that is still going; if none started, push once more (an empty commit is enough)",
+      "- CodeQL alerts: no analysis /language:javascript-typescript for this head yet: wait for a CodeQL run that is still going; if none started, push an empty commit, and the new head then needs its review and its macOS proof again",
     );
     answer("analyses", analyses);
     rmSync(proof);

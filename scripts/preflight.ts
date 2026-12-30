@@ -6,7 +6,7 @@ import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope
 import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
 import { readLoopConfig } from "../packages/kernel/src/story/config.ts";
 import { scanRepository } from "./npx-check.ts";
-import { fullMacosDetail, lidClosed, NOT_NEEDED, powerState, skipAllowed, sleepRisk, STEP_NAMES, testCounts, type SleepRisk, type StepStatus } from "./preflight-check.ts";
+import { fullMacosDetail, NOT_NEEDED, skipAllowed, STEP_NAMES, testCounts, type StepStatus } from "./preflight-check.ts";
 import { findReliance, reducedRun, reliesLine, uncoveredTest, type ReducedRun, type Reliance } from "./request-reuse.ts";
 import { integrationTestFiles, readMacosList } from "./test-platform.ts";
 
@@ -15,8 +15,6 @@ import { integrationTestFiles, readMacosList } from "./test-platform.ts";
  * stderr). Run by scripts/preflight.sh; the block is pasted in the pull request and read by scripts/preflight-check.ts.
  *
  * Exits 0 when every step passes or is skipped for its reason, 1 otherwise, 2 on wrong usage or outside a git repository.
- * On macOS, a change of code is refused with exit 1, no step run and no block, when the Mac is likely to sleep or die
- * during the tests (sleepRisk).
  * Writes nothing in the repository.
  *
  * The step `scope` says what kind of change this is, by the table of origin/main (docs/kernel/code-quality.md); a check that the
@@ -342,15 +340,6 @@ async function scopeOf(root: string, base: string, head: string): Promise<Scope 
   return "scope" in read ? read.scope : (read.problems[0]?.message ?? "no scope");
 }
 
-function machineRisk(): SleepRisk | undefined {
-  // A command that cannot run gives no text, which refuses nothing.
-  const answer = (command: string, args: readonly string[]): string => {
-    const result = spawnSync(command, args, { encoding: "utf8" });
-    return result.error === undefined ? result.stdout : "";
-  };
-  return sleepRisk(lidClosed(answer("ioreg", ["-r", "-k", "AppleClamshellState", "-d", "4"])), powerState(answer("pmset", ["-g", "batt"])));
-}
-
 async function main(args: readonly string[]): Promise<number> {
   if (args.length > 0) {
     process.stderr.write("usage: scripts/preflight.sh (no argument)\n");
@@ -368,12 +357,6 @@ async function main(args: readonly string[]): Promise<number> {
   const platform = process.platform;
   const scope = await scopeOf(checks.root, base, head);
   const kind = typeof scope === "string" ? "code" : scope.kind;
-  const risk = platform === "darwin" && kind === "code" ? machineRisk() : undefined;
-  if (risk !== undefined && "refusal" in risk) {
-    process.stderr.write(`preflight: refused: ${risk.refusal}\n`);
-    return 1;
-  }
-  if (risk !== undefined) process.stderr.write(`preflight: warning: ${risk.warning}\n`);
   const needed = (id: string): boolean => typeof scope === "string" || scopeCheck(scope, id).run;
   const step = (id: string, run: () => StepResult): StepResult => (needed(id) ? run() : outcome(id, "skip", NOT_NEEDED));
   const reuse = kind === "code" ? checks.reuse(head, base, platform) : "only documents changed";

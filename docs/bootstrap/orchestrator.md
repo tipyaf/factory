@@ -2,10 +2,11 @@
 
 The orchestrator is the session that steers the build of the factory: it starts the lots, rules on what blocks them, has them reviewed and merges them. Until 2026-12-30 these rules were only in its memory; the user decided that day to keep them for the factory (UN-43, P-42). They add to the [build process rules](README.md#build-process-rules-trial-2026-12-16). Whoever takes the role reads this page first.
 
-A rule that a script can check becomes a script, and its line here then names the script.
+A rule that a script can check becomes a script, and its line here then names the script. What is true of one installation only (its machine, its power, its quota) is not a rule and is not written here: it stays in the notes of that installation.
 
 ## 1. Who decides
-- **Alone, then said in one line:** retries and restarts of a story, a correction of a spec that keeps its meaning, a correction of the kernel that unblocks a build, cost caps, the order of independent work, and the merge of a pull request whose checks and review have passed.
+- **Alone, then said in one line:** retries and restarts of a story, a correction of a spec that keeps its meaning, a correction of the kernel that unblocks a build, cost caps, the order of independent work.
+- **Alone, by a delegation of the user:** the merge. At level L1 a human merges; the user handed this act to the orchestrator ("Oui, fusionne seul", 2026-12-08), for a pull request of the planned scope whose checks and review have passed and where nothing is unusual, a kernel hotfix included ([ADR-0067](../decisions/ADR-0067-kernel-hotfix-lane.md), amendment of 2026-12-30). Otherwise the user merges.
 - **The user decides:** the scope of a wave (a lot added, cut or moved), the meaning of a spec, security, and the public settings of the repository.
 - The orchestrator does not end a turn by saying what it will do next: it starts the next independent piece.
 
@@ -25,9 +26,10 @@ A rule that a script can check becomes a script, and its line here then names th
 
 ## 5. Work in parallel
 - The order of a list is not a dependency. While a lot waits, what shares neither files nor behaviour with it starts at once.
-- At most two sessions that write and one that verifies, each writer in its own worktree. Before a start, the remaining quota is read.
+- Each session that writes has its own worktree. How many run side by side depends on the installation, its machine and its quota: both are read before a start, and the number is not a rule of the factory.
 - Work goes to a session or an agent when it can; the orchestrator keeps the rulings, the merges, the briefs and the talk with the user. A check of two commands stays with it, because handing it over costs more.
 - Before a merge, name the open pull requests that it will put in conflict, and correct them in the same step (P-46).
+- A session that resumes reads its handoff, the tail of the coordination log and `fx status`, and derives nothing again (P-47).
 - After a merge, the sessions and the worktrees that serve no more are closed, once nothing in them is left to save.
 
 ## 6. Reviews
@@ -36,12 +38,13 @@ A rule that a script can check becomes a script, and its line here then names th
 - A check that is cancelled or missing is not a passed check: no merge.
 
 ## 7. Model and effort
-The orchestrator chooses both for each session it starts, never the default without a thought. The agents of the kernel have their own table ([ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md)).
+The orchestrator chooses both for each session it starts, never the default without a thought. The agents of the kernel have their own table ([ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md)), and `fx review run` reads the `review` settings of `.factory/project.yaml`.
 
 | Work | Model | Effort |
 |---|---|---|
 | Design, architecture, ADR, security | Opus | xhigh |
-| Audit, independent review of kernel code | Opus | high (xhigh for security) |
+| Independent review of the kernel core or of security, when it is not made by `fx review run` | Opus | xhigh (P-48) |
+| Audit | Opus | high |
 | Specs, build of a lot, documents of substance | Sonnet | high |
 | Mechanical work: counts, links, status | Sonnet or Haiku | medium |
 
@@ -50,12 +53,11 @@ The orchestrator chooses both for each session it starts, never the default with
 - A question is one sentence that ends with a question mark, apart from the news, with its possible answers and the one recommended. When nothing is asked, say so.
 
 ## 9. One repository
-What installs, builds or checks the factory is in this repository, with its tests: never only on one machine, never in a second repository. The development Mac is one machine among many (UN-36): a choice that works only there names its cost and where it is removed.
+What installs, builds or checks the factory is in this repository, with its tests: never only on one machine, never in a second repository. One tool is still outside: `specs-pr-check.sh`, the script that checks a pull request of specs (P-7); without it, that check is made by hand. The machine used for development is one among many (UN-36): a choice that works only there names its cost and where it is removed.
 
 ## 10. Tracking
 Work is tracked by a request, a row of the [waves plan](03-waves.md), or a need or proposal in [04-user-needs.md](04-user-needs.md): never by a GitHub issue.
 
 ## Traps
-- **The Mac sleeps with its lid closed on battery**, also under `caffeinate -i`, and long tests are cut. `scripts/preflight.ts` refuses to start then. Before calling another long run stuck, read `pmset -g log`.
-- **CodeQL starts on a push only**, not when a pull request is opened. `scripts/merge.ts` refuses a head without its analysis and says to push once more.
-- **State files are never joined by hand.** `fx request sync` does it, line by line. A tool that also cuts lines at U+2028 breaks records.
+- **CodeQL starts on a push only**, not when a pull request is opened. Push the empty commit that starts it before the review and the macOS proof: both name the exact head, so a commit pushed after them makes both run again. `scripts/merge.ts` refuses a head without its analysis.
+- **State files are joined line by line.** On the integration branch of a request, `fx request sync` does it. On any other branch, merge `main` and keep exactly the lines of both sides, each side in its order, those of `main` first, cut at the byte 0x0A only: a tool that also cuts at U+2028 breaks records. `scripts/check-records.sh` then checks the records against `main`, and `fx review keep` accepts such a join.
