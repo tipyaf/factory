@@ -4106,3 +4106,4 @@
 {"at":"2026-12-30T04:17:17.983Z","level":"L1","step":"context_alert","target":"REQ-083/S-3","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T041717813Z-0000, turn 5, size 110809"}
 {"at":"2026-12-30T04:17:17.992Z","level":"L1","target":"REQ-083/S-3","step":"verify","run_id":"run-20261230T041717813Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-30T04:17:45.285Z","level":"L1","target":"REQ-083","step":"verify","run_id":"run-20261230T041745186Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T04:25:56.608Z","level":"L1","target":"REQ-086/S-3","step":"verify","run_id":"run-20261230T042556224Z-0000","stage":"specs","result":"fail"}
