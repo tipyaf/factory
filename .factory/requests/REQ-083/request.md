@@ -33,8 +33,9 @@ A factory exists to save a lot of time and to do things in parallel (user, 2026-
 - S-4 — A request is merged only when its code is on main
 
 ## Notes
-**Items this request cites**: SEC-089, SEC-011, SEC-135.
+**Items this request cites**: SEC-023, SEC-089, SEC-011, SEC-135.
 
+- SEC-023 (review item, and an exception): the lock of S-1 is the first SQL of the kernel. Its one module, `state/held-lock.ts`, opens a `node:sqlite` file that holds no data, runs fixed statements only (`BEGIN EXCLUSIVE` and the end of the transaction) and builds none from a value or an identifier. Today the lint refuses `node:sqlite` everywhere but `core/src/db/database.ts` (`packages/core/lint.config.js`): S-1 allows that one file more and keeps the refusal of a built query in it (S-1, AC-7).
 - SEC-089: a verifier run still has exactly one writable path, its own verdict file (S-1, AC-5). No other sandbox change.
 - SEC-011: the secret scan of an amendment still runs before the commit, on the same content (S-2).
 - SEC-135: the raw output stays in the same `0700` folder; its file is now created only if absent (S-1).
