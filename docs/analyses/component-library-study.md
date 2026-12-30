@@ -213,7 +213,7 @@ The other well-known router, React Router, is no safer choice on this criterion:
 - React Aria, in [`usePress`](https://github.com/adobe/react-spectrum/blob/main/packages/react-aria/src/interactions/usePress.ts): one rule on touch behaviour. We can write the same rule in our own style file.
 - CodeMirror, through [`style-mod`](https://unpkg.com/style-mod/src/style-mod.js): all the styles of the editor. Two ways exist: a nonce given to the page by the server (`EditorView.cspNonce`), or an editor placed in a shadow root, where the same code uses a constructed style sheet instead of an element.
 
-**HYPOTHESIS**, for the probe that opens lot 4.2: with one of these ways, the interface works under the policy with no exception. If not, SEC-064 asks for a recorded exception, for styles only.
+The probe that opens lot 4.2 had to say whether, with one of these ways, the interface works under the policy with no exception. If not, SEC-064 asks for a recorded exception, for styles only.
 
 **Measured** on 2026-12-30 (`.factory/requests/REQ-089/probe.md`, part (b); macOS, Chromium only): a nonce for each page response is needed and is enough; a shadow root breaks the keyboard in a dialog. The policy is in [ADR-0068](../decisions/ADR-0068-security-baseline.md), amendments of 2026-12-30.
 
@@ -231,7 +231,7 @@ React, React DOM and Vite come from ADR-0010, not ADR-0060. No open problem was 
 ## 8. What was not verified
 
 - The users of each piece come from the W4 plan, not from drawings (section 6).
-- No package was installed, built or tried: size in the page, behaviour under the content security policy and use on a real phone are for the probe of lot 4.2.
+- This study installed, built and tried no package. The probe of lot 4.2 measured the behaviour under the content security policy afterwards (section 7). Size in the page and use on a real phone were not tried.
 - OSV was queried by package name for the packages of the table; their indirect dependencies were not.
 - The component counts of Atlassian and Material are read from their pages, which mix several levels. The composition measure covers GOV.UK and Carbon only.
 - Contrast and sizes of the new atoms: checked when they are designed.

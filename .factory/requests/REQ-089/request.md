@@ -37,9 +37,9 @@ W4 builds the interface of the factory (UN-15), and the factory must build it it
 
 **Threat model.** S-1 and S-2 correct what the kernel reads of a test file. S-3 keeps a new setting from being turned off without a red check. S-4 opens one folder under `~/Library/pnpm` for reading, on macOS. No rule is added to the sandbox profile, no Mach name, no port.
 
-**Order.** S-1, S-2 and S-3 go side by side. **S-4 lands after S-1 and S-7 of REQ-087** (lot 4.5a): S-1 moves the folders of the tools out of `engine/sandbox-paths.ts`, which S-4 changes, and S-7 closes `~/.config/factory` and `~/.local/share/factory`, which S-4 must not open. S-3 and S-4 both change `docs/kernel/fx-commands.md`. REQ-090 starts after this request is on `main`.
+**Order.** S-1 and S-3 go side by side, and S-2 after S-1, which changes the same readers of titles. **S-4 lands after S-1 and S-7 of REQ-087** (lot 4.5a): S-1 moves the folders of the tools out of `engine/sandbox-paths.ts`, which S-4 changes, and S-7 closes `~/.config/factory` and `~/.local/share/factory`, which S-4 must not open. S-3 and S-4 both change `docs/kernel/fx-commands.md`. REQ-090 starts after this request is on `main`.
 
-**Files shared with other open requests**: `story/red.ts` and `loop/story-tests.ts` with REQ-086 S-3; `scripts/preflight.ts` with REQ-082 S-1, REQ-084 S-3 and S-5, and REQ-086; `engine/sandbox-paths.ts` with REQ-087 S-1; `docs/kernel/fx-commands.md` with several.
+**Files shared with other open requests**: `story/red.ts` and `loop/story-tests.ts` with REQ-086 S-3; `cli/commands/check.ts` and `loop/fix.ts` with REQ-087 S-2; `scripts/preflight.ts` with REQ-082 S-1, REQ-084 S-3 and S-5, and REQ-086; `engine/sandbox-paths.ts` with REQ-087 S-1; `docs/kernel/fx-commands.md` with several.
 
 **Existing tests that turn red**: none found (HYPOTHESIS: no suite was run).
 
