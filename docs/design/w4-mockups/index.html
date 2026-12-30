@@ -222,7 +222,6 @@ textarea.inp{resize:vertical;min-height:88px;display:block}.inp[aria-invalid=tru
 .stage>.app{flex:none;transform-origin:top center}
 .prop{display:flex;gap:10px;align-items:center;justify-content:center;background:#22252c;color:#fff;border-top:1px dashed #858d9c;font:500 13px/18px var(--sans);padding:6px 12px;text-align:center}.prop[hidden]{display:none}
 .show-mol [data-lib^="molecule"]{outline:2px dashed var(--status-waiting);outline-offset:2px}
-.rv__c{position:absolute;right:8px;top:calc(100% + 6px);width:min(440px,calc(100vw - 16px));max-height:70vh;overflow:auto;background:#22252c;border:1px solid #858d9c;border-radius:10px;padding:14px;display:grid;gap:12px}.rv__c a{color:#fff}.rv__c p,.rv__c ol{margin:0}.rv__c ol{padding-left:22px;display:grid;gap:10px;font-weight:400}
 @media(max-width:900px){.rv__more:not(.open){display:none}.rv__more.open{position:absolute;inset:100% 0 auto;background:#22252c;padding:12px;display:grid;grid-template-columns:1fr 1fr}.rv__more label{display:grid}.rv__n{display:none}.rv select,.rv button{min-height:44px;font-size:16px}}
 @media(min-width:901px){#rv-more{display:none}}
 </style>
@@ -245,7 +244,7 @@ const t=(fr,en,v={})=>{if(REC.on)REC.texts.set(fr,en);return (S.lang==='fr'?fr:e
 const tr=x=>x==null?'':typeof x==='string'?x:x[S.lang];
 const esc=s=>{let r=String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);return S.lang==='fr'?r.replace(/ (?=[:;?!»%$](?!\w))/g,'\u00a0').replace(/« /g,'«\u00a0'):r};
 const at=o=>Object.entries(o).map(([k,v])=>v===false||v==null?'':v===true?` ${k}`:` ${k}="${esc(v)}"`).join('');
-const kid=k=>[k].flat(9).filter(x=>x!=null&&x!==false&&x!=='').join('');
+const kid=k=>[k].flat(9).filter(x=>x!=null&&x!==false&&x!==0&&x!=='').join('');
 const el=(tag,cls,o,k)=>`<${tag} class="${cls}"${at(o)}>${kid(k)}</${tag}>`;
 const N=()=>S.bp==='narrow',W=()=>S.bp==='wide';
 
@@ -271,9 +270,9 @@ const ToggleGroup=(label,items)=>el('div','tg',{'data-lib':'atom:ToggleGroup',ro
 const Label=(s,id)=>`<label class="lb" for="${id}" data-lib="atom:Label">${esc(s)}</label>`;
 const FieldMessage=(s,id,bad)=>el('p',`msg${bad?' msg--error':''}`,{id,'data-lib':'atom:FieldMessage',role:bad?'alert':null},esc(s));
 const TextInput=(id,o={})=>{const v=S.form[id]??o.value??'',a={'data-lib':'atom:TextInput',id,'data-in':id,placeholder:o.ph,'aria-invalid':o.bad?'true':null,'aria-describedby':o.desc,'aria-label':o.label,role:o.role,'aria-controls':o.controls,'aria-expanded':o.role?'true':null,'aria-activedescendant':o.active,autocomplete:'off'};return o.lines?el('textarea','inp',{...a,rows:o.lines},esc(v)):`<input class="inp${o.bare?' inp--bare':''}" type="${o.type||'text'}"${at({...a,value:v})}>`};
-const Select=(id,value,opts,act)=>el('select','inp',{'data-lib':'atom:Select',id,'data-ch':act},opts.map(([v,l])=>`<option value="${v}"${v===value?' selected':''}>${esc(l)}</option>`));
+const Select=(id,value,opts,act)=>el('select','inp',{'data-lib':'atom:Select',id,'data-ch':act},opts.map(([v,l])=>`<option value="${esc(v)}"${v===value?' selected':''}>${esc(l)}</option>`));
 const Checkbox=(id,label,on,act)=>`<label class="opt opt--bare" data-lib="atom:Checkbox"><input type="checkbox" id="${id}" data-ch="${act}"${on?' checked':''}><span class="tx">${esc(label)}</span></label>`;
-const RadioGroup=(name,legend,value,opts,act,hide)=>el('fieldset','rg',{'data-lib':'atom:RadioGroup'},[`<legend class="${hide?'sr':'lb'}">${esc(legend)}</legend>`,opts.map(o=>`<label class="opt${o.off?' opt--off':''}"><input type="radio" name="${name}" id="${name}-${o.v}" value="${o.v}" data-ch="${act}"${o.v===value?' checked':''}${o.off?' disabled':''}><span class="stack">${Text(o.l,'strong',{as:'span'})}${o.h?Text(o.h,'muted',{as:'span'}):''}</span></label>`)]);
+const RadioGroup=(name,legend,value,opts,act)=>el('fieldset','rg',{'data-lib':'atom:RadioGroup'},[`<legend class="lb">${esc(legend)}</legend>`,opts.map(o=>`<label class="opt${o.off?' opt--off':''}"><input type="radio" name="${name}" id="${name}-${o.v}" value="${o.v}" data-ch="${act}"${o.v===value?' checked':''}${o.off?' disabled':''}><span class="stack">${Text(o.l,'strong',{as:'span'})}${o.h?Text(o.h,'muted',{as:'span'}):''}</span></label>`)]);
 const Switch=(id,label,on,act,hint)=>`<button type="button" class="sw" role="switch" id="${id}" aria-checked="${on}" data-act="${act}" data-lib="atom:Switch"><i></i><span class="stack">${Text(label,'body',{as:'span'})}${hint?Text(hint,'muted',{as:'span'}):''}</span></button>`;
 const Slider=(id,label,value,limit,names,act)=>`<div class="sl" data-lib="atom:Slider"><input type="range" id="${id}" min="0" max="2" step="1" value="${value}" aria-label="${esc(label)}" aria-valuetext="${esc(names[value])}" data-ch="${act}"><div class="sl__n" aria-hidden="true">${names.map((n,i)=>`<span class="${i===value?'is-on':i>limit?'is-off':''}">${esc(n)}</span>`).join('')}</div></div>`;
 /* ---------- Atoms: status, navigation, data, documents ---------- */
@@ -368,33 +367,35 @@ const COST={visit:[[136,2,2.3],[138,3,2.6],[141,2,1.9],[142,1,.9],[143,3,1.4],[1
 <!-- Screens: compositions of the application. No style here: the library gives all of it. -->
 <script>
 'use strict';
-Object.assign(S,{ans:{},val:null,con:{},seen:{},ended:{},stage:null,period:'visit',dock:[142,139,147],reread:false,ch:{2:'A',3:'A',4:'A',5:'A',6:'A',7:'A',8:'A',9:'A'}});
+Object.assign(S,{ans:{},val:null,con:{},seen:{},ended:{},stage:null,period:'visit',dock:[142,139,147],reread:false});
 const NAV=[],ROUTES={},DIALOGS={},EXT={requestTop:[],away:[],account:[]};
-const B2=n=>S.ch[n]==='B';
 /* ---------- What the state says ---------- */
 const req=id=>REQS.find(r=>r.id==id),parse=r=>{const m=/^([a-z]+)-?(.*)$/.exec(r)||[];return {n:m[1],a:m[2]}};
 const off=()=>S.mode==='offline'||S.mode==='stopped';
-const sent=q=>!!S.ans[q.id]?.sent,openQ=()=>QUESTIONS.filter(q=>!sent(q)),qOf=r=>QUESTIONS.find(q=>q.req===r.id);
+/* The review bar can show an answer already sent, still changeable (`answered`) or used by the factory (`used`). */
+const optText=(q,i)=>tr(QUESTIONS.find(k=>k.id===q).opts[i][0]);
+const shownQ=()=>{const p=parse(S.route);return p.n==='request'?qOf(req(p.a)||{})?.id:p.n==='inbox'?'q1':null};
+const ansOf=id=>['answered','used'].includes(S.mode)&&id===shownQ()?{text:S.ans[id]?.text||optText(id,0),sent:true,used:S.mode==='used'}:S.ans[id];
+const sent=q=>!!ansOf(q.id)?.sent,openQ=()=>QUESTIONS.filter(q=>!sent(q)),qOf=r=>QUESTIONS.find(q=>q.req===r.id);
 const stageOf=r=>r.id===147&&S.val==='yes'?2:r.stage;
 const statusOf=r=>{const q=qOf(r);return q&&sent(q)||r.id===147&&S.val?'running':r.status};
 const nowOf=r=>r.id===147&&S.val?(S.val==='yes'?t('Vous avez validé. La demande est en train d\'être découpée.','You approved it. The request is being cut into parts.'):t('Vos remarques sont parties. La factory reprend le projet.','Your remarks are sent. The factory is reworking the plan.')):tr(r.after&&sent(qOf(r))?r.after:qOf(r)&&sent(qOf(r))?x('Votre réponse est partie. La factory écrit le projet.','Your answer is sent. The factory is writing the plan.'):r.now);
 const partStatus=(r,p)=>p[1]==='blocked'?statusOf(r):p[1];
-const stepOf=r=>r.to?3:stageOf(r)===1?0:stageOf(r)<5?1:B2(2)&&stageOf(r)>5?3:2;
+const stepOf=r=>r.to?3:stageOf(r)===1?0:stageOf(r)<5?1:2;
 const waiting=r=>['blocked','waiting'].includes(statusOf(r));
 const alerts=()=>ALERTS.filter(a=>!S.seen[a.id]);
 const todo=()=>openQ().length+(S.val?0:1)+alerts().length;
-const STEPS4=()=>[[t('À préciser','To settle'),t('La factory écrit le projet avec vous.','The factory writes the plan with you.')],[t('En préparation','In preparation'),t('Découpage, plan technique, description détaillée.','Splitting, technical plan, detailed description.')],[t('En construction','Being built'),B2(2)?t('Les parties sont écrites et testées.','The parts are written and tested.'):t('Construction, vérifications, mise en ligne.','Building, checks, going online.')],[t('Terminé','Done'),B2(2)?t('Vérifications en cours, ou déjà en ligne.','Checks running, or already online.'):t('En ligne, visible par vos clients.','Online, visible to your customers.')]];
+const STEPS4=()=>[[t('À préciser','To settle'),t('La factory écrit le projet avec vous.','The factory writes the plan with you.')],[t('En préparation','In preparation'),t('Découpage, plan technique, description détaillée.','Splitting, technical plan, detailed description.')],[t('En construction','Being built'),t('Construction, vérifications, mise en ligne.','Building, checks, going online.')],[t('Terminé','Done'),t('En ligne, visible par vos clients.','Online, visible to your customers.')]];
 /* ---------- Small shared compositions ---------- */
 const Act=(label,v,act,o={})=>Button(label,v,act,{...o,off:o.off||off(),why:off()?'why-off':o.why});
-const idText=id=>B2(5)?'':Text('REQ-'+id,'caption',{as:'span'});
+const idText=id=>Text('REQ-'+id,'caption',{as:'span'});
 const progress=r=>{if(r.parts&&stageOf(r)===5){const d=r.parts.filter(p=>p[1]==='done').length;return [r.parts.map(p=>partStatus(r,p)),t('Parties faites : {a} sur {b}','Parts done: {a} of {b}',{a:d,b:r.parts.length})]}
  const s=stepOf(r),first=[1,2,5][s],n=[1,3,4][s];if(r.to||n===1)return null;const k=stageOf(r)-first;return [Array.from({length:n},(_,i)=>i<k?'done':i===k?statusOf(r):''),STAGES()[stageOf(r)-1][0]+' · '+t('étape {a} sur {b}','step {a} of {b}',{a:k+1,b:n})]};
-const RequestCard=r=>{const p=progress(r);return Card([Inline([StatusBadge(statusOf(r)),idText(r.id)],2,{between:true}),Text(tr(r.title),'strong',{as:'h3'}),p&&Stack([SegmentBar(p[0]),Text(p[1],'small')],1),waiting(r)&&Text(nowOf(r),'small'),DateTime(r.from,r.to),B2(8)&&Text(money(r.cost[1]),'muted')],{to:'request-'+r.id})};
-const QuestionCard=(q,o={})=>{const a=S.ans[q.id],r=req(q.req),head=[Inline([StatusBadge(q.stop?'blocked':'waiting',q.stop?t('Bloque la demande','Stops the request'):t('À préciser','To settle')),!o.here&&Link(tr(r.title),'request-'+r.id)],2,{wrap:true}),Text(tr(q.ask),'title-sm',{as:'h3'})];
- if(a)return Card([...head,a.sent?Notice('ok',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('Envoyée. Le travail reprend.','Sent. The work starts again.'),Act(t('Changer ma réponse','Change my answer'),'quiet','undo:'+q.id,{id:'undo-'+q.id}),{live:true}):Notice('info',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('Elle part dans 10 secondes.','It leaves in 10 seconds.'),[Act(t('Annuler','Cancel'),'secondary','undo:'+q.id,{id:'undo-'+q.id}),Act(t('Envoyer maintenant','Send now'),'quiet','sendnow:'+q.id)],{live:true})]);
+const RequestCard=r=>{const p=progress(r);return Card([Inline([StatusBadge(statusOf(r)),idText(r.id)],2,{between:true}),Text(tr(r.title),'strong',{as:'h3'}),p&&Stack([SegmentBar(p[0]),Text(p[1],'small')],1),waiting(r)&&Text(nowOf(r),'small'),DateTime(r.from,r.to)],{to:'request-'+r.id})};
+const QuestionCard=(q,o={})=>{const a=ansOf(q.id),r=req(q.req),head=[Inline([a?.sent?StatusBadge('done',t('Répondu','Answered')):StatusBadge(q.stop?'blocked':'waiting',q.stop?t('Bloque la demande','Stops the request'):t('À préciser','To settle')),!o.here&&Link(tr(r.title),'request-'+r.id)],2,{wrap:true}),Text(tr(q.ask),'title-sm',{as:'h3'})];
+ if(a)return Card([...head,a.used?Notice('info',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('La factory l\'a utilisée : elle ne peut plus changer. Pour obtenir autre chose, faites une nouvelle demande.','The factory has used it: it can no longer change. To get something else, make a new request.'),NewButton('quiet'),{live:true}):a.sent?Notice('ok',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('Envoyée, le travail reprend. Vous pouvez la changer tant que la factory ne l\'a pas utilisée.','Sent, the work starts again. You can change it as long as the factory has not used it.'),Act(t('Changer ma réponse','Change my answer'),'quiet','undo:'+q.id,{id:'undo-'+q.id}),{live:true}):Notice('info',t('Votre réponse : {a}','Your answer: {a}',{a:a.text}),t('Elle part dans 10 secondes.','It leaves in 10 seconds.'),[Act(t('Annuler','Cancel'),'secondary','undo:'+q.id,{id:'undo-'+q.id}),Act(t('Envoyer maintenant','Send now'),'quiet','sendnow:'+q.id)],{live:true})]);
  const other=Disclosure('other-'+q.id,Text(t('Répondre autre chose','Answer something else'),'body',{as:'span'}),Stack([Field('txt-'+q.id,t('Votre réponse','Your answer'),TextInput('txt-'+q.id,{lines:3,bad:S.err['txt-'+q.id],desc:'txt-'+q.id+'-e'})),Act(t('Envoyer ma réponse','Send my answer'),'secondary','answer:'+q.id+'.txt',{block:N()})],2),false);
- const pick=S.form['pick-'+q.id]??'0';
- return Card([...head,Text(tr(q.why),'quiet'),B2(6)?Stack([RadioGroup('pick-'+q.id,t('Votre choix','Your choice'),pick,q.opts.map(([l,h],i)=>({v:String(i),l:tr(l)+(i?'':' · '+t('recommandé','recommended')),h:tr(h)})),'pick:'+q.id,true),Act(t('Confirmer ma réponse','Confirm my answer'),'primary','confirm:'+q.id,{block:true})],3):Stack(q.opts.map(([l,h],i)=>Stack([Act(tr(l),i?'secondary':'primary',`answer:${q.id}.${i}`,{block:true,id:`${q.id}-${i}`}),Text((i?'':t('Recommandé.','Recommended.')+' ')+tr(h),'muted')],1)),3),other])};
+ return Card([...head,Text(tr(q.why),'quiet'),Stack(q.opts.map(([l,h],i)=>Stack([Act(tr(l),i?'secondary':'primary',`answer:${q.id}.${i}`,{block:true,id:`${q.id}-${i}`}),Text((i?'':t('Recommandé.','Recommended.')+' ')+tr(h),'muted')],1)),3),other])};
 const DecidedRow=(d,o={})=>ListRow({title:tr(d.t),status:S.con[d.id]?'waiting':null,statusLabel:t('Contesté','Contested'),meta:S.con[d.id]?t('La factory prépare une autre solution.','The factory is preparing another solution.'):tr(d.why),time:Text((o.here?'':tr(req(d.req).title)+' · ')+when(d.on),'muted'),action:S.con[d.id]?Act(t('Annuler','Cancel'),'quiet','uncontest:'+d.id,{id:'c-'+d.id,aria:t('Annuler la contestation','Cancel the objection')}):Act(t('Contester','Object'),'secondary','dialog:contest.'+d.id,{id:'c-'+d.id})});
 const DocRow=id=>ListRow({title:tr(DOCS[id].short),to:'doc-'+id,meta:when(DOCS[id].on)});
 const RequestRow=r=>ListRow({title:tr(r.title),to:'request-'+r.id,status:statusOf(r),meta:nowOf(r),time:DateTime(r.from,r.to)});
@@ -410,7 +411,6 @@ const Page=p=>{const head=Stack([p.back&&Link(p.back[0],p.back[1],{icon:'left'})
 const NewButton=(v='primary')=>Link(t('Nouvelle demande','New request'),'new',{btn:v,icon:'plus'});
 /* ---------- Frame ---------- */
 NAV.push({id:'board',icon:'board',l:()=>t('Tableau','Board')},{id:'inbox',icon:'inbox',l:()=>t('À traiter','To handle'),n:todo},{id:'away',icon:'clock',l:()=>t('Résumé','Summary')},{id:'plan',icon:'layers',l:()=>t('Plan','Plan')},{id:'account',icon:'user',l:()=>t('Compte','Account')});
-const nav=()=>NAV.filter(i=>!(i.id==='plan'&&B2(9)));
 const PARENT={request:'board',new:'board',validate:'inbox',doc:'board'};
 const FactoryState=()=>S.mode==='offline'?StatusBadge('todo',t('Connexion perdue','Connection lost')):S.mode==='stopped'?StatusBadge('blocked',t('Factory arrêtée','Factory stopped')):StatusBadge('running',t('La factory travaille','The factory is working'));
 const ContextPanel=(n,a)=>{const r=n==='request'&&req(a),d=DECIDED.filter(d=>!r||d.req===r.id),q=r?QUESTIONS.filter(q=>q.req===r.id):openQ().filter(q=>q.stop).slice(0,1),rest=todo()-(q.length&&!r?1:0),inPage=r&&!W();
@@ -418,7 +418,7 @@ const ContextPanel=(n,a)=>{const r=n==='request'&&req(a),d=DECIDED.filter(d=>!r|
 const AccountMenu=()=>Menu('account-menu',t('Compte de {u}','Account of {u}',{u:USER}),S.menu,[NavItem(t('Compte et réglages','Account and settings'),'row',{to:'account',icon:'user'}),NavItem(t('Se déconnecter','Sign out'),'row',{act:'dialog:signout',icon:'x'})]);
 const Frame=(n,a,p)=>{const cur=PARENT[n]||n,canPanel=p.panel&&!N(),panelOn=canPanel&&W()&&S.panel;
  return AppFrame({header:N()?[Stack([Text(PROJECT,'strong',{as:'span'}),FactoryState()],1,{grow:true}),n!=='new'&&Link('','new',{btn:'icon',icon:'plus',aria:t('Nouvelle demande','New request')}),AccountMenu()]:[Text(PROJECT,'title-sm',{as:'span'}),FactoryState(),Stack(Button(t('Rechercher','Search'),'secondary','dialog:search',{icon:'search',keys:'Ctrl K',find:true,id:'find'}),1,{grow:true}),n!=='new'&&NewButton(),canPanel&&Button(t('Panneau d\'informations','Information panel'),'quiet','panel',{iconOnly:true,icon:'panel',expanded:W()?S.panel:S.overlay?.k==='panel',id:'panel-btn'}),AccountMenu()],
- rail:nav().map(i=>NavItem(i.l(),'row',{to:i.id,icon:i.icon,on:cur===i.id,n:i.n?.()})),panel:panelOn&&ContextPanel(n,a),panelLabel:t('Informations','Information'),
+ rail:NAV.map(i=>NavItem(i.l(),'row',{to:i.id,icon:i.icon,on:cur===i.id,n:i.n?.()})),panel:panelOn&&ContextPanel(n,a),panelLabel:t('Informations','Information'),
  dock:[Text(t('Ouvertes','Open'),'caption',{as:'span'}),...S.dock.map(id=>NavItem(tr(req(id).title),'dock',{to:'request-'+id,status:statusOf(req(id)),on:n==='request'&&a==id}))],
  tabs:[['inbox','inbox',t('À traiter','To handle'),todo()],['board','board',t('Tableau','Board')],['search','search',t('Rechercher','Search')],['more','more',t('Plus','More')]].map(([to,icon,l,c])=>NavItem(l,'tab',{to,icon,n:c,on:cur===to||to==='more'&&!['inbox','board','search'].includes(cur)})),main:Page(p)})};
 /* ---------- Screens ---------- */
@@ -427,7 +427,7 @@ ROUTES.signin=()=>{const m={refused:['bad',t('Connexion impossible','Could not s
 ROUTES.board=()=>{const f=r=>S.filter==='all'||(S.filter==='you'?waiting(r):statusOf(r)==='blocked'),cols=STEPS4().map(([l,h],i)=>({l,h,rs:REQS.filter(r=>stepOf(r)===i&&f(r))})),col=(c,i)=>Card([!N()&&Inline([Text(c.l,'title-sm'),CounterBadge(c.rs.length)],2),Text(c.h,'muted'),c.rs.length?c.rs.map(RequestCard):Text(t('Aucune demande ici.','No request here.'),'quiet')],{tone:'well'});
  const n=REQS.filter(r=>r.to&&r.to>PERIODS.visit).length;
  return {title:t('Tableau','Board'),panel:true,empty:['board',t('Aucune demande pour l\'instant','No request yet'),t('Décrivez ce que vous voulez avec vos mots. La factory pose ses questions, puis construit.','Describe what you want in your own words. The factory asks its questions, then builds.'),NewButton()],
- k:[!S.seen.notice&&!B2(3)&&Notice('info',t('Depuis votre dernière visite. Demandes terminées : {a}. Demandes bloquées : {b}.','Since your last visit. Requests done: {a}. Requests blocked: {b}.',{a:n,b:REQS.filter(r=>statusOf(r)==='blocked').length}),null,Link(t('Lire le résumé','Read the summary'),'away'),{close:'seen:notice'}),
+ k:[!S.seen.notice&&Notice('info',t('Depuis votre dernière visite. Demandes terminées : {a}. Demandes bloquées : {b}.','Since your last visit. Requests done: {a}. Requests blocked: {b}.',{a:n,b:REQS.filter(r=>statusOf(r)==='blocked').length}),null,Link(t('Lire le résumé','Read the summary'),'away'),{close:'seen:notice'}),
  ToggleGroup(t('Filtrer','Filter'),[['all',t('Tout','All'),REQS.length],['you',t('À vous','Yours'),REQS.filter(waiting).length],['blocked',t('Bloqué','Blocked'),REQS.filter(r=>statusOf(r)==='blocked').length]].map(([id,label,n])=>({id,label,n,on:S.filter===id,act:'filter:'+id}))),
  N()?[Steps(t('Étapes','Steps'),cols.map((c,i)=>({id:'step-'+i,l:c.l,n:c.rs.length,on:S.step===i,act:'step:'+i})),true),col(cols[S.step])]:ScrollArea(Grid(cols.map(col),'board'),t('Tableau des demandes','Board of requests'))]}};
 ROUTES.request=a=>{const r=req(a);if(!r)return ROUTES.missing();const cur=stageOf(r),sel=S.stage||cur,st=i=>r.to||i<cur?'done':i===cur?statusOf(r):'todo',q=qOf(r),dec=DECIDED.filter(d=>d.req===r.id),stages=STAGES();
@@ -467,11 +467,11 @@ ROUTES.away=()=>{const from=PERIODS[S.period],done=REQS.filter(r=>r.to&&r.to>fro
  Section('a-decided',t('Décidé sans vous','Decided without you'),dec.length?List(dec.map(d=>DecidedRow(d))):Text(t('Aucune décision prise sans vous.','No decision made without you.'),'quiet'),{n:dec.length}),Section('a-cost',t('Coût','Cost'),Costs(t('Coût par demande','Cost per request'),c),{open:!N()}),EXT.away.map(f=>f())]}};
 ROUTES.account=()=>({title:t('Compte','Account'),k:[Section('me',t('Vous','You'),DetailList([[t('Nom','Name'),USER],[t('Connexion','Sign-in'),'GitHub · camille-demo'],[t('Adresse','Address'),'camille@example.com']])),
  Section('look',t('Affichage','Display'),[Field('lang',t('Langue','Language'),Select('lang',S.lang,[['fr','Français'],['en','English']],'lang'),{hint:t('Les questions et les résumés suivent cette langue. Les documents de référence restent en anglais.','Questions and summaries follow this language. Reference documents stay in English.')}),Stack([Text(t('Couleurs','Colours'),'strong',{as:'h3'}),ToggleGroup(t('Couleurs','Colours'),[['auto',t('Comme l\'appareil','Same as the device')],['light',t('Clair','Light')],['dark',t('Sombre','Dark')]].map(([id,label])=>({id:'th-'+id,label,on:S.theme===id,act:'theme:'+id})))],1)]),
- Section('sessions',t('Appareils connectés','Signed-in devices'),List(SESSIONS.filter(s=>!S.ended[s.id]).map(s=>ListRow({title:tr(s.t),meta:tr(s.m),action:!s.me&&Act(t('Déconnecter','Sign out'),'secondary','dialog:endsession.'+s.id,{id:'end-'+s.id})})))),EXT.account.map(f=>f()),B2(9)&&Section('dev',t('Pour les développeurs','For developers'),Link(t('Plan : vagues et lots','Plan: waves and lots'),'plan',{icon:'layers'})),Inline(Button(t('Se déconnecter','Sign out'),'secondary','dialog:signout',{id:'signout'}))]});
-ROUTES.more=()=>({title:t('Plus','More'),k:Card(nav().filter(i=>!['board','inbox'].includes(i.id)).map(i=>NavItem(i.l(),'row',{to:i.id,icon:i.icon})))});
+ Section('sessions',t('Appareils connectés','Signed-in devices'),List(SESSIONS.filter(s=>!S.ended[s.id]).map(s=>ListRow({title:tr(s.t),meta:tr(s.m),action:!s.me&&Act(t('Déconnecter','Sign out'),'secondary','dialog:endsession.'+s.id,{id:'end-'+s.id})})))),EXT.account.map(f=>f()),Inline(Button(t('Se déconnecter','Sign out'),'secondary','dialog:signout',{id:'signout'}))]});
+ROUTES.more=()=>({title:t('Plus','More'),k:Card(NAV.filter(i=>!['board','inbox'].includes(i.id)).map(i=>NavItem(i.l(),'row',{to:i.id,icon:i.icon})))});
 /* ---------- Search ---------- */
 const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-const found=()=>{const q=plain(S.form.q||''),all=[...REQS.map(r=>({l:tr(r.title),m:STATUS()[statusOf(r)],k:B2(5)?t('Demande','Request'):'REQ-'+r.id,to:'request-'+r.id})),...nav().map(i=>({l:i.l(),k:t('Page','Page'),to:i.id})),...Object.keys(DOCS).map(d=>({l:tr(DOCS[d].title),k:t('Document','Document'),to:'doc-'+d}))];return q?all.filter(i=>plain(i.l+' '+i.k).includes(q)).slice(0,8):S.dock.map(id=>all.find(i=>i.to==='request-'+id)).concat(all.filter(i=>i.to==='new'))};
+const found=()=>{const q=plain(S.form.q||''),all=[...REQS.map(r=>({l:tr(r.title),m:STATUS()[statusOf(r)],k:'REQ-'+r.id,to:'request-'+r.id})),...NAV.map(i=>({l:i.l(),k:t('Page','Page'),to:i.id})),...Object.keys(DOCS).map(d=>({l:tr(DOCS[d].title),k:t('Document','Document'),to:'doc-'+d}))];return q?all.filter(i=>plain(i.l+' '+i.k).includes(q)).slice(0,8):S.dock.map(id=>all.find(i=>i.to==='request-'+id)).concat(all.filter(i=>i.to==='new'))};
 const Search=()=>{const r=found();return [SearchList('results',r,t('Chercher une demande, une page, un document','Search a request, a page, a document')),!r.length&&EmptyState('search',t('Aucun résultat','No result'),t('Essayez un autre mot, ou créez la demande.','Try another word, or create the request.'),NewButton('secondary'))]};
 ROUTES.search=()=>({title:t('Rechercher','Search'),k:[Card(Search()),!S.form.q&&Text(t('Vos demandes ouvertes apparaissent d\'abord.','Your open requests come first.'),'muted')]});
 /* ---------- Reader ---------- */
@@ -491,7 +491,7 @@ DIALOGS.endsession=id=>Dialog(t('Déconnecter cet appareil ?','Sign this device 
 DIALOGS.signout=()=>Dialog(t('Se déconnecter ?','Sign out?'),Text(t('La factory continue son travail sans vous.','The factory goes on working without you.')),[cancel(),Button(t('Se déconnecter','Sign out'),'primary','signout')]);
 /* ---------- The whole application as one string ---------- */
 const App=()=>{const {n,a}=parse(S.route);if(n==='signin')return AppFrame({bare:true,main:ROUTES.signin()});
- const sheet=n==='doc'&&DOCS[a]&&!B2(7),b=sheet?parse(S.back):{n,a},page=(ROUTES[b.n]||ROUTES.missing)(b.a),o=S.overlay;
+ const sheet=n==='doc'&&DOCS[a],b=sheet?parse(S.back):{n,a},page=(ROUTES[b.n]||ROUTES.missing)(b.a),o=S.overlay;
  return Frame(b.n,b.a,page)+(o?DIALOGS[o.k](o.a):sheet?Overlay(Stack([Inline([Text(tr(DOCS[a].title),'title',{as:'h1'}),Button(t('Fermer','Close'),'quiet','closedoc',{iconOnly:true,icon:'x',id:'doc-x'})],3,{between:true,top:true}),Reader(a)],4),'sheet',tr(DOCS[a].title)):'')};
 </script>
 <!-- PROPOSED: conversation, notifications, autonomy. Not decided by the user. Removing this one block removes the three screens and every way to reach them. -->
@@ -538,26 +538,25 @@ function render(focus){
  const f=keep&&$(keep);if(f&&!f.closest('[inert]')){f.focus({preventScroll:!focus});if(sel&&f.setSelectionRange&&!focus)try{f.setSelectionRange(...sel)}catch{}}else if(ov)(ov.querySelector('input[type=search]')||$('overlay')).focus();
  lastRoute=S.route;document.documentElement.lang=S.lang;app.dataset.theme=S.theme==='auto'?'':S.theme;if(S.theme==='auto')delete app.dataset.theme;app.classList.toggle('show-mol',S.mol);bar();
 }
-function route(){let r=location.hash.slice(1)||(B2(3)?'away':'board');const p=parse(r);if(p.n!=='doc')S.back=r;else if(!S.back)S.back='request-'+(DOCS[p.a]?.req||142);
+function route(){let r=location.hash.slice(1)||'board';const p=parse(r);if(p.n!=='doc')S.back=r;else if(!S.back)S.back='request-'+(DOCS[p.a]?.req||142);
  if(p.n==='request'&&req(p.a)&&!S.dock.includes(+p.a))S.dock=[+p.a,...S.dock].slice(0,5);
- const moved=r!==S.route;S.route=r;S.overlay=null;S.menu=false;if(moved){S.stage=null;S.err={};if(!STATES(p.n).some(s=>s[0]===S.mode))S.mode='normal'}
+ const moved=r!==S.route;S.route=r;S.overlay=null;S.menu=false;if(moved){S.stage=null;S.err={};if(!STATES(p).some(s=>s[0]===S.mode))S.mode='normal'}
  render();if(moved&&!app.querySelector('.ov'))$('main')?.focus({preventScroll:true});if(moved&&S.flash&&S.flash[2]!==r)S.flash=null}
 const close=()=>{const back=opener;S.overlay=null;opener=null;render(back)};
 const need=(id,msg)=>{if((S.form[id]||'').trim()){delete S.err[id];return true}S.err[id]=msg;render(id);return false};
 const answer=(q,text)=>{S.ans[q]={text};clearTimeout(timers[q]);timers[q]=setTimeout(()=>{if(S.ans[q]){S.ans[q].sent=true;render()}},1e4);render('undo-'+q)};
-const optText=(q,i)=>tr(QUESTIONS.find(k=>k.id===q).opts[i][0]);
 const ACT={
  go:a=>go(a),menu:()=>{S.menu=!S.menu;render('account-menu')},panel:()=>{if(W()){S.panel=!S.panel;render()}else{opener='panel-btn';S.overlay={k:'panel'};render()}},
  dialog:a=>{const [k,i]=a.split('.');opener=S.menu?'account-menu':document.activeElement?.id;S.menu=false;S.err={};if(k==='search'){S.form.q='';S.sel=0}S.overlay={k,a:i};render()},close,closedoc:()=>go(S.back||'board'),scrim:()=>S.overlay?close():go(S.back||'board'),
  mode:a=>{S.mode=a;render()},filter:a=>{S.filter=a;render()},step:a=>{S.step=+a;render()},stage:a=>{S.stage=+a;render()},theme:a=>{S.theme=a;render()},unflash:()=>{S.flash=null;render('main')},seen:a=>{S.seen[a]=1;render('main')},reread:()=>{S.reread=true;render('approve')},
- answer:a=>{const [q,i]=a.split('.');if(i!=='txt')return answer(q,optText(q,i));if(need('txt-'+q,t('Écrivez votre réponse avant de l\'envoyer.','Write your answer before you send it.')))answer(q,S.form['txt-'+q].trim())},confirm:q=>{S.ans[q]={text:optText(q,S.form['pick-'+q]??0),sent:true};render('undo-'+q)},
- undo:q=>{clearTimeout(timers[q]);delete S.ans[q];render(q+'-0')},sendnow:q=>{clearTimeout(timers[q]);S.ans[q].sent=true;render('undo-'+q)},
+ answer:a=>{const [q,i]=a.split('.');if(i!=='txt')return answer(q,optText(q,i));if(need('txt-'+q,t('Écrivez votre réponse avant de l\'envoyer.','Write your answer before you send it.')))answer(q,S.form['txt-'+q].trim())},
+ undo:q=>{clearTimeout(timers[q]);if(S.mode==='answered')S.mode='normal';delete S.ans[q];render(q+'-0')},sendnow:q=>{clearTimeout(timers[q]);S.ans[q].sent=true;render('undo-'+q)},
  contest:d=>{if(need('reason',t('Dites en quelques mots ce que vous préférez.','Say in a few words what you prefer.'))){S.con[d]=S.form.reason;S.form.reason='';close()}},uncontest:d=>{delete S.con[d];render('c-'+d)},
  approve:v=>{if(v==='no'&&!need('remark',t('Dites ce qu\'il faut changer.','Say what must change.')))return;S.val=v;S.overlay=null;render('main')},
  create:()=>{if(!need('what',t('Dites en une phrase ce que vous voulez.','Say in one sentence what you want.')))return;const w=S.form.what.trim(),title=w.length>60?w.slice(0,57)+'…':w,id=Math.max(...REQS.map(r=>r.id))+1;REQS.unshift({id,title,stage:1,status:'running',from:NOW,cost:[0,0],sum:w,now:x('La factory lit votre demande. Ses questions arrivent dans quelques minutes.','The factory is reading your request. Its questions come in a few minutes.')});S.form={};S.flash=[t('Demande envoyée','Request sent'),t('Vous pouvez fermer cette page.','You can close this page.'),'request-'+id];go('request-'+id)},
- endsession:s=>{S.ended[s]=1;S.overlay=null;render('main')},signout:()=>{S.overlay=null;go('signin')},signin:()=>{S.mode='normal';go(B2(3)?'away':'board')},
+ endsession:s=>{S.ended[s]=1;S.overlay=null;render('main')},signout:()=>{S.overlay=null;go('signin')},signin:()=>{S.mode='normal';go('board')},
  flip:k=>{S[k]=!S[k];render()},talk:()=>{if(!need('msg',t('Écrivez un message avant de l\'envoyer.','Write a message before you send it.')))return;S.talk.push({me:1,text:S.form.msg.trim()},{});S.form.msg='';render('msg')}};
-const CH={lang:v=>S.lang=v,period:v=>S.period=v,pick:(v,q)=>S.form['pick-'+q]=v,form:(v,k)=>S.form[k]=v,set:(v,k)=>S[k]=v,profile:v=>{S.profile=v;if(PROFILE[v])S.level={...PROFILE[v]}},level:(v,i)=>{S.level[i]=Math.min(+v,LIMIT[i]);S.profile=Object.keys(PROFILE).find(p=>Object.keys(LIMIT).every(k=>PROFILE[p][k]===S.level[k]))||'custom'}};
+const CH={lang:v=>S.lang=v,period:v=>S.period=v,form:(v,k)=>S.form[k]=v,set:(v,k)=>S[k]=v,profile:v=>{S.profile=v;if(PROFILE[v])S.level={...PROFILE[v]}},level:(v,i)=>{S.level[i]=Math.min(+v,LIMIT[i]);S.profile=Object.keys(PROFILE).find(p=>Object.keys(LIMIT).every(k=>PROFILE[p][k]===S.level[k]))||'custom'}};
 app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(S.menu&&!e.target.closest('.menu')){S.menu=false;render();return}if(!b)return;if(b.dataset.act==='scrim'&&e.target!==b)return;const [n,...a]=b.dataset.act.split(':');ACT[n]?.(a.join(':'))});
 app.addEventListener('change',e=>{const c=e.target.dataset.ch;if(!c)return;const [n,a]=c.split(':');CH[n](e.target.value,a);render(e.target.id)});
 app.addEventListener('input',e=>{const i=e.target.dataset.in;if(!i)return;S.form[i]=e.target.value;if(i==='q'){S.sel=0;render()}});
@@ -565,40 +564,28 @@ app.addEventListener('toggle',e=>{if(e.target.id)S.open[e.target.id]=e.target.op
 addEventListener('keydown',e=>{
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&S.route!=='signin'){e.preventDefault();N()?go('search'):ACT.dialog('search');return}
  const ov=app.querySelector('.ov');
- if(e.key==='Escape'){if(S.overlay)close();else if(ov)ACT.closedoc();else if(S.menu){S.menu=false;render('account-menu')}else if($('choices-box'))choices(false)}
+ if(e.key==='Escape'){if(S.overlay)close();else if(ov)ACT.closedoc();else if(S.menu){S.menu=false;render('account-menu')}}
  if(e.target.id==='q'){const r=found();if(['ArrowDown','ArrowUp'].includes(e.key)&&r.length){e.preventDefault();S.sel=(S.sel+(e.key==='ArrowDown'?1:-1)+r.length)%r.length;render()}if(e.key==='Enter'&&r[S.sel])go(r[S.sel].to)}
  if(e.key==='Tab'&&ov){const f=[...ov.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')].filter(n=>n.offsetParent),i=f.indexOf(document.activeElement);if(f.length&&(e.shiftKey?i<=0:i===f.length-1)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}});
 /* ---------- Review bar ---------- */
-const STATES=n=>n==='signin'?[['normal','Normal'],['loading','Connexion en cours'],['refused','Refusée'],['many','Trop d\'essais'],['ended','Session terminée']]:[['normal','Normal'],['loading','Chargement'],...(['board','inbox','away','plan'].includes(n)?[['empty','Vide']]:[]),['error','Erreur'],['offline','Connexion perdue'],['stopped','Factory arrêtée'],...(n==='validate'?[['changed','Projet modifié entre-temps']]:[])];
+const STATES=({n,a})=>n==='signin'?[['normal','Normal'],['loading','Connexion en cours'],['refused','Refusée'],['many','Trop d\'essais'],['ended','Session terminée']]:[['normal','Normal'],['loading','Chargement'],...(['board','inbox','away','plan'].includes(n)?[['empty','Vide']]:[]),['error','Erreur'],['offline','Connexion perdue'],['stopped','Factory arrêtée'],...(n==='inbox'||n==='request'&&qOf(req(a)||{})?[['answered','Réponse envoyée, encore modifiable'],['used','Réponse utilisée, non modifiable']]:[]),...(n==='validate'?[['changed','Projet modifié entre-temps']]:[])];
 const SCREENS=[['signin','Connexion'],['board','Tableau'],['request-142','Demande bloquée'],['request-138','Demande terminée'],['inbox','À traiter'],['validate-147','Valider un projet'],['new','Nouvelle demande'],['doc-spec-142','Lire un document'],['doc-change-142','Lire un changement'],['away','Pendant votre absence'],['plan','Plan : vagues et lots'],['account','Compte'],['search','Rechercher (téléphone)'],['more','Plus (téléphone)'],...(window.isProposed?[['conversation-145','Proposé : conversation'],['notifications','Proposé : notifications'],['autonomy','Proposé : autonomie']]:[])];
 const SIZES={auto:null,phone:[390,844],tablet:[1024,768],desk:[1440,900]};
-const CHOICES=[
- [1,'La factory vous parle','Vous : « Votre réponse est partie. »','Tu : « Ta réponse est partie. »','inbox'],
- [2,'Contrôles et mise en ligne dans le tableau','Dans « En construction » : « Terminé » veut dire en ligne','Dans « Terminé »','board'],
- [3,'Page d\'ouverture','Le tableau, avec un message sur ce qui a changé','Le résumé de votre absence','board'],
- [4,'Panneau d\'informations sur ordinateur','Ouvert','Fermé, un bouton l\'ouvre','board'],
- [5,'Numéros des demandes (REQ-142)','Affichés en petit','Cachés','board'],
- [6,'Répondre à une question','Un seul clic, puis 10 secondes pour annuler','Choisir, puis confirmer','inbox'],
- [7,'Lire un document','Par-dessus la page','En pleine page','doc-spec-142'],
- [8,'Coût','Dans la demande et le résumé seulement','Aussi sur les cartes du tableau','board'],
- [9,'Page « Plan »','Dans le menu, pour tous','Rangée dans Compte, pour les développeurs','plan']];
-const opt=(v,l,c)=>`<option value="${v}"${v===c?' selected':''}>${esc(l)}</option>`;
-let shown=false,more=false;
-function choices(on){shown=on;bar();$('rv-choices').focus()}
-function bar(){const f=document.activeElement?.closest?.('#rv')&&document.activeElement.id,{n}=parse(S.route),box=$('choices-box')?.scrollTop||0;
+const opt=(v,l,c)=>`<option value="${esc(v)}"${v===c?' selected':''}>${esc(l)}</option>`;
+let more=false;
+function bar(){const f=document.activeElement?.closest?.('#rv')&&document.activeElement.id,p=parse(S.route);
  $('rv').innerHTML=`<select class="rv__s" id="rv-screen" aria-label="Écran">${SCREENS.some(s=>s[0]===S.route)?'':opt(S.route,'Autre écran',S.route)}${SCREENS.map(s=>opt(s[0],s[1],S.route)).join('')}</select>
- <button type="button" id="rv-choices" aria-expanded="${shown}">Vos choix</button><button type="button" id="rv-more" aria-expanded="${more}">Réglages</button>
- <div class="rv__more${more?' open':''}"><label>État <select id="rv-mode">${STATES(n).map(s=>opt(s[0],s[1],S.mode)).join('')}</select></label><label>Taille <select id="rv-size">${opt('auto','Cet écran',S.size)}${opt('phone','Téléphone 390',S.size)}${opt('tablet','Tablette 1024',S.size)}${opt('desk','Ordinateur 1440',S.size)}</select></label><label>Couleurs <select id="rv-theme">${opt('auto','Automatique',S.theme)}${opt('light','Clair',S.theme)}${opt('dark','Sombre',S.theme)}</select></label><label>Langue <select id="rv-lang">${opt('fr','Français',S.lang)}${opt('en','English',S.lang)}</select></label><button type="button" id="rv-mol" aria-pressed="${S.mol}">Montrer les pièces</button></div>
- <span class="rv__n">Maquette, données inventées</span>
- ${shown?`<div class="rv__c" id="choices-box"><p>Neuf choix. A est recommandé ; appuyez pour voir l'autre version.</p><ol>${CHOICES.map(([i,q,a,b,r])=>`<li><b>${esc(q)}</b><br>A : ${esc(a)}<br>B : ${esc(b)}<br><a href="#${r}" data-see="1">Voir l'écran</a>${i===1?'':` <button type="button" id="ch-${i}A" data-choice="${i}A" aria-pressed="${S.ch[i]==='A'}">A</button> <button type="button" id="ch-${i}B" data-choice="${i}B" aria-pressed="${S.ch[i]==='B'}">B</button>`}</li>`).join('')}</ol><button type="button" id="rv-close">Fermer</button></div>`:''}`;
- if($('choices-box'))$('choices-box').scrollTop=box;if(f)$(f)?.focus();
- const p=window.isProposed?.(S.route);$('prop').hidden=!p;$('prop').textContent=p?'Écran proposé : vous n\'avez encore rien décidé à ce sujet. Il peut être retiré seul.':''}
+ <button type="button" id="rv-more" aria-expanded="${more}">Réglages</button>
+ <div class="rv__more${more?' open':''}"><label>État <select id="rv-mode">${STATES(p).map(s=>opt(s[0],s[1],S.mode)).join('')}</select></label><label>Taille <select id="rv-size">${opt('auto','Cet écran',S.size)}${opt('phone','Téléphone 390',S.size)}${opt('tablet','Tablette 1024',S.size)}${opt('desk','Ordinateur 1440',S.size)}</select></label><label>Couleurs <select id="rv-theme">${opt('auto','Automatique',S.theme)}${opt('light','Clair',S.theme)}${opt('dark','Sombre',S.theme)}</select></label><label>Langue <select id="rv-lang">${opt('fr','Français',S.lang)}${opt('en','English',S.lang)}</select></label><button type="button" id="rv-mol" aria-pressed="${S.mol}">Montrer les pièces</button></div>
+ <span class="rv__n">Maquette, données inventées</span>`;
+ if(f)$(f)?.focus();
+ const prop=window.isProposed?.(S.route);$('prop').hidden=!prop;$('prop').textContent=prop?'Écran proposé : vous n\'avez encore rien décidé à ce sujet. Il peut être retiré seul.':''}
 $('rv').addEventListener('change',e=>{const v=e.target.value,k=e.target.id.slice(3);if(k==='screen'){go(v);return}S[k]=v;if(k==='mode')S.reread=false;if(k==='size')fit();render()});
-$('rv').addEventListener('click',e=>{const b=e.target.closest('button'),see=e.target.closest('[data-see]');if(see){shown=false;setTimeout(bar);return}if(!b)return;if(b.dataset.choice){const [i,v]=b.dataset.choice;S.ch[i]=v;if(i==='4')S.panel=v==='A';render()}else if(b.id==='rv-choices'){more=false;choices(!shown)}else if(b.id==='rv-close')choices(false);else if(b.id==='rv-more'){shown=false;more=!more;bar()}else if(b.id==='rv-mol'){S.mol=!S.mol;render()}});
+$('rv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='rv-more'){more=!more;bar()}else if(b.id==='rv-mol'){S.mol=!S.mol;render()}});
 function fit(){const s=SIZES[S.size],st=$('stage');if(!s){app.style.cssText='width:100%;height:100%';return}const k=Math.min(1,st.clientWidth/s[0],st.clientHeight/s[1]);app.style.cssText=`width:${s[0]}px;height:${s[1]}px;transform:scale(${k});margin:0 ${Math.min(0,(st.clientWidth-s[0])/2)}px`}
 const bpOf=w=>w<768?'narrow':w<1280?'medium':'wide';
 const ro=new ResizeObserver(()=>{fit();const b=bpOf(app.offsetWidth);if(b!==S.bp||app.dataset.bp!==b){S.bp=b;app.dataset.bp=b;render()}});
-const KEEP=['ans','val','con','seen','ended','form','lang','theme','size','ch','panel','dock','period','talk','notify','morning','quiet','profile','level','filter'];
+const KEEP=['ans','val','con','seen','ended','form','lang','theme','size','panel','dock','period','talk','notify','morning','quiet','profile','level','filter'];
 function start(d){if(d)for(const k of KEEP)if(k in d)S[k]=d[k];for(const q in S.ans)S.ans[q].sent=true;fit();S.bp=bpOf(app.offsetWidth);app.dataset.bp=S.bp;ro.observe(app);ro.observe($('stage'));addEventListener('hashchange',route);route()}
 window.claude?.hot?.snapshot?.(()=>Object.fromEntries(KEEP.map(k=>[k,S[k]])));
 if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);

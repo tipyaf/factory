@@ -1,42 +1,52 @@
 # Mockups of the W4 screens
 
-Status: **draft for validation** (lot 4.1). One session of the user validates or corrects every screen. Until then nothing here is a decision, except what the user already decided on 2026-12-30: four simple steps on the board with the eight technical steps in the detail, buttons and states in French and English, at most 10 molecules, no CSS in the application.
+Status: **the design of the W4 screens** (lot 4.1). On 2026-12-30 the user settled the ten choices below, after four earlier decisions of the same day: four simple steps on the board with the eight technical steps in the detail, buttons and states in French and English, at most 10 molecules, no CSS in the application. The three screens marked proposed are not decided.
 
 [`index.html`](index.html) is the only source: one page, no package, no build. Open it in a browser. Colours, spacing and text sizes are copied from [`tokens.json`](../../design-system/tokens.json); the pieces are those of [ADR-0075](../../decisions/ADR-0075-component-library.md) and of its [study](../../analyses/component-library-study.md). The layouts follow [ADR-0049](../../decisions/ADR-0049-ui-direction-cockpit-board.md) and [ADR-0050](../../decisions/ADR-0050-responsive-ui-smartphone.md) (390, 1024 and 1440 px).
 
 All the data is invented: the bookshop "Librairie du Canal", its user "Camille", the requests, the amounts, the thresholds.
 
 ## How to read the mockup
-The dark bar at the top is not part of the application. It gives the list of screens, the choices to make ("Vos choix"), and the settings: state, size, colours, language, and "Montrer les pièces", which outlines the molecules.
+The dark bar at the top is not part of the application. It gives the list of screens and the settings: state, size, colours, language, and "Montrer les pièces", which outlines the molecules.
 
 Three screens are marked **proposed**: the conversation, the notifications and the autonomy levels. The user has not decided whether W4 has them. They live in one block, `<script id="proposed">`: removing it removes the three screens and every way to reach them.
 
 The screens and the proposed block contain no `class=` and no `style=`: everything comes from library pieces. This is the rule "no CSS in the application", tried on every screen.
 
-## Choices for the validation session
-A is recommended. Each choice can be tried in the mockup, except the first, shown as an example only.
+## Decisions of the user (2026-12-30)
+The mockup shows only what was chosen.
 
-| # | Choice | A (recommended) | B | Why A |
+| # | Subject | Decision | Left out | Why |
 |---|---|---|---|---|
 | 1 | How the factory speaks to the user | "Vous" | "Tu" | Works for any user, also in a company |
 | 2 | Checks and going online on the board | Inside "En construction": "Terminé" means online | Inside "Terminé" | "Done" never hides work that can still fail |
 | 3 | Page at opening | The board, with a notice of what changed | The summary of the absence | The board is always useful; the summary is one click away |
-| 4 | Information panel on a computer | Open | Closed, a button opens it | What waits for the user is seen without a click |
+| 4 | Information panel on a computer | Open; a button closes it | Closed at first | What waits for the user is seen without a click |
 | 5 | Request numbers | Shown, small | Hidden | Useful to name a request in a message; takes little room |
 | 6 | Answering a question | One click, then 10 seconds to cancel | Choose, then confirm | Faster, and a mistake can be undone |
 | 7 | Reading a document | Over the page | Full page | The place in the page is kept |
 | 8 | Cost | In the request and the summary only | Also on the board cards | The board stays calm |
 | 9 | "Plan" page | In the menu, for everyone | In Account, for developers | Everyone can see what comes next |
+| 10 | Changing an answer already sent | Possible as long as the factory has not used it | No change once sent | A mistake seen late can still be corrected, and work already done is not undone |
+
+### The states of an answer (decisions 6 and 10)
+| State | What the user can do | How to see it in the mockup |
+|---|---|---|
+| Leaving (10 seconds) | Cancel, or send now | Click an answer |
+| Sent, not used yet | Change it: the answer is taken back and the question is open again | "État": "Réponse envoyée, encore modifiable" |
+| Used by the factory | Nothing on this answer; the text says why and leads to a new request | "État": "Réponse utilisée, non modifiable" |
+
+The two settings are offered on "To handle" (first question) and on a request that has a question. The user decided the rule; the wording and the link to a new request are proposals of the mockup.
 
 ## What was checked
 - Every screen, state, width and language draws without an error, without a missing text and without a duplicate id (script).
-- 17 screens at 390, 1024 and 1440 px, light and dark, in three states (294 views): no text under a contrast of 4.5:1 (disabled buttons left out), no touch target under 44 px at 390 px, no overflow except one menu word at 1024 px, corrected afterwards and checked by eye only.
+- 17 screens at 390, 1024 and 1440 px, light and dark, French and English, in the normal, error, connection lost and stopped states and the two states of a sent answer (840 views, 2026-12-30): no text under a contrast of 4.5:1 (disabled buttons left out), no touch target under 44 px at 390 px, no overflow and no cut word. The loading, empty and changed states were only drawn by the script.
 - Dialogs keep the focus, close with Escape and give the focus back; the search works with the keyboard.
 - **Not checked**: the Tab order by hand, a screen reader, a real phone, Safari.
 
 ## Findings for the build
 1. **"A molecule holds atoms only" needs one precision.** `Dialog` receives a `Field`, `Section` receives `ListRow`: this is free content, not a dependency. Proposal: the check counts what a molecule imports or names, not what it receives as free content. Otherwise the rule refuses these screens.
-2. **The 10 seconds to cancel an answer are short for some people** (WCAG 2.2.1). The mockup keeps "Changer ma réponse" after sending. The specs must say until when an answer can change.
+2. **The 10 seconds to cancel an answer are short for some people** (WCAG 2.2.1). Decision 10 answers this: the answer can still change after sending. The specs must say which event makes an answer "used", and the server must refuse a change that arrives after it: the page then shows the "used" state, never a silent loss.
 3. **Factory stopped**: no document says what the real page can still show then. The mockup assumes that reading works and writing does not. To settle in the specs.
 4. **The phone**: the screens are drawn at 390 px, but the user decided that sign-in is reached from this Mac only. Phone access in W4 is still an open question.
 5. **Font**: the mockup loads Inter from Google Fonts. The application must serve it itself (SEC-063).
@@ -62,7 +72,7 @@ Read from the drawings, for the check asked by the study. `Notice` is everywhere
 ## Screens
 Every screen after sign-in also has these states: loading, error (with an opaque code, SEC-067), connection lost and factory stopped (reading stays, writing is off and says why). They are not repeated below.
 
-The tables of texts cover version A of each choice and leave out the invented sample content.
+The tables of texts leave out the invented sample content.
 
 The frame and these states use the atoms AppFrame, Button, Card, CounterBadge, Icon, Inline, Link, Loading, Menu, NavItem, Stack, StatusBadge, Text and the molecule Notice. Each screen below lists what it adds.
 
@@ -121,7 +131,7 @@ Address: `#request-142`
 - **Purpose**: Know where one request is, what stops it and what it costs. The eight steps, the parts, the decisions made without the user, the documents.
 - **Molecules**: DataTable, Field, ListRow, Section, Steps.
 - **Atoms**: DateTime, DetailList, Disclosure, Label, ScrollArea, SegmentBar, Table, TextInput.
-- **States**: blocked by a question, blocked by a refused check, waiting for approval, in preparation, done; before and after the answer; step chosen in the strip.
+- **States**: blocked by a question, blocked by a refused check, waiting for approval, in preparation, done; answer not given, leaving, sent and still changeable, used and no longer changeable; step chosen in the strip.
 
 | French | English |
 |---|---|
@@ -150,7 +160,7 @@ Address: `#inbox`
 - **Purpose**: Handle in one place everything that waits for the user: alerts, questions, approvals, decisions to object to.
 - **Molecules**: Dialog, EmptyState, Field, ListRow, Section.
 - **Atoms**: Disclosure, Grid, Label, Overlay, TextInput.
-- **States**: empty; question: open, own answer refused when empty, leaving in 10 seconds, sent; decision: objected to, objection cancelled; alert read. Dialog: object.
+- **States**: empty; question: open, own answer refused when empty, leaving in 10 seconds, sent and still changeable, used and no longer changeable; decision: objected to, objection cancelled; alert read. Dialog: object.
 
 | French | English |
 |---|---|
@@ -514,6 +524,11 @@ Texts that more than one screen shows: the frame, the information panel, the sta
 | Prévu | Planned | Request, Summary |
 | Réel | Actual | Request, Summary |
 | Total | Total | Request, Summary |
+| Répondu | Answered | Request, To handle |
+| Votre réponse : {a} | Your answer: {a} | Request, To handle |
+| Envoyée, le travail reprend. Vous pouvez la changer tant que la factory ne l'a pas utilisée. | Sent, the work starts again. You can change it as long as the factory has not used it. | Request, To handle |
+| Changer ma réponse | Change my answer | Request, To handle |
+| La factory l'a utilisée : elle ne peut plus changer. Pour obtenir autre chose, faites une nouvelle demande. | The factory has used it: it can no longer change. To get something else, make a new request. | Request, To handle |
 | Coût | Cost | Request, Summary |
 | Lire et décider | Read and decide | Request, To handle |
 | Envoyer | Send | Approve a plan, Conversation (proposed) |
