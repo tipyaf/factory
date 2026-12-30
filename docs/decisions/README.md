@@ -15,7 +15,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0009](ADR-0009-state-git-and-database.md) | State: knowledge in git, operational state in a database | Accepted |
 | [0010](ADR-0010-ui-stack-react-spa-sse.md) | UI: React SPA fed by an SSE event stream | Accepted |
 | [0011](ADR-0011-tdd-protected-tests.md) | TDD: tests written before code by a dedicated agent, off-limits to the dev | Accepted |
-| [0012](ADR-0012-essential-tests-budget.md) | Test what matters: a test budget | Accepted |
+| [0012](ADR-0012-essential-tests-budget.md) | Test what matters: a test budget | Accepted, amended by ADR-0077 |
 | [0013](ADR-0013-mutation-testing-per-story.md) | Mutation testing per story, targeted at business logic | Superseded by ADR-0014 |
 | [0014](ADR-0014-mutation-testing-per-request.md) | Mutation testing once per request, non-blocking | Accepted |
 | [0015](ADR-0015-ui-acceptance-without-screenshots.md) | UI acceptance against mockups, without screenshot comparison | Accepted |
@@ -75,6 +75,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0069](ADR-0069-session-context-guard.md) | Session context guard: compact at 35-45 %, hand off and clear at 55 %, stop at 60 % (project hook) | Accepted |
 | [0070](ADR-0070-kernel-agent-context-management.md) | Kernel agent context management (ADR-0069's rule for the agents the kernel runs: working window, measure first, hard stop in enforce, bounded tuning) | Accepted |
 | [0071](ADR-0071-factory-box-linux-sandbox.md) | The factory box: a Linux sandbox machine, local or remote | Accepted with amendments (design agreed with the user on 2026-12-15; the spike of the same day confirmed it on a Mac and amended it, see "Amendments from the spike") |
+| [0077](ADR-0077-useful-tests-only.md) | Useful tests only: when a test is written, at which level, how one is merged or removed (UN-50) | Accepted (user, 2026-12-30) |
 
 ## Open (proposed, not decided)
 | ADR | Subject | Status |
