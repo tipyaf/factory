@@ -335,8 +335,8 @@ describe("REQ-074/S-1 fx story run after a cut, review findings", () => {
       await fx(["story", "run", TARGET], repo.root, fake.env);
       const result = await fx(["story", "run", TARGET], repo.root, fake.env);
       const said = result.stdout + result.stderr;
-      // The commit is taken back, so the green step runs again instead of being skipped for a commit that proves nothing.
-      expect(await ofStep(repo.root, "discard"), said).toMatchObject([{ paths: [MATH_FILE], reason: "a green commit that fails the checks of the green step taken back" }]);
+      // The commit was undone when the paused run ended, so its file is a leftover and the green step runs again.
+      expect(await ofStep(repo.root, "discard"), said).toMatchObject([{ paths: [MATH_FILE], reason: "leftovers of an interrupted run" }]);
       expect(result.code, said).toBe(0);
       expect(await ofStep(repo.root, "green"), said).toHaveLength(1);
       expect(await ofStep(repo.root, "landed"), said).toHaveLength(1);

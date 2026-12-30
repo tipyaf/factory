@@ -47,3 +47,8 @@ export function moveIntegration(root: string): Promise<string> {
 
 export const RESTART_REASON = "integration moved after the red";
 export const RESTART_ARGS = ["story", "restart", "REQ-010/S-1", "--reason", RESTART_REASON, "--cause", "kernel"] as const;
+
+/** The two ways out of a moved branch or a changed test, as every message of such a defect of REQ-010/S-1 ends (REQ-078/S-1). */
+export const RESTART_WAYS =
+  'to drop this attempt, run fx story restart REQ-010/S-1 --reason "<text>" --cause <code|test|spec|environment|kernel> (the old tip stays in a backup tag); ' +
+  `to keep a commit, put it on ${INTEGRATION} first, then run that command`;

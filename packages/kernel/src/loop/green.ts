@@ -17,9 +17,10 @@ import { redBaseline } from "../story/integrity.ts";
 import { testRunProblems } from "../story/test-run.ts";
 import type { ClassifiedFinding } from "../story/review.ts";
 import { appendDefect } from "./diagnose.ts";
-import { checkIntegrity, checkStoryBranch, protectTests } from "./integrity.ts";
+import { checkIntegrity, protectTests, runOnStoryBranch } from "./integrity.ts";
 import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
+import { commitRecorded } from "./committing.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside, takeHandoff } from "./inside.ts";
 import type { Clock, StepOutcome } from "./start.ts";
@@ -116,14 +117,12 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   for (let attempt = 1; attempt <= config.maxGreenRuns; attempt += 1) {
     const prompt = greenPrompt({ templates: await promptTemplates(), target, storyPath: context.storyPath, storyText: context.storyText, rules, srcDir, testDir, predictedFiles: context.predictedFiles, failingTests, failures, answers, component: context.componentPath, runners, ...(options.findings === undefined ? {} : { findings: options.findings }), ...(ruling === undefined ? {} : { ruling }) });
     const before = await takeSnapshot(worktree);
-    const run = await runAgentWithRetry({ root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
+    const run = await runOnStoryBranch(context, clock, runAgentWithRetry, { root, agent: "developer", playbook: developer.body, prompt, workdir: worktree, ...paths, target, step: options.step, attempt, ...developer.settings }, config.infraRetryDelays ?? DEFAULT_INFRA_DELAYS);
     if (!run.ok) return { ok: false, problems: run.problems };
     const paused = await usagePause(context, clock, run);
     if (paused.length > 0) return { ok: false, problems: paused };
     const infra = await infraDefect(context, clock, run);
     if (infra.length > 0) return { ok: false, problems: infra };
-    const moved = await checkStoryBranch(context, before.head.trim());
-    if (moved.length > 0) return { ok: false, problems: await appendDefect(context, clock, "branch_moved", moved) };
     const tampering = await checkIntegrity(context);
     if (tampering.length > 0) {
       return { ok: false, problems: await appendDefect(context, clock, "test_tampering", tampering) };
@@ -148,7 +147,8 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
-      await commitAll(worktree, options.step === "green" ? recordMessage(options.subject, {}) : options.subject);
+      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green" });
+      else await commitAll(worktree, options.subject);
       const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
       if (open.length > 0) {
