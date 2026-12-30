@@ -1,6 +1,7 @@
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { markName } from "../story/lock-mark.ts";
 import { takeLock } from "./held-lock.ts";
 
 const LOCK_WAIT_MS = 10_000;
@@ -12,12 +13,13 @@ const LOCK_WAIT_MS = 10_000;
 export async function withQuestionsLock<T>(root: string, action: () => Promise<T>): Promise<T> {
   const lock = join(root, ".factory", "state", "questions.lock");
   await mkdir(dirname(lock), { recursive: true });
+  const name = markName(await realpath(root), "questions");
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     const held = await takeLock(root, "questions", deadline - Date.now());
     if (held === undefined) throw Object.assign(new Error(`EEXIST: file already exists, mkdir '${lock}'`), { code: "EEXIST" });
     try {
-      const mark = join(held.folder, "questions.mark");
+      const mark = join(held.folder, name);
       if (await stat(mark).then(() => true, () => false)) await rm(lock, { recursive: true, force: true });
       await writeFile(mark, "");
       let made = false;

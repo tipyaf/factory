@@ -7,7 +7,7 @@ import { appendRecord, parseJsonLines } from "../state/records.ts";
 import { answeredQuestions, nextQuestionId, readQuestion } from "../story/question.ts";
 import { appendDefect } from "./diagnose.ts";
 import { discardLeftovers } from "./discard.ts";
-import { takeHandoff } from "./inside.ts";
+import { clearHandoff, readTextInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
 
@@ -27,16 +27,20 @@ export interface QuestionHandled {
   readonly invalid?: readonly Problem[];
 }
 
-/** Reads and deletes `.fx/question.yaml`; a valid question is recorded and stops the story (ADR-0020). */
+/** Reads and deletes, a valid question only once it is recorded, `.fx/question.yaml`; a valid question is recorded and stops the story (ADR-0020). */
 export async function handleQuestion(context: StoryContext, clock: Clock, agent: string): Promise<QuestionHandled> {
-  const text = await takeHandoff(context.names.worktree, QUESTION_FILE);
-  if (text === undefined) return {};
-  const read = readQuestion(text);
-  if (read.question === undefined) return { invalid: read.problems };
+  const { worktree } = context.names;
+  const text = await readTextInside(worktree, QUESTION_FILE);
+  const read = text === undefined ? undefined : readQuestion(text);
+  if (read?.question === undefined) {
+    await clearHandoff(worktree, QUESTION_FILE);
+    return read === undefined ? {} : { invalid: read.problems };
+  }
   const path = join(context.root, QUESTIONS_FILE);
   const id = await withQuestionsLock(context.root, async () => {
     const next = nextQuestionId(parseJsonLines<{ record?: string }>((await nodeFs.readText(path)) ?? ""));
     await appendRecord(path, { record: "question", at: clock(), level: context.config.level, id: next, target: context.target, agent, ...read.question });
+    await clearHandoff(worktree, QUESTION_FILE);
     return next;
   });
   await discardLeftovers(context, clock);

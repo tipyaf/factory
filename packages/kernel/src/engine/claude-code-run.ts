@@ -271,6 +271,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
     detached: input.context?.mode === "enforce",
     reap: input.reapProcesses === true,
     onLine,
+    ...(input.onSpawn === undefined ? {} : { onSpawn: input.onSpawn }),
     ready: async () => {
       await hooks.onStart?.();
     },
