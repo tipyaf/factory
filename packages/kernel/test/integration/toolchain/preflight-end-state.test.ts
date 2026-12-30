@@ -1,4 +1,5 @@
 /** What the preflight says of the commit and of the files at its end, and of the slow test files. */
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,6 +19,8 @@ const LINT: Files = { lint: "node test/lint.mjs" };
 const EDIT = 'writeFileSync("main.txt", "changed by lint\\n");';
 const NEW_FILE = 'writeFileSync("made-by-lint.txt", "new\\n");';
 const COMMIT = 'execFileSync("git", ["commit", "-q", "-a", "-m", "a commit of lint"]);';
+/** After it `git status` exits 128, while `git rev-parse` still works. */
+const BREAK_STATUS = 'execFileSync("git", ["config", "status.showUntrackedFiles", "broken"]);';
 
 describe("the state at the end of the preflight", () => {
   it("REQ-082/S-1/AC-1 fails the clean step on a commit made during the run, and the checker refuses the block", async () => {
@@ -57,6 +60,15 @@ describe("the state at the end of the preflight", () => {
       "uncommitted changes at the end of the run: 2 paths",
     ];
     expect(stepLine(result.stdout, "clean")).toBe(`step clean fail ${parts.join("; ")}`);
+  });
+
+  it("REQ-082/S-1/AC-2 fails the clean step when git cannot read the state at the end of the run", async () => {
+    const { clone } = preflightRepo(LINT, lintScript(EDIT, NEW_FILE, BREAK_STATUS), CHANGE);
+    const result = await preflight(clone);
+    expect(spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: clone }).status).toBe(128);
+    expect(stepLine(result.stdout, "lint")?.startsWith("step lint pass")).toBe(true);
+    expect(stepLine(result.stdout, "clean")).toMatch(/^step clean fail ./);
+    expect(result.code).toBe(1);
   });
 });
 
