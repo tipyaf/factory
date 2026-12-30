@@ -28,7 +28,7 @@ An audit of our 3916 tests on 2026-12-30 found:
 7. **Where the next effort goes.** First, faults on purpose (a kill, a cut line, a race, a hostile file) and a fake agent that behaves badly (it hangs, it writes a bad file). One whole request with the fake agent runs at each wave close-out, not on each pull request. One measured mutation trial covers `packages/kernel/src/loop/`. The screen test tools (browser, `.tsx`, three widths, accessibility) exist before the first screen lot of W4.
 
 ## Consequences
-- The rule holds first where work starts: the playbooks of the spec writer, the test author and the reviewer.
+- The rule holds first where work starts: the playbooks of the spec writer, the test author and the reviewer. The rules TST-001 and TST-005 take the same text later: they are in the fingerprints of gates already paid for requests in progress.
 - The kernel still wants a test title for every AC (`RED_AC_UNCOVERED`, `AC_UNTESTED`). So the wording of a document stays out of the ACs; an AC already written on it keeps one small test.
 - Not built yet: the three limits of point 4 as scripts, the two figures for each request, and everything in point 7. They belong to the W3 lot on lighter tests and to W4. Until then a story can still raise its limit, and `fx spec amend` remains the way out of a fix round whose budget is full.
 - A long run hides a second failure behind the first. We accept it for one run a story.
