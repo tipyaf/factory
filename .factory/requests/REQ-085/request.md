@@ -14,7 +14,7 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 - One order of the open pull requests, computed by a script from facts, after a simulated merge; only shared source files keep two requests from being built side by side
 - The combined tree of two pull requests is typechecked and tested in the box before their order is fixed
 - A pull request of a request goes from open to ready without a session: join of `main`, CI, review, macOS proof; every open pull request shows whether it has its review
-- A conflict in a source file is repaired by one bounded agent run, then reviewed again
+- A conflict in a source file is repaired by one bounded agent run, then reviewed again; a conflict in a test file waits for a person
 - The merge is built and switched off: a person merges
 - The core service runs the queue
 
@@ -40,7 +40,7 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 - SEC-023 (every lot): no query and no change of the lint. The journal of the queue is a JSONL file; the lock of `fx merge run` is the named lock of REQ-083 (`state/held-lock.ts`), which lands first.
 - SEC-061 (every lot, review item): each input added here is read through a check of its form: the answers of `gh` (S-1, S-3, S-5), the lines of the queue journal and of the review journal (S-1, S-2), the settings of the environment (S-3, S-6), the result of the commands run in the box (S-2) and of the repair run (S-4), `merge.auto`, the components of `project.yaml`, the paths and modes of a change, the stop file and the commit given to `--after` (S-5).
 - SEC-069 and SEC-115 (every lot): no file upload and no change of a workflow file.
-- SEC-089: the repair run is an agent run in the engine sandbox of a story, and writes only the files in conflict (S-4, AC-2).
+- SEC-089: the repair run is an agent run in the engine sandbox of a story, and writes only the files in conflict; the commands that judge it run in the command sandbox (S-4, AC-1 and AC-2).
 - SEC-091 (review item): no new secret. What stays exposed on the Mac is said in the threat model.
 - SEC-096 (review item): the queue gets no identity of its own here; a switch-on needs one (open point 4).
 - SEC-098 (review item): a fork's code is never run; a pull request by hand gets a review and nothing else (S-2, AC-1; S-3, AC-1).
@@ -64,15 +64,15 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 | Threat | Protection (canary test) |
 |---|---|
 | A stranger's pull request from a fork | never reviewed, checked, joined or run (S-3 AC-1) |
-| Code of a pull request run on the host before anyone read it | the macOS proof starts only after a passing review of that head; the combined check runs in the box (S-2 AC-2, S-3 AC-3) |
+| Code of a pull request run on the host before anyone read it | the macOS proof starts only after a passing review of that head; the combined check runs in the box; a repaired tree is judged in the command sandbox (S-2 AC-2, S-3 AC-3, S-4 AC-2) |
 | Attributes or settings of git change a simulated merge | the merge runs in an empty repository with no setting and no attribute (S-1 AC-2) |
 | The head or `main` moves between the check and the merge | the head is given to GitHub; the base is compared after the merge and the queue stops (S-5 AC-3) |
-| A change of the gate, of the kernel, of CI or of the queue merges itself | it always waits for a person (S-5 AC-2) |
+| A change of the kernel, of the core, of CI, of the box or of the queue merges itself | it always waits for a person (S-5 AC-2). Documents and records that steer gates do not wait: the list of S-5 is narrowed before any switch-on (open point 4) |
 | A push of a join or of a repair publishes a secret | the scan of `fx request pr` before each push (S-4 AC-2) |
 | A test of the combined tree reaches the engine login of the box | it runs in the sandbox inside the box (S-2 AC-2) |
 | The switch is turned on while GitHub enforces nothing | refused (S-5 AC-1) |
 | Repeated paid reviews | one review run for a head, at most three rounds, no `decide` (S-3 AC-4) |
-| The repair run changes more than the conflict | the commit is refused (S-4 AC-2) |
+| The repair run changes more than the conflict, or weakens a test to pass | the commit is refused; a conflict in a test file gets no run (S-4 AC-2) |
 
 Not protected: the macOS proof runs code of a reviewed pull request on the Mac, outside any sandbox, and a review by a model is not a sandbox (other layer: SEC-091, no secret of value on that Mac; the `gh` token is one, and stays exposed). A person or a session merging by hand with admin rights. A process of the same user that writes the queue's journal. The CI of a pull request runs that pull request's workflow files.
 
@@ -87,13 +87,13 @@ Not protected: the macOS proof runs code of a reviewed pull request on the Mac, 
 **Facts on GitHub (read 2026-12-30).** The ruleset of `main` restricts updates, asks a pull request and the two required checks, does not ask for an up-to-date branch, and lets the admin role bypass it always. PR 246 shows `BLOCKED` while `MERGEABLE`: HYPOTHESIS, `gh pr merge` without `--admin` is refused today. `docs/install/going-private.md` says the same: the ruleset restricts updates to the bypass. So a merge by a person needs the bypass today. S-5 never uses `--admin`.
 
 **Open points.**
-1. A NO-GO still needs a session or a person: the chain is without a session only when the review passes. Who corrects (a developer run, lot 3.19 or a lot of its own) is a decision.
+1. A NO-GO still needs a session or a person: the chain is without a session only when the review passes. Who corrects (a developer run, in a lot that is not in the plan yet) is a decision.
 2. A ready pull request never waits for one that is not ready, even when the other would be cheaper to merge first.
 3. Each merge moves `main`; the scheduler moves its checkout only when no agent runs (`schedule-run.ts`, `keepMain`), so with `max_parallel` above 1 a merge can hold new starts until the running ones end. Measured by S-3, changed later if it costs.
-4. The switch of S-5 can only be turned on after the rule that restricts updates of `main` is removed, and after the queue has an identity of its own without bypass. Both are GitHub settings that only the user changes.
+4. The switch of S-5 can only be turned on after the rule that restricts updates of `main` is removed, and after the queue has an identity of its own without bypass (two GitHub settings that only the user changes), after the scanners of CI run from the code of `main`, and after the list of condition 4 of S-5 is narrowed: the security checklist, `docs/kernel/attack-checklist.md`, `docs/decisions/`, `.factory/requests/` and `.factory/state/` come off it.
 
 **Order.** S-1, then S-2, then S-3; S-4 and S-5 after S-3; S-6 last.
 
-**Order among lots.** REQ-083 and REQ-086 first (lot 3.22), then REQ-084 (lot 3.8), then this request. REQ-083 changes `loop/request-pr.ts` and brings the lock module; REQ-086 changes `story/config.ts`.
+**Order among lots.** REQ-083 and REQ-086 first (lot 3.22, which the build of REQ-083 adds to the plan), then REQ-084 (lot 3.8), then this request. REQ-083 changes `loop/request-pr.ts` and brings the lock module; REQ-086 changes `story/config.ts`.
 
 **Forecast.** About 36 USD of build and 6 USD of gates (estimate), against 17 + 2 in the plan: two stories more than planned (the combined check and the repair), and the fixes of the red team (scan before push, one place for the merge rules, the queue beside the scheduler).
