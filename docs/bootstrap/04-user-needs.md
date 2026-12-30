@@ -68,7 +68,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-30 | W2, before lot 2.16 (user, 2026-12-20: efficiency first); then every wave | Efficiency: orchestration costs far less; the kernel defects that caused rulings, restarts and re-runs are fixed before the next chain builds (REQ-049, with the root causes of UN-25 referenced, not repeated); lean orchestrator, specs rounds and session titles are process measures | specified (REQ-049) |
 | UN-31 | W2 close-out (A0), W3 entry and close-out (A1/A2), W4 (A3), W5 (A4) | Staged technical audit: efficiency first, full audit finalized on the W3 core vertical slice, then W4 deltas and W5 readiness; bounded investigations; local `audit/` files never committed | to specify |
 | P-41 | Not before W4 (user, 2026-12-16: "not planned until W4") | Sprints and suggested reordering | to specify |
-| P-42 | W2 close-out (rule pruning, user 2026-12-17) | Orchestrator process rules as repository documents, each enforced by a hook or script, or removed | to discuss |
+| P-42 | W3 (user, 2026-12-30; it was the W2 close-out) | Orchestrator process rules as a repository document; a rule that a script can check becomes a script | applied (docs/bootstrap/orchestrator.md) |
 | P-43 | When TypeScript 7.1 and its typescript-eslint support are out | TypeScript 7.1 cleanup of REQ-042's workarounds | to specify |
 | P-44 | W2, an input of lot 2.15's specs | Package registry blocked in the agents' environment | specified (REQ-045) |
 | P-45 | W4 or later, or earlier for an item that blocks a build (orchestrator ruling 2026-12-23) | Kernel follow-ups left out of REQ-043 | to discuss |
@@ -238,6 +238,7 @@ P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../a
 | P-34 | Agreed (2026-12-16) | In R-C, lot 2.17. |
 | P-35 | Agreed (2026-12-16) | Make the repository private, but first measure what Actions minutes would cost in a private repository (macOS minutes count ten times) and tell the user; the switch likely comes once R-B moves CI into the box. On 2026-12-22: private once most CI runs in the box and locally, because a private repository has fewer or slower hosted runners; a condition, with no date; the user makes the switch. On 2026-12-23: prepare first; the replacement of CodeQL must be free ("Les remplaçants doivent être gratuits"); Opengrep with our own rules ("oui pour Opengrep avec nos propres règles"). |
 | P-41 | Not planned until W4 (2026-12-16) | |
+| P-42 | Agreed (2026-12-30) | Ten rules and three traps of the orchestrator's memory, listed to the user, who answered "OK, we keep them for the factory" (translated from French). Not every rule has a script: P-57 is the next step. |
 | P-46 | Agreed (2026-12-20) | Conflicts must be avoided whenever they are predictable; this one recurs on every merge. Until it is built, the orchestrator names the open pull requests a merge will put in conflict and has their state union-merged in the same step. |
 | P-47 | Agreed (2026-12-20) | User OK, relayed by the orchestrator. |
 | P-48 | Agreed (2026-12-20) | User OK, relayed by the orchestrator; each verification states its tier. |
