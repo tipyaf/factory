@@ -41,7 +41,7 @@ The user decided on 2026-12-30 to start all work that depends on nothing else. T
 **Probe**: probe.md
 
 **The loader fits each answer to question 1 of W4** (where the sign-in runs). "Unknown variable" is judged on the whole schema; "missing" only for the names that the caller asks for. So the same code runs on a machine that signs people in and on one that does not.
-- A, the sign-in on the Mac: its secrets are in the file of the Mac, and SEC-091 needs a dated exception by the user.
+- A, the sign-in on the Mac: its secrets are in the file of the Mac, and SEC-091 needs a dated exception. **The user chose this one on 2026-12-30**; the specs of lot 4.6 write the exception, not this request. The loader does not change.
 - B, a Linux computer: the same file there, nothing else changes.
 - C, a small virtual machine without agents: only that machine holds the values; the others ask for none of them.
 
