@@ -100,7 +100,7 @@ describe("REQ-015/S-1 refused red attempts", () => {
       const result = await fx(["story", "red", TARGET], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       const steps = (await jsonLines(repo.root, STEPS)).filter((record) => record["target"] === TARGET);
-      expect(steps.map((record) => record["step"])).toEqual(["started", "red_refused", "red"]);
+      expect(steps.map((record) => record["step"])).toEqual(["started", "red_refused", "committing", "red"]);
       expect(steps[1]).toMatchObject({ step: "red_refused", target: TARGET, attempt: 1 });
       expect((steps[1]?.["problems"] as { code: string }[]).map((problem) => problem.code)).toContain("RED_NOT_FAILING");
     });

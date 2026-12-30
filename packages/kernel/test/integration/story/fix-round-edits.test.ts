@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { testsFingerprint } from "../../../src/story/integrity.ts";
 import {
   appendLine,
   fakeClaude,
@@ -18,6 +19,7 @@ import {
   type FakeRun,
   type StoryRepo,
 } from "../../support/story-repo.ts";
+import { testFilesAt } from "../../support/tests-record.ts";
 
 const BUG_PROOF = `grep -q Math.round ${MATH_FILE}`;
 const BUG_TITLE = "Half is not a whole number";
@@ -180,6 +182,10 @@ describe("REQ-046/S-3 fix round: a broken committed test is repaired", () => {
       await writeFile(join(worktree, BROKEN_FILE), broken("7"));
       await git(["add", BROKEN_FILE], worktree);
       await git(["commit", "-m", "test: one more doubling"], worktree);
+      // A record holds the broken test, as after an accepted dispute.
+      const commit = await git(["rev-parse", "HEAD"], worktree);
+      const tests = { fingerprint: testsFingerprint(await testFilesAt(repo.root, commit)), commit };
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "ruling", n: 1, verdict: "accepted", reason: "One more doubling.", tests });
       const proof = { command: `grep -q "toBe(6)" ${BROKEN_FILE}`, output: "" };
       const finding = { title: "Doubling three expects 7", severity: "medium", criterion: `${TARGET}/AC-1`, proof, class: "fix" };
       await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review", findings: [finding] });

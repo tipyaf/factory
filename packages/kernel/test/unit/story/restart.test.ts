@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { OverrideRecord } from "../../../src/state/records.ts";
-import { planRestart } from "../../../src/story/restart.ts";
+import * as restart from "../../../src/story/restart.ts";
+import { STAGE_COMMANDS } from "../../../src/story/schedule.ts";
 import type { StepRecord } from "../../../src/story/steps.ts";
+import { INTEGRATION, RESTART_WAYS } from "../../support/integration-commit.ts";
 
 const T = "REQ-010/S-1";
 const AT = "2026-12-07T12:00:00.000Z";
@@ -19,7 +21,7 @@ function step(name: string, at: string, extra: Record<string, unknown> = {}): St
 const BASE_STEPS = [step("started", "2026-12-07T10:00:00.000Z"), step("red", "2026-12-07T10:05:00.000Z", { fingerprints: { a: "1" } })];
 
 /** The plan function as the tests call it: the inputs are values the tests vary freely, refused ones included. */
-const callPlan = planRestart as unknown as (input: unknown) => unknown;
+const callPlan = restart.planRestart as unknown as (input: unknown) => unknown;
 
 /** What the tests read of a plan, whatever its variant. */
 interface PlanView {
@@ -132,5 +134,55 @@ describe("REQ-056/S-3 the actor of a restart plan", () => {
     expect(view.step).not.toHaveProperty("actor");
     expect(view.gate).toMatchObject({ stage: "build" });
     expect(view.gate).not.toHaveProperty("actor");
+  });
+});
+
+const MOVED = { path: "docs/p.md", line: 1, code: "STORY_BRANCH_MOVED", message: "commit c3d4e5f changes docs/p.md" };
+const ADDED = { path: "packages/kernel/test/support/person.ts", line: 1, code: "TEST_ADDED", message: "commit c3d4e5f adds packages/kernel/test/support/person.ts" };
+
+/** The steps of a story whose latest record is a defect of this kind. */
+function withDefect(kind: string, problem: Readonly<Record<string, unknown>>): StepRecord[] {
+  return [...BASE_STEPS, step("defect", "2026-12-07T10:30:00.000Z", { kind, problems: [problem] })];
+}
+
+const CLEARED: OverrideRecord = { at: "2026-12-07T10:40:00.000Z", level: "L1", stage: "build", target: T, by: "Ada", reason: "try it again", previous_result: "fail" };
+
+describe("REQ-078/S-1 a restart on a moved branch or a changed test", () => {
+  it("REQ-078/S-1/AC-1 plans a restart on each of the two defects and keeps their problems in the override record", () => {
+    for (const [kind, problem] of [["branch_moved", MOVED], ["test_tampering", ADDED]] as const) {
+      const view = plan({ steps: withDefect(kind, problem), integrationInStory: true, actor: "user" });
+      expect(view.ok, `${kind}: ${JSON.stringify(view.problems)}`).toBe(true);
+      expect(view.tag).toBe(TAG);
+      expect(view.step).toEqual({ at: AT, level: "L1", target: T, step: "restarted", reason: REASON, cause: "kernel", from: TIP, integration: INTEGRATION_TIP, backup: TAG });
+      expect(view.override).toEqual({ at: AT, level: "L1", stage: "build", target: T, by: "Ada", actor: "user", reason: REASON, previous_result: "fail", cause: "kernel", problems: [problem] });
+      expect(view.gate?.problems).toEqual([problem]);
+    }
+    // The problems of another kind stay out of the override record.
+    const stuck = plan({ steps: withDefect("stuck", PROBLEM), actor: "user" });
+    expect(stuck.ok).toBe(true);
+    expect(stuck.override).not.toHaveProperty("problems");
+  });
+
+  it("REQ-078/S-1/AC-2 keeps every other refusal, and says how to clear uncommitted files", () => {
+    const moved = { steps: withDefect("branch_moved", MOVED), integrationInStory: true };
+    expect(codes({ integrationInStory: true })).toEqual(["RESTART_NOTHING"]);
+    expect(codes({ ...moved, overrides: [CLEARED] })).toEqual(["RESTART_NOTHING"]);
+    expect(codes({ steps: withDefect("stuck", PROBLEM), integrationInStory: true })).toEqual(["RESTART_NOTHING"]);
+
+    const uncommitted = problemsOf(plan({ ...moved, uncommitted: ["packages/kernel/src/math.ts"], worktree: "/tmp/wt" }));
+    expect(uncommitted.map((item) => item.code)).toEqual(["STORY_UNCOMMITTED"]);
+    expect(uncommitted[0]?.message).toContain("packages/kernel/src/math.ts");
+    expect(uncommitted[0]?.message).toContain("keep what you need, then clear them with git reset --hard and git clean -fd in /tmp/wt");
+    expect(codes({ ...moved, spent: 5 })).toEqual(["COST_CAP_REACHED"]);
+    expect(codes({ ...moved, checkedOutElsewhere: ["/tmp/other"] })).toEqual(["STORY_CHECKED_OUT"]);
+
+    const commands = Object.values(STAGE_COMMANDS).map((command) => command(T).join(" "));
+    expect(commands).not.toHaveLength(0);
+    for (const command of commands) expect(command).not.toContain("restart");
+  });
+
+  it("REQ-078/S-1/AC-5 says both ways with the target and the integration branch in place", () => {
+    const { restartWays } = restart as unknown as { readonly restartWays?: (target: string, integrationBranch: string) => string };
+    expect(restartWays?.(T, INTEGRATION)).toBe(RESTART_WAYS);
   });
 });
