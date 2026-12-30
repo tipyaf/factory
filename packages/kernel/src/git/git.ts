@@ -44,6 +44,12 @@ export async function worktreeFolderProblem(path: string): Promise<Problem | und
 }
 
 const WORKTREE_LOCK_WAIT_MS = 60_000;
+export const LIST_LOCK_HELD = "the lock of the list of worktrees is still held";
+
+/** The common directory is one for the main checkout and all its worktrees, and so is the lock. */
+const takeListLock = (common: string, waitMs: number): ReturnType<typeof takeLockIn> => takeLockIn(join(common, "fx-locks"), "worktrees", waitMs);
+
+const commonDirOf = (cwd: string, deadline?: number): Promise<GitResult> => run(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, {}, deadline);
 
 const isThere = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
 
@@ -58,14 +64,34 @@ async function hasTarget(use: WorktreeListUse, cwd: string, common: string, dead
 
 /** Git does not lock its list of worktrees: a `prune` or `remove` can take away the entry another `add` is writing. */
 async function withWorktreeListLock(use: WorktreeListUse, cwd: string, deadline: number | undefined, action: () => Promise<GitResult>): Promise<GitResult> {
-  // The common directory is one for the main checkout and all its worktrees; outside a repository git fails by itself.
-  const found = await run(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, {}, deadline);
+  // Outside a repository git fails by itself.
+  const found = await commonDirOf(cwd, deadline);
   const common = found.stdout.trim();
   if (found.code !== 0 || !(await hasTarget(use, cwd, common, deadline))) return action();
-  const held = await takeLockIn(join(common, "fx-locks"), "worktrees", deadline === undefined ? WORKTREE_LOCK_WAIT_MS : deadline - Date.now());
-  if (held === undefined) return { code: 1, stdout: "", stderr: "the lock of the list of worktrees is still held" };
+  const held = await takeListLock(common, deadline === undefined ? WORKTREE_LOCK_WAIT_MS : deadline - Date.now());
+  if (held === undefined) return { code: 1, stdout: "", stderr: LIST_LOCK_HELD };
   try {
     return await action();
+  } finally {
+    held.release();
+  }
+}
+
+/** Git in the main checkout whose lock of the list of worktrees is already held: it takes none. */
+export type LockedGit = (args: readonly string[], env?: Readonly<Record<string, string>>) => Promise<GitResult>;
+
+/**
+ * Runs `action` under the lock of the list of worktrees of the main checkout `root`, so that what it checks there is
+ * still so when it removes: a wait for the lock comes before the check. Inside it, a change of the list goes through
+ * `locked`, as `git` would wait for the lock its own process holds. Undefined when the lock is still held after `waitMs`.
+ */
+export async function holdingWorktreeList<T>(root: string, action: (locked: LockedGit) => Promise<T>, waitMs: number = WORKTREE_LOCK_WAIT_MS): Promise<T | undefined> {
+  const found = await commonDirOf(root);
+  if (found.code !== 0) throw new Error(`the repository of ${root} cannot be read: ${found.stderr.trim()}`);
+  const held = await takeListLock(found.stdout.trim(), waitMs);
+  if (held === undefined) return undefined;
+  try {
+    return await action(async (args, env = {}) => run([...gitSafetyArgs(await hooksDirOf(root)), ...args], root, env));
   } finally {
     held.release();
   }

@@ -3,8 +3,11 @@ import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeLiveRun } from "../../../src/engine/live-files.ts";
 import { readProcesses } from "../../../src/engine/process.ts";
+import { clean } from "../../../src/loop/clean.ts";
+import { takeLockIn } from "../../../src/state/held-lock.ts";
 import { branchesLeft, branchOf, fileOf, INTEGRATION, itemLines, reflogOnlyCommit, signedReflogCommit, stateOf, withCleanRepo, type CleanRepo } from "../../support/clean-repo.ts";
 import { hidingFilter, latin1File, processFilter } from "../../support/hiding-filter.ts";
+import { duringListLockWait } from "../../support/list-lock.ts";
 import { folderWithFile, lock } from "../../support/locked-folders.ts";
 import { onCall, refOf, refsOf, scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, leaseByHand, lines, output } from "../../support/schedule-guard.ts";
@@ -197,6 +200,57 @@ describe("fx clean --apply", () => {
       expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
       expect(await wronglyRemoved(repo.root, document)).toEqual([]);
       expect(await mainAndRemote(repo)).toEqual(before);
+    });
+  });
+
+  it("REQ-083/S-3/AC-3 keeps an ignored file written while the removal waits for the lock of the list of worktrees", async () => {
+    await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const file = join(worktree, ".env");
+
+      const result = await duringListLockWait(repo.root, () => fx(["clean", "--apply"], repo.root), () => writeFile(file, "KEY=value\n"));
+      expect(result.code, output(result)).toBe(0);
+      expect(await readFile(file, "utf8")).toBe("KEY=value\n");
+      const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+      expect(item?.verb, output(result)).toBe("keep");
+      expect(item?.line).toContain(".env");
+      expect(await branchesLeft(repo.root)).toContain(branchOf("S-1"));
+    });
+  });
+
+  it("REQ-083/S-3/AC-3 keeps a commit made on a detached HEAD while the removal waits for the lock", async () => {
+    await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      await git(["checkout", "-q", "--detach"], worktree);
+      let made = "";
+
+      const result = await duringListLockWait(repo.root, () => fx(["clean", "--apply"], repo.root), async () => {
+        await git(["commit", "-q", "--allow-empty", "-m", "docs: on no branch"], worktree);
+        made = await git(["rev-parse", "HEAD"], worktree);
+      });
+      expect(result.code, output(result)).toBe(0);
+      expect(await exists(worktree), output(result)).toBe(true);
+      expect(await git(["rev-parse", "HEAD"], worktree)).toBe(made);
+      const item = itemLines(result.stdout).find(({ kind }) => kind === "worktree");
+      expect(item?.verb, output(result)).toBe("keep");
+      expect(item?.line).toContain("its head moved");
+    });
+  });
+
+  it("REQ-083/S-3/AC-3 a lock of the list of worktrees that stays held keeps the worktree and its branches, and says why", async () => {
+    await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
+      const worktree = await repo.addWorktree("S-1");
+      const held = await takeLockIn(join(repo.root, ".git", "fx-locks"), "worktrees", 1000);
+      expect(held).toBeDefined();
+      try {
+        const { problems } = await clean(repo.root, true, 200);
+        expect(problems.map((problem) => problem.code)).toEqual(["CLEAN_FAILED"]);
+        expect(problems[0]?.message).toContain("the lock of the list of worktrees is still held");
+        expect(await exists(worktree)).toBe(true);
+        expect(await branchesLeft(repo.root)).toEqual([branchOf("S-1"), INTEGRATION]);
+      } finally {
+        held?.release();
+      }
     });
   });
 

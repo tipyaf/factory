@@ -69,7 +69,8 @@ describe("REQ-083/S-3 the commands that change the list of worktrees are known",
     expect(worktreeListUse([...safe, "worktree", "remove", "--", "/r.worktrees/W"])).toEqual({ kind: "remove", path: "/r.worktrees/W" });
     expect(worktreeListUse(["-C", "/r", "worktree", "add", "/r.worktrees/W"])).toEqual({ kind: "always" });
     expect(worktreeListUse([...safe, "branch", "-D", "fx/b"])).toEqual({ kind: "branch", name: "fx/b" });
-    expect(worktreeListUse(["-c", "worktree", "status"])).toBeUndefined();
+    expect(worktreeListUse(["-c", "worktree", "prune"])).toBeUndefined();
+    expect(worktreeListUse(["-C", "branch", "-D", "fx/b"])).toBeUndefined();
     expect(worktreeListUse(safe)).toBeUndefined();
   });
 });
