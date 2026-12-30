@@ -13,7 +13,7 @@ A rule that a script can check becomes a script, and its line here then names th
 ## 2. Cost
 - The cost is measured to use fewer tokens at each step. It is never an amount that the user is asked to approve.
 - After each story, lot and review: the forecast, the real cost, the main cause of the gap, one adjustment. Where the adjustment is kept is a [build process rule](README.md#build-process-rules-trial-2026-12-16).
-- A cap only stops a run that loops. It is raised after reading why the cost went over.
+- A cap only stops a run that loops. The orchestrator raises it alone, for a request of the planned scope, after reading why the cost went over, and says the cause; a run that loops is corrected or stopped, not given a higher cap ([ADR-0066](../decisions/ADR-0066-configurable-cost-caps.md), amendment of 2026-12-30).
 
 ## 3. Facts
 - Before a ruling, read the line of code or run the command that proves the fact. What is not checked is passed on with the word HYPOTHESIS.
