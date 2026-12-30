@@ -48,7 +48,7 @@ deployment:                               # ADR-0032
     - { name: staging,    deploy: "make deploy-staging", smoke: "make smoke-staging", rollback: "make rollback-staging" }
     - { name: production, deploy: "make deploy-prod",    smoke: "make smoke-prod",    rollback: "make rollback-prod", approver_required: false }
 questions: { reminder_every: 4h }         # ADR-0020
-scheduler: { max_parallel_requests: 3 }   # ADR-0024
+scheduler: { max_parallel: 3 }   # ADR-0024
 ```
 
 ```yaml

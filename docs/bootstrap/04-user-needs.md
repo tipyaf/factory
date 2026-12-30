@@ -44,7 +44,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-53 | not in lot 3.16 (orchestrator ruling 2026-12-24) | actionlint and ShellCheck in CI | to discuss |
 | P-54 | not now (orchestrator ruling 2026-12-24) | CodeQL suite `security-extended` | to discuss |
 | P-55 | not placed (proposed by the orchestrator, 2026-12-24) | The Mac tests run only when the change touches what they import | to discuss |
-| P-56 | not placed, to decide by the user (proposed by the orchestrator, 2026-12-30) | Trial of two requests at once, measured, after lots 3.8 and 3.10 | to discuss |
+| P-56 | W3, lot 3.22 (user, 2026-12-30); stories of one request: lot 3.23 proposed | Two requests at once, measured | specified (REQ-083, REQ-086) |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
 | UN-14 + P-16 | W4 | Adjustable autonomy; P-16 (breaking-change migrations) is a mandatory input of the W4 autonomy specs | to specify |
@@ -83,7 +83,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-40 | W3, lot 3.16 (user decision 2026-12-24) | One table says which checks run for which kind of file; a change of documents only starts no code check; each check has the smallest perimeter that can hold its fault | specified (REQ-067) |
 | UN-41 | W3, lot 3.20 (user decision 2026-12-29) | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | specified (REQ-081) |
 | UN-42 | W3, lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | planned |
-| UN-44 | W3, lot 3.22 (user decision 2026-12-30) | Two requests are built at the same time, then three: agents work side by side, heavy checks share the machine by a limit computed from it, and a measure says what is gained | specified (REQ-083) |
+| UN-44 | W3, lot 3.22 (user decision 2026-12-30) | Two requests are built at the same time, then three: agents work side by side, heavy checks share the machine by a limit computed from it, and a measure says what is gained | specified (REQ-083, REQ-086) |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -198,7 +198,7 @@ From the orchestrator, 2026-12-15. Each line says the evidence from W0–W2 behi
 | P-53 | **actionlint and ShellCheck in CI.** Errors in workflows (inputs, `needs`) and in shell files, both pinned like zizmor. ShellCheck is GPL-3.0 and is run as a program only. | Same study. zizmor looks at the security of workflows only, and ShellCheck runs in the preflight on the Mac, not in CI. Not measured yet. | UN-39 |
 | P-54 | **CodeQL suite `security-extended`.** More queries on files, for example a check then a use of the same file, and an unsafe temporary file. It is a setting of the repository, so the user decides. | Same study. GitHub warns that this suite gives more false alarms; and CodeQL stops when the repository becomes private (P-35). | UN-39 |
 | P-55 | **The Mac tests run only when the change touches what they import.** Today any change of code starts the whole list of `scripts/macos-integration-tests.txt` (`test-macos` in `.factory/check-scope.yaml`). `fx check impacted` already lists the tests that import a file, directly or not. | The macOS proof runs before each merge of code, on the user's Mac, whatever the code changed. To measure first: how many merges it would spare, and what an import does not show (a script started by its path, a settings file). | UN-40 |
-| P-56 | **Trial of two requests at once, measured.** After lots 3.8 and 3.10, once rows A2-K-11 and A2-K-15 of the [W2 debt](reviews/W2-debt.md) are corrected, two requests are built at the same time and their time, cost and conflicts are compared with one at a time. To decide by the user. Stories of one request in parallel are decided ([ADR-0024](../decisions/ADR-0024-parallelism-predict-and-serialize.md)) but have no lot. | Lot 3.20 makes one story faster; more stories at once is the other way. `scheduler.max_parallel` is 1, state records have no lock, and the scheduler's lease is per checkout. | UN-41 |
+| P-56 | **Two requests at once, measured.** Lot 3.22: REQ-083 makes two requests side by side give a right result, REQ-086 lets the machine say how many run, and a measure by hand compares one at a time with side by side before the ceiling is raised. Stories of one request in parallel are decided ([ADR-0024](../decisions/ADR-0024-parallelism-predict-and-serialize.md)) but have no lot: proposed as lot 3.23, to decide by the user. | Lot 3.20 makes one story faster; more work at once is the other way. State records need no lock (probe of REQ-083), and the lease per checkout matters only with two clones. | UN-41, UN-44 |
 
 P-15 to P-26 come from the study of ai-framework ([autonomy-settings-study](../analyses/autonomy-settings-study.md)), 2026-12-15.
 
