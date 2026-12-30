@@ -58,20 +58,23 @@
 - What it reports, without stopping the run, for a person to judge:
   - `NO PROGRESS`: `--still-looks` looks in a row without any sign (no test or test file ended, no output, no new
     process, no CPU above the floor, no process that waits for a disk).
-  - With a progress file (Vitest, through `scripts/watch-reporter.ts`), `NO TEST ENDS`: `--busy-looks` looks in a row in
-    which no test and no test file ended, whatever else the run does. The file stays when the Vitest run of the command
-    is over, so a long step that follows it is reported too.
-  - Without one, `BUSY, NO TEST ENDS`: `--busy-looks` looks in a row with CPU above the floor and no output.
-- Not reported: a command without a progress file, while it prints, or while it starts processes or waits for a disk
-  without using the CPU. It can loop, or grow its memory or its number of processes, in this way without end; only the
-  line of each look shows it.
+  - `NO TEST ENDS`: `--busy-looks` looks in a row in which no test and no test file ended, whatever else the run does.
+    Tests are seen to end through a progress file (Vitest, through `scripts/watch-reporter.ts`); the file stays when the
+    Vitest run of the command is over, so a long step that follows it is reported too. Without a progress file no test
+    can be seen to end: such a command is reported after that number of looks, and the report says that no progress
+    file exists.
+- Each of the two is reported once for one row of looks. A look that found no sign and could not read the processes
+  counts for neither number and reports nothing.
 - A stop, and a signal to the watcher, end every process of the run that the watcher has seen, and their groups, by the
   rule of the kernel (`packages/kernel/src/engine/process.ts`). It reads the process table when the command starts, at
   each look and at least every 10 seconds. A process that left the group of the command, and whose parents all ended
-  between two readings, is never seen and stays. When a process it has seen is still there, or the table cannot be read,
-  the watcher says so and the record holds it.
+  between two readings, is never seen and stays. A stop reads the table again after a reading that failed. When a process
+  it has seen is still there, or the table stays unreadable, the watcher says so and the record holds it. Once a stop has
+  begun, no look is written and no report is added.
 - The processes end before anything is written. A record that cannot be written is said on stderr and changes neither a
   stop nor the result of the command; a record that can be seen to be unusable is refused before the command starts.
+- A tool that gathers the facts is ended after 60 seconds, or 5 seconds after the command has ended: the report then says
+  that it was not read. At the start, a reading that fails is said as that, and the command does not start.
 - The watcher ends once its reader has every byte of the output; a signal ends that wait.
 - The runs that the kernel starts itself get the same causes later, under the need UN-49. Until then a person applies the
   table.

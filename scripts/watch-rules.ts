@@ -54,20 +54,19 @@ export function judge(before: Look, now: Look, cpuFloorMs: number): Judged {
 export interface Counts {
   /** Looks in a row without any sign. */
   readonly still: number;
-  /** Looks in a row in which no test ended; without a progress file, looks with CPU used and no output. */
-  readonly busy: number;
+  /** Looks in a row in which no test and no test file ended; without a progress file none can be seen to end. */
+  readonly noEnd: number;
 }
 
 /**
- * An UNKNOWN look neither counts nor starts again. With a progress file only a test or a test file that ends starts the
- * count of `busy` again: no output, new process or idle CPU does. Without one, output is what shows that something ended.
+ * An UNKNOWN look neither counts nor starts again. Only a test or a test file that ends starts `noEnd` again: whatever
+ * else makes the run look alive does not.
  */
-export function count(counts: Counts, judged: Judged, hasProgress: boolean): Counts {
-  const ended = judged.signs.includes(hasProgress ? "test ended" : "output");
+export function count(counts: Counts, judged: Judged): Counts {
   if (judged.verdict === "UNKNOWN") return counts;
   return {
     still: judged.verdict === "STILL" ? counts.still + 1 : 0,
-    busy: !ended && (hasProgress || judged.signs.includes("cpu")) ? counts.busy + 1 : 0,
+    noEnd: judged.signs.includes("test ended") ? 0 : counts.noEnd + 1,
   };
 }
 

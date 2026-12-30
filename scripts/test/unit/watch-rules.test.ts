@@ -17,27 +17,34 @@ describe("UN-49 what a look says", () => {
   it("UN-49 processes that cannot be read are unknown and never count as no progress", () => {
     const judged = judge(look([row(1, 100)]), look(null), 1000);
     expect(judged.verdict).toBe("UNKNOWN");
-    expect(count({ still: 4, busy: 2 }, judged, false)).toEqual({ still: 4, busy: 2 });
+    expect(count({ still: 4, noEnd: 2 }, judged)).toEqual({ still: 4, noEnd: 2 });
   });
 
-  it("UN-49 CPU used while no test ends counts as busy, even while the run writes", () => {
-    const judged = judge(look([row(1, 0)], 0, 3), look([row(1, 2000)], 10, 3), 1000);
-    expect(count({ still: 0, busy: 1 }, judged, true)).toEqual({ still: 0, busy: 2 });
+  it("UN-49 every look in which no test and no test file ended counts, whatever makes the run look alive", () => {
+    const before = look([row(1, 0)], 0, 45);
+    const alive = [
+      look([row(1, 0)], 10, 45), // output
+      look([row(1, 0), row(2, 0)], 0, 45), // a new process
+      look([row(1, 2000)], 0, 45), // CPU
+      look([row(1, 0, "U")], 0, 45), // a disk wait
+      look([row(1, 0)], 0, 45), // nothing at all
+    ];
+    for (const now of alive) expect(count({ still: 0, noEnd: 2 }, judge(before, now, 1000)).noEnd).toBe(3);
+    // Without a progress file no test can be seen to end.
+    expect(count({ still: 0, noEnd: 2 }, judge(look([row(1, 0)]), look([row(1, 0)], 10), 1000)).noEnd).toBe(3);
   });
 
   it("UN-49 a look that moves starts the count of still looks again", () => {
     const judged = judge(look([row(1, 100)]), look([row(1, 100)], 5), 1000);
-    expect(count({ still: 4, busy: 0 }, judged, false).still).toBe(0);
+    expect(count({ still: 4, noEnd: 0 }, judged).still).toBe(0);
   });
 
-  it("UN-49 with a progress file only a test or a test file that ends starts the count of looks without one again", () => {
-    const printing = judge(look([row(1, 0)], 0, 45), look([row(1, 0), row(2, 0)], 10, 45), 1000);
-    expect(count({ still: 0, busy: 1 }, printing, true)).toEqual({ still: 0, busy: 2 });
-    const silent = judge(look([row(1, 0)], 0, 45), look([row(1, 0)], 0, 45), 1000);
-    expect(count({ still: 0, busy: 1 }, silent, true)).toEqual({ still: 1, busy: 2 });
+  it("UN-49 a test or a test file that ends starts the count of looks without one again", () => {
     // A second test run of the same command counts from 0 again: the change is what moves, not the number.
-    const again = judge(look([row(1, 0)], 0, 45), look([row(1, 0)], 0, 1), 1000);
-    expect(count({ still: 1, busy: 2 }, again, true)).toEqual({ still: 0, busy: 0 });
+    for (const ended of [46, 1]) {
+      const judged = judge(look([row(1, 0)], 0, 45), look([row(1, 0)], 0, ended), 1000);
+      expect(count({ still: 1, noEnd: 2 }, judged)).toEqual({ still: 0, noEnd: 0 });
+    }
   });
 
   it("UN-49 nothing is proven by a reading that failed", () => {

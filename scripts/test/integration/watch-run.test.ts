@@ -34,10 +34,11 @@ interface Watch {
   readonly said: (text: string) => Promise<void>;
   readonly exit: Promise<number>;
   readonly record: () => Promise<Record<string, unknown>[]>;
+  readonly err: () => string;
 }
 
-function watch(flags: readonly string[], command: readonly string[], record = join(folder, "record.jsonl")): Watch {
-  const child = spawn(process.execPath, [WATCHER, "--record", record, "--interval-s", "0.2", ...flags, "--", ...command], { cwd: folder, stdio: ["ignore", "pipe", "pipe"] });
+function watch(flags: readonly string[], command: readonly string[], record = join(folder, "record.jsonl"), nodeFlags: readonly string[] = [], env = process.env): Watch {
+  const child = spawn(process.execPath, [...nodeFlags, WATCHER, "--record", record, "--interval-s", "0.2", ...flags, "--", ...command], { cwd: folder, env, stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
   let err = "";
   child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
@@ -50,10 +51,14 @@ function watch(flags: readonly string[], command: readonly string[], record = jo
   };
   return {
     child,
-    pid: seen(() => out, "\n").then(() => Number(out.split("\n")[0])),
+    // Read on demand: a command that writes nothing has no pid to wait for.
+    get pid() {
+      return seen(() => out, "\n").then(() => Number(out.split("\n")[0]));
+    },
     said: (text) => seen(() => err, text),
     exit: once(child, "exit").then(([code]) => code as number),
     record: async () => (await readFile(record, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>),
+    err: () => err,
   };
 }
 
@@ -130,7 +135,7 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
 
   it("UN-49 a run that uses the CPU while nothing ends is reported and not stopped", async () => {
     const watched = watch(["--no-owner", "--busy-looks", "3", "--cpu-floor-s", "0.02"], fakeRun("spin"));
-    await watched.said("BUSY, NO TEST ENDS");
+    await watched.said("NO TEST ENDS");
     await writeFile(join(folder, "release"), "");
     expect(await watched.exit).toBe(7);
   });
@@ -304,5 +309,174 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     const progress = join(folder, "progress.json");
     execFileSync(process.execPath, [VITEST, "run", "--root", folder, `--reporter=${REPORTER}`], { cwd: folder, env: { ...process.env, FX_WATCH_PROGRESS: progress }, stdio: "pipe" });
     expect(JSON.parse(await readFile(progress, "utf8"))).toEqual({ filesTotal: 1, filesDone: 1, testsEnded: 2, running: [] });
+  });
+
+  /** The lines of the looks written so far. */
+  const looks = (watched: Watch): number => watched.err().split(/ (?:ADVANCING|STILL|UNKNOWN)\b/).length - 1;
+  const moreLooks = async (watched: Watch, more: number): Promise<void> => {
+    const wanted = looks(watched) + more;
+    await until(() => looks(watched) >= wanted, () => watched.child.exitCode !== null, `${String(more)} looks`);
+  };
+  const alerts = (watched: Watch, kind: string): number => watched.err().split(` ${kind}: the run goes on`).length - 1;
+
+  /**
+   * The watcher with a fault put in it from outside. `table`: the process table cannot be read, from the start, while the
+   * file `no-table` is there, or once or always after SIGTERM. `keep`: SIGKILL does nothing. `slowFacts`: a tool that
+   * gathers the facts needs 25 s.
+   */
+  const faulty = async (fault: { table?: "start" | "file" | "once" | "stop"; keep?: true; slowFacts?: true }, flags: readonly string[], command: readonly string[]): Promise<Watch> => {
+    const preload = join(folder, "fault.mjs");
+    await writeFile(preload, `import cp from "node:child_process";
+import { existsSync } from "node:fs";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { promisify } from "node:util";
+const fault = ${JSON.stringify(fault)};
+let signalled = false;
+let failed = false;
+process.prependListener("SIGTERM", () => { signalled = true; });
+const noTable = () => {
+  const now = fault.table === "start" || (fault.table === "file" && existsSync("no-table")) || (fault.table === "stop" && signalled) || (fault.table === "once" && signalled && !failed);
+  failed ||= now;
+  return now;
+};
+const { readdir } = fs;
+fs.readdir = (path, ...rest) => (String(path) === "/proc" && noTable() ? Promise.reject(new Error("no table")) : readdir(path, ...rest));
+const { execFile } = cp;
+const custom = execFile[promisify.custom];
+const swap = (file, args, options) => {
+  if (file === "/bin/ps" && args.includes("pid=,ppid=,pgid=,lstart=") && noTable()) return ["/usr/bin/false", [], options];
+  if (fault.slowFacts && file === "/bin/ps" && args.includes("pid=,command=")) return ["/bin/sleep", ["25"], options];
+  return [file, args, options];
+};
+cp.execFile = Object.assign((file, args, ...rest) => execFile(file, args, ...rest), { [promisify.custom]: (file, args, options) => custom(...swap(file, args, options)) });
+if (fault.keep) {
+  const { kill } = process;
+  process.kill = (pid, signal) => (signal === "SIGKILL" ? true : kill.call(process, pid, signal));
+}
+syncBuiltinESMExports();
+`);
+    return watch(flags, command, join(folder, "record.jsonl"), ["--import", preload]);
+  };
+
+  /** A command that starts a process in its own session, writes its pid to `left.pid` and waits. */
+  const withDetached = [process.execPath, "-e", `const c = require("node:child_process").spawn("sleep", ["30"], { stdio: "ignore", detached: true }); require("node:fs").writeFileSync("left.pid", String(c.pid)); c.unref(); setTimeout(() => {}, 30_000);`];
+
+  it("UN-49 a run without a progress file is reported once, whatever it does, and is not stopped", async () => {
+    const release = JSON.stringify(join(folder, "release"));
+    // It prints, starts processes and uses the CPU in bursts.
+    const body = `const fs = require("node:fs"); const cp = require("node:child_process"); const end = Date.now() + 30_000; let n = 0; setInterval(() => { n += 1; if (n % 5 === 0) { console.log("line"); cp.spawn("true"); const t = Date.now(); while (Date.now() - t < 100); } if (fs.existsSync(${release}) || Date.now() > end) process.exit(Date.now() > end ? 9 : 7); }, 50);`;
+    const watched = watch(["--no-owner", "--busy-looks", "3", "--still-looks", "1000"], [process.execPath, "-e", body]);
+    await watched.said("no progress file exists");
+    await moreLooks(watched, 8);
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
+    expect(await watched.record()).toMatchObject([{ kind: "NO TEST ENDS", progress: null }]);
+  });
+
+  it("UN-49 test files that end keep a run from being reported", async () => {
+    const release = JSON.stringify(join(folder, "release"));
+    const body = `const fs = require("node:fs"); const end = Date.now() + 30_000; let done = 0; setInterval(() => { done += 1; fs.writeFileSync(process.env.FX_WATCH_PROGRESS + ".part", JSON.stringify({ filesTotal: 9999, filesDone: done, testsEnded: 40, running: [] })); fs.renameSync(process.env.FX_WATCH_PROGRESS + ".part", process.env.FX_WATCH_PROGRESS); if (fs.existsSync(${release}) || Date.now() > end) process.exit(Date.now() > end ? 9 : 7); }, 50);`;
+    const watched = watch(["--no-owner", "--busy-looks", "10"], [process.execPath, "-e", body]);
+    await moreLooks(watched, 25);
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
+    expect(await read("record.jsonl")).toBe("");
+  });
+
+  it("UN-49 after a stop no look is written, and the stop says and records the processes that stay", async () => {
+    // It ends by itself after 9 s: nothing can end it here.
+    const watched = await faulty({ keep: true }, ["--no-owner"], ["sleep", "9"]);
+    await moreLooks(watched, 1);
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    const after = watched.err().slice(watched.err().indexOf("STOPPED (signal)"));
+    expect(after).toContain("processes still there");
+    expect(after).not.toMatch(/ (?:ADVANCING|STILL|UNKNOWN|NO PROGRESS|NO TEST ENDS)\b/);
+    expect(await watched.record()).toMatchObject([{ kind: "stop", left: expect.stringContaining("processes still there") as unknown }]);
+  });
+
+  it("UN-49 a stop says and records that processes may stay when they cannot be read", async () => {
+    const watched = await faulty({ table: "stop" }, ["--no-owner"], fakeRun("wait"));
+    const pid = await watched.pid;
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    await gone(pid);
+    expect(watched.err()).toContain("could not be read");
+    expect(await watched.record()).toMatchObject([{ kind: "stop", left: expect.stringContaining("could not be read") as unknown }]);
+  });
+
+  it("UN-49 a stop reads the processes again after a reading that failed", async () => {
+    const watched = await faulty({ table: "once" }, ["--no-owner"], withDetached);
+    await until(async () => (await read("left.pid")) !== "", () => watched.child.exitCode !== null, "the detached process");
+    await moreLooks(watched, 2);
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    const left = Number(await read("left.pid"));
+    const running = alive(left);
+    if (running) process.kill(left, "SIGKILL");
+    expect(running).toBe(false);
+  });
+
+  it("UN-49 a look that reaches both limits gives both reports", async () => {
+    // The first look sees a new process: the third is the second still one and the third in which no test ended.
+    const watched = watch(["--no-owner", "--still-looks", "2", "--busy-looks", "3"], ["sleep", "3"]);
+    expect(await watched.exit).toBe(0);
+    expect((await watched.record()).map((entry) => entry["kind"]).sort()).toEqual(["NO PROGRESS", "NO TEST ENDS"]);
+  });
+
+  it("UN-49 one row of still looks gives one report, and a look that reads nothing gives none", async () => {
+    const watched = await faulty({ table: "file" }, ["--no-owner", "--still-looks", "2"], ["sleep", "20"]);
+    await watched.said("NO PROGRESS");
+    await writeFile(join(folder, "no-table"), "");
+    await until(() => watched.err().split(" UNKNOWN").length > 3, () => watched.child.exitCode !== null, "three unreadable looks");
+    expect(alerts(watched, "NO PROGRESS")).toBe(1);
+    await rm(join(folder, "no-table"));
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+  });
+
+  it("UN-49 a tool of the facts that does not answer does not hold back the result of the run", async () => {
+    const started = performance.now();
+    const watched = await faulty({ slowFacts: true }, ["--no-owner", "--still-looks", "2"], ["sleep", "3"]);
+    expect(await watched.exit).toBe(0);
+    expect(performance.now() - started).toBeLessThan(15_000);
+    expect(await watched.record()).toMatchObject([{ kind: "NO PROGRESS", commands: expect.stringContaining("not read") as unknown }]);
+  });
+
+  it("UN-49 a slow git at the start does not refuse a good ref", async () => {
+    const git = (...args: string[]): void => void execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: folder });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "one");
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    await mkdir(join(folder, "bin"));
+    await writeFile(join(folder, "bin", "git"), `#!/bin/sh\nsleep 2.5\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const env = { ...process.env, PATH: `${join(folder, "bin")}:${process.env["PATH"] ?? ""}` };
+    const watched = watch(["--no-owner", "--ref", "main", "--interval-s", "30"], [process.execPath, "-e", "process.exit(7)"], join(folder, "record.jsonl"), [], env);
+    expect(await watched.exit).toBe(7);
+  });
+
+  it("UN-49 a ref that cannot be read at a look stops nothing and ends nothing", async () => {
+    const git = (...args: string[]): void => void execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: folder });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "one");
+    const watched = watch(["--no-owner", "--ref", "main"], fakeRun("wait"), join(folder, "record.jsonl"), [], { ...process.env, GIT_CEILING_DIRECTORIES: join(folder, "..") });
+    await watched.pid;
+    await rm(join(folder, ".git"), { recursive: true });
+    await moreLooks(watched, 3);
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
+  });
+
+  it("UN-49 a reading that fails at the start is told as that, not as a wrong owner or ref", async () => {
+    const noTable = await faulty({ table: "start" }, ["--owner", String(process.pid)], ["true"]);
+    expect(await noTable.exit).toBe(2);
+    expect(noTable.err()).toContain("could not be read");
+    expect(noTable.err()).not.toContain("is not a process");
+    // Not a repository: git cannot tell whether the ref names a commit.
+    const noGit = watch(["--no-owner", "--ref", "main"], ["true"], join(folder, "record.jsonl"), [], { ...process.env, GIT_CEILING_DIRECTORIES: join(folder, "..") });
+    expect(await noGit.exit).toBe(2);
+    expect(noGit.err()).toContain("could not be read");
+    expect(noGit.err()).not.toContain("names no commit");
   });
 });
