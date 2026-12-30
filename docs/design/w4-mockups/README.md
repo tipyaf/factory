@@ -1,17 +1,15 @@
 # Mockups of the W4 screens
 
-Status: **the design of the W4 screens** (lot 4.1). On 2026-12-30 the user settled the ten choices below, after four earlier decisions of the same day: four simple steps on the board with the eight technical steps in the detail, buttons and states in French and English, at most 10 molecules, no CSS in the application. The three screens marked proposed are not decided.
+Status: **the design of the W4 screens** (lot 4.1). On 2026-12-30 the user settled the ten choices below, after four earlier decisions of the same day: four simple steps on the board with the eight technical steps in the detail, buttons and states in French and English, at most 10 molecules, no CSS in the application. Later the same day the user decided the last three screens: the notifications, the conversation and the autonomy.
 
-[`index.html`](index.html) is the only source: one page, no package, no build. Open it in a browser. Colours, spacing and text sizes are copied from [`tokens.json`](../../design-system/tokens.json); the pieces are those of [ADR-0075](../../decisions/ADR-0075-component-library.md) and of its [study](../../analyses/component-library-study.md). The layouts follow [ADR-0049](../../decisions/ADR-0049-ui-direction-cockpit-board.md) and [ADR-0050](../../decisions/ADR-0050-responsive-ui-smartphone.md) (390, 1024 and 1440 px).
+[`index.html`](index.html) is the only source: one page, no package, no build. Open it in a browser. Colours, spacing and text sizes are copied from [`tokens.json`](../../design-system/tokens.json); the pieces are those of [ADR-0075](../../decisions/ADR-0075-component-library.md) and of its [study](../../analyses/component-library-study.md). The layouts follow [ADR-0049](../../decisions/ADR-0049-ui-direction-cockpit-board.md) and [ADR-0050](../../decisions/ADR-0050-responsive-ui-smartphone.md) (390, 768, 1024 and 1440 px): one code for desktop, tablet and mobile, with one threshold between the narrow and the medium layout, 768 px.
 
 All the data is invented: the bookshop "Librairie du Canal", its user "Camille", the requests, the amounts, the thresholds.
 
 ## How to read the mockup
 The dark bar at the top is not part of the application. It gives the list of screens and the settings: state, size, colours, language, and "Montrer les pièces", which outlines the molecules.
 
-Three screens are marked **proposed**: the conversation, the notifications and the autonomy levels. The user has not decided whether W4 has them. They live in one block, `<script id="proposed">`: removing it removes the three screens and every way to reach them.
-
-The screens and the proposed block contain no `class=` and no `style=`: everything comes from library pieces. This is the rule "no CSS in the application", tried on every screen.
+The screens contain no `class=` and no `style=`: everything comes from library pieces. This is the rule "no CSS in the application", tried on every screen.
 
 ## Decisions of the user (2026-12-30)
 The mockup shows only what was chosen.
@@ -38,9 +36,19 @@ The mockup shows only what was chosen.
 
 The two settings are offered on "To handle" (first question) and on a request that has a question. The user decided the rule; the wording and the link to a new request are proposals of the mockup.
 
+### The last three screens
+| Screen | Decision of the user | Lot |
+|---|---|---|
+| Notifications | Yes, through the service worker, only when the factory needs the person. The choices "also when a request is done" and "a summary each morning" of the first drawing are gone, and so are the steps to install the page on a phone | 4.18 |
+| Conversation | In W4. Annotations on mockups stay in W5 | 4.16 |
+| Autonomy | One setting for each step, exactly as drawn. The design and the final acceptance stay with the user | 4.14, 4.15 |
+
+Two details of the notifications screen are proposals of the mockup, not decisions: the quiet hours, and one switch for each device.
+
 ## What was checked
 - Every screen, state, width and language draws without an error, without a missing text and without a duplicate id (script).
-- 17 screens at 390, 1024 and 1440 px, light and dark, French and English, in the normal, error, connection lost and stopped states and the two states of a sent answer (840 views, 2026-12-30): no text under a contrast of 4.5:1 (disabled buttons left out), no touch target under 44 px at 390 px, no overflow and no cut word. The loading, empty and changed states were only drawn by the script.
+- 17 screens at 390, 768, 1024 and 1440 px, light and dark, French and English, in every state (1504 views, 2026-12-30): no text under a contrast of 4.5:1 (disabled buttons left out), no touch target under 44 px at 390 px, no overflow and no cut text. The four columns of the board scroll sideways at 768 px, as ADR-0050 says.
+- No word broken over two lines at 768, 834, 900, 1024, 1279, 1280 and 1440 px, normal state. The dialogs and drawers fit at 768 px.
 - Dialogs keep the focus, close with Escape and give the focus back; the search works with the keyboard.
 - **Not checked**: the Tab order by hand, a screen reader, a real phone, Safari.
 
@@ -48,11 +56,12 @@ The two settings are offered on "To handle" (first question) and on a request th
 1. **"A molecule holds atoms only" needs one precision.** `Dialog` receives a `Field`, `Section` receives `ListRow`: this is free content, not a dependency. Proposal: the check counts what a molecule imports or names, not what it receives as free content. Otherwise the rule refuses these screens.
 2. **The 10 seconds to cancel an answer are short for some people** (WCAG 2.2.1). Decision 10 answers this: the answer can still change after sending. The specs must say which event makes an answer "used", and the server must refuse a change that arrives after it: the page then shows the "used" state, never a silent loss.
 3. **Factory stopped**: no document says what the real page can still show then. The mockup assumes that reading works and writing does not. To settle in the specs.
-4. **The phone**: the screens are drawn at 390 px, but the user decided that sign-in is reached from this Mac only. Phone access in W4 is still an open question.
+4. **The strip of eight steps needs 840 px.** With less, its words break: at 768 px, and at 1280 px beside the open panel. It then shows two rows of four, by a container query and not by a second threshold.
 5. **Font**: the mockup loads Inter from Google Fonts. The application must serve it itself (SEC-063).
 6. **Icons** were redrawn for the mockup. The build copies the Lucide originals with their licence.
 7. **Numbers on the autonomy screen** (20 requests, 10 releases) are invented; nothing was measured.
 8. **Molecules**: 9 of the 10 places are used.
+9. **Notifications**: three points are left to the specs of lot 4.18, in [03-waves.md](../../bootstrap/03-waves.md#lots-of-w4-proposed-2026-12-30): the push key is a new secret, the daily anchor of SEC-132 would arrive on the same Mac, and a stopped factory cannot send its own message.
 
 ## Which screens use each molecule
 Read from the drawings, for the check asked by the study. `Notice` is everywhere because the states "connection lost", "stopped" and "error" use it. The reader opens over the request, so only its own pieces are counted. The board counts `Field`, `ListRow` and `SearchList` through the information panel and the search, which any page can open. Every molecule has at least two screens, as the study requires.
@@ -62,11 +71,11 @@ Read from the drawings, for the check asked by the study. `Notice` is everywhere
 | DataTable | Request, Summary, Plan | 3 |
 | Dialog | To handle, Approve a plan, Account | 3 |
 | EmptyState | Board, To handle, Summary, Plan, Page not found | 5 |
-| Field | Board, Request, To handle, Approve a plan, New request, Plan, Account, Conversation (proposed) | 8 |
-| ListRow | Board, Request, To handle, Summary, Plan, Account, Autonomy (proposed) | 7 |
+| Field | Board, Request, To handle, Approve a plan, New request, Plan, Account, Conversation | 8 |
+| ListRow | Board, Request, To handle, Summary, Plan, Account, Notifications, Autonomy | 8 |
 | Notice | every screen | 15 |
 | SearchList | Board, Search (phone tab) | 2 |
-| Section | Request, To handle, Approve a plan, Reader, Summary, Plan, Account, Conversation (proposed), Notifications (proposed), Autonomy (proposed) | 10 |
+| Section | Request, To handle, Approve a plan, Reader, Summary, Plan, Account, Conversation, Notifications, Autonomy | 10 |
 | Steps | Board, Request | 2 |
 
 ## Screens
@@ -104,7 +113,7 @@ Address: `#board`
 - **Purpose**: See at a glance where each request is and which ones need the user. Four steps; on a phone, one step at a time.
 - **Molecules**: EmptyState, Field, ListRow, SearchList, Steps.
 - **Atoms**: DateTime, Disclosure, Grid, Label, OptionList, Overlay, ScrollArea, SegmentBar, TextInput, ToggleGroup.
-- **States**: empty, filter All / Yours / Blocked, notice of what changed since the last visit (can be closed). Shared overlays drawn here: search and, at 1024 px, the information panel.
+- **States**: empty, filter All / Yours / Blocked, notice of what changed since the last visit (can be closed). Shared overlays drawn here: search and, at 768 and 1024 px, the information panel.
 
 | French | English |
 |---|---|
@@ -355,7 +364,7 @@ Address: `#nope`
 | Cette page n'existe pas ou plus | This page does not exist any more |
 | Le lien est peut-être ancien. | The link may be old. |
 
-### Conversation (proposed)
+### Conversation
 Address: `#conversation-145`
 
 - **Purpose**: Settle a request in a few messages, with what the factory understood beside them.
@@ -381,36 +390,34 @@ Address: `#conversation-145`
 | Conversation pour préciser la demande. | Conversation to settle the request. |
 | La demande | The request |
 
-### Notifications (proposed)
+### Notifications
 Address: `#notifications`
 
-- **Purpose**: Choose when the factory may disturb the user, and see the message as the phone shows it.
-- **Molecules**: Section.
-- **Atoms**: Disclosure, Grid, RadioGroup, Switch.
-- **States**: three choices, no message at all, morning summary, quiet hours. The text of a message stays generic (SEC-079).
+- **Purpose**: Let the factory tell the user when it needs them, know in which cases, and see the message.
+- **Molecules**: ListRow, Section.
+- **Atoms**: Disclosure, Grid, Switch.
+- **States**: on for this device, off (no message at all), quiet hours. The text of a message stays generic (SEC-079).
 
 | French | English |
 |---|---|
-| Choisissez quand la factory peut vous déranger. | Choose when the factory may disturb you. |
-| Seulement si on a besoin de moi | Only when I am needed |
-| Une demande est bloquée, un projet est à valider, ou une alerte. | A request is blocked, a plan is to approve, or an alert. |
-| Aussi quand une demande est terminée | Also when a request is done |
-| Jamais | Never |
-| Vous verrez tout en ouvrant la factory. | You will see everything when you open the factory. |
-| Un résumé chaque matin à 8 h | A summary each morning at 8 |
+| La factory vous prévient seulement quand elle a besoin de vous. | The factory tells you only when it needs you. |
+| Me prévenir sur cet appareil | Tell me on this device |
+| La première fois, votre navigateur vous demande l'autorisation. | The first time, your browser asks for your permission. |
+| Quand vous êtes prévenu | When you are told |
+| Une question bloque une demande. | A question blocks a request. |
+| Un projet attend votre accord. | A plan waits for your approval. |
+| La factory s'est arrêtée. | The factory has stopped. |
+| Une alerte de sécurité. | A security alert. |
+| Le reste vous attend dans la page, sans message. | Everything else waits for you in the page, with no message. |
 | Silence de 20 h à 8 h | Silence from 20:00 to 8:00 |
 | Les alertes de sécurité passent quand même. | Security alerts still come through. |
-| Sur votre téléphone | On your phone |
+| Le message que vous recevrez | The message you will get |
 | Factory · maintenant | Factory · now |
 | Une question attend votre réponse | A question waits for your answer |
 | Ouvrez la factory pour la lire. | Open the factory to read it. |
 | Le message ne dit jamais de quoi il s'agit : il passe par des services extérieurs. | The message never says what it is about: it goes through outside services. |
-| Recevoir les messages sur le téléphone | Get the messages on the phone |
-| 1. Ouvrez cette page sur le téléphone. | 1. Open this page on the phone. |
-| 2. Dans le menu Partager, choisissez « Sur l'écran d'accueil ». | 2. In the Share menu, choose "Add to Home Screen". |
-| 3. Ouvrez l'icône Factory et acceptez les notifications. | 3. Open the Factory icon and accept the notifications. |
 
-### Autonomy (proposed)
+### Autonomy
 Address: `#autonomy`
 
 - **Purpose**: Choose what the factory does without waiting, one step at a time, and read in one sentence what that means.
@@ -421,6 +428,7 @@ Address: `#autonomy`
 | French | English |
 |---|---|
 | Me demander | Ask me |
+| Me prévenir | Tell me |
 | Faire seule | Do it alone |
 | Ce que la factory peut faire sans vous attendre. | What the factory may do without waiting for you. |
 | Ce qui se passera sans vous | What will happen without you |
@@ -483,32 +491,32 @@ Texts that more than one screen shows: the frame, the information panel, the sta
 | Rien n'avance et vos réponses ne partent pas. Pour la relancer, ouvrez l'icône Factory sur votre ordinateur. | Nothing moves forward and your answers are not sent. To start it again, open the Factory icon on your computer. | every screen after sign-in |
 | Menu | Menu | every screen after sign-in |
 | Demandes ouvertes | Open requests | every screen after sign-in |
-| Répondre autre chose | Answer something else | Board, Request, To handle, Plan, Conversation (proposed) |
-| Votre réponse | Your answer | Board, Request, To handle, Plan, Conversation (proposed) |
-| Envoyer ma réponse | Send my answer | Board, Request, To handle, Plan, Conversation (proposed) |
-| Recommandé. | Recommended. | Board, Request, To handle, Plan, Conversation (proposed) |
+| Répondre autre chose | Answer something else | Board, Request, To handle, Plan, Conversation |
+| Votre réponse | Your answer | Board, Request, To handle, Plan, Conversation |
+| Envoyer ma réponse | Send my answer | Board, Request, To handle, Plan, Conversation |
+| Recommandé. | Recommended. | Board, Request, To handle, Plan, Conversation |
 | Décidé sans vous | Decided without you | Board, Request, To handle, Summary, Plan |
-| À préciser | To settle | Board, Request, To handle, Conversation (proposed) |
+| À préciser | To settle | Board, Request, To handle, Conversation |
 | j | d | Board, Request, Summary, Plan |
 | Depuis le {a} · {d} | Since {a} · {d} | Board, Request, Summary, Plan |
 | Du {a} au {b} · {d} | {a} to {b} · {d} | Board, Request, Summary, Plan |
 | Bloque la demande | Stops the request | Board, Request, To handle, Plan |
-| Conception | Design | Board, Request, Autonomy (proposed) |
-| La factory décrit ce que vous voulez, puis vous validez. | The factory describes what you want, then you approve it. | Board, Request, Autonomy (proposed) |
-| Découpage | Splitting | Board, Request, Autonomy (proposed) |
-| La demande est coupée en petites parties, livrables une par une. | The request is cut into small parts, delivered one by one. | Board, Request, Autonomy (proposed) |
-| Plan technique | Technical plan | Board, Request, Autonomy (proposed) |
-| La factory choisit comment construire et ce qu'elle peut réutiliser. | The factory chooses how to build and what it can reuse. | Board, Request, Autonomy (proposed) |
-| Description détaillée | Detailed description | Board, Request, Autonomy (proposed) |
-| Chaque partie reçoit une description précise et ses vérifications. | Each part gets a precise description and its checks. | Board, Request, Autonomy (proposed) |
-| Construction | Building | Board, Request, Autonomy (proposed) |
-| Les parties sont écrites et testées. | The parts are written and tested. | Board, Request, Autonomy (proposed) |
-| Vérification finale | Final check | Board, Request, Autonomy (proposed) |
-| Un second agent essaie de prendre le travail en défaut. | A second agent tries to find a fault in the work. | Board, Request, Autonomy (proposed) |
-| Contrôles et intégration | Checks and merge | Board, Request, Autonomy (proposed) |
-| Les contrôles automatiques passent, puis le travail rejoint le projet. | The automatic checks pass, then the work joins the project. | Board, Request, Autonomy (proposed) |
-| Mise en ligne | Going online | Board, Request, Autonomy (proposed) |
-| La nouveauté devient visible pour vos clients. | The change becomes visible to your customers. | Board, Request, Autonomy (proposed) |
+| Conception | Design | Board, Request, Autonomy |
+| La factory décrit ce que vous voulez, puis vous validez. | The factory describes what you want, then you approve it. | Board, Request, Autonomy |
+| Découpage | Splitting | Board, Request, Autonomy |
+| La demande est coupée en petites parties, livrables une par une. | The request is cut into small parts, delivered one by one. | Board, Request, Autonomy |
+| Plan technique | Technical plan | Board, Request, Autonomy |
+| La factory choisit comment construire et ce qu'elle peut réutiliser. | The factory chooses how to build and what it can reuse. | Board, Request, Autonomy |
+| Description détaillée | Detailed description | Board, Request, Autonomy |
+| Chaque partie reçoit une description précise et ses vérifications. | Each part gets a precise description and its checks. | Board, Request, Autonomy |
+| Construction | Building | Board, Request, Autonomy |
+| Les parties sont écrites et testées. | The parts are written and tested. | Board, Request, Autonomy |
+| Vérification finale | Final check | Board, Request, Autonomy |
+| Un second agent essaie de prendre le travail en défaut. | A second agent tries to find a fault in the work. | Board, Request, Autonomy |
+| Contrôles et intégration | Checks and merge | Board, Request, Autonomy |
+| Les contrôles automatiques passent, puis le travail rejoint le projet. | The automatic checks pass, then the work joins the project. | Board, Request, Autonomy |
+| Mise en ligne | Going online | Board, Request, Autonomy |
+| La nouveauté devient visible pour vos clients. | The change becomes visible to your customers. | Board, Request, Autonomy |
 | Panneau d'informations | Information panel | Board, Request, Plan |
 | Contesté | Contested | Request, To handle, Summary |
 | Contester | Object | Request, To handle, Summary |
@@ -531,6 +539,5 @@ Texts that more than one screen shows: the frame, the information panel, the sta
 | La factory l'a utilisée : elle ne peut plus changer. Pour obtenir autre chose, faites une nouvelle demande. | The factory has used it: it can no longer change. To get something else, make a new request. | Request, To handle |
 | Coût | Cost | Request, Summary |
 | Lire et décider | Read and decide | Request, To handle |
-| Envoyer | Send | Approve a plan, Conversation (proposed) |
+| Envoyer | Send | Approve a plan, Conversation |
 | Aller au tableau | Go to the board | Summary, Page not found |
-| Me prévenir | Tell me | Notifications (proposed), Autonomy (proposed) |

@@ -277,7 +277,7 @@ A lot's request is added to the plan by its specs pull request (REQ-057 is lot 3
 **Exit**: the close-out review `reviews/W3.md` signed GO by the user.
 
 ## W4 — UI
-Pinned libraries (ADR-0060) and design system (ADR-0051): shell and three layouts, board, request view, context panel, inbox and questions, decisions with Contest, command palette, document reader; authentication with Better Auth (ADR-0058) and roles; last lot: PWA and web push (ADR-0061). UI acceptance at 390, 1024 and 1440 px.
+Pinned libraries (ADR-0060) and design system (ADR-0051): shell and three layouts, board, request view, context panel, inbox and questions, decisions with Contest, command palette, document reader; authentication with Better Auth (ADR-0058) and roles; last lot: PWA and web push (ADR-0061). UI acceptance at 390, 768, 1024 and 1440 px ([ADR-0050](../decisions/ADR-0050-responsive-ui-smartphone.md#amendments)).
 Every W4 lot obeys [ADR-0068](../decisions/ADR-0068-security-baseline.md) (OAuth only, allowlist, sessions, headers, push) and cites its [checklist](../analyses/security-checklist-w3-w5.md) items; the authentication lot starts after W3's Runner isolation (SEC-091), on the user's Mac under a [written, dated exception](../analyses/security-checklist-w3-w5.md#exceptions) (P-W4-2 below). Checkpoint A3 reviews the UI/authentication design before their specs and rechecks the first vertical slice before W4 close-out (UN-31).
 **Lot 4.0, the first W4 lot: design-system atomic library study** (user, 2026-12-17). Its ADR lands before any W4 UI spec (shell, board, views) is written; it reclassifies the design system's composites and touches ADR-0051 and ADR-0060. The library holds atoms and reusable molecules, with a limit on the number of molecules; that limit and the library's entry rules come from the study, which derives them from proven design systems and cited sources (the user then chose at most ten molecules, see the answers of 2026-12-30 below) (so far [Atomic Design, chapter 2](https://atomicdesign.bradfrost.com/chapter-2/), [Atomic web design](https://bradfrost.com/blog/post/atomic-web-design/), [Atomic design systems: why the labels don't matter](https://www.qt.io/blog/atomic-design-systems-why-the-labels-dont-matter); candidates to study, unverified: IBM Carbon, Shopify Polaris, Atlassian, GOV.UK Design System, Material), and applies the tool-selection rule to UI libraries. It serves UN-15.
 **Switch of authority to the database** (a named lot, ruling R-A1-1, amended by the orchestrator on 2026-12-30): it is no longer in W4. It goes to W5, before Postgres, under its own ruling, between lots, with no live lease. In W4 the interface writes through a closed list of `fx` commands and the kernel stays the only writer (P-W4-1 below). Entry conditions: encrypted backups with a tested restore, and the audit chain (SEC-032, SEC-033, SEC-131, SEC-132, SEC-134); lot 4.5 brings them. The rehearsal is lot 3.1's. Since checkpoint A2, one more condition: a row changed in the database itself is seen and repaired (row A2-L-2 of the [debt register](reviews/W2-debt.md#rows-from-checkpoint-a2)).
@@ -289,25 +289,34 @@ The login lot opens the first TCP port ([ADR-0068](../decisions/ADR-0068-securit
 Also in W4, from [04-user-needs.md](04-user-needs.md): the live board (UN-3) with each item's start and end times (UN-18); adjustable autonomy with breaking-change migrations as a mandatory input (UN-14, P-16); the full intake agent (`docs/design/02-agents.md`; C-34; the minimal command that creates a request is in W3); question classification by script, recommended answers applied and traced, reminders (`docs/design/03-gates-questions.md`; C-36); the "while you were away" summary (C-37); knowledge import with conversion (C-38, W4 or W6); sprints and suggested reordering, not planned before W4 (P-41); product analytics computed in the factory (ADR-0044; C-39), to place or mark not planned at W4's specs. An idea to refine, not a decision: a tracking view of waves, lots and stories in the factory UI, at least in the dev section, computed from the plan and records (UN-27).
 ### Lots of W4 (proposed, 2026-12-30)
 
-Status: **accepted as a base by the orchestrator on 2026-12-30**, with P-W4-1 and the reading of checkpoint A3. The user decided P-W4-2 the same day. P-W4-3 and what is placed outside W4 stay proposals: the user answers. It cuts the content above into lots. The user decided on 2026-12-30 that the specs of W4 start before the close-out of W3; **no W4 build starts before `reviews/W3.md` is signed GO**. The first table is written by hand. A lot enters `.factory/plan.yaml` when its specs are accepted; the generated table after it then holds its requests, stories and estimate.
+Status: **accepted as a base by the orchestrator on 2026-12-30**, with P-W4-1 and the reading of checkpoint A3. The user decided P-W4-2 and P-W4-3 the same day. What is placed outside W4 stays a proposal: the user answers. It cuts the content above into lots. The user decided on 2026-12-30 that the specs of W4 start before the close-out of W3; **no W4 build starts before `reviews/W3.md` is signed GO**. The first table is written by hand. A lot enters `.factory/plan.yaml` when its specs are accepted; the generated table after it then holds its requests, stories and estimate.
 
-Four points shape the cut. The first two are decided; the third changes an earlier text and waits for the user:
+Four points shape the cut. The first three are decided; the third changes an earlier text:
 - **P-W4-1, the interface writes through `fx`** (accepted by the orchestrator, 2026-12-30; it amends its own ruling R-A1-1). The core runs a closed list of `fx` commands (answer or contest a question, create a request, validate a design, change the autonomy), as `core service` already runs `fx schedule run`. The kernel stays the only writer and the files stay the truth, so the first screen that writes no longer waits for the switch of authority. The switch goes to W5, before Postgres, with row A2-L-2. Three conditions are part of the ruling. The tables that exist only in the database (sign-in, audit, push) are not a copy: lot 4.5 brings their backup, and `core` must never delete them with the copy. The interface writes in one checkout only, the one of the service: ids of questions are counted per checkout, so a question seen elsewhere is shown and not answered there. ADR-0062 is amended with it: audit events exist before the switch.
 - **P-W4-2, where the sign-in secrets live** (decided by the user, 2026-12-30: on the user's Mac, with a written, dated exception to SEC-091). SEC-091 allows no new secret of value where agents run outside a container. The Mac runs them with `direct`, the container does not start on macOS and the scheduler does not start on Linux. So without an exception no machine can hold both the factory and its sign-in today. Checkpoint A3 then found that the protection covers only the agents that the kernel starts, not the sessions nor the tests run on the Mac, so the question was asked again the same day. The user accepted that risk (chat), with one secret, a page limited to this Mac and an end date. The exception is written: [checklist, Exceptions](../analyses/security-checklist-w3-w5.md#exceptions), and [ADR-0068](../decisions/ADR-0068-security-baseline.md#amendments) for the reasons. It covers the GitHub client secret alone; any other secret (Google in 4.6b, notifications, the phone) is a new question. It ends at the latest with W4; containers for the kernel's agents do not end it. Not taken: a separate macOS account, a sandbox for the sessions, lot 4.19 before 4.6, and a small virtual machine without agents (an idea, not tried).
-- **P-W4-3, a design conversation in W4** (proposal). `fx design` runs on a terminal only, and its screen is in W5. Without it, a person who is not technical can create a feature in W4 but not take it to a validated design. Lot 4.16 brings the conversation; annotations on mockups stay in W5 (question 8).
+- **P-W4-3, a design conversation in W4** (decided by the user, 2026-12-30: yes). `fx design` runs on a terminal only, and its screen is in W5. Without it, a person who is not technical can create a feature in W4 but not take it to a validated design. Lot 4.16 brings the conversation; annotations on mockups stay in W5 (question 8).
 - **P-W4-4, each screen is its own lot.** Lot 4.2 gives the empty application, the route table, the client of the API and the test support; lot 4.3 gives the library. After them, the views share no file but one line each in the route table, so they are built side by side. They are tested against the real API handler in the test process, so none of them opens a port or waits for the sign-in. Measured on 2026-12-30 (`.factory/requests/REQ-089/probe.md`; macOS only): a real browser starts inside the command sandbox, where no port can be opened (`story/sandbox.ts:83`), with its flag `--single-process` (with the default flags it dies; one context for each browser), and gets its answers by intercepted requests. A live event stream cannot be tested that way: a fake source stands for it, and the real one is a host test after 4.6a.
 
 **Answers of the user** (2026-12-30; the numbers are those of the questions at the end of this section):
 - **1, where the sign-in secrets are**: on the user's Mac, one secret, P-W4-2 above.
+- **2, the phone**: it means a display that adapts, one code for desktop, tablet and mobile. It is not access to the factory from a phone: W4 has no private network and no address outside this Mac.
 - **3, who signs in**: GitHub first, then Google in the same wave. Only the user creates the access at GitHub and at Google.
+- **4, notifications**: yes, through the service worker, and only when the factory needs the person: a blocking question, an approval to give, the factory stopped, a security alert. The rest waits in the page.
 - **5, validation of the screens**: all of them in one session, on mockups to click through, on a phone and on a computer.
 - **6, the steps of the board**: four simple steps, "À préciser", "En préparation", "En construction", "Terminé"; the eight technical steps are in the detail.
 - **7, the language**: agents write their questions and summaries directly in the language of the user; specs stay in English; buttons and states are in French and English.
+- **8, the design conversation**: in W4, lot 4.16. Annotations on mockups stay in W5.
+- **9, the autonomy**: one setting for each step, as drawn in the [mockups](../design/w4-mockups/README.md) of lot 4.1. The design and the final acceptance stay with the user.
 - **The library** (three questions of the study of lot 4.0): at most ten molecules; the business pieces that several screens share (`QuestionCard`, `RequestCard`) live in a shared folder of the application, not in the library; the application holds no CSS, so the library also gives the layout, and a script checks it. [ADR-0075](../decisions/ADR-0075-component-library.md) holds them.
 
 Decided by the orchestrator the same day, technical: TanStack Router stays, with `blockExoticSubdeps: true` before any package of the interface is installed (`fx check supply-chain` refuses this key until a story of REQ-089, lot 4.2, accepts it); the Lucide icons are copied with their licence.
 
-Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4.5: where the backups go, and who keeps their private key.
+Question 10 has no answer yet. Neither have two points of lot 4.5: where the backups go, and who keeps their private key.
+
+The answer on notifications leaves three points to the specs of 4.18, none of them decided:
+- the private key of the push messages (SEC-077) is a new secret on the Mac. The exception to SEC-091 does not cover it, so it needs a new answer of the user (P-W4-2);
+- the daily anchor of SEC-132 goes to the device of the user because the factory's machine cannot rewrite it there. In W4 that device is the same Mac, and an anchor is not a need of the person;
+- a factory that has stopped cannot send the message that says so: 4.17 or 4.18 names who sends it.
 
 | Lot | Purpose, in one sentence | Stories | Depends on | Estimate (USD) |
 |---|---|---|---|---|
@@ -325,11 +334,11 @@ Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4
 | 4.11 | Give one place where the person answers, contests, validates and creates a request; it also reminds them of an old secret (SEC-015) | 5 | 4.1, 4.3, 4.4, 4.10 | 30 + 2 |
 | 4.12 | Read a document or a change comfortably, without any danger from its content (SEC-065) | 3 | 4.1, 4.3, 4.4 | 18 + 2 |
 | 4.13 | Say what happened while the person was away, what was decided without them, what went wrong and what it cost (C-37, SEC-133) | 3 | 4.1, 4.3, 4.4, 4.9 | 18 + 2 |
-| 4.14 | Let the person choose how much the factory decides alone, without lowering the fixed protections (UN-14); the change of format comes with its migration (P-16). Kernel, the command that changes the setting, and the route that reads it | 5 | 3.22, 4.9, answer 9 | 30 + 2 |
+| 4.14 | Let the person choose how much the factory decides alone, without lowering the fixed protections (UN-14); the change of format comes with its migration (P-16). Kernel, the command that changes the setting, and the route that reads it | 5 | 3.22, 4.9 | 30 + 2 |
 | 4.15 | The screen of that choice | 2 | 4.1, 4.3, 4.10, 4.14 | 12 + 2 |
-| 4.16 | Hold the design conversation in the interface, up to the validation, while the scheduler runs (P-W4-3; a probe first: the engine without a terminal) | 6 | 4.10, 4.12, answer 8 | 36 + 2 |
+| 4.16 | Hold the design conversation in the interface, up to the validation, while the scheduler runs (P-W4-3; a probe first: the engine without a terminal) | 6 | 4.10, 4.12 | 36 + 2 |
 | 4.17 | Start the whole factory with one action, and again after a restart of the computer; say it when something is stopped | 3 | 4.6 | 18 + 2 |
-| 4.18 | Install the application on the phone and send it a notification when the factory needs the person (ADR-0061; SEC-053, 068, 077 to 080, and the daily anchor of SEC-132). For the phone: HTTPS, the allowed `Host` and the return address of the sign-in | 5 | 4.6b, 4.7, answers 2, 4; its last story: 4.11 | 30 + 2 |
+| 4.18 | Make the application installable and notify the person through the service worker, only when the factory needs them (ADR-0061; SEC-053, 068, 077 to 080, and the daily anchor of SEC-132). On this Mac only; its specs review the number of stories, since the part for remote access from a phone is gone | 5 | 4.6b, 4.7, an answer on the push key (P-W4-2); its last story: 4.11 | 30 + 2 |
 | 4.19 | Prove the factory on a real Linux computer and hold its agents in containers there: the scheduler on Linux, rows N-42 and N-44, a verifier in a container, and section C of the [rehearsal](reviews/W3-install-rehearsal.md#c-what-stays-unproved) | 5 | 3.22, answer 10; its scheduler story: 4.9 | 30 + 2 |
 | 4.20 | Understand a request written in one's own words: its type, a duplicate, what is missing (the full intake agent of `docs/design/02-agents.md`). Kernel; the screen is the one of 4.11 | 4 | 4.9 | 24 + 2 |
 | 4.21 | Close-out: exit check and `reviews/W4.md` | 2 | all | 12 + 1 |
@@ -364,10 +373,10 @@ Estimates use the 6.0 USD a story measured in W3; the gates and the number of st
 | 4.9 | `questions.jsonl`, `cli/commands/inbox.ts`, `story/schedule-guard.ts`; the layout of 3.8, the scheduler of 3.22 | the files yes, 3.8 and 3.22 no | **in part**: rules and records; the files once 3.8 and 3.22 are specified |
 | 4.10 | `fx question answer` (allowed while the scheduler runs), `fx design validate` (allowed, but it needs a terminal), `fx request new` (refused then) | yes | after the specs of 4.6a and 4.9 |
 | 4.11 | none beyond 4.4 and 4.10 | — | after 4.0, 4.1 and the specs of 4.10 |
-| 4.14 | `story/config.ts`, the scheduler of 3.22, the merge of 3.10 | 3.10 and 3.22 no | after answer 9 and the specs of 3.22 |
-| 4.15, 4.16 | `fx design` (needs a terminal: `cli/commands/design.ts:42`) | yes | 4.16: the probe after answer 8 |
+| 4.14 | `story/config.ts`, the scheduler of 3.22, the merge of 3.10 | 3.10 and 3.22 no | after the specs of 3.22 |
+| 4.15, 4.16 | `fx design` (needs a terminal: `cli/commands/design.ts:42`) | yes | 4.16: the probe first |
 | 4.17 | `core migrate`, `import`, `serve`, `service` | yes | after the specs of 4.6a |
-| 4.18 | none | — | after answers 2 and 4 and the specs of 4.6 |
+| 4.18 | none | — | after the specs of 4.6 |
 | 4.20 | `fx request new`, `questions.jsonl` | yes, but 3.8 and 3.22 change what is around them | **in part**: the agent and its answers |
 | 4.19 | the scheduler, `box/`, ADR-0073 | yes, but 3.22 changes the scheduler | **in part**: containers and the plan of the trial |
 
@@ -404,7 +413,7 @@ Why each dependency stays:
 | 4.9 and 4.14 on 3.22, then 4.14 on 4.9 | all three change the scheduler and what a story waits for |
 | 4.16 on 4.12 | the person reads the design file before they approve it |
 | 4.17 on 4.6 | it opens the port at each start, so the lockout must be there |
-| 4.18 on 4.7 | what is installed on the phone is the frame |
+| 4.18 on 4.7 | what is installed is the frame |
 | the last story of 4.18 on 4.11 | a notification must open the place where the person answers |
 | 4.18 on 4.6b | a subscription ends with its session, whose list and end are in 4.6b |
 | 4.19 on 3.22, and its scheduler story on 4.9 | all change the scheduler |
@@ -422,7 +431,7 @@ Shared files to watch: `db/migrations.ts` (4.4, 4.5, 4.6, 4.18: the specs give e
 | 4.4 | nothing alone: a short text report of one real request, from its plan to its merge |
 | 4.5 | a file is lost on purpose, then restored in front of them |
 | 4.6 | they sign in with their account; another account is refused |
-| 4.7 | the same page on a phone and on a computer; they find a request by its name |
+| 4.7 | the same page at the size of a phone, a tablet and a computer; they find a request by its name |
 | 4.8 | a card moves while the factory works, with its start time and its duration |
 | 4.9 | a list of what the factory decided alone and why, each line open to contest |
 | 4.10 | an answer sent from the browser appears in the factory's records under their name |
@@ -432,7 +441,7 @@ Shared files to watch: `db/migrations.ts` (4.4, 4.5, 4.6, 4.18: the specs give e
 | 4.14, 4.15 | they move a slider and read in one sentence what will now happen without them; the protections are shown locked |
 | 4.16 | they describe an idea, answer questions, see a proposal and approve it, with no terminal |
 | 4.17 | they click one icon: the factory starts and its page opens |
-| 4.18 | their phone rings when a question waits; one touch opens it |
+| 4.18 | their computer tells them when a question waits, even with the page closed; one click opens it |
 | 4.19 | the same request built on a Linux computer |
 | 4.20 | they write an idea in their own words; the factory says what it understood and what it misses |
 | 4.21 | the review in plain words, and their decision GO or NO-GO |
@@ -462,7 +471,7 @@ Shared files to watch: `db/migrations.ts` (4.4, 4.5, 4.6, 4.18: the specs give e
 
 **Placed outside W4 by this plan** (proposal): sprints and suggested order (P-41), import of knowledge (C-38) and usability measures (ADR-0044, C-39) in W6; the security template and gates of the applications built and the pentest pilot ([05-security-study.md](05-security-study.md), steps 5, 6 and 9) at the start of W5, before the first deployment. The other items of "W4 or later" above have no lot: each joins a lot that already changes its file, and W4's close-out gives a place to those that are left.
 
-The questions that only the user can answer are numbered 1 to 10 as in the planning session's list: 1 where it runs and its secrets, 2 the phone, 3 who signs in, 4 notifications, 5 one validation session for all screens, 6 the words of the steps, 7 the language, 8 the design conversation, 9 the autonomy, 10 the Linux computer. Answered on 2026-12-30: 1, 3, 5, 6 and 7.
+The questions that only the user can answer are numbered 1 to 10 as in the planning session's list: 1 where it runs and its secrets, 2 the phone, 3 who signs in, 4 notifications, 5 one validation session for all screens, 6 the words of the steps, 7 the language, 8 the design conversation, 9 the autonomy, 10 the Linux computer. Answered on 2026-12-30: all but 10.
 
 **Toward the goal**: the person gives designs and follows the work in the factory's own interface.
 **Exit**: the close-out review `reviews/W4.md` signed GO by the user.

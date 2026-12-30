@@ -176,13 +176,14 @@ textarea.inp{resize:vertical;min-height:88px;display:block}.inp[aria-invalid=tru
 .dg{display:flex;flex-direction:column;gap:var(--space-4)}.dg__a{display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end}
 .sp{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
 .sp>li>*{height:100%;width:100%;text-align:left;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-panel);cursor:pointer}
+@container (max-width:839.98px){.sp:not(.sp--chips){grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr))}}
 .sp [aria-current=step]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .sp--chips{display:flex;gap:var(--space-2)}.sp--chips>li{flex:none}.sp--chips>li>*{flex-direction:row;align-items:center;min-height:var(--touch-target);padding:0 var(--space-3);gap:var(--space-2)}
 .lr{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-3) 0;border-bottom:1px solid var(--line)}.lr:last-child{border-bottom:0}.lr__t{flex:1;display:flex;flex-direction:column;gap:2px}
 .nt{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--line-strong);border-radius:var(--radius-md);background:var(--surface-panel)}
 .nt>.ic{margin-top:2px}.nt--warn>.ic{color:var(--status-waiting)}.nt--bad>.ic{color:var(--status-blocked)}.nt--info>.ic{color:var(--accent)}.nt--ok>.ic{color:var(--status-done)}.nt__t{flex:1;display:flex;flex-direction:column;gap:2px}
 .es{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--space-2);padding:var(--space-8) var(--space-4);max-width:460px;margin:0 auto}
-.sc{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface-panel);padding:var(--space-2) var(--space-4)}.sc__b{padding:var(--space-1) 0 var(--space-3);display:flex;flex-direction:column;gap:var(--space-3)}
+.sc{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface-panel);padding:var(--space-2) var(--space-4)}.sc__b{container-type:inline-size;padding:var(--space-1) 0 var(--space-3);display:flex;flex-direction:column;gap:var(--space-3)}
 .sc>.disc>summary .tx{flex:0 1 auto}[data-bp=narrow] .disc>summary{flex-wrap:nowrap}.sc>.disc>summary>.sc__a{margin-left:auto}
 /* AppFrame: three layouts (ADR-0050) */
 .af{display:grid;height:100%;grid-template:"h h h" 52px "r m p" minmax(0,1fr) "r d p" auto / var(--rail-width) minmax(0,1fr) auto}
@@ -192,11 +193,12 @@ textarea.inp{resize:vertical;min-height:88px;display:block}.inp[aria-invalid=tru
 .af__m{grid-area:m;overflow:auto;padding:var(--space-5);outline:none}.af__m>.stack{max-width:1180px;margin:0 auto}
 .af__p{grid-area:p;width:var(--panel-width);border-left:1px solid var(--line);background:var(--surface-panel);overflow:auto;padding:var(--space-4)}
 .af__d{grid-area:d;display:flex;align-items:center;gap:6px;height:var(--dock-height);padding:0 var(--space-4);border-top:1px solid var(--line);background:var(--surface-panel);overflow-x:auto}
+.af__d>.tx{flex:none}
 .af__t{display:none}
 .af--bare{display:flex;height:100%;overflow:auto;padding:var(--space-4)}
 [data-bp=medium] .af{grid-template-columns:76px minmax(0,1fr) 0}
 [data-bp=medium] .af__r .nv{flex-direction:column;gap:2px;padding:6px 0;font-size:11px;line-height:14px;text-align:center;position:relative}[data-bp=medium] .af__r .cb{position:absolute;top:2px;right:8px}[data-bp=medium] .af__r .nv .ic{width:18px;height:18px}
-[data-bp=medium] .find{min-width:220px}[data-bp=medium] .af__r .nv[aria-current=page]{font-weight:500}
+[data-bp=medium] .af__h{container-type:inline-size}[data-bp=medium] .af__h .find{min-width:clamp(150px,21.5cqw,220px)}[data-bp=medium] .af__r .nv[aria-current=page]{font-weight:500}
 [data-bp=narrow] .af{grid-template:"h" 52px "m" minmax(0,1fr) "t" auto / minmax(0,1fr)}
 [data-bp=narrow] .af__r,[data-bp=narrow] .af__d,[data-bp=narrow] .af__p{display:none}
 [data-bp=narrow] .af__t{grid-area:t;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--surface-panel);padding-bottom:env(safe-area-inset-bottom);z-index:var(--z-dock)}
@@ -220,16 +222,14 @@ textarea.inp{resize:vertical;min-height:88px;display:block}.inp[aria-invalid=tru
 .rv :focus-visible{outline-color:#fff}
 .stage{flex:1;min-height:0;overflow:hidden;display:flex;justify-content:center;align-items:flex-start;background:#d5d8de}
 .stage>.app{flex:none;transform-origin:top center}
-.prop{display:flex;gap:10px;align-items:center;justify-content:center;background:#22252c;color:#fff;border-top:1px dashed #858d9c;font:500 13px/18px var(--sans);padding:6px 12px;text-align:center}.prop[hidden]{display:none}
 .show-mol [data-lib^="molecule"]{outline:2px dashed var(--status-waiting);outline-offset:2px}
-@media(max-width:900px){.rv__more:not(.open){display:none}.rv__more.open{position:absolute;inset:100% 0 auto;background:#22252c;padding:12px;display:grid;grid-template-columns:1fr 1fr}.rv__more label{display:grid}.rv__n{display:none}.rv select,.rv button{min-height:44px;font-size:16px}}
-@media(min-width:901px){#rv-more{display:none}}
+@media(max-width:767.98px){.rv__more:not(.open){display:none}.rv__more.open{position:absolute;inset:100% 0 auto;background:#22252c;padding:12px;display:grid;grid-template-columns:1fr 1fr}.rv__more label{display:grid}.rv__n{display:none}.rv select,.rv button{min-height:44px;font-size:16px}}
+@media(min-width:768px){#rv-more{display:none}}
 </style>
 </head>
 <body>
 <div class="shell">
 <div class="rv" id="rv" role="region" aria-label="Outils de relecture (hors application)"></div>
-<div class="prop" id="prop" hidden></div>
 <div class="stage" id="stage"><div class="app" id="app" data-app></div></div>
 </div>
 <!-- Icons: redrawn from memory in the style of Lucide (lucide.dev, ISC licence). The build copies the original drawings with their notices. -->
@@ -494,13 +494,11 @@ const App=()=>{const {n,a}=parse(S.route);if(n==='signin')return AppFrame({bare:
  const sheet=n==='doc'&&DOCS[a],b=sheet?parse(S.back):{n,a},page=(ROUTES[b.n]||ROUTES.missing)(b.a),o=S.overlay;
  return Frame(b.n,b.a,page)+(o?DIALOGS[o.k](o.a):sheet?Overlay(Stack([Inline([Text(tr(DOCS[a].title),'title',{as:'h1'}),Button(t('Fermer','Close'),'quiet','closedoc',{iconOnly:true,icon:'x',id:'doc-x'})],3,{between:true,top:true}),Reader(a)],4),'sheet',tr(DOCS[a].title)):'')};
 </script>
-<!-- PROPOSED: conversation, notifications, autonomy. Not decided by the user. Removing this one block removes the three screens and every way to reach them. -->
-<script id="proposed">
+<!-- Conversation, notifications, autonomy: decided by the user on 2026-12-30 (questions 8, 4 and 9 of the W4 plan). -->
+<script>
 'use strict';
 {
-const PROPOSED=['conversation','notifications','autonomy'];
-Object.assign(S,{talk:[],notify:'need',morning:false,quiet:true,profile:'balanced',level:{1:1,2:2,3:1,4:2,6:1,7:0}});
-window.isProposed=r=>PROPOSED.includes(parse(r).n);
+Object.assign(S,{talk:[],told:true,quiet:true,profile:'balanced',level:{1:1,2:2,3:1,4:2,6:1,7:0}});
 NAV.splice(-1,0,{id:'autonomy',icon:'sliders',l:()=>t('Autonomie','Autonomy')},{id:'notifications',icon:'bell',l:()=>t('Notifications','Notifications')});
 PARENT.conversation='board';
 EXT.requestTop.push(r=>r.id===145&&Notice('info',t('Vous pouvez en parler avec la factory','You can talk it over with the factory'),t('Précisez votre idée en quelques messages.','Settle your idea in a few messages.'),Link(t('Ouvrir la conversation','Open the conversation'),'conversation-145',{btn:'secondary',icon:'chat'})));
@@ -510,11 +508,11 @@ ROUTES.conversation=()=>{const F='Factory',a=S.ans.q3,known=[[t('Pour qui','For 
  Field('msg',t('Votre message','Your message'),TextInput('msg',{lines:2,bad:S.err.msg,desc:S.err.msg&&'msg-e'})),Inline(Act(t('Envoyer','Send'),'primary','talk',{id:'talk',block:N()}))],3);
  const plan=Section('draft',t('Ce que la factory a compris','What the factory understood'),[DetailList(known,true),...S.talk.filter(m=>m.me).map(m=>Text('+ '+m.text,'small')),a?Text(t('Tout est clair. Le projet vous sera présenté pour accord.','Everything is clear. The plan will be shown to you for approval.')):Text(t('Il reste un point à préciser.','One point is left to settle.'),'quiet')]);
  return {title:tr(req(145).title),sub:t('Conversation pour préciser la demande.','Conversation to settle the request.'),back:[t('La demande','The request'),'request-145'],k:Grid([talk,plan],'two')}};
-ROUTES.notifications=()=>({title:t('Notifications','Notifications'),sub:t('Choisissez quand la factory peut vous déranger.','Choose when the factory may disturb you.'),k:Grid([Stack([
- RadioGroup('notify',t('Me prévenir','Tell me'),S.notify,[{v:'need',l:t('Seulement si on a besoin de moi','Only when I am needed'),h:t('Une demande est bloquée, un projet est à valider, ou une alerte.','A request is blocked, a plan is to approve, or an alert.')},{v:'done',l:t('Aussi quand une demande est terminée','Also when a request is done')},{v:'none',l:t('Jamais','Never'),h:t('Vous verrez tout en ouvrant la factory.','You will see everything when you open the factory.')}],'set:notify'),
- Switch('morning',t('Un résumé chaque matin à 8 h','A summary each morning at 8'),S.morning,'flip:morning'),Switch('quiet',t('Silence de 20 h à 8 h','Silence from 20:00 to 8:00'),S.quiet,'flip:quiet',t('Les alertes de sécurité passent quand même.','Security alerts still come through.'))],4),
- Stack([Section('preview',t('Sur votre téléphone','On your phone'),S.notify==='none'?Text(t('Aucun message ne sera envoyé.','No message will be sent.'),'quiet'):[Card([Text(t('Factory · maintenant','Factory · now'),'caption'),Text(t('Une question attend votre réponse','A question waits for your answer'),'strong'),Text(t('Ouvrez la factory pour la lire.','Open the factory to read it.'))]),Text(t('Le message ne dit jamais de quoi il s\'agit : il passe par des services extérieurs.','The message never says what it is about: it goes through outside services.'),'muted')]),
- Section('install',t('Recevoir les messages sur le téléphone','Get the messages on the phone'),[Text(t('1. Ouvrez cette page sur le téléphone.','1. Open this page on the phone.')),Text(t('2. Dans le menu Partager, choisissez « Sur l\'écran d\'accueil ».','2. In the Share menu, choose "Add to Home Screen".')),Text(t('3. Ouvrez l\'icône Factory et acceptez les notifications.','3. Open the Factory icon and accept the notifications.'))])],4)],'two')});
+ROUTES.notifications=()=>({title:t('Notifications','Notifications'),sub:t('La factory vous prévient seulement quand elle a besoin de vous.','The factory tells you only when it needs you.'),k:Grid([Stack([
+ Switch('notify',t('Me prévenir sur cet appareil','Tell me on this device'),S.told,'flip:told',t('La première fois, votre navigateur vous demande l\'autorisation.','The first time, your browser asks for your permission.')),
+ Section('when',t('Quand vous êtes prévenu','When you are told'),[List([t('Une question bloque une demande.','A question blocks a request.'),t('Un projet attend votre accord.','A plan waits for your approval.'),t('La factory s\'est arrêtée.','The factory has stopped.'),t('Une alerte de sécurité.','A security alert.')].map(s=>ListRow({title:s}))),Text(t('Le reste vous attend dans la page, sans message.','Everything else waits for you in the page, with no message.'),'quiet')]),
+ S.told&&Switch('quiet',t('Silence de 20 h à 8 h','Silence from 20:00 to 8:00'),S.quiet,'flip:quiet',t('Les alertes de sécurité passent quand même.','Security alerts still come through.'))],4),
+ Section('preview',t('Le message que vous recevrez','The message you will get'),S.told?[Card([Text(t('Factory · maintenant','Factory · now'),'caption'),Text(t('Une question attend votre réponse','A question waits for your answer'),'strong'),Text(t('Ouvrez la factory pour la lire.','Open the factory to read it.'))]),Text(t('Le message ne dit jamais de quoi il s\'agit : il passe par des services extérieurs.','The message never says what it is about: it goes through outside services.'),'muted')]:Text(t('Aucun message ne sera envoyé. Vous verrez tout en ouvrant la factory.','No message will be sent. You will see everything when you open the factory.'),'quiet'))],'two')});
 const LEVELS=()=>[t('Me demander','Ask me'),t('Me prévenir','Tell me'),t('Faire seule','Do it alone')],LIMIT={1:2,2:2,3:2,4:2,6:1,7:0},PROFILE={careful:{1:0,2:0,3:0,4:0,6:0,7:0},balanced:{1:1,2:2,3:1,4:2,6:1,7:0},free:{1:2,2:2,3:2,4:2,6:1,7:0}};
 window.LIMIT=LIMIT;window.PROFILE=PROFILE;
 ROUTES.autonomy=()=>{const st=STAGES(),lv=LEVELS(),by=n=>Object.keys(S.level).filter(i=>S.level[i]===n).map(i=>st[i][0].toLowerCase()),alone=by(2),tell=by(1),ask=[st[0][0].toLowerCase(),...by(0)];
@@ -569,23 +567,22 @@ addEventListener('keydown',e=>{
  if(e.key==='Tab'&&ov){const f=[...ov.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')].filter(n=>n.offsetParent),i=f.indexOf(document.activeElement);if(f.length&&(e.shiftKey?i<=0:i===f.length-1)){e.preventDefault();f[e.shiftKey?f.length-1:0].focus()}}});
 /* ---------- Review bar ---------- */
 const STATES=({n,a})=>n==='signin'?[['normal','Normal'],['loading','Connexion en cours'],['refused','Refusée'],['many','Trop d\'essais'],['ended','Session terminée']]:[['normal','Normal'],['loading','Chargement'],...(['board','inbox','away','plan'].includes(n)?[['empty','Vide']]:[]),['error','Erreur'],['offline','Connexion perdue'],['stopped','Factory arrêtée'],...(n==='inbox'||n==='request'&&qOf(req(a)||{})?[['answered','Réponse envoyée, encore modifiable'],['used','Réponse utilisée, non modifiable']]:[]),...(n==='validate'?[['changed','Projet modifié entre-temps']]:[])];
-const SCREENS=[['signin','Connexion'],['board','Tableau'],['request-142','Demande bloquée'],['request-138','Demande terminée'],['inbox','À traiter'],['validate-147','Valider un projet'],['new','Nouvelle demande'],['doc-spec-142','Lire un document'],['doc-change-142','Lire un changement'],['away','Pendant votre absence'],['plan','Plan : vagues et lots'],['account','Compte'],['search','Rechercher (téléphone)'],['more','Plus (téléphone)'],...(window.isProposed?[['conversation-145','Proposé : conversation'],['notifications','Proposé : notifications'],['autonomy','Proposé : autonomie']]:[])];
-const SIZES={auto:null,phone:[390,844],tablet:[1024,768],desk:[1440,900]};
+const SCREENS=[['signin','Connexion'],['board','Tableau'],['request-142','Demande bloquée'],['request-138','Demande terminée'],['inbox','À traiter'],['validate-147','Valider un projet'],['new','Nouvelle demande'],['doc-spec-142','Lire un document'],['doc-change-142','Lire un changement'],['away','Pendant votre absence'],['plan','Plan : vagues et lots'],['account','Compte'],['search','Rechercher (téléphone)'],['more','Plus (téléphone)'],['conversation-145','Conversation'],['notifications','Notifications'],['autonomy','Autonomie']];
+const SIZES={auto:null,phone:[390,844],upright:[768,1024],tablet:[1024,768],desk:[1440,900]};
 const opt=(v,l,c)=>`<option value="${esc(v)}"${v===c?' selected':''}>${esc(l)}</option>`;
 let more=false;
 function bar(){const f=document.activeElement?.closest?.('#rv')&&document.activeElement.id,p=parse(S.route);
  $('rv').innerHTML=`<select class="rv__s" id="rv-screen" aria-label="Écran">${SCREENS.some(s=>s[0]===S.route)?'':opt(S.route,'Autre écran',S.route)}${SCREENS.map(s=>opt(s[0],s[1],S.route)).join('')}</select>
  <button type="button" id="rv-more" aria-expanded="${more}">Réglages</button>
- <div class="rv__more${more?' open':''}"><label>État <select id="rv-mode">${STATES(p).map(s=>opt(s[0],s[1],S.mode)).join('')}</select></label><label>Taille <select id="rv-size">${opt('auto','Cet écran',S.size)}${opt('phone','Téléphone 390',S.size)}${opt('tablet','Tablette 1024',S.size)}${opt('desk','Ordinateur 1440',S.size)}</select></label><label>Couleurs <select id="rv-theme">${opt('auto','Automatique',S.theme)}${opt('light','Clair',S.theme)}${opt('dark','Sombre',S.theme)}</select></label><label>Langue <select id="rv-lang">${opt('fr','Français',S.lang)}${opt('en','English',S.lang)}</select></label><button type="button" id="rv-mol" aria-pressed="${S.mol}">Montrer les pièces</button></div>
+ <div class="rv__more${more?' open':''}"><label>État <select id="rv-mode">${STATES(p).map(s=>opt(s[0],s[1],S.mode)).join('')}</select></label><label>Taille <select id="rv-size">${opt('auto','Cet écran',S.size)}${opt('phone','Téléphone 390',S.size)}${opt('upright','Tablette debout 768',S.size)}${opt('tablet','Tablette couchée 1024',S.size)}${opt('desk','Ordinateur 1440',S.size)}</select></label><label>Couleurs <select id="rv-theme">${opt('auto','Automatique',S.theme)}${opt('light','Clair',S.theme)}${opt('dark','Sombre',S.theme)}</select></label><label>Langue <select id="rv-lang">${opt('fr','Français',S.lang)}${opt('en','English',S.lang)}</select></label><button type="button" id="rv-mol" aria-pressed="${S.mol}">Montrer les pièces</button></div>
  <span class="rv__n">Maquette, données inventées</span>`;
- if(f)$(f)?.focus();
- const prop=window.isProposed?.(S.route);$('prop').hidden=!prop;$('prop').textContent=prop?'Écran proposé : vous n\'avez encore rien décidé à ce sujet. Il peut être retiré seul.':''}
+ if(f)$(f)?.focus();}
 $('rv').addEventListener('change',e=>{const v=e.target.value,k=e.target.id.slice(3);if(k==='screen'){go(v);return}S[k]=v;if(k==='mode')S.reread=false;if(k==='size')fit();render()});
 $('rv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='rv-more'){more=!more;bar()}else if(b.id==='rv-mol'){S.mol=!S.mol;render()}});
 function fit(){const s=SIZES[S.size],st=$('stage');if(!s){app.style.cssText='width:100%;height:100%';return}const k=Math.min(1,st.clientWidth/s[0],st.clientHeight/s[1]);app.style.cssText=`width:${s[0]}px;height:${s[1]}px;transform:scale(${k});margin:0 ${Math.min(0,(st.clientWidth-s[0])/2)}px`}
 const bpOf=w=>w<768?'narrow':w<1280?'medium':'wide';
 const ro=new ResizeObserver(()=>{fit();const b=bpOf(app.offsetWidth);if(b!==S.bp||app.dataset.bp!==b){S.bp=b;app.dataset.bp=b;render()}});
-const KEEP=['ans','val','con','seen','ended','form','lang','theme','size','panel','dock','period','talk','notify','morning','quiet','profile','level','filter'];
+const KEEP=['ans','val','con','seen','ended','form','lang','theme','size','panel','dock','period','talk','told','quiet','profile','level','filter'];
 function start(d){if(d)for(const k of KEEP)if(k in d)S[k]=d[k];for(const q in S.ans)S.ans[q].sent=true;fit();S.bp=bpOf(app.offsetWidth);app.dataset.bp=S.bp;ro.observe(app);ro.observe($('stage'));addEventListener('hashchange',route);route()}
 window.claude?.hot?.snapshot?.(()=>Object.fromEntries(KEEP.map(k=>[k,S[k]])));
 if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
