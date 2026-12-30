@@ -4131,6 +4131,80 @@
 {"at":"2026-12-30T12:04:05.997Z","level":"L1","target":"REQ-081","step":"verify","run_id":"run-20261230T120405890Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-30T14:01:39.303Z","level":"L1","target":"REQ-011/S-3","step":"verify","run_id":"run-20261230T140139143Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-30T14:34:37.482Z","level":"L1","target":"REQ-011/S-3","step":"verify","run_id":"run-20261230T143437249Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T09:42:07.672Z","level":"L1","target":"REQ-087/S-1","step":"alert","run_id":"run-20261230T094207672Z-0000","run_step":"verify","metric":"duration_ms","value":247101,"threshold":218518.5}
+{"at":"2026-12-30T09:42:08.390Z","level":"L1","target":"REQ-087/S-1","step":"verify","run_id":"run-20261230T094207672Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:49:20.408Z","level":"L1","target":"REQ-087/S-4","step":"alert","run_id":"run-20261230T094920408Z-0000","run_step":"verify","metric":"duration_ms","value":410893,"threshold":226189.5}
+{"at":"2026-12-30T09:49:20.923Z","level":"L1","step":"context_alert","target":"REQ-087/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T094920408Z-0000, turn 5, size 92528"}
+{"at":"2026-12-30T09:49:20.962Z","level":"L1","target":"REQ-087/S-4","step":"verify","run_id":"run-20261230T094920408Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:50:42.107Z","level":"L1","target":"REQ-087/S-7","step":"verify","run_id":"run-20261230T095041924Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T09:53:54.830Z","level":"L1","step":"context_alert","target":"REQ-088/S-1","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T095354665Z-0000, turn 7, size 91165"}
+{"at":"2026-12-30T09:53:54.834Z","level":"L1","target":"REQ-088/S-1","step":"verify","run_id":"run-20261230T095354665Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:54:58.118Z","level":"L1","target":"REQ-089/S-1","step":"verify","run_id":"run-20261230T095457817Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:55:58.855Z","level":"L1","target":"REQ-089/S-3","step":"verify","run_id":"run-20261230T095558719Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:57:27.330Z","level":"L1","target":"REQ-089/S-4","step":"verify","run_id":"run-20261230T095727181Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:58:53.242Z","level":"L1","target":"REQ-090/S-1","step":"verify","run_id":"run-20261230T095852729Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:00:31.101Z","level":"L1","target":"REQ-090/S-2","step":"verify","run_id":"run-20261230T100030913Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T10:15:44.380Z","level":"L1","step":"context_alert","target":"REQ-087/S-1","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T101543456Z-0000, turn 6, size 93465"}
+{"at":"2026-12-30T10:15:44.392Z","level":"L1","target":"REQ-087/S-1","step":"verify","run_id":"run-20261230T101543456Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:23:11.103Z","level":"L1","target":"REQ-087/S-4","step":"verify","run_id":"run-20261230T102310815Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:25:42.352Z","level":"L1","step":"context_alert","target":"REQ-087/S-2","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T102542147Z-0000, turn 5, size 98372"}
+{"at":"2026-12-30T10:25:42.356Z","level":"L1","target":"REQ-087/S-2","step":"verify","run_id":"run-20261230T102542147Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:28:05.703Z","level":"L1","target":"REQ-087/S-3","step":"verify","run_id":"run-20261230T102805203Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:31:12.941Z","level":"L1","step":"context_alert","target":"REQ-087/S-5","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T103112488Z-0000, turn 5, size 102894"}
+{"at":"2026-12-30T10:31:12.947Z","level":"L1","target":"REQ-087/S-5","step":"verify","run_id":"run-20261230T103112488Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:35:10.695Z","level":"L1","step":"context_alert","target":"REQ-087/S-6","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T103510018Z-0000, turn 5, size 97249"}
+{"at":"2026-12-30T10:35:10.733Z","level":"L1","target":"REQ-087/S-6","step":"verify","run_id":"run-20261230T103510018Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:35:53.851Z","level":"L1","target":"REQ-087","step":"verify","run_id":"run-20261230T103553233Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T10:41:14.690Z","level":"L1","target":"REQ-088/S-1","step":"verify","run_id":"run-20261230T104113986Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:47:18.896Z","level":"L1","target":"REQ-088/S-2","step":"verify","run_id":"run-20261230T104718188Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:54:43.641Z","level":"L1","target":"REQ-088/S-3","step":"alert","run_id":"run-20261230T105443641Z-0000","run_step":"verify","metric":"duration_ms","value":434972,"threshold":372984.5}
+{"at":"2026-12-30T10:54:43.891Z","level":"L1","step":"context_alert","target":"REQ-088/S-3","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T105443641Z-0000, turn 7, size 93617"}
+{"at":"2026-12-30T10:54:43.895Z","level":"L1","target":"REQ-088/S-3","step":"verify","run_id":"run-20261230T105443641Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T10:57:20.062Z","level":"L1","target":"REQ-089/S-1","step":"verify","run_id":"run-20261230T105719878Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:58:35.194Z","level":"L1","target":"REQ-089/S-3","step":"verify","run_id":"run-20261230T105835036Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:00:13.163Z","level":"L1","target":"REQ-089/S-4","step":"verify","run_id":"run-20261230T110013009Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:01:36.305Z","level":"L1","target":"REQ-089/S-2","step":"verify","run_id":"run-20261230T110136079Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:01:56.451Z","level":"L1","target":"REQ-089","step":"verify","run_id":"run-20261230T110156260Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T11:03:00.426Z","level":"L1","target":"REQ-090/S-2","step":"verify","run_id":"run-20261230T110300258Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:25:20.325Z","level":"L1","target":"REQ-087/S-1","step":"verify","run_id":"run-20261230T112520154Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:26:33.681Z","level":"L1","target":"REQ-087/S-4","step":"verify","run_id":"run-20261230T112633527Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:28:24.864Z","level":"L1","step":"context_alert","target":"REQ-087/S-2","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T112824504Z-0000, turn 5, size 99022"}
+{"at":"2026-12-30T11:28:24.870Z","level":"L1","target":"REQ-087/S-2","step":"verify","run_id":"run-20261230T112824504Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:29:12.320Z","level":"L1","target":"REQ-087/S-3","step":"verify","run_id":"run-20261230T112912171Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:30:17.684Z","level":"L1","target":"REQ-087/S-5","step":"verify","run_id":"run-20261230T113017552Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:31:04.536Z","level":"L1","step":"context_alert","target":"REQ-087/S-6","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T113104423Z-0000, turn 4, size 90677"}
+{"at":"2026-12-30T11:31:04.539Z","level":"L1","target":"REQ-087/S-6","step":"verify","run_id":"run-20261230T113104423Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:31:32.296Z","level":"L1","target":"REQ-087","step":"verify","run_id":"run-20261230T113132193Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:32:47.640Z","level":"L1","target":"REQ-088/S-1","step":"verify","run_id":"run-20261230T113247185Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:33:53.834Z","level":"L1","target":"REQ-088/S-2","step":"verify","run_id":"run-20261230T113353745Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:35:42.925Z","level":"L1","target":"REQ-088/S-3","step":"verify","run_id":"run-20261230T113542821Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T11:36:33.369Z","level":"L1","target":"REQ-089/S-1","step":"verify","run_id":"run-20261230T113633264Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:36:55.240Z","level":"L1","target":"REQ-089/S-3","step":"verify","run_id":"run-20261230T113655132Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:37:38.619Z","level":"L1","target":"REQ-089/S-4","step":"verify","run_id":"run-20261230T113738508Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:38:29.768Z","level":"L1","target":"REQ-089/S-2","step":"verify","run_id":"run-20261230T113829655Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:38:48.634Z","level":"L1","target":"REQ-089","step":"verify","run_id":"run-20261230T113848527Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:39:17.062Z","level":"L1","target":"REQ-090/S-2","step":"verify","run_id":"run-20261230T113916967Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:39:54.599Z","level":"L1","target":"REQ-090","step":"verify","run_id":"run-20261230T113954483Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T11:48:37.110Z","level":"L1","target":"REQ-088/S-3","step":"verify","run_id":"run-20261230T114837010Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:50:34.680Z","level":"L1","target":"REQ-088/S-4","step":"verify","run_id":"run-20261230T115034581Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T11:51:05.310Z","level":"L1","target":"REQ-090/S-2","step":"verify","run_id":"run-20261230T115105211Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:51:39.815Z","level":"L1","target":"REQ-090","step":"verify","run_id":"run-20261230T115139595Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:54:44.489Z","level":"L1","target":"REQ-088/S-4","step":"verify","run_id":"run-20261230T115444317Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:57:06.461Z","level":"L1","target":"REQ-088/S-5","step":"verify","run_id":"run-20261230T115706261Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T11:57:34.839Z","level":"L1","target":"REQ-088","step":"verify","run_id":"run-20261230T115734691Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:12:53.276Z","level":"L1","target":"REQ-088/S-3","step":"verify","run_id":"run-20261230T191253165Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:14:26.308Z","level":"L1","target":"REQ-088/S-4","step":"verify","run_id":"run-20261230T191426220Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:16:20.127Z","level":"L1","step":"context_alert","target":"REQ-088/S-5","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T191620037Z-0000, turn 6, size 93760"}
+{"at":"2026-12-30T19:16:20.130Z","level":"L1","target":"REQ-088/S-5","step":"verify","run_id":"run-20261230T191620037Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T19:18:44.276Z","level":"L1","step":"context_alert","target":"REQ-088/S-5","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T191844177Z-0000, turn 5, size 95426"}
+{"at":"2026-12-30T19:18:44.279Z","level":"L1","target":"REQ-088/S-5","step":"verify","run_id":"run-20261230T191844177Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:19:22.467Z","level":"L1","target":"REQ-088","step":"verify","run_id":"run-20261230T191922377Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T19:24:26.469Z","level":"L1","target":"REQ-088/S-1","step":"verify","run_id":"run-20261230T192426373Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:25:23.808Z","level":"L1","target":"REQ-088/S-2","step":"verify","run_id":"run-20261230T192523718Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:26:37.929Z","level":"L1","target":"REQ-088/S-3","step":"verify","run_id":"run-20261230T192637848Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:27:55.791Z","level":"L1","target":"REQ-088/S-4","step":"verify","run_id":"run-20261230T192755671Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:29:04.403Z","level":"L1","target":"REQ-088/S-5","step":"verify","run_id":"run-20261230T192904257Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T19:29:32.737Z","level":"L1","target":"REQ-088","step":"verify","run_id":"run-20261230T192932585Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-30T03:10:00.278Z","level":"L1","target":"REQ-083/S-1","step":"verify","run_id":"run-20261230T031000132Z-0000","stage":"specs","result":"fail"}
 {"at":"2026-12-30T03:12:19.260Z","level":"L1","step":"context_alert","target":"REQ-083/S-2","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T031219100Z-0000, turn 5, size 96136"}
 {"at":"2026-12-30T03:12:19.264Z","level":"L1","target":"REQ-083/S-2","step":"verify","run_id":"run-20261230T031219100Z-0000","stage":"specs","result":"fail"}
