@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, type Dirent } from "node:fs";
 import { lstat, mkdir, open, readdir, readlink, realpath, rmdir, symlink, unlink, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { worktreeFolderProblem } from "../git/git.ts";
@@ -181,9 +181,62 @@ async function createAt(folder: Held, name: string, content: string | Uint8Array
   }
 }
 
+/** An entry found by `listInside`; `closed` is a folder that was to be entered and cannot be opened. */
+export interface Listed {
+  readonly path: string;
+  readonly kind: "folder" | "closed" | "file" | "link" | "other";
+}
+
+function kindOf(entry: Dirent): Listed["kind"] {
+  if (entry.isSymbolicLink()) return "link";
+  if (entry.isDirectory()) return "folder";
+  return entry.isFile() ? "file" : "other";
+}
+
+async function listAt(folder: Held, prefix: string, enters: (path: string) => boolean, found: Listed[]): Promise<void> {
+  for (const entry of await readdir(folder.self, { withFileTypes: true })) {
+    const path = `${prefix}${entry.name}`;
+    const kind = kindOf(entry);
+    if (kind !== "folder" || !enters(path)) {
+      found.push({ path, kind });
+      continue;
+    }
+    const before = found.length;
+    let inner: Held | undefined;
+    try {
+      inner = await hold(`${folder.self}/${entry.name}`);
+      await listAt(inner, `${path}/`, enters, found);
+      found.push({ path, kind });
+    } catch {
+      found.length = before;
+      found.push({ path, kind: "closed" });
+    } finally {
+      await inner?.handle.close();
+    }
+  }
+}
+
+/** Every entry under `base`, never following a link; `enters` says which folders are listed too. */
+export async function listInside(base: string, enters: (path: string) => boolean): Promise<Listed[]> {
+  const top = await holdBase(base);
+  if (top === undefined) throw unsafe(base, "does not exist");
+  const found: Listed[] = [];
+  try {
+    await listAt(top, "", enters, found);
+  } finally {
+    await top.handle.close();
+  }
+  return found;
+}
+
 /** What stands at each of `paths` in `base`, never following a link. */
 export async function entriesInside(base: string, paths: readonly string[]): Promise<Entry[]> {
   return (await eachWithin(base, paths, "look", readAt)).map((entry) => entry ?? { kind: "absent" });
+}
+
+/** The bytes of the target of each link among `paths` in `base`, which need not be text; `undefined` for anything else. */
+export async function linkTargetsInside(base: string, paths: readonly string[]): Promise<(Buffer | undefined)[]> {
+  return eachWithin(base, paths, "look", (folder, name) => readlink(`${folder.self}/${name}`, { encoding: "buffer" }).catch(() => undefined));
 }
 
 /** What stands at `path` in `base`, never following a link. */

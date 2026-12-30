@@ -195,3 +195,8 @@ export async function impactedTestFiles(componentPath: string, worktree: string,
   const testFiles = Object.keys(imports).filter((path) => path.startsWith(`${componentPath}/test/`) && path.endsWith(".test.ts"));
   return impactedTests({ imports, changed, testFiles });
 }
+
+/** The impacted tests the checks run: those that are neither story tests nor host tests. */
+export async function impactedSelection(componentPath: string, worktree: string, changed: readonly string[], storyPaths: readonly string[]): Promise<string[]> {
+  return (await impactedTestFiles(componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, componentPath));
+}
