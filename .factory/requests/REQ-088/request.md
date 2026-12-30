@@ -6,7 +6,6 @@ title: An encrypted backup every day, and a restore that is tried
 wave: W4
 components: [kernel, core]
 rules: [CODE-001, CODE-002, CODE-004, TST-001, TST-004, TST-005]
-after: [REQ-087]
 ---
 ## Need
 From lot 4.5 on, the database holds things that no file holds: the trail of sensitive actions now (REQ-087), then the accounts, the sessions and the devices. If the disk dies, they are gone. Today nothing makes a backup, and the state files that are not pushed have no copy either.
