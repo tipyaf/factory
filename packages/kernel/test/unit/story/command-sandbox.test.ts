@@ -16,6 +16,7 @@ interface SandboxInput extends ProfileInput {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly tempDir: string;
+  readonly gitRealPaths?: Readonly<Record<string, string>>;
 }
 
 type SandboxResult = readonly Problem[] | { readonly argv?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly problems?: readonly Problem[] };
@@ -206,6 +207,25 @@ describe("REQ-077/S-1 the real git comes before Apple's launcher", () => {
     expect(envOf(without)).toBeDefined();
     expect(envOf(without)).not.toHaveProperty("PATH");
     expect(pathOf("/opt/homebrew/bin:/usr/bin:/bin:/usr/bin")).toBe(`/opt/homebrew/bin:${GIT_FOLDERS}:/usr/bin:/bin:/usr/bin`);
+  });
+});
+
+describe("REQ-077/S-1 a git folder the sandbox cannot read is not on the PATH", () => {
+  const [selected = "", tools = ""] = GIT_FOLDERS.split(":");
+  const pathWith = (gitRealPaths: Readonly<Record<string, string>>): string | undefined =>
+    envOf(commandSandbox(sandboxInput({ gitRealPaths })))?.["PATH"];
+
+  it("leaves out a folder whose real path lies under a denied folder: an Xcode in the home folder", () => {
+    for (const real of [`${HOME}/Applications/Xcode.app/git-core`, "/private/var/folders/ab/git-core", "/private/tmp/claude-501/git-core"]) {
+      expect(pathWith({ [selected]: real, [tools]: tools }), real).toBe(`${tools}:/usr/bin:/bin`);
+    }
+    expect(pathWith({ [selected]: `${HOME}/a`, [tools]: `${HOME}/b` })).toBe("/usr/bin:/bin");
+  });
+
+  it("keeps a folder whose real path lies elsewhere, also one whose name only starts like a denied folder", () => {
+    for (const real of ["/Applications/Xcode.app/Contents/Developer/usr/libexec/git-core", `${HOME}2/git-core`]) {
+      expect(pathWith({ [selected]: real }), real).toBe(`${GIT_FOLDERS}:/usr/bin:/bin`);
+    }
   });
 });
 

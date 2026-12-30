@@ -60,7 +60,7 @@ describe("REQ-039/S-1 fx story run after a hand restart", () => {
       const mine = (await jsonLines(repo.root, STEPS)).filter((row) => row["target"] === TARGET).map((row) => row["step"]);
       const starts = mine.flatMap((step, index) => (step === "started" ? [index] : []));
       expect(starts).toHaveLength(2);
-      expect(mine.slice(starts[1])).toEqual(["started", "red", "green", "review", "landed"]);
+      expect(mine.slice(starts[1])).toEqual(["started", "committing", "red", "committing", "green", "review", "landed"]);
       expect(await git(["log", "-1", "--format=%s", `${INTEGRATION}^`], repo.root)).toBe("land(REQ-010/S-1)");
     }, REVIEW_ON);
   });
