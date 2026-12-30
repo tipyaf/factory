@@ -434,7 +434,7 @@ describe("fx schedule run after an amendment record disappeared", () => {
 });
 
 describe("fx schedule run on a request made by fx request new", () => {
-  it("REQ-076/S-2/AC-5 a W3 bug passes its specs gate with the two lines of the spec writer and no hand edit", { timeout: 120_000 }, async () => {
+  it("REQ-076/S-2/AC-5 a W3 bug passes its specs gate with the two lines of the spec writer and no hand edit", async () => {
     await withNewBug(async ({ root, id, requestPath, fake }) => {
       const main = await git(["rev-parse", "main"], root);
 
@@ -460,7 +460,7 @@ describe("fx schedule run on a request made by fx request new", () => {
     });
   });
 
-  it("REQ-076/S-3/AC-4 a W3 bug refused before and by the verifier passes its specs gate with no hand edit", { timeout: 180_000 }, async () => {
+  it("REQ-076/S-3/AC-4 a W3 bug refused before and by the verifier passes its specs gate with no hand edit", async () => {
     await withNewBug(
       async ({ root, id, requestPath, fake }) => {
         const main = await git(["rev-parse", "main"], root);
@@ -489,7 +489,7 @@ describe("fx schedule run on a request made by fx request new", () => {
     );
   });
 
-  it("REQ-076/S-4/AC-4 what two rounds do not correct waits for an answer, and the next run goes on with it", { timeout: 300_000 }, async () => {
+  it("REQ-076/S-4/AC-4 what two rounds do not correct waits for an answer, and the next run goes on with it", async () => {
     await withNewBug(
       async (bug) => {
         const { root, id, fake } = bug;
@@ -538,7 +538,7 @@ describe("fx schedule run on a request made by fx request new", () => {
     );
   });
 
-  it("REQ-076/S-5/AC-5 after the answer the longer Need is judged once and the planner reads it, with no resume", { timeout: 180_000 }, async () => {
+  it("REQ-076/S-5/AC-5 after the answer the longer Need is judged once and the planner reads it, with no resume", async () => {
     await withNewBug(
       async ({ root, id, requestPath }) => {
         const breakdown = ["spec", "breakdown", id, "--ask"];

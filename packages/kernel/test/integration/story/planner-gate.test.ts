@@ -122,7 +122,7 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
       expect(steps[1]?.["target"]).toBe("REQ-010");
       expect(steps[1]).not.toHaveProperty("problems");
     });
-  }, 300_000);
+  });
 
   it("REQ-031/S-5/AC-3 a refused breakdown stays in the main checkout, uncommitted, and says what to do", async () => {
     await withPlannerRepo(async (repo) => {
@@ -153,7 +153,7 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
       expect(refused?.line).toBe(1);
       expect(refused?.message).toContain(REFUSAL_REASON);
     });
-  }, 300_000);
+  });
 
   it("REQ-031/S-5/AC-3 --no-gate stops after the copy: no verifier, no gate, no breakdown_gated record", async () => {
     await withPlannerRepo(async (repo) => {
@@ -174,7 +174,7 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
       expect(await branches(repo.root)).not.toContain(BRANCH);
       await expectUntracked(repo.root, [BREAKDOWN, CHECKLIST]);
     });
-  }, 300_000);
+  });
 
   it("REQ-031/S-5/AC-5 a missing or malformed request, an extra argument and --no-gate after --json are wrong usage", async () => {
     await withPlannerRepo(async (repo) => {
@@ -193,7 +193,7 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
       expect(await fake.calls()).toEqual([]);
       expect(await jsonLines(repo.root, STEPS)).toEqual([]);
     });
-  }, 120_000);
+  });
 
   it("REQ-031/S-5/AC-5 --no-gate --json on a failed run prints one document with no written file and no gate", async () => {
     await withPlannerRepo(async (repo) => {
@@ -213,5 +213,5 @@ describe("REQ-031/S-5 fx spec breakdown gates what it wrote", () => {
       }
       expect(problems).toContain("BREAKDOWN_WRITE_REQUEST_MISSING");
     }, null);
-  }, 120_000);
+  });
 });

@@ -80,7 +80,7 @@ describe("REQ-032/S-7 fx spec breakdown reads a validated dossier", () => {
       undefined,
       FILES,
     );
-  }, 180_000);
+  });
 
   it("REQ-032/S-7/AC-6 the planner is refused a dossier that is not validated, before anything runs", async () => {
     await withPlannerRepo(
@@ -105,5 +105,5 @@ describe("REQ-032/S-7 fx spec breakdown reads a validated dossier", () => {
       undefined,
       FILES,
     );
-  }, 120_000);
+  });
 });

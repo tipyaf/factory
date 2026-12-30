@@ -117,7 +117,7 @@ describe("REQ-076/S-4 a pending request goes on from what is on disk", () => {
       expect(output(third.result)).toContain("SPEC_WRITE_EXISTS");
       expect(await third.fake.prompts()).toEqual([]);
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-4/AC-3 with no story file the writer runs again with the recorded problems", async () => {
     await withSpecRepo(async (repo) => {
@@ -134,7 +134,7 @@ describe("REQ-076/S-4 a pending request goes on from what is on disk", () => {
       expect((await stepsNamed(repo.root, "spec_correction")).map((record) => [record["stage"], record["round"]])).toEqual([["specs", 1]]);
       expect((await specWrittenRecords(repo.root)).map((record) => record["result"])).toEqual(["fail", "pass"]);
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-4/AC-3 specs a person already committed end the pending state with no amendment", async () => {
     await withSpecRepo(async (repo) => {
@@ -150,7 +150,7 @@ describe("REQ-076/S-4 a pending request goes on from what is on disk", () => {
       expect(await jsonLines(repo.root, AMENDMENTS)).toEqual([]);
       expect((await stepsNamed(repo.root, "spec_gated")).map((record) => record["result"])).toEqual(["pass"]);
     });
-  }, 300_000);
+  });
 });
 
 describe("REQ-076/S-4 no valid verdict is asked, a usage limit is not", () => {
@@ -178,7 +178,7 @@ describe("REQ-076/S-4 no valid verdict is asked, a usage limit is not", () => {
       expect(await specWrittenRecords(repo.root)).toHaveLength(1);
       expect((await stepsNamed(repo.root, "spec_gated")).at(-1)?.["result"]).toBe("pass");
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-4/AC-5 a verifier or a writer the usage limit refuses is a pause, not a question", async () => {
     await withSpecRepo(async (repo) => {
@@ -192,7 +192,7 @@ describe("REQ-076/S-4 no valid verdict is asked, a usage limit is not", () => {
       if (await refusedOffDarwin(run)) return;
       await expectPausedOnly(repo, run);
     });
-  }, 300_000);
+  });
 });
 
 /** One agent run, one `paused` step of the request, no question and no gate record. */
@@ -235,7 +235,7 @@ describe("REQ-076/S-4 a run that corrected nothing changes nothing for the next 
       expect(result.code, output(result)).toBe(0);
       expect((await stepsNamed(repo.root, "spec_gated")).at(-1)?.["result"]).toBe("pass");
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-4/AC-4 a writer run that ended in error keeps the answer and the recorded problems for the next one", async () => {
     const crash: FakeRun = { exit: 1 };
@@ -265,7 +265,7 @@ describe("REQ-076/S-4 a run that corrected nothing changes nothing for the next 
 
       expect.soft((await next.fake.prompts())[0], "with no story, the writer gets the recorded problems").toContain(REFUSED);
     });
-  }, 300_000);
+  });
 });
 
 describe("REQ-076/S-4 a question is asked only when no verdict and no round is left", () => {
@@ -334,5 +334,5 @@ describe("REQ-076/S-4 a question is asked only when no verdict and no round is l
       expect(run.result.code, output(run.result)).toBe(0);
       expect.soft(output(run.result)).toContain("2 stories written");
     });
-  }, 300_000);
+  });
 });

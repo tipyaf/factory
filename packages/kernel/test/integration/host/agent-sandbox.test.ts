@@ -158,7 +158,7 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-1 the sandbox of the pi
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }
-  }, 170_000);
+  });
 
   afterAll(async () => {
     if (keychain !== "" && existsSync(keychain)) execFileSync("/usr/bin/security", ["delete-keychain", keychain]);

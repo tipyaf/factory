@@ -62,5 +62,5 @@ describe("REQ-026/S-4 the install cannot reach outside the store through a link 
     await installChecks(root, worktree, config);
     await installChecks(root, worktree, config);
     expect(await stat(join(victim, "pwned")).then(() => true, () => false)).toBe(false);
-  }, 120_000);
+  });
 });

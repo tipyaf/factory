@@ -78,3 +78,13 @@ describe("REQ-074/S-6 the union keeps the order of main", () => {
     }
   });
 });
+
+describe("a record with a character that other tools read as an end of line", () => {
+  it("stays one line, byte for byte, on the local side and on the remote side", () => {
+    const local = '{"at":"2026-12-12T10:03:00Z","n":"local\u2028one\u0085two"}';
+    const remote = '{"at":"2026-12-12T10:04:00Z","n":"remote\u2028one\u0085two"}';
+    const merged = mergeRecords(text(A, local), text(A, remote));
+    expect(merged).toBe(text(A, remote, local));
+    expect(Buffer.from(merged ?? "").equals(Buffer.from(`${A}\n${remote}\n${local}\n`))).toBe(true);
+  });
+});

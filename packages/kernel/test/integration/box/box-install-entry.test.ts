@@ -35,7 +35,6 @@ function runEntry(root: string, args: readonly string[]): Run {
     cwd: root,
     env: { PATH: process.env["PATH"] ?? "" },
     encoding: "utf8",
-    timeout: 60_000,
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }

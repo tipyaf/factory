@@ -96,5 +96,5 @@ describe("REQ-031/S-4 an invalid output, a stray write or a touched request copi
         await expectCleanedUp(repo);
       }
     });
-  }, 300_000);
+  });
 });

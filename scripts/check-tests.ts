@@ -1,11 +1,12 @@
 /**
  * Runs before the test suite (TST-002, TST-003):
  * - a test file under a `src/` directory fails the run;
- * - a focused, skipped or placeholder test under `test/` fails the run.
+ * - a focused, skipped or placeholder test under `test/` fails the run;
+ * - a time limit written on a test or a hook fails the run (ADR-0076).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { disabledTestLines } from "../packages/kernel/src/check/test-rules.ts";
+import { disabledTestLines, timeLimitLines } from "../packages/kernel/src/check/test-rules.ts";
 
 const root = process.cwd();
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -39,6 +40,9 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
     }
     for (const line of [...reported].sort((a, b) => a - b)) {
       problems.push(`focused or skipped test: ${rel}:${String(line)}`);
+    }
+    for (const line of timeLimitLines(text)) {
+      problems.push(`time limit on a test or a hook: ${rel}:${String(line)}: a run is stopped for a named cause, never for its duration (ADR-0076)`);
     }
   }
 }

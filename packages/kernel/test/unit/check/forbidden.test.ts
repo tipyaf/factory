@@ -110,4 +110,12 @@ describe("findForbidden", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]?.code).toBe("PATTERN_INVALID");
   });
+
+  it.each([
+    { name: "a file whose name git quotes", head: '+++ "b/packages/kernel/src/a\\"b.ts"', line: "+// @ts-ignore", path: 'packages/kernel/src/a"b.ts' },
+    { name: "a file in UTF-16", head: `+++ b/${SOURCE}`, line: "+// @ts-ignore".replace(/./g, "$&\0"), path: SOURCE },
+  ])("REQ-008/S-4/AC-1 reads the added lines of $name", ({ head, line, path }) => {
+    const diff = `diff --git a/x b/x\n--- /dev/null\n${head}\n@@ -0,0 +1 @@\n${line}\n`;
+    expect(findForbidden({ diff, patterns: ["@ts-ignore"], testDir: TEST_DIR })).toMatchObject([{ path, line: 1 }]);
+  });
 });
