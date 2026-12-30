@@ -1,7 +1,7 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { appendLine, fakeClaude, fx, greenDone, jsonLines, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
+import { appendLine, CUT, fakeClaude, fx, greenDone, jsonLines, redDone, STEPS, TARGET, withStoryRepo, type FakeRun } from "../../support/story-repo.ts";
 
 const REVIEW_FILE = ".fx/review.yaml";
 
@@ -90,6 +90,20 @@ describe("REQ-011/S-3 fx story review", () => {
       expect(result.stdout + result.stderr).toContain("GREEN_MISSING");
       expect(result.code).not.toBe(0);
       expect(await fake.prompts()).toHaveLength(0);
+    });
+  });
+
+  it("REQ-011/S-3/AC-2 the review of a run that did not end is not read, and the reviewer runs again", async () => {
+    await withStoryRepo(async (repo) => {
+      await greenDone(repo);
+      const fake = await fakeClaude(join(repo.root, "..", "fake-review"), [{ write: { [REVIEW_FILE]: "format: 1\nfindings: []\n" }, ...CUT }, { write: { [REVIEW_FILE]: REVIEW } }]);
+      const result = await fx(["story", "review", TARGET], repo.root, fake.env);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      const prompts = await fake.prompts();
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("ENGINE_FAILED");
+      const reviews = (await jsonLines(repo.root, STEPS)).filter((record) => record["step"] === "review");
+      expect(reviews.map((record) => (record["findings"] as unknown[]).length)).toEqual([2]);
     });
   });
 });

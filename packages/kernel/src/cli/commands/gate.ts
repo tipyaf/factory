@@ -12,7 +12,7 @@ import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
 import { runAgent } from "../../engine/claude-code.ts";
-import { usagePause } from "../../loop/agent.ts";
+import { unfinishedRun, usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { problem } from "../../spec/common.ts";
@@ -269,6 +269,8 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
     const failed: GateRecord = { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: VERDICT_FILE, line: item.line, code: item.code, message: item.message }))] };
     return { record: failed, runId: run.runId };
   }
+  const [unfinished] = unfinishedRun(run);
+  if (unfinished !== undefined) return { record: invalidVerdict(record, `the verifier did not finish: ${unfinished.message}`), runId: run.runId };
   const applied = applyVerdict(record, read.entries, run.runId);
   return { record: { ...applied, verifier: { ...applied.verifier, key } }, runId: run.runId };
 }

@@ -9,37 +9,46 @@ async function loadReviewPrompt(): Promise<ReviewPrompt> {
 }
 
 const STORY_TEXT = "## Behaviour\nDouble and half a number.";
-const FIRST_LINE = "diff --git a/FIRST-LINE-MARKER b/FIRST-LINE-MARKER";
-const DIFF = `${FIRST_LINE}\n${"+".repeat(20_000 - FIRST_LINE.length - 1)}`.replace(/\+{12}$/, "+END-OF-DIFF");
+
+function added(path: string, lines: readonly string[]): string {
+  return [`diff --git a/${path} b/${path}`, "new file mode 100644", "--- /dev/null", `+++ b/${path}`, `@@ -0,0 +1,${String(lines.length)} @@`, ...lines.map((line) => `+${line}`), ""].join("\n");
+}
+
+const PRODUCT = added("packages/demo/src/pay.ts", ["export const pay = 1;", "// PRODUCT-MARKER"]);
+const DELETED = "diff --git a/packages/demo/src/old.ts b/packages/demo/src/old.ts\ndeleted file mode 100644\n--- a/packages/demo/src/old.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n";
+const IMAGE = "diff --git a/packages/demo/logo.png b/packages/demo/logo.png\nnew file mode 100644\nBinary files /dev/null and b/packages/demo/logo.png differ\n";
+const LARGE = added("packages/demo/test/unit/large.test.ts", Array.from({ length: 3000 }, (_, index) => `// LARGE-TEST-MARKER ${String(index)} ${"x".repeat(20)}`));
+const SMALL = added("packages/demo/test/unit/small.test.ts", ["// SMALL-MARKER"]);
 const INPUT = {
   target: "REQ-010/S-1",
   templates: repoTemplates(),
   storyPath: "s.md",
   storyText: STORY_TEXT,
   rules: [{ id: "TST-001", text: "Name the AC." }],
-  diff: DIFF,
+  component: "packages/demo",
   problems: [],
 };
 
 describe("REQ-011/S-3 the review prompt", () => {
-  it("REQ-011/S-3/AC-1 holds the review file, the cap, the story, its rule and the tail of the diff", async () => {
-    expect(DIFF).toHaveLength(20_000);
+  it("REQ-011/S-3/AC-1 a diff under the limit is whole, in the order of git", async () => {
     const reviewPrompt = await loadReviewPrompt();
-    const prompt = reviewPrompt(INPUT);
-    expect(prompt).toContain(".fx/review.yaml");
-    expect(prompt).toContain("8");
-    expect(prompt).toContain(STORY_TEXT);
-    expect(prompt).toContain("TST-001");
-    expect(prompt).toContain(DIFF.slice(-12_000));
-    expect(prompt).toContain("END-OF-DIFF");
-    expect(prompt).not.toContain("FIRST-LINE-MARKER");
+    const diff = SMALL + PRODUCT + "x".repeat(20_000);
+    const prompt = reviewPrompt({ ...INPUT, diff });
+    for (const text of [".fx/review.yaml", "8", STORY_TEXT, "TST-001", diff]) expect(prompt).toContain(text);
+    expect(prompt).not.toContain("too long");
   });
 
-  it("REQ-011/S-3/AC-1 a short diff is kept whole", async () => {
+  it("REQ-011/S-3/AC-1 over the limit, the product code comes first and each file left out is named, none is cut", async () => {
     const reviewPrompt = await loadReviewPrompt();
-    const diff = `${FIRST_LINE}\n+short change\n`;
-    const prompt = reviewPrompt({ ...INPUT, diff });
-    expect(prompt).toContain("FIRST-LINE-MARKER");
-    expect(prompt).toContain("+short change");
+    const prompt = reviewPrompt({ ...INPUT, diff: PRODUCT + DELETED + IMAGE + LARGE + SMALL });
+    expect(prompt).toContain(PRODUCT.trimEnd());
+    expect(prompt).toContain("SMALL-MARKER");
+    expect(prompt).not.toContain("LARGE-TEST-MARKER");
+    const [list = "", rest = ""] = prompt.split("## Diff of the story branch");
+    for (const line of ["packages/demo/src/pay.ts: +2 -0", "packages/demo/src/old.ts: +0 -1, deleted", "packages/demo/logo.png: binary", "packages/demo/test/unit/large.test.ts: +3000 -0", "packages/demo/test/unit/small.test.ts: +1 -0"]) expect(list).toContain(`- ${line}\n`);
+    const [, left = ""] = rest.split("too long");
+    expect(left).toContain("- packages/demo/test/unit/large.test.ts");
+    expect(left).not.toContain("small.test.ts");
+    expect(left).not.toContain("pay.ts");
   });
 });

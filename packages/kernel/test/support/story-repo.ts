@@ -219,6 +219,8 @@ export async function appendLine(root: string, file: string, record: Readonly<Re
 
 export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code");
 export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
+/** A run that dies before its result event, whatever it wrote before. */
+export const CUT = { exit: 1, output: join(FIXTURES, "success-2.1.307-cut.jsonl") } as const;
 
 /** The start of a test file that leaves a folder whose file nobody can remove where the test runner keeps its files. */
 export const LOCK_RUNNER_FOLDER = [

@@ -6,11 +6,19 @@ Review the work of story {{target}}. Write at most 8 proven findings in `.fx/rev
 
 ## Rules{{rules}}{{facts}}
 
+## Changed files
+
+{{files}}
+
 ## Diff of the story branch
 
 ```diff
 {{diff}}
-```{{#problems}}
+```{{#missing}}
+
+The diff is too long to be whole. These files are not in it: read each one in the worktree.
+
+{{missing}}{{/missing}}{{#problems}}
 
 ## The previous review file was refused
 

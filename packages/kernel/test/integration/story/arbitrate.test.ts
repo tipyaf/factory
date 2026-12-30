@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exists } from "../../../src/loop/util.ts";
+import { put } from "../../support/schedule-state.ts";
 import {
   appendLine,
+  CUT,
   fakeClaude,
   fx,
   git,
@@ -51,8 +53,9 @@ interface Arbitrate {
   readonly steps: Record<string, unknown>[];
 }
 
-async function arbitrate(repo: StoryRepo, runs: readonly FakeRun[], records: readonly Record<string, unknown>[] = [DISPUTE]): Promise<Arbitrate> {
+async function arbitrate(repo: StoryRepo, runs: readonly FakeRun[], records: readonly Record<string, unknown>[] = [DISPUTE], left: Readonly<Record<string, string>> = {}): Promise<Arbitrate> {
   const worktree = await redDone(repo);
+  for (const [path, text] of Object.entries(left)) await put(worktree, path, text);
   for (const record of records) await appendLine(repo.root, STEPS, record);
   const before = await git(["rev-parse", STORY_BRANCH], repo.root);
   const fake = await fakeClaude(join(repo.root, "..", "fake-arbitrate"), runs);
@@ -147,6 +150,19 @@ describe("REQ-056/S-2 the accepted ruling record", () => {
       const red = fingerprintOf(ofStep(steps, "red").at(-1));
       expect(typeof red).toBe("string");
       expect(fingerprintOf(rulings[0])).not.toBe(red);
+    });
+  });
+
+  it.each([
+    { name: "of a run that did not end", old: false, run: { write: { [RULING_FILE]: ruling("rejected", "The test matches the AC.") }, ...CUT } },
+    { name: "left by an earlier dispute", old: true, run: {} },
+  ])("REQ-009/S-5/AC-4 a ruling $name decides nothing", async ({ old, run }) => {
+    await withStoryRepo(async (repo) => {
+      const result = await arbitrate(repo, [run], [DISPUTE], old ? { [RULING_FILE]: ruling("rejected", "An older dispute.") } : {});
+      expect(result.code, result.output).toBe(1);
+      expect(result.prompts).toHaveLength(2);
+      expect(ofStep(result.steps, "ruling")).toEqual([]);
+      expect(result.steps.at(-1)).toMatchObject({ step: "defect", kind: "ruling_failed", target: TARGET });
     });
   });
 });

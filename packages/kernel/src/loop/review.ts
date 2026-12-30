@@ -2,7 +2,7 @@ import { realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runAgent } from "../engine/claude-code.ts";
-import { usagePause } from "./agent.ts";
+import { unfinishedRun, usagePause } from "./agent.ts";
 import { git, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -136,7 +136,9 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
       return { ok: false, problems: paused };
     }
     await restoreOutOfScope(context, clock, before, [REVIEW_FILE], "reviewer");
-    const read = await takeReview(worktree);
+    const taken = await takeReview(worktree);
+    const unfinished = unfinishedRun(run);
+    const read = unfinished.length > 0 ? { problems: unfinished } : taken;
     if (read.findings === undefined) {
       await clearHandoff(worktree, PROOFS_DIR);
       problems = read.problems;
