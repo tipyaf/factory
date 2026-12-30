@@ -44,7 +44,7 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 - SEC-091 (review item): no new secret. What stays exposed on the Mac is said in the threat model.
 - SEC-096 (review item): the queue gets no identity of its own here; a switch-on needs one (open point 4).
 - SEC-098 (review item): a fork's code is never run; a pull request by hand gets a review and nothing else (S-2, AC-1; S-3, AC-1).
-- SEC-011: the secret scan runs before each push of a join or of a repair (S-3; S-4, AC-2). The journal holds no secret.
+- SEC-011: the secret scan runs before each push of a join or of a repair (S-3, AC-5; S-4, AC-2). The journal holds no secret.
 - SEC-150 (every lot): this list.
 
 **Probe**: probe.md
@@ -64,11 +64,11 @@ After lot 3.5 a request goes from validated design to an open pull request witho
 | Threat | Protection (canary test) |
 |---|---|
 | A stranger's pull request from a fork | never reviewed, checked, joined or run (S-3 AC-1) |
-| Code of a pull request run on the host before anyone read it | the macOS proof starts only after a passing review of that head; the combined check runs in the box; a repaired tree is judged in the command sandbox (S-2 AC-2, S-3 AC-3, S-4 AC-2) |
+| Code of a pull request run on the host before anyone read it | the macOS proof starts only after a passing review of that head; the combined check runs in the box; a repaired tree is judged in the command sandbox (S-2 AC-2, S-3 AC-3, S-4 AC-1 and AC-2) |
 | Attributes or settings of git change a simulated merge | the merge runs in an empty repository with no setting and no attribute (S-1 AC-2) |
 | The head or `main` moves between the check and the merge | the head is given to GitHub; the base is compared after the merge and the queue stops (S-5 AC-3) |
 | A change of the kernel, of the core, of CI, of the box or of the queue merges itself | it always waits for a person (S-5 AC-2). Documents and records that steer gates do not wait: the list of S-5 is narrowed before any switch-on (open point 4) |
-| A push of a join or of a repair publishes a secret | the scan of `fx request pr` before each push (S-4 AC-2) |
+| A push of a join or of a repair publishes a secret | the scan of `fx request pr` before each push (S-3 AC-5, S-4 AC-2) |
 | A test of the combined tree reaches the engine login of the box | it runs in the sandbox inside the box (S-2 AC-2) |
 | The switch is turned on while GitHub enforces nothing | refused (S-5 AC-1) |
 | Repeated paid reviews | one review run for a head, at most three rounds, no `decide` (S-3 AC-4) |
@@ -97,4 +97,4 @@ Not protected: the macOS proof runs code of a reviewed pull request on the Mac, 
 
 **Order among lots.** REQ-083 and REQ-086 first (lot 3.22, on which lot 3.10 depends; REQ-083 is in `main`, REQ-086 is not built yet), then REQ-084 (lot 3.8), then this request. REQ-083 changed `loop/request-pr.ts` and brought the lock module; REQ-086 changes `story/config.ts`.
 
-**Forecast.** About 36 USD of build and 6 USD of gates (estimate), against 17 + 2 in the plan: two stories more than planned (the combined check and the repair), and the fixes of the red team (scan before push, one place for the merge rules, the queue beside the scheduler).
+**Forecast.** About 36 USD of build (estimate), against 17 + 2 in the plan: two stories more than planned (the combined check and the repair), and the fixes of the red team (scan before push, one place for the merge rules, the queue beside the scheduler). The specs runs of this request are recorded at 14.20 USD before the gates of the correction of review round 2, which stop at 8 USD: the request will end between about 50 and 58 USD. That is over `cost_caps.request` (40 USD), which counts every run of the request: the orchestrator raises that cap for this request before the build (ADR-0066).
