@@ -82,7 +82,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-39 | W3, lot 3.16, beside lot 3.15 (user decision 2026-12-24) | Scripts check code quality (copied code, unused code, import cycles, functions too complex or too long, plain mistakes), and only new defects block | specified (REQ-067) |
 | UN-40 | W3, lot 3.16 (user decision 2026-12-24) | One table says which checks run for which kind of file; a change of documents only starts no code check; each check has the smallest perimeter that can hold its fault | specified (REQ-067) |
 | UN-43 | Working rule since 2026-12-30: build process rules of [README](README.md#build-process-rules-trial-2026-12-16), and the first adjustments in the playbook of the spec writer; what a script does of it is P-57 | An adjustment learned from the work is kept in the factory, not in a session | applied (docs/bootstrap/README.md) |
-| UN-50 | Rules in force since 2026-12-30: [ADR-0077](../decisions/ADR-0077-useful-tests-only.md) and the playbooks of the spec writer, test author and reviewer; the lighter tests and the scripts wait for their W3 lot | Useful tests only: one whole run for a story, no test on the wording of a document, a test removed only with a proof | to specify |
+| UN-50 | Rules in force since 2026-12-30: [ADR-0077](../decisions/ADR-0077-useful-tests-only.md) and the playbooks of the spec writer, test author and reviewer; the rest is not in the plan yet: its rows, lots 3.24 (lighter tests), 3.25 (tests in excess) and 3.26 (holes in the tests), come with the specs of REQ-091 | Useful tests only: one whole run for a story, no test on the wording of a document, a test removed only with a proof | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 

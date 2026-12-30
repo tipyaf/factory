@@ -16,12 +16,13 @@ An audit of our 3916 tests on 2026-12-30 found:
 ## Decision
 1. **When a test is written.** A test protects a behaviour somebody needs. Its author first looks at what the existing tests already prove, and adds what is missing.
 2. **At which level.** One run of the whole command line for a story, which checks several details. Every other detail is tested at the lowest level that shows it.
-3. **What is not tested.** The wording of a document gets no AC and no test, except a value the program reads or a safety instruction. The review reads the rest. ADR-0012 already leaves out framework behaviour, trivial accessors and wiring without logic.
+3. **What is not tested.** The wording of a document gets no AC and no test, except a value the program reads or a safety instruction. The review of the pull request reads the rest. ADR-0012 already leaves out framework behaviour, trivial accessors and wiring without logic.
 4. **How many.** 3 tests for an AC. A story does not raise the limit to make room, corrections by hand count too, and so do tests that name no AC. Each request reports the seconds its tests add and its test lines per code line; these two figures block nothing for now.
-5. **How a test is merged or removed.** First make the slow tests lighter; that loses no check. Then a test goes only when all three hold:
+5. **How a test is merged or removed.** First make the slow tests lighter; that loses no check. Then a test goes only when all four hold:
    - its successor is named, in the story or the pull request;
    - the code was broken on purpose where the test looks, and the successor failed;
-   - the review accepts it.
+   - the acceptance criterion (AC) that the test names is not left without a test: it keeps a title of its own, on a small test that may share a run with others, or an amendment changes the AC itself. This holds for an older request too. If neither is possible, the test stays;
+   - the review of the pull request accepts it.
 
    On a security or data boundary, a reader's judgement never replaces the deliberate break. A fix round neither merges nor removes a test.
 6. **When we clean up.** At each wave close-out, the slowest test files are read again under point 5.
@@ -30,5 +31,13 @@ An audit of our 3916 tests on 2026-12-30 found:
 ## Consequences
 - The rule holds first where work starts: the playbooks of the spec writer, the test author and the reviewer. The rules TST-001 and TST-005 take the same text later: they are in the fingerprints of gates already paid for requests in progress.
 - The kernel still wants a test title for every AC (`RED_AC_UNCOVERED`, `AC_UNTESTED`). So the wording of a document stays out of the ACs; an AC already written on it keeps one small test.
-- Not built yet: the three limits of point 4 as scripts, the two figures for each request, and everything in point 7. They belong to the W3 lot on lighter tests and to W4. Until then a story can still raise its limit, and `fx spec amend` remains the way out of a fix round whose budget is full.
+- One title names one AC, the one it starts with. So when two tests of two ACs become one test, the second AC loses its title, often the only one it has. In the request being built, the gates and the request check refuse an AC without a title. In an older request, only `fx check coverage` finds it (`AC_UNTESTED`), and neither the preflight nor CI runs it on our requests.
+- The AC of a landed story can be changed: `fx spec amend`, with `--on <REQ-nnn>` when the branch of its request is merged. Its paid gate runs again. AC numbers have no gap, so when an AC goes, the titles of the ACs after it are renamed.
+- Not built yet, and until then:
+  - The three limits of point 4 as scripts, and the two figures for each request. A story can still raise its limit, and `fx spec amend` remains the way out of a fix round whose budget is full.
+  - A review that stops a story on these rules. Inside a story, a finding that cites only a rule advises and stops nothing; it becomes a fix only when it cites an AC of the story. So the acceptance that counts today, for a test that goes and for the text of a document, is the review of the pull request.
+  - A red gate that refuses a `skipped` test. Tests whose shared run fails in a `beforeAll` are skipped, and the gate says nothing. The playbook of the test author says how to share a run so that they fail.
+  - A check that a test removed in the red step has a named successor, and a coverage check that accepts this successor in place of a title.
+  - Everything in point 7.
+- This work is not in the plan yet. Its rows come with the specs of REQ-091: lot 3.24 (lighter tests, and the limits), lot 3.25 (tests in excess), lot 3.26 (holes in the tests). The screen test tools belong to W4.
 - A long run hides a second failure behind the first. We accept it for one run a story.

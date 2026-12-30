@@ -7,10 +7,12 @@ Tests are written before code by the **test author**, from the spec only. The de
 - Per AC: one happy case and one rejection case; an extra test only for boundary, concurrency, timing or security. At most 3 by default, configurable. Every test carries its AC ID.
 - The author looks first at what the existing tests already prove.
 - One run of the whole command line for a story; every other detail at the lowest level that shows it.
-- The wording of a document gets no AC and no test, except a value the program reads or a safety instruction. The review reads it.
+- The wording of a document gets no AC and no test, except a value the program reads or a safety instruction. The review of the pull request reads it.
 
 ## Merging or removing a test (ADR-0077)
-A test goes only when its successor is named, the successor fails on a deliberate break of the code, and the review accepts it. A fix round neither merges nor removes a test. At each wave close-out the slowest test files are read again.
+A test goes only when its successor is named, the successor fails on a deliberate break of the code, its AC is not left without a test, and the review of the pull request accepts it. A fix round neither merges nor removes a test. At each wave close-out the slowest test files are read again.
+- **The AC of the test that goes**, also in an older request: it keeps a title of its own, or an amendment changes the AC itself (`fx spec amend`, whose gate runs again). If neither is possible, the test stays.
+- **The review inside a story** only advises on these points today: a finding stops the story only when it cites an AC of that story.
 
 ## Test levels
 | Level | When | Rules |
