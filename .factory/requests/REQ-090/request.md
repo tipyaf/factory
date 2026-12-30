@@ -38,7 +38,7 @@ The interface of the factory (UN-15) has no application and no way to prove a sc
 - **H-5, the settings for `.tsx`.** vitest reads `test/**/*.test.tsx`; ESLint applies its `.ts` rules to `.tsx`, the ban on `node:sqlite` of `packages/core/lint.config.js` included; `scripts/mutation.ts` mutates `.tsx` business logic; `.factory/check-scope.yaml` names `**/*.tsx`; `knip.json` names the entry of the application; the application has a `tsconfig.json` with JSX and the types of the browser; `vitest.integration.box.config.ts` leaves out the browser test, since the box has no browser. Done when a `.tsx` test of the application runs under the unit command, and `pnpm lint` and `pnpm typecheck` read it.
 
 **Open points, before lot 4.3.**
-- **Part (b) of the probe**, after H-2: React, React Aria and CodeMirror under the strict `style-src`, in the headless shell with `--single-process`. Lot 4.2 is not closed without it: ADR-0075 places this probe there. HYPOTHESIS: they work with a nonce and no exception (SEC-064).
+- **Part (b) of the probe**, after H-2: React, React Aria and CodeMirror under the strict `style-src`, in the headless shell with `--single-process`. Lot 4.2 is not closed without it: ADR-0060, as amended on 2026-12-30, places this probe there. HYPOTHESIS: they work with a nonce and no exception (SEC-064).
 - The policy of the core is `style-src 'self'`, with no nonce (`rules/responses.ts`). If part (b) shows that a nonce is needed, the core must change, and no lot says so yet.
 
 **Not covered.** The story loop and the request check on Linux or in the box have no browser.
