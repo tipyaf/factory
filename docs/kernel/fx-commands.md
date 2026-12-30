@@ -34,6 +34,7 @@ A command that records a decision says who made it (REQ-056). Write the actor in
 | `fx design <REQ-nnn>` (not with `--no-gate`, not `validate`) | before the terminal check and any agent run | `amendments.jsonl` |
 | `fx review accept`, `decide` (`decide`: `user` only) | before the journal is changed | the journal of the review, outside the repository |
 | `fx schedule run` | before the lease; its children inherit the value | none of its own |
+| `fx question answer` on a `need` question (`user` only) | before `request.md` or the answer is written | `questions.jsonl` |
 
 Every other command needs no actor, `fx story run` and `fx request run` included. A refusal exits 1 and writes nothing:
 
@@ -42,6 +43,7 @@ Every other command needs no actor, `fx story run` and `fx request run` included
 | `ACTOR_MISSING` | `FX_ACTOR` is unset or empty. |
 | `ACTOR_INVALID` | `FX_ACTOR` is neither `user` nor `orchestrator`. |
 | `ACTOR_AGENT_RUN` | `FX_AGENT_RUN` is set: the command runs inside an agent run, where no decision is made. An agent run never receives `FX_ACTOR`. |
+| `NEED_ANSWER_USER_ONLY` | `FX_ACTOR` is `orchestrator` on the answer of a `need` question. |
 
 The actor is a declaration, not a proof, and the refusal inside an agent run stops a mistake, not an attack: the sandbox of the run is what denies the write to the main checkout.
 
@@ -666,8 +668,8 @@ fx spec write <REQ-nnn> [--no-gate] [--ask]
 - **`--ask`** (the scheduler passes it) turns some refusals, not all, into a question (`fx inbox`), and the command then exits 0. Without it, none of these questions is written and the command exits 1 with the problems. With `--no-gate`, `--ask` does nothing.
   - `fx spec breakdown` asks about the Need only: the verifier refused it (topic `need`), or gave no valid verdict in 3 runs (topic `correction`).
   - `fx spec write` asks about the specs when a person must correct the refusal, when the writer could correct it but its 2 correction runs are spent, or when the specs gate still has no valid verdict after 2 more tries.
-  - **Exit 1 and no question, with `--ask` too:** a usage limit; a cost cap; a refused breakdown or plan; and a problem that no answer corrects, such as a refused commit of the specs, a writer run that ended in error or could not start, an unsafe copy, or files that changed in the main checkout during the run. A refusal of `fx spec write` that also holds a problem a person must correct is asked about, unless a usage limit or a cost cap is in it.
-  - The scheduler blocks a request whose command exits 1 until `fx schedule resume REQ-nnn`; a usage limit only pauses it.
+  - **Exit 1 and no question, with `--ask` too:** a usage limit; a cost cap; a refused breakdown or plan; and a problem that no answer corrects, such as a commit of the specs refused with an `AMEND_*` or `ACTOR_*` code (a commit refused with `SECRET_FOUND` or `SECRET_ALLOW_INVALID` is asked about, and the command then exits 0), a writer run that ended in error or could not start, an unsafe copy, or files that changed in the main checkout during the run. A refusal of `fx spec write` that also holds a problem a person must correct is asked about, unless a usage limit or a cost cap is in it.
+  - The scheduler blocks a request whose command exits 1 until `fx schedule resume REQ-nnn`; a usage limit of a run of the spec writer or of the verifier only pauses it. One during the planner run of `fx spec breakdown` gives `BREAKDOWN_WRITE_FAILED`, and the request is blocked like after any other refusal.
   - The [screen question](#the-screen-question-of-a-bug) of a bug is another matter: `fx spec breakdown` asks it with or without `--ask`, and exits 1.
 
 ## `fx state`
