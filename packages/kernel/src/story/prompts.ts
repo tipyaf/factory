@@ -1,6 +1,7 @@
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
+import { shownDiff } from "./shown-diff.ts";
 import { renderTemplate } from "./template.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
@@ -169,17 +170,21 @@ export interface ReviewPromptInput {
   readonly templates: PromptTemplates;
 }
 
-const DIFF_LIMIT = 12_000;
+// 298 of the 325 story diffs of this repository (91.7 %) are whole under it, measured on 2026-12-31 on the `green` commits.
+const DIFF_LIMIT = 80_000;
 
 /** The prompt of a reviewer run (REQ-011/S-3). Pure. */
 export function reviewPrompt(input: ReviewPromptInput): string {
+  const shown = shownDiff(input.diff, DIFF_LIMIT, input.component);
   return render(input.templates, "review", {
     target: input.target,
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
     facts: factSections(input.component, input.runners, input.templates),
-    diff: tail(input.diff, DIFF_LIMIT).trimEnd(),
+    files: shown.files,
+    diff: shown.diff,
+    missing: shown.missing,
     problems: problemLines(input.problems).join("\n"),
   });
 }

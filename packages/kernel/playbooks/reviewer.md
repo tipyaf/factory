@@ -20,7 +20,7 @@ Once per story, after green, you try to break the delivered code and prove each 
 - The project layout and the test commands of the prompt.
 
 ## Steps
-- Read the diff.
+- Read the diff. When the prompt names files whose diff is missing, read each of them in the worktree, and its part of `.fx/story.diff`: only that file holds the lines that the story removed, and the whole text of a deleted file. The kernel removes it after your run, so a proof never reads it.
 - Attack the code: edge values, failure paths, library defaults, the real process (the command line, a real file system), security and concurrency.
 - Check the rules that no script checks.
 - For every protection the story claims, check that a canary test tries to get past it; a protection without one is a finding (rule TST-005). For security, sandbox or exposure work, go through `docs/kernel/attack-checklist.md`.
