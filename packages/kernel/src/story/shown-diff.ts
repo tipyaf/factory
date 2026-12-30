@@ -42,8 +42,9 @@ export interface ShownDiff {
  * of the product before those under `testDir`, and the others are named: a file is never cut nor left out without a word.
  */
 export function shownDiff(diff: string, limit: number, testDir: string): ShownDiff {
-  // A line of a file starts with `+`, `-` or a space, so only a header starts this way.
-  const files = diff.split(/^(?=diff --git )/m).filter((text) => text.startsWith("diff --git ")).map(readFile);
+  // A line of a file starts with `+`, `-` or a space, so only a header starts this way. Git ends a line with `\n` alone,
+  // while `^` with the flag `m` also matches after a `\r` or a U+2028 inside a line.
+  const files = diff.split(/(?<=^|\n)(?=diff --git )/).filter((text) => text.startsWith("diff --git ")).map(readFile);
   const list = files.map(({ path, note }) => `- ${path}: ${note}`).join("\n");
   if (diff.length <= limit) return { files: list, diff: diff.trimEnd(), missing: "" };
   const isTest = (file: DiffFile): boolean => isUnder(file.path.replace(/^"/, ""), testDir);
