@@ -49,8 +49,9 @@ function timedTest(marks: string, file: string, failing = 0): string {
 }
 
 /**
- * A test file whose run passes only when a second run starts while it is under way, and never more than one other is.
- * No limit of duration (ADR-0076): runs made one after the other stop at this wait, and the job limit of the CI ends it.
+ * A test file whose run passes only when a second run starts within 20 s, and never more than one other is under way.
+ * The 20 s are a time that the criterion asserts (REQ-082/S-1/AC-3), which ADR-0076 keeps: runs made one after the other
+ * fail here. The `0` takes away the 5 s limit that Vitest sets by itself in the fixture, which has no config.
  */
 function pairedTest(marks: string): string {
   return [
@@ -67,7 +68,9 @@ function pairedTest(marks: string): string {
     '  writeFileSync(join(marks, "started-" + id), "");',
     '  writeFileSync(running, "");',
     "  try {",
-    '    while (count("started-") < 2) await sleep(50);',
+    "    const limit = Date.now() + 20_000;",
+    '    while (count("started-") < 2 && Date.now() < limit) await sleep(50);',
+    '    expect(count("started-")).toBeGreaterThanOrEqual(2);',
     "    let most = 0;",
     "    const stay = Date.now() + 2000;",
     "    while (Date.now() < stay) {",
@@ -108,7 +111,6 @@ function repoWithTests(files: (marks: string) => Files): PreflightRepo {
 }
 
 describe("the repeated runs of the preflight", () => {
-  // Runs made one after the other hang here, until the job limit of the CI (ADR-0076).
   it("REQ-082/S-1/AC-3 runs one file beside itself, never more than VITEST_MAX_WORKERS at one time", async () => {
     const { clone } = repoWithTests((marks) => ({ "test/pair.test.ts": pairedTest(marks) }));
     const result = await preflight(clone, "2");

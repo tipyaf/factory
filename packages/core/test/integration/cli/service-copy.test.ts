@@ -5,21 +5,27 @@ import { afterEach, describe, expect, it } from "vitest";
 import { core, record, rowsOf, statePath, statusOf } from "../../support/import-home.ts";
 import { addRecord, cleanServices, fxEvents, IDLE, isAlive, linesWith, namesOf, runsEnded, serviceHome, soon, startService } from "../../support/service-home.ts";
 
+/** "Within the minute": the minute between two imports, and the time of one import on a busy computer. */
+const COPY_MS = 80_000;
+
 afterEach(cleanServices);
 
 describe("REQ-074/S-7 the copy of core service", () => {
-  // How soon: asserted in test/unit/rules/service.test.ts (AC-3), with the time as an input. Here: it is copied.
   it("REQ-074/S-7/AC-3 copies a new record within the minute while the scheduler runs, and leaves the scheduler alone", async () => {
     const home = await serviceHome({ answers: [IDLE], hold: true });
     const service = startService(home);
     await soon(service, () => { expect(namesOf(home)).toEqual(["start"]); });
     await pause(2_000);
+    const added = performance.now();
     addRecord(home.one, "added");
 
     await soon(service, async () => {
       expect(rowsOf(home.home, "SELECT line FROM records").map((row) => row["line"]), service.output()).toContain(record("added"));
       expect(statusOf(await core(home.home, ["--json", "status"])).state).toBe("current");
     }, 1_000);
+    // The wait has no limit (ADR-0076); the time that the criterion promises is asserted once the copy is there.
+    const copiedAfter = Math.round(performance.now() - added);
+    expect(copiedAfter, `copied after ${String(copiedAfter)} ms`).toBeLessThan(COPY_MS);
     // The change started no second scheduler, and the first one still runs.
     expect(namesOf(home)).toEqual(["start"]);
     expect(isAlive(fxEvents(home)[0]?.pid ?? 0)).toBe(true);

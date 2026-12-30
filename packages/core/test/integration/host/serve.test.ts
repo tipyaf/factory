@@ -101,7 +101,10 @@ describe("core serve on its socket", () => {
       const served = await start(home);
       const stream = await openStream(served.socket);
       await stream.until("event: ready");
+      // A server that never stops is killed, long after the promised time: a failure, not a hang (ADR-0076).
+      const kill = setTimeout(() => { served.child.kill("SIGKILL"); }, 15_000);
       const stopped = await stopServer(served, ...signals);
+      clearTimeout(kill);
       expect(stopped).toMatchObject({ code: 0, signal: null });
       expect(stopped.ms).toBeLessThan(5000);
       await stream.closed;
