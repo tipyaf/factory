@@ -16,7 +16,7 @@ Tests are there to protect something, never for the sake of having them (user, 2
 The time is in the integration tests: 245 cumulated minutes for 1911 of them, 0.2 minute for the 2005 unit tests (audit of 2026-12-30). This request makes them lighter and removes none.
 
 ## Scope
-- A story cannot raise the limit of tests for an AC, and a test that a change adds counts, whoever wrote it and whatever its title
+- A story cannot raise the limit of tests for an AC, and a test that a change adds counts, whoever wrote it, and names what it protects: an AC, or an item that a request does by hand
 - A test that disappears in the red step names its successor, and the coverage accepts that successor
 - Each request shows the seconds of its tests and its test lines for each code line, and nothing blocks on them
 
@@ -30,23 +30,24 @@ The time is in the integration tests: 245 cumulated minutes for 1911 of them, 0.
 
 ## Stories
 - S-2 — A removed test names its successor
-- S-3 — The budget of three tests for an AC is held
+- S-3 — A test that a change adds counts
 - S-4 — Each request shows what its tests cost
+- S-5 — A story cannot raise the budget of tests
 
 ## Notes
-No security item: no item of the checklist is about the kernel's own checks of its tests; the one new input, a git ref, is never read as an option (S-3, AC-4).
+No security item: no item of the checklist is about the kernel's own checks of its tests; the one new input, a git ref, is never read as an option (S-3, AC-2).
 
 No probe: the request reads test files and git commits only, through functions the kernel already has; its one measure is a trial of our own test support.
 
-**Order.** S-3 first: it creates the one place that reads the stories and the titles. Then S-2 and S-4, in any order: they share no source file. The request is built after REQ-081, REQ-082 and REQ-083, which change the same files (`loop/request-check.ts`, `loop/red.ts`, `scripts/preflight.ts`).
+**Order.** S-3 and S-5 first, side by side: they share no file. S-3 creates the one place that reads the stories and the titles. Then S-2, after both, and S-4, after S-3: these two share no file either. The request is built after REQ-081, REQ-082 and REQ-083, which change the same files (`loop/request-check.ts`, `loop/red.ts`, `scripts/preflight.ts`).
 
 **No story S-1.** The number is kept for one runner for each test file, whose text waits for a measure. With a clear gain it is added, and gated, on its own; without one it stays out, and the pull request gives the figure.
 
 **By hand in the pull request** (no story).
-- **H-1, the check runs.** `fx check coverage --since origin/main` in `scripts/preflight.ts`, and `--since HEAD^1` in the CI job of the unit tests, whose checkout is the merge commit with a depth of 2. Done when a branch with one test title without an AC fails both.
+- **H-1, the check runs.** `fx check coverage --since origin/main` in `scripts/preflight.ts`, and `--since HEAD^1` in the CI job of the unit tests, whose checkout is the merge commit with a depth of 2. Done when a branch with one test title without an ID fails both.
 - **H-2, tests that prove what they say.** `test/integration/toolchain/workspace.test.ts` (the refused `eslint-disable` comment) hides a real error, so that it fails when the comment works; its lint tests call ESLint on the added file and no longer on the whole repository; `test/integration/spec/playbooks.test.ts` reads the 8 playbooks and no longer 2; the fixture repository has `max_green_runs: 2`, as the project. Done when each repaired test was seen failing on a deliberate break, with the seconds before and after.
 - **H-3, copies and waits.** jscpd reads the test folders with a baseline of their own, so that only a new copy is refused; a lint rule refuses a new fixed wait of one second or more, and those of today are in `eslint-suppressions.json`. Done when a new copy and a new wait are each refused once.
-- **H-4, the documents.** `docs/bootstrap/02-spec-format.md`: the key `replaced_tests`, and a `test_budget` that only lowers the project's. The playbooks of the spec writer and the test author name the key instead of `Notes` for the successor. `scripts/macos-integration-tests.txt`: the new tests that run a fake agent.
+- **H-4, the documents.** `docs/bootstrap/02-spec-format.md`: the key `replaced_tests`, a `test_budget` that only lowers the project's, and the title of a test for an item by hand (`REQ-nnn/H-n`), as in `REQ-091/H-2 …`. `docs/kernel/fx-commands.md` and `README.md`: the option `--since`. The playbooks of the spec writer and the test author name the key instead of `Notes` for the successor. `scripts/macos-integration-tests.txt`: the new tests that run a fake agent.
 - **H-5, a copied fixture**, only if the trial shows a clear gain: the test repository is built once and copied. Done when the pull request gives the seconds with and without.
 
-**Forecast.** 3 stories at 6.0 USD (`03-waves.md`, measured on W3): 18 USD. Gates: see the plan row of lot 3.24.
+**Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: see the plan row of lot 3.24.
