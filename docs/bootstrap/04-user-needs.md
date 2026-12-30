@@ -44,7 +44,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-53 | not in lot 3.16 (orchestrator ruling 2026-12-24) | actionlint and ShellCheck in CI | to discuss |
 | P-54 | not now (orchestrator ruling 2026-12-24) | CodeQL suite `security-extended` | to discuss |
 | P-55 | not placed (proposed by the orchestrator, 2026-12-24) | The Mac tests run only when the change touches what they import | to discuss |
-| P-56 | W3, lot 3.22 (user, 2026-12-30); stories of one request: lot 3.23 proposed | Two requests at once, measured | specified (REQ-083, REQ-086) |
+| UN-44 + P-56 | W3, lot 3.22 (user decision 2026-12-30); stories of one request: lot 3.23 proposed | Two requests are built at the same time, then three: agents work side by side, heavy checks share the machine by a limit computed from it, and a measure says what is gained | specified (REQ-083) |
 | P-57 | not placed (proposed by the orchestrator, 2026-12-30) | Adjustments as records, and a script for the rule that exists | to discuss |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
 | UN-3 | W4 | Live board as a factory feature | to specify |
@@ -85,7 +85,6 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-41 | W3, lot 3.20 (user decision 2026-12-29) | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | specified (REQ-081) |
 | UN-42 | W3, lot 3.11; REQ-082 takes a first part of it (its `request.md` names UN-42). STILL TO DO of REQ-082, not done by its pull request: H-1 (split of the slow integration test files, after REQ-081 S-4) and H-2 (trial of 8 repeated runs at once). The rest is lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | to specify |
 | UN-43 | Working rule since 2026-12-30: build process rules of [README](README.md#build-process-rules-trial-2026-12-16), and the first adjustments in the playbook of the spec writer; what a script does of it is P-57 | An adjustment learned from the work is kept in the factory, not in a session | applied (docs/bootstrap/README.md) |
-| UN-44 | W3, lot 3.22 (user decision 2026-12-30) | Two requests are built at the same time, then three: agents work side by side, heavy checks share the machine by a limit computed from it, and a measure says what is gained | specified (REQ-083, REQ-086) |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
