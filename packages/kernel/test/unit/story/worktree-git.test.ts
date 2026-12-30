@@ -61,6 +61,20 @@ describe("REQ-026/S-6 only a worktree's own repository passes the check", () => 
   });
 });
 
+const { worktreeListUse } = worktreeGit;
+
+describe("REQ-083/S-3 the commands that change the list of worktrees are known", () => {
+  it("REQ-083/S-3/AC-3 options before the git command do not hide it, with their values", () => {
+    const safe = ["--no-optional-locks", "--no-replace-objects", ...worktreeGit.gitSafetyArgs("/dev/null")];
+    expect(worktreeListUse([...safe, "worktree", "remove", "--", "/r.worktrees/W"])).toEqual({ kind: "remove", path: "/r.worktrees/W" });
+    expect(worktreeListUse(["-C", "/r", "worktree", "add", "/r.worktrees/W"])).toEqual({ kind: "always" });
+    expect(worktreeListUse([...safe, "branch", "-D", "fx/b"])).toEqual({ kind: "branch", name: "fx/b" });
+    expect(worktreeListUse(["-c", "worktree", "prune"])).toBeUndefined();
+    expect(worktreeListUse(["-C", "branch", "-D", "fx/b"])).toBeUndefined();
+    expect(worktreeListUse(safe)).toBeUndefined();
+  });
+});
+
 interface NestedInput {
   readonly worktree: string;
   readonly nestedGitPaths: readonly string[];

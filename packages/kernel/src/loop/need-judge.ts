@@ -1,7 +1,5 @@
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
-import { runAgent } from "../engine/claude-code.ts";
 import { readVerdict } from "../gate/verdict.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -11,13 +9,14 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { designGoesStale, keptNeed, NEED_ITEM, needFingerprint, needQuestion } from "../story/need.ts";
 import { needVerdictPrompt } from "../story/prompts.ts";
+import { VERDICT_FILE } from "../story/verdict-path.ts";
 import { unfinishedRun, usagePause } from "./agent.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
 import { recorded } from "./util.ts";
+import { runVerdict } from "./verdict-file.ts";
 
-const VERDICT_FILE = ".fx/verdict.yaml";
 const QUESTIONS_FILE = ".factory/state/questions.jsonl";
 const ATTEMPTS = 3;
 
@@ -33,8 +32,8 @@ type Judgement =
   | { readonly kind: "verdict"; readonly problems: readonly Problem[]; readonly runId: string }
   | { readonly kind: "invalid" | "stopped"; readonly problems: readonly Problem[] };
 
-function invalid(message: string): Judgement {
-  return { kind: "invalid", problems: [{ ...problem("VERDICT_INVALID", message, 1), path: VERDICT_FILE }] };
+function invalid(message: string, path: string = VERDICT_FILE): Judgement {
+  return { kind: "invalid", problems: [{ ...problem("VERDICT_INVALID", message, 1), path }] };
 }
 
 /** One verifier run on `request.md` alone. */
@@ -45,25 +44,21 @@ async function verifyNeed(root: string, request: string, requestText: string, le
   if (!verifier.ok) return invalid(`the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`);
   const requestPath = `.factory/requests/${request}/request.md`;
   const prompt = needVerdictPrompt({ templates: await promptTemplates(), target: request, requestPath, requestText, item: NEED_ITEM });
-  const file = join(root, VERDICT_FILE);
-  await rm(file, { force: true });
-  const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target: request, step: "verify", attempt: 1, ...verifier.settings });
-  const text = await nodeFs.readText(file);
-  await rm(file, { force: true });
+  const { path: verdictFile, run, text } = await runVerdict({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, readOnlyPaths: [], target: request, step: "verify", attempt: 1, ...verifier.settings });
   const paused = await usagePause({ root, target: request, config: { level } }, () => new Date().toISOString(), run);
   if (paused.length > 0) return { kind: "stopped", problems: paused };
   if (!run.ok) {
     const capped = run.problems.filter((item) => item.code === "COST_CAP_REACHED");
-    return capped.length > 0 ? { kind: "stopped", problems: capped } : invalid(`the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`);
+    return capped.length > 0 ? { kind: "stopped", problems: capped } : invalid(`the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`, verdictFile);
   }
-  if (text === undefined) return invalid("the verifier wrote no verdict");
+  if (text === undefined) return invalid("the verifier wrote no verdict", verdictFile);
   const read = readVerdict(text, [NEED_ITEM]);
-  if (read.entries === undefined) return { kind: "invalid", problems: read.problems.map((item) => ({ ...item, path: VERDICT_FILE })) };
+  if (read.entries === undefined) return { kind: "invalid", problems: read.problems.map((item) => ({ ...item, path: verdictFile })) };
   const refused = read.entries
     .filter((entry) => entry.verdict === "refuse")
     .map((entry) => ({ ...problem("VERIFIER_REFUSED", `${entry.id}: ${entry.reason ?? ""}`, 1), path: requestPath }));
   const [unfinished] = unfinishedRun(run);
-  if (unfinished !== undefined) return invalid(`the verifier did not finish: ${unfinished.message}`);
+  if (unfinished !== undefined) return invalid(`the verifier did not finish: ${unfinished.message}`, verdictFile);
   return { kind: "verdict", problems: refused, runId: run.runId };
 }
 

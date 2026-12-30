@@ -18,6 +18,7 @@ import { listedPrs, mergedPr, openPrs, prBody, prDecision, type ListedPr, type O
 import { addedDependencies, type AddedResult } from "../check/added-dependencies.ts";
 import { workflowProblems } from "../check/box-ci.ts";
 import { requestStories } from "./amend.ts";
+import { FETCH_ENV, fetchRetrying } from "./fetch.ts";
 import { commitStateRecords, sameHeads, scannedDiff, type StateCommitOutcome } from "./state-commit.ts";
 import { runCommand } from "./story-tests.ts";
 
@@ -108,7 +109,7 @@ export async function openRequestPr(root: string, request: string, clock: () => 
   const decision = prDecision(request, head, steps, acceptance, (recorded) => passed.has(recorded));
   if (decision.kind === "refused") return { ok: false, problems: [decision.problem] };
   const compared = `refs/remotes/origin/${config.mainBranch}`;
-  const fetched = await git(["fetch", "--no-tags", "origin", `+refs/heads/${config.mainBranch}:${compared}`], root);
+  const fetched = await fetchRetrying(() => git(["fetch", "--no-tags", "origin", `+refs/heads/${config.mainBranch}:${compared}`], root, FETCH_ENV));
   const diff = fetched.code === 0 ? await git(["diff", "-z", "--name-only", "--no-renames", compared, head, "--", ".github"], root) : fetched;
   if (diff.code !== 0) return { ok: false, problems: [problem("PR_WORKFLOWS", `cannot compare ${head} with ${compared}; needs the user`, 1)] };
   const workflows = workflowProblems(diff.stdout.split("\0").filter((path) => path !== ""), "PR_WORKFLOWS");

@@ -155,8 +155,8 @@ describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", (
 const REVIEWED_AND_VERIFIED = `${(PROJECT_FILES[".factory/project.yaml"] ?? "").replace("  max_green_runs: 3\n", "  max_green_runs: 3\n  review: true\n")}gates:\n  verify: [specs]\n`;
 
 /**
- * A folder with a `git` that plays another process: at the first `git show` after the amendment is recorded, which is its
- * scan, it appends `record` to the steps and leaves a file `done`. It then runs the real git.
+ * A folder with a `git` that plays another process: at the first `git show` of the amendment records, which only the scan
+ * asks for, it appends `record` to the steps and leaves a file `done`. It then runs the real git.
  */
 async function racingGit(root: string, record: Readonly<Record<string, unknown>>): Promise<string> {
   const bin = join(root, "..", "bin");
@@ -164,8 +164,8 @@ async function racingGit(root: string, record: Readonly<Record<string, unknown>>
   await writeFile(join(bin, "line"), `${JSON.stringify(record)}\n`);
   const script = [
     "#!/bin/sh",
-    `case " $* " in *" show "*)`,
-    `  if [ -s "${join(root, AMENDMENTS)}" ] && [ ! -e "${bin}/done" ]; then : > "${bin}/done"; cat "${bin}/line" >> "${join(root, STEPS)}"; fi;;`,
+    `case " $* " in *" show "*":${AMENDMENTS} "*)`,
+    `  if [ ! -e "${bin}/done" ]; then : > "${bin}/done"; cat "${bin}/line" >> "${join(root, STEPS)}"; fi;;`,
     "esac",
     `exec "${realGit()}" "$@"`,
     "",

@@ -44,6 +44,8 @@ export interface StatusFacts {
   readonly sources: readonly RecordSource[];
   readonly branches: Readonly<Record<string, readonly BranchTip[]>>;
   readonly reviews: readonly string[];
+  /** The requests with an integration branch holding code that the main commit does not. */
+  readonly ahead: readonly string[];
 }
 
 export interface Work {
@@ -138,7 +140,7 @@ export function requestStatus(facts: StatusFacts, request: string): RequestStatu
   const decide = (): { state: LotState; reason: StatusReason; since: string | null; url?: string } => {
     if (!info.folder) return { state: "planned", reason: "no-request-folder", since: null };
     const landedMain = storyTargets.map((target) => landed(target)).filter((record): record is StepRecord => record !== undefined && mainKeys.has(JSON.stringify(record)));
-    if (allLanded && landedMain.length === storyTargets.length) {
+    if (!facts.ahead.includes(request) && allLanded && landedMain.length === storyTargets.length) {
       return { state: "merged", reason: "landed-on-main", since: latest(landedMain.map((record) => record.at)) };
     }
     const noRecord = allSteps.length === 0 && runs.length === 0 && gates.length === 0;
@@ -200,4 +202,9 @@ export function lotStatus(facts: StatusFacts, lotId: string): LotStatus {
 /** The lots being built, checked or waiting for a merge, in the order given. Pure. */
 export function inFlight(statuses: readonly LotStatus[]): LotStatus[] {
   return statuses.filter((status) => IN_FLIGHT.includes(status.state));
+}
+
+/** The requests of `unread` that would be `merged` if no branch of theirs held code: their state cannot be told. Pure (REQ-083/S-4). */
+export function undecidedMerges(facts: StatusFacts, unread: readonly string[]): string[] {
+  return unread.filter((request) => !facts.ahead.includes(request) && requestStatus(facts, request).state === "merged");
 }
