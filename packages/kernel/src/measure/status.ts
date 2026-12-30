@@ -44,6 +44,8 @@ export interface StatusFacts {
   readonly sources: readonly RecordSource[];
   readonly branches: Readonly<Record<string, readonly BranchTip[]>>;
   readonly reviews: readonly string[];
+  /** The requests with an integration branch holding code that the main commit does not. */
+  readonly ahead: readonly string[];
 }
 
 export interface Work {
@@ -138,7 +140,7 @@ export function requestStatus(facts: StatusFacts, request: string): RequestStatu
   const decide = (): { state: LotState; reason: StatusReason; since: string | null; url?: string } => {
     if (!info.folder) return { state: "planned", reason: "no-request-folder", since: null };
     const landedMain = storyTargets.map((target) => landed(target)).filter((record): record is StepRecord => record !== undefined && mainKeys.has(JSON.stringify(record)));
-    if (allLanded && landedMain.length === storyTargets.length) {
+    if (!facts.ahead.includes(request) && allLanded && landedMain.length === storyTargets.length) {
       return { state: "merged", reason: "landed-on-main", since: latest(landedMain.map((record) => record.at)) };
     }
     const noRecord = allSteps.length === 0 && runs.length === 0 && gates.length === 0;

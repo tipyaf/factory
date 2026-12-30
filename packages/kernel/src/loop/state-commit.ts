@@ -106,28 +106,28 @@ async function attempt(root: string, ref: string, tip: string, paths: readonly s
   }
 }
 
-export async function changesOf(root: string, commit: string): Promise<FileChange[]> {
-  const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root);
+export async function changesOf(root: string, commit: string, env: Readonly<Record<string, string>> = {}): Promise<FileChange[]> {
+  const raw = await git(["diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", commit], root, env);
   const fields = raw.stdout.split("\0");
   const changes: FileChange[] = [];
   for (let at = 0; at + 1 < fields.length; at += 2) {
     const [, , mode = "", , , status = ""] = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)/.exec(fields[at] ?? "") ?? [];
     const path = fields[at + 1] ?? "";
-    const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root);
-    const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root);
+    const before = status === "A" ? undefined : await git(["show", `${commit}~1:${path}`], root, env);
+    const after = status === "D" ? undefined : await git(["show", `${commit}:${path}`], root, env);
     changes.push({ path, status, mode, before: before?.stdout, after: after?.stdout });
   }
   return changes;
 }
 
 /** The commits whose content is the tested one: the tip, each state-only commit below it and the first commit that is not. */
-export async function sameHeads(root: string, head: string): Promise<Set<string>> {
+export async function sameHeads(root: string, head: string, env: Readonly<Record<string, string>> = {}): Promise<Set<string>> {
   const heads = new Set([head]);
   let commit = head;
   for (;;) {
-    const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root)).stdout.trim().split(" ").slice(1);
+    const parents = (await git(["rev-list", "--parents", "-n", "1", commit], root, env)).stdout.trim().split(" ").slice(1);
     const [parent] = parents;
-    if (parents.length !== 1 || parent === undefined || !stateOnlyCommit(await changesOf(root, commit))) return heads;
+    if (parents.length !== 1 || parent === undefined || !stateOnlyCommit(await changesOf(root, commit, env))) return heads;
     heads.add(parent);
     commit = parent;
   }
