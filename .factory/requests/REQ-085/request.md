@@ -89,8 +89,10 @@ Not protected: the macOS proof runs code of a reviewed pull request on the Mac, 
 **Open points.**
 1. A NO-GO still needs a session or a person: the chain is without a session only when the review passes. Who corrects (a developer run, in a lot that is not in the plan yet) is a decision.
 2. A ready pull request never waits for one that is not ready, even when the other would be cheaper to merge first.
-3. Each merge moves `main`; the scheduler moves its checkout only when no agent runs (`schedule-run.ts`, `keepMain`), so with `max_parallel` above 1 a merge can hold new starts until the running ones end. REQ-083 names this lot for it; no story here takes it: H-1 of REQ-086 counts the time lost, and it is changed later if it costs.
+3. Each merge moves `main`; the scheduler moves its checkout only when no agent runs (`schedule-run.ts`, `keepMain`), so with `max_parallel` above 1 a merge can hold new starts until the running ones end. REQ-083 names this lot for it; no story here takes it. To decide before the build of this request (owner: [orchestrator]); H-1 of REQ-086 counts the time lost.
 4. The switch of S-5 can only be turned on after the rule that restricts updates of `main` is removed, and after the queue has an identity of its own without bypass (two GitHub settings that only the user changes), after the scanners of CI run from the code of `main`, and after the list of condition 4 of S-5 is narrowed: the security checklist, `docs/kernel/attack-checklist.md`, `docs/decisions/`, `.factory/requests/` and `.factory/state/` come off it.
+5. A command of the combined check that never ends is stopped by a person (ADR-0076, S-2), who sees which command runs and since when. No story shows it.
+6. `fx request pr` pushes the branch before it opens the pull request, and CodeQL starts on a push only: a pull request of code that is up to date with `main` is `parked` until someone pushes to its head (S-3). Whether the queue makes that push itself is to decide before the build.
 
 **Order.** S-1, then S-2, then S-3; S-4 and S-5 after S-3; S-6 last.
 

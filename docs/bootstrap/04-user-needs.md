@@ -89,7 +89,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-43 | Working rule since 2026-12-30: build process rules of [README](README.md#build-process-rules-trial-2026-12-16), and the first adjustments in the playbook of the spec writer; what a script does of it is P-57 | An adjustment learned from the work is kept in the factory, not in a session | applied (docs/bootstrap/README.md) |
 | UN-45 | W3, lot 3.10 | The open pull requests are merged in one computed order, the first one ready first, after a simulated merge, with no conflict that costs a new development | specified (REQ-085) |
 | UN-46 | from W3 on (user decision 2026-12-30) | Everything that needs no file of an earlier lot or wave starts at once, and the orchestration forgets none of it | to specify |
-| UN-47 | W3, lot 3.22 (user decision 2026-12-30) | As many builds run side by side as the machine can take, decided by a measure | to specify |
+| UN-47 | W3, lot 3.22 (user decision 2026-12-30) | As many builds run side by side as the machine can take, decided by a measure | specified (REQ-086) |
 | UN-48 | W3 (user decision 2026-12-30) | One tracking board only, exact and on time | to specify |
 | UN-49 | Working rule since 2026-12-30 for the unit and integration tests ([ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md)); the watcher and the other limits by duration wait for their lot | A run is stopped for a named cause, never for its duration | to specify |
 
