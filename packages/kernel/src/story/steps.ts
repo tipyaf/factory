@@ -31,6 +31,8 @@ export interface StepRecord {
   readonly story?: string;
   /** `need_judged`: fingerprint of the text under `## Need`; its `run_id` and `result` are the verdict's (REQ-076/S-5). */
   readonly need?: string;
+  /** `green`, `review_fixed`: the impacted tests skipped in the passing run, one line each; present only when there is one. */
+  readonly skipped?: readonly string[];
   /** `discard`: the paths thrown away. */
   readonly paths?: readonly string[];
   /** `request_checked`: the failing test titles of each story, and those no story owns; present only when a test failed. */

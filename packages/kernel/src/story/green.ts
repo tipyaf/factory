@@ -11,6 +11,8 @@ export interface CheckResult {
   readonly output: string;
   /** Why the check's command was refused; reported after the check's own problem. */
   readonly problems?: readonly Problem[];
+  /** The skipped impacted tests, one line each (`skippedTestLines`); present only when there is one. */
+  readonly skipped?: readonly string[];
 }
 
 /** The exit code of a refused command: it says nothing about what the command was asked to check. */
@@ -33,6 +35,31 @@ export function tail(text: string, limit = OUTPUT_LIMIT): string {
 /** True when every story test file loaded and every test in it passed. Pure. */
 export function storyTestsPass(results: readonly TestFileResult[]): boolean {
   return results.length > 0 && results.every((file) => file.loadError === undefined && file.tests.length > 0 && file.tests.every((test) => test.status === "passed"));
+}
+
+/**
+ * True when every impacted test file loaded and has a passed test, and each of its other tests was skipped: an older
+ * test may skip itself on a machine that cannot make its case, as on a case-insensitive disk. The story's own tests
+ * stay strict (`storyTestsPass`). `todo`, `pending` and a status unknown here are refused: none says that the test
+ * chose not to run. A file reported as failed is refused: the report gives the tests behind a broken `beforeAll` as
+ * skipped. Pure.
+ */
+export function impactedTestsPass(results: readonly TestFileResult[]): boolean {
+  return (
+    results.length > 0 &&
+    results.every(
+      (file) =>
+        file.loadError === undefined &&
+        file.fileError === undefined &&
+        file.tests.some((test) => test.status === "passed") &&
+        file.tests.every((test) => test.status === "passed" || test.status === "skipped"),
+    )
+  );
+}
+
+/** One line per skipped test, with its file and title, so that a skip is never silent. Pure. */
+export function skippedTestLines(results: readonly TestFileResult[]): string[] {
+  return results.flatMap(({ file, tests }) => tests.filter((test) => test.status === "skipped").map((test) => `${file}: "${test.title}" was skipped`));
 }
 
 /** The `DISPUTE_INVALID` problems of a dispute file check, from its `CODE message` lines. Pure. */
