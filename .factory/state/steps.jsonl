@@ -4077,3 +4077,16 @@
 {"at":"2026-12-30T07:57:03.344Z","level":"L1","target":"REQ-068","step":"verify","run_id":"run-20261230T075703078Z-0000","stage":"architecture","result":"pass"}
 {"at":"2026-12-30T07:58:49.400Z","level":"L1","target":"REQ-068/S-2","step":"verify","run_id":"run-20261230T075849192Z-0000","stage":"specs","result":"pass"}
 {"at":"2026-12-30T07:59:15.477Z","level":"L1","target":"REQ-068","step":"verify","run_id":"run-20261230T075915342Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T09:42:07.672Z","level":"L1","target":"REQ-087/S-1","step":"alert","run_id":"run-20261230T094207672Z-0000","run_step":"verify","metric":"duration_ms","value":247101,"threshold":218518.5}
+{"at":"2026-12-30T09:42:08.390Z","level":"L1","target":"REQ-087/S-1","step":"verify","run_id":"run-20261230T094207672Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:49:20.408Z","level":"L1","target":"REQ-087/S-4","step":"alert","run_id":"run-20261230T094920408Z-0000","run_step":"verify","metric":"duration_ms","value":410893,"threshold":226189.5}
+{"at":"2026-12-30T09:49:20.923Z","level":"L1","step":"context_alert","target":"REQ-087/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T094920408Z-0000, turn 5, size 92528"}
+{"at":"2026-12-30T09:49:20.962Z","level":"L1","target":"REQ-087/S-4","step":"verify","run_id":"run-20261230T094920408Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:50:42.107Z","level":"L1","target":"REQ-087/S-7","step":"verify","run_id":"run-20261230T095041924Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T09:53:54.830Z","level":"L1","step":"context_alert","target":"REQ-088/S-1","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20261230T095354665Z-0000, turn 7, size 91165"}
+{"at":"2026-12-30T09:53:54.834Z","level":"L1","target":"REQ-088/S-1","step":"verify","run_id":"run-20261230T095354665Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:54:58.118Z","level":"L1","target":"REQ-089/S-1","step":"verify","run_id":"run-20261230T095457817Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:55:58.855Z","level":"L1","target":"REQ-089/S-3","step":"verify","run_id":"run-20261230T095558719Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:57:27.330Z","level":"L1","target":"REQ-089/S-4","step":"verify","run_id":"run-20261230T095727181Z-0000","stage":"specs","result":"fail"}
+{"at":"2026-12-30T09:58:53.242Z","level":"L1","target":"REQ-090/S-1","step":"verify","run_id":"run-20261230T095852729Z-0000","stage":"specs","result":"pass"}
+{"at":"2026-12-30T10:00:31.101Z","level":"L1","target":"REQ-090/S-2","step":"verify","run_id":"run-20261230T100030913Z-0000","stage":"specs","result":"fail"}
