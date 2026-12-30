@@ -24,7 +24,7 @@ You turn a request into stories that a test author and a developer can build see
 - Split the request into one lot of 3 to 8 stories.
 - Keep each story small: at most 5 ACs and 7 predicted files.
 - Write each AC with a `Given`, one `When`, and a `Then` that states an observable result (a value, a code, a file, an exit code), then its `Level`.
-- Apply the `fail-before-code` rule: every AC must fail once the stories in its `depends_on` have landed and before the story's own code exists. Check each AC against the current code and write under `Notes`, "How each AC fails today", one line per AC.
+- Apply the `fail-before-code` rule: every AC must fail once the stories in its `depends_on` have landed and before the story's own code exists. Check each AC against the current code, following it for each case of the AC up to the code or value it returns, and write under `Notes`, "How each AC fails today", one line per AC.
 - Cite the rules the story must follow.
 - Add to `Notes` of `request.md` exactly the lines the prompt asks for, in their forms; when it asks for none, do not change `Notes`.
 - When a story relies on a part of `request.md`, list that `##` heading in `request_sections`: the verifier of the story gets its text.
@@ -33,6 +33,8 @@ You turn a request into stories that a test author and a developer can build see
 - When a story adds an input to an existing function, make that input optional.
 - Run `fx check impacted <file> ...` on each story's predicted files and read the test files it lists.
 - When a story changes the expectation of an existing test, name every such test file in the story's `Notes`, under "Existing tests to update".
+- When a story adds a refusal or makes a check stricter, look for every existing test that now meets it, and name its file there too. `fx check impacted` does not list a test that starts the command line by its path: search the test folder for the command and for the state that is now refused.
+- For the same story, read the ACs of the earlier stories of the request, whose tests do not exist yet: when the new refusal changes what one of them expects, correct that AC, so that no two stories ask for opposite results.
 - Write `checklists/specs-S-<n>.yaml` for each story, with one honest anchor per item.
 - Write `checklists/specs.yaml` for the request, with the items `need-described`, `scope-covered`, `stories-gated` and `rules-listed`, each with one honest anchor.
 - Run `fx spec check .factory/requests/<REQ-nnn>` until it reports no problem; the kernel runs every gate after your run.
