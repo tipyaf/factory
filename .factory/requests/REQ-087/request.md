@@ -32,11 +32,13 @@ The user decided on 2026-12-30 to start all work that depends on nothing else. T
 ## Stories
 - S-1 — One loader for the secret files
 - S-2 — Scans look for the values that the loader knows
-- S-3 — A trail of sensitive actions
-- S-4 — An import or a rebuild never touches what only the database holds
+- S-3 — The core looks for the known values too
+- S-4 — A trail that nothing can change unseen
+- S-5 — A start, a found secret and a rotation are in the trail
+- S-6 — An import or a rebuild never touches what only the database holds
 
 ## Notes
-**Items this request cites**: SEC-001 (S-2), SEC-003 (S-1), SEC-004 (S-1, S-2), SEC-005 (S-1, S-2), SEC-006 (S-1), SEC-007 (S-1), SEC-011 (S-1, S-2), SEC-015, the event only (S-3), SEC-131 and SEC-132, without the anchor (S-3). SEC-091: this request brings no secret, so it needs no exception. SEC-096 (the GitHub App) is another lot.
+**Items this request cites**: SEC-001 (S-2, S-3), SEC-003 (S-1), SEC-004 (S-1, S-2), SEC-005 (S-1), SEC-006 (S-1), SEC-007 (S-1), SEC-011 (S-1, S-2, S-3), SEC-015, the event only (S-5), SEC-131 (S-4, S-5), SEC-132, without the anchor (S-4). SEC-091: this request brings no secret, so it needs no exception. SEC-096 (the GitHub App) is another lot.
 
 **Probe**: probe.md
 
@@ -48,19 +50,23 @@ The user decided on 2026-12-30 to start all work that depends on nothing else. T
 **The schema is empty when this request lands.** REQ-088 adds the three variables of the backup, lot 4.6a those of the sign-in. The tests give the loader their own schema.
 
 **Threat model.**
-- T-1: a secret enters git, a prompt, a record, a log. The file is refused inside a git working tree; a value is a `Secret` that prints its name; the scans know the exact values (S-1, S-2).
-- T-2: an agent reads a secret. The values never enter `process.env`; a name that starts with `FX_` is refused, since `agentEnv` passes such names. The file is in the home folder, which the command sandbox hides. Residual: SEC-091 stands until the container runs agents.
+- T-1: a secret enters git, a prompt, a record, a log. The file is refused inside a git working tree; a value is a `Secret` that prints its name; the scans know the exact values (S-1, S-2, S-3).
+- T-2: an agent reads a secret. The values never enter `process.env`; a name that starts with `FX_` is refused, since `agentEnv` passes such names. The command sandbox hides the home folder, and a file with a variable outside it is refused (S-1). Residual, first: this covers the agents that the kernel starts and the commands of the loop. **A Claude Code session that the person starts, and the tests that `scripts/preflight.ts` runs on the Mac, have the rights of the person and can read the file** (draft report of checkpoint A3, point P0-1). The specs of lot 4.6 answer that point with the person before the first real secret. Residual, second: inside the home folder, the folders of Node.js and pnpm and the worktree stay readable; the file does not belong there.
 - T-3: another user of the computer reads or replaces the file. Modes, owner, links and kind are read on the open file, not on its path (S-1).
 - T-4: a refusal shows the value. Messages hold the name of the variable, the rule and the line, never the text of a line (S-1).
-- T-5: a guard that is off without a word. A secret file that exists and is refused stops the scans; one that is absent means no value to look for (S-2).
-- T-6: somebody changes the trail. Triggers refuse a change and an early deletion, and the chain shows a change made around them (S-3). **Not guarded here**: a program that runs as the same user can drop the triggers and compute the whole chain again. Only an anchor outside the database shows it: REQ-088, then lot 4.18.
-- T-7: a secret enters the trail itself. Actions, outcomes, actors, targets and details have closed forms and hold no free text (S-3).
-- T-8: an import or a rebuild erases accounts or the trail (S-4).
+- T-5: a guard that is off without a word. A secret file that exists and is refused stops the scans; one that is absent means no value to look for (S-2, S-3). A variable that this version does not know stops no scan, and its value is looked for.
+- T-6: somebody changes the trail. Triggers refuse a change and an early deletion, and the chain shows a change made around them (S-4). **Not guarded here**: a program that runs as the same user can drop the triggers and compute the whole chain again. Only an anchor outside the database shows it: REQ-088, then lot 4.18.
+- T-7: a secret enters the trail itself. Actions, outcomes, actors, targets and details have closed forms and hold no free text (S-4, S-5).
+- T-8: an import or a rebuild erases accounts or the trail (S-6).
 
 **Departures from ADR-0068**, written in it as a dated amendment with this request: the loader is a folder of the kernel, not a small package of its own (the core already imports the kernel, and a new package changes the lockfile, which an agent cannot do); the command is `core audit verify`, not `fx audit verify` (the kernel cannot import the core, `packages/core/lint.config.js`); a refused path of the database cannot be written in that database, so it stays on the error output.
 
 **Prior art.** SQLite: `INSERT OR REPLACE` deletes a row without the delete trigger unless `recursive_triggers` is on ([ON CONFLICT](https://www.sqlite.org/lang_conflict.html)); the probe shows that the insert trigger closes it. Secrets outside the repository, never logged, rotated: [OWASP, Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html). What a log must not hold: [OWASP, Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
 
-**Order.** S-1 and S-3 share no file and can be built side by side. REQ-084 (state folders) changes `packages/core/src/import/sources.ts`, which S-2 changes too; REQ-083 and REQ-086 change the kernel files that read secrets or build an environment. All three are W3 and are merged before any W4 build. Lots 4.4, 4.6 and 4.18 also add a migration: S-3 takes the next number at its build.
+**Order.** S-1 and S-4 share no file and can be built side by side; S-5 needs S-3 and S-4. REQ-084 (state folders) changes `packages/core/src/import/sources.ts`, which S-3 changes too; REQ-086 S-1 changes `vitest.integration.config.ts`, as S-2 does; REQ-083 and REQ-086 change the kernel files that read secrets or build an environment. All three are W3 and are merged before any W4 build. Lots 4.4, 4.6 and 4.18 also add a migration: S-4 takes the next number at its build.
 
-**By hand in the pull request** (no agent writes them): the rows of the runbook; `docs/kernel/secret-guard.md`.
+**By hand before the build** (no agent can write it, and the green step refuses the stories without it): in `.factory/project.yaml`, for the kernel, `src/config/schema.ts`, `src/config/secret.ts`, `src/config/parse.ts` and `src/config/known.ts` in `business_logic`, and `src/config/load.ts` in `io`.
+
+**By hand in the pull request**: the rows of the runbook; `docs/kernel/secret-guard.md`; `FACTORY_ENV_FILE` with an empty file in `scripts/gate-canaries.ts` and `scripts/secret-guard-canaries.sh`, which start `fx` with the real home folder.
+
+**Second reading**: one red team (Opus, 2026-12-30) on this request and REQ-088 together. Its findings are applied here, and nobody read the result again.
