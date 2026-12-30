@@ -405,7 +405,7 @@ function subjectProblems(last: RecordEntry, { action, finding, file }: DecisionA
 /** Why an `accept` or a `decide` is refused; none lets it be written. */
 export function decisionProblems(entries: readonly Entry[], ask: DecisionAsk): readonly Problem[] {
   const { action, head, actor, name, changed_by_me: changed, reason } = ask;
-  if (action !== "accept" && actor !== "user") return refused("REVIEW_USER_ONLY", "only the user decides").problems;
+  if (action === "let-pass" && actor !== "user") return refused("REVIEW_USER_ONLY", "only the user lets a finding or a file pass").problems;
   if (actor === "orchestrator" && changed === true) {
     return refused("REVIEW_ACCEPT_OWN", "nobody accepts a finding on their own change: correct it, or ask the user").problems;
   }

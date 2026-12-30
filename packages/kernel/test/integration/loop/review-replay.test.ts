@@ -8,7 +8,7 @@ import { commitOnBranch } from "../../support/integration-commit.ts";
 import type { Act, SessionSeen } from "../../support/review-claude.ts";
 import { reviewSchema, type Json } from "../../support/review-file.ts";
 import { sha256 } from "../../support/review-journal.ts";
-import { about, chainFaults, checkArgs, GUIDE_FILE, journalLines, outOf, PR, prepareArgs, printsOf, said, TITLE, type PullRepo } from "../../support/review-records.ts";
+import { about, chainFaults, checkArgs, CODE_FILE, CODE_TEXT, GUIDE_FILE, journalLines, outOf, PR, prepareArgs, printsOf, said, TITLE, type PullRepo } from "../../support/review-records.ts";
 import {
   expectNoFolder,
   expectNoVerdict,
@@ -175,6 +175,26 @@ describe("REQ-070/S-3 fx review run believes the runs only", () => {
       expect(done.code, done.said).toBe(1);
       expect(done.said).toMatch(/\bREVIEW_DONE\b/);
       expect(await repo.sessions()).toHaveLength(3);
+    });
+  });
+
+  it("REQ-070/S-3/AC-4 still installs the dependencies for the proofs when the only code file was put back", async () => {
+    const reads = (act: Act): Act => ({ ...act, files: { ...act.files, [CODE_FILE]: READ } });
+    await withRun({ acts: [reads(finds(SOUND_PROOF)), { ...reads(closes(2, FIX)), correction: true }] }, async (repo) => {
+      const coded = await repo.push("change", { [CODE_FILE]: `${CODE_TEXT}// One line more.\n` });
+      const refused = await repo.start({ head: coded });
+      expect(refused.code, refused.said).toBe(1);
+      expect(await lastRecord(repo)).toMatchObject({ envelope: { review_kind: "code" }, model: OTHER_MODEL });
+
+      const head = await repo.push("change", { ...guide(FIX), [CODE_FILE]: CODE_TEXT });
+      await corrected(repo, head);
+      const passed = await repo.start({ head });
+      expect(passed.code, passed.said).toBe(0);
+      const last = await lastRecord(repo);
+      expect(last).toMatchObject({ envelope: { review_kind: "documents" }, model: MODEL, replays: [{ id: "R1-1", purpose: "correction", accepted: true }] });
+      expect((last["envelope"] as Json)["changed_files"]).toContainEqual({ path: CODE_FILE, kind: "code", change: "reverted" });
+      // The session of a review of documents has no installed copy: this one is of the proofs.
+      expect((await repo.calls()).filter((call) => "args" in call && call.args[1] === "installed" && call.args[2] === head)).toHaveLength(1);
     });
   });
 
