@@ -27,18 +27,20 @@ Some tests of the factory work only on a Mac. Today a person writes the name of 
 
 ## Stories
 - S-1 — The tests that need macOS are computed
-- S-2 — A test with a part for macOS runs on the Mac too
-- S-3 — A refused landing names its failed tests
+- S-2 — The list leaves, and the commands ask the computation
+- S-3 — A test with a part for macOS runs on the Mac too
+- S-4 — A refused landing names its failed tests
 
 ## Notes
-**Items this request cites**: SEC-023, SEC-061, SEC-089.
+**Items this request cites**: SEC-011, SEC-023, SEC-061, SEC-089.
 
+- SEC-011: a refused landing now writes the titles of failed tests in a record. They are masked with the rules of the secret scan first (S-4 AC-3).
 - SEC-023: no SQL is added.
-- SEC-061: the request adds two inputs, both written in the repository. The signs in `.factory/check-scope.yaml`: a value of the wrong form is refused, and every check then runs (S-1 AC-3). The line in a test file: a wrong one is refused by name (S-1 AC-2). The titles of the tests, which S-3 puts in a message, are cleaned and cut (S-3 AC-1).
+- SEC-061: the request adds two inputs, both written in the repository. The signs in `.factory/check-scope.yaml`: a value of the wrong form is refused, and every check then runs (S-1 AC-3). The line in a test file: a wrong one is refused by name (S-1 AC-2). The titles of the tests, which S-4 puts in a message, are cleaned and cut (S-4 AC-1).
 - SEC-089: the sandbox of the commands and of the agents does not change.
 
 Probe: probe.md
 
-**Order.** S-2 follows S-1, whose computation it extends. S-3 needs neither. The request is built after REQ-081 is in `main`, and before REQ-092, REQ-093 and REQ-094, whose stories still name the list: S-1 says why this does no harm.
+**Order.** Each story follows the one before it, but for S-4, which needs only S-2. The request is built after REQ-081 is in `main`, and before REQ-092, REQ-093 and REQ-094, whose stories still name the list: S-2 says why this does no harm.
 
-**Forecast.** 3 stories at 6.0 USD (`03-waves.md`, measured on W3): 18 USD. Gates: 4, 5 USD (HYPOTHESIS).
+**Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: 5, 6 USD (HYPOTHESIS).
