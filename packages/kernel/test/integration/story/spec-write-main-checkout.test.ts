@@ -42,7 +42,7 @@ describe("REQ-028/S-5 the copy never overwrites nor half-writes the main checkou
       expect(await expectFailRecord(repo.root, 1, printed)).toContain("SPEC_WRITE_EXISTS");
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 
   it("REQ-028/S-5/AC-4 a copy that fails midway leaves the main checkout as the human left it", async () => {
     await withSpecRepo(async (repo) => {
@@ -61,7 +61,7 @@ describe("REQ-028/S-5 the copy never overwrites nor half-writes the main checkou
       await expectFailRecord(repo.root, 1, output(result));
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 
   it("REQ-028/S-5/AC-4 a checklist whose name is not specs.yaml nor specs-S-<n>.yaml is refused and nothing is copied", async () => {
     await withSpecRepo(async (repo) => {
@@ -82,5 +82,5 @@ describe("REQ-028/S-5 the copy never overwrites nor half-writes the main checkou
       await expectFailRecord(repo.root, 3, printed);
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 });

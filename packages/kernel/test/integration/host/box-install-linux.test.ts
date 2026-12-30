@@ -193,7 +193,7 @@ describe.runIf(process.platform === "linux")("S-4 Linux host tests", () => {
       for (const each of clients) each.socket.destroy();
       await new Promise<void>((resolve) => { echo.server.close(() => { resolve(); }); });
     }
-  }, 60_000);
+  });
 
   it("REQ-048/S-4/AC-2 a client gone before the 200 answer raises no uncaught exception", async () => {
     const echo = await echoServer();
@@ -226,7 +226,7 @@ describe.runIf(process.platform === "linux")("S-4 Linux host tests", () => {
       upstream?.destroy();
       await new Promise<void>((resolve) => { echo.server.close(() => { resolve(); }); });
     }
-  }, 30_000);
+  });
 
   it("REQ-048/S-4/AC-2 refuses an upgrade with 403 and an unparseable request with 400, then ends each", async () => {
     const calls: (readonly [string, number])[] = [];
@@ -248,7 +248,7 @@ describe.runIf(process.platform === "linux")("S-4 Linux host tests", () => {
       upgrade.socket.destroy();
       garbage.socket.destroy();
     }
-  }, 30_000);
+  });
 
   it("REQ-048/S-4/AC-5 runs the exact install sandbox once behind the proxy and gives its code", async () => {
     const work = join(folder, "w");

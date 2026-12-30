@@ -37,11 +37,11 @@ async function expectRefused(front: string, code: string, extras: readonly (read
 describe("REQ-066/S-3 fx spec breakdown on a bug", () => {
   it("REQ-066/S-3/AC-2 a bug in doubt with a breakdown is refused each time and asked about once", async () => {
     await expectRefused("type: bug", "BREAKDOWN_WRITE_SCREEN_UNKNOWN", [[], ["--no-gate"]], [screenQuestion("REQ-010")], { [BREAKDOWN]: breakdownText() });
-  }, 60_000);
+  });
 
   it("REQ-066/S-3/AC-2 a bug that declares a changed screen is refused with no question", async () => {
     await expectRefused("type: bug\nscreens: changed", "BREAKDOWN_WRITE_DESIGN_NOT_VALIDATED", [[]], []);
-  }, 60_000);
+  });
 
   it.each([
     ["a feature", "type: feature", []],
@@ -56,7 +56,7 @@ describe("REQ-066/S-3 fx spec breakdown on a bug", () => {
       REQUEST_TEXT.replace("type: feature", front),
       { [QUESTIONS]: "<<<<<<< HEAD\n" },
     );
-  }, 60_000);
+  });
 });
 
 const CREATED = "REQ-001";
@@ -105,7 +105,7 @@ describe("REQ-066/S-3 the user's answer", () => {
       expect(skips[0]?.["target"]).toBe(CREATED);
       expect(skips[0]?.["reason"]).toContain(`Q-${CREATED}-1`);
     });
-  }, 60_000);
+  });
 
   it("REQ-066/S-3/AC-3 the answer maybe leaves the gate refused, and the next breakdown asks once more", async () => {
     await withAnswered("maybe", async (root) => {
@@ -119,7 +119,7 @@ describe("REQ-066/S-3 the user's answer", () => {
         expect(await askedQuestions(root), time).toEqual([screenQuestion(CREATED, 1), screenQuestion(CREATED, 2)]);
       }
     });
-  }, 60_000);
+  });
 });
 
 /** What `fx schedule status` prints for the bug. */
@@ -152,7 +152,7 @@ describe("REQ-066/S-3 the answer after a refused breakdown gate", () => {
       expect(await refusedGate(root)).not.toContain("BREAKDOWN_SCREEN_UNKNOWN");
       expect(await status(root)).toContain(`waiting: ${CREATED} gate failed`);
     });
-  }, 60_000);
+  });
 });
 
 describe("REQ-066/S-3 two askers at the same time", () => {
@@ -174,5 +174,5 @@ describe("REQ-066/S-3 two askers at the same time", () => {
       await asking;
       expect(await askedQuestions(root)).toEqual([screenQuestion(CREATED)]);
     });
-  }, 60_000);
+  });
 });

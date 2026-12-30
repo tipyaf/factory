@@ -98,7 +98,7 @@ describe("REQ-030/S-5 an invalid output, a stray write or a touched request copi
         await expectCleanedUp(repo);
       }
     });
-  }, 300_000);
+  });
 
   it("REQ-030/S-5/AC-4 a run whose agent locked its worktree still removes its worktree and branch, and the next run works", async () => {
     await withArchitectRepo(async (repo) => {
@@ -120,5 +120,5 @@ describe("REQ-030/S-5 an invalid output, a stray write or a touched request copi
       expect(output(second)).toContain("spec architect REQ-010: plan written, 1 proposals");
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 });

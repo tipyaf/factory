@@ -69,5 +69,5 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 egress is denied on Li
     expect(result.output).toMatch(/ECONNREFUSED|ENETUNREACH/);
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(connections).toBe(1);
-  }, 60_000);
+  });
 });

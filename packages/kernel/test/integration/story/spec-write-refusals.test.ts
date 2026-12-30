@@ -82,5 +82,5 @@ describe("REQ-028/S-5 an invalid output, a stray write or a rewritten request co
         await expectCleanedUp(repo);
       });
     }
-  }, 300_000);
+  });
 });

@@ -93,5 +93,5 @@ describe("REQ-030/S-7 fx spec check and fx gate apply the plan to written storie
       expect(again.code, again.stdout + again.stderr).toBe(1);
       expect(again.stdout + again.stderr).toMatch(/^\.factory\/requests\/REQ-010\/stories\/S-3\.md:\d+ PLAN_STORY_UNPLANNED/m);
     });
-  }, 120_000);
+  });
 });

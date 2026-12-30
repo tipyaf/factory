@@ -57,7 +57,7 @@ describe("REQ-032/S-6 fx spec amend re-gates a stale dossier and says what is le
       REQUEST_TEXT,
       dossierFiles(),
     );
-  }, 300_000);
+  });
 
   it("REQ-032/S-6/AC-5 an answers.md created after the gate re-gates the dossier, and a story edit alone prints no design line", async () => {
     await withDesignerRepo(
@@ -84,5 +84,5 @@ describe("REQ-032/S-6 fx spec amend re-gates a stale dossier and says what is le
       expect(stdout).not.toContain("next:");
       expect(await lastAmendment(repo.root)).not.toHaveProperty("design");
     }, { [`${REQ}/checklists/specs.yaml`]: REQUEST_CHECKLIST });
-  }, 300_000);
+  });
 });

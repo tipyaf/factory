@@ -132,5 +132,5 @@ describe("REQ-032/S-6 a design session asks, writes the answers, runs the next t
 
       expect(await steps(repo.root, "design_validated")).toEqual([]);
     });
-  }, 300_000);
+  });
 });

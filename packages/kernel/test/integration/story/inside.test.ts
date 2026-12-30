@@ -133,5 +133,5 @@ describe("the kernel's file access in a folder an agent wrote in (hotfix after c
     await swap;
     expect(race.turns).toBeGreaterThan(20);
     expect(seen.has(THEIRS)).toBe(false);
-  }, 60_000);
+  });
 });

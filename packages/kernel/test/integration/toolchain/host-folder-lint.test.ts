@@ -67,7 +67,7 @@ describe("REQ-049/S-1 lint of the host folder", () => {
     agent.forEach((rules, index) => {
       expect(rules, HOST_TEXTS[index]).not.toContain("no-restricted-syntax");
     });
-  }, 300_000);
+  });
 
   it("REQ-049/S-1/AC-5 an import of a host file from outside the host folder is refused, and allowed inside it", async () => {
     const outside = await Promise.all(IMPORT_TEXTS.map((text) => lintStdin(text, OUTSIDE)));
@@ -75,13 +75,13 @@ describe("REQ-049/S-1 lint of the host folder", () => {
       expect(rules, IMPORT_TEXTS[index]).toContain("no-restricted-imports");
     });
     expect(await lintStdin(IMPORT_TEXTS[0] ?? "", HOST_TEST)).not.toContain("no-restricted-imports");
-  }, 300_000);
+  });
 
   it("REQ-049/S-1/AC-5 a triple-slash reference in a host file is refused, and allowed in an agent test", async () => {
     const text = '/// <reference lib="dom" />\nconst value = 1;\n';
     expect(await lintStdin(text, HOST_TEST)).toContain("@typescript-eslint/triple-slash-reference");
     expect(await lintStdin(text, AGENT_TEST)).not.toContain("@typescript-eslint/triple-slash-reference");
-  }, 300_000);
+  });
 
   it("REQ-049/S-1/AC-5 host helpers and fixtures get the module selector and are linted, host tests also get the export selectors", async () => {
     const eslint = new ESLint({ cwd: repoRoot });
@@ -95,5 +95,5 @@ describe("REQ-049/S-1 lint of the host folder", () => {
     expect(testSelectors).toContain("ExportNamedDeclaration");
     expect(await eslint.isPathIgnored("packages/kernel/test/integration/host/fixtures/data.ts")).toBe(false);
     expect(await eslint.isPathIgnored("packages/kernel/test/fixtures/data.ts")).toBe(true);
-  }, 300_000);
+  });
 });
