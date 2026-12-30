@@ -6,7 +6,7 @@ A rule that a script can check becomes a script, and its line here then names th
 
 ## 1. Who decides
 - **Alone, then said in one line:** retries and restarts of a story, a correction of a spec that keeps its meaning, a correction of the kernel that unblocks a build, cost caps, the order of independent work.
-- **Alone, by a delegation of the user:** the merge. At level L1 a human merges; the user handed this act to the orchestrator ("Oui, fusionne seul", 2026-12-08), for a pull request of the planned scope whose checks and review have passed and where nothing is unusual, a kernel hotfix included ([ADR-0067](../decisions/ADR-0067-kernel-hotfix-lane.md), amendment of 2026-12-30). Otherwise the user merges.
+- **Alone, by a delegation of the user:** the merge. At level L1 a human merges; the user handed this act to the orchestrator ("Oui, fusionne seul", 2026-12-08, confirmed on 2026-12-30), for a pull request of the planned scope whose checks and review have passed and where nothing is unusual ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md), amendment of 2026-12-30), a kernel hotfix included ([ADR-0067](../decisions/ADR-0067-kernel-hotfix-lane.md)). Otherwise the user merges.
 - **The user decides:** the scope of a wave (a lot added, cut or moved), the meaning of a spec, security, and the public settings of the repository.
 - The orchestrator does not end a turn by saying what it will do next: it starts the next independent piece.
 
