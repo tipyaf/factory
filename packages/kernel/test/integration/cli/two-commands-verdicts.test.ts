@@ -1,11 +1,13 @@
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { judgeNeed } from "../../../src/loop/need-judge.ts";
 import { judges, STORY_ITEMS } from "../../support/spec-correct.ts";
-import { fx, jsonLines, PROJECT_FILES, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
-import { verdictEngine, writableWith, type EngineCall } from "../../support/verdict-engine.ts";
+import { fx, jsonLines, MAIN, PROJECT_FILES, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
+import { childEnv } from "../../support/temp-workspace.ts";
+import { verdictEngine, writableWith, type EngineCall, type VerdictEngine } from "../../support/verdict-engine.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const VERIFY = `${PROJECT_FILES[".factory/project.yaml"] ?? ""}gates:\n  verify: [specs]\n`;
@@ -47,6 +49,30 @@ function expectOnlyWritable(call: EngineCall): void {
     const paths = writableWith(tool, call.args);
     expect(paths, `${call.name} ${tool}`).toHaveLength(1);
     expect(paths[0]?.endsWith(`/demo/${call.path}`), `${call.name} ${tool} ${String(paths[0])}`).toBe(true);
+  }
+}
+
+/** Starts `fx gate specs` on `target`, kills it alone with `SIGKILL` once its engine runs, and gives the process ID of that engine. */
+async function killedGate(root: string, target: string, engine: VerdictEngine): Promise<number> {
+  const child = spawn(process.execPath, [MAIN, "gate", "specs", target], { cwd: root, env: childEnv(engine.env), stdio: "ignore" });
+  const ended = new Promise((resolve) => child.once("close", resolve));
+  try {
+    await expect.poll(() => engine.calls(), { timeout: 60_000 }).toHaveLength(1);
+  } finally {
+    child.kill("SIGKILL");
+    await ended;
+  }
+  const pid = (await engine.calls())[0]?.pid;
+  if (pid === undefined) throw new Error("the engine did not log its process ID");
+  return pid;
+}
+
+/** Kills a process that may have ended. */
+function killLeft(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }
 }
 
@@ -123,6 +149,24 @@ describe("REQ-083/S-1 two verifications at once", () => {
         await other;
       }
       expect(await lastGate(root, S1)).toEqual({ result: "fail", codes: ["VERIFIER_REFUSED"] });
+    });
+  });
+
+  it("REQ-083/S-1/AC-5 the engine of a killed verification does not change the verdict of the next one", async () => {
+    await withVerifiedRepo(async ({ root }) => {
+      // The engine of the first writes while the second runs. The second goes on without it when it was stopped.
+      const engine = await verdictEngine(join(root, "..", "engine"), [
+        { name: "one", match: S1, after: ["two"], verdict: REFUSE },
+        { name: "two", match: S2, verdict: PASS, until: ["one"], patienceMs: 5000 },
+      ]);
+      const left = await killedGate(root, S1, engine);
+      try {
+        await fx(["gate", "specs", S2], root, engine.env);
+        expect((await engine.calls()).map((call) => call.name)).toEqual(["one", "two"]);
+        expect(await lastGate(root, S2)).toEqual({ result: "pass", codes: [] });
+      } finally {
+        killLeft(left);
+      }
     });
   });
 });

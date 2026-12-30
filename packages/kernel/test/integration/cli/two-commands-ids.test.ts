@@ -139,4 +139,38 @@ describe("REQ-083/S-1 the lock of the questions", () => {
       expect(existsSync(join(root, LOCK))).toBe(false);
     });
   });
+
+  it("REQ-083/S-1/AC-3 a developer's question is not lost when the lock stays held past the wait", async () => {
+    await withLinkRepo(async ({ root, worktree, context }) => {
+      const question = "Should half round down?";
+      await put(worktree, ".fx/question.yaml", `format: 1\nquestion: ${question}\nblocks: The rounding is not known.\nrecommended: Round down.\nwhy: The story does not say it.\n`);
+      const handle = (): Promise<unknown> => handleQuestion(context, () => "2026-01-01T00:00:00.000Z", "developer");
+      const lock = join(root, LOCK);
+      await mkdir(lock, { recursive: true });
+      // The wait ends with a problem, thrown or not: what counts is what the next command finds.
+      await handle().catch(() => undefined);
+      expect(existsSync(lock)).toBe(true);
+      await rm(lock, { recursive: true });
+
+      await handle();
+      const asked = (await jsonLines(root, QUESTIONS)).map((record) => [record["id"], record["question"]]);
+      expect(asked).toEqual([["Q-1", question]]);
+    });
+  });
+
+  it("REQ-083/S-1/AC-4 a command of another factory root of the checkout does not keep the lock of a killed one held", async () => {
+    await withLinkRepo(async ({ root }) => {
+      const [a, b] = [join(root, "a"), join(root, "b")];
+      for (const folder of [a, b]) await mkdir(join(folder, ".factory", "state"), { recursive: true });
+      await (await startHolder(HOLDER, [a, "hold"])).kill();
+      expect(existsSync(join(a, LOCK))).toBe(true);
+      await withQuestionsLock(b, () => Promise.resolve());
+
+      const start = Date.now();
+      const taken = await withQuestionsLock(a, () => Promise.resolve("taken")).catch((error: unknown) => String(error));
+      expect(taken).toBe("taken");
+      expect(Date.now() - start).toBeLessThan(5000);
+      expect(existsSync(join(a, LOCK))).toBe(false);
+    });
+  });
 });

@@ -15,10 +15,14 @@ export interface EngineRun {
   readonly name: string;
   /** A text of the first line of its prompt. */
   readonly match: string;
+  /** The files it waits for before it writes its verdict. */
+  readonly after?: readonly string[];
   /** The verdict it writes; none when absent. */
   readonly verdict?: string;
   /** The files it waits for before it ends. */
   readonly until?: readonly string[];
+  /** Milliseconds after which it goes on without the files of `until`; without it, a wait that is too long is an error. */
+  readonly patienceMs?: number;
 }
 
 export interface EngineConfig {
@@ -31,6 +35,7 @@ export interface EngineConfig {
 
 export interface EngineCall {
   readonly name: string;
+  readonly pid: number;
   readonly args: readonly string[];
   readonly prompt: string;
   /** The path that the prompt named. */
