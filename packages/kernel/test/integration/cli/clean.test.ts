@@ -203,7 +203,7 @@ describe("fx clean --apply", () => {
     });
   });
 
-  it("REQ-083/S-3/AC-3 keeps an ignored file written while the removal waits for the lock of the list of worktrees", async () => {
+  it("REQ-080/S-1/AC-3 keeps an ignored file written while the removal waits for the lock of the list of worktrees", async () => {
     await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
       const worktree = await repo.addWorktree("S-1");
       const file = join(worktree, ".env");
@@ -218,7 +218,7 @@ describe("fx clean --apply", () => {
     });
   });
 
-  it("REQ-083/S-3/AC-3 keeps a commit made on a detached HEAD while the removal waits for the lock", async () => {
+  it("REQ-080/S-1/AC-4 keeps a commit made on a detached HEAD while the removal waits for the lock", async () => {
     await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
       const worktree = await repo.addWorktree("S-1");
       await git(["checkout", "-q", "--detach"], worktree);
@@ -237,7 +237,7 @@ describe("fx clean --apply", () => {
     });
   });
 
-  it("REQ-083/S-3/AC-3 a lock of the list of worktrees that stays held keeps the worktree and its branches, and says why", async () => {
+  it("REQ-080/S-1/AC-2 a lock of the list of worktrees that stays held keeps the worktree and its branches, and says why", async () => {
     await withCleanRepo({ stories: ["S-1"] }, async (repo) => {
       const worktree = await repo.addWorktree("S-1");
       const held = await takeLockIn(join(repo.root, ".git", "fx-locks"), "worktrees", 1000);
