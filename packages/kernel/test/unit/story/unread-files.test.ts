@@ -11,7 +11,7 @@ const OWN = [IMPORT, ...Array.from({ length: 200 }, (_, index) => `const own${St
 
 function part(path: string, added: readonly string[], removed: readonly string[] = []): string {
   const lines = [...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`)];
-  return [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, `@@ -1,${String(removed.length)} +1,${String(added.length)} @@`, ...lines, ""].join("\n");
+  return [`diff --git a/${path} b/${path}`, "index 1111111..2222222 100644", `--- a/${path}`, `+++ b/${path}`, `@@ -1,${String(removed.length)} +1,${String(added.length)} @@`, ...lines, ""].join("\n");
 }
 
 /** The codes of the problems of a run that made `calls`, when the diff `text` is left out of the prompt. */
@@ -55,6 +55,25 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
     // The list of the headers shows no line of any file.
     const list = names([old, own].map((text) => text.split("\n")[0] ?? "").join("\n"));
     for (const path of [OLD, NEW]) expect(list).toContain(path);
+    // Nor does it give its last file the lines that the same command showed next, from the middle of another one.
+    const lines = (old + own).split("\n");
+    const heads = lines.flatMap((line, index) => (line.startsWith("diff --git ") ? [`${String(index + 1)}:${line}`] : []));
+    const next = names([...heads, ...lines.slice(lines.indexOf(`+${IMPORT}`), 40)].join("\n"));
+    for (const path of [OLD, NEW]) expect(next).toContain(path);
+  });
+
+  it("REQ-011/S-3/AC-5 the message offers a reading of the file itself only when it can count, and names its limits", () => {
+    const removed = Array.from({ length: 30 }, (_, index) => `Line ${String(index)} of the part that the story removed.`);
+    const said = (added: readonly string[]): string => {
+      const now = ["The part of this guide that the story kept.", ...added];
+      return unreadProblems(shownDiff(part("docs/guide.md", added, removed), 10, undefined).missing, sessionLog([read("docs/guide.md", now)])).map((item) => item.message).join();
+    };
+    for (const added of [[], ["See S-4."]]) {
+      expect(said(added)).toContain("`diff --git` line");
+      expect(said(added)).not.toMatch(/\bRead\b/);
+    }
+    const long = unreadProblems(shownDiff(part("docs/guide.md", OWN, removed), 10, undefined).missing, sessionLog([])).map((item) => item.message).join();
+    expect(long).toMatch(/\bRead\b.*no second command, no pattern.*no other dot or slash/);
   });
 
   it("REQ-011/S-3/AC-5 every file that can be opened has a way to count", () => {
@@ -66,7 +85,9 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
       "one very long line, a piece from its middle": [part("web/data.json", [long]), [bash("cut -c 5001-6000 web/data.json 2>/dev/null", long.slice(5000, 6000))]],
       "colour codes": [part("test/colour.txt", colour), [bash("cd /work && cat test/colour.txt", colour.join("\n"))]],
       "colour codes that the tool took out": [part("test/colour.txt", colour), [read("test/colour.txt", ["red line number 0"])]],
-      "the removed part alone": [part("src/a.ts", ["export const added = 1;"], removed), [bash("sed -n '1,104p' .fx/story.diff", part("src/a.ts", [], removed))]],
+      "the removed part alone": [part("src/a.ts", ["export const added = 1;"], removed), [bash("sed -n '1,104p' .fx/story.diff", part("src/a.ts", ["export const added = 1;"], removed).split("\n").slice(0, 104).join("\n"))]],
+      "a very long removed line, cut by the tool": [part("web/old.json", [], [long]), [bash("cat .fx/story.diff", `${part("web/old.json", [], [long]).slice(0, 2000)}\n...`)]],
+      "a search that numbers the lines after its hit": [part("src/a.ts", [], removed), [bash("grep -n -A104 'a/src/a.ts' .fx/story.diff", part("src/a.ts", [], removed).split("\n").map((line, index) => `${String(index + 9)}${index === 0 ? ":" : "-"}${line}`).join("\n"))]],
       "short lines only": [part("src/b.ts", ["a = 1", "", "}"]), [read("src/b.ts", ["a = 1", "", "}"])]],
       "a deleted file that holds a diff": [part("test/x.diff", [], ["diff --git a/y b/y", "one line of a diff"]), [bash("cat .fx/story.diff", part("test/x.diff", [], ["diff --git a/y b/y", "one line of a diff"]))]],
       "a name that git writes in quotes": [part("x", OWN).replace(/^diff .*$/m, String.raw`diff --git "a/\303\251.ts" "b/\303\251.ts"`), [bash("cat .fx/story.diff", part("x", OWN).replace(/^diff .*$/m, String.raw`diff --git "a/\303\251.ts" "b/\303\251.ts"`))]],

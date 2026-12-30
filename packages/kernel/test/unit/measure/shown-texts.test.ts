@@ -31,8 +31,27 @@ describe("REQ-025/S-2 the reason of a failed run", () => {
     const [start, end] = [GITHUB_SECRET.slice(0, 20), GITHUB_SECRET.slice(20)];
     const splits = [" ", "\n    ", "\r\n\t", "\n\u2502 ", " \u2502\n\u2502 ", " |\n| ", "\n> ", "\u2028", "\ufe0f", "\u034f", "\u3164", "\u2800"];
     for (const split of splits) expect(reason(`denied ${start}${split}${end}`), JSON.stringify(split)).toEqual({ code: "max_turns", message: HIDDEN });
+    // A private key is known by its header, whatever frames its lines.
+    const label = ["OPENSSH", "PRIVATE", "KEY-----"].join(" ");
+    const key = [`-----BEGIN ${label}`, "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU", `-----END ${label}`];
+    for (const frame of ["", "> ", "| ", "\u2502 ", "    "]) expect(reason(key.map((line) => frame + line).join("\n")), JSON.stringify(frame)).toEqual({ code: "max_turns", message: HIDDEN });
+    expect(reason(key.join("\n").replace("BEGIN ", "BEGIN \ufe0f"))).toEqual({ code: "max_turns", message: HIDDEN });
     const sentence = "The run stopped after 40 turns: npm_config_cache is not set, see docs/a.md | 3 files \u2014 na\u00efve caf\u00e9.";
     expect(reason(sentence)).toEqual({ code: "max_turns", message: sentence });
+  });
+
+  it("REQ-025/S-2/AC-6 hides the address of a database with a password, also on two lines, and shows one without", () => {
+    const address = ["postgres:", "//app:invented-pass"].join("");
+    for (const split of ["", "\n    ", " |\n| ", "\u200b"]) expect(reason(`fail ${address}${split}word@db.example/x`), JSON.stringify(split)).toEqual({ code: "max_turns", message: HIDDEN });
+    for (const text of ["connect ECONNREFUSED postgres://localhost:5432 while loading the package @factory/core", "redis://localhost:6379 did not answer, so the tests of @factory/kernel never ran."]) {
+      expect(reason(text), text).toEqual({ code: "max_turns", message: text });
+    }
+  });
+
+  it("REQ-025/S-2/AC-6 takes a time that grows with the length of the text", () => {
+    const started = performance.now();
+    for (const unit of ["|", "> ", "|\n", "/", "/a", "'/a/", "~", "-I/", "}", "-----BEGIN "]) reason(unit.repeat(100_000 / unit.length));
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it("REQ-025/S-2/AC-6 shows no folder of an absolute path, whatever comes before it and however the home folder is written", () => {
@@ -51,10 +70,11 @@ describe("REQ-025/S-2 the reason of a failed run", () => {
       "in /private/tmp/-Users-jane-Dev-app and -Users-jane-Dev-app": "in <path> and <path>",
       "open '/Users/Jane Doe/my app/a.md' or \"/Users/Jane Doe/notes b.md\"": "open 'a.md' or \"<path>\"",
       "cd /Users/x/Application\\ Support/jane": "cd <path>",
+      [`**${mac}/a.md** and -d @${linux}/x.json and \${ROOT}${mac}`]: "**<path> and -d @x.json and ${ROOT}<path>",
       [`see http://localhost:3000/@fs${mac}/x.ts`]: "see http://localhost:3000/@fs/<path>",
     };
     for (const [text, shown] of Object.entries(hidden)) expect(reason(text), text).toEqual({ code: "max_turns", message: shown });
-    for (const text of ["see https://example.com/help/me.html, docs/a/b.md, ./x/y and ../x/y", "run /login or `/clear`", "Europe/Paris, and/or, HEAD~1, ~5 minutes", "</tool_use_error>"]) {
+    for (const text of ["see https://example.com/help/me.html, docs/a/b.md, ./x/y and ../x/y", "run /login or `/clear`", "Europe/Paris, and/or, HEAD~1, ~5 minutes", "</tool_use_error>", "no match for packages/*/test/unit/new.test.ts", "@/components/button.tsx, ${HOME}/app/a.md and app/[id]/(shop)/edit/page.tsx"]) {
       expect(reason(text), text).toEqual({ code: "max_turns", message: text });
     }
   });

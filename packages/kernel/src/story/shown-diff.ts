@@ -78,45 +78,94 @@ export function shownDiff(diff: string, limit: number, component: string | undef
   return { files: list, diff: kept.join("").trimEnd(), missing };
 }
 
+/** The text as a tool gives it back: without colour codes, and with the line ends of git. */
+function plain(text: string): string {
+  return stripVTControlCharacters(text).replaceAll("\r\n", "\n");
+}
+
+const LEAST = 12;
+
 /** What the display of a file is known by: pieces of its changed lines, so that a line cut by a tool counts; short lines only when it has no other. */
-function changedPieces(text: string): string[] {
-  const { added, removed } = hunkLines(text);
-  const lines = [...added, ...removed].map((line) => stripVTControlCharacters(line.text).trim()).filter((line) => line !== "");
-  const pieces = lines.flatMap((line) => line.match(/.{12,40}/gu) ?? []);
-  return pieces.length > 0 ? pieces : lines;
+function changedPieces(text: string): { readonly added: readonly string[]; readonly all: readonly string[] } {
+  const { added, removed } = hunkLines(plain(text));
+  const lines = (side: typeof added): string[] => side.map((line) => line.text.trim()).filter((line) => line !== "");
+  const [now, before] = [lines(added), lines(removed)];
+  const long = [...now, ...before].some((line) => line.length >= LEAST);
+  const pieces = (side: string[]): string[] => (long ? side.flatMap((line) => line.match(new RegExp(`.{${String(LEAST)},40}`, "gu")) ?? []) : side);
+  return { added: pieces(now), all: [...pieces(now), ...pieces(before)] };
 }
 
 /** What a command may hold beside the file that it opens: the folder of the run, and where its messages go. */
 const HARMLESS = /^\s*cd \s*&&|2>&1|[12&]?>\s*\/dev\/null/g;
 /** A path, a pattern of names or a second command: what the command gave back may then come from another file. */
 const OTHER_FILE = /[*?;&`\n]|\$\(|\|\||[/.]\w|\w\//;
-/** The first line of a file in a diff, after what a tool writes before a line, but not after the sign of a diff. */
-const HEADER = /^(?:[ \t]*\S*\d[-:→|\t ][ \t]*)?diff --git /m;
+/** What a tool writes before a line: a number, maybe after the name of the file, then a mark. The sign of a diff is none of it. */
+const NUMBER = /^([^\n]{0,300}?)\d{1,9}([-:→|][ \t]*|[ \t]+)$/;
+
+/** The start that `output`, from a header of the diff on, has in common with the part of this file: another file ends it at its first line. */
+function commonStart(output: string, before: string, part: string): string {
+  const [, name, mark] = NUMBER.exec(before) ?? [];
+  // `grep` marks a hit with `:` and the lines around it with `-`.
+  const either = (text: string): string => text.trimStart().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-:]/g, "[-:]");
+  const number = name === undefined || mark === undefined ? undefined : new RegExp(`^[ \\t]*${either(name)}\\d+${mark.trimStart() === "" ? mark : either(mark)}`);
+  const shown = number === undefined ? output : output.split("\n").map((line, index) => (index === 0 ? line : line.replace(number, ""))).join("\n");
+  let end = 0;
+  while (end < part.length && shown[end] === part[end]) end += 1;
+  return part.slice(0, end);
+}
+
+/** The changed lines of this file that an output shows in a row from its `diff --git` line on. */
+function shownPart(output: string, text: string): string {
+  const part = plain(text);
+  const header = part.slice(0, part.indexOf("\n") + 1);
+  const starts = output.split(header).slice(0, -1);
+  let at = 0;
+  return starts
+    .flatMap((skipped) => {
+      at += skipped.length;
+      const before = output.slice(output.lastIndexOf("\n", at - 1) + 1, at);
+      const shown = before === "" || NUMBER.test(before) ? commonStart(output.slice(at), before, part) : "";
+      at += header.length;
+      const hunk = shown.indexOf("\n@@ ");
+      return hunk === -1 ? [] : shown.slice(hunk).split("\n").filter((line) => /^[+-]/.test(line));
+    })
+    .join("\n");
+}
+
+const PART = "show its part of `.fx/story.diff`, whole lines in a row from its `diff --git` line on";
+const OPEN = "open the file with Read, or with one command that holds its path and no second command, no pattern, no `;`, `&`, `*` or `?`, and no other dot or slash";
+
+/** The ways to read these files that `unreadProblems` accepts, each with its files: the worktree shows no removed line. */
+export function waysToRead(missing: ShownDiff["missing"]): readonly { readonly way: string; readonly paths: readonly string[] }[] {
+  const canOpen = (text: string): boolean => changedPieces(text).added.length > 0;
+  const paths = (open: boolean): string[] => missing.filter(({ text }) => canOpen(text) === open).map(({ path }) => path);
+  return [
+    { way: `${OPEN}; or ${PART}`, paths: paths(true) },
+    { way: `${PART}; the file itself does not show what the story changed`, paths: paths(false) },
+  ].filter((item) => item.paths.length > 0);
+}
 
 /**
  * One problem that names the files left out of the prompt that the run did not read, from its event log; none when it
  * read them all. A file is read when a call that was answered without an error gave back a piece of its change, and it is
- * sure that it came from this file: the call opened no other one, or the piece is under the header of the file in a diff.
+ * sure that it came from this file: the call opened no other one, or the piece is in its part of the diff.
  */
 export function unreadProblems(missing: ShownDiff["missing"], log: string): readonly Problem[] {
   // As in the reader of the run, a line that is not JSON is passed over.
   const events = log.split("\n").flatMap((line) => logEvents(line)?.events ?? []);
   const folders = events.flatMap((event) => (event["subtype"] === "init" && typeof event["cwd"] === "string" ? [event["cwd"]] : []));
-  const calls = answeredCalls(events).map(({ asked, given }) => ({ asked: folders.reduce((text, folder) => text.replace(`cd ${folder} &&`, "cd &&"), asked.trim()), given: stripVTControlCharacters(given) }));
+  const calls = answeredCalls(events).map(({ asked, given }) => ({ asked: folders.reduce((text, folder) => text.replace(`cd ${folder} &&`, "cd &&"), asked.trim()), given: plain(given) }));
   const unread = missing.filter(({ path, text }) => {
-    const pieces = changedPieces(text);
+    const pieces = changedPieces(text).all;
     const shows = (output: string): boolean => pieces.some((piece) => output.includes(piece));
     const pattern = namePattern(path, events);
-    const header = text.slice(0, text.indexOf("\n") + 1);
     const read = calls.some(({ asked, given }) => {
       const beside = asked.replace(pattern, "");
-      if (beside !== asked && !OTHER_FILE.test(beside.replace(HARMLESS, "")) && shows(given)) return true;
-      return given.split(header).slice(1).some((part) => shows(part.split(HEADER)[0] ?? ""));
+      return (beside !== asked && !OTHER_FILE.test(beside.replace(HARMLESS, "")) && shows(given)) || shows(shownPart(given, text));
     });
     // A binary file, a change of mode or of blank lines has nothing to read.
     return pieces.length > 0 && !read;
   });
   if (unread.length === 0) return [];
-  const way = "open each one with Read, or with one command that names no other file, or show its part of `.fx/story.diff` from its `diff --git` line on";
-  return [problem("REVIEW_UNREAD", `no call showed a changed line of these files, which are not in the diff of the prompt: ${unread.map(({ path }) => path).join(", ")}; ${way}`, 1)];
+  return [problem("REVIEW_UNREAD", `the log of the run does not prove that these files, which are not in the diff of the prompt, were read; what proves it: ${waysToRead(unread).map((item) => `${item.paths.join(", ")}: ${item.way}`).join("; ")}`, 1)];
 }

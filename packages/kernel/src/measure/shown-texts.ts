@@ -8,8 +8,10 @@ const PART = String.raw`[^\s'"\x60<>/]+`;
 const PATH_STARTS = [
   String.raw`~[\w.-]*(?=/)`,
   String.raw`(?<![\p{L}\p{N}_.-])~[\p{L}_][\w.-]*`,
-  // Two parts: a single one is a command such as `/login`.
-  String.raw`(?<![\p{L}\p{N}./]|[\p{L}\p{N}.][-_])/+${PART}(?=/+${PART})`,
+  // Two parts: a single one is a command such as `/login`. A character that ends a name, or a star, makes it a relative one.
+  String.raw`(?<![\p{L}\p{N}./*@#})\]]|[\p{L}\p{N}.][-_])/+${PART}(?=/+${PART})`,
+  // Even after such a character, these two folders hold the name of a person.
+  String.raw`(?<=[*@#})\]])/+(?:Users|home)(?=/)`,
   // After the letters of an option, as in `-I/usr/include`; the slash is asked first, else a long word is slow.
   String.raw`(?=/)(?<=(?<![\p{L}\p{N}_.-])-{1,2}\p{L}+)/+${PART}(?=/+${PART})`,
   // The name that Claude Code gives to the folder of a project.
@@ -38,18 +40,39 @@ function withoutFolders(value: string): string {
   });
 }
 
-/** The text in one piece: without blanks, without a character outside printable ASCII, and without the frame at a line break. */
-function joined(text: string): string {
-  return text.replace(/[^\x21-\x7e\n]/g, "").replace(/[|>]*\n[|>\n]*/g, "");
+const FRAME = new Set([" ", "|", ">"]);
+
+/** The text on one line: without its line breaks, the frames and blanks beside them, and any character outside printable ASCII. */
+function unwrapped(text: string): string {
+  return text
+    .split(/[\n\r\u2028\u2029]/)
+    .map((row) => {
+      const line = row.replace(/[\t\p{Zs}]/gu, " ").replace(/[^\x20-\x7e]/g, "");
+      // Loops: a regular expression for the end of a line is quadratic.
+      let [start, end] = [0, line.length];
+      while (start < end && FRAME.has(line.charAt(start))) start += 1;
+      while (end > start && FRAME.has(line.charAt(end - 1))) end -= 1;
+      return line.slice(start, end);
+    })
+    .join("");
 }
 
+/** The first line of a private key, without its blanks. What follows it is not asked for. */
+const KEY_HEADER = /BEGIN[A-Z0-9]{0,40}PRIVATEKEY/;
+
 /**
- * Whether the scan finds a secret in the text: as it is, once the characters that a reader does not see are out of it, or
- * once it is in one piece, with or without the rest of the escape sequences. Any of them can cut a secret in two.
+ * Whether the scan finds a secret in the text: as it is, without the characters that a reader does not see, on one line, and
+ * without any blank, each with or without the rest of the escape sequences. Any of them can cut a secret in two.
  */
 function holdsSecret(text: string, rules: SecretRules): boolean {
-  const forms = [text, stripVTControlCharacters(text)].flatMap((form) => [form, form.replace(INVISIBLE, ""), joined(form)]);
-  return findSecrets(forms.map((form) => ({ name: "reason", file: false, line: 1, text: form })), rules).length > 0;
+  const found = (form: string): readonly string[] => findSecrets([{ name: "reason", file: false, line: 1, text: form }], rules).map(({ detector }) => detector);
+  return [text, stripVTControlCharacters(text)].some((form) => {
+    const line = unwrapped(form);
+    const joined = line.replaceAll(" ", "");
+    if (KEY_HEADER.test(joined) || [form, form.replace(INVISIBLE, ""), line].some((item) => found(item).length > 0)) return true;
+    // Without its blanks, any sentence with an `@` after an address looks like a password.
+    return found(joined).some((detector) => detector !== "database-url");
+  });
 }
 
 /** The text on one short line. The whole of it is scanned before it is cut, and one that holds a secret is not shown at all. */

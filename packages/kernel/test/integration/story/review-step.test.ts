@@ -50,6 +50,12 @@ async function greenOverLimit(repo: StoryRepo): Promise<string> {
   return join(repo.worktrees, "REQ-010-S-1");
 }
 
+/** The first lines of the part of this file, as the reviewer finds them in the diff file. */
+async function partOf(path: string, worktree: string): Promise<string> {
+  const part = await git(["diff", "--text", "refs/heads/fx/REQ-010/integration...HEAD", "--", path], worktree);
+  return part.split("\n").slice(0, 20).join("\n");
+}
+
 async function exists(path: string): Promise<boolean> {
   return access(path).then(
     () => true,
@@ -142,7 +148,7 @@ describe("REQ-011/S-3 fx story review", () => {
         await writeFile(join(worktree, DIFF_FILE), "old");
         // The first run is cut, so the second one must find the file again; the proof fails while the file is there.
         const proof = REVIEW.replace('command: "false"', "command: test ! -e .fx/story.diff && false").replace('command: "true"', "command: test ! -e .fx/story.diff");
-        const shown = ran([{ command: `cat ${DIFF_FILE}`, output: [CHANGED, DELETED].map((path) => `diff --git a/${path} b/${path}\n-// ${path === CHANGED ? "changed" : "deleted"} 0 ${"x".repeat(40)}\n`).join("") }]);
+        const shown = ran([{ command: `cat ${DIFF_FILE}`, output: `${await partOf(CHANGED, worktree)}\n${await partOf(DELETED, worktree)}` }]);
         const fake = await fakeClaude(join(repo.root, "..", "fake-review"), [{ read: [DIFF_FILE], ...CUT }, { read: [DIFF_FILE], write: { [REVIEW_FILE]: proof }, ...shown }]);
         const result = await fx(["story", "review", TARGET], repo.root, fake.env);
         expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -166,10 +172,10 @@ describe("REQ-011/S-3 fx story review", () => {
 
   it("REQ-011/S-3/AC-6 over the limit, a review that did not read a file left out of the prompt is refused, and the reviewer runs again", async () => {
     await withStoryRepo(async (repo) => {
-      await greenOverLimit(repo);
+      const worktree = await greenOverLimit(repo);
       const clean = { [REVIEW_FILE]: "format: 1\nfindings: []\n" };
       const readChanged = { command: { name: "Read", input: { file_path: CHANGED } }, output: "     1\texport const changed = 1;" };
-      const readDiff = { command: `sed -n '2010,2024p' ${DIFF_FILE}`, output: `diff --git a/${DELETED} b/${DELETED}\n-// deleted 0 ${"x".repeat(40)}` };
+      const readDiff = { command: `sed -n '2010,2024p' ${DIFF_FILE}`, output: await partOf(DELETED, worktree) };
       // The reading of the diff and the review are asked in one message: the reading is refused, the review is written.
       const written = { command: { name: "Write", input: { file_path: REVIEW_FILE, content: "findings: []" } }, output: "File created" };
       const refused = { ...readDiff, output: "Permission denied", answer: "refused" } as const;

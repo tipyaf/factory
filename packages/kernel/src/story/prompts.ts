@@ -1,7 +1,7 @@
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
-import { shownDiff, type ShownDiff } from "./shown-diff.ts";
+import { shownDiff, waysToRead, type ShownDiff } from "./shown-diff.ts";
 import { renderTemplate } from "./template.ts";
 import type { ClassifiedFinding } from "./review.ts";
 
@@ -189,7 +189,7 @@ export function reviewPrompt(input: ReviewPromptInput): string {
     facts: factSections(input.component, input.runners, input.templates),
     files: shown.files,
     diff: shown.diff,
-    missing: shown.missing.map(({ path }) => `- ${path}`).join("\n"),
+    missing: waysToRead(shown.missing).map(({ way, paths }) => `For these, ${way}:\n${paths.map((path) => `- ${path}`).join("\n")}\n`).join("\n"),
     problems: problemLines(input.problems).join("\n"),
   });
 }
