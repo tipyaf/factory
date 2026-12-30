@@ -43,30 +43,9 @@ async function uncommittedIn(worktree: string): Promise<{ readonly files: readon
   return status.code === 0 ? { files: changedPaths(status.stdout) } : { failure: `git status failed in ${worktree}: ${status.stderr.trim()}` };
 }
 
-/** What the restart found at its first look, and judged. */
-interface Looked {
-  readonly storyTip: string | undefined;
-  readonly own: Worktree | undefined;
-  readonly ownWorktree: string;
-}
-
-/** Why nothing may be removed: something was written or committed since that look, or git cannot tell; else undefined. */
-async function whyKept({ root, names }: StoryContext, { storyTip, own, ownWorktree }: Looked): Promise<string | undefined> {
-  const now = (await listWorktrees(root)).find((entry) => entry.path === ownWorktree);
-  const made = (what: string): string => `made while the restart ran, so nothing was removed (run it again): ${what}`;
-  const status = now !== undefined && (await exists(names.worktree)) ? await uncommittedIn(names.worktree) : { files: [] };
-  if ("failure" in status) return status.failure;
-  if (status.files.length > 0) return made(`uncommitted changes of ${names.worktree}: ${status.files.join(", ")}`);
-  const moved = now?.head !== own?.head || now?.branch !== own?.branch || (await tipOf(root, `refs/heads/${names.storyBranch}`)) !== storyTip;
-  return moved ? made(`a commit or a checkout in ${names.worktree} or on ${names.storyBranch}`) : undefined;
-}
-
-/** Removes the worktree and the story branch, unless something was made there meanwhile; why they stay, or null. */
-async function removeStory(context: StoryContext, looked: Looked, locked: LockedGit): Promise<string | null> {
-  const { names } = context;
-  const kept = await whyKept(context, looked);
-  if (kept !== undefined) return kept;
-  if (looked.own === undefined) {
+/** Removes the worktree and the story branch; why they stay, or null. */
+async function removeStory({ names }: StoryContext, own: Worktree | undefined, locked: LockedGit): Promise<string | null> {
+  if (own === undefined) {
     await locked(["worktree", "prune"]);
   } else {
     const removed = await locked(["worktree", "remove", "--force", names.worktree]);
@@ -76,8 +55,25 @@ async function removeStory(context: StoryContext, looked: Looked, locked: Locked
   return deleted.code === 0 ? null : `git branch -D failed: ${deleted.stderr.trim()}`;
 }
 
-/** `fx story restart`: puts the story branch aside in a tag, records it, and removes the branch and its worktree (REQ-034/S-2). */
-export async function restartStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor): Promise<RestartOutcome> {
+/**
+ * `fx story restart`: puts the story branch aside in a tag, records it, and removes the branch and its worktree (REQ-034/S-2).
+ * One hold of the lock of the list of worktrees covers all of it, taken before anything is read: no wait for the lock
+ * stands between what is judged and what is removed, and a lock that stays held leaves no record.
+ */
+export async function restartStory(context: StoryContext, reason: string, cause: string, clock: Clock, actor?: Actor, lockWaitMs?: number): Promise<RestartOutcome> {
+  const restart = (locked: LockedGit): Promise<RestartOutcome> => restartHeld(context, { reason, cause, clock, actor }, locked);
+  return (await holdingWorktreeList(context.root, restart, lockWaitMs)) ?? failed(LIST_LOCK_HELD);
+}
+
+interface Asked {
+  readonly reason: string;
+  readonly cause: string;
+  readonly clock: Clock;
+  readonly actor: Actor | undefined;
+}
+
+/** The restart, under the lock of the list: a change of the list goes through `locked`. */
+async function restartHeld(context: StoryContext, { reason, cause, clock, actor }: Asked, locked: LockedGit): Promise<RestartOutcome> {
   const { root, target, names, config } = context;
   const storyRef = `refs/heads/${names.storyBranch}`;
   const storyTip = (await branchExists(root, names.storyBranch)) ? await tipOf(root, storyRef) : undefined;
@@ -145,8 +141,7 @@ export async function restartStory(context: StoryContext, reason: string, cause:
       return failed(`the records of the restart were not appended: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  // One hold of the lock of the list: no wait for it stands between this second look and the removals.
-  const stays = await holdingWorktreeList(root, (locked) => removeStory(context, { storyTip, own, ownWorktree }, locked));
-  if (stays !== null) return failed(stays ?? LIST_LOCK_HELD);
+  const stays = await removeStory(context, own, locked);
+  if (stays !== null) return failed(stays);
   return { ok: true, tag: plan.tag, ...(plan.headTag === undefined ? {} : { headTag: plan.headTag }), finished: plan.resume === true };
 }
