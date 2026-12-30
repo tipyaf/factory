@@ -36,7 +36,7 @@ A story takes too long, and nobody sees where the time goes (user, 2026-12-29: g
 - S-4 — The slowest waits of the integration tests are gone
 
 ## Notes
-**Items this request cites**: SEC-089, SEC-011.
+**Items this request cites**: UN-41, SEC-089, SEC-011.
 
 - SEC-089: the sandbox is unchanged. A check result is kept in the memory of the `fx` process only, so nothing that an agent or a command writes can claim that a check passed.
 - SEC-011: the new records hold digests, times, step names and story ids, no file content and no secret value.
