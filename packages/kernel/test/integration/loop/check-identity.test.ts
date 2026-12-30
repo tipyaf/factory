@@ -361,6 +361,56 @@ describe("the identity of what a check reads", () => {
     });
   });
 
+  it("REQ-081/S-1/AC-7 sees each other settings source, the modules file, pnpm and the merge base change", async () => {
+    await withIdentityRepo(async ({ root, worktree, bin, context }) => {
+      expect(context.rules).toContain("TST-001");
+      // There before the start, so that it is its content that counts, not that it exists.
+      await put(root, ".git/info/attributes", "# none\n");
+      const added = async (path: string, line: string): Promise<Undo> => rewrite(join(root, path), `${await readFile(join(root, path), "utf8")}${line}\n`);
+      const story = await readFile(join(root, STORY), "utf8");
+      const program = await readFile(join(bin, "pnpm"), "utf8");
+      await expectParts(context, [
+        { what: "one byte of the story file", part: "settings", make: () => rewrite(join(root, STORY), story.replace("Double and half.", "Double and halt.")) },
+        { what: "the stack profile", part: "settings", make: () => added(".factory/profiles/node-ts.yaml", "# changed") },
+        { what: "the rule file", part: "settings", make: () => added(".factory/rules/TST-001.md", "Changed.") },
+        {
+          what: "a new key of config",
+          part: "settings",
+          make: async () => {
+            const config = join(root, ".git/config");
+            const undo = await rewrite(config, await readFile(config, "utf8"));
+            await git(["config", "fx.probe", "1"], root);
+            return undo;
+          },
+        },
+        { what: "a line of info/attributes", part: "settings", make: () => added(".git/info/attributes", "no-such-file -diff") },
+        { what: "a line of info/exclude", part: "settings", make: () => added(".git/info/exclude", "no-such-file") },
+        { what: ".modules.yaml", part: "dependencies", make: () => added("node_modules/.modules.yaml", "# changed") },
+        { what: "pnpm", part: "tools", make: () => replaceProgram(join(bin, "pnpm"), `${program}# another file\n`) },
+      ]);
+
+      // The integration branch goes one commit ahead of the story branch.
+      const tip = await looseCommit(root);
+      await git(["update-ref", INTEGRATION_REF, tip], root);
+      const head = await git(["rev-parse", "HEAD"], worktree);
+      expect(await git(["rev-list", "--count", `HEAD..${INTEGRATION_REF}`], worktree)).toBe("1");
+      await expectParts(context, [
+        {
+          what: "the merge base alone",
+          part: "base",
+          make: async () => {
+            await git(["merge", "-q", "-s", "ours", "--no-edit", INTEGRATION_REF], worktree);
+            expect(await git(["merge-base", "HEAD", INTEGRATION_REF], worktree)).toBe(tip);
+            expect(await git(["rev-parse", INTEGRATION_REF], worktree)).toBe(tip);
+            return async () => {
+              await git(["reset", "-q", "--soft", head], worktree);
+            };
+          },
+        },
+      ]);
+    });
+  });
+
   it("REQ-081/S-1/AC-2 sees the executable bit of the owner alone, and a link target whose bytes are no UTF-8 text", async () => {
     await withIdentityRepo(async ({ worktree, context }) => {
       const script = join(worktree, "ignored/run.sh");
