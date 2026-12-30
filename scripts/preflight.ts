@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope.ts";
 import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
 import { readLoopConfig } from "../packages/kernel/src/story/config.ts";
@@ -16,6 +17,10 @@ import { integrationTestFiles, readMacosList } from "./test-platform.ts";
  *
  * Exits 0 when every step passes or is skipped for its reason, 1 otherwise, 2 on wrong usage or outside a git repository.
  * Writes nothing in the repository.
+ *
+ * The commit of HEAD and the state of the files are read at the start and again after the last step: `clean` fails when
+ * HEAD moved or a file changed in between. The repeated runs of the changed test files go side by side, the host tests
+ * last and one at a time. Test files that a full run shows as slow are named on stderr.
  *
  * The step `scope` says what kind of change this is, by the table of origin/main (docs/kernel/code-quality.md); a check that the
  * change does not need is skipped with that reason, and a document that tests read runs these tests only.
@@ -37,9 +42,56 @@ const KERNEL_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "package
 const SHELLCHECK_MISSING = "shellcheck is not installed (installing it needs the user's OK)";
 
 const INTEGRATION = ["-c", "vitest.integration.config.ts"];
+const RUNS_OF_A_TEST_FILE = [1, 2, 3];
+const REPEATED_RUNS_AT_ONCE = 8;
+const SLOW_FILE_SECONDS = 90;
 
 function isIntegration(path: string): boolean {
   return path.split("/").includes("integration");
+}
+
+/** A test that applies a sandbox itself or works in the repository root: it cannot run beside another. */
+function isHostTest(path: string): boolean {
+  return /(^|\/)test\/integration\/host\//.test(path);
+}
+
+interface TreeState {
+  readonly head: string;
+  readonly changes: readonly string[];
+}
+
+/** The step `clean`, from the state read at the start and at the end of the run. */
+function cleanResult(start: TreeState, end: TreeState): StepResult {
+  const short = (head: string): string => head.slice(0, 12);
+  const moved = end.changes.length > 0 && end.changes.join("\n") !== start.changes.join("\n");
+  const problems = [
+    ...(start.changes.length === 0 ? [] : [`uncommitted changes: ${String(start.changes.length)} paths`]),
+    ...(start.head === end.head ? [] : [`HEAD moved during the run: ${short(start.head)} to ${short(end.head)}`]),
+    ...(moved ? [`uncommitted changes at the end of the run: ${String(end.changes.length)} paths`] : []),
+  ];
+  return problems.length === 0 ? outcome("clean", "pass", "no uncommitted change") : outcome("clean", "fail", problems.join("; "));
+}
+
+/** How many repeated runs go at one time, from VITEST_MAX_WORKERS. */
+function repeatedRunsAtOnce(workers: string | undefined): number {
+  const count = /^\d+$/.test(workers ?? "") ? Number(workers) : 0;
+  return Math.max(1, Math.min(count, REPEATED_RUNS_AT_ONCE));
+}
+
+/** The report lines of the integration test files over the limit, from the output of each full test run. */
+function slowFileLines(outputs: readonly string[]): string[] {
+  const slowest = new Map<string, number>();
+  for (const output of outputs) {
+    const sums = new Map<string, number>();
+    for (const line of stripVTControlCharacters(output).split("\n")) {
+      const [, file, ms] = /^\s*[^\w\s]\s+(\S+) > .* (\d+)ms\s*$/.exec(line) ?? [];
+      if (file !== undefined && isIntegration(file)) sums.set(file, (sums.get(file) ?? 0) + Number(ms));
+    }
+    for (const [file, sum] of sums) slowest.set(file, Math.max(sum, slowest.get(file) ?? 0));
+  }
+  return [...slowest]
+    .filter(([, ms]) => ms > SLOW_FILE_SECONDS * 1000)
+    .map(([file, ms]) => `preflight: slow test file: ${file}: ${String(Math.ceil(ms / 1000))} s of tests (over ${String(SLOW_FILE_SECONDS)} s)`);
 }
 
 function outcome(name: string, status: StepStatus, detail: string): StepResult {
@@ -113,6 +165,35 @@ interface Output {
   readonly stdout: string;
 }
 
+interface Heard extends Output {
+  /** Both streams, in the order of arrival. */
+  readonly text: string;
+}
+
+/** Writes on stderr and waits until it is written, so that a later child does not write before it. */
+function say(text: string): Promise<void> {
+  return new Promise((resolve) => {
+    process.stderr.write(text, () => { resolve(); });
+  });
+}
+
+/** Runs every item, at most `atOnce` at one time; the results are in the order of the items. */
+async function inPool<Item, Result>(items: readonly Item[], atOnce: number, run: (item: Item) => Promise<Result>): Promise<Result[]> {
+  const results: Result[] = [];
+  const queue = items.entries();
+  const worker = async (): Promise<void> => {
+    for (const [index, item] of queue) results[index] = await run(item);
+  };
+  await Promise.all(Array.from({ length: atOnce }, worker));
+  return results;
+}
+
+function macosResult({ status, text }: Heard): StepResult {
+  if (status !== 0) return outcome("test-macos", "fail", `pnpm test:macos exit ${String(status)}`);
+  const counts = testCounts(text);
+  return counts === undefined ? outcome("test-macos", "fail", "pnpm test:macos exit 0, but no test passed") : outcome("test-macos", "pass", fullMacosDetail(counts));
+}
+
 class Checks {
   readonly root: string;
 
@@ -131,18 +212,25 @@ class Checks {
     return result.status ?? -1;
   }
 
-  /** Runs a command with its output on stderr, and gives that output too. */
-  heard(command: string, args: readonly string[]): Promise<{ readonly status: number; readonly text: string }> {
+  /** Runs a command and keeps its output; `echo` also writes it on stderr as it comes. */
+  heard(command: string, args: readonly string[], echo: boolean): Promise<Heard> {
     return new Promise((resolve) => {
       const child = spawn(command, args, { cwd: this.root, stdio: ["ignore", "pipe", "pipe"] });
-      const chunks: Buffer[] = [];
+      const all: Buffer[] = [];
+      const out: Buffer[] = [];
       const keep = (chunk: Buffer): void => {
-        chunks.push(chunk);
-        process.stderr.write(chunk);
+        all.push(chunk);
+        if (echo) process.stderr.write(chunk);
       };
-      child.stdout.on("data", keep);
+      child.stdout.on("data", (chunk: Buffer) => {
+        out.push(chunk);
+        keep(chunk);
+      });
       child.stderr.on("data", keep);
-      const done = (status: number): void => { resolve({ status, text: Buffer.concat(chunks).toString("utf8") }); };
+      const done = (status: number): void => {
+        const result = { status, stdout: Buffer.concat(out).toString("utf8"), text: Buffer.concat(all).toString("utf8") };
+        void say("").then(() => { resolve(result); });
+      };
       child.on("error", () => { done(-1); });
       child.on("close", (status) => { done(status ?? -1); });
     });
@@ -153,11 +241,11 @@ class Checks {
     return diff.stdout.split("\0").filter((path) => path !== "");
   }
 
-  clean(): StepResult {
-    const paths = lines(this.git(["status", "--porcelain", "--untracked-files=all"]).stdout);
-    return paths.length === 0
-      ? outcome("clean", "pass", "no uncommitted change")
-      : outcome("clean", "fail", `uncommitted changes: ${String(paths.length)} paths`);
+  state(): TreeState {
+    return {
+      head: this.git(["rev-parse", "HEAD"]).stdout.trim(),
+      changes: lines(this.git(["status", "--porcelain", "--untracked-files=all"]).stdout),
+    };
   }
 
   merge(): StepResult {
@@ -219,13 +307,16 @@ class Checks {
   }
 
   script(name: string, script: string, args: readonly string[]): StepResult {
-    const status = this.command("pnpm", args);
+    return this.scriptResult(name, script, this.command("pnpm", args));
+  }
+
+  scriptResult(name: string, script: string, status: number): StepResult {
     return status === 0 ? outcome(name, "pass", `pnpm ${script} exit 0`) : outcome(name, "fail", `pnpm ${script} exit ${String(status)}`);
   }
 
   /** The security scan of the code. It is a process of its own: it goes on while the steps after its start run. */
   async sast(): Promise<StepResult> {
-    const { status } = await this.heard(process.execPath, [KERNEL_MAIN, "check", "sast"]);
+    const { status } = await this.heard(process.execPath, [KERNEL_MAIN, "check", "sast"], true);
     return outcome("sast", status === 0 ? "pass" : "fail", `fx check sast exit ${String(status)}`);
   }
 
@@ -253,7 +344,7 @@ class Checks {
   }
 
   async testSteps(platform: string, run: ReducedRun | undefined): Promise<StepResult[]> {
-    if (run === undefined) return [this.script("test-linux", "test:linux", ["test:linux"]), await this.testMacos(platform)];
+    if (run === undefined) return this.fullTestSteps(platform);
     const detail = (files: number): string => `host tests and scripts/test only, ${String(files)} files; the rest relied on the request check`;
     return [
       this.reduced(
@@ -288,15 +379,26 @@ class Checks {
     }
   }
 
-  async testMacos(platform: string): Promise<StepResult> {
-    if (platform !== "darwin") return outcome("test-macos", "skip", "not macOS");
-    const { status, text } = await this.heard("pnpm", ["test:macos"]);
-    if (status !== 0) return outcome("test-macos", "fail", `pnpm test:macos exit ${String(status)}`);
-    const counts = testCounts(text);
-    return counts === undefined ? outcome("test-macos", "fail", "pnpm test:macos exit 0, but no test passed") : outcome("test-macos", "pass", fullMacosDetail(counts));
+  async fullTestSteps(platform: string): Promise<StepResult[]> {
+    const linux = await this.heard("pnpm", ["test:linux"], true);
+    const macos = platform === "darwin" ? await this.heard("pnpm", ["test:macos"], true) : undefined;
+    for (const line of slowFileLines([linux.stdout, macos?.stdout ?? ""])) await say(`${line}\n`);
+    return [
+      this.scriptResult("test-linux", "test:linux", linux.status),
+      macos === undefined ? outcome("test-macos", "skip", "not macOS") : macosResult(macos),
+    ];
   }
 
-  flaky(platform: string): StepResult {
+  /** One run of one test file; its whole output is written under its name when it ends. */
+  async repeatedRun({ file, attempt }: { readonly file: string; readonly attempt: number }): Promise<{ readonly file: string; readonly attempt: number; readonly status: number }> {
+    const config = isIntegration(file) ? INTEGRATION : [];
+    const { status, text } = await this.heard("pnpm", ["exec", "vitest", "run", ...config, file], false);
+    const end = text === "" || text.endsWith("\n") ? "" : "\n";
+    await say(`preflight: flaky ${file} run ${String(attempt)} exit ${String(status)}\n${text}${end}`);
+    return { file, attempt, status };
+  }
+
+  async flaky(platform: string): Promise<StepResult> {
     let tests = this.changed("AMR").filter((path) => path.endsWith(".test.ts"));
     const listFile = join(this.root, "scripts", "macos-integration-tests.txt");
     if (platform !== "darwin" && existsSync(listFile)) {
@@ -304,15 +406,15 @@ class Checks {
       tests = tests.filter((path) => !macOnly.has(path));
     }
     if (tests.length === 0) return outcome("flaky", "skip", "no test file changed");
-    const failures: string[] = [];
-    for (const file of tests) {
-      const config = isIntegration(file) ? INTEGRATION : [];
-      const failed: number[] = [];
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
-        if (this.command("pnpm", ["exec", "vitest", "run", ...config, file]) !== 0) failed.push(attempt);
-      }
-      if (failed.length > 0) failures.push(`${file} failed run ${failed.join(", ")}`);
-    }
+    const jobs = tests.flatMap((file) => RUNS_OF_A_TEST_FILE.map((attempt) => ({ file, attempt })));
+    const run = (job: (typeof jobs)[number]) => this.repeatedRun(job);
+    const beside = await inPool(jobs.filter(({ file }) => !isHostTest(file)), repeatedRunsAtOnce(process.env["VITEST_MAX_WORKERS"]), run);
+    const alone = await inPool(jobs.filter(({ file }) => isHostTest(file)), 1, run);
+    const failed = [...beside, ...alone].filter(({ status }) => status !== 0);
+    const failures = tests.flatMap((file) => {
+      const attempts = failed.filter((job) => job.file === file).map((job) => job.attempt);
+      return attempts.length === 0 ? [] : [`${file} failed run ${attempts.join(", ")}`];
+    });
     return failures.length === 0 ? outcome("flaky", "pass", `${String(tests.length)} files, 3 runs each`) : outcome("flaky", "fail", failures.join("; "));
   }
 
@@ -351,7 +453,8 @@ async function main(args: readonly string[]): Promise<number> {
     return 2;
   }
   const checks = new Checks(top.stdout.trim());
-  const head = checks.git(["rev-parse", "HEAD"]).stdout.trim();
+  const start = checks.state();
+  const head = start.head;
   const baseOutput = checks.git(["rev-parse", "--verify", "--quiet", "origin/main"]);
   const base = baseOutput.status === 0 ? baseOutput.stdout.trim() : ZERO_SHA;
   const platform = process.platform;
@@ -364,8 +467,7 @@ async function main(args: readonly string[]): Promise<number> {
   process.stderr.write(typeof reuse === "string" ? `preflight: no reliance on a request check: ${reuse}\n` : `preflight: ${reliesLine(reuse.relies)}\n`);
   // Half a minute: started first, beside the light steps, and awaited before the tests, which load the machine.
   const sast = needed("sast") ? checks.sast() : outcome("sast", "skip", NOT_NEEDED);
-  const steps: StepResult[] = [
-    checks.clean(),
+  const later: StepResult[] = [
     checks.merge(),
     checks.scope(scope),
     checks.records(),
@@ -374,10 +476,13 @@ async function main(args: readonly string[]): Promise<number> {
     ...["typecheck", "lint", "unused"].map((name) => step(name, () => checks.script(name, name, [name]))),
     await sast,
     ...(typeof scope === "string" || kind === "code" ? await checks.testSteps(platform, relied?.run) : checks.documentTests(platform, scope.tests)),
-    step("flaky", () => checks.flaky(platform)),
+    needed("flaky") ? await checks.flaky(platform) : outcome("flaky", "skip", NOT_NEEDED),
     step("shellcheck", () => checks.shellcheck()),
     step("npx", () => checks.npx()),
   ];
+  const end = checks.state();
+  for (const path of end.changes) process.stderr.write(`preflight: uncommitted at the end of the run: ${path}\n`);
+  const steps = [cleanResult(start, end), ...later];
   process.stdout.write(renderBlock(head, base, platform, steps, relied?.relies));
   return resultOf(steps, platform) === "pass" ? 0 : 1;
 }
