@@ -8,11 +8,11 @@ components: [app]
 rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 ---
 ## Need
-The interface of the factory (UN-15) has no application and no way to prove a screen. This request is the second half of lot 4.2 of `03-waves.md` (4.2b): an empty application with its route table and its API client, proven in a real browser at 390, 1024 and 1440 px. REQ-089 gave the kernel what it needs for that.
+The interface of the factory (UN-15) has no application and no way to prove a screen. This request is the second half of lot 4.2 of `03-waves.md` (4.2b): an empty application with its route table and its API client, proven in a real browser at 390, 768, 1024 and 1440 px. REQ-089 gave the kernel what it needs for that.
 
 ## Scope
 - An empty application with its route table and its API client
-- Tests in a real browser at 390, 1024 and 1440 px, with no port open
+- Tests in a real browser at 390, 768, 1024 and 1440 px, with no port open
 
 ## Out of scope
 - The component library, the tokens as code, the CSS and its check: lot 4.3.
@@ -20,7 +20,7 @@ The interface of the factory (UN-15) has no application and no way to prove a sc
 
 ## Stories
 - S-1 — The application has a route table and an API client
-- S-2 — The application is proven in a real browser at three widths
+- S-2 — The application is proven in a real browser at four widths
 
 ## Notes
 **No probe**: the headless browser inside the sandbox was measured for REQ-089 before this request (`.factory/requests/REQ-089/probe.md`); part (b), which needed the packages, was measured the same day (below).

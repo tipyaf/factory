@@ -71,4 +71,6 @@ The user decided on 2026-12-30 to start all work that depends on nothing else. T
 
 **By hand in the pull request**: the rows of the runbook; `docs/kernel/secret-guard.md`; `FACTORY_ENV_FILE` with an empty file in `scripts/gate-canaries.ts` and `scripts/secret-guard-canaries.sh`, which start `fx` with the real home folder.
 
+**Forecast.** Seven stories and the gates: about 19 USD (the median story of `runs.jsonl` cost 2.22 USD). Caps: 5 a story, 40 a request. The plan keeps 6 USD a story: its row for this lot, 42 of build and 2 of gates, is above the cap of a request.
+
 **Second reading**: one red team (Opus, 2026-12-30) on this request and REQ-088 together. Its findings are applied here. A second reader (Opus, the same day) read the corrections of its 2 blockers and 12 majors; one point of theirs concerned this request (a unit criterion missing in S-3, S-5 and S-6) and is applied; nobody read it again. The two points of checkpoint A3 on the folders (S-7, and the folders of the tools in S-1) came after, and no second reader has read them.

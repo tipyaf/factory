@@ -449,7 +449,7 @@ lots:
     requests: [REQ-090]
     depends_on: ["4.2a"]
     estimate: { build_usd: 12, gates_usd: 2 }
-    summary: "An empty application with its route table and API client, proven in a real browser at 390, 1024 and 1440 px (UN-15). By hand before: the packages, the browser, the package of the application and the settings for `.tsx`; the packages follow the library study of lot 4.0"
+    summary: "An empty application with its route table and API client, proven in a real browser at 390, 768, 1024 and 1440 px (UN-15). By hand before: the packages, the browser, the package of the application and the settings for `.tsx`; the packages follow the library study of lot 4.0"
   - id: "4.5a"
     wave: W4
     requests: [REQ-087]

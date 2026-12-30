@@ -24,7 +24,7 @@ ADR-0051 lists 11 components without separating these classes. Several of them k
    4. if one view needs it, it is a local composition;
    5. if its properties need a word of the factory (request, question, decision, stage), it is a shared composition;
    6. if it holds atoms only, does one thing and a place is free, it is a molecule;
-   7. it enters only when finished: tokens only, both themes, French and English, every state, keyboard, 390, 1024 and 1440 px, guideline written.
+   7. it enters only when finished: tokens only, both themes, French and English, every state, keyboard, 390, 768, 1024 and 1440 px, guideline written.
 4. **Exit rule.** At each close-out, a piece that no view uses is removed, and a molecule that one view uses moves to the application.
 5. **The application has no CSS**: no style file, no `style`, no `className`. Layout pieces are therefore part of the library. The application imports neither `react-aria-components` nor `@codemirror/*`.
 6. **A script checks** the class of each piece against its imports, the limit, the imports of the application, the absence of style, the number of views that use each piece, and the factory words in property names. The reviewer checks the need, the duplicates and the single responsibility.

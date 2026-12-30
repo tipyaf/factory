@@ -111,7 +111,7 @@ Ask in this order; stop at the first answer that ends the list.
 | 4 | Do two or more views need it? | **Local composition**, in the application | Go on | The user's decision ("one screen") |
 | 5 | Can its properties be described without any word of the factory? | **Shared composition**, in the application | Go on | GOV.UK (versatile) |
 | 6 | Does it hold atoms only, do one thing, and is one of the ten places free? | Simplify, merge, or keep it in the application | **Molecule**: go to 7 | Atomic Design, section 4 |
-| 7 | Is it finished: tokens only, light and dark, French and English, every state, keyboard, 390, 1024 and 1440 px, guideline written? | It does not enter yet | It enters, with its line in the index | Carbon (checklist), GOV.UK (usable, consistent) |
+| 7 | Is it finished: tokens only, light and dark, French and English, every state, keyboard, 390, 768, 1024 and 1440 px, guideline written? | It does not enter yet | It enters, with its line in the index | Carbon (checklist), GOV.UK (usable, consistent) |
 
 No source gives a number of screens for question 4: GOV.UK and Carbon say "many". Two is the direct result of the user's decision, since one screen means the application.
 

@@ -66,6 +66,8 @@ SEC-134, the other parts: no operational log is kept today (`core serve` writes 
 
 **Order.** After REQ-087. S-5 changes `packages/core/src/cli/service.ts` and `rules/service.ts`, as REQ-084 S-2 and REQ-085 S-6 do: both are W3 and are merged first.
 
+**Forecast.** Five stories and the gates: about 14 USD (the median story of `runs.jsonl` cost 2.22 USD). Caps: 5 a story, 40 a request. The plan keeps 6 USD a story (30 of build, 2 of gates).
+
 **Second reading**: one red team (Opus, 2026-12-30) on REQ-087 and this request together. Its findings are applied here. A second reader (Opus, the same day) read the corrections of its 2 blockers and 12 majors, and found 8 more points, which are applied too; nobody read these last ones again.
 
 **Points for the user**, which hold back no story: where the backups go (another disk, or a synchronised folder), and which password manager keeps the private key.
