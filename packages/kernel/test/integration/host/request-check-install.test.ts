@@ -58,13 +58,13 @@ describe("REQ-026/S-4 the install check runs in the sandbox on the user's store"
     config = readLoopConfig(await readFile(join(repoRoot, ".factory", "project.yaml"), "utf8"));
     process.env["HOME"] = home;
     process.env["npm_config_store_dir"] = store.stdout.trim();
-  }, 120_000);
+  });
 
   afterAll(async () => {
     restore("HOME", saved.HOME);
     restore("npm_config_store_dir", saved.npm_config_store_dir);
     for (const dir of [home, outside, worktree]) if (dir !== "") await rm(dir, { recursive: true, force: true });
-  }, 120_000);
+  });
 
   it("REQ-026/S-4/AC-1 a postinstall script can neither read the home folder nor write outside the worktree", async () => {
     const manifest = JSON.parse(packageJson) as { scripts: Record<string, string> };
@@ -76,7 +76,7 @@ describe("REQ-026/S-4 the install check runs in the sandbox on the user's store"
     expect(await readFile(join(worktree, "ran.txt"), "utf8").catch(() => ""), checks.map((check) => check.output).join("\n")).toBe("postinstall-ran\n");
     expect(await stat(join(outside, "planted")).then(() => true, () => false)).toBe(false);
     expect(await readFile(join(worktree, "leak.txt"), "utf8").catch(() => "")).not.toContain(canary);
-  }, 600_000);
+  });
 
   // The clone of the store's files is APFS': on Linux pnpm may hard-link or copy them instead.
   describe.runIf(process.platform === "darwin")("on macOS", () => {
@@ -86,6 +86,6 @@ describe("REQ-026/S-4 the install check runs in the sandbox on the user's store"
       expect(checks.length).toBeGreaterThan(0);
       for (const check of checks) expect(check.ok, check.output).toBe(true);
       expect((await stat(join(worktree, YAML_FILE))).nlink).toBe(1);
-    }, 600_000);
+    });
   });
 });

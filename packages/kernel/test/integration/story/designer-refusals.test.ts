@@ -140,11 +140,11 @@ async function eachRefusal(refusals: readonly Refusal[]): Promise<void> {
 describe("REQ-032/S-5 an invalid output, a stray write or a touched request copies nothing", () => {
   it("REQ-032/S-5/AC-4 an invalid dossier or checklist copies nothing, records its problems and removes the worktree", async () => {
     await eachRefusal(INVALID_OUTPUTS);
-  }, 300_000);
+  });
 
   it("REQ-032/S-5/AC-4 a stray write, touched answers, a touched request or a reworded answered question copies nothing", async () => {
     await eachRefusal(TOUCHED);
-  }, 300_000);
+  });
   it("REQ-032/S-5/AC-4 a reworded answered question is refused when the main checkout's Q-1 holds a line that is not a field or its Question field in another form", async () => {
     // The checker reads `Question : X` and an indented `Question: X` as the Question field (MEDIUM-1 of the PR #166 verify).
     const forms = [
@@ -174,5 +174,5 @@ describe("REQ-032/S-5 an invalid output, a stray write or a touched request copi
         main,
       );
     }
-  }, 300_000);
+  });
 });

@@ -620,7 +620,7 @@ describe("fx request pr when GitHub already has a pull request", () => {
     });
   });
 
-  it("REQ-074/S-8/AC-5 one that stays at another head, and two, are refused with their URLs and record nothing", { timeout: 120_000 }, async () => {
+  it("REQ-074/S-8/AC-5 one that stays at another head, and two, are refused with their URLs and record nothing", async () => {
     const third = "https://example.test/pr/3";
     const cases = [
       { what: "another head", make: (older: string) => [pull(older, { late: 1000 })], urls: [OTHER_URL] },

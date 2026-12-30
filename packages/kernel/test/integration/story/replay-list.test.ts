@@ -46,7 +46,7 @@ describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the r
       expect(await readFile(join(worktree, LIST), "utf8")).toContain(ROUND_TEST);
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
-  }, 300_000);
+  });
 
   it("REQ-049/S-4/AC-2 a list committed as a link to a story worktree file does not rewrite that file", async () => {
     await withStoryRepo(async (repo) => {
@@ -56,7 +56,7 @@ describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the r
       expect(await readFile(join(worktree, MATH_FILE), "utf8")).toBe(MATH_GOOD);
       expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
-  }, 300_000);
+  });
 
   it("REQ-049/S-4/AC-2 a list committed as a link to a file outside both trees does not truncate that file", async () => {
     const outside = await mkdtemp(join(tmpdir(), "replay-list-victim-"));
@@ -73,5 +73,5 @@ describe("REQ-049/S-4 a proof replay drops the macOS list entries of tests the r
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
-  }, 300_000);
+  });
 });

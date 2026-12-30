@@ -197,7 +197,7 @@ describe("REQ-076/S-5 fx gate specs on a Need judged before the planner", () => 
       expect(prompts[0]).not.toContain(needRule);
       expect(prompts[1]).toContain(needRule);
     });
-  }, 120_000);
+  });
 
   it("REQ-076/S-5/AC-4 the verdict of a run that did not end does not pass the Need", async () => {
     await withPlannerRepo(async ({ parent, root }) => {

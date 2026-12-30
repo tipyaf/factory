@@ -108,5 +108,5 @@ describe("REQ-030/S-5 a link, a changed request or a link at the destination cop
         if (item.request !== undefined) await writeFile(join(repo.root, REQUEST), REQUEST_TEXT);
       }
     });
-  }, 300_000);
+  });
 });

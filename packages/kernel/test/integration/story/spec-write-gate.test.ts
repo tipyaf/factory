@@ -122,7 +122,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       expect(amendment["target"]).toBe("REQ-010");
       expect(amendment["reason"]).toBe("specs written by the spec writer");
     });
-  }, 300_000);
+  });
 
   it("REQ-028/S-6/AC-1 the amended line counts the amendment's files, not the copied ones", async () => {
     await withSpecRepo(async (repo) => {
@@ -139,7 +139,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       expect(files).toContain(".factory/requests/REQ-010/notes.md");
       expect(printed, JSON.stringify(files)).toContain(`amended REQ-010: ${String(files.length)} files, re-gated`);
     });
-  }, 300_000);
+  });
 
   it("REQ-028/S-6/AC-2 --no-gate stops after the copy: no gate, no record, no branch", async () => {
     await withSpecRepo(async (repo) => {
@@ -162,7 +162,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       await expectFilesInMainCheckout(repo.root);
       await expectUncommitted(repo.root);
     });
-  }, 300_000);
+  });
 
   it("REQ-028/S-6/AC-2 fx spec write with no argument is wrong usage naming --no-gate", async () => {
     await withSpecRepo(async (repo) => {
@@ -170,7 +170,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       expect(result.code, output(result)).toBe(2);
       expect(result.stderr).toContain("fx spec write <REQ-nnn> [--no-gate]");
     });
-  }, 120_000);
+  });
 
   it("REQ-028/S-6/AC-3 a failing story gate leaves the files uncommitted and says what to do", async () => {
     await withSpecRepo(async (repo) => {
@@ -207,7 +207,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       const refused = problems.find((problem) => problem.code === "VERIFIER_REFUSED");
       expect(refused?.message, JSON.stringify(problems)).toContain(REFUSAL_REASON);
     });
-  }, 300_000);
+  });
 
   it("REQ-028/S-6/AC-4 --json prints the request, the written paths, one entry per gate and no problem", async () => {
     await withSpecRepo(async (repo) => {
@@ -223,7 +223,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       ]);
       for (const gate of gates) expect(Object.keys(gate).sort()).toEqual(["problems", "result", "target"]);
     });
-  }, 300_000);
+  });
 
   it("REQ-028/S-6/AC-4 --no-gate --json prints the same document with no gate", async () => {
     await withSpecRepo(async (repo) => {
@@ -233,7 +233,7 @@ describe("REQ-028/S-6 fx spec write gates what it wrote", () => {
       expect(document["gates"]).toEqual([]);
       expect(await jsonLines(repo.root, GATES)).toEqual([]);
     });
-  }, 300_000);
+  });
 });
 
 /** One JSON document of `fx spec write`: S-5's refusal off macOS, six written paths and no problem on it. */

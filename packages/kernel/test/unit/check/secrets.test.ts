@@ -109,7 +109,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       for (const password of [quotedPassword, "hunter22"]) expect(masked).not.toContain(password);
     }
     // Each fingerprint is slow on purpose, and this test needs about 40 of them.
-  }, 30_000);
+  });
 
   it("REQ-057/S-1/AC-1 finds a known value once, as its variable, and in its JSON-escaped form", () => {
     const quoted = ["quoted", "value-of-a-token"].join('"');
@@ -167,7 +167,7 @@ describe("REQ-057/S-1 what a secret is", () => {
       findSecrets([input("a.txt", text)], rulesOf());
       expect.soft(performance.now() - start, text.slice(0, 120)).toBeLessThan(3_000);
     }
-  }, 120_000);
+  });
 
   it("REQ-057/S-1/AC-1 the allow file covers a live pattern match only, never a known value or an expired entry", () => {
     const allowText = allowFile([

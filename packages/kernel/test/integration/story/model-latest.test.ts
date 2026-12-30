@@ -208,7 +208,7 @@ describe("REQ-052/S-1 the gate's verifier runs on the exact model ID", () => {
 describe("REQ-052/S-1 the architect, planner, designer and spec writer stages", () => {
   it("REQ-052/S-1/AC-6 each stage refuses a bad model and starts no agent", async () => {
     await expectStagesRefuse([["model: opus@5", "AGENT_MODEL_INVALID"]]);
-  }, 300_000);
+  });
 
   it("REQ-052/S-1/AC-6 a stage starts its agent with the exact ID", async () => {
     await ARCHITECT.withRepo(async (repo) => {
@@ -225,5 +225,5 @@ describe("REQ-052/S-1 the architect, planner, designer and spec writer stages", 
       [`model: ${OPUS_5_5}, effort: extreme`, "AGENT_EFFORT_INVALID"],
       [`model: ${OPUS_5_5}, cache_ttl: 2d`, "AGENT_CACHE_TTL_INVALID"],
     ]);
-  }, 300_000);
+  });
 });

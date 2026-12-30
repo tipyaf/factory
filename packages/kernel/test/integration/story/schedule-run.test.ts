@@ -521,7 +521,7 @@ describe("runSchedule: a bug in doubt", () => {
       expect(second.outcome).toBe("refused");
       expect(codes(second.problems)).toEqual(["SCHEDULE_QUESTION"]);
     });
-  }, 90_000);
+  });
 
   it("REQ-066/S-3/AC-5 a bug written by hand is asked about once, starts nothing, and goes on after the answer", async () => {
     await withRunRepo(async ({ root }) => {
@@ -553,7 +553,7 @@ describe("runSchedule: a bug in doubt", () => {
       expect(plan).toContain("REQ-011 breakdown start -> fx spec breakdown REQ-011");
       expect(plan).not.toContain("blocked");
     });
-  }, 60_000);
+  });
 });
 
 /** The reasons of the `schedule_ended` records, in file order. */
@@ -1022,7 +1022,7 @@ describe("runSchedule: main changed a file of a request that is not merged", () 
     });
   });
 
-  it("REQ-074/S-8/AC-3 the real command ends done for a file of the footprint or of .github, not for another, and blocks on a conflict", { timeout: 120_000 }, async () => {
+  it("REQ-074/S-8/AC-3 the real command ends done for a file of the footprint or of .github, not for another, and blocks on a conflict", async () => {
     for (const path of [MATH_FILE, ".github/workflows/ci.yml"]) {
       await withRunRepo(async ({ root }) => {
         await age(root, GATES);

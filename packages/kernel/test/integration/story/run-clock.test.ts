@@ -73,7 +73,7 @@ describe("REQ-006/S-1 each record carries the time it is written", () => {
       expect(green < buildAt).toBe(true);
       expect(buildAt < landed).toBe(true);
     });
-  }, 240_000);
+  });
 
   it("REQ-006/S-1/AC-2 a defect takes its own time", async () => {
     const project = PROJECT_FILES[".factory/project.yaml"]?.replace("max_green_runs: 3", "max_green_runs: 2") ?? "";
@@ -90,5 +90,5 @@ describe("REQ-006/S-1 each record carries the time it is written", () => {
       },
       { ".factory/project.yaml": project },
     );
-  }, 240_000);
+  });
 });

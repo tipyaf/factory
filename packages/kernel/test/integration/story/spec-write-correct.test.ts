@@ -79,7 +79,7 @@ describe("REQ-076/S-3 a correction changes only what it may", () => {
       expect(recordedProblems(first ?? {}).map((item) => item.code)).toContain("SPEC_WRITE_NOTES");
       await expectCleanedUp(repo);
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-3/AC-3 a run that changes a passed story, or removes a story, copies nothing", async () => {
     await withSpecRepo(async (repo) => {
@@ -118,7 +118,7 @@ describe("REQ-076/S-3 a correction changes only what it may", () => {
       expect(run.result.code, output(run.result)).toBe(1);
       await expectCleanedUp(repo);
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-3/AC-3 after a refused scope-covered a story that passed may change", async () => {
     await withSpecRepo(async (repo) => {
@@ -141,7 +141,7 @@ describe("REQ-076/S-3 a correction changes only what it may", () => {
       expect(await stepsNamed(repo.root, "spec_correction")).toHaveLength(1);
       expect(await branches(repo.root)).toContain(INTEGRATION);
     });
-  }, 300_000);
+  });
 });
 
 describe("REQ-076/S-3 the gate refuses and the next round passes", () => {
@@ -180,7 +180,7 @@ describe("REQ-076/S-3 the gate refuses and the next round passes", () => {
       expect(status.stdout, output(status)).toMatch(/^specs: pass /m);
       expect(await branches(repo.root)).toContain(INTEGRATION);
     });
-  }, 300_000);
+  });
 
   it("REQ-076/S-3/AC-4 a run refused by the usage limit or a cost cap is no refusal of the specs and starts no round", async () => {
     // A writer run the usage limit refused.
@@ -213,7 +213,7 @@ describe("REQ-076/S-3 the gate refuses and the next round passes", () => {
       expect(await stepsNamed(repo.root, "paused")).toEqual([]);
       expect(await exists(join(repo.root, S1))).toBe(false);
     });
-  }, 300_000);
+  });
 });
 
 /** The command ends with `code` after `prompts` agent runs, and no correction round. */

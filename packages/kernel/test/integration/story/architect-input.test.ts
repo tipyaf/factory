@@ -104,7 +104,7 @@ describe("REQ-030/S-5 the platform is asked before the input, and an unfit input
       await expectNothingStarted(repo, fake, result, folder, 1);
       expect(result.problems.map((item) => item.code), input.name).not.toContain(input.code);
     });
-  }, 120_000);
+  });
 
   it("REQ-030/S-5/AC-7 without the option the input's problem on darwin, the platform refusal elsewhere", async () => {
     await eachInput(async (repo, fake, input, folder) => {
@@ -115,5 +115,5 @@ describe("REQ-030/S-5 the platform is asked before the input, and an unfit input
       } else expectPlatformProblem(result);
       await expectNothingStarted(repo, fake, result, folder, 1);
     });
-  }, 120_000);
+  });
 });
