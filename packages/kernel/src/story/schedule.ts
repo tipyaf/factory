@@ -211,7 +211,7 @@ function stageStates(request: string, facts: Facts): { states: Record<ScheduleSt
 }
 
 function makeUnit(request: string, stage: ScheduleStage, argv: readonly string[]): Unit {
-  return { request, stage, argv, exclusive: stage !== "build" && stage !== "acceptance" };
+  return { request, stage, argv, exclusive: false };
 }
 
 function failedTarget(request: string, stage: ScheduleStage, facts: Facts): string {

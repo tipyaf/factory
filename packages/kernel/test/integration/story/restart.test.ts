@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ofStep } from "../../support/adopt-state.ts";
 import { INTEGRATION, moveIntegration, RESTART_ARGS, RESTART_REASON } from "../../support/integration-commit.ts";
+import { duringListLockWait } from "../../support/list-lock.ts";
 import {
   ACTOR_MISSING,
   appendLine,
@@ -354,6 +355,68 @@ describe("REQ-078/S-1 fx story restart keeps a commit made on no branch", () => 
       expect(result.stdout).toContain(story.headTag);
       await expectBothKept(repo, story);
       expect(await ofStep(repo.root, "restarted")).toHaveLength(1);
+    });
+  });
+});
+
+describe("REQ-083/S-3 fx story restart loses nothing made while it waits for the lock of the list of worktrees", () => {
+  const commit = async (worktree: string): Promise<void> => {
+    await git(["commit", "-q", "--allow-empty", "-m", "docs: made meanwhile"], worktree);
+  };
+  const cases: Readonly<Record<string, { readonly detached?: boolean; readonly make: (worktree: string) => Promise<void> }>> = {
+    "an uncommitted file": { make: (worktree) => writeFile(join(worktree, "notes.txt"), "mine\n") },
+    "a commit on the story branch": { make: commit },
+    "a commit on a detached HEAD": { make: async (worktree) => { await git(["checkout", "-q", "--detach"], worktree); await commit(worktree); } },
+    "a second commit on a detached HEAD": { detached: true, make: commit },
+  };
+
+  for (const [what, { detached, make }] of Object.entries(cases)) {
+    it(`REQ-083/S-3/AC-3 keeps ${what} and removes neither the worktree nor the branch`, async () => {
+      await withStoryRepo(async (repo) => {
+        const worktree = detached === true ? (await detachedStory(repo), worktreeOf(repo)) : await redDone(repo);
+        if (detached !== true) await moveIntegration(repo.root);
+        const tip = await git(["rev-parse", STORY_BRANCH], repo.root);
+        let after = { head: "", tip: "", status: "" };
+        const read = async (): Promise<typeof after> => ({
+          head: await git(["rev-parse", "HEAD"], worktree),
+          tip: await git(["rev-parse", STORY_BRANCH], repo.root),
+          status: await git(["status", "--porcelain", "--untracked-files=all"], worktree),
+        });
+
+        const result = await duringListLockWait(repo.root, () => fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" }), async () => {
+          await make(worktree);
+          after = await read();
+        });
+        expect(result.code, result.stdout + result.stderr).toBe(1);
+        expect(result.stdout + result.stderr).toContain("RESTART_GIT_FAILED");
+        expect(await exists(worktree)).toBe(true);
+        expect(await read()).toEqual(after);
+        expect(await git(["rev-parse", `backup/REQ-010-S-1-${tip.slice(0, 7)}`], repo.root)).toBe(tip);
+      });
+    });
+  }
+});
+
+describe("REQ-083/S-3 fx story restart removes nothing when git cannot tell what the worktree holds", () => {
+  it("REQ-083/S-3/AC-3 a git status that fails stops the restart, at its first look and under the lock", async () => {
+    await withStoryRepo(async (repo) => {
+      const worktree = await redDone(repo);
+      await moveIntegration(repo.root);
+      const index = await git(["rev-parse", "--path-format=absolute", "--git-path", "index"], worktree);
+      const sound = await readFile(index);
+      const spoil = (): Promise<void> => writeFile(index, "no index");
+
+      await spoil();
+      const first = await refused(repo);
+      expect(first.code, first.output).toBe(1);
+      expect(first.output).toContain("RESTART_GIT_FAILED git status failed");
+
+      await writeFile(index, sound);
+      const second = await duringListLockWait(repo.root, () => fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" }), spoil);
+      expect(second.code, second.stdout + second.stderr).toBe(1);
+      expect(second.stdout + second.stderr).toContain("RESTART_GIT_FAILED git status failed");
+      expect(await exists(worktree)).toBe(true);
+      expect(await branchTip(repo.root)).toBeDefined();
     });
   });
 });

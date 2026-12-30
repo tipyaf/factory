@@ -129,7 +129,7 @@ describe("REQ-033/S-2 the standing of a request", () => {
     );
     expect(result.states.design).toBe("done");
     expect(result.current).toBe("breakdown");
-    expect(result.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ, "--ask"], true));
+    expect(result.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ, "--ask"], false));
     expect(result.wait).toBeNull();
   });
 
@@ -170,7 +170,7 @@ describe("REQ-033/S-2 the standing of a request", () => {
       architecture: "later stages have evidence",
     });
     expect(result.current).toBe("specs");
-    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], false));
     expect(result.wait).toBeNull();
   });
 });
@@ -194,7 +194,7 @@ describe("REQ-033/S-2 stages made stale by fx spec write alone", () => {
       architecture: "later stages have evidence",
     });
     expect(result.current).toBe("specs");
-    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], false));
     expect(result.wait).toBeNull();
   });
 
@@ -217,7 +217,7 @@ describe("REQ-033/S-2 stages made stale by fx spec write alone", () => {
     expect(result.states.architecture).toBe("stale");
     expect(result.reasons).toStrictEqual({});
     expect(result.current).toBe("design");
-    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], true));
+    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], false));
     expect(result.wait).toBeNull();
   });
 });
@@ -227,7 +227,7 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
     const result = standing(REQ, beforeSpecsDone());
     expect(result.states.specs).toBe("open");
     expect(result.current).toBe("specs");
-    expect(result.unit).toStrictEqual(unit("specs", ["spec", "write", REQ, "--ask"], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["spec", "write", REQ, "--ask"], false));
     expect(result.wait).toBeNull();
   });
 
@@ -240,7 +240,7 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
     );
     expect(result.states.specs).toBe("stale");
     expect(result.current).toBe("specs");
-    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-2"], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-2"], false));
     expect(result.wait).toBeNull();
   });
 
@@ -251,7 +251,7 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
         stories: [story("S-10", none), story("S-9", storyStale("S-9")), story("S-1", passing)],
       }),
     );
-    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-9"], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-9"], false));
   });
 
   it("REQ-033/S-2/AC-3 a failed story beats a stale one and waits", () => {
@@ -284,7 +284,7 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
         stories: [story("S-3", none), story("notes", none), story("S-2", storyStale("S-2"))],
       }),
     );
-    expect(sorted.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-2"], true));
+    expect(sorted.unit).toStrictEqual(unit("specs", ["gate", "specs", "REQ-010/S-2"], false));
   });
 
   it("REQ-033/S-2/AC-3 compares story numbers above 2^53 exactly", () => {
@@ -295,7 +295,7 @@ describe("REQ-033/S-2 the specs stage and its stories", () => {
       }),
     );
     expect(result.unit).toStrictEqual(
-      unit("specs", ["gate", "specs", "REQ-010/S-9007199254740992"], true),
+      unit("specs", ["gate", "specs", "REQ-010/S-9007199254740992"], false),
     );
   });
 });
@@ -315,7 +315,7 @@ describe("REQ-033/S-2 the request's own specs gate", () => {
   it("REQ-033/S-2/AC-4 a stale request gate is gated again", () => {
     const result = standing(REQ, allPassing(stale()));
     expect(result.states.specs).toBe("stale");
-    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], false));
     expect(result.wait).toBeNull();
   });
 
@@ -323,7 +323,7 @@ describe("REQ-033/S-2 the request's own specs gate", () => {
     const result = standing(REQ, allPassing(none));
     expect(result.states.specs).toBe("open");
     expect(result.current).toBe("specs");
-    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], true));
+    expect(result.unit).toStrictEqual(unit("specs", ["gate", "specs", REQ], false));
   });
 
   it("REQ-033/S-2/AC-4 a passing request gate makes specs done", () => {
@@ -393,7 +393,7 @@ describe("REQ-033/S-2 the build, the acceptance and the pull request", () => {
     );
     expect(result.states.acceptance).toBe("done");
     expect(result.current).toBe("pr");
-    expect(result.unit).toStrictEqual(unit("pr", ["request", "pr", REQ], true));
+    expect(result.unit).toStrictEqual(unit("pr", ["request", "pr", REQ], false));
     expect(result.wait).toBeNull();
   });
 
@@ -418,6 +418,21 @@ describe("REQ-033/S-2 the build, the acceptance and the pull request", () => {
       unit: null,
       wait: { kind: "merge" },
     });
+  });
+});
+
+describe("REQ-083/S-3 the stages that run beside others", () => {
+  it("REQ-083/S-3/AC-1 the unit of design, breakdown, architecture, specs and pr is not exclusive", () => {
+    const landed = [story("S-1", passing, true)];
+    const next: Readonly<Record<string, Facts>> = {
+      design: facts({ outputs: { dossier: true } }),
+      breakdown: facts({ gates: { design: passing }, designValidated: true, outputs: { dossier: true } }),
+      architecture: facts({ gates: { design: passing, breakdown: passing }, designValidated: true, outputs: { dossier: true, breakdown: true } }),
+      specs: beforeSpecsDone(),
+      pr: beforeBuildDone({ gates: { acceptance: passing }, stories: landed }),
+    };
+    const units = Object.values(next).map((item) => standing(REQ, item).unit);
+    expect(units.map((item) => [item?.stage, item?.exclusive])).toEqual(Object.keys(next).map((stage) => [stage, false]));
   });
 });
 
@@ -474,7 +489,7 @@ describe("REQ-033/S-2 only a change of request.md alone is ignored", () => {
     expect(result.states.design).toBe("stale");
     expect(result.reasons).not.toHaveProperty("design");
     expect(result.current).toBe("design");
-    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], true));
+    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], false));
     expect(result.wait).toBeNull();
   });
 
@@ -483,7 +498,7 @@ describe("REQ-033/S-2 only a change of request.md alone is ignored", () => {
     expect(result.states.design).toBe("stale");
     expect(result.reasons).not.toHaveProperty("design");
     expect(result.current).toBe("design");
-    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], true));
+    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], false));
     expect(result.wait).toBeNull();
   });
 
@@ -492,7 +507,7 @@ describe("REQ-033/S-2 only a change of request.md alone is ignored", () => {
     expect(result.states.design).toBe("open");
     expect(result.reasons).not.toHaveProperty("design");
     expect(result.current).toBe("design");
-    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], true));
+    expect(result.unit).toStrictEqual(unit("design", ["gate", "design", REQ], false));
   });
 
   it("REQ-033/S-2/AC-7 an edited breakdown.md is gated again by architecture, not skipped", () => {
@@ -514,7 +529,7 @@ describe("REQ-033/S-2 only a change of request.md alone is ignored", () => {
     expect(result.states.architecture).toBe("stale");
     expect(result.reasons).not.toHaveProperty("architecture");
     expect(result.current).toBe("architecture");
-    expect(result.unit).toStrictEqual(unit("architecture", ["gate", "architecture", REQ], true));
+    expect(result.unit).toStrictEqual(unit("architecture", ["gate", "architecture", REQ], false));
   });
 });
 
@@ -534,7 +549,7 @@ describe("REQ-066/S-3 the design stage of a bug", () => {
     expect(skipped.states.design).toBe("skipped");
     expect(skipped.reasons).toStrictEqual({ design: reason });
     expect(skipped.current).toBe("breakdown");
-    expect(skipped.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ, "--ask"], true));
+    expect(skipped.unit).toStrictEqual(unit("breakdown", ["spec", "breakdown", REQ, "--ask"], false));
 
     for (const [screen, what] of [[ask, "screen answer"], [design, "design session"]] as const) {
       const result = standing(REQ, bugFacts(screen));

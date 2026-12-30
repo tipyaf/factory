@@ -1,5 +1,6 @@
 import { problem } from "../spec/common.ts";
 import { parseSpecText, type Problem } from "../spec/read.ts";
+import { isTorn } from "./record-lines.ts";
 import { currentReview } from "./review.ts";
 import type { StepRecord } from "./steps.ts";
 
@@ -135,6 +136,17 @@ export function supersededReviews(input: SupersededInput): StepRecord[] {
     records.push({ at: input.at, level: input.level, target, step: "review_superseded", source: "amend", reason: input.reason.trim(), reviewAt: review.at });
   }
   return records;
+}
+
+/** A record file as appending `records` to `before` leaves it: a torn last line is set aside. Pure. */
+export function withRecords(before: Buffer | undefined, records: readonly unknown[]): Buffer {
+  const content = before ?? Buffer.alloc(0);
+  if (records.length === 0) return content;
+  const start = content.lastIndexOf("\n") + 1;
+  const tail = content.subarray(start).toString("utf8");
+  const kept = isTorn(tail) ? content.subarray(0, start) : content;
+  const newline = tail === "" || isTorn(tail) ? "" : "\n";
+  return Buffer.concat([kept, Buffer.from(newline + records.map((record) => `${JSON.stringify(record)}\n`).join(""))]);
 }
 
 interface Section {

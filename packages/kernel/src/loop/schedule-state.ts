@@ -15,7 +15,7 @@ import { designReadiness } from "../story/design.ts";
 import { gateFact, standing, type Facts, type GateFact, type Standing, type StoryFact } from "../story/schedule.ts";
 import type { ScheduleProblem } from "../story/schedule-format.ts";
 import type { StepRecord } from "../story/steps.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git } from "../git/git.ts";
 import { parseSpecText } from "../spec/read.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { footprintOf, parallelGroups } from "../story/footprint.ts";
@@ -36,7 +36,7 @@ import {
 } from "../story/schedule-world.ts";
 import type { AmendStory } from "../story/amend.ts";
 import { AMENDMENTS_FILE, requestStories } from "./amend.ts";
-import { sameHeads } from "./state-commit.ts";
+import { sameHeads, walkSameHeads } from "./state-commit.ts";
 
 export interface StandingRead {
   readonly standing: Standing | undefined;
@@ -147,6 +147,7 @@ function landedFacts(request: string, stories: readonly string[], steps: readonl
     sources: [{ name: "working tree", main: false, steps, runs: [], gates }],
     branches: {},
     reviews: [],
+    ahead: [],
   };
   const status = requestStatus(facts, request);
   const url = (status as { readonly url?: unknown }).url;
@@ -284,15 +285,17 @@ async function readStoryFiles(root: string, request: string, ids: readonly strin
   return stories;
 }
 
-async function branchStateOf(root: string, request: string, main: string): Promise<DeliveredInput["branch"]> {
-  const ref = `refs/heads/fx/${request}/integration`;
-  if ((await git(["rev-parse", "--verify", "--quiet", ref], root)).code !== 0) return "absent";
-  const merged = async (commit: string): Promise<boolean> => (await git(["merge-base", "--is-ancestor", commit, main], root)).code === 0;
+export async function branchStateOf(root: string, ref: string, main: string, env: Readonly<Record<string, string>> = {}): Promise<DeliveredInput["branch"] | "unread"> {
+  const found = await git(["rev-parse", "--verify", "--quiet", ref], root, env);
+  if (found.code !== 0) return "absent";
+  const merged = async (commit: string): Promise<boolean> => (await git(["merge-base", "--is-ancestor", commit, main], root, env)).code === 0;
   if (await merged(ref)) return "ancestor";
   // State commits aside: the last of the same heads is the first commit that is not one.
-  const tip = await gitOk(["rev-parse", ref], root);
-  const content = [...(await sameHeads(root, tip))].at(-1) ?? tip;
-  return content !== tip && (await merged(content)) ? "ancestor" : "ahead";
+  const tip = found.stdout.trim();
+  const { heads, unread } = await walkSameHeads(root, tip, env);
+  const content = [...heads].at(-1) ?? tip;
+  if (content !== tip && (await merged(content))) return "ancestor";
+  return unread ? "unread" : "ahead";
 }
 
 /** The files `main` changed since the branch left it. */
@@ -325,7 +328,8 @@ export async function readWorld(root: string, clock: () => string, backlog: Back
     const ids = stories.map((story) => story.id);
     const targets = new Set([request, ...ids.map((id) => `${request}/${id}`)]);
     const { landed } = landedFacts(request, ids, steps, gates);
-    const branch = await branchStateOf(root, request, main);
+    const branchRead = await branchStateOf(root, `refs/heads/fx/${request}/integration`, main);
+    const branch = branchRead === "unread" ? "ahead" : branchRead;
     const delivered = isDelivered({ stories: ids.length, landed: ids.filter(landed).length, branch });
     const started = steps.filter((record) => record.step === "started" && targets.has(record.target)).length;
     const footprint = footprintOf(files);

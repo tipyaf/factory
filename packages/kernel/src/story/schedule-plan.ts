@@ -22,6 +22,8 @@ export interface WorldRequest {
 export interface RunningCommand {
   readonly request: string | null;
   readonly exclusive: boolean;
+  /** A command with no stage holds other requests by its files. */
+  readonly stage?: ScheduleStage;
   readonly label?: string;
 }
 
@@ -153,7 +155,7 @@ export function planTick(input: TickInput): SchedulePlan {
           const outranked = item.inFlight && ranked.indexOf(other) > ranked.indexOf(item);
           const holds =
             (other.inFlight && !outranked) ||
-            running.some((command) => command.request === other.request) ||
+            running.some((command) => command.request === other.request && (command.stage === undefined || FOOTPRINT_STAGES.includes(command.stage))) ||
             chosen.some((started) => started.request === other.request && FOOTPRINT_STAGES.includes(started.stage));
           const found = holds ? overlapDetail(other.request, item.footprint, other.footprint) : undefined;
           if (found !== undefined) reasons.push(found);
