@@ -15,8 +15,8 @@ export interface CommittingFields {
 /** Records the commit that follows, then makes it: the record is the proof that the kernel made it (REQ-078/S-4). */
 export async function commitRecorded(context: StoryContext, clock: Clock, message: string, fields: CommittingFields, folder?: string): Promise<void> {
   const worktree = context.names.worktree;
-  // What is staged outside the folder must not be in the tree.
-  if (folder !== undefined) await gitOk(["reset", "--quiet"], worktree);
+  // What is staged outside the folder must not be in the tree; inside, a forced add of an ignored file must stay.
+  if (folder !== undefined) await gitOk(["reset", "--quiet", "--", `:(exclude)${folder}`], worktree);
   await gitOk(["add", "-A", ...(folder === undefined ? [] : ["--", folder])], worktree);
   const parent = await gitOk(["rev-parse", "HEAD"], worktree);
   const tree = await gitOk(["write-tree"], worktree);

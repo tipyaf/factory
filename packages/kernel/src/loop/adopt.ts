@@ -114,7 +114,8 @@ export async function adoptCommits(context: StoryContext, clock: Clock): Promise
   const range = await storyRange(context, `refs/heads/${names.storyBranch}`);
   for (const sha of (await gitOk(["rev-list", "--reverse", ...range], root)).split("\n").filter((line) => line !== "")) {
     if (await isAbandoned(context, sha)) continue;
-    const [parents = "", ...message] = (await git(["log", "-1", "--format=%P%n%B", sha], root)).stdout.split("\n");
+    // `%s` is the subject as `planRun` reads it: the two must find the same red commit.
+    const [parents = "", ...message] = (await git(["log", "-1", "--format=%P%n%s%n%n%b", sha], root)).stdout.split("\n");
     (parents.includes(" ") ? merges : commits).push({ commit: sha, message: message.join("\n") });
   }
   const adopted: Adoption[] = [];
