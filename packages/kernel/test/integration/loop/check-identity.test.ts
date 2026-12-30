@@ -270,12 +270,22 @@ describe("the identity of what a check reads", () => {
       expect(await readFile(join(locked, "file"), "utf8")).toBe("cache\n");
       await chmod(locked, 0o700);
       expect(await removeToolCaches(worktree)).toBe(true);
+
+      const modules = join(worktree, "packages/z/node_modules");
+      await put(modules, ".vite/file", "cache\n");
+      await chmod(modules, 0o300);
+      const answer = await removeToolCaches(worktree);
+      await chmod(modules, 0o700);
+      const stays = await exists(join(modules, ".vite/file"));
+      expect({ answer, stays }, "a cache of a node_modules folder that cannot be opened").not.toEqual({ answer: true, stays: true });
+      expect(await removeToolCaches(worktree)).toBe(true);
+      expect(await exists(join(modules, ".vite"))).toBe(false);
       expect(differingPart(start, await identityOf(context))).toBeUndefined();
     });
   });
 
   it("REQ-081/S-1/AC-5 cannot tell when a folder cannot be opened, git fails or a tool is not found", async () => {
-    await withIdentityRepo(async ({ root, worktree, bin, context }) => {
+    await withIdentityRepo(async ({ root, worktree, outside, bin, context }) => {
       const start = await identityOf(context);
 
       const closed = join(worktree, "ignored/closed");
@@ -289,6 +299,24 @@ describe("the identity of what a check reads", () => {
       await git(["update-ref", "-d", INTEGRATION_REF], root);
       expect(await checkIdentity(context), "no integration branch").toBeUndefined();
       await git(["update-ref", INTEGRATION_REF, base], root);
+      expect(differingPart(start, await identityOf(context))).toBeUndefined();
+
+      const program = join(bin, "git");
+      const called = join(outside, "status-called");
+      const failing = `case " $* " in *" status "*) : > "${called}"; echo "fatal: status" >&2; exit 128;; esac\nexec `;
+      const undoProgram = await replaceProgram(program, (await readFile(program, "utf8")).replace("exec ", () => failing));
+      const told = (await checkIdentity(context)) !== undefined;
+      expect({ called: await exists(called), told }, "git status fails").not.toEqual({ called: true, told: true });
+      await undoProgram();
+
+      // The base has another tree than HEAD once the story is committed: without it, git cannot list the changed files.
+      await commitAll(worktree, "the checked files");
+      const baseTree = await git(["rev-parse", `${INTEGRATION_REF}^{tree}`], root);
+      const object = join(root, ".git/objects", baseTree.slice(0, 2), baseTree.slice(2));
+      await rename(object, `${object}.before`);
+      await expect(git(["diff", "--name-only", `${INTEGRATION_REF}...HEAD`], worktree)).rejects.toThrow("failed");
+      expect(await checkIdentity(context), "git diff fails").toBeUndefined();
+      await rename(`${object}.before`, object);
       expect(differingPart(start, await identityOf(context))).toBeUndefined();
 
       vi.stubEnv("PATH", bin);
@@ -307,6 +335,61 @@ describe("the identity of what a check reads", () => {
       expect(await removeToolCaches(worktree)).toBe(true);
       expect(await exists(join(shut, "empty"))).toBe(true);
       expect(differingPart(start, await identityOf(context))).toBeUndefined();
+    });
+  });
+
+  it("REQ-081/S-1/AC-1 stays the same when a moved source file is committed", async () => {
+    await withIdentityRepo(async ({ worktree, context }) => {
+      const source = join(worktree, CHANGED_SOURCE);
+      // Close enough to the committed text for git to call it a rename.
+      await writeFile(source, `${await git(["show", `HEAD:${CHANGED_SOURCE}`], worktree)}\n`);
+      await rename(source, join(worktree, "packages/kernel/src/moved.ts"));
+      const before = await identityOf(context);
+      await commitAll(worktree, "the checked files");
+      expect(differingPart(before, await identityOf(context))).toBeUndefined();
+    });
+  });
+
+  it("REQ-081/S-1/AC-1 stays the same when the deletion of a file the story had added is committed", async () => {
+    await withIdentityRepo(async ({ worktree, context }) => {
+      await put(worktree, "packages/kernel/src/extra.ts", "export const extra = 1;\n");
+      await commitAll(worktree, "green");
+      await rm(join(worktree, "packages/kernel/src/extra.ts"));
+      const before = await identityOf(context);
+      await commitAll(worktree, "the checked files");
+      expect(differingPart(before, await identityOf(context))).toBeUndefined();
+    });
+  });
+
+  it("REQ-081/S-1/AC-2 sees the executable bit of the owner alone, and a link target whose bytes are no UTF-8 text", async () => {
+    await withIdentityRepo(async ({ worktree, context }) => {
+      const script = join(worktree, "ignored/run.sh");
+      await writeFile(script, "#!/bin/sh\nexit 0\n");
+      await chmod(script, 0o655);
+      const link = join(worktree, "ignored/link");
+      await symlink(Buffer.from([0x61, 0xff]), link);
+      await expectParts(context, [
+        {
+          what: "the executable bit of the owner, where the group and the others have theirs",
+          part: "files",
+          make: async () => {
+            await chmod(script, 0o755);
+            return () => chmod(script, 0o655);
+          },
+        },
+        {
+          what: "another target that differs in a byte that is no UTF-8 text",
+          part: "files",
+          make: async () => {
+            await unlink(link);
+            await symlink(Buffer.from([0x61, 0xfe]), link);
+            return async () => {
+              await unlink(link);
+              await symlink(Buffer.from([0x61, 0xff]), link);
+            };
+          },
+        },
+      ]);
     });
   });
 });
