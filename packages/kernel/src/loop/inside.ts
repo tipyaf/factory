@@ -234,6 +234,11 @@ export async function entriesInside(base: string, paths: readonly string[]): Pro
   return (await eachWithin(base, paths, "look", readAt)).map((entry) => entry ?? { kind: "absent" });
 }
 
+/** The bytes of the target of each link among `paths` in `base`, which need not be text; `undefined` for anything else. */
+export async function linkTargetsInside(base: string, paths: readonly string[]): Promise<(Buffer | undefined)[]> {
+  return eachWithin(base, paths, "look", (folder, name) => readlink(`${folder.self}/${name}`, { encoding: "buffer" }).catch(() => undefined));
+}
+
 /** What stands at `path` in `base`, never following a link. */
 export async function entryInside(base: string, path: string): Promise<Entry> {
   return (await within(base, path, "look", readAt)) ?? { kind: "absent" };

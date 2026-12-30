@@ -3,11 +3,14 @@ import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { proofEnv } from "../engine/env.ts";
-import { gitOk } from "../git/git.ts";
+import { git, gitOk } from "../git/git.ts";
+import { isHostTest } from "../story/host-tests.ts";
+import { storyTestFiles } from "../story/red.ts";
 import { inByteOrder, isToolCache, valueDigest, type CheckIdentity } from "../story/check-identity.ts";
-import { entriesInside, listInside, removeInside, type Listed } from "./inside.ts";
+import { entriesInside, linkTargetsInside, listInside, removeInside, type Listed } from "./inside.ts";
 import type { StoryContext } from "./story-context.ts";
-import { impactedSelection, storyChangedFiles, storyTestPaths } from "./story-tests.ts";
+import { impactedSelection, storyTestSources } from "./story-tests.ts";
+import { isEntry } from "./util.ts";
 
 /** How many files are held in memory at once. */
 const BATCH = 200;
@@ -27,11 +30,12 @@ const removed = (worktree: string, path: string): Promise<boolean> => removeInsi
 
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
-/** Removes the tool caches, then the empty folders; `false` when a cache could not be removed whole. Never throws. */
+/** Removes the tool caches, then the empty folders; `false` when a cache may be left, whole or in part. Never throws. */
 export async function removeToolCaches(worktree: string): Promise<boolean> {
   const entries = await worktreeEntries(worktree).catch(() => undefined);
   if (entries === undefined) return false;
-  let whole = true;
+  // A folder that cannot be opened may hold a cache.
+  let whole = !entries.some((entry) => entry.kind === "closed");
   const left: Listed[] = [];
   for (const entry of entries) {
     if (!isCacheEntry(entry)) left.push(entry);
@@ -62,27 +66,51 @@ async function filesPart(worktree: string): Promise<string | undefined> {
   const hash = createHash("sha256");
   for (let from = 0; from < paths.length; from += BATCH) {
     const batch = paths.slice(from, from + BATCH);
-    for (const [index, entry] of (await entriesInside(worktree, batch)).entries()) {
+    const entries = await entriesInside(worktree, batch);
+    const targets = await linkTargetsInside(worktree, batch);
+    for (const [index, entry] of entries.entries()) {
       const path = batch[index];
-      if (entry.kind === "file") hash.update(JSON.stringify([path, "file", (entry.mode & 0o111) !== 0, entry.bytes.length])).update(entry.bytes);
-      else if (entry.kind === "link") hash.update(JSON.stringify([path, "link", entry.target]));
+      const target = targets[index];
+      if (entry.kind === "file") hash.update(JSON.stringify([path, "file", entry.mode & 0o111, entry.bytes.length])).update(entry.bytes);
+      else if (entry.kind === "link" && target !== undefined) hash.update(JSON.stringify([path, "link", target.toString("base64")]));
       else return undefined;
     }
   }
   return hash.digest("hex");
 }
 
+const integrationRef = (context: StoryContext): string => `refs/heads/${context.names.integrationBranch}`;
+
+const mergeBase = (context: StoryContext): Promise<string> => gitOk(["merge-base", "HEAD", integrationRef(context)], context.names.worktree);
+
 async function basePart(context: StoryContext): Promise<string> {
-  const { worktree, integrationBranch } = context.names;
-  const ref = `refs/heads/${integrationBranch}`;
-  const tip = await gitOk(["rev-parse", "--verify", `${ref}^{commit}`], worktree);
-  return valueDigest([tip, await gitOk(["merge-base", "HEAD", ref], worktree)]);
+  const tip = await gitOk(["rev-parse", "--verify", `${integrationRef(context)}^{commit}`], context.names.worktree);
+  return valueDigest([tip, await mergeBase(context)]);
+}
+
+/** The paths git lists with `-z`; throws when it fails, so that a list is never taken for empty. */
+async function listedByGit(args: readonly string[], cwd: string): Promise<string[]> {
+  const { code, stdout, stderr } = await git(args, cwd);
+  if (code !== 0) throw new Error(`git ${args.join(" ")} failed: ${stderr.trim()}`);
+  return stdout.split("\0").filter((path) => path !== "");
+}
+
+/** The files that differ from the merge base, the same before and after a commit of them; a move is both its paths. */
+async function changedSinceBase(context: StoryContext): Promise<string[]> {
+  const worktree = context.names.worktree;
+  const tracked = await listedByGit(["diff", "--name-only", "--no-renames", "-z", await mergeBase(context)], worktree);
+  const untracked = await listedByGit(["ls-files", "--others", "--exclude-standard", "-z"], worktree);
+  return inByteOrder([...new Set([...tracked, ...untracked])]);
 }
 
 async function selectionPart(context: StoryContext): Promise<string> {
   const worktree = context.names.worktree;
-  const changed = inByteOrder([...new Set(await storyChangedFiles(context, worktree))]);
-  const tests = await storyTestPaths(context, worktree);
+  const changed = await changedSinceBase(context);
+  const naming = Object.keys(await storyTestSources(context, worktree));
+  const tests: string[] = [];
+  for (const path of storyTestFiles({ naming, changed, testDir: `${context.componentPath}/test` })) {
+    if (!isHostTest(path, context.componentPath) && (await isEntry(join(worktree, path)))) tests.push(path);
+  }
   return valueDigest([changed, tests, await impactedSelection(context.componentPath, worktree, changed, tests)]);
 }
 
