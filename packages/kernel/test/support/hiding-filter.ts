@@ -11,7 +11,9 @@ export async function latin1File(folder: string, content: string): Promise<Buffe
   try {
     await writeFile(Buffer.concat([Buffer.from(`${folder}/`), name]), content);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EILSEQ") return undefined;
+    // APFS answers EILSEQ; inside the command sandbox of macOS the same refusal is EPERM.
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EILSEQ" || (code === "EPERM" && process.platform === "darwin")) return undefined;
     throw error;
   }
   return name;
