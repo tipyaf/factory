@@ -28,9 +28,12 @@ A factory exists to save a lot of time and to do things in parallel (user, 2026-
 - S-3 — A test that ran out of time is not a failing test
 
 ## Notes
-**Items this request cites**: SEC-089, SEC-093.
+**Items this request cites**: SEC-023, SEC-061, SEC-089, SEC-093, SEC-150.
 
 - SEC-089: two variables join the allow-list of the sandboxed commands, `FX_MACHINE` (S-1) and `VITEST_MAX_WORKERS` (S-2). Neither carries a secret. No other sandbox change.
+- SEC-023 (every lot): no query and no change of the lint; the turn goes through the lock module of REQ-083.
+- SEC-061 (every lot): each input added here is read through a check of its form: the record of the holder (S-1), the memory values of the system (S-2), the failure messages of a test report (S-3).
+- SEC-150 (every lot): this list. No file upload (SEC-069) and no workflow change (SEC-115).
 - SEC-093: the number of runs at once stays bounded, by `scheduler.max_parallel`, now 8 when the key is absent (S-2); lot 2.11 had set its first default to 1.
 
 **Probe**: probe.md
