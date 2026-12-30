@@ -157,6 +157,8 @@ export interface CommandSandboxInput extends CommandProfileInput, WithLinuxFacts
   readonly tempDir: string;
   readonly destinations?: Readonly<Record<string, DestinationKind>> | undefined;
   readonly hidden?: readonly string[] | undefined;
+  /** The real path of each of the `GIT_FOLDERS`, read by the caller; a folder not named here is taken as its own real path. */
+  readonly gitRealPaths?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface HiddenInput {
@@ -240,6 +242,9 @@ function foldersAbove(path: string): string[] {
   return folders;
 }
 
+/** The folders the profile does not read, but for the paths it opens again. */
+const deniedReads = (input: CommandProfileInput): string[] => [input.home, "/private/var/folders", `/private/tmp/claude-${String(input.uid)}`];
+
 /**
  * The Seatbelt profile of a story-loop command: nothing allowed but what a process needs to run, every file readable
  * but the home folder and the user's temporary folders (the given paths excepted), and writes to the writable paths.
@@ -268,7 +273,7 @@ export function commandProfile(input: CommandProfileInput): string {
     `(allow file-ioctl ${IOCTL_DEVICES.map((device) => `(literal ${quoted(device)})`).join(" ")})`,
     "(allow pseudo-tty)",
     "(allow file-read*)",
-    `(deny file-read* ${subpaths([input.home, "/private/var/folders", `/private/tmp/claude-${String(input.uid)}`])})`,
+    `(deny file-read* ${subpaths(deniedReads(input))})`,
     `(allow file-read* ${subpaths([...input.writablePaths, ...input.readablePaths])})`,
   ];
   if (above.length > 0) lines.push(`(allow file-read-metadata ${above.map((folder) => `(literal ${quoted(folder)})`).join(" ")})`);
@@ -294,13 +299,19 @@ function unsafeCharacter(path: string): boolean {
 }
 
 // The real git: in the sandbox, Apple's `/usr/bin/git` cannot write its cache and starts `xcodebuild` at each call.
-const GIT_FOLDERS = ["/var/db/xcode_select_link/usr/libexec/git-core", "/Library/Developer/CommandLineTools/usr/libexec/git-core"];
+export const GIT_FOLDERS: readonly string[] = ["/var/db/xcode_select_link/usr/libexec/git-core", "/Library/Developer/CommandLineTools/usr/libexec/git-core"];
 
-/** `path` with the folders of the real git just before its first `/usr/bin` entry, so an earlier git still wins. */
-function gitBeforeLauncher(path: string): string {
+/**
+ * `path` with the folders of the real git just before its first `/usr/bin` entry, so an earlier git still wins. A folder
+ * whose real path lies under a denied folder (an Xcode in the home folder) is left out: the program found there is killed.
+ */
+function gitBeforeLauncher(path: string, input: CommandSandboxInput): string {
   const entries = path.split(":");
   const at = entries.indexOf("/usr/bin");
-  return at === -1 ? path : entries.toSpliced(at, 0, ...GIT_FOLDERS).join(":");
+  if (at === -1) return path;
+  const denied = deniedReads(input);
+  const readable = GIT_FOLDERS.filter((folder) => !denied.some((hidden) => isInside(input.gitRealPaths?.[folder] ?? folder, hidden)));
+  return entries.toSpliced(at, 0, ...readable).join(":");
 }
 
 /**
@@ -324,7 +335,7 @@ export function commandSandbox(input: CommandSandboxInput): CommandSandbox {
   const path = (env as Readonly<Record<string, string | undefined>>)["PATH"];
   return {
     argv: ["/usr/bin/sandbox-exec", "-p", commandProfile(input), ...input.argv],
-    env: path === undefined ? env : { ...env, PATH: gitBeforeLauncher(path) },
+    env: path === undefined ? env : { ...env, PATH: gitBeforeLauncher(path, input) },
   };
 }
 
