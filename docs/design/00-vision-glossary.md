@@ -3,6 +3,8 @@
 ## Vision
 The factory turns a request expressed by a human into delivered software: a new application, or a feature, bug fix or improvement to an existing one. It can be installed in an existing project. The human is helped to define the request; once the design is validated, the factory does the rest on its own, request after request, in sequence or in parallel, sprint after sprint.
 
+It exists to save a lot of time, to do things in parallel, and to let a person who is not technical create applications. Every rule of the factory is judged by these three.
+
 It is self-sufficient: backlog, Kanban, sprints, annotatable mockups, questions inbox, tracking, performance data and company rules all live inside it. External tools (issue trackers, design tools, monitoring, chat) are optional connectors, never dependencies. The project's git repository, CI and deployment remain the project's own; the factory calls them.
 
 It is frugal with tokens, measures itself from its first run, and improves continuously from its own data.
@@ -19,6 +21,7 @@ It is frugal with tokens, measures itself from its first run, and improves conti
 6. **Nothing silent.** Every decision made without the human is traced, justified by a rule, and contestable (ADR-0020).
 7. **No reuse of abandoned mechanisms** (ADR-0017).
 8. **The factory obeys its own rules**, starting with its own construction (Phase 1 ter).
+9. **Parallel is the default.** Work that does not depend on other work runs at the same time. A limit on it carries its reason and what makes it be reviewed.
 
 ## Glossary
 | Term | Meaning |

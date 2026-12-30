@@ -83,6 +83,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-40 | W3, lot 3.16 (user decision 2026-12-24) | One table says which checks run for which kind of file; a change of documents only starts no code check; each check has the smallest perimeter that can hold its fault | specified (REQ-067) |
 | UN-41 | W3, lot 3.20 (user decision 2026-12-29) | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | specified (REQ-081) |
 | UN-42 | W3, lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | planned |
+| UN-44 | W3, lot 3.22 (user decision 2026-12-30) | Two requests are built at the same time, then three: agents work side by side, heavy checks share the machine by a limit computed from it, and a measure says what is gained | specified (REQ-083) |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
@@ -134,6 +135,7 @@ Stated by the user on 2026-12-15, after W2 lots 2.0–2.4.
 | UN-40 | **A check runs only where it is useful.** Inspecting the code is useless when only documents changed, and each check and script covers only what it needs, so that none lasts longer than useful. A perimeter wider than the changed files needs a reason: its fault can show in another file (types, copied code, unused code, import cycles, dependencies). The secret and private e-mail checks, the checks of documents and the review always run; the scan of the git history reads the new commits only (said by the user on 2026-12-24, rephrased). | Add | W3, lot 3.16 |
 | UN-41 | **Stories are faster, with the same quality and control.** A story takes too long; it must go faster without fewer checks, reviews or gates (said by the user on 2026-12-29, rephrased; "Oui, ajoute-le"). Measured: mean 25 minutes a landed story before 2026-12-28 09:00Z, 54 after it (18 stories). | Add | W3, lot 3.20 |
 | UN-42 | **Audit of the processes and of their time.** The close-out audit of W3 also covers the processes: how long each one takes, what is done twice, what can be improved, and what makes the factory much faster, with the same level of quality and the same demands on robustness (said by the user on 2026-12-30, rephrased). | Add | W3, lot 3.11 |
+| UN-44 | **Save time, work in parallel, usable without being technical.** A factory exists to save a lot of time, to do things in parallel, and to let a person who is not technical create applications; every rule is judged by that, with the same demands on quality and robustness. Parallel is the default; a limit carries its reason and what makes it be reviewed (said by the user on 2026-12-30, rephrased; "Oui, dans W3" to the lot that builds several requests at once). | Add | W3, lot 3.22 |
 
 ## Proposals (to discuss, not decided)
 
