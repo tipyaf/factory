@@ -40,7 +40,7 @@ describe("REQ-004/S-5 green step", () => {
       expect(result.prompts[0]).toContain(MATH);
       expect(await subject(repo)).toBe("feat(REQ-010/S-1): green");
       expect(await git(["show", "--name-only", "--format=", "fx/REQ-010/S-1"], repo.root)).toBe(MATH);
-      expect(result.steps.map((record) => record["step"])).toEqual(["started", "red", "green"]);
+      expect(result.steps.map((record) => record["step"])).toEqual(["started", "committing", "red", "committing", "green"]);
       expect(result.steps.at(-1)).toMatchObject({ target: TARGET, level: "L0" });
     });
   });

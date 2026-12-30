@@ -77,11 +77,6 @@ function roundFacts(facts: Readonly<Record<string, unknown>>): RoundFacts | unde
   };
 }
 
-/** Whether the kernel wrote the commit: an agent's commit under a kernel subject has no `Fx-Record` line. Pure. */
-export function kernelMade(message: string): boolean {
-  return factsOf(message) !== undefined;
-}
-
 /** The story tip that the latest restart put aside: its commits belong to the abandoned attempt. Pure. */
 export function abandonedTip(steps: readonly StepRecord[], target: string): string | undefined {
   return steps.findLast((record) => record.target === target && record.step === "restarted")?.from;
@@ -135,6 +130,40 @@ export function adoptions({ commits, steps, target }: AdoptionInput): Adoption[]
     }
   });
   return found;
+}
+
+export interface CommitIdentity {
+  readonly parent: string;
+  readonly tree: string;
+}
+
+/** The latest record that the kernel was about to make this very commit (REQ-078/S-4). Pure. */
+export function committingRecord(steps: readonly StepRecord[], target: string, adoption: Adoption, commit: CommitIdentity): StepRecord | undefined {
+  return steps.findLast(
+    (record) =>
+      record.target === target &&
+      record.step === "committing" &&
+      record.of === adoption.step &&
+      record.parent === commit.parent &&
+      record.tree === commit.tree &&
+      (adoption.step !== "ruling" || record.n === adoption.facts.n),
+  );
+}
+
+/** A red commit with no record that `adoptions` does not list: a merge, or one without a valid `Fx-Record` line. Pure. */
+export function unlistedRed(input: AdoptionInput, merges: readonly KernelCommit[]): KernelCommit | undefined {
+  const { commits, steps, target } = input;
+  if (hasStep(steps, target, "red")) return undefined;
+  const isRed = (item: KernelCommit): boolean => subjectOf(item.message) === `test(${target}): red`;
+  const merged = merges.find(isRed);
+  if (merged !== undefined || adoptions(input).some((adoption) => adoption.step === "red")) return merged;
+  return commits.find(isRed);
+}
+
+/** The problem of a commit that would need the kernel's record to be adopted. Pure. */
+export function unrecordedProblem(target: string, { commit, message }: KernelCommit, step: Adoption["step"]): Problem {
+  const found = namedCommit(target, { commit, subject: subjectOf(message) });
+  return problem("STORY_BRANCH_MOVED", `${found} has no record that the kernel made it, so ${step} is not adopted; ${TAKE_OFF}`, 1);
 }
 
 /** The subject of the commit that a record follows; undefined for a record that follows none. */
