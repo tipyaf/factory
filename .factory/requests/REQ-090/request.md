@@ -23,9 +23,9 @@ The interface of the factory (UN-15) has no application and no way to prove a sc
 - S-2 — The application is proven in a real browser at three widths
 
 ## Notes
-**No probe**: the headless browser inside the sandbox was measured for REQ-089 before this request (`.factory/requests/REQ-089/probe.md`); part (b), which needs the packages, is an open point below.
+**No probe**: the headless browser inside the sandbox was measured for REQ-089 before this request (`.factory/requests/REQ-089/probe.md`); part (b), which needed the packages, was measured the same day (below).
 
-**Items this request cites**: SEC-062 (the client asks only the addresses of `ROUTES`, no other origin, S-1), SEC-063 (the built pages are tried under the policy of the core, S-2; the headers of served files are lot 4.6), SEC-064 (open point below: a nonce), SEC-097 and SEC-113 (H-2: the install baseline does not get weaker).
+**Items this request cites**: SEC-062 (the client asks only the addresses of `ROUTES`, no other origin, S-1), SEC-063 (the built pages are tried under the policy of the core, S-2; the headers of served files are lot 4.6), SEC-064 (the styles of the libraries need a nonce, recorded by lot 4.3: see below), SEC-097 and SEC-113 (H-2: the install baseline does not get weaker).
 
 **Threat model.** No port, no secret, no rule added to a sandbox. The test browser runs with `--single-process` and without its own sandbox, inside the sandbox of the run that starts it.
 
@@ -39,9 +39,9 @@ The interface of the factory (UN-15) has no application and no way to prove a sc
 - **H-4, the component.** `project.yaml` declares `app` (committed with the specs). `packages/app` gets a `package.json` with the dependency `@factory/core: workspace:*`, one source file and the lock file, as REQ-059 did for `core`. It uses `profiles/node-ts.yaml`: the profile of the interface is made by lot 4.3, whose CSS check is its first difference.
 - **H-5, the settings for `.tsx`.** vitest reads `test/**/*.test.tsx`; ESLint applies its `.ts` rules to `.tsx`, the ban on `node:sqlite` of `packages/core/lint.config.js` included; `scripts/mutation.ts` mutates `.tsx` business logic; `.factory/check-scope.yaml` names `**/*.tsx`; `knip.json` names the entry of the application; the application has a `tsconfig.json` with JSX and the types of the browser; `vitest.integration.box.config.ts` leaves out the browser test, since the box has no browser. Done when a `.tsx` test of the application runs under the unit command, and `pnpm lint` and `pnpm typecheck` read it.
 
-**Open points, before lot 4.3.**
-- **Part (b) of the probe**, after H-2: React, React Aria and CodeMirror under the strict `style-src`, in the headless shell with `--single-process`. Lot 4.2 is not closed without it: ADR-0060, as amended on 2026-12-30, places this probe there. HYPOTHESIS: they work with a nonce and no exception (SEC-064).
-- The policy of the core is `style-src 'self'`, with no nonce (`rules/responses.ts`). If part (b) shows that a nonce is needed, the core must change, and no lot says so yet.
+**Before lot 4.3.**
+- **Part (b) of the probe is done** (`.factory/requests/REQ-089/probe.md`, 2026-12-30), so lot 4.2, where ADR-0060 as amended that day places it, can close. React, React Aria and CodeMirror work under the policy with a nonce for each page response, and not under `style-src 'self'` alone. Measured on macOS, in Chromium only: Safari, a real phone, a screen reader and Linux were not tried.
+- The policy of the core is `style-src 'self'`, with no nonce (`rules/responses.ts`): it **must** change, for the page of the application only. That is the first story of lot 4.3 (ADR-0068, amendment of 2026-12-30; `03-waves.md`, row 4.3). No story of this request builds it: the empty application loads no component of either library, so S-2 tries the pages under `SECURITY_HEADERS` as it is.
 
 **Not covered.** The story loop and the request check on Linux or in the box have no browser.
 

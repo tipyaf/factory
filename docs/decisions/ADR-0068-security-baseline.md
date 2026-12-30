@@ -4,7 +4,7 @@
 - Date: 2026-12-13
 - Builds on: ADR-0008, ADR-0009, ADR-0010, ADR-0022, ADR-0025, ADR-0027, ADR-0031, ADR-0036, ADR-0061, ADR-0062, ADR-0065
 - Amends: ADR-0058 and ADR-0040 (authentication: no local accounts, no passwords, no two-factor plugin, no SSO plugin in the MVP; section 3), ADR-0028 (security alerts are immediate, not in the daily digest; section 7), design section 10 (authentication paragraph) and design section 11 (secrets paragraph) for the MVP
-- Amended: 2026-12-23 (section 4, network exposure before and after the login; section 1.4, fingerprint of a found secret; section 6, code scanning and repository settings of a private repository), 2026-12-30 (sections 1.2, 2.4 and 7, the loader, the backups and the audit trail of lot 4.5; see Amendments)
+- Amended: 2026-12-23 (section 4, network exposure before and after the login; section 1.4, fingerprint of a found secret; section 6, code scanning and repository settings of a private repository), 2026-12-30 (sections 1.2, 2.4 and 7, the loader, the backups and the audit trail of lot 4.5; section 4, the style nonce of the page of the application; see Amendments)
 - Checklist: [security-checklist-w3-w5.md](../analyses/security-checklist-w3-w5.md) — every rule below has a `SEC-nnn` id there, which lot specs cite
 
 ## Context
@@ -244,6 +244,11 @@ Its acceptance test runs a real agent invocation and proves that reading `~/.ssh
   - **Old rows are removed from the oldest end only**, after a check in the same transaction. A broken trail stays an alert until a person accepts it, by a command that leaves its own event.
   - **A refused path or mode of the database is not an event of the trail**, because the trail is in that database: the refusal stays on the error output. A refused secret file is an event when the database opens.
   - Unchanged: the scrypt fingerprint of section 1.4, the retention of 13 months, and SEC-091. The dated exception for the sign-in secrets on the user's Mac (user, 2026-12-30) is written by the specs of lot 4.6.
+- Amendment 2026-12-30 (orchestrator ruling, after part (b) of the probe of lot 4.2, `.factory/requests/REQ-089/probe.md`), section 4, security headers, **for the page of the application only**. The reason: React Aria and CodeMirror add their styles as `<style>` elements, which `style-src 'self'` refuses; the editor is then left unstyled.
+  - The page is served with `style-src 'self' 'nonce-<random>'`; the other directives are those of section 4. The value has at least 128 bits, is new for each page response, and is never cached, logged or reused. The same value is in the header and in `<meta property="csp-nonce">` of the page.
+  - No `unsafe-inline`, no hash, no shadow root. `script-src` stays `'self'`, with no nonce.
+  - API answers and other files keep the header of today.
+  - SEC-064: this style exception is to be recorded in the override register with its reason. No command writes such an entry today (`overrides.jsonl` is written by the commands of the gates and of the loop): lot 4.3 says how it is recorded, and no state is written by hand.
 
 ## Options not taken
 - **Network exposure (W5)**: a public internet exposure behind a reverse proxy (more attack surface for a one-user tool; would need its own ADR with stricter limits and lockout). Chosen: private network only (section 4).

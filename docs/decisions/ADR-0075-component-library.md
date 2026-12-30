@@ -49,11 +49,14 @@ ADR-0051 lists 11 components without separating these classes. Several of them k
 
 ## Consequences
 - A person or an agent who needs a new piece gets one answer from a short list, and a script refuses most mistakes.
-- Lot 4.3 grows: about 33 atoms and 9 molecules, against 11 components drawn today. Its estimate (5 stories) must be reviewed in its specs.
+- Lot 4.3 grows: about 33 atoms and 9 molecules, against 11 components drawn today. Its estimate (5 stories for the library; `03-waves.md` adds one for the policy of the page) must be reviewed in its specs.
 - The atoms can start after lot 4.2; the molecules wait for the drawings of lot 4.1.
 - Shared compositions need their own index in the application, so that they are not created twice.
 
 ## Open points
 - The exact list of the pieces is confirmed on the drawings that the user validates (lot 4.1). The limit and the rules do not depend on it.
 - HYPOTHESIS: the views that use each piece are read from the W4 plan, not from drawings.
-- HYPOTHESIS: both packages work under the content security policy without an exception.
+- Measured on 2026-12-30 (`.factory/requests/REQ-089/probe.md`, part (b); macOS, Chromium only): that both packages work under the content security policy without an exception is **false** for `style-src 'self'`, and true with a nonce for each page response ([ADR-0068](ADR-0068-security-baseline.md), amendments of 2026-12-30). Three rules of the atoms follow, for lot 4.3:
+  - Escape in an editor inside a dialog never loses a draft. Today it closes the dialog, from the completion list and from an editor with nothing open; no repair was tried;
+  - a read-only editor uses `EditorState.readOnly` only (`EditorView.editable.of(false)` makes it unreachable by Tab and by click);
+  - `CodeView` reads the nonce of the page and gives it to CodeMirror (`EditorView.cspNonce`).

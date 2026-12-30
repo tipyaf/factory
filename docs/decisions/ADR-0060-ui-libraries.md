@@ -23,4 +23,4 @@ Technical; the evidence is in section 7 of the [study](../analyses/component-lib
   - all routes stay in one table, which the library does not know.
 - **Icons**: the drawings needed are copied from Lucide into the library with their licence notices; no icon package.
 - **No package** for tables, forms or the catalogue of texts.
-- **Content security policy**: a probe in lot 4.2 shows whether React Aria and CodeMirror work under `style-src 'self'`, with a nonce or a shadow root if needed. An exception follows SEC-064.
+- **Content security policy**: a probe in lot 4.2 shows whether React Aria and CodeMirror work under `style-src 'self'`, with a nonce or a shadow root if needed. An exception follows SEC-064. Run on 2026-12-30 (`.factory/requests/REQ-089/probe.md`, part (b)): a nonce is needed and is enough; a shadow root is refused (in a dialog the keyboard does not reach the editor); no `unsafe-inline`. The policy of the page is in [ADR-0068](ADR-0068-security-baseline.md), amendments of 2026-12-30.

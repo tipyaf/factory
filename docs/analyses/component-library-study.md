@@ -215,6 +215,8 @@ The other well-known router, React Router, is no safer choice on this criterion:
 
 **HYPOTHESIS**, for the probe that opens lot 4.2: with one of these ways, the interface works under the policy with no exception. If not, SEC-064 asks for a recorded exception, for styles only.
 
+**Measured** on 2026-12-30 (`.factory/requests/REQ-089/probe.md`, part (b); macOS, Chromium only): a nonce for each page response is needed and is enough; a shadow root breaks the keyboard in a dialog. The policy is in [ADR-0068](../decisions/ADR-0068-security-baseline.md), amendments of 2026-12-30.
+
 ### What the list does not cover
 | Need | Proposal | New package? |
 |---|---|---|

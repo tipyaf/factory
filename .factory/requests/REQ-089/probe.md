@@ -1,6 +1,6 @@
 # Probe of REQ-089 (2026-12-30, sandbox code of the branch of REQ-078, macOS 27.2.1, Node 26.14.0)
 
-Can a test open a real browser inside the command sandbox, where no port can be opened? Browser: Playwright 1.58.2 and its headless shell 145, already on this Mac. The pages and the API answers were given by intercepted requests. Nothing was downloaded or installed.
+Can a test open a real browser inside the command sandbox, where no port can be opened? Browser: Playwright 1.58.2 and its headless shell 145, already on this Mac. The pages and the API answers were given by intercepted requests. Nothing was downloaded or installed for part (a).
 
 ## Measured (part a)
 | Probe | Result |
@@ -43,11 +43,32 @@ Runs with the flag leave macOS crash reports (`SIGTRAP`); they do not fail.
 | `loop/start.ts` (`linkDependencies`) | a story's worktree links each installed package of the main checkout: a browser inside `node_modules` is found there |
 | `loop/request-check.ts` (`installChecks`, `checkRequest`) | the request check installs into a new worktree and runs the whole suite there: a browser inside `node_modules` is missing. So the browser lives in one folder outside the repository |
 | `story/sandbox.ts` (`pathProblems`) | under `~/Library`, only `~/Library/pnpm` may be opened |
-| React Aria `utils/getNonce.ts` (main branch, not the pinned version) | its `<style>` takes the nonce from `<meta property="csp-nonce">` |
+| React Aria `utils/getNonce` (react-aria 3.54.0, the version of part (b)) | its `<style>` takes the nonce from `<meta property="csp-nonce">` |
+| React Aria `usePreventScroll` (react-aria 3.54.0) | on iOS only, one more `<style>` each time an overlay opens (`overscroll-behavior`) |
 | CodeMirror `EditorView.cspNonce`, `style-mod` | a `<style>` with that nonce in a document; a constructed sheet in a shadow root |
 
-## Part (b): BLOCKED
-React, React Aria and CodeMirror are not on this Mac; no download was made. HYPOTHESIS: both work under the policy with a nonce and no exception (SEC-064). It is measured right after the packages are installed (H-2 of the request), before lot 4.3.
+## Part (b): measured (2026-12-30)
+React, React Aria and CodeMirror under a strict `style-src`. **Both work with a nonce for each page response, with no `unsafe-inline`.** Under the header of the core as it is today (`style-src 'self'`) they do not: CodeMirror is left unstyled and React Aria's own styles are refused. What was tried: the server sends `style-src 'self' 'nonce-<random>'` and the page holds `<meta property="csp-nonce" nonce="<random>" content="<random>">`. React Aria reads that tag by itself; CodeMirror takes the nonce through `EditorView.cspNonce.of(nonce)` in each editor.
+
+Downloaded for this part, into a folder outside the repository, with exact versions and no install script run or present (48 packages): `react` and `react-dom` 19.3.1, `react-aria-components` 1.23.0 (`react-aria` 3.54.0, `react-stately` 3.52.0), `codemirror` 6.0.2, `@codemirror/view` 6.44.5, `@codemirror/state` 6.7.6, `vite` 8.4.6.
+
+One page built by Vite (dialog, select, slider, an editor in the page and one in a dialog, read-only editors), in the headless shell 145, run twice with the same results: served on 127.0.0.1 with `SECURITY_HEADERS` of the core outside the sandbox, and inside the command sandbox with `--single-process`, no port and intercepted requests. The Vite build ran inside that sandbox.
+
+| Policy / editor | Violations | Editor styled | Keyboard in a dialog |
+|---|---|---|---|
+| header of today, editor in the document | 4 (iPhone emulation: 6) | no (completion list off screen) | ok |
+| with a nonce, editor in the document | 0 (iPhone: 0) | yes | ok |
+| header of today, editor in a shadow root | 1 (React Aria) | yes | broken |
+| header plus two `sha256-` of React Aria's rules, shadow root | 0 (iPhone: 0) | yes | broken |
+| the same plus `enableShadowDOM()` | 0 | yes | ok |
+
+With the nonce, at 390, 1024 and 1440 px: the dialog fits, focus is trapped in it and returns to its button, Escape closes the dialog and the select, the slider and the editor work, the read-only view takes no text.
+
+**Why not without a nonce.** In a shadow root the Tab key of a React Aria dialog skips the editor, and Escape in its search panel closes the dialog; the repair is a `private` export of `react-stately`. Hashes of React Aria's rules change with any upgrade and do nothing for CodeMirror in a document.
+
+**Found for the atoms of lot 4.3.** Escape on the completion list of an editor, or in an editor with nothing open, closes the whole dialog: a draft would be lost. `EditorView.editable.of(false)` makes a view unreachable by Tab and by click: a read-only view uses `EditorState.readOnly` only. Tab leaves the editor by default (keep it so).
+
+**Not tried**: Safari, WebKit, Firefox, Google Chrome, a real phone (the iPhone runs are Chromium with an iPhone user agent), a screen reader, Linux, `playwright-core` other than 1.58.2; TanStack Router and Query; `@codemirror/merge`, language and lint packages; React Aria pieces other than the dialog, the select and the slider; the development server of Vite and its `html.cspNonce` option; server rendering.
 
 ## Not probed
-Linux (CI without a sandbox, the box). The sandbox of an agent's own session (it needs a paid run). Another Playwright or Chromium version: the Mach name may change, which the browser test of the application would show. React, React Aria and CodeMirror with `--single-process`.
+Linux (CI without a sandbox, the box). The sandbox of an agent's own session (it needs a paid run). Another Playwright or Chromium version: the Mach name may change, which the browser test of the application would show.
