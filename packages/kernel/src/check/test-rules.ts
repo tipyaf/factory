@@ -136,7 +136,8 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
 /** A test, a suite or a hook by its name, not a method of another object. */
 const TEST_CALL = /(?<![\w$.])(it|test|describe|suite|beforeEach|afterEach|beforeAll|afterAll)(?![\w$])/g;
 const CHAINED_NAME = /^\s*\.\s*[\w$]+/;
-const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)/g;
+/** The two keys of the Vitest settings, written with a value or in their short form (`{ testTimeout }`). */
+const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?:testTimeout|hookTimeout)(?=\s*[,}])/g;
 const OPTION_LIMIT = /\btimeout\b(?!\s*:\s*0\b)/;
 
 interface Argument {
@@ -184,8 +185,10 @@ function finalCall(code: string, from: number): readonly Argument[] {
  * other than 0, or a `testTimeout` or `hookTimeout` (ADR-0076). Text in strings and comments is not code.
  * It reads the text, so some forms are not seen: `.each` or `.for` with a type or a table in a template, `.runIf(…)` or
  * `.skipIf(…)` before `.each(…)`, a quoted or spread option, `onTestFinished`, `onTestFailed`, `aroundEach`,
- * `aroundAll`, a test under another name (`test.extend`), and a call whose code divides right after a `!`. Shared
- * options in the second place (`it("name", RETRY, run)`) are refused, whatever they hold.
+ * `aroundAll`, a test under another name (`test.extend`, `vitest.it`), and a call whose code divides after a `!`, a
+ * `++` or a string, or holds a regex right after a `)` or a `}`. Shared options in the second place
+ * (`it("name", RETRY, run)`) are refused, whatever they hold, and so is a key that stands alone between braces or
+ * commas, even where the code only reads it.
  */
 export function timeLimitLines(source: string): readonly number[] {
   const code = maskStrings(source, true);
