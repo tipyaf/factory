@@ -303,9 +303,9 @@ Four points shape the cut. The first two are decided; the third changes an earli
 - **5, validation of the screens**: all of them in one session, on mockups to click through, on a phone and on a computer.
 - **6, the steps of the board**: four simple steps, "À préciser", "En préparation", "En construction", "Terminé"; the eight technical steps are in the detail.
 - **7, the language**: agents write their questions and summaries directly in the language of the user; specs stay in English; buttons and states are in French and English.
-- **The library** (three questions of the study of lot 4.0): at most ten molecules; the business pieces that several screens share (`QuestionCard`, `RequestCard`) live in a shared folder of the application, not in the library; the application holds no CSS, so the library also gives the layout, and a script checks it.
+- **The library** (three questions of the study of lot 4.0): at most ten molecules; the business pieces that several screens share (`QuestionCard`, `RequestCard`) live in a shared folder of the application, not in the library; the application holds no CSS, so the library also gives the layout, and a script checks it. [ADR-0075](../decisions/ADR-0075-component-library.md) holds them.
 
-Decided by the orchestrator the same day, technical: TanStack Router stays, with `blockExoticSubdeps: true` before any package of the interface is installed; the Lucide icons are copied with their licence.
+Decided by the orchestrator the same day, technical: TanStack Router stays, with `blockExoticSubdeps: true` before any package of the interface is installed (`fx check supply-chain` refuses this key until a story of REQ-089, lot 4.2, accepts it); the Lucide icons are copied with their licence.
 
 Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4.5: where the backups go, and who keeps their private key.
 
@@ -314,7 +314,7 @@ Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4
 | 4.0 | Decide what the component library may hold, from proven design systems, and write the ADR (by hand) | — | — | 0 + 0 |
 | 4.1 | Draw every W4 screen, on a phone and on a computer, and have the user validate them in one session (by hand; the dossiers of the requests cite it) | — | — | 0 + 0 |
 | 4.2 | Make the factory able to build a screen: a probe of the browser in the sandbox, tests in `.tsx`, a stack profile for the interface, tests in a real browser at 390, 1024 and 1440 px, an empty application with its route table and its API client. The packages of ADR-0060 are pinned and installed by hand first | 4 | 4.0 for the list of packages only | 24 + 2 |
-| 4.3 | Build the library as code: the atoms, at most ten reusable molecules and the layout, the two themes, the texts in French and English, and the check that refuses any CSS in the application (UN-15, UN-29 closed texts) | 5 | 4.0, 4.2 | 30 + 2 |
+| 4.3 | Build the library as code: the atoms, at most ten reusable molecules and the layout, the two themes, the texts in French and English, and the check that refuses any CSS in the application (UN-15, UN-29 closed texts). About 33 atoms and 9 molecules by [ADR-0075](../decisions/ADR-0075-component-library.md): its specs review the number of stories | 5 | 4.0, 4.2; its molecules: 4.1 | 30 + 2 |
 | 4.4 | Give the screens what they must show: the state of a lot and a request from plan to merge with start and end times (UN-18), titles, the text of questions and documents, the alerts and the costs, no full reset after a branch switch (A2-L-4), and a status that does not block the server (A2-L-5) | 6 | 3.8, 3.10 | 36 + 2 |
 | 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested. In the plan since its specs: lot 4.5a, [REQ-087](../../.factory/requests/REQ-087/request.md), the secrets and the trail, then lot 4.5b, [REQ-088](../../.factory/requests/REQ-088/request.md), the backup | table below | table below | table below |
 | 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, REQ-087 (4.5a), A3 first part; b: 4.3. No real account is made before a backup is set up (REQ-088) | 66 + 6 |
@@ -373,7 +373,7 @@ Estimates use the 6.0 USD a story measured in W3; the gates and the number of st
 
 - **Today, no build**: 4.0, the first part of A3 and the probe of 4.2; the specs of 4.2 and 4.5; the free parts of 4.4, 4.9, 4.19 and 4.20; 4.1.
 - **Step 1, on the GO of W3**: 4.2, 4.4, 4.5, 4.9, and the container and box stories of 4.19.
-- **Step 2**: 4.3 (after 4.2), 4.6a (after 4.2 and REQ-087, lot 4.5a), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
+- **Step 2**: 4.3 (after 4.2; its molecules after 4.1), 4.6a (after 4.2 and REQ-087, lot 4.5a), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
 - **Step 3**: 4.7, 4.8, 4.12 and 4.13 (after 4.3 and 4.4); the routes of 4.10 (after 4.6a); 4.6b (after 4.6a and 4.3).
 - **Step 4**: 4.11, 4.15 and 4.16 (after 4.10); 4.17 and 4.18 (after 4.6b). **Step 5**: 4.21.
 - A lot starts when its own dependencies are merged, not when a step ends. The longest chain is REQ-087 (4.5a), 4.6a, 4.6b, 4.18, 4.21, about 24 stories: the sign-in decides the length of W4, so REQ-087 and 4.6a get the first free places. REQ-088 is built beside 4.6a where they share no file.
@@ -385,6 +385,7 @@ Why each dependency stays:
 |---|---|
 | 4.3 on 4.0 | the user's decision: the ADR on the library comes before any interface specs |
 | the packages of 4.2 on 4.0 | the ADR of 4.0 may change the list of ADR-0060 |
+| the molecules of 4.3 on 4.1 | whether two views need a piece is read on the validated drawings |
 | 4.3 on 4.2 | the loop does not see a test in `.tsx`, so it cannot build a component |
 | views on 4.3 | they may use library components only |
 | views on 4.1 | a screen is built from a design that the user validated |

@@ -4,7 +4,7 @@ expires: when the library of lot 4.3 is built and its index replaces section 6
 ---
 # What the component library may hold
 
-Study of lot 4.0 (UN-15), read on 2026-12-30. It proposes; the user decides. The draft decision is [ADR-0075](../decisions/ADR-0075-component-library.md).
+Study of lot 4.0 (UN-15), read on 2026-12-30. It proposed; the decision taken the same day is [ADR-0075](../decisions/ADR-0075-component-library.md), accepted. Where the two differ, the ADR holds: it says that the free content of a molecule does not count.
 
 Already decided by the user and not discussed here: the interface is built only from this library; the library holds atoms and reusable molecules, with a limit on the molecules; what is made of library pieces and serves one screen belongs to the application; before creating a piece, one checks that it does not exist; a missing atom is added.
 

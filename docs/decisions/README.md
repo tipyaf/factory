@@ -75,10 +75,10 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0069](ADR-0069-session-context-guard.md) | Session context guard: compact at 35-45 %, hand off and clear at 55 %, stop at 60 % (project hook) | Accepted |
 | [0070](ADR-0070-kernel-agent-context-management.md) | Kernel agent context management (ADR-0069's rule for the agents the kernel runs: working window, measure first, hard stop in enforce, bounded tuning) | Accepted |
 | [0071](ADR-0071-factory-box-linux-sandbox.md) | The factory box: a Linux sandbox machine, local or remote | Accepted with amendments (design agreed with the user on 2026-12-15; the spike of the same day confirmed it on a Mac and amended it, see "Amendments from the spike") |
+| [0075](ADR-0075-component-library.md) | The component library: atoms, at most ten molecules, and entry rules (UN-15) | Accepted (2026-12-30) |
 
 ## Open (proposed, not decided)
 | ADR | Subject | Status |
 |---|---|---|
 | [0072](ADR-0072-installs-on-another-machine.md) | Installs on another machine: gateway in front of the core, row-level security in Postgres (UN-34) | Accepted for the need, what the row-level security separates, and the reach (user, 2026-12-23); the rest is proposed until the W5 deployment specs |
 | [0073](ADR-0073-runner-container-exceptions.md) | Runner container: no image, a root made from the machine's own folders, and one exception on `/proc` | Accepted (user, 2026-12-23) |
-| [0075](ADR-0075-component-library.md) | The component library: atoms, at most ten molecules, and entry rules (UN-15) | Proposed (lot 4.0) |
