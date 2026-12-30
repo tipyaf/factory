@@ -81,8 +81,8 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-38 | W3, lot 3.15, before lot 3.5 (user decision 2026-12-24) | A refused pull request goes back to development with its reasons, is corrected by someone else than the reviewer, and passes once validated; the review follows our own review text, at senior level | specified (REQ-068) |
 | UN-39 | W3, lot 3.16, beside lot 3.15 (user decision 2026-12-24) | Scripts check code quality (copied code, unused code, import cycles, functions too complex or too long, plain mistakes), and only new defects block | specified (REQ-067) |
 | UN-40 | W3, lot 3.16 (user decision 2026-12-24) | One table says which checks run for which kind of file; a change of documents only starts no code check; each check has the smallest perimeter that can hold its fault | specified (REQ-067) |
-| UN-41 | W3, lot 3.20 (user decision 2026-12-29) | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | specified (REQ-081) |
-| UN-42 | W3, lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | planned |
+| UN-41 | W3, lot 3.20 (user decision 2026-12-29); REQ-081 specifies it, but its `request.md` does not name the need yet | A story runs faster with the same quality and the same control: no check is run twice on the same content in one command, and the time of each step is seen | to specify |
+| UN-42 | W3, lot 3.11; REQ-082 takes a first part of it (its `request.md` names UN-42), the rest is lot 3.11 | every process from the request to `main` has its measured time, its waiting time and what it catches; each repeat is named; each proposal has its gain in minutes, its risk, and the proof that quality and robustness stay the same | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
