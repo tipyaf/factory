@@ -450,3 +450,27 @@ lots:
     depends_on: ["3.20"]
     estimate: { build_usd: 12, gates_usd: 3 }
     summary: "Faster proofs and lighter test files (user, 2026-12-30; UN-42; 2 stories, and one item by hand, H-3): the preflight fails when the commit or the files moved while it ran, and runs the repeated test runs side by side; a run of an agent that ends twice keeps its whole duration, and the preflight names the slow test files; by hand, git ignores the report folder of a manual test run. Still to do, not done by this lot: the split of the slow test files (H-1) and the trial of 8 runs at once (H-2), see UN-42 in 04-user-needs.md. No test, run or gate is removed. Lot 3.19 comes after it"
+  - id: "4.2a"
+    wave: W4
+    requests: [REQ-089]
+    depends_on: []
+    estimate: { build_usd: 24, gates_usd: 2 }
+    summary: "The factory can build a screen (UN-15), the kernel's side: tests in `.tsx`, the reading of JSX, the install setting the interface packages need, the folder of the browsers readable in the sandbox. Its last story lands after S-1 and S-7 of REQ-087"
+  - id: "4.2b"
+    wave: W4
+    requests: [REQ-090]
+    depends_on: ["4.2a"]
+    estimate: { build_usd: 12, gates_usd: 2 }
+    summary: "An empty application with its route table and API client, proven in a real browser at 390, 768, 1024 and 1440 px (UN-15). By hand before: the packages, the browser, the package of the application and the settings for `.tsx`; the packages follow the library study of lot 4.0"
+  - id: "4.5a"
+    wave: W4
+    requests: [REQ-087]
+    depends_on: []
+    estimate: { build_usd: 42, gates_usd: 2 }
+    summary: "Keep secrets, and a trail of every sensitive action (SEC-003 to SEC-007, 011, 015 for the event, 131, 132). It adds the first tables that exist only in the database, and the command that makes the copy again without touching them. Lot 4.6a needs it. Its build waits for the signed GO of W3, as every W4 build"
+  - id: "4.5b"
+    wave: W4
+    requests: [REQ-088]
+    depends_on: ["4.5a"]
+    estimate: { build_usd: 30, gates_usd: 2 }
+    summary: "An encrypted backup made each day, whose restore is tested (SEC-032, 033, 134). No real account is made in lot 4.6 before a backup is set up. By hand before the build: the package `age-encryption` 0.4.0"
