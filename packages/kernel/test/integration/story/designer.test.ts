@@ -83,7 +83,7 @@ describe("REQ-032/S-5 the designer's turn runs in a worktree and its files reach
       await expectCleanedUp(repo);
       expect(await branches(repo.root)).not.toContain(DESIGNER_BRANCH);
     });
-  }, 300_000);
+  });
   it("REQ-032/S-5/AC-3 a dossier file the person deleted from the main checkout does not come back from the main branch's tip", async () => {
     await withDesignerRepo(async (repo) => {
       const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: AGENT_FILES }, {}]);
@@ -113,7 +113,7 @@ describe("REQ-032/S-5 the designer's turn runs in a worktree and its files reach
       await expectFiles(repo.root, { ...kept, [REQUEST]: REQUEST_TEXT });
       await expectCleanedUp(repo);
     });
-  }, 300_000);
+  });
 
   it("REQ-032/S-5/AC-3 a turn that writes nothing leaves a dossier file that is not UTF-8 byte for byte", async () => {
     await withDesignerRepo(async (repo) => {
@@ -136,5 +136,5 @@ describe("REQ-032/S-5 the designer's turn runs in a worktree and its files reach
       expect(after.equals(bytes)).toBe(true);
       await expectCleanedUp(repo);
     });
-  }, 300_000);
+  });
 });

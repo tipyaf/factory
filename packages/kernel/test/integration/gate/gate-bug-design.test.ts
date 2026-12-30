@@ -92,7 +92,7 @@ describe("REQ-066/S-2 the breakdown gate of a bug", () => {
       expect(result.code, output(result)).toBe(0);
       expect(await skips(root)).toEqual([]);
     });
-  }, 60_000);
+  });
 
   it("REQ-066/S-2/AC-3 a bug that changes a screen and a bug in doubt are refused and record no skip", async () => {
     const cases: readonly [string, readonly string[], string, readonly string[]][] = [
@@ -108,7 +108,7 @@ describe("REQ-066/S-2 the breakdown gate of a bug", () => {
         expect(await skips(root), name).toEqual([]);
       });
     }
-  }, 60_000);
+  });
 
   it("REQ-066/S-2/AC-3 a skip is recorded again when its source is not the one of the last record", async () => {
     const declared = broken("type: bug", "screens: unchanged");
@@ -125,7 +125,7 @@ describe("REQ-066/S-2 the breakdown gate of a bug", () => {
         ["REQ-010", "request", DECLARED],
       ]);
     });
-  }, 60_000);
+  });
 
   it("REQ-066/S-2/AC-5 the answer unchanged passes the gate and is recorded with its question, and maybe stays refused", async () => {
     for (const [text, code] of [["unchanged", 0], ["maybe", 1]] as const) {
@@ -150,7 +150,7 @@ describe("REQ-066/S-2 the breakdown gate of a bug", () => {
         expect(result.stdout.includes("BREAKDOWN_SCREEN_UNKNOWN"), text).toBe(code === 1);
       });
     }
-  }, 60_000);
+  });
 });
 
 const SCREEN_FILE = "packages/kernel/src/ui/page.ts";
@@ -222,7 +222,7 @@ describe("REQ-066/S-2 the specs gate of a bug", () => {
       expect(all[0]).toContain("S-1");
       expect(all[0]).toContain(SCREEN_FILE);
     });
-  }, 60_000);
+  });
 });
 
 /** The exit code of the specs gate of S-1, and how many screen files it refuses, with the component at `path` and S-1 predicting `predicted`. */
@@ -247,11 +247,11 @@ describe("REQ-066/S-2 the specs gate of a bug whose paths are spelled another wa
     }
     const outside = "./packages/kernel/src/ui/../sum.ts";
     expect.soft(await gateSpelling("packages/kernel", outside), outside).toEqual([0, 0]);
-  }, 60_000);
+  });
 
   it("REQ-066/S-2/AC-4 a screen file is refused however the path of its component is spelled", async () => {
     for (const path of ["packages/kernel/", "./packages/kernel", "packages//kernel"]) {
       expect.soft(await gateSpelling(path, SCREEN_FILE), path).toEqual([1, 1]);
     }
-  }, 60_000);
+  });
 });

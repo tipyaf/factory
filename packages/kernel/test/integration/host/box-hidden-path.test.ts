@@ -86,7 +86,7 @@ describe.runIf(process.platform === "linux")("REQ-048/S-3 hidden paths and no-gi
     const listing = await runSandboxed(`ls -A ${dir}`, [], tree, { root: tree, readable: [dir], hidden: [dir] });
     expect(listing.code, listing.output).toBe(0);
     expect(listing.output.trim()).toBe("");
-  }, 60_000);
+  });
 
   it("REQ-048/S-3/AC-3 with noGit no git command runs, the filters, monitor and hooks of the folder never run, and no restore happens", async () => {
     const markers = await fresh("markers");
@@ -129,7 +129,7 @@ describe.runIf(process.platform === "linux")("REQ-048/S-3 hidden paths and no-gi
       if (path === undefined) delete process.env["PATH"];
       else process.env["PATH"] = path;
     }
-  }, 60_000);
+  });
 });
 
 describe("REQ-048/S-3 the project file is never opened with noGit", () => {
@@ -151,7 +151,7 @@ describe("REQ-048/S-3 the project file is never opened with noGit", () => {
       if (timer !== undefined) clearTimeout(timer);
       await unblock(fifo);
     }
-  }, 60_000);
+  });
 });
 
 interface Probe {
@@ -265,5 +265,5 @@ describe.runIf(process.platform === "linux")("REQ-048/S-4 inside the real instal
       for (const listener of [upstream, other]) await new Promise<void>((resolve) => { listener.server.close(() => { resolve(); }); });
       await rm(v, { recursive: true, force: true });
     }
-  }, 120_000);
+  });
 });

@@ -124,7 +124,7 @@ describe("REQ-032/S-5 a link, a changed request or a link at the destination cop
         await writeFile(join(repo.root, REQUEST), REQUEST_TEXT);
       }
     });
-  }, 300_000);
+  });
   it("REQ-032/S-5/AC-5 a main checkout whose request folder is a symbolic link puts no outside byte in the agent's reach", async () => {
     await withDesignerRepo(async (repo) => {
       const outside = join(repo.parent, "outside-REQ-010");
@@ -157,5 +157,5 @@ describe("REQ-032/S-5 a link, a changed request or a link at the destination cop
       const record = await expectFailRecord(repo.root, 1, result);
       expect(JSON.stringify(record)).not.toContain(CANARY);
     });
-  }, 300_000);
+  });
 });

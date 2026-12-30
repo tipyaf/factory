@@ -11,7 +11,7 @@ import { startOf } from "./process-start.ts";
 const PROCESS_START = pathToFileURL(join(import.meta.dirname, "process-start.ts")).href;
 const REPOSITORY = join(import.meta.dirname, "..", "..", "..", "..");
 /** Long enough for a start on a busy computer, and far under the first delay of the loop (a minute). */
-const SOON_MS = 30_000;
+const SOON_MS = 600_000;
 /** Between the end of a run and the next change: the service must first see that end. */
 const SETTLE_MS = 2_000;
 

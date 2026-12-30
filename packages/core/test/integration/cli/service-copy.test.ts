@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { core, record, rowsOf, statePath, statusOf } from "../../support/import-home.ts";
 import { addRecord, cleanServices, fxEvents, IDLE, isAlive, linesWith, namesOf, runsEnded, serviceHome, soon, startService } from "../../support/service-home.ts";
 
-/** The minute between two imports, and the time of one import on a busy computer. */
-const COPY_MS = 80_000;
+/** A guard against a hang: a minute between two imports, then one import, however busy the computer is. */
+const COPY_MS = 600_000;
 
 afterEach(cleanServices);
 

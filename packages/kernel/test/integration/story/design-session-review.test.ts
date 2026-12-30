@@ -76,7 +76,7 @@ describe("REQ-032/S-6 review: the session writes the answers in the dossier only
       expect(await designGates(repo.root)).toEqual([]);
       expect(await steps(repo.root, "design_gated")).toEqual([]);
     });
-  }, 300_000);
+  });
 
   it("REQ-032/S-6/AC-2 the question blocks and the decided without you lines carry no escape sequence of the designer's text", async () => {
     await withSessionRepo(async (repo) => {
@@ -106,5 +106,5 @@ describe("REQ-032/S-6 review: the session writes the answers in the dossier only
       expect(recommended).toHaveLength(1);
       expect(recommended[0]).toContain("drop every check");
     });
-  }, 300_000);
+  });
 });

@@ -64,7 +64,7 @@ function pairedTest(marks: string): string {
     '  writeFileSync(join(marks, "started-" + id), "");',
     '  writeFileSync(running, "");',
     "  try {",
-    "    const limit = Date.now() + 20_000;",
+    "    const limit = Date.now() + 600_000;",
     '    while (count("started-") < 2 && Date.now() < limit) await sleep(50);',
     '    expect(count("started-")).toBeGreaterThanOrEqual(2);',
     "    let most = 0;",

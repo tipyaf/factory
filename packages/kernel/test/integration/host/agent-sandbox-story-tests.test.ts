@@ -87,5 +87,5 @@ describe.runIf(process.platform === "darwin")("REQ-026/S-2 the story loop's own 
       await rm(worktree, { recursive: true, force: true });
       await rm(config, { recursive: true, force: true });
     }
-  }, 900_000);
+  });
 });

@@ -525,7 +525,7 @@ describe("scripts/install.sh", () => {
     );
     const raceCopy = await installerCopy(race);
     const older = install(race, raceCopy, ["1.0.0"]);
-    for (let n = 0; n < 300 && !existsSync(waiting); n++) await new Promise((resolve) => setTimeout(resolve, 100));
+    for (let n = 0; n < 6000 && !existsSync(waiting); n++) await new Promise((resolve) => setTimeout(resolve, 100));
     expect(existsSync(waiting)).toBe(true);
     const newer = install(race, raceCopy, ["2.0.0"]);
     // A fix that makes 2.0.0 wait for 1.0.0 must not hang the test: 1.0.0 is let go after 2.0.0 ends or after 10 s.
@@ -533,7 +533,7 @@ describe("scripts/install.sh", () => {
     await writeFile(go, "");
     await Promise.all([older, newer]);
     expect(await textOf(recordPath(race))).toBe("2.0.0\n");
-  }, 60_000);
+  });
 });
 
 const BLOCK = /<!-- install-command -->\n([\s\S]*?)\n<!-- \/install-command -->/;

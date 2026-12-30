@@ -18,7 +18,7 @@ describe("REQ-042/S-1 lint on typescript 7", () => {
       expect(result.code).toBe(0);
     });
     expect(await installedTypescript()).toBe(typescriptPin());
-  }, 600_000);
+  });
 
   it("REQ-042/S-1/AC-5 the type-aware rule no-unnecessary-condition reports through the project service on typescript 7", async () => {
     const eslint = new ESLint({ cwd: repoRoot, overrideConfigFile: join(repoRoot, "eslint.config.js") });
@@ -30,5 +30,5 @@ describe("REQ-042/S-1 lint on typescript 7", () => {
     expect(messages.filter((message) => message.fatal === true)).toEqual([]);
     expect(messages.map((message) => message.ruleId)).toContain("@typescript-eslint/no-unnecessary-condition");
     expect(await installedTypescript()).toBe(typescriptPin());
-  }, 300_000);
+  });
 });

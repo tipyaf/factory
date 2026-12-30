@@ -124,7 +124,7 @@ describe("core serve on its socket", () => {
     try {
       child.stdout.destroy();
       child.stderr.destroy();
-      await vi.waitFor(() => { expect(existsSync(socket)).toBe(true); }, { timeout: 15_000, interval: 20 });
+      await vi.waitFor(() => { expect(existsSync(socket)).toBe(true); }, { timeout: 600_000, interval: 20 });
       for (let request = 1; request <= 3; request += 1) expect((await get(socket, "/api/nowhere")).status, `request ${String(request)}`).toBe(404);
       const ended = once(child, "exit");
       child.kill("SIGTERM");

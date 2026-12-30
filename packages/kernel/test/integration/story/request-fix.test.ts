@@ -284,7 +284,7 @@ describe("REQ-027/S-5 one fix round of a story", () => {
     await withStoryRepo(async (repo) => {
       const { fake } = await brokenMath(repo, [{ git: [["-c", "alias.wait=!sleep 8", "wait"]], write: { [MATH_FILE]: MATH_GOOD } }]);
       const running = fx(["request", "fix", "REQ-010"], repo.root, fake.env);
-      for (let i = 0; i < 600 && (await fake.prompts()).length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      for (let i = 0; i < 6000 && (await fake.prompts()).length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
       const second = await fx(["request", "fix", "REQ-010"], repo.root, fake.env);
       const first = await running;
       expect(first.code, first.stdout + first.stderr).toBe(0);

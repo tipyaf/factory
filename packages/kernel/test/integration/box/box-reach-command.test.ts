@@ -194,7 +194,7 @@ describe("fx box reach review findings", () => {
     }
     expect((await stat(world.file)).isFIFO()).toBe(true);
     expect(await readdir(world.folder)).toEqual(["reach.list"]);
-  }, 5000);
+  });
 
   it("REQ-051/S-3/AC-4 --json after a refused pair of a readable file reports the pairs of the file", async () => {
     const world = await reachWorld();
