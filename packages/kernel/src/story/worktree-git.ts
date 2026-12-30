@@ -22,6 +22,26 @@ export function worktreeOf(path: string): { readonly root: string; readonly work
   return { root: base, worktree: `${base}.worktrees/${name}` };
 }
 
+/** What a git command does to the list of worktrees: it writes it anyway, or only when its branch, worktree or lock exists. */
+export type WorktreeListUse = { readonly kind: "always" } | { readonly kind: "branch"; readonly name: string } | { readonly kind: "remove" | "unlock"; readonly path: string };
+
+/** Where the git command stands: after git's own options, of which `-c` and `-C` take the next argument as their value. */
+function commandAt(args: readonly string[]): number {
+  let at = 0;
+  for (let arg = args[at]; arg?.startsWith("-") === true; arg = args[at]) at += arg === "-c" || arg === "-C" ? 2 : 1;
+  return at;
+}
+
+/** The use the command makes of the list, `branch -D` reading every entry of it; undefined when it needs no lock. Pure. */
+export function worktreeListUse(args: readonly string[]): WorktreeListUse | undefined {
+  const [command, action = ""] = args.slice(commandAt(args));
+  const target = args.at(-1) ?? "";
+  if (command === "branch") return action === "-d" || action === "-D" ? { kind: "branch", name: target } : undefined;
+  if (command !== "worktree") return undefined;
+  if (action === "add" || action === "prune") return { kind: "always" };
+  return action === "remove" || action === "unlock" ? { kind: action, path: target } : undefined;
+}
+
 /** One `WORKTREE_GIT_TAMPERED` problem unless the worktree's `.git` names the worktree's own repository in the main checkout. Pure. */
 export function worktreeGitProblems(input: WorktreeGitInput): Problem[] {
   const fail = (why: string): Problem[] => [problem("WORKTREE_GIT_TAMPERED", `the git entry of ${input.worktree} ${why}`, 1)];

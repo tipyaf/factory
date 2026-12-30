@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { git, gitOk } from "../git/git.ts";
 import type { ResultProblem } from "../story/schedule-stop.ts";
 import { changesKernel } from "../story/sync.ts";
+import { FETCH_ENV, fetchRetrying } from "./fetch.ts";
 import { syncState } from "./sync.ts";
 
 /** What `fx schedule run` does to keep the main branch up to date (REQ-074/S-6). */
@@ -17,10 +18,11 @@ export async function hasOrigin(root: string): Promise<boolean> {
 /** Fetches the main branch alone, without any question of git or ssh; the reason when it failed. */
 export async function fetchMain(root: string, mainBranch: string, signal: AbortSignal): Promise<string | undefined> {
   const own = process.env["GIT_SSH_COMMAND"] !== undefined || process.env["GIT_SSH"] !== undefined || (await git(["config", "--get", "core.sshCommand"], root)).code === 0;
-  const env = { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never", ...(own ? {} : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }) };
+  const env = { ...FETCH_ENV, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never", ...(own ? {} : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }) };
   const args = ["-c", "remote.origin.followRemoteHEAD=never", "fetch", "--quiet", "--refmap=", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance"];
   const refspec = `+refs/heads/${mainBranch}:refs/remotes/origin/${mainBranch}`;
-  const result = await git([...args, "origin", refspec], root, env, Date.now() + FETCH_MS, "utf8", signal);
+  const deadline = Date.now() + FETCH_MS;
+  const result = await fetchRetrying(() => git([...args, "origin", refspec], root, env, deadline, "utf8", signal), signal);
   return result.code === 0 ? undefined : result.stderr.trim().replace(/\s*\n\s*/g, " ");
 }
 

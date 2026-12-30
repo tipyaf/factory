@@ -29,6 +29,8 @@ export interface ExecInput {
   readonly limits: { readonly timeMs: number; readonly outputBytes: number };
   /** Reads each line of stdout; true when the run must be ended. */
   readonly onLine?: (line: string) => boolean;
+  /** Told the process ID as soon as the process is spawned. */
+  readonly onSpawn?: (pid: number) => void;
   /** A monotonic clock in milliseconds. */
   readonly now?: () => number;
   /** Stdin is held until the first stdout line has passed it; that line is not in `stdout`. */
@@ -112,6 +114,7 @@ function runLimited(input: ExecInput): Promise<ExecEnd> {
     const leads = input.detached || input.reap;
     const child = spawn(input.command, [...input.args], { cwd: input.cwd, env: input.env, stdio: ["pipe", "pipe", "pipe"], detached: leads });
     if (leads) keepGroup(child);
+    if (child.pid !== undefined) input.onSpawn?.(child.pid);
     const grace = graceMs(process.env["FX_CONTEXT_KILL_GRACE_MS"]);
     const decoders = { stdout: new StringDecoder(), stderr: new StringDecoder() };
     const text = { stdout: "", stderr: "" };
