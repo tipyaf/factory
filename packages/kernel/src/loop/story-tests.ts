@@ -87,13 +87,13 @@ export async function storyTestSources(context: StoryContext, worktree: string):
 
 /** Files the story changed since its integration branch, committed or not. */
 export async function storyChangedFiles(context: StoryContext, worktree: string): Promise<string[]> {
-  const committed = (await git(["diff", "--name-only", "-z", `${context.names.integrationBranch}...HEAD`], worktree)).stdout;
+  const committed = (await git(["diff", "--name-only", "-z", `refs/heads/${context.names.integrationBranch}...HEAD`], worktree)).stdout;
   return [...committed.split("\0").filter((path) => path !== ""), ...(await changedFiles(worktree))];
 }
 
 /** What the story changed: the worktree against the merge base with its integration branch, committed or not. */
 export async function storyDiff(context: StoryContext, worktree: string): Promise<string> {
-  const integration = context.names.integrationBranch;
+  const integration = `refs/heads/${context.names.integrationBranch}`;
   const base = await git(["merge-base", "HEAD", integration], worktree);
   const sha = base.stdout.trim();
   return (await git(["diff", base.code === 0 && sha !== "" ? sha : integration], worktree)).stdout;

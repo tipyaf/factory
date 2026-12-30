@@ -6,7 +6,8 @@ import { commitStateRecords } from "../../../src/loop/state-commit.ts";
 import { exists } from "../../../src/loop/util.ts";
 import { ALLOW_FILE, MALFORMED_ALLOW, NPM_SECRET, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 import { failingGit } from "../../support/failing-git.ts";
-import { commitOnBranch } from "../../support/integration-commit.ts";
+import { CI, CI_FILE, commitByHand, HOST_FOLDER, landRefused, NAME_OR_TAKE_OFF, named, TAKE_OFF, type Refused } from "../../support/hand-commits.ts";
+import { commitOnBranch, RESTART_ARGS } from "../../support/integration-commit.ts";
 import { appendLine, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, redDone, RED_TEST, RED_TEST_FILE, REQ, STEPS, TARGET, withStoryRepo, type StoryRepo } from "../../support/story-repo.ts";
 
 const INTEGRATION = "fx/REQ-010/integration";
@@ -188,6 +189,104 @@ describe("REQ-057/S-1 a secret is never committed with the records", () => {
       // Without the allow file, a diff that git cannot make is refused too, never read as an empty one.
       await rm(join(repo.root, ALLOW_FILE));
       await expectNotLanded(repo, "SECRET_SCAN_FAILED", "the diff to scan could not be made", await failingGit(join(repo.root, "..", "fake-git"), "--no-textconv"));
+    });
+  });
+});
+
+const FIX = `feat(${TARGET}): review fix`;
+const BY_HAND = "chore: by hand";
+const FIXED = { [MATH_FILE]: `// fixed\n${MATH_GOOD}` };
+const OUTSIDE = "outside what its author may write";
+
+/** Green done, then one commit made by hand; the landing refuses it with one defect of `kind`, and a restart is then accepted. */
+async function refusedAfter(subject: string, files: Readonly<Record<string, string>>, kind: string, env: Readonly<Record<string, string>> = {}): Promise<Refused & { readonly commit: string; readonly codes: readonly string[] }> {
+  return withStoryRepo(async (repo) => {
+    const commit = await commitByHand(await greenDone(repo), subject, files);
+    const refused = await landRefused(repo, env);
+    expect(refused.defects, refused.output).toMatchObject([{ kind }]);
+    const problems = refused.defects[0]?.["problems"] as readonly { readonly code: string }[];
+    const restart = await fx(RESTART_ARGS, repo.root);
+    expect(restart.code, restart.stdout + restart.stderr).toBe(0);
+    return { ...refused, commit, codes: problems.map((problem) => problem.code) };
+  });
+}
+
+describe("REQ-078/S-2 a refused landing records a defect, and the story can restart", () => {
+  it("REQ-078/S-2/AC-3 refuses the commits that change a path their author may not write, before the build gate", async () => {
+    const mixed = await refusedAfter(FIX, { ...FIXED, ...CI }, "branch_moved");
+    expect(mixed.output).toContain(`${named(mixed.commit, FIX)}changes ${CI_FILE}, ${OUTSIDE}${NAME_OR_TAKE_OFF}`);
+    expect(mixed.gate).toEqual({ record: false, checklist: false });
+
+    const support = "packages/kernel/test/support/person.ts";
+    const person = await refusedAfter("test: by a person", { [support]: "export const person = 1;\n" }, "branch_moved");
+    const line = `${named(person.commit, "test: by a person")}changes ${support}, ${OUTSIDE}${TAKE_OFF}`;
+    expect(person.output).toContain(line);
+    expect(person.output.indexOf("COMMIT_ORDER")).toBeGreaterThan(person.output.indexOf(line));
+
+    const handoff = await refusedAfter(FIX, { ".fx/dispute.yaml": "format: 1\n" }, "branch_moved");
+    expect(handoff.output).toContain(`${named(handoff.commit, FIX)}changes .fx/dispute.yaml, ${OUTSIDE}${NAME_OR_TAKE_OFF}`);
+    expect(handoff.gate).toEqual({ record: false, checklist: false });
+  });
+
+  it("REQ-078/S-2/AC-3 records the refusal of the commit order as a moved branch, and the one of the tests alone as tampering", async () => {
+    const order = await refusedAfter(FIX, { ...FIXED, [`${HOST_FOLDER}/person-helper.ts`]: "export const person = 1;\n" }, "branch_moved");
+    expect(order.output).toContain("COMMIT_ORDER");
+    expect(order.output).not.toContain("STORY_BRANCH_MOVED");
+    expect(order.gate).toEqual({ record: true, checklist: true });
+
+    const added = await refusedAfter(`test(${TARGET}): review`, { "packages/kernel/test/unit/added.test.ts": RED_TEST }, "test_tampering");
+    expect(added.output).toContain("TEST_ADDED");
+    for (const code of ["COMMIT_ORDER", "STORY_BRANCH_MOVED"]) expect(added.output).not.toContain(code);
+    expect(added.gate).toEqual({ record: true, checklist: true });
+
+    // git quotes a path with an accent unless it is asked not to: the order judges the path itself.
+    const accent = await refusedAfter(FIX, { ...FIXED, [`${HOST_FOLDER}/hélper.ts`]: "export const person = 1;\n" }, "branch_moved");
+    expect(accent.output).toContain("COMMIT_ORDER");
+    expect(accent.output).not.toContain("STORY_BRANCH_MOVED");
+    await withStoryRepo(async (repo) => {
+      const red = await fakeClaude(join(repo.root, "..", "fake-red"), [{ write: { "packages/kernel/test/unit/méth.test.ts": RED_TEST } }]);
+      const green = await fakeClaude(join(repo.root, "..", "fake-green"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
+      for (const [step, env] of [["start", {}], ["red", red.env], ["green", green.env], ["land", {}]] as const) {
+        const result = await fx(["story", step, TARGET], repo.root, env);
+        expect(result.code, step + result.stdout + result.stderr).toBe(0);
+      }
+    });
+  });
+
+  it("REQ-078/S-2/AC-3 records a failed check or a secret behind a commit made outside the loop, and no failed check without one", async () => {
+    const outsideLoop = `was made outside the story loop${TAKE_OFF}`;
+    const failed = await refusedAfter(BY_HAND, { [MATH_FILE]: MATH_GOOD.replace("n * 2", "n * 3") }, "branch_moved");
+    expect(failed.output).toContain("story tests");
+    expect(failed.output).toContain(`${named(failed.commit, BY_HAND)}${outsideLoop}`);
+    expect(failed.codes.indexOf("STORY_BRANCH_MOVED")).toBe(failed.codes.length - 1);
+    expect(failed.codes.length).toBeGreaterThan(1);
+
+    // The value of the caller's own token: the rule SEC-001 of the gate does not know it, the scan of the landing does.
+    const secret = await refusedAfter(BY_HAND, { "packages/kernel/src/token.ts": `export const token = "${PLAIN_VALUE}";\n` }, "branch_moved", { GH_TOKEN: PLAIN_VALUE });
+    expect(secret.output).toContain("SECRET_FOUND");
+    expect(secret.output).toContain(`${named(secret.commit, BY_HAND)}${outsideLoop}`);
+    expect(secret.output + JSON.stringify(secret.defects)).not.toContain(PLAIN_VALUE);
+
+    await withStoryRepo(async (repo) => {
+      await greenDone(repo);
+      const profile = join(repo.root, ".factory/profiles/node-ts.yaml");
+      await writeFile(profile, (await readFile(profile, "utf8")).replace("rules:\n", 'rules:\n  - { id: CODE-009, check: "false" }\n'));
+      const { output, defects } = await landRefused(repo);
+      expect(output).toContain("CODE-009");
+      expect(output).not.toContain("STORY_BRANCH_MOVED");
+      expect(defects).toEqual([]);
+    });
+
+    // A token in the subject of a refused commit stays out of the records: the story lands once the commit is taken off.
+    await withStoryRepo(async (repo) => {
+      const worktree = await greenDone(repo);
+      await commitByHand(worktree, `chore: use ${NPM_SECRET}`, CI);
+      expect((await landRefused(repo)).defects).toMatchObject([{ kind: "branch_moved" }]);
+      await git(["reset", "-q", "--hard", "HEAD~1"], worktree);
+      const retry = await fx(["story", "retry", TARGET, "--reason", "the commit was taken off", "--cause", "code"], repo.root);
+      expect(retry.code, retry.stdout + retry.stderr).toBe(0);
+      const land = await fx(["story", "land", TARGET], repo.root);
+      expect(land.code, land.stdout + land.stderr).toBe(0);
     });
   });
 });

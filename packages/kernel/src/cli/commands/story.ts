@@ -164,9 +164,10 @@ export const storyCommand: Command = {
       const options = parseReasonAndCause(rest);
       const outcome = await restartStory(story, options?.reason ?? "", options?.cause ?? "", systemClock, actor);
       if (!outcome.ok) return report(context, name, target, outcome);
-      const finished = outcome.detail.endsWith(" (finished)");
-      const tag = finished ? outcome.detail.slice(0, -" (finished)".length) : outcome.detail;
-      context.stdout(context.json ? JSON.stringify({ step: "restart", target, ok: true, tag, records: finished ? 0 : 3 }) + "\n" : `restarted ${target}: ${outcome.detail}\n`);
+      const { tag, headTag, finished } = outcome;
+      const head = headTag === undefined ? {} : { head_tag: headTag };
+      const text = `restarted ${target}: ${[tag, headTag].filter((item) => item !== undefined).join(" ")}${finished ? " (finished)" : ""}`;
+      context.stdout((context.json ? JSON.stringify({ step: "restart", target, ok: true, tag, ...head, records: finished ? 0 : 3 }) : text) + "\n");
       return EXIT.ok;
     }
     if (name === "status") {

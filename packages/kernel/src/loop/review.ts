@@ -18,6 +18,7 @@ import { linkDependencies } from "./start.ts";
 import { discardChanges, filesUnder } from "./worktree.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
+import { runOnStoryBranch } from "./integrity.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -124,7 +125,7 @@ export async function reviewStep(context: StoryContext, clock: Clock): Promise<S
     // A crash, or the run before this one, may have left a review: only the file of this run counts.
     await clearHandoff(worktree, REVIEW_FILE);
     const before = await takeSnapshot(worktree);
-    const run = await runAgent({ root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
+    const run = await runOnStoryBranch(context, clock, runAgent, { root, agent: "reviewer", playbook: reviewer.body, prompt, workdir: worktree, writablePaths: [REVIEW_FILE], readOnlyPaths: [], target, step: "review", attempt, ...reviewer.settings });
     if (!run.ok) {
       await clearHandoff(worktree, PROOFS_DIR);
       return { ok: false, problems: run.problems };
