@@ -40,7 +40,13 @@ The user decided on 2026-12-30 to start all work that depends on nothing else. T
 - S-7 — The sandbox never opens the two folders of the factory
 
 ## Notes
-**Items this request cites**: SEC-001 (S-2, S-3), SEC-003 (S-1), SEC-004 (S-1, S-2), SEC-005 (S-1), SEC-006 (S-1), SEC-007 (S-1), SEC-011 (S-1, S-2, S-3), SEC-015, the event only (S-5), SEC-089, the two folders of the factory only (S-7), SEC-131 (S-4, S-5), SEC-132, without the anchor (S-4). SEC-091: this request brings no secret, so it needs no exception. SEC-096 (the GitHub App) is another lot.
+**Items this request cites**: SEC-001 (S-2, S-3), SEC-003 (S-1), SEC-004 (S-1, S-2), SEC-005 (S-1), SEC-006 (S-1), SEC-007 (S-1), SEC-011 (S-1, S-2, S-3), SEC-015, the event only (S-5), SEC-023 (S-4, S-5, S-6), SEC-024 (S-4), SEC-061 (S-1, S-5), SEC-089, the two folders of the factory only (S-7), SEC-131 (S-4, S-5), SEC-132, without the anchor (S-4), SEC-134, in part (S-4). SEC-091: this request brings no secret, so it needs no exception. SEC-096 (the GitHub App) is another lot.
+
+How the last four are kept (review items, SEC-150, beside the criteria named):
+- SEC-023: every query of S-4, S-5 and S-6 is a fixed text or a member named `sql`, in `db/database.ts`, as `packages/core/lint.config.js` checks; the expression of the 13 months holds no value of a caller.
+- SEC-024: the table and its triggers are one more migration, forward only, applied by `core migrate` (S-4, AC-4) and reviewed; it drops nothing.
+- SEC-061: the secret files are read against the schema and an unknown name is refused (S-1, AC-1); `core secret rotated` takes a name of a closed list (S-5, AC-4).
+- SEC-134, in part: the database refuses the deletion of a row younger than 13 months (S-4, AC-2); the removal of the old rows is REQ-088 S-4, and the other durations are not of this request.
 
 **Probe**: probe.md
 

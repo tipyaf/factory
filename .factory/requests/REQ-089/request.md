@@ -31,9 +31,11 @@ W4 builds the interface of the factory (UN-15), and the factory must build it it
 ## Notes
 **Probe**: probe.md
 
-**Items this request cites**: SEC-097, SEC-113.
+**Items this request cites**: SEC-061 (S-3), SEC-089 (S-4), SEC-097, SEC-113.
 
 - SEC-097, SEC-113: the install baseline does not get weaker. `onlyBuiltDependencies: []` and `minimumReleaseAge` do not change; S-3 accepts one more setting that only refuses.
+- SEC-061: `pnpm-workspace.yaml` is an input: S-3 accepts one more key with one value and refuses every other (S-3, AC-2).
+- SEC-089: S-4 widens by one folder what the sandbox of the agent runs and of the commands reads. Nothing else is added (S-4, AC-1 and AC-2), the folder is not writable (S-4, AC-3, and the host test of the pull request), and it is inside `~/Library/pnpm`, so the folders that SEC-089 denies stay closed (review item, SEC-150).
 
 **Threat model.** S-1 and S-2 correct what the kernel reads of a test file. S-3 keeps a new setting from being turned off without a red check. S-4 opens one folder under `~/Library/pnpm` for reading, on macOS. No rule is added to the sandbox profile, no Mach name, no port.
 
