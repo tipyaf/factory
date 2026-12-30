@@ -316,8 +316,8 @@ Questions 2, 4, 8, 9 and 10 have no answer yet. Neither have two points of lot 4
 | 4.2 | Make the factory able to build a screen: a probe of the browser in the sandbox, tests in `.tsx`, a stack profile for the interface, tests in a real browser at 390, 1024 and 1440 px, an empty application with its route table and its API client. The packages of ADR-0060 are pinned and installed by hand first | 4 | 4.0 for the list of packages only | 24 + 2 |
 | 4.3 | Build the library as code: the atoms, at most ten reusable molecules and the layout, the two themes, the texts in French and English, and the check that refuses any CSS in the application (UN-15, UN-29 closed texts) | 5 | 4.0, 4.2 | 30 + 2 |
 | 4.4 | Give the screens what they must show: the state of a lot and a request from plan to merge with start and end times (UN-18), titles, the text of questions and documents, the alerts and the costs, no full reset after a branch switch (A2-L-4), and a status that does not block the server (A2-L-5) | 6 | 3.8, 3.10 | 36 + 2 |
-| 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested (SEC-003 to SEC-007, 011, 015 for the event, 032, 033, 131, 132, 134) | 5 | — | 30 + 2 |
-| 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, 4.5, A3 first part; b: 4.3 | 66 + 6 |
+| 4.5 | Keep secrets, a trail of every sensitive action, and an encrypted backup whose restore is tested (SEC-003 to SEC-007, 011, 015 for the event, 032, 033, 131, 132, 134). Two requests: [REQ-087](../../.factory/requests/REQ-087/request.md), the secrets and the trail, then [REQ-088](../../.factory/requests/REQ-088/request.md), the backup | 6 + 5 | REQ-087: —; REQ-088: REQ-087 | 66 + 4 |
+| 4.6 | Let only the allowed people sign in, and open the first port. Two parts: **a**, the port, the files of the application and their headers, a plain sign-in page, sessions, roles, protection of writes and limits of requests (C-8, SEC-052, 055, 056, 060, 062, 063); **b**, lockout, list and end of sessions, second provider | 7 + 4 | a: 4.2, REQ-087 of 4.5, A3 first part; b: 4.3. No real account is made before a backup is set up (REQ-088) | 66 + 6 |
 | 4.7 | Give the interface its frame: the three layouts, the menu, the search, the open requests, the context panel | 4 | 4.1, 4.3, 4.4 | 24 + 2 |
 | 4.8 | Show live what is being done and what is blocked: the board, a request, the waves and lots (UN-3, UN-18, UN-27) | 5 | 4.1, 4.3, 4.4 | 30 + 2 |
 | 4.9 | Sort questions by script, apply the recommended answer when nothing important depends on it, let the person contest it, and remind them (C-36). Kernel, and the reader of these records in the core, which refuses an unknown record today (`rules/boundary.ts:273`). It also records who answered, lets a request be created while the scheduler runs, and lets a design be validated without a terminal, bound to the fingerprints of its gate | 6 | 3.8, 3.22 | 36 + 2 |
@@ -364,10 +364,10 @@ Estimates use the 6.0 USD a story measured in W3; the gates and the number of st
 
 - **Today, no build**: 4.0, the first part of A3 and the probe of 4.2; the specs of 4.2 and 4.5; the free parts of 4.4, 4.9, 4.19 and 4.20; 4.1.
 - **Step 1, on the GO of W3**: 4.2, 4.4, 4.5, 4.9, and the container and box stories of 4.19.
-- **Step 2**: 4.3 (after 4.2), 4.6a (after 4.2 and 4.5), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
+- **Step 2**: 4.3 (after 4.2), 4.6a (after 4.2 and REQ-087 of 4.5), 4.14, 4.20, the first stories of 4.10 and the scheduler story of 4.19 (after 4.9).
 - **Step 3**: 4.7, 4.8, 4.12 and 4.13 (after 4.3 and 4.4); the routes of 4.10 (after 4.6a); 4.6b (after 4.6a and 4.3).
 - **Step 4**: 4.11, 4.15 and 4.16 (after 4.10); 4.17 and 4.18 (after 4.6b). **Step 5**: 4.21.
-- A lot starts when its own dependencies are merged, not when a step ends. The longest chain is 4.5, 4.6a, 4.6b, 4.18, 4.21, about 23 stories: the sign-in decides the length of W4, so 4.5 and 4.6a get the first free places.
+- A lot starts when its own dependencies are merged, not when a step ends. The longest chain is REQ-087 of 4.5, 4.6a, 4.6b, 4.18, 4.21, about 24 stories: the sign-in decides the length of W4, so REQ-087 and 4.6a get the first free places. REQ-088 is built beside 4.6a where they share no file.
 - Two lots may change `packages/kernel/src/loop` at the same time when they share no file (user, 2026-12-30: what shares no file starts). In W4 this replaces the W3 rule "never two lots in that folder". The specs of 4.2, 4.9, 4.14, 4.19 and 4.20 list their files; two stories with a common file wait for each other.
 
 Why each dependency stays:
@@ -381,7 +381,8 @@ Why each dependency stays:
 | views on 4.1 | a screen is built from a design that the user validated |
 | 4.4 on 3.8 and 3.10 | they change the state files and the record of the merge that it reads |
 | 4.7, 4.8, 4.12, 4.13 on 4.4 | they show titles, states and texts that no route serves today |
-| 4.6a on 4.5 | the sign-in brings the first secrets, and its events go into the audit trail |
+| 4.6a on REQ-087 (4.5) | the sign-in brings the first secrets, and its events go into the audit trail |
+| the first real account of 4.6 on REQ-088 (4.5) | an account exists only in the database: it must not be lost with the disk |
 | 4.6a on 4.2 | the port serves the files of the application |
 | 4.6b on 4.3 | the list of sessions is a screen |
 | the routes of 4.10 on 4.6a | no route writes before a real login (condition of A2) |

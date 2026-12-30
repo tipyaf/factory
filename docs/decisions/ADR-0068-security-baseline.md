@@ -4,7 +4,7 @@
 - Date: 2026-12-13
 - Builds on: ADR-0008, ADR-0009, ADR-0010, ADR-0022, ADR-0025, ADR-0027, ADR-0031, ADR-0036, ADR-0061, ADR-0062, ADR-0065
 - Amends: ADR-0058 and ADR-0040 (authentication: no local accounts, no passwords, no two-factor plugin, no SSO plugin in the MVP; section 3), ADR-0028 (security alerts are immediate, not in the daily digest; section 7), design section 10 (authentication paragraph) and design section 11 (secrets paragraph) for the MVP
-- Amended: 2026-12-23 (section 4, network exposure before and after the login; section 1.4, fingerprint of a found secret; section 6, code scanning and repository settings of a private repository; see Amendments)
+- Amended: 2026-12-23 (section 4, network exposure before and after the login; section 1.4, fingerprint of a found secret; section 6, code scanning and repository settings of a private repository), 2026-12-30 (sections 1.2, 2.4 and 7, the loader, the backups and the audit trail of lot 4.5; see Amendments)
 - Checklist: [security-checklist-w3-w5.md](../analyses/security-checklist-w3-w5.md) — every rule below has a `SEC-nnn` id there, which lot specs cite
 
 ## Context
@@ -232,6 +232,18 @@ Its acceptance test runs a real agent invocation and proves that reading `~/.ssh
   - **From the login lot on**, the core may open TCP on `127.0.0.1` as section 4 says, with the login required on every route and every request refused unless its `Host` is on an exact allowlist.
   - The items are SEC-052 and SEC-060. When the other items are built is in the checklist's "Lots" column.
 - Amendment 2026-12-23 (decided by the orchestrator under the user's delegation of 2026-12-22; pull request 204), section 1.4, fingerprint of a found secret. CodeQL alert 3 (`js/insufficient-password-hash`, high): the fingerprint was a plain SHA-256, and for a database URL the hashed text holds a password a person chose, which can be guessed from the hash. Two changes. (a) No message, state record or log carries the fingerprint any more, only the pattern or the variable and the place. (b) The fingerprint that `fx check secrets --json` gives and the allow file keeps is `scrypt:<hex>`, with a fixed public salt so that an entry holds on every computer; an old `sha256:` entry is refused. A common password can still be guessed from an allow entry: a real secret is rotated, never allowed.
+
+- Amendment 2026-12-30 (specs of lot 4.5, REQ-087 and REQ-088), sections 1.2, 2.4 and 7. What the code read for these specs changes in the text above:
+  - **The loader is a folder of the kernel** (`packages/kernel/src/config`), not a small package of its own. The core already imports the kernel, and a new package changes the lockfile, which an agent cannot do.
+  - **An unknown variable stops a process that needs the configuration, not a scan.** The hook of a branch runs the kernel of that branch: a branch cut before a new variable could no longer commit or land. The scan looks for the value of the unknown variable too, and never shows its name.
+  - **A secret file with a variable must be below the home folder**, by its real path: the command sandbox hides the home folder from agents, not the rest of the disk (point P0-1 of the draft report of checkpoint A3).
+  - **`db-admin.env` is also read by the scans**, which look for its values. A server never reads it for its own use; `core serve` keeps its values only as texts to look for.
+  - **The command that checks the audit trail is `core audit verify`**, not `fx audit verify`. The database belongs to the core, and the kernel cannot import the core.
+  - **Backups are encrypted to hybrid recipients only** (`age1pq1...`), which resist a quantum computer. One file cannot be for a hybrid recipient and an older one at once. The `age` program opens them from version 1.3.0.
+  - **The head of the chain is anchored twice at each backup**: inside the encrypted image, and in clear beside it. The machine does not hold the private key, so it can compare only the clear one. When no anchor can be read, the check says so and is no success. Whoever can write both the database and the backup folder can change the clear one too; the encrypted one, opened at a restore, and the push of lot 4.18 are what they cannot rewrite.
+  - **Old rows are removed from the oldest end only**, after a check in the same transaction. A broken trail stays an alert until a person accepts it, by a command that leaves its own event.
+  - **A refused path or mode of the database is not an event of the trail**, because the trail is in that database: the refusal stays on the error output. A refused secret file is an event when the database opens.
+  - Unchanged: the scrypt fingerprint of section 1.4, the retention of 13 months, and SEC-091. The dated exception for the sign-in secrets on the user's Mac (user, 2026-12-30) is written by the specs of lot 4.6.
 
 ## Options not taken
 - **Network exposure (W5)**: a public internet exposure behind a reverse proxy (more attack surface for a one-user tool; would need its own ADR with stricter limits and lockout). Chosen: private network only (section 4).
