@@ -10,6 +10,7 @@ import { hostFolder } from "../story/host-tests.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { gated, keepGroup } from "../engine/running.ts";
+import { counted } from "./stopwatch.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, GIT_FOLDERS, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
@@ -270,15 +271,9 @@ export async function removeCommandTempDir(path: string): Promise<void> {
   }
 }
 
-/**
- * Runs a command line split on spaces, without a shell, under the Seatbelt profile of `commandSandbox`: it reads the
- * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
- * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
- * `root`, the main checkout, comes from the caller and is never guessed from the worktree: without it the command does not run.
- * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command,
- * and so does a worktree folder that is no longer a real folder.
- */
-export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string; readonly limit?: number }): Promise<CommandResult> {
+type SandboxedOptions = { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string; readonly limit?: number };
+
+async function sandboxedRun(line: string, extraArgs: readonly string[], worktree: string, options: SandboxedOptions): Promise<CommandResult> {
   const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
   const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, refused: true, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
   const root = (options as { readonly root?: unknown }).root;
@@ -348,4 +343,16 @@ export async function runSandboxed(line: string, extraArgs: readonly string[], w
   } finally {
     await removeCommandTempDir(tempDir);
   }
+}
+
+/**
+ * Runs a command line split on spaces, without a shell, under the Seatbelt profile of `commandSandbox`: it reads the
+ * worktree, the dependencies of `root` and the tools, and writes the worktree, its own temporary folder and `scratch`; `readable`, `writable` and `env` add paths and variables.
+ * Inside a sandbox already, it runs as is when that sandbox hides the home folder, and not at all otherwise.
+ * `root`, the main checkout, comes from the caller and is never guessed from the worktree: without it the command does not run.
+ * A readable path reached through a link that lies in a folder the command writes, and leads out of it, refuses the command,
+ * and so does a worktree folder that is no longer a real folder.
+ */
+export function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: SandboxedOptions): Promise<CommandResult> {
+  return counted("checks", () => sandboxedRun(line, extraArgs, worktree, options));
 }

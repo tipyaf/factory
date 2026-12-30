@@ -584,6 +584,20 @@ usage: fx runs report [--target <REQ-nnn or REQ-nnn/S-n>] [--by agent|target|ste
 
 `--json`: global only for this command — `runs report` rejects any flag other than `--target`/`--by` in its own arguments (`runs.ts:17-22`) and reads JSON mode from `context.json` (`runs.ts:44`).
 
+### `fx runs times`
+
+Where the time of each story step goes (REQ-081/S-3). It only reads `times.jsonl` and `steps.jsonl`, and anyone may run it.
+
+```
+usage: fx runs times [--since <date>] [--target <REQ-nnn or REQ-nnn/S-n>]
+```
+
+It prints, in minutes, one line per story (total awake time, agents, checks, `other` for git, records and waits, and asleep), one line per step name, and the mean and median of the measured stories. A story is measured when it has a time record of `red` and one of `land` that ended well; a landed story without them is counted as `not measured`. With `--since`, the stories are split by the date of their landing into `before` and `since`, with the difference of the means: this is how a slowdown is seen. `--json` prints the same figures in milliseconds.
+
+**The file.** For each step that `fx story run` runs (`adopt` when it adopted a commit or ran checks, `red`, `green`, `review`, `fix`, `land`), ended well or not, the loop appends one line to `.factory/state/times.jsonl`, committed with the other state files. A skipped step and a landing finished after a cut write none. A step that runs again after an arbitration has one line. The line of `land` is written after the state commit of the landing, so the next state commit holds it. A line that cannot be written is a warning only. Commands run by hand (`fx story red`, `green`, ...) are not timed.
+
+**The sleep rule.** While a step is open, the kernel reads the wall clock every second. A gap of more than 60 seconds between two readings is sleep: the gap less one second counts as asleep, and not as agent or check time.
+
 ## `fx schedule`
 
 - Source: `packages/kernel/src/cli/commands/schedule.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
