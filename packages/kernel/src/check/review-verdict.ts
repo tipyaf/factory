@@ -100,19 +100,21 @@ const HEREDOC = /((?<!<)<<-?[ \t]*(["']?)([A-Za-z_]\w*)\2[^\n]*\n)[\s\S]*?(?:^\t
  * What one session asked to read, without the text of a here-document, and what it was given. A call that failed, was
  * refused or was never answered is left out: a session may ask for two calls at once, and the second be refused.
  */
-export function answeredCalls(events: readonly Json[]): { asked: string; given: string }[] {
+export function answeredCalls(events: readonly Json[]): { tool: string; input: Json; asked: string; given: string }[] {
   const all = (type: string): Json[] => events.filter((event) => event["type"] === type).flatMap(blocks);
   const answers = new Map(all("user").flatMap((block) => (block["type"] === "tool_result" && block["is_error"] !== true ? [[block["tool_use_id"], textsOf(block).join("\n")] as const] : [])));
   return all("assistant").flatMap((block) => {
     const given = block["type"] === "tool_use" ? answers.get(block["id"]) : undefined;
-    const key = NAMING[String(block["name"])];
-    const value = key !== undefined && isJson(block["input"]) ? block["input"][key] : undefined;
-    return given !== undefined && typeof value === "string" ? [{ asked: value.replace(HEREDOC, "$1"), given }] : [];
+    const tool = String(block["name"]);
+    const key = NAMING[tool];
+    const input = isJson(block["input"]) ? block["input"] : {};
+    const value = key === undefined ? undefined : input[key];
+    return given !== undefined && typeof value === "string" ? [{ tool, input, asked: value.replace(HEREDOC, "$1"), given }] : [];
   });
 }
 
 /** Finds the name of this file of the clone in a command, not the one of another file whose path ends the same. */
-export function namePattern(path: string, events: readonly Json[]): RegExp {
+function namePattern(path: string, events: readonly Json[]): RegExp {
   const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const folders = events.flatMap((event) => (event["subtype"] === "init" && typeof event["cwd"] === "string" ? [event["cwd"]] : []));
   const roots = ["./", "../repo/", ...folders.flatMap((cwd) => [`${cwd}/`, `${cwd.slice(0, cwd.lastIndexOf("/"))}/repo/`])];

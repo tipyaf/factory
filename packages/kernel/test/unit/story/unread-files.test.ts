@@ -23,7 +23,10 @@ function codes(text: string, calls: Calls, log = sessionLog(calls)): string[] {
 
 const read = (path: string, lines: readonly string[]): Calls[number] => ({ command: { name: "Read", input: { file_path: `/work/${path}` } }, output: lines.map((line, index) => `${String(index + 1)}\t${line}`).join("\n") });
 const bash = (command: string, output: string): Calls[number] => ({ command, output });
+const grep = (path: string, output_mode: string, output: string): Calls[number] => ({ command: { name: "Grep", input: { pattern: "own", path, output_mode } }, output });
 const UNREAD = ["REVIEW_UNREAD"];
+/** The commands that only display the file `path`. */
+const displays = (path: string): string[] => [`cat ${path}`, `cat -n ${path}`, `nl ${path}`, `head -20 ${path}`, `head -n 20 ${path}`, `tail -c 900 ${path}`, `sed -n 1,20p ${path}`, `sed -n '1,20p;40,$p' ${path}`];
 
 describe("REQ-011/S-3 what counts as the reading of a file left out of the prompt", () => {
   it("REQ-011/S-3/AC-5 a line shown from another file never counts, whatever it holds", () => {
@@ -37,9 +40,44 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
       "two files, the output cut": [bash(`cat ${OLD} ${NEW} | head -1`, IMPORT)],
       "a file without an extension beside it": [bash(`cat LICENSE; wc -l ${NEW}`, `${IMPORT}\n201 ${NEW}`)],
       "a command that shows no line of it": [bash(`wc -l ${NEW}`, `201 ${NEW}`)],
+      "the test run, with its printed titles": [bash(`pnpm vitest run ${NEW}`, ` \u2713 ${NEW} > ${OWN[1] ?? ""} 1ms\n Tests  1 passed (1)`)],
+      "a script that names it and prints another file": [bash(`python3 - ${NEW} <<'EOF'\nprint(open("${OLD}").read())\nEOF`, `${IMPORT}\nconst old = 1;`)],
       "a refused reading": [{ command: `cat ${NEW}`, output: OWN.join("\n"), answer: "refused" }],
     };
     for (const [name, calls] of Object.entries(others)) expect(codes(own, calls), name).toEqual(UNREAD);
+  });
+
+  it("REQ-011/S-3/AC-5 a command counts only when its whole text is one that displays this file alone", () => {
+    const own = part(NEW, OWN);
+    const shown = OWN.join("\n");
+    const message = unreadProblems(shownDiff(own, 10, undefined).missing, sessionLog([])).map((item) => item.message).join();
+    for (const path of [NEW, `./${NEW}`, `/work/${NEW}`, `'${NEW}'`, `"${NEW}"`]) {
+      for (const command of displays(path)) {
+        for (const whole of [command, `cd /work && ${command}`, `cd "/work" && ${command} 2>/dev/null`, `${command} 2>&1`]) expect(codes(own, [bash(whole, shown)]), whole).toEqual([]);
+        expect(message).toContain(`\`${command.split(" ")[0] ?? ""}`);
+      }
+    }
+    expect(codes(own, [grep(NEW, "content", shown)])).toEqual([]);
+    const refused = [
+      ...displays(NEW).flatMap((command) => [`${command} ${OLD}`, `${command} LICENSE`, `${command} | head -5`, `${command}; cat LICENSE`, `${command}\ncat LICENSE`, `${command} && cat LICENSE`, `${command} < LICENSE`, `cd /other && ${command}`]),
+      ...["cat LICENSE", "cat -n 20", "head -n 5 LICENSE", "tail -f", "sed", "sed -n '1r LICENSE'", "sed -n '1e cat LICENSE'", "sed -n -f", 'sed -n "1,$p"', "sed -n $(cat LICENSE)", "node", "node --test", "xargs cat <", "bat", "$(cat LICENSE)", "X=1 cat"].map((start) => `${start} ${NEW}`),
+      `cat packages/*/test/unit/new.test.ts`,
+      `cat old/${NEW}`,
+      `cat ../repo/${NEW}`,
+    ];
+    for (const command of refused) expect(codes(own, [bash(command, shown)]), command).toEqual(UNREAD);
+    expect(codes(own, [grep("packages/kernel/test", "content", shown)])).toEqual(UNREAD);
+    // The other modes of a search give names and numbers, which a file of short lines may hold.
+    expect(codes(part("VERSION", ["1"]), [grep("VERSION", "count", "VERSION:1")])).toEqual(UNREAD);
+  });
+
+  it("REQ-011/S-3/AC-5 a path that the shell would split or expand counts in quotes only", () => {
+    for (const path of ["docs/a guide.md", "app/[id]/page.tsx", "src/{a,b}.ts", "src/$x.ts", "~a/b.ts"]) {
+      const text = part(path, OWN);
+      expect(codes(text, [bash(`cat ${path}`, OWN.join("\n"))]), path).toEqual(UNREAD);
+      expect(codes(text, [bash(`cat '${path}'`, OWN.join("\n"))]), path).toEqual([]);
+    }
+    expect(codes(part("src/$x.ts", OWN), [bash('cat "src/$x.ts"', OWN.join("\n"))])).toEqual(UNREAD);
   });
 
   it("REQ-011/S-3/AC-5 in the diff file, a part counts for the file of its header only", () => {
@@ -55,6 +93,8 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
     // The list of the headers shows no line of any file.
     const list = names([old, own].map((text) => text.split("\n")[0] ?? "").join("\n"));
     for (const path of [OLD, NEW]) expect(list).toContain(path);
+    // After the first `@@` line of a file, the lines of another one still do not count.
+    expect(names([...own.split("\n").slice(0, 5), ...old.split("\n").slice(8, 40)].join("\n"))).toContain(NEW);
     // Nor does it give its last file the lines that the same command showed next, from the middle of another one.
     const lines = (old + own).split("\n");
     const heads = lines.flatMap((line, index) => (line.startsWith("diff --git ") ? [`${String(index + 1)}:${line}`] : []));
@@ -62,7 +102,7 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
     for (const path of [OLD, NEW]) expect(next).toContain(path);
   });
 
-  it("REQ-011/S-3/AC-5 the message offers a reading of the file itself only when it can count, and names its limits", () => {
+  it("REQ-011/S-3/AC-5 the message offers a reading of the file itself only when it can count", () => {
     const removed = Array.from({ length: 30 }, (_, index) => `Line ${String(index)} of the part that the story removed.`);
     const said = (added: readonly string[]): string => {
       const now = ["The part of this guide that the story kept.", ...added];
@@ -72,8 +112,10 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
       expect(said(added)).toContain("`diff --git` line");
       expect(said(added)).not.toMatch(/\bRead\b/);
     }
-    const long = unreadProblems(shownDiff(part("docs/guide.md", OWN, removed), 10, undefined).missing, sessionLog([])).map((item) => item.message).join();
-    expect(long).toMatch(/\bRead\b.*no second command, no pattern.*no other dot or slash/);
+    // The name that git writes in quotes is not the one that a call holds.
+    const quoted = part("x", OWN).replaceAll(/([ab])\/x$/gm, String.raw`"$1/\303\251.ts"`);
+    const problems = [quoted, part("docs/guide.md", OWN, removed)].map((text) => unreadProblems(shownDiff(text, 10, undefined).missing, sessionLog([])).map((item) => item.message).join());
+    expect(problems.map((message) => /\bRead\b/.test(message))).toEqual([false, true]);
   });
 
   it("REQ-011/S-3/AC-5 every file that can be opened has a way to count", () => {
@@ -82,7 +124,7 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
     const removed = Array.from({ length: 100 }, (_, index) => `export const old${String(index)} = ${String(index)};`);
     const honest: Record<string, [string, Calls]> = {
       "one very long line, in a preview": [part("web/data.json", [long]), [bash("cat web/data.json", `Output too large. Preview (first 2KB):\n${long.slice(0, 2000)}\n...`)]],
-      "one very long line, a piece from its middle": [part("web/data.json", [long]), [bash("cut -c 5001-6000 web/data.json 2>/dev/null", long.slice(5000, 6000))]],
+      "one very long line, a piece from its end": [part("web/data.json", [long]), [bash("tail -c 1000 web/data.json 2>/dev/null", long.slice(-1000))]],
       "colour codes": [part("test/colour.txt", colour), [bash("cd /work && cat test/colour.txt", colour.join("\n"))]],
       "colour codes that the tool took out": [part("test/colour.txt", colour), [read("test/colour.txt", ["red line number 0"])]],
       "the removed part alone": [part("src/a.ts", ["export const added = 1;"], removed), [bash("sed -n '1,104p' .fx/story.diff", part("src/a.ts", ["export const added = 1;"], removed).split("\n").slice(0, 104).join("\n"))]],

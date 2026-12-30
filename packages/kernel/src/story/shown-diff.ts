@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { alwaysCode } from "../check/check-scope.ts";
 import { hunkLines } from "../check/review-subject.ts";
-import { answeredCalls, logEvents, namePattern } from "../check/review-verdict.ts";
+import { answeredCalls, logEvents } from "../check/review-verdict.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -95,10 +95,25 @@ function changedPieces(text: string): { readonly added: readonly string[]; reado
   return { added: pieces(now), all: [...pieces(now), ...pieces(before)] };
 }
 
-/** What a command may hold beside the file that it opens: the folder of the run, and where its messages go. */
-const HARMLESS = /^\s*cd \s*&&|2>&1|[12&]?>\s*\/dev\/null/g;
-/** A path, a pattern of names or a second command: what the command gave back may then come from another file. */
-const OTHER_FILE = /[*?;&`\n]|\$\(|\|\||[/.]\w|\w\//;
+/** The commands that only display the file named after them. A closed list: what is not in it never counts. */
+const DISPLAY = /^(?:cat(?: -n)?|nl|(?:head|tail)(?: -(?:\d+|[nc] ?\d+))?|sed -n (?:'[\d,;$p]+'|"[\d,;p]+"|[\d,p]+))$/;
+
+/** The ways to write a name as one word that the shell neither splits nor expands. */
+function asWord(name: string): string[] {
+  return [...(/^[\w@%+:,./-]+$/.test(name) ? [name] : []), ...(name.includes("'") ? [] : [`'${name}'`]), ...(/["$`\\]/.test(name) ? [] : [`"${name}"`])];
+}
+
+/** Whether a call opened one of these names of a file, and nothing else, so that all it gave back is from this file. */
+function opensOnly({ tool, input, asked }: ReturnType<typeof answeredCalls>[number], names: readonly string[], folders: readonly string[]): boolean {
+  if (tool === "Read") return names.includes(asked);
+  // The other modes of a search give names and numbers, no line.
+  if (tool === "Grep") return names.includes(asked) && input["output_mode"] === "content";
+  const command = asked.trim();
+  const start = folders.flatMap(asWord).map((folder) => `cd ${folder} && `).find((text) => command.startsWith(text)) ?? "";
+  const display = command.slice(start.length).replace(/ 2>(?:&1| ?\/dev\/null)$/, "");
+  return names.flatMap(asWord).some((name) => display.endsWith(` ${name}`) && DISPLAY.test(display.slice(0, -name.length - 1)));
+}
+
 /** What a tool writes before a line: a number, maybe after the name of the file, then a mark. The sign of a diff is none of it. */
 const NUMBER = /^([^\n]{0,300}?)\d{1,9}([-:→|][ \t]*|[ \t]+)$/;
 
@@ -133,36 +148,35 @@ function shownPart(output: string, text: string): string {
 }
 
 const PART = "show its part of `.fx/story.diff`, whole lines in a row from its `diff --git` line on";
-const OPEN = "open the file with Read, or with one command that holds its path and no second command, no pattern, no `;`, `&`, `*` or `?`, and no other dot or slash";
+const OPEN =
+  "open the file with Read, with Grep in the mode `content` on this path alone, or with a command that is only `cat`, `cat -n`, `nl`, `head`, `tail` (these two with at most one of `-<number>`, `-n <number>`, `-c <number>`) or `sed -n '<line numbers>p'`, then this path, in quotes when it holds a blank or a special character; `cd <folder of the run> && ` may stand before it, `2>/dev/null` or `2>&1` after it, and nothing else";
 
 /** The ways to read these files that `unreadProblems` accepts, each with its files: the worktree shows no removed line. */
 export function waysToRead(missing: ShownDiff["missing"]): readonly { readonly way: string; readonly paths: readonly string[] }[] {
-  const canOpen = (text: string): boolean => changedPieces(text).added.length > 0;
-  const paths = (open: boolean): string[] => missing.filter(({ text }) => canOpen(text) === open).map(({ path }) => path);
+  // A path that git writes in quotes is not the name that a call holds.
+  const canOpen = ({ path, text }: ShownDiff["missing"][number]): boolean => !path.startsWith('"') && changedPieces(text).added.length > 0;
+  const paths = (open: boolean): string[] => missing.filter((file) => canOpen(file) === open).map(({ path }) => path);
   return [
     { way: `${OPEN}; or ${PART}`, paths: paths(true) },
-    { way: `${PART}; the file itself does not show what the story changed`, paths: paths(false) },
+    { way: `${PART}; opening the file itself does not count`, paths: paths(false) },
   ].filter((item) => item.paths.length > 0);
 }
 
 /**
  * One problem that names the files left out of the prompt that the run did not read, from its event log; none when it
  * read them all. A file is read when a call that was answered without an error gave back a piece of its change, and it is
- * sure that it came from this file: the call opened no other one, or the piece is in its part of the diff.
+ * sure that it came from this file: the call did nothing but display it, or the piece is in its part of the diff.
  */
 export function unreadProblems(missing: ShownDiff["missing"], log: string): readonly Problem[] {
   // As in the reader of the run, a line that is not JSON is passed over.
   const events = log.split("\n").flatMap((line) => logEvents(line)?.events ?? []);
   const folders = events.flatMap((event) => (event["subtype"] === "init" && typeof event["cwd"] === "string" ? [event["cwd"]] : []));
-  const calls = answeredCalls(events).map(({ asked, given }) => ({ asked: folders.reduce((text, folder) => text.replace(`cd ${folder} &&`, "cd &&"), asked.trim()), given: plain(given) }));
+  const calls = answeredCalls(events).map((call) => ({ ...call, given: plain(call.given) }));
   const unread = missing.filter(({ path, text }) => {
     const pieces = changedPieces(text).all;
     const shows = (output: string): boolean => pieces.some((piece) => output.includes(piece));
-    const pattern = namePattern(path, events);
-    const read = calls.some(({ asked, given }) => {
-      const beside = asked.replace(pattern, "");
-      return (beside !== asked && !OTHER_FILE.test(beside.replace(HARMLESS, "")) && shows(given)) || shows(shownPart(given, text));
-    });
+    const names = [path, `./${path}`, ...folders.map((folder) => `${folder}/${path}`)];
+    const read = calls.some((call) => (shows(call.given) && opensOnly(call, names, folders)) || shows(shownPart(call.given, text)));
     // A binary file, a change of mode or of blank lines has nothing to read.
     return pieces.length > 0 && !read;
   });

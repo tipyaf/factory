@@ -51,6 +51,8 @@ describe("REQ-025/S-2 the reason of a failed run", () => {
   it("REQ-025/S-2/AC-6 takes a time that grows with the length of the text", () => {
     const started = performance.now();
     for (const unit of ["|", "> ", "|\n", "/", "/a", "'/a/", "~", "-I/", "}", "-----BEGIN "]) reason(unit.repeat(100_000 / unit.length));
+    // The end of a line: a pattern for it tries again from each bar.
+    reason(`a ${"|".repeat(100_000)} b`);
     expect(performance.now() - started).toBeLessThan(5000);
   });
 
