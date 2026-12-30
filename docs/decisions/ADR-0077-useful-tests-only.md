@@ -24,7 +24,7 @@ An audit of our 3916 tests on 2026-12-30 found:
    - the acceptance criterion (AC) that the test names is not left without a test: it keeps a title of its own, on a small test that may share a run with others, or an amendment changes the AC itself. This holds for an older request too. If neither is possible, the test stays;
    - the review of the pull request accepts it.
 
-   On a security or data boundary, a reader's judgement never replaces the deliberate break. A fix round neither merges nor removes a test.
+   On a security or data boundary, a reader's judgement never replaces the deliberate break. A fix round neither merges nor removes a test. It puts one back when the review asks for it: unchanged, under its own title, with a test of its own for the AC that the finding cites when that title names another AC.
 6. **When we clean up.** At each wave close-out, the slowest test files are read again under point 5.
 7. **Where the next effort goes.** First, faults on purpose (a kill, a cut line, a race, a hostile file) and a fake agent that behaves badly (it hangs, it writes a bad file). One whole request with the fake agent runs at each wave close-out, not on each pull request. One measured mutation trial covers `packages/kernel/src/loop/`. The screen test tools (browser, `.tsx`, three widths, accessibility) exist before the first screen lot of W4.
 
@@ -36,7 +36,7 @@ An audit of our 3916 tests on 2026-12-30 found:
 - Not built yet, and until then:
   - The three limits of point 4 as scripts, and the two figures for each request. A story can still raise its limit, and `fx spec amend` remains the way out of a fix round whose budget is full.
   - A review that stops a story on these rules. Inside a story, a finding that cites only a rule advises and stops nothing; it becomes a fix only when it cites an AC of the story. So the acceptance that counts today, for a test that goes and for the text of a document, is the review of the pull request.
-  - A red gate that refuses a `skipped` test. Tests whose shared run fails in a `beforeAll` are skipped, and the gate says nothing. The playbook of the test author says how to share a run so that they fail.
+  - A red gate that refuses a `skipped` test. Tests whose shared run fails in a `beforeAll` are skipped, and the gate says nothing as long as another test of the story fails; it speaks only when no test of the story fails. The playbook of the test author says how to share a run so that they fail.
   - A check that a test removed in the red step has a named successor, and a coverage check that accepts this successor in place of a title.
   - Everything in point 7.
 - This work is not in the plan yet. Its rows come with the specs of REQ-091: lot 3.24 (lighter tests, and the limits), lot 3.25 (tests in excess), lot 3.26 (holes in the tests). The screen test tools belong to W4.
