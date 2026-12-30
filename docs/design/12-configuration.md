@@ -40,8 +40,8 @@ components:
     stack_profile: profiles/node-api.yaml
     business_logic: ["src/services/**"]
 tests:
-  budget: { max_tests_per_ac: 3, test_lines_per_code_line: 1.5, max_test_lines: 40 }   # ADR-0012
-  mutation: { threshold: 0.8, blocking: false }                                       # ADR-0014
+  budget: { max_tests_per_ac: 3 }                 # ADR-0012, ADR-0077: the only limit a script checks
+  mutation: { threshold: 0.8, blocking: false }   # ADR-0014
 ci: { required: true }                    # false → PR waits for a human (ADR-0030)
 deployment:                               # ADR-0032
   environments:
