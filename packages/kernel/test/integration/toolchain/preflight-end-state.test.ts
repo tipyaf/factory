@@ -1,7 +1,7 @@
 /** What the preflight says of the commit and of the files at its end, and of the slow test files. */
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkBlock, git, MACOS_SUMMARY, preflight, preflightRepo, removePreflightRepos, stepLine, type Files } from "../../support/preflight-repo.ts";
 
@@ -22,6 +22,13 @@ const COMMIT = 'execFileSync("git", ["commit", "-q", "-a", "-m", "a commit of li
 /** After it `git status` exits 128, while `git rev-parse` still works. */
 const BREAK_STATUS = 'execFileSync("git", ["config", "status.showUntrackedFiles", "broken"]);';
 
+/** Puts a `shellcheck` in `bin` that commits while it checks. No later step starts a program. Gives the PATH. */
+function committingShellcheck(bin: string): string {
+  const program = ["#!/bin/sh", '[ "$1" = "--version" ] && exit 0', "echo changed > main.txt", "exec git commit -q -a -m 'a commit of shellcheck'", ""].join("\n");
+  writeFileSync(join(bin, "shellcheck"), program, { mode: 0o755 });
+  return `${bin}${delimiter}${process.env["PATH"] ?? ""}`;
+}
+
 describe("the state at the end of the preflight", () => {
   it("REQ-082/S-1/AC-1 fails the clean step on a commit made during the run, and the checker refuses the block", async () => {
     const { clone } = preflightRepo(LINT, lintScript(EDIT, COMMIT), CHANGE);
@@ -36,6 +43,17 @@ describe("the state at the end of the preflight", () => {
     const refused = checkBlock(clone, result.stdout, start);
     expect(refused.status).toBe(1);
     expect(refused.stdout).toContain("step clean failed");
+  });
+
+  it("REQ-082/S-1/AC-1 reads HEAD again after the last step that starts a program", async () => {
+    const { clone, bin } = preflightRepo({}, {}, () => ({ ...CHANGE(), "test/run.sh": "#!/bin/sh\n" }));
+    const start = git(["rev-parse", "HEAD"], clone);
+    const result = await preflight(clone, "", { PATH: committingShellcheck(bin) });
+    const end = git(["rev-parse", "HEAD"], clone);
+    expect(end).not.toBe(start);
+    expect(stepLine(result.stdout, "shellcheck")).toBe("step shellcheck pass 1 files");
+    expect(stepLine(result.stdout, "clean")).toBe(`step clean fail HEAD moved during the run: ${start.slice(0, 12)} to ${end.slice(0, 12)}`);
+    expect(result.code).toBe(1);
   });
 
   it("REQ-082/S-1/AC-2 fails the clean step on files written during the run, and writes their paths on stderr", async () => {
