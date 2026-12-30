@@ -1,3 +1,4 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +33,11 @@ async function expectKept(exclude: string): Promise<void> {
   expect(linesOf(await readFile(exclude, "utf8")).sort()).toEqual(["mine", ...KERNEL_LINES].sort());
 }
 
+/** Removes `.git/info`, as `git init --template=` leaves a repository. */
+async function withoutInfo(root: string): Promise<void> {
+  await rm(join(root, ".git", "info"), { recursive: true, force: true });
+}
+
 describe("REQ-083/S-2 the shared exclude file keeps the kernel's lines", () => {
   it("REQ-083/S-2/AC-2 after a planner run that hid a file, the kernel's lines stay and the agent's goes", async () => {
     await planner.withPlannerRepo(async (repo) => {
@@ -59,6 +65,23 @@ describe("REQ-083/S-2 the shared exclude file keeps the kernel's lines", () => {
       expect(await fake.prompts(), designer.problemLines(result)).toHaveLength(1);
       await expectKept(exclude);
     });
+  }, 120_000);
+
+  it("REQ-083/S-2/AC-2 without the folder of the exclude file, a planner run and a designer run are recorded and throw nothing", async () => {
+    const planned = await planner.withPlannerRepo(async (repo) => {
+      await withoutInfo(repo.root);
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: planner.AGENT_FILES }]);
+      const result = await fx(["spec", "breakdown", "REQ-010"], repo.root, fake.env);
+      return { internalError: result.code === 2, records: (await planner.breakdownWrittenRecords(repo.root)).length };
+    });
+    const designed = await designer.withDesignerRepo(async (repo) => {
+      await withoutInfo(repo.root);
+      const fake = await fakeClaude(join(repo.parent, "fake"), [{ write: designer.AGENT_FILES }]);
+      const internalError = await designer.inProcess(fake, () => runDesigner({ root: repo.root, request: "REQ-010", turn: 1 })).then(() => false, () => true);
+      return { internalError, records: (await designer.designWrittenRecords(repo.root)).length };
+    });
+    const recorded = { internalError: false, records: 1 };
+    expect({ planned, designed }).toEqual({ planned: recorded, designed: recorded });
   }, 120_000);
 });
 
@@ -136,6 +159,21 @@ describe("REQ-083/S-2 the scheduler's fetch that meets another tries again", () 
       await origin.become("down");
       expect(await schedulerFetch(root)).toEqual(expect.any(String));
       expect(await locked.times()).toHaveLength(6);
+    });
+  }, 60_000);
+
+  it("REQ-083/S-2/AC-3 a ref that stands in the way of origin/main is no held lock, and is reported at the first fetch", async () => {
+    await withArchitectRepo(async ({ root }) => {
+      await withOrigin(root);
+      await git(["update-ref", `${ORIGIN_MAIN}/x`, "HEAD"], root);
+      const dir = join(root, "..", "blocked-git");
+      const env = await scriptedGit(dir, { before: onCall(FETCH, `echo fetch >> '${dir}/fetches'`) });
+      vi.stubEnv("PATH", env.PATH);
+
+      const said = await schedulerFetch(root);
+
+      expect(said).toContain(`'${ORIGIN_MAIN}/x' exists`);
+      expect(linesOf(await readFile(join(dir, "fetches"), "utf8")), said).toHaveLength(1);
     });
   }, 60_000);
 });
@@ -228,6 +266,16 @@ function failingContent(): Uint8Array {
   return parts() as unknown as Uint8Array;
 }
 
+/** A content during whose write another process runs `act`. */
+function contentDuring(act: () => void): Uint8Array {
+  function* parts(): Generator<Buffer> {
+    yield Buffer.from("a");
+    act();
+    yield Buffer.from("b");
+  }
+  return parts() as unknown as Uint8Array;
+}
+
 /** Runs `fn` with a folder that holds the file `old.txt`, the link `link` and the folder `folder`. */
 async function withOldEntries(fn: (base: string) => Promise<void>): Promise<void> {
   const base = await realpath(await mkdtemp(join(tmpdir(), "fx-shared-")));
@@ -280,5 +328,28 @@ describe("REQ-083/S-2 a file is replaced, never removed first", () => {
         });
       }
     }
+  });
+
+  it("REQ-083/S-2/AC-5 a folder or a link that comes to the path during the write is refused and kept", async () => {
+    await withOldEntries(async (base) => {
+      const path = join(base, "dir", "new.txt");
+      const makeFolder = (): void => {
+        mkdirSync(path);
+        writeFileSync(join(path, "work.txt"), "work");
+      };
+      const refused = await writeInside(base, "dir/new.txt", contentDuring(makeFolder)).then(() => false, () => true);
+      expect.soft({ refused, entries: await entriesOf(base) }, "a folder").toEqual({
+        refused: true,
+        entries: { ...OLD_ENTRIES, "new.txt": "(folder)", "new.txt/work.txt": "work" },
+      });
+    });
+    await withOldEntries(async (base) => {
+      const makeLink = (): void => { symlinkSync("elsewhere", join(base, "dir", "new.txt")); };
+      const refused = await writeInside(base, "dir/new.txt", contentDuring(makeLink)).then(() => false, () => true);
+      expect.soft({ refused, entries: await entriesOf(base) }, "a link").toEqual({
+        refused: true,
+        entries: { ...OLD_ENTRIES, "new.txt": "-> elsewhere" },
+      });
+    });
   });
 });
