@@ -36,17 +36,20 @@ A person who is not technical must be able to set the backup up once, forget it,
 - S-5 — The service does it every day, and a failure is told
 
 ## Notes
-**Items this request cites**: SEC-032 (S-1, S-2, S-5), SEC-033 (S-3), SEC-132, the anchor (S-1, S-3, S-4), SEC-133, for a broken chain and a failed backup, as a cause and not yet as a notification (S-5), SEC-134, for the trail (S-4), SEC-015, the event of the rotation of the backup key (S-2), SEC-006 (S-1: three variables), SEC-003 (S-1), SEC-004 (S-2, S-3), SEC-007 (S-2), SEC-020 (S-3), SEC-023 (S-1, S-3, S-4), SEC-061 (S-1, S-2, S-3), SEC-131 (S-1 to S-4); by hand before the build, for the package: SEC-097, SEC-099, SEC-110, SEC-113. SEC-091: the only value kept on the machine is a public key, so no exception is needed.
+**Items this request cites**: SEC-032 (S-1, S-2, S-5), SEC-033 (S-3), SEC-132, the anchor (S-1, S-3, S-4), SEC-133, for a broken chain and a failed backup, as a cause and not yet as a notification (S-5), SEC-134, for the trail (S-4), SEC-015, the event of the rotation of the backup key (S-2), SEC-001, a pattern for the new private key (S-2), SEC-014, the row of the backup key (S-2), SEC-006 (S-1: three variables), SEC-003 (S-1), SEC-004 (S-2, S-3), SEC-007 (S-2), SEC-020 (S-3), SEC-021 (S-1, S-3), SEC-023 (S-1, S-3, S-4), SEC-061 (S-1, S-2, S-3), SEC-131 (S-1 to S-4); by hand before the build, for the package: SEC-097, SEC-099, SEC-110, SEC-111, SEC-113. SEC-091: the only value kept on the machine is a public key, so no exception is needed.
 
 How the items that no line above explains are kept (review items, SEC-150, beside the criteria named):
+- SEC-001: the private key of the backups has its pattern in `fx check secrets`, for the hybrid form too, which gitleaks does not find (S-2, AC-11).
 - SEC-003: the three variables are in the schema of the one loader, and a refused file fails closed (S-1, AC-6).
 - SEC-004: the private key is never in the environment, a file, an argument or a message (S-2, AC-1; S-3, AC-2).
 - SEC-007: the secret file is written private, its modes kept (S-2, AC-3).
+- SEC-014: the row of the backup key of ADR-0068, section 1.6, is copied to `docs/security/secrets-runbook.md`, with the command of the rotation (S-2).
 - SEC-020: the restored database is a private file of the data folder, outside every repository.
+- SEC-021: the image of a backup is opened by `db/database.ts`, in memory, with `foreign_keys = ON` and `trusted_schema = OFF`, since the file can be false (T-6); `journal_mode = WAL` is left out there, which a database in memory refuses (S-3, Notes). The restored file is opened with all the pragmas, and its event is added in one `BEGIN IMMEDIATE` transaction (S-1, S-3).
 - SEC-023: every query is a fixed text or a member named `sql`, in `db/database.ts`, the image of a backup included.
 - SEC-061: the variables are read by the loader; an anchor file is read against its closed form, with no other key (S-1, AC-8); a backup file is checked before it is used (S-3, AC-3).
 - SEC-131: each story adds its actions, with their closed forms, to the list of the trail (S-1, AC-7; S-2, AC-7; S-3, AC-9; S-4, AC-10).
-- SEC-097, SEC-099, SEC-110, SEC-113: `age-encryption` is pinned to one exact version, of the release age, adds no install script, and is a review item as a new dependency.
+- SEC-097, SEC-099, SEC-110, SEC-111, SEC-113: `age-encryption` is pinned to one exact version, of the release age, adds no install script, is a review item as a new dependency, and `pnpm audit --audit-level high` stays green.
 
 SEC-134, the other parts: no operational log is kept today (`core serve` writes to its error output, `core service` replaces its two files), so nothing is older than 30 days; sessions and records of the rate limit come with lot 4.6.
 
