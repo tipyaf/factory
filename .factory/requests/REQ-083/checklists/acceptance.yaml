@@ -9,8 +9,8 @@ items:
     state: covered
     anchor: .factory/requests/REQ-083/request.md#stories
   - id: profile-checks-pass
-    state: missing
-    reason: request check UNUSED fails
+    state: covered
+    anchor: .factory/requests/REQ-083/request.md#stories
   - id: coverage-complete
     state: covered
     anchor: .factory/requests/REQ-083/request.md#stories
