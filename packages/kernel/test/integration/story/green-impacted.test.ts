@@ -12,6 +12,13 @@ const FILES = {
     "",
   ].join("\n"),
 };
+/** The same older file with a test that skips itself at run time, as one does on a disk that cannot make its case. */
+const SKIPPING_FILES = {
+  [INDEX_TEST_FILE]: `${FILES[INDEX_TEST_FILE]}it("needs another disk", (context) => { context.skip(); });\n`,
+};
+const SKIPPED = `${INDEX_TEST_FILE}: "needs another disk" was skipped`;
+/** Changes `src/index.ts`, so that the older test stays impacted, and keeps what it expects. */
+const CHANGES_INDEX: FakeRun = { write: { [MATH_FILE]: MATH_GOOD, [INDEX_FILE]: 'export const name = "kernel";\nexport const short = "k";\n' } };
 const BREAKS_INDEX: FakeRun = { write: { [MATH_FILE]: MATH_GOOD, [INDEX_FILE]: 'export const name = "core";\n' } };
 const KEEPS_INDEX: FakeRun = { write: { [MATH_FILE]: MATH_GOOD, [INDEX_FILE]: 'export const name = "kernel";\n' } };
 
@@ -58,5 +65,16 @@ describe("REQ-015/S-3 impacted tests at green", () => {
       expect(await subject(repo)).toBe("feat(REQ-010/S-1): green");
       expect(result.steps.at(-1)).toMatchObject({ step: "green", target: TARGET });
     }, FILES);
+  });
+
+  it("REQ-015/S-3/AC-2 an impacted test that skips itself does not fail the run and is named", async () => {
+    await withStoryRepo(async (repo) => {
+      const result = await green(repo, [BREAKS_INDEX, CHANGES_INDEX]);
+      expect(result.code, result.stdout).toBe(0);
+      expect(result.prompts).toHaveLength(2);
+      expect(result.prompts[1]).toContain(SKIPPED);
+      expect(result.stdout).toContain(SKIPPED);
+      expect(result.steps.at(-1)).toMatchObject({ step: "green", target: TARGET, skipped: [SKIPPED] });
+    }, SKIPPING_FILES);
   });
 });

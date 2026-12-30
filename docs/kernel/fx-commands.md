@@ -735,6 +735,8 @@ usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-
 | `status` | Prints the story status lines (`storyStatus`) | `story.ts:89-93` |
 | `retry` | Retries a story after a defect; requires `--reason "<text>"` and `--cause code\|test\|spec\|environment\|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `story.ts:66`) | `story.ts:88` |
 
+The checks of the green step (also run by the fix rounds and the `build` gate at landing) ask every story test to pass. In the check `impacted tests` (the other test files that import a changed file, REQ-015/S-3) a test may skip itself: each file still needs a passed test, and a test that failed or is `todo`, or a file that did not load or is reported as failed, fails the check. Each skipped test is named with its file and title in the output of the check, in the `green` or `review_fixed` record (`skipped`) and in the line the command prints.
+
 ### Work that was committed and not recorded
 
 A kill between a commit of the story loop and its record does not make the next run pay the same agent again. `fx story run`, and so `fx request run`, first reads the commits of the story branch (REQ-074/S-1). No agent runs for this.
