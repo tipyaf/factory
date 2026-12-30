@@ -442,7 +442,7 @@ lots:
     wave: W4
     requests: [REQ-087]
     depends_on: []
-    estimate: { build_usd: 36, gates_usd: 2 }
+    estimate: { build_usd: 42, gates_usd: 2 }
     summary: "Keep secrets, and a trail of every sensitive action (SEC-003 to SEC-007, 011, 015 for the event, 131, 132). It adds the first tables that exist only in the database, and the command that makes the copy again without touching them. Lot 4.6a needs it. Its build waits for the signed GO of W3, as every W4 build"
   - id: "4.5b"
     wave: W4
