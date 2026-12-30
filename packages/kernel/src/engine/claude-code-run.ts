@@ -180,6 +180,23 @@ async function prepareRawDir(root: string): Promise<Problem[]> {
   return [];
 }
 
+/** Writes the raw output of a run to a file of its own: the run takes the next ID while its file is there. */
+async function writeRawOutput(root: string, at: string, last: string | undefined, stdout: string): Promise<{ readonly runId: string; readonly rawLost: readonly Problem[] }> {
+  // the agent may have removed or replaced the folder during its run
+  const rawLost = await closeRawDir(root);
+  let runId = nextRunId(at, last);
+  while (rawLost.length === 0) {
+    try {
+      await writeFile(join(root, `${RAW_DIR}${runId}.jsonl`), stdout, { flag: "wx" });
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      runId = nextRunId(at, runId);
+    }
+  }
+  return { runId, rawLost };
+}
+
 /** What the live file says of this run. */
 async function liveRunOf(input: AgentInput, runner: LiveRun["runner"], timeMs: number): Promise<LiveRun> {
   const at = new Date().toISOString();
@@ -265,11 +282,8 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   if (result.left && limit === null) return { ok: false, problems: [leftProcess(), ...cleanup] };
   const at = new Date().toISOString();
   const history = await readRunRecords(input.root);
-  const runId = nextRunId(at, history.at(-1)?.run_id);
+  const { runId, rawLost } = await writeRawOutput(input.root, at, history.at(-1)?.run_id, result.stdout);
   const rawRef = `${RAW_DIR}${runId}.jsonl`;
-  // the agent may have removed or replaced the folder during its run
-  const rawLost = await closeRawDir(input.root);
-  if (rawLost.length === 0) await writeFile(join(input.root, rawRef), result.stdout);
   const stop = live?.stop ?? null;
   const parsed = parseRunOutput(stop === null ? result.stdout : withoutResult(result.stdout));
   const watched = stop === null || live === null ? parsed : { ...withPartialUsage(parsed, live.events), status: "incomplete" as const, costReported: null };

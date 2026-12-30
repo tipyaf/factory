@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
+import { withQuestionsLock } from "../state/questions-lock.ts";
 import { appendRecord, parseJsonLines } from "../state/records.ts";
 import { answeredQuestions, nextQuestionId, readQuestion } from "../story/question.ts";
 import { appendDefect } from "./diagnose.ts";
@@ -33,8 +34,11 @@ export async function handleQuestion(context: StoryContext, clock: Clock, agent:
   const read = readQuestion(text);
   if (read.question === undefined) return { invalid: read.problems };
   const path = join(context.root, QUESTIONS_FILE);
-  const id = nextQuestionId(parseJsonLines<{ record?: string }>((await nodeFs.readText(path)) ?? ""));
-  await appendRecord(path, { record: "question", at: clock(), level: context.config.level, id, target: context.target, agent, ...read.question });
+  const id = await withQuestionsLock(context.root, async () => {
+    const next = nextQuestionId(parseJsonLines<{ record?: string }>((await nodeFs.readText(path)) ?? ""));
+    await appendRecord(path, { record: "question", at: clock(), level: context.config.level, id: next, target: context.target, agent, ...read.question });
+    return next;
+  });
   await discardLeftovers(context, clock);
   const open = [problem("QUESTION_OPEN", `question ${id} is open: ${read.question.question}`, 1)];
   return { stop: await appendDefect(context, clock, "question", open) };

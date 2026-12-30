@@ -1,25 +1,44 @@
-import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { takeLock } from "./held-lock.ts";
 
 const LOCK_WAIT_MS = 10_000;
 
-/** Runs `action` while holding the lock of `questions.jsonl`, a directory (mkdir is atomic). */
+/**
+ * Runs `action` while holding the lock of `questions.jsonl`: the directory `questions.lock`, made under a held lock with a
+ * mark beside the lock files. A mark found under that lock is of a killed process, and so is its directory.
+ */
 export async function withQuestionsLock<T>(root: string, action: () => Promise<T>): Promise<T> {
   const lock = join(root, ".factory", "state", "questions.lock");
-  await mkdir(join(lock, ".."), { recursive: true });
+  await mkdir(dirname(lock), { recursive: true });
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
+    const held = await takeLock(root, "questions", deadline - Date.now());
+    if (held === undefined) throw Object.assign(new Error(`EEXIST: file already exists, mkdir '${lock}'`), { code: "EEXIST" });
     try {
-      await mkdir(lock);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() > deadline) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      const mark = join(held.folder, "questions.mark");
+      if (await stat(mark).then(() => true, () => false)) await rm(lock, { recursive: true, force: true });
+      await writeFile(mark, "");
+      let made = false;
+      try {
+        await mkdir(lock);
+        made = true;
+      } catch (error) {
+        await rm(mark, { force: true });
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() > deadline) throw error;
+      }
+      if (made) {
+        try {
+          return await action();
+        } finally {
+          await rm(lock, { recursive: true, force: true });
+          await rm(mark, { force: true });
+        }
+      }
+    } finally {
+      held.release();
     }
-  }
-  try {
-    return await action();
-  } finally {
-    await rm(lock, { recursive: true, force: true });
+    await sleep(20);
   }
 }
