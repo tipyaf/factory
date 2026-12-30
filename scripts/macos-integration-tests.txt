@@ -17,6 +17,7 @@ packages/kernel/test/integration/cli/schedule-folders-race.test.ts
 packages/kernel/test/integration/cli/schedule-guard-run.test.ts
 packages/kernel/test/integration/cli/schedule-guard.test.ts
 packages/kernel/test/integration/cli/schedule-hold.test.ts
+packages/kernel/test/integration/cli/schedule-old-records.test.ts
 packages/kernel/test/integration/cli/schedule-plan.test.ts
 packages/kernel/test/integration/cli/schedule-run.test.ts
 packages/kernel/test/integration/cli/schedule-status.test.ts
@@ -89,6 +90,7 @@ packages/kernel/test/integration/story/fix-round-proof-paths.test.ts
 packages/kernel/test/integration/story/fix-round-proofs.test.ts
 packages/kernel/test/integration/story/fix-round.test.ts
 packages/kernel/test/integration/story/fix-test-gap.test.ts
+packages/kernel/test/integration/story/fixture-runner.test.ts
 packages/kernel/test/integration/story/green-checks.test.ts
 packages/kernel/test/integration/story/green-dispute.test.ts
 packages/kernel/test/integration/story/green-impacted.test.ts
