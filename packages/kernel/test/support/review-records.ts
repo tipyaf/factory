@@ -19,12 +19,17 @@ const NOTES_LINE = "Halve an even number and no other.";
 const GUIDE_FIX = "Halve every number that is even.";
 const NOTES_FIX = "Halve an even number, or an odd one.";
 
+/** A code file of the base, that no change of these tests touches by itself. */
+export const CODE_FILE = "src/whole.ts";
+export const CODE_TEXT = "export const whole = 1;\n";
+
 const BASE_FILES: Readonly<Record<string, string>> = {
   ".factory/check-scope.yaml": "format: 1\ndocuments:\n  - path: docs/\nchecks:\n  - ids: [lint]\n    starts: code\n",
   "packages/kernel/playbooks/pull-request-review/review.md": "Review {{PR}}, round {{ROUND}}, {{HEAD}} on {{BASE}}, kind {{KIND}}, {{FILES}} files.\n",
   [SCHEMA_PATH]: schemaText(),
   [GUIDE_FILE]: "# Guide\nHalve a number.\n",
   [NOTES_FILE]: "# Notes\nHalve it one day.\n",
+  [CODE_FILE]: CODE_TEXT,
 };
 
 export type Env = Readonly<Record<string, string>>;

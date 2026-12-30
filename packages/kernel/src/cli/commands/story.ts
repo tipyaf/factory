@@ -18,6 +18,7 @@ import { appendRecord, CORRECTIONS_FILE } from "../../state/records.ts";
 import { readSteps } from "../../state/steps.ts";
 import { openDefect } from "../../story/run.ts";
 import { isCommitName, parseCorrectOptions, planCorrection } from "../../story/correct.ts";
+import { withSkipped } from "../../story/green.ts";
 import { join } from "node:path";
 import { commandActor, identityAllowed } from "../actor.ts";
 import { nodeFs } from "../node-fs.ts";
@@ -65,7 +66,7 @@ export function printRun(context: CommandContext, target: string, result: StoryR
   }
   for (const entry of result.entries) {
     if ("outcome" in entry) print(context, entry.name, target, entry.outcome);
-    else if ("commit" in entry) context.stdout(context.json ? JSON.stringify({ step: entry.name, target, record: entry.record, commit: entry.commit }) + "\n" : `adopted ${entry.record} from ${entry.commit.slice(0, 7)}\n`);
+    else if ("commit" in entry) context.stdout(context.json ? JSON.stringify({ step: entry.name, target, record: entry.record, commit: entry.commit, skipped: entry.skipped }) + "\n" : `${withSkipped(`adopted ${entry.record} from ${entry.commit.slice(0, 7)}`, entry.skipped)}\n`);
     else if (context.json) context.stdout(JSON.stringify({ step: entry.name, target, skipped: entry.skipped }) + "\n");
     else context.stdout(`${entry.name} ${target}: skipped (${entry.skipped})\n`);
   }

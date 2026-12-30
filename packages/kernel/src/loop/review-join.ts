@@ -16,6 +16,7 @@ import {
   type FileChange,
 } from "../check/review-join.ts";
 import { sha256 } from "../check/review-journal.ts";
+import { hasCode } from "../check/review-round.ts";
 import type { Replay, ReviewRecord } from "../check/review-shape.ts";
 import { git, gitOk, type GitResult } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
@@ -226,7 +227,7 @@ async function keptInJournal(root: string, journal: Journal, head: string, ports
   let replays: readonly Replay[] = [];
   if (due.length > 0) {
     const base = await read(root, ["merge-base", main, head]);
-    replays = await replayProofs(root, { base, head, proofs: due, install: content.envelope.review_kind === "code" }, ports);
+    replays = await replayProofs(root, { base, head, proofs: due, install: hasCode(content.envelope.changed_files) }, ports);
   }
   const left = unproved(due, replays, head);
   if (left.length > 0) return refused("REVIEW_NOT_KEPT", `the proof of ${left.join(", ")} is not \`gone\` on ${head}`);
