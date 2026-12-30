@@ -1,5 +1,6 @@
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, readlink, realpath, rmdir, symlink, unlink, type FileHandle } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { constants, type Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, readlink, realpath, rename, rmdir, symlink, unlink, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { worktreeFolderProblem } from "../git/git.ts";
 
@@ -181,6 +182,29 @@ async function createAt(folder: Held, name: string, content: string | Uint8Array
   }
 }
 
+/**
+ * Puts what `make` creates under a new name of `folder` in place of `name`, which is never removed first; a folder there
+ * goes once the new entry is made. `check` may refuse what stands there once the new entry is made. A failure leaves no new entry.
+ */
+async function replaceAt(folder: Held, name: string, make: (made: string) => Promise<void>, check?: (standing: Stats | undefined) => void): Promise<void> {
+  const madeName = `.fx-new-${randomBytes(8).toString("hex")}`;
+  const made = `${folder.self}/${madeName}`;
+  const path = `${folder.self}/${name}`;
+  try {
+    await make(madeName);
+    const standing = await lstat(path).catch((error: unknown) => {
+      if (codeOf(error) === "ENOENT") return undefined;
+      throw error;
+    });
+    check?.(standing);
+    if (standing?.isDirectory() === true) await removeAt(folder, name);
+    await rename(made, path);
+  } catch (error) {
+    await removeAt(folder, madeName);
+    throw error;
+  }
+}
+
 /** What stands at each of `paths` in `base`, never following a link. */
 export async function entriesInside(base: string, paths: readonly string[]): Promise<Entry[]> {
   return (await eachWithin(base, paths, "look", readAt)).map((entry) => entry ?? { kind: "absent" });
@@ -212,10 +236,13 @@ export async function removeInside(base: string, path: string): Promise<void> {
 /** Writes a new file at `path` in `base` and the folders on its way, in place of a regular file alone: a link there or on the way refuses the write. */
 export async function writeInside(base: string, path: string, content: string | Uint8Array): Promise<void> {
   await within(base, path, "make", async (folder, name) => {
+    const refused = (): Error => unsafe(join(base, path), "is not a regular file");
     const { kind } = await readAt(folder, name);
-    if (kind === "file") await unlink(`${folder.self}/${name}`);
-    else if (kind !== "absent") throw unsafe(join(base, path), "is not a regular file");
-    await createAt(folder, name, content);
+    if (kind !== "file" && kind !== "absent") throw refused();
+    // Looked at again: another process may have made an entry there while the content was written.
+    await replaceAt(folder, name, (made) => createAt(folder, made, content), (standing) => {
+      if (standing !== undefined && !standing.isFile()) throw refused();
+    });
   });
 }
 
@@ -232,9 +259,7 @@ export async function restoreInside(base: string, path: string, entry: Entry): P
   }
   if (entry.kind === "other") throw unsafe(join(base, path), "was no file and no link, and cannot be put back");
   await within(base, path, "clear", async (folder, name) => {
-    await removeAt(folder, name);
-    if (entry.kind === "link") await symlink(entry.target, `${folder.self}/${name}`);
-    else await createAt(folder, name, entry.bytes, entry.mode);
+    await replaceAt(folder, name, (made) => (entry.kind === "link" ? symlink(entry.target, `${folder.self}/${made}`) : createAt(folder, made, entry.bytes, entry.mode)));
   });
 }
 
