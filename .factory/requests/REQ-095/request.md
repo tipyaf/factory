@@ -34,7 +34,7 @@ Some tests of the factory work only on a Mac. Today a person writes the name of 
 ## Notes
 **Items this request cites**: SEC-011, SEC-023, SEC-061, SEC-089.
 
-- SEC-011: a refused landing now writes the titles of failed tests in a record. They are masked with the rules of the secret scan first (S-4 AC-3).
+- SEC-011: a refused landing now writes the titles of failed tests in a record. A title or a message in which the secret scan finds a secret is not shown, and the output of a command is never quoted (S-4 AC-3).
 - SEC-023: no SQL is added.
 - SEC-061: the request adds two inputs, both written in the repository. The signs in `.factory/check-scope.yaml`: a value of the wrong form is refused, and every check then runs (S-1 AC-3). The line in a test file: a wrong one is refused by name (S-1 AC-2). The titles of the tests, which S-4 puts in a message, are cleaned and cut (S-4 AC-1).
 - SEC-089: the sandbox of the commands and of the agents does not change.
