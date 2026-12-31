@@ -70,4 +70,4 @@ The only new target found in their specs is a wave (REQ-092/S-2). Built after th
 |---|---|---|
 | Build of 5 stories | 38 USD | 12 for S-1 (about 40 files), 4 for S-2, 22 for S-3 to S-5. Measured on the 15 stories of REQ-077, 078, 081, 082 and 083: median 6.1, mean 6.7, largest 13.9 |
 | Gates | 4 USD | HYPOTHESIS |
-| Gain | two requests not yet delivered no longer append to the same record files | P-46 |
+| Gain | the records of two requests not yet delivered no longer go to the same files | P-46 |
