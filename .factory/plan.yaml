@@ -404,7 +404,7 @@ lots:
     wave: W3
     requests: [REQ-085]
     depends_on: ["3.8", "3.15", "3.22"]
-    estimate: { build_usd: 40, gates_usd: 20 }
+    estimate: { build_usd: 39, gates_usd: 30 }
     summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; 6 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
