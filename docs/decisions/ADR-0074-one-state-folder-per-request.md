@@ -5,19 +5,19 @@
 - Need: REQ-084 (lot 3.8), improvement 6 of the [W2 review](../bootstrap/reviews/W2.md)
 
 ## Context
-Every request appends to the same seven files of `.factory/state/`, so each merge puts every other open pull request with records in conflict. About 25 places read these files by name. A `landed` record names no commit.
+Every request appends to the same eight files of `.factory/state/`, so each merge puts every other open pull request with records in conflict. About 25 places read these files by name. A `landed` record names no commit.
 
 ## Decision
-1. A record of a request is in `.factory/state/<REQ-n>/<kind>.jsonl`, with the seven kinds of today. A record of target `factory` names no request and stays in the flat file `.factory/state/<kind>.jsonl`. `raw/` does not change.
-2. One module of the kernel reads the records, and one writes them, from a kind and not a path. The records of a kind are first grouped by request: the request of the folder, or the one a flat line names (an answer belongs to the latest question of its id that is not later than it). Inside a request, the flat lines its folder already holds are left out and the others are merged with the folder file, each side keeping its order, the smallest `at` first, the flat line on a tie. The requests are then merged the same way, the lines that name no request first on a tie. So the order inside a request does not depend on where its lines are; the order between requests is not the order of the flat file.
+1. A record of a request is in `.factory/state/<REQ-n>/<kind>.jsonl`, with the eight kinds of today. A record of target `factory` or `W<n>` (a wave) names no request and stays in the flat file `.factory/state/<kind>.jsonl`. `raw/` does not change.
+2. One module of the kernel reads the records, and one writes them, from a kind and not a path. The records of a kind are first grouped by request: the request of the folder, or the one a flat line names (an answer belongs to the latest question of its id that is not later than it). Inside a request, the flat lines its folder already holds are left out and the others are merged with the folder file, each side keeping its order, the smallest `at` first, the flat line on a tie. The requests are then merged the same way, the lines that name no request first on a tie. So the order inside a request does not depend on where its lines are; the order between requests is not the order of the flat file, so a reader that takes the last records of several requests chooses them by `at`, and a new run id follows the greatest one.
 3. The change is made in five stories that each leave the repository working: the reader, the database copy, the git steps, the writers, then the move of the records already written.
-4. The state commit of a request takes only the records of that request, and the `factory` records.
+4. The state commit of a request takes only the records of that request, and the records that name no request.
 5. A `landed` record names the commit of its `land(...)` merge. `fx status check` refuses a live `landed` record of `main` whose commit is not on `main`.
 6. The files stay the truth for all of W3 (ADR-0062, amendment of 2026-12-23). The export of the database stays one file per project and kind; an export per request is decided with the switch in W4.
 
 ## Consequences
 - Two pull requests of two requests no longer change the same record file. Two branches of one request still do, and the union by lines stays.
-- The `factory` records keep one shared file, which a state commit of any request takes.
+- The records that name no request (`factory`, a wave) keep one shared file, which a state commit of any request takes.
 - The move removes files that the join of a reviewed pull request compares, so it ends a kept GO: it is run when no reviewed pull request waits. A checkout with an older kernel would write the flat files back, so the move waits for every checkout to have the new one.
 - Question ids are not unique (two `Q-6` exist): an answer is given to the latest question of its id that is not later than it.
 - Point 5 needs pull requests merged with a merge commit. A project that squashes would see every record refused; the merge step of the factory makes a merge commit.

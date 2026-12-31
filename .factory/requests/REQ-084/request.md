@@ -43,7 +43,20 @@ Two related gaps:
 
 **Order.** Expand, then move: each story leaves the repository working. S-1, then S-2 and S-3 (no dependency between them), then S-4, then S-5.
 
-**Where the records go.** `.factory/state/<REQ-n>/<kind>.jsonl`, with the seven kinds of today. A record whose target is `factory` names no request and stays in the flat file. ADR-0074.
+**Where the records go.** `.factory/state/<REQ-n>/<kind>.jsonl`, with the eight kinds of today (`times` came with REQ-081; the database copy learns it by a separate fix). A record whose target is `factory` or `W<n>` names no request and stays in the flat file. ADR-0074.
+
+**Requests specified and not built.** The one that lands second keeps both changes. Shared files, from the predicted files (tests aside):
+
+- REQ-085: `loop/request-pr.ts`, `loop/request-sync.ts`, `loop/review-run.ts`, `packages/core/src/cli/service.ts`, `fx-commands.md`
+- REQ-086: `loop/request-check.ts`, `loop/schedule-run.ts`, `scripts/preflight.ts`, `fx-commands.md`
+- REQ-087: `cli/commands/story.ts`, `loop/land.ts`, `loop/run.ts`, `packages/core/src/import/sources.ts`
+- REQ-088 and REQ-089: `packages/core/src/cli/service.ts`; `loop/request-check.ts`, `scripts/preflight.ts`, `fx-commands.md`
+- REQ-091: `loop/request-check.ts`, `loop/request-pr.ts`, `story/steps.ts`
+- REQ-092: `check/exit-check.ts`, `story/steps.ts`
+- REQ-093, REQ-094, REQ-095: several files of the loop, `check/exit-check.ts`, `story/steps.ts`, `scripts/preflight.ts`, `scripts/request-reuse.ts`, `fx-commands.md`
+- REQ-096: `loop/review-run.ts`, `fx-commands.md`
+
+The only new target found in their specs is a wave (REQ-092/S-2). Built after this request, each one of them finds and reads a state file through `state/layout.ts` and `state/read.ts`: the queue of REQ-085/S-6 wakes on a change in a folder too.
 
 **By hand** (no story).
 
