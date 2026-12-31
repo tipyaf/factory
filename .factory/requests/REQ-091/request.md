@@ -42,17 +42,29 @@ The time is in the integration tests: 245 cumulated minutes for 1911 of them, 0.
 - SEC-115 (review item, H-1): the changed CI job keeps `permissions: contents: read`, `persist-credentials: false`, its pinned actions and its time limit; the workflow linter passes.
 - SEC-116 (review item, H-1): the new CI step takes no secret and starts no agent: it reads files and git commits.
 
-No probe: the request reads test files and git commits only, through functions the kernel already has; its one measure is a trial of our own test support.
+No probe: the request reads test files and git commits only, through functions the kernel already has; its one measure is a trial of our own test support, whose figures are below.
 
 **Order.** S-3 and S-5 first, side by side: they share no file. S-3 creates the one place that reads the stories and the titles. Then S-2, after both, and S-4, after S-3: these two share no file either. The request is built after REQ-081, REQ-082 and REQ-083, which change the same files (`loop/request-check.ts`, `loop/red.ts`, `scripts/preflight.ts`).
 
-**No story S-1.** The number is kept for one runner for each test file, whose text waits for a measure. With a clear gain it is added, and gated, on its own; without one it stays out, and the pull request gives the figure.
+**The trial** (2026-12-31, on the code of REQ-081, one test file at a time on a calm Mac, three rounds for three files and one round for two; the same 51 tests pass in each mode). Seconds of the file, as today, then with the copied test repository, then with one runner for each test file:
+
+| Test file | Today | Copied repository | One runner |
+|---|---|---|---|
+| `restart` | 100.1 | 63.2 | 97.2 |
+| `story-diff` (own files, so no copy) | 14.3 | 14.3 | 13.3 |
+| `land-state` | 14.9 | 10.5 | 13.5 |
+| `story-branch` | 137.0 | 91.1 | 124.0 |
+| `land` | 132.5 | 58.0 | 119.5 |
+
+On a macOS proof (12.5 minutes), whose load makes the same tests 2.2 times slower, the copy would save about 2 minutes, one runner alone about 16 seconds, and one runner on top of the copy about 5 (HYPOTHESIS: projected from the number of calls in the test files).
+
+**No story S-1.** The number was kept for one runner for each test file. The trial shows no clear gain: most of what it saves is in the preparation of the test repository, which the copy removes. It stays out.
 
 **By hand in the pull request** (no story).
 - **H-1, the check runs.** `fx check coverage --since origin/main` in `scripts/preflight.ts`, and `--since HEAD^1` in the CI job of the unit tests, whose checkout is the merge commit with a depth of 2. Done when a branch with one test title without an ID fails both.
 - **H-2, tests that prove what they say.** `test/integration/toolchain/workspace.test.ts` (the refused `eslint-disable` comment) hides a real error, so that it fails when the comment works; its lint tests call ESLint on the added file and no longer on the whole repository; `test/integration/spec/playbooks.test.ts` reads the 8 playbooks and no longer 2; the fixture repository has `max_green_runs: 2`, as the project. Done when each repaired test was seen failing on a deliberate break, with the seconds before and after.
 - **H-3, copies and waits.** jscpd reads the test folders with a baseline of their own, so that only a new copy is refused; a lint rule refuses a new fixed wait of one second or more, and those of today are in `eslint-suppressions.json`. Done when a new copy and a new wait are each refused once.
 - **H-4, the documents.** `docs/bootstrap/02-spec-format.md`: the key `replaced_tests`, a `test_budget` that only lowers the project's, and the title of a test for an item by hand (`REQ-nnn/H-n`), as in `REQ-091/H-2 …`. `docs/kernel/fx-commands.md` and `README.md`: the option `--since`. The playbooks of the spec writer and the test author name the key instead of `Notes` for the successor, and the test author's one says that a `skipped` test is refused. ADR-0077: its list `Not built yet` loses what this request builds, and its point 5 names the pair as a third way for an AC that loses its title. `scripts/macos-integration-tests.txt`: the new tests that run a fake agent.
-- **H-5, a copied fixture**, only if the trial shows a clear gain: the test repository is built once and copied. Done when the pull request gives the seconds with and without.
+- **H-5, a copied fixture**: the trial shows a clear gain. `test/support/story-repo.ts` builds the test repository once for a whole Vitest run (as committed, after the red step, after the green step) and copies it; a test that passes its own files, or that changed the repository before it asks for a step, still builds its own. Nothing of the product changes. The store is removed at the end of the run, also of a run that fails, and a store that cannot be built makes its tests fail with the reason. Done when the same tests pass, one after the other and side by side, and the pull request gives the seconds of these five files with and without the copy.
 
 **Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: see the plan row of lot 3.24.
