@@ -26,6 +26,7 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 - Merge, then correct: the question is open (ADR-0079). No option exists for it, so the tool refuses such a merge. If the user allows it, a later change adds it.
 - The text of the paid review (`review.md`): lot 3.33 changes it and measures it.
 - A proof that the user said yes: the entry quotes their words, and every place that shows it says "quoted, not proved". The W5 lot of the sensitive actions (SEC-058) replaces the quote by a proof.
+- The end of a wave in a project that writes no wave review (`docs/bootstrap/reviews/W<n>.md`): nothing there says that a wave ends, so its first refusal is the one of the release.
 - The release of an application: no release exists before W5. The W5 deployment lot reads the file of S-1 and refuses every release, without exception, with an entry of cause (c), or of cause (b) whose lot is closed (user, 2026-12-31: "On ne livre rien de cassé").
 - The penetration test of an application: a hole that it confirms stops the release from W5 on (user, 2026-12-31). The W5 lot of the test holds it.
 - What is already on the main branch: lot 3.32 corrects it before the close-out of W3. The remarks of old story reviews keep their class.
@@ -48,10 +49,10 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 
 No probe: nothing here depends on an outside tool that the kernel does not already use.
 
-**What no script can judge**: that the three other ways really fail, and that the defect is not a security hole, a loss of data or a wrong result shown without a warning. The user judges it with the entry in front of them. The tool refuses only what it can see: an entry for a defect of `fx review` whose class says that it is a security hole or a loss of data (S-3), and for a finding of a story whose rule is an item of the security list (S-2). Nor can a script tell that a text is a choice that the user validated by name: it checks that the words are on the main branch, and that the user makes the decision.
+**What no script can judge**: that the three other ways really fail, and that the defect is not a security hole, a loss of data or a wrong result shown without a warning. The user judges it with the entry in front of them. The tool refuses only what it can see: an entry for a defect of `fx review` whose class says that it is a security hole or a loss of data (S-3), and for a finding of a story that cites an item of the security list (S-2). Nor can a script tell that a text is a choice that the user validated by name: it checks that the words are on the main branch, and that the user makes the decision.
 
 **Words used.** An *entry* is one item of the file. A *finding* is a defect that a review proved. A *lot* is a lot of the plan; in a project without a plan, a request stands for a lot.
 
-**Order.** S-2 and S-3 follow S-1, one after the other: they share two files. S-3 also needs REQ-096, which changes the same functions: the request is built after it (lot 3.27).
+**Order.** S-1, S-2, S-3, one after the other: they share files. S-3 also needs REQ-096, which changes the same functions: the request is built after it (lot 3.27).
 
 **Forecast.** 3 stories at 6.0 USD (`03-waves.md`, measured on W3): 18 USD. Gates: 4, about 5 USD (HYPOTHESIS). In the use of the loop, about 15 % more findings to correct (74 against 487), and about 8 of these 74 that stop a story for a person.
