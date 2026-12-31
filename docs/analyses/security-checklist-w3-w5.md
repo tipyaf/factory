@@ -6,6 +6,7 @@
 - Amended 2026-12-23 (checkpoint A1; rulings in [03-waves.md](../bootstrap/03-waves.md#w3--core)): SEC-021, SEC-052 and SEC-060, and the lots of the items that leave W3. "Switch lot" is the switch of authority to the database.
 - Amended 2026-12-30 (ruling on the plan of W4): the switch goes to W5, and its W4 items go to lot 4.5 (secrets, audit trail, encrypted backup).
 - Amended 2026-12-30 (user): SEC-091 has one dated exception, in [Exceptions](#exceptions).
+- Amended 2026-12-31 (user): a USER item always waits for the user's yes before the merge ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md#amendments)), and the accepted risk of SEC-091 is a choice, not a defect ([ADR-0079](../decisions/ADR-0079-no-legacy.md#answers-of-the-user-2026-12-31)).
 - If an item becomes an executable rule (ADR-0022), the rule file keeps the same id (for example `.factory/rules/SEC-001.md`).
 - Ids are grouped by section (secrets 001–019, database 020–039, authentication 040–059, API and web 060–074, SSE and push 075–088, Runner and agents 089–109, supply chain 110–129, logging and audit 130–149, process 150–); gaps are reserved for later items of the same section. An id is never reused for another requirement.
 
@@ -13,7 +14,7 @@ How an item is proved:
 - **AC**: an acceptance criterion of the lot's story, with a test.
 - **CHECK**: an automated check (an `fx check`, a lint rule, a CI step, a profile rule) that fails the build; the story that adds it proves it with a test.
 - **REVIEW**: an item of the specs review or of the human PR review, cited by id in the review.
-- **USER**: a setting or a confirmation only the user can make; recorded (audit event or review note).
+- **USER**: a setting or a confirmation only the user can make; recorded (audit event or review note). It always waits for the user's yes before the merge (user, 2026-12-31; [ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md#amendments)).
 
 ## 1. Secrets (ADR-0068 section 1)
 
@@ -183,7 +184,7 @@ expires: 2027-03-31
   3. a real agent run and a command of the loop fail to read a marker file in the two folders of the factory, proved before the user puts the secret in the file;
   4. past the end, the page and the inbox say so and the question is asked again;
   5. before the page is reached from elsewhere: a new answer of the user, a new secret, the old one deleted at GitHub, every session ended.
-- **Not covered by the protection**: every program that runs as the user (Claude Code sessions, tests run directly on the Mac, an installed package, another application). This is the risk that the user accepted.
+- **Not covered by the protection**: every program that runs as the user (Claude Code sessions, tests run directly on the Mac, an installed package, another application). This is the risk that the user accepted. They validated it by name, so it is a choice and not a defect (user, 2026-12-31; [ADR-0079](../decisions/ADR-0079-no-legacy.md#answers-of-the-user-2026-12-31)).
 
 ## Lots and items
 
