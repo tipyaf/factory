@@ -68,13 +68,13 @@ Work is tracked by a request, a row of the [waves plan](03-waves.md), or a need 
 
 ## 11. No legacy
 [ADR-0079](../decisions/ADR-0079-no-legacy.md) has the whole rule: what legacy is, the four conditions of the last resort, and the entry. It holds for the factory and for the applications that it builds. For the orchestrator:
-- No pull request merges with a known defect, a low finding included, unless its correction is already an open pull request that merges next, and nothing can meet the defect before.
+- No pull request merges with a high or a medium defect left open, unless its correction is already an open pull request that merges next, and nothing can meet the defect before.
 - Lack of time, cost, the number of review rounds, difficulty, "out of scope", "it was there before" and "it is small" are never reasons to leave a defect.
-- Small defects, and old ones met on the way, are corrected before the next lot starts, grouped in one pull request. They get no entry.
+- A pull request may merge with a low finding open. Small defects, and old ones met on the way, are corrected before the next lot starts, grouped in one pull request: the next lot does not start while one is open. They get no entry.
 - When the correction seems impossible, try the three ways first: correct now, deliver without the faulty part, go back to the previous version. Then, only if the four conditions hold, ask the user in plain words for a yes to that entry. Never for a security hole, a loss of data, or a wrong result shown without a warning.
 - A finding that goes to the user because no review round is left (section 6) comes with these ways; to let it pass with nothing is not one of them.
 - At the end of a wave: no known defect without its correction or an entry, no entry of cause (b) whose lot is closed, none of cause (c), and each entry of cause (a) checked again.
-- Until lot 3.31 no script checks any of this: before each merge, the orchestrator reads the open findings and the "known limit", "follow-up" and "later" of the pull request.
+- Until lot 3.31 no script checks any of this: before each merge, the orchestrator reads the open findings and the "known limit", "follow-up" and "later" of the pull request; before it starts a lot, it checks that no small defect is left open.
 
 ## Traps
 - **CodeQL starts on a push only**, not when a pull request is opened. For a change of code, `scripts/merge.ts` refuses a head without its analysis: push the empty commit that starts it before the review and the macOS proof, because both name the exact head and a commit pushed after them makes both run again. For a change of documents (`fx check scope`), the merge asks neither the analysis nor the macOS proof (UN-37): no empty commit.

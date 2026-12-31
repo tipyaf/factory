@@ -6,7 +6,7 @@
 - Builds on: [ADR-0078](ADR-0078-fewer-review-rounds.md) (nothing that blocks is put off). It goes further: it also covers the small defects, and what the user may let pass.
 
 ## Context
-On 2026-12-31 the user refused that a medium finding of specs be left to the build, because that creates legacy. They then asked for a precise definition of the last resort, and accepted it the same day ("ok pour les règles du legacy"). Until then a known defect could stay for many reasons: a `GO` passes with low findings open, a review of a story lets a remark "advise and stop nothing", and a debt row says "with the next change of this file". On that day the [W2 debt register](../bootstrap/reviews/W2-debt.md) has 179 rows, and more than a hundred do not say that they are corrected.
+On 2026-12-31 the user refused that a medium finding of specs be left to the build, because that creates legacy. They then asked for a precise definition of the last resort, and accepted it the same day ("ok pour les règles du legacy"). Until then a known defect could stay for many reasons: a `GO` passes with low findings open and nothing asks for their correction afterwards, a review of a story lets a remark "advise and stop nothing", and a debt row says "with the next change of this file". The [W2 debt register](../bootstrap/reviews/W2-debt.md) still has rows that nobody corrected a wave later.
 
 ## Decision
 It holds for the building of the factory and for every application that the factory builds.
@@ -29,9 +29,9 @@ Never a reason: lack of time, cost, the number of review rounds, difficulty, "ou
 - Cause (b): corrected in the lot that brings the piece; that lot cannot close with the entry.
 - Cause (c): corrected as the very next work.
 
-**What gets no entry.** A small defect is corrected before the next lot starts, grouped with others. So is an old defect that someone meets on the way.
+**What gets no entry.** A small defect, so a low finding of a review, does not stop the merge: it is corrected before the next lot starts, grouped with others. So is an old defect that someone meets on the way.
 
-**What is refused.** A merge: with a known defect left open and no entry; with an entry that lacks a field, has a cause outside the list, names a lot that is unknown or closed, or has no yes of the user; with a sixth entry. The end of a wave, and the release of an application: with an entry of cause (b) whose lot is closed, or with an entry of cause (c).
+**What is refused.** A merge: with a high or a medium defect of the pull request left open and no entry, unless its correction is already an open pull request that merges next and nothing can meet the defect before; with an entry that lacks a field, has a cause outside the list, names a lot that is unknown or closed, or has no yes of the user; with a sixth entry. The start of the next lot: while a small defect, or an old one met on the way, is not corrected. The end of a wave, and the release of an application: with an entry of cause (b) whose lot is closed, or with an entry of cause (c).
 
 ## Refused
 - **A register without a limit.** The W2 debt register shows where it leads: each row had its decision, and most are still there a wave later. Five entries force a correction.
@@ -47,6 +47,6 @@ Never a reason: lack of time, cost, the number of review rounds, difficulty, "ou
 - **What is already on `main`** gets no entry in bulk. The rows of the W2 debt register that still hold, and the defects written as proposals in [04-user-needs.md](../bootstrap/04-user-needs.md), are corrected. "Joins a lot that already changes its file" is no longer a decision for a row, and the close-out of W3 checks that none is left without its correction or an entry.
 - The register file does not exist yet: there is no entry before the user's yes to it, and lot 3.31 settles its place and its form.
 - Only a text until lot 3.31, held by people:
-  - `fx review` gives a `GO` with low findings open, and `fx review accept` still accepts a medium or a low one; its review text does not report a risk that a decision "names and accepts";
+  - `fx review` gives a `GO` with low findings open, as this rule allows, but nothing refuses to start the next lot while one is open; `fx review accept` still accepts a medium or a low one; its review text does not report a risk that a decision "names and accepts";
   - in the story loop, which builds the projects of the users, a finding that cites no acceptance criterion is a remark that stops nothing (`fx check debt` lists them);
   - no gate, no end of a wave and no release looks for an entry, and the playbooks of the agents do not know this rule.
