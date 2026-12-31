@@ -2,7 +2,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { readLiveRuns } from "../engine/live-files.ts";
-import { git, gitOk, holdingWorktreeList, LIST_LOCK_HELD, type GitResult, type LockedGit } from "../git/git.ts";
+import { git, gitFailure, gitOk, holdingWorktreeList, LIST_LOCK_HELD, type GitResult, type LockedGit } from "../git/git.ts";
 import { landedMerge, type MergeCommit } from "../story/adopt.ts";
 import {
   blockedRemoval,
@@ -45,7 +45,7 @@ const refused = (code: string, message: string): CleanOutcome => ({ items: [], p
 
 async function listWorktrees(root: string): Promise<ListedWorktree[]> {
   const listed = await git([...SAFE, "worktree", "list", "--porcelain", "-z"], root);
-  if (listed.code !== 0) throw new Error(`the worktrees cannot be listed: ${listed.stderr.trim()}`);
+  if (listed.code !== 0) throw new Error(`the worktrees cannot be listed: ${gitFailure(listed)}`);
   return parseWorktrees(listed.stdout);
 }
 
@@ -59,7 +59,10 @@ async function remoteMain(root: string, branch: string): Promise<{ readonly comm
   const signal = new AbortController().signal;
   const listed = await git(["ls-remote", "origin", `refs/heads/${branch}`], root, { GIT_TERMINAL_PROMPT: "0" }, Date.now() + REMOTE_MS, "utf8", signal);
   const commit = listed.code === 0 ? remoteCommit(listed.stdout, branch) : undefined;
-  if (commit === undefined) return refused("CLEAN_REMOTE_UNKNOWN", `origin does not give the commit of ${branch}: ${listed.stderr.trim() || "no such branch"}`);
+  if (commit === undefined) {
+    const why = listed.code === 0 ? listed.stderr.trim() || "no such branch" : gitFailure(listed);
+    return refused("CLEAN_REMOTE_UNKNOWN", `origin does not give the commit of ${branch}: ${why}`);
+  }
   const known = await git([...SAFE, "cat-file", "-e", `${commit}^{commit}`], root, { GIT_NO_LAZY_FETCH: "1" });
   if (known.code !== 0) return refused("CLEAN_REMOTE_UNFETCHED", `the commit ${commit} of origin/${branch} is not in this repository: run git fetch`);
   return { commit };
@@ -126,7 +129,7 @@ const exact = (bytes: string): string => new TextDecoder("utf-8", { fatal: true 
 export async function filterSettings(run: ExaminedGit): Promise<Record<string, string>> {
   const listed = await run(FILTER_KEYS, {});
   // exit code 1 with no output: no key matches
-  if (listed.code !== 0 && !(listed.code === 1 && listed.stdout === "" && listed.stderr === "")) throw new Error(decoded(listed.stderr).trim());
+  if (listed.code !== 0 && !(listed.code === 1 && listed.stdout === "" && listed.stderr === "")) throw new Error(`git config failed: ${decoded(gitFailure(listed))}`);
   // a name that cannot be passed back throws: a doubt keeps
   return filtersOff(exact(listed.stdout), Number(process.env["GIT_CONFIG_COUNT"] ?? 0));
 }
@@ -140,7 +143,7 @@ export async function contentStatus(run: ExaminedGit, folder: string, options: r
   const env = await filterSettings(run);
   const read = async (args: readonly string[], more: Readonly<Record<string, string>> = {}): Promise<string> => {
     const result = await run(args, { ...env, ...more });
-    if (result.code !== 0) throw new Error(decoded(result.stderr).trim());
+    if (result.code !== 0) throw new Error(`git ${args[0] ?? ""} failed: ${decoded(gitFailure(result))}`);
     return result.stdout;
   };
   const status = await read(["status", "--porcelain=v1", "-z", "--untracked-files=all", ...options]);
@@ -265,7 +268,7 @@ async function removeIfStillClean(root: string, main: string, judged: WorktreeFa
   if (keeps.length > 0) return { kept: keptWorktree(now ?? judged, keeps) };
   // git compares the files once more to remove a worktree: with the same filters off
   const result = await locked([...SAFE, "worktree", "remove", "--", judged.path], await filterSettings(inWorktree(judged.path)));
-  return { refusal: result.code === 0 ? undefined : result.stderr };
+  return { refusal: result.code === 0 ? undefined : gitFailure(result) };
 }
 
 /** Removes what `items` marks, the worktrees first; returns the items as they turned out and a problem per removal that git refuses. */
@@ -311,7 +314,7 @@ async function remove(root: string, main: string, facts: CleanFacts, items: read
     }
     const result = await git([...SAFE, "update-ref", "--no-deref", "-d", `refs/heads/${item.name}`, tip], root);
     if (result.code === 0) left.delete(item.name);
-    else failed(item.name, result.stderr);
+    else failed(item.name, gitFailure(result));
   }
   return { items: done, problems };
 }
