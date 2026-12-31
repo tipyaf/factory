@@ -34,7 +34,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-4 | W3 | Structured, event-filtered coordination | to specify |
 | P-5 | W3 | CI resilience owned by the factory | to specify |
 | P-6 | W3 | Merge queue; the dependents of a parked PR stay parked. Automatic merge built switched off, on only at level L4 (user, 2026-12-22; ADR-0016) | to specify |
-| P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | to specify |
+| P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | specified (REQ-084) |
 | P-47 | W2 now (user OK 2026-12-20) | Lean resume of a session, applied as a working rule of the orchestrator, no request | applied (docs/bootstrap/orchestrator.md, section 5) |
 | P-48 | W2 now (user OK 2026-12-20); every pull request is reviewed since 2026-12-24 (UN-37) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (docs/bootstrap/orchestrator.md, sections 6 and 7) |
 | P-49 | W3, lot 3.3 | A wall-clock limit on an agent run, in the kernel | to specify |
