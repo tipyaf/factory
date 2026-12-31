@@ -40,7 +40,7 @@ describe("REQ-059/S-4 sourceProblems", () => {
   it("REQ-059/S-4/AC-1 a sound checkout gives no problem, whatever its folder's name and whichever kinds have a file", () => {
     expect(sourceProblems(SOUND)).toEqual([]);
     expect(codes({ entries: [] })).toEqual([]);
-    const kinds = ["amendments", "corrections", "gates", "overrides", "questions", "runs", "steps"];
+    const kinds = ["amendments", "corrections", "gates", "overrides", "questions", "runs", "steps", "times"];
     expect(codes({ entries: kinds.map((kind): Entry => ({ origin: "main", name: `${kind}.jsonl`, kind: "file" })) })).toEqual([]);
     const path = "/work/factory.worktrees/REQ-010-S-1";
     expect(codes({ path, topLevel: path, gitDir: `${path}/.git`, commonDir: `${path}/.git` })).toEqual([]);
