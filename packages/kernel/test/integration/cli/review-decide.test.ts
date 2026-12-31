@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Json } from "../../support/review-file.ts";
-import { threeRefusals } from "../../support/review-keep.ts";
+import { HIGH as HIGH_FINDING } from "../../support/review-journal.ts";
+import { printOf, threeRefusals } from "../../support/review-keep.ts";
 import {
   about,
   chainFaults,
@@ -160,14 +161,18 @@ describe("REQ-068/S-2 who decides", () => {
   });
 
   it("REQ-068/S-2/AC-5 lets the orchestrator record one more round under its own name, once, after round 3, and pass nothing", async () => {
-    await withRefusal(async ({ repo, decide, finding }) => {
-      const builder = threeRefusals("a1".repeat(20), "d4".repeat(20), repo.head);
+    await withRefusal(async ({ repo, accept, decide }) => {
+      // The finding that is still open after round 3 is a high one.
+      const builder = threeRefusals("a1".repeat(20), "d4".repeat(20), repo.head, HIGH_FINDING);
       for (const [name, bytes] of [...builder.files, ["journal.jsonl", builder.text] as const]) await writeFile(join(repo.kept, name), bytes, { mode: 0o600 });
       const more = ["--one-more-round", "--name", "Orchestrator", "--reason", REASON];
-      const pass = ["--finding", "R1-1", "--print", finding(HIGH).print, ...BY_ADA];
+      const open = { finding: String(HIGH_FINDING["id"]), print: printOf(HIGH_FINDING) };
+      const pass = ["--finding", open.finding, "--print", open.print, ...BY_ADA];
       await expectRefusals(repo, [
         ["a finding, by the orchestrator", "REVIEW_USER_ONLY", () => decide(pass, ORCHESTRATOR)],
         ["a file, by the orchestrator", "REVIEW_USER_ONLY", () => decide(["--file", GUIDE_FILE, ...BY_ADA], ORCHESTRATOR)],
+        ["the high one accepted, by the orchestrator", "REVIEW_DECISION", () => accept(open, ORCHESTRATOR)],
+        ["the high one accepted, by the user", "REVIEW_DECISION", () => accept(open)],
         ["one more round, inside an agent run", "ACTOR_AGENT_RUN", () => decide(more, { ...ORCHESTRATOR, ...AGENT })],
         ["one more round, by nobody", "ACTOR_MISSING", () => decide(more, NOBODY)],
       ]);

@@ -149,7 +149,7 @@ describe("REQ-015/S-3 a skipped impacted test in every record of a passing run",
     }, SKIPPING_FILES);
   });
 
-  it("REQ-015/S-3/AC-2 a fix round closed by its tests names the skipped test", async () => {
+  it("REQ-015/S-3/AC-2 a fix round closed by its tests, then one with a developer run, names the skipped test", async () => {
     await withStoryRepo(async (repo) => {
       await skippedGreen(repo);
       await reviewed(repo, "AC-1", `git cat-file -e HEAD:${GAP_TEST_FILE}`);
@@ -157,6 +157,15 @@ describe("REQ-015/S-3 a skipped impacted test in every record of a passing run",
       const result = await fx(["story", "fix", TARGET], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect(result.stdout).toContain(`review closed by tests: 1 proof now pass; ${SKIPPED}`);
+      expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "review_fixed", skipped: [SKIPPED] });
+
+      // A new review, after the first one is withdrawn: its proof is not closed by the tests alone, so the developer runs.
+      await appendLine(repo.root, STEPS, { at: new Date().toISOString(), level: "L0", target: TARGET, step: "review_superseded", source: "retry", reason: "The story is reviewed once more." });
+      await reviewed(repo, "AC-2", `grep -q Math.floor ${MATH_FILE}`);
+      const developed = await fakeClaude(join(repo.root, "..", "fake-developed"), [{ write: { [RED_TEST_FILE]: RED_TEST_PLUS } }, { write: { [MATH_FILE]: MATH_FIXED } }]);
+      const fixed = await fx(["story", "fix", TARGET], repo.root, developed.env);
+      expect(fixed.code, fixed.stdout + fixed.stderr).toBe(0);
+      expect(fixed.stdout).toContain(`fix committed after 1 run; ${SKIPPED}`);
       expect((await jsonLines(repo.root, STEPS)).at(-1)).toMatchObject({ step: "review_fixed", skipped: [SKIPPED] });
     }, SKIPPING_FILES);
   });
