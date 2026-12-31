@@ -10,6 +10,7 @@ import { hostFolder } from "../story/host-tests.ts";
 import { proofEnv, sandboxPath } from "../engine/env.ts";
 import { readablePaths, sandboxFacts } from "../engine/sandbox-paths.ts";
 import { gated, keepGroup } from "../engine/running.ts";
+import { counted } from "./stopwatch.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { commandEnv, commandSandbox, commandTempRoot, destinationKinds, GIT_FOLDERS, hiddenProblems, linuxMode, netInterfaces, protectedChange, sandboxProblems, type PathEntry, type PathFacts, type SandboxMode } from "../story/sandbox.ts";
@@ -284,73 +285,75 @@ export async function removeCommandTempDir(path: string): Promise<void> {
  * and so does a worktree folder that is no longer a real folder.
  */
 export async function runSandboxed(line: string, extraArgs: readonly string[], worktree: string, options: { readonly root: string; readonly timeoutMs?: number; readonly scratch?: string; readonly readable?: readonly string[]; readonly writable?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly hidden?: readonly string[]; readonly noGit?: true; readonly projectText?: string; readonly limit?: number }): Promise<CommandResult> {
-  const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
-  const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, refused: true, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
-  const root = (options as { readonly root?: unknown }).root;
-  if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
-  const moved = await worktreeFolderProblem(worktree);
-  if (moved !== undefined) return refuse([moved]);
-  const current = await processMode();
-  if (current.kind === "refused") return refuse(current.problems);
-  const hiddenPaths = options.hidden ?? [];
-  const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
-  if (unsupported.length > 0) return refuse(unsupported);
-  if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs, options.limit);
-  // A worktree that does not exist starts no process: the spawn fails with code 127.
-  if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
-  const extraWritable = await Promise.all((options.writable ?? []).map(real));
-  const chains = await Promise.all([...(await readablePaths(root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain));
-  const home = await real(homedir());
-  const tempDir = await makeCommandTempDir("fx-cmd-");
-  try {
-    const realWorktree = await real(worktree);
-    const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
-    const writtenFolders = [...new Set([resolve(worktree), ...roots, ...extraWritable])];
-    const followed = chains.flatMap((chain) => {
-      const link = agentLink(chain, writtenFolders);
-      return link === undefined ? [] : [problem("ENGINE_SANDBOX_LINK_REFUSED", `the sandbox must not follow ${link}: a link in a folder the command can write leads out of it`, 1)];
-    });
-    if (followed.length > 0) return refuse(followed);
-    const readable = [...new Set(chains.flat())];
-    const noGit = options.noGit === true;
-    const projectText = options.projectText ?? (noGit ? "" : await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => ""));
-    const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
-    const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: noGit ? join(await real(root), ".git", "hooks") : await hooksDirOf(await real(root)) })];
-    const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
-    const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
-    const unusable = hiddenProblems({ platform: process.platform, mode: "profile", hidden: hiddenPaths, used: [realWorktree, ...roots, ...writable, ...protectedPaths] });
-    if (unusable.length > 0) return refuse(unusable);
-    const facts = await sandboxFacts();
-    const gitRealPaths = Object.fromEntries(await Promise.all(GIT_FOLDERS.map(async (folder) => [folder, await real(folder)] as const)));
-    const onLinux = process.platform === "linux";
-    const destinations = onLinux ? destinationKinds(await protectedState([...readable, ...writable, ...protectedPaths], writable)) : undefined;
-    const before = onLinux ? await protectedState(protectedPaths, writable) : {};
-    const sandbox = commandSandbox({
-      workdir: realWorktree,
-      destinations,
-      platform: process.platform,
-      sandboxExec: facts.sandboxExec,
-      linux: facts.linux,
-      home,
-      uid: process.getuid?.() ?? 0,
-      readablePaths: readable,
-      writablePaths: writable,
-      protectedPaths,
-      argv: [command, ...args, ...extraArgs],
-      env,
-      tempDir,
-      hidden: hiddenPaths,
-      gitRealPaths,
-    });
-    if ("problems" in sandbox) return refuse(sandbox.problems);
-    const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
-    const result = await spawnCommand(program, rest, worktree, commandEnv(sandbox.env, options.env ?? {}), options.timeoutMs, options.limit);
-    if (!onLinux) return result;
-    const change = protectedChange(before, await protectedState(protectedPaths, writable));
-    if (change.problems.length === 0) return result;
-    await repairProtected(realWorktree, change.changed, change.repairs, noGit);
-    return refuse(change.problems);
-  } finally {
-    await removeCommandTempDir(tempDir);
-  }
+  return counted("checks", async () => {
+    const [command = "", ...args] = line.split(/\s+/).filter((part) => part !== "");
+    const refuse = (problems: readonly Problem[]): CommandResult => ({ code: REFUSED, refused: true, output: problems.map((item) => `${item.code}: ${item.message}`).join("\n") });
+    const root = (options as { readonly root?: unknown }).root;
+    if (typeof root !== "string" || !isAbsolute(root)) return refuse([problem("ENGINE_SANDBOX_ROOT_MISSING", "a sandboxed command needs the main checkout as an absolute root; it is never taken from the worktree", 1)]);
+    const moved = await worktreeFolderProblem(worktree);
+    if (moved !== undefined) return refuse([moved]);
+    const current = await processMode();
+    if (current.kind === "refused") return refuse(current.problems);
+    const hiddenPaths = options.hidden ?? [];
+    const unsupported = hiddenProblems({ platform: process.platform, mode: current.kind === "inherit" ? "inherit" : "profile", hidden: hiddenPaths, used: [] });
+    if (unsupported.length > 0) return refuse(unsupported);
+    if (current.kind === "inherit") return spawnCommand(command, [...args, ...extraArgs], worktree, commandEnv(proofEnv(process.env), options.env ?? {}), options.timeoutMs, options.limit);
+    // A worktree that does not exist starts no process: the spawn fails with code 127.
+    if (!(await lstat(worktree).then(() => true, () => false))) return spawnCommand(command, [...args, ...extraArgs], worktree, undefined, options.timeoutMs);
+    const extraWritable = await Promise.all((options.writable ?? []).map(real));
+    const chains = await Promise.all([...(await readablePaths(root, process.env["PATH"] ?? "")), ...(options.readable ?? [])].map(linkChain));
+    const home = await real(homedir());
+    const tempDir = await makeCommandTempDir("fx-cmd-");
+    try {
+      const realWorktree = await real(worktree);
+      const roots = await Promise.all([worktree, tempDir, ...(options.scratch === undefined ? [] : [options.scratch])].map(real));
+      const writtenFolders = [...new Set([resolve(worktree), ...roots, ...extraWritable])];
+      const followed = chains.flatMap((chain) => {
+        const link = agentLink(chain, writtenFolders);
+        return link === undefined ? [] : [problem("ENGINE_SANDBOX_LINK_REFUSED", `the sandbox must not follow ${link}: a link in a folder the command can write leads out of it`, 1)];
+      });
+      if (followed.length > 0) return refuse(followed);
+      const readable = [...new Set(chains.flat())];
+      const noGit = options.noGit === true;
+      const projectText = options.projectText ?? (noGit ? "" : await readFile(join(root, ".factory", "project.yaml"), "utf8").catch(() => ""));
+      const hosts = Object.values(readLoopConfig(projectText).components).map((component) => join(realWorktree, hostFolder(component.path)));
+      const protectedPaths = [join(realWorktree, ".git"), ...hosts, ...worktreeProtectedPaths({ root: await real(root), worktree: realWorktree, hooksDir: noGit ? join(await real(root), ".git", "hooks") : await hooksDirOf(await real(root)) })];
+      const writable = [...roots, ...extraWritable, ...(await linkedToolCaches(worktree, roots))];
+      const env = { ...process.env, PATH: sandboxPath(process.env["PATH"] ?? "", home, readable) };
+      const unusable = hiddenProblems({ platform: process.platform, mode: "profile", hidden: hiddenPaths, used: [realWorktree, ...roots, ...writable, ...protectedPaths] });
+      if (unusable.length > 0) return refuse(unusable);
+      const facts = await sandboxFacts();
+      const gitRealPaths = Object.fromEntries(await Promise.all(GIT_FOLDERS.map(async (folder) => [folder, await real(folder)] as const)));
+      const onLinux = process.platform === "linux";
+      const destinations = onLinux ? destinationKinds(await protectedState([...readable, ...writable, ...protectedPaths], writable)) : undefined;
+      const before = onLinux ? await protectedState(protectedPaths, writable) : {};
+      const sandbox = commandSandbox({
+        workdir: realWorktree,
+        destinations,
+        platform: process.platform,
+        sandboxExec: facts.sandboxExec,
+        linux: facts.linux,
+        home,
+        uid: process.getuid?.() ?? 0,
+        readablePaths: readable,
+        writablePaths: writable,
+        protectedPaths,
+        argv: [command, ...args, ...extraArgs],
+        env,
+        tempDir,
+        hidden: hiddenPaths,
+        gitRealPaths,
+      });
+      if ("problems" in sandbox) return refuse(sandbox.problems);
+      const [program = SANDBOX_EXEC, ...rest] = sandbox.argv;
+      const result = await spawnCommand(program, rest, worktree, commandEnv(sandbox.env, options.env ?? {}), options.timeoutMs, options.limit);
+      if (!onLinux) return result;
+      const change = protectedChange(before, await protectedState(protectedPaths, writable));
+      if (change.problems.length === 0) return result;
+      await repairProtected(realWorktree, change.changed, change.repairs, noGit);
+      return refuse(change.problems);
+    } finally {
+      await removeCommandTempDir(tempDir);
+    }
+  });
 }

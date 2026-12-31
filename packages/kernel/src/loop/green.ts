@@ -21,14 +21,16 @@ import { checkIntegrity, protectTests, runOnStoryBranch } from "./integrity.ts";
 import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { commitRecorded } from "./committing.ts";
+import { checkIdentity } from "./check-identity.ts";
+import { forgetChecks, forgetRed, keepChecks, keptRed } from "./check-memo.ts";
+import { keptRedOutput, unchangedIdentity } from "../story/check-identity.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside, takeHandoff } from "./inside.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { componentImports, impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { componentImports, impactedSelection, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
-import { isHostTest } from "../story/host-tests.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -49,15 +51,28 @@ function testsCheck(name: string, passed: boolean, files: readonly string[], run
   return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden], ...(skipped.length === 0 ? {} : { skipped }) };
 }
 
-/** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
+/** `checkWorktree`, keeping the results of a complete pass that changed nothing. */
 export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
+  const worktree = context.names.worktree;
+  forgetChecks(worktree);
+  // A check that lists the tracked files sees the same names before the kernel's commit and after it.
+  await gitOk(["add", "--all", "--intent-to-add"], worktree);
+  const before = await checkIdentity(context);
+  const checks = await checkWorktree(context);
+  const identity = unchangedIdentity(before, await checkIdentity(context));
+  if (identity !== undefined && checks.every((check) => check.ok)) keepChecks(worktree, { checkedAt: new Date().toISOString(), identity, checks });
+  return checks;
+}
+
+/** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
+async function checkWorktree(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const testPaths = await storyTestPaths(context, worktree);
   const tests = await runStoryTests(context, worktree, testPaths);
   const checks: CheckResult[] = [testsCheck("story tests", storyTestsPass(tests.results), testPaths, tests, false)];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
-  const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
+  const impacted = await impactedSelection(context.componentPath, worktree, changed, storyPaths);
   const impactedRun = await runStoryTests(context, worktree, impacted);
   checks.push(testsCheck("impacted tests", impacted.length === 0 || impactedTestsPass(impactedRun.results), impacted, impactedRun, true));
   const profile = await profileChecks(context);
@@ -82,6 +97,14 @@ export interface DeveloperOptions {
   readonly findings?: readonly ClassifiedFinding[];
   /** Findings whose proofs must succeed after the commit, or the commit is taken back and the run counts as failed. */
   readonly proofs?: readonly ClassifiedFinding[];
+}
+
+/** The output of the kept red run, when it still holds; the kept run is used at most once. */
+async function takeRedOutput(context: StoryContext, testPaths: readonly string[]): Promise<string | undefined> {
+  const kept = keptRed(context.names.worktree);
+  if (kept === undefined) return undefined;
+  forgetRed(context.names.worktree);
+  return keptRedOutput(kept, testPaths, await checkIdentity(context));
 }
 
 /** Runs the developer until the checks pass, at most `max_green_runs` times (REQ-004/S-5). */
@@ -110,9 +133,13 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
-  const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
-  const failingTests = failing.output;
+  const testPaths = await storyTestPaths(context, worktree);
+  let failingTests = options.step === "green" ? await takeRedOutput(context, testPaths) : undefined;
+  if (failingTests === undefined) {
+    const failing = await runStoryTests(context, worktree, testPaths);
+    if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
+    failingTests = failing.output;
+  }
   const paths = { ...(await protectTests(context)), writablePaths: developerWritablePaths(context) };
   const runners = await namedTestRunners(context);
   const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
