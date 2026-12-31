@@ -19,11 +19,11 @@ Two related gaps:
 - One module of the kernel reads the records, from the flat files and from one folder per request
 - The database copy reads the folders
 - The git steps of the kernel and the records check handle the folders as they handle the flat files
-- A record is written in the folder of its request, the state commit of a request holds only the records of that request, and a `landed` record names the commit of its merge
+- A record is written in the folder of its request; the state commit of a request holds its records, those that name no request and the late records of requests at rest; a `landed` record names the commit of its merge
 - One command moves the records already written into the folders, and loses, repeats and reorders none
 
 ## Out of scope
-- The database as the source of truth, and an export per request from the database (W4, ADR-0062 amendment of 2026-12-23).
+- The database as the source of truth, and an export per request from the database (W5, ADR-0062 amendments of 2026-12-23 and 2026-12-30).
 - A lock on the writers, and unique ids across processes (REQ-083).
 - The status `merged` of a request (REQ-083).
 - The files of `.factory/state/raw/`, and every other file under `.factory/`.
@@ -53,6 +53,7 @@ Two related gaps:
 - REQ-088 and REQ-089: `packages/core/src/cli/service.ts`; `loop/request-check.ts`, `scripts/preflight.ts`, `fx-commands.md`
 - REQ-091: `loop/request-check.ts`, `loop/request-pr.ts`, `story/steps.ts`
 - REQ-092: `check/exit-check.ts`, `story/steps.ts`
+- REQ-093 also: `cli/commands/gate.ts`, `cli/commands/story.ts`, `engine/claude-code-run.ts`; REQ-094 also: `cli/commands/inbox.ts`
 - REQ-093, REQ-094, REQ-095: several files of the loop, `check/exit-check.ts`, `story/steps.ts`, `scripts/preflight.ts`, `scripts/request-reuse.ts`, `fx-commands.md`
 - REQ-096: `loop/review-run.ts`, `fx-commands.md`
 
@@ -69,4 +70,4 @@ The only new target found in their specs is a wave (REQ-092/S-2). Built after th
 |---|---|---|
 | Build of 5 stories | 38 USD | 12 for S-1 (about 40 files), 4 for S-2, 22 for S-3 to S-5. Measured on the 15 stories of REQ-077, 078, 081, 082 and 083: median 6.1, mean 6.7, largest 13.9 |
 | Gates | 4 USD | HYPOTHESIS |
-| Gain | the conflicts between two pull requests on the record files disappear | P-46 |
+| Gain | two requests with open work no longer append to the same record files | P-46 |
