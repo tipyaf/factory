@@ -1,6 +1,6 @@
 # 03 — Waves and lots
 
-A **lot** is one request, delivered by one PR, 3 to 8 stories (ADR-0056). A **wave** is several lots and ends with a **wave review**: promotion criteria (ADR-0052), measurements, plan for the next wave. Specs of a wave are written at its start; later waves below are outlines and will change.
+A **lot** is one request, delivered by one PR, 3 to 8 stories (ADR-0056). A **wave** is several lots and ends with a **wave review**: promotion criteria (ADR-0052), measurements, plan for the next wave. Specs of a wave may be written before it starts, only its builds wait for the signed GO (below); later waves below are outlines and will change.
 
 **Every wave ends with a close-out lot, and the builds of wave N+1 start only on a GO signed by the user; its specs may start before** (user, 2026-12-16, narrowed by UN-46 on 2026-12-30; from W2 on; build process rules in [README.md](README.md)). The close-out lot runs the exit-check script over the [invariants](#exit-check-invariants), has the wave audited by a session that built nothing in it, and writes the wave review `reviews/W<n>.md` with the user's GO or NO-GO. It is part of every wave's exit criteria below.
 
