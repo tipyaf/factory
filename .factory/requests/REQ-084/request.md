@@ -67,6 +67,6 @@ The only new target found in their specs is a wave (REQ-092/S-2). Built after th
 
 | Figure | Value | Source |
 |---|---|---|
-| Build of 5 stories | 30 USD | 6.0 USD a story, `03-waves.md`, measured on W3 |
+| Build of 5 stories | 38 USD | 12 for S-1 (about 40 files), 4 for S-2, 22 for S-3 to S-5. Measured on the 15 stories of REQ-077, 078, 081, 082 and 083: median 6.1, mean 6.7, largest 13.9 |
 | Gates | 4 USD | HYPOTHESIS |
 | Gain | the conflicts between two pull requests on the record files disappear | P-46 |
