@@ -477,7 +477,7 @@ lots:
     wave: W3
     depends_on: ["3.15"]
     estimate: { build_usd: 24, gates_usd: 6 }
-    summary: "Fewer review rounds, held by the tool (user, 2026-12-31; UN-51, ADR-0078): a paid round starts only on a head that a fresh reader has read, an answer names the class of the defect and where it was looked for, a theme that comes back is seen, `fx` gives the two figures of the measure, and the loop that builds the projects of the users follows the same rules. The estimate is a hypothesis: the stories are not cut yet"
+    summary: "Fewer review rounds, held by the tool (user, 2026-12-31; UN-51, ADR-0078): the orchestrator can no longer accept a medium finding and no message says that they may, a paid round starts only on a head that a fresh reader has read, an answer names the class of the defect and where it was looked for, a theme that comes back is seen, `fx` gives the two figures of the measure, and the loop that builds the projects of the users follows the same rules. The estimate is a hypothesis: the stories are not cut yet"
   - id: "3.31"
     wave: W3
     depends_on: ["3.27"]
