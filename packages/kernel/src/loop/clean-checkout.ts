@@ -1,7 +1,7 @@
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { processFacts, readLiveRuns } from "../engine/live-files.ts";
-import { git, type GitResult } from "../git/git.ts";
+import { git, gitFailure, type GitResult } from "../git/git.ts";
 import { RAW_DIR, type PathKind } from "../measure/record.ts";
 import {
   alternateEntries,
@@ -94,7 +94,7 @@ function runInTarget(target: Target, args: readonly string[], env: Readonly<Reco
 
 async function inTarget(target: Target, args: readonly string[]): Promise<string> {
   const result = await runInTarget(target, args);
-  if (result.code !== 0) throw new Error(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
+  if (result.code !== 0) throw new Error(`git ${args[0] ?? ""} failed: ${gitFailure(result)}`);
   return result.stdout;
 }
 
@@ -182,7 +182,7 @@ async function commonDir(cwd: string): Promise<string | undefined> {
   if (gitDir === undefined) return undefined;
   // the git folder is named: a discovery would refuse a bare one under `safe.bareRepository=explicit`
   const result = await git([...SAFE, `--git-dir=${gitDir}`, "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
-  if (result.code !== 0) throw new Error(`the repository ${cwd} cannot be read: ${result.stderr.trim()}`);
+  if (result.code !== 0) throw new Error(`the repository ${cwd} cannot be read: ${gitFailure(result)}`);
   return result.stdout.trim();
 }
 
@@ -215,12 +215,12 @@ async function remoteFacts(target: Target): Promise<{ readonly unheld: string[];
   const unusable = await dependence(target);
   const signal = new AbortController().signal;
   const listed = await git(["ls-remote", "origin"], target.root, { GIT_TERMINAL_PROMPT: "0" }, Date.now() + REMOTE_MS, "utf8", signal);
-  if (listed.code !== 0) return { unheld: [], remoteUnusable: [...unusable, `origin gives no answer: ${listed.stderr.trim()}`].join("; ") };
+  if (listed.code !== 0) return { unheld: [], remoteUnusable: [...unusable, `origin gives no answer: ${gitFailure(listed)}`].join("; ") };
   const remote = remoteRefs(listed.stdout);
   let held = new Set<string>();
   if (remote.tips.length > 0) {
     const known = await git([...SAFE, "rev-list", "--ignore-missing", ...remote.tips, "--"], target.root, LOCAL_ENV);
-    if (known.code !== 0) throw new Error(`the history of origin cannot be listed: ${known.stderr.trim()}`);
+    if (known.code !== 0) throw new Error(`the history of origin cannot be listed: ${gitFailure(known)}`);
     held = new Set(known.stdout.split("\n"));
   }
   if ((await kindOf(join(target.folder, ".git", "info", "grafts"))) !== "missing") throw new Error("a grafts file may hide commits");

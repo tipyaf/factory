@@ -1,5 +1,5 @@
 import type { AgentInput, AgentResult } from "../engine/engine.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readSteps } from "../state/steps.ts";
@@ -34,7 +34,7 @@ async function keepTip(context: StoryContext, tip: string): Promise<Problem[]> {
   if (tags.get(tag) === tip) return [keptTipProblem(tag, tip)];
   // `update-ref` reads no tag settings of the user (a signed tag needs a message); "" refuses to move an existing ref.
   const made = await git(["update-ref", `refs/tags/${tag}`, tip, ""], worktree);
-  return [made.code === 0 ? keptTipProblem(tag, tip) : unkeptTipProblem(tip, made.stderr.trim())];
+  return [made.code === 0 ? keptTipProblem(tag, tip) : unkeptTipProblem(tip, gitFailure(made))];
 }
 
 /** Ends a merge the run left pending, keeping its content: it would block the reset, or give the step's commit a parent nobody judged. */
