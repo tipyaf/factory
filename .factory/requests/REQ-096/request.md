@@ -48,7 +48,7 @@ No probe: the reader is started by the code that `fx review run` uses, with the 
 
 **Order.** S-2 and S-3 follow S-1; S-3 also follows S-2; S-4 follows S-1. REQ-085 (its specs are on `main`, it is not built) changes files of `fx review` too: `review-join.ts`, `review-box.ts`, `review-pull.ts` and `review-run.ts`. The two are not built at the same time.
 
-**The merge queue of REQ-085** starts `fx review run` by itself. On a head that nobody read it gets `REVIEW_NOT_READ`, and the pull request `waits` for a person, by its row of a review that ended with no record. The queue starts no reading: a defect needs an author. A head that was read before its push is not held, nor is the automatic join of `main` that the queue makes on it (S-1, "What it reads").
+**The merge queue of REQ-085** starts `fx review run` by itself. On a head that nobody read it gets `REVIEW_NOT_READ`, and the pull request `waits` for a person, by its row of a review that ended with no record. The queue starts no reading: a defect needs an author. A head that was read before its push is not held, nor is an automatic join of `main` on it. After several joins with no review between them, the whole change may have to be read again (S-1, Notes): then it `waits` too.
 
 **When it lands.** A pull request in review at that moment gets one reading of its whole change before its next round.
 
