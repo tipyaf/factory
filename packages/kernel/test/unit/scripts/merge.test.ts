@@ -152,6 +152,12 @@ describe("the SAST scan of a code pull request", () => {
     ["no Opengrep", false, "SAST_BINARY_MISSING no executable opengrep in PATH\n", ""],
   ])("says what the check said for %s", (_name, ok, out, err) => {
     expect(readSast({ ok, out, err })).toBe(out.trim());
+    // A failed process also gives its command line: the findings are what is said.
+    expect(readSast({ ok: false, out, err: "Command failed: node main.ts check sast" })).toBe(out.trim());
+  });
+
+  it("says what the process said when the check printed nothing", () => {
+    expect(readSast({ ok: false, out: "", err: "spawn node ENOENT" })).toBe("spawn node ENOENT");
   });
 
   it("says that there is no answer when the check printed nothing", () => {

@@ -265,7 +265,8 @@ export function parseGate(out: string): ReviewGate | undefined {
 /** True when `fx check sast` scanned at least one file and found nothing; else what it said. */
 export function readSast({ ok, out, err }: Pick<Answer, "ok" | "out" | "err">): true | string {
   if (ok && /^0 problems in [1-9]\d* files, \d+ accepted$/m.test(out)) return true;
-  const text = `${out}${err}`.trim();
+  // What the check printed; only without it, what the process said (`err` holds "Command failed: ..." besides).
+  const text = out.trim() === "" ? err.trim() : out.trim();
   return text === "" ? "no answer" : short(text, 600);
 }
 
