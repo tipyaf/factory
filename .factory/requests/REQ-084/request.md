@@ -19,7 +19,7 @@ Two related gaps:
 - One module of the kernel reads the records, from the flat files and from one folder per request
 - The database copy reads the folders
 - The git steps of the kernel and the records check handle the folders as they handle the flat files
-- A record is written in the folder of its request; the state commit of a request holds its records, those that name no request and the late records of requests at rest; a `landed` record names the commit of its merge
+- A record is written in the folder of its request; the state commit of a request holds its records and those that name no request, and a landing adds the late records of delivered requests; a `landed` record names the commit of its merge
 - One command moves the records already written into the folders, and loses, repeats and reorders none
 
 ## Out of scope
@@ -70,4 +70,4 @@ The only new target found in their specs is a wave (REQ-092/S-2). Built after th
 |---|---|---|
 | Build of 5 stories | 38 USD | 12 for S-1 (about 40 files), 4 for S-2, 22 for S-3 to S-5. Measured on the 15 stories of REQ-077, 078, 081, 082 and 083: median 6.1, mean 6.7, largest 13.9 |
 | Gates | 4 USD | HYPOTHESIS |
-| Gain | two requests with open work no longer append to the same record files | P-46 |
+| Gain | two requests not yet delivered no longer append to the same record files | P-46 |
