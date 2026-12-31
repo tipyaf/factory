@@ -108,7 +108,7 @@ async function expectSynced(root: string, world: Behind, what: string): Promise<
 }
 
 describe("fx state sync that is killed", () => {
-  it("REQ-074/S-6/AC-5 after each of its steps in turn, the next one loses no record, and fx story run is refused in between", { timeout: 400_000 }, async () => {
+  it("REQ-074/S-6/AC-5 after each of its steps in turn, the next one loses no record, and fx story run is refused in between", async () => {
     await withStoryRepo(async ({ root }) => {
       const world = await behind(root);
       let [unfinished, done] = [0, false];

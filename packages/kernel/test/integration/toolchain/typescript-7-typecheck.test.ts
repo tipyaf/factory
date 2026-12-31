@@ -14,5 +14,5 @@ describe("REQ-042/S-1 typecheck on typescript 7", () => {
       expect(typecheck.stdout + typecheck.stderr).not.toContain("error TS");
       expect(typecheck.code).toBe(0);
     });
-  }, 600_000);
+  });
 });

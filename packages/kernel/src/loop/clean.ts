@@ -2,7 +2,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
 import { readLiveRuns } from "../engine/live-files.ts";
-import { git, gitOk, type GitResult } from "../git/git.ts";
+import { git, gitOk, holdingWorktreeList, LIST_LOCK_HELD, type GitResult, type LockedGit } from "../git/git.ts";
 import { landedMerge, type MergeCommit } from "../story/adopt.ts";
 import {
   blockedRemoval,
@@ -254,8 +254,22 @@ async function isHeld(root: string, name: string): Promise<boolean> {
   return false;
 }
 
+/** How the removal of a worktree ended: it is kept for what it holds now, or git ran and may have refused. */
+type Removal = { readonly kept: CleanItem } | { readonly refusal: string | undefined };
+
+/** Checks the worktree once more, as its files may have changed since it was listed, then removes it. */
+async function removeIfStillClean(root: string, main: string, judged: WorktreeFacts, locked: LockedGit): Promise<Removal> {
+  const listed = (await listWorktrees(root)).find((worktree) => worktree.path === judged.path);
+  const now = listed === undefined ? undefined : await linkedFacts(root, await commonDir(root), main, listed);
+  const keeps = lateKeeps(judged, now);
+  if (keeps.length > 0) return { kept: keptWorktree(now ?? judged, keeps) };
+  // git compares the files once more to remove a worktree: with the same filters off
+  const result = await locked([...SAFE, "worktree", "remove", "--", judged.path], await filterSettings(inWorktree(judged.path)));
+  return { refusal: result.code === 0 ? undefined : result.stderr };
+}
+
 /** Removes what `items` marks, the worktrees first; returns the items as they turned out and a problem per removal that git refuses. */
-async function remove(root: string, main: string, facts: CleanFacts, items: readonly CleanItem[]): Promise<CleanOutcome> {
+async function remove(root: string, main: string, facts: CleanFacts, items: readonly CleanItem[], waitMs: number | undefined): Promise<CleanOutcome> {
   const done: CleanItem[] = [];
   const problems: CleanProblem[] = [];
   const held = new Set<string>();
@@ -270,15 +284,13 @@ async function remove(root: string, main: string, facts: CleanFacts, items: read
         done.push(item);
         continue;
       }
-      // Each worktree is checked again: its files may have changed while the earlier ones were removed.
-      const listed = (await listWorktrees(root)).find((worktree) => worktree.path === item.name);
-      const now = listed === undefined ? undefined : await linkedFacts(root, await commonDir(root), main, listed);
-      const keeps = lateKeeps(judged, now);
-      // git compares the files once more to remove a worktree: with the same filters off
-      const result = keeps.length === 0 ? await git([...SAFE, "worktree", "remove", "--", item.name], root, await filterSettings(inWorktree(item.name))) : undefined;
-      done.push(result === undefined ? keptWorktree(now ?? judged, keeps) : item);
-      if (result !== undefined && result.code !== 0) failed(item.name, result.stderr);
-      if (result?.code !== 0 && judged.branch !== null) held.add(judged.branch);
+      // One hold of the lock of the list: no wait for it stands between the check and the removal.
+      const removal = (await holdingWorktreeList(root, (locked) => removeIfStillClean(root, main, judged, locked), waitMs)) ?? { refusal: LIST_LOCK_HELD };
+      const kept = "kept" in removal ? removal.kept : undefined;
+      const refusal = "refusal" in removal ? removal.refusal : undefined;
+      done.push(kept ?? item);
+      if (refusal !== undefined) failed(item.name, refusal);
+      if ((kept !== undefined || refusal !== undefined) && judged.branch !== null) held.add(judged.branch);
       continue;
     }
     const tip = facts.branches.find((branch) => branch.name === item.name)?.tip;
@@ -305,7 +317,7 @@ async function remove(root: string, main: string, facts: CleanFacts, items: read
 }
 
 /** `fx clean [--apply]` in the main checkout of `cwd`: lists what a merged request left, then removes it (REQ-080/S-1). */
-export async function clean(cwd: string, apply: boolean): Promise<CleanOutcome> {
+export async function clean(cwd: string, apply: boolean, lockWaitMs?: number): Promise<CleanOutcome> {
   const root = await mainCheckout(cwd);
   if (apply) {
     const live = await readLiveRuns(root);
@@ -317,5 +329,5 @@ export async function clean(cwd: string, apply: boolean): Promise<CleanOutcome> 
   if (!("commit" in remote)) return remote;
   const facts: CleanFacts = { branches: await branchFacts(root, remote.commit), worktrees: await worktreeFacts(root, remote.commit) };
   const items = cleanItems(facts);
-  return apply ? remove(root, remote.commit, facts, items) : { items, problems: [] };
+  return apply ? remove(root, remote.commit, facts, items, lockWaitMs) : { items, problems: [] };
 }

@@ -68,6 +68,14 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** `null` when one event has no number: a part of a figure is not the figure. */
+function sumOrNull(events: readonly Json[], field: string): number | null {
+  return events.reduce<number | null>((sum, event) => {
+    const value = numberOrNull(event[field]);
+    return sum === null || value === null ? null : sum + value;
+  }, 0);
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
@@ -197,7 +205,7 @@ export function deriveReason(
 export function parseRunOutput(output: string): RunOutput {
   const warnings: Problem[] = [];
   let init: Json | undefined;
-  let result: Json | undefined;
+  const results: Json[] = [];
   const events: Json[] = [];
   let lastLine = 1;
   output.split("\n").forEach((raw, index) => {
@@ -218,8 +226,9 @@ export function parseRunOutput(output: string): RunOutput {
     }
     events.push(event);
     if (event["type"] === "system" && event["subtype"] === "init") init ??= event;
-    if (event["type"] === "result") result = event;
+    if (event["type"] === "result") results.push(event);
   });
+  const result = results.at(-1);
 
   const identity = {
     sessionId: text(init?.["session_id"]),
@@ -251,8 +260,9 @@ export function parseRunOutput(output: string): RunOutput {
   return {
     status,
     ...identity,
-    durationMs: numberOrNull(result["duration_ms"]),
-    turns: numberOrNull(result["num_turns"]),
+    // Each result covers its own turn; cost and model usage cover the session so far.
+    durationMs: sumOrNull(results, "duration_ms"),
+    turns: sumOrNull(results, "num_turns"),
     costReported: numberOrNull(result["total_cost_usd"]),
     tokens: Object.values(models).reduce(addTokens, NO_TOKENS),
     models,

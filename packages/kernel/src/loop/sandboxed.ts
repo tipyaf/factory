@@ -65,10 +65,12 @@ export function spawnCommand(command: string, args: readonly string[], cwd: stri
     const exitCode = (code: number | null, signal: NodeJS.Signals | null): number =>
       code ?? (limit === undefined || signal === null ? 1 : 128 + constants.signals[signal]);
     let settled = false;
+    let grace: NodeJS.Timeout | undefined;
     const finish = (code: number): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       child.stdout.destroy();
       child.stderr.destroy();
       resolve({ code, output, ...(timeoutMs === undefined ? {} : { timedOut }), ...(limit === undefined ? {} : { overLimit }) });
@@ -81,13 +83,16 @@ export function spawnCommand(command: string, args: readonly string[], cwd: stri
       settled = true;
       resolve({ code: 127, output: output + error.message });
     });
-    // With a timeout, a child left in another process group may hold the pipes open: the command is over when its process exits, after a short grace to read the output.
+    // A process left behind may hold the pipes open for ever: the command is over when its own process exits (ADR-0076: a
+    // cause, not a duration). The grace only reads what the pipes still hold; `setImmediate` lets one more read happen
+    // when this process was too busy to read during the grace.
     child.on("exit", (code, signal) => {
       if (limit !== undefined) endGroup();
-      if (timeoutMs === undefined) return;
       clearTimeout(timer);
-      setTimeout(() => {
-        finish(exitCode(code, signal));
+      grace = setTimeout(() => {
+        setImmediate(() => {
+          finish(exitCode(code, signal));
+        });
       }, EXIT_GRACE_MS);
     });
     child.on("close", (code, signal) => {

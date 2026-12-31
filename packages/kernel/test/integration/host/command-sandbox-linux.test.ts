@@ -124,7 +124,7 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 the bwrap command sand
       await new Promise<void>((resolve) => server.close(() => { resolve(); }));
       await rm(outside, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 
   it("REQ-045/S-3/AC-3 a planted .git link or a parent link above the host folder refuses the command, and a written .gitmodules is refused and removed", async () => {
     const outside = await outsideFolder(parent);
@@ -150,7 +150,7 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 the bwrap command sand
     expect(e.code, e.output).toBe(126);
     expect(e.output).toContain("ENGINE_SANDBOX_PATH_UNSAFE");
     expect(existsSync(join(outside, "host"))).toBe(false);
-  }, 60_000);
+  });
 
   it("REQ-045/S-3/AC-4 a setsid sleeper does not outlive a command that exits or one that times out", async () => {
     for (const [index, tail] of [["1", "exit 0"], ["2", "sleep 30"]] as const) {
@@ -163,7 +163,7 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 the bwrap command sand
       expect(existsSync(join(tree, "sleeper.pid")), result.output).toBe(true);
       expect(await survivor(marker)).toBe(false);
     }
-  }, 60_000);
+  });
 
   it("REQ-045/S-3/AC-8 (a) a renamed parent with a new host test is refused, the new test removed and the host folder restored", async () => {
     const tree = await worktree("ac8a");
@@ -173,7 +173,7 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 the bwrap command sand
     expect(result.output).toMatch(new RegExp(`ENGINE_SANDBOX_PROTECTED_CHANGED[^\\n]*${HOST}`));
     expect(existsSync(join(tree, HOST, "evil.test.ts"))).toBe(false);
     expect(await readFile(join(tree, HOST, "a.test.ts"), "utf8")).toBe(KEPT);
-  }, 60_000);
+  });
 
   it("REQ-045/S-3/AC-8 (b) a link made where the missing parent was is removed, not followed, and the host folder restored", async () => {
     const outside = await outsideFolder(parent);
@@ -188,7 +188,7 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 the bwrap command sand
     expect((await lstat(join(tree, "c/test/integration"))).isDirectory()).toBe(true);
     expect(await readFile(join(tree, HOST, "a.test.ts"), "utf8")).toBe(KEPT);
     expect(await readdir(join(outside, "host"))).toEqual(["keep.txt"]);
-  }, 60_000);
+  });
 
   it("REQ-045/S-3/AC-8 (c) a parent renamed away is refused and the host folder restored", async () => {
     const tree = await worktree("ac8c");
@@ -196,5 +196,5 @@ describe.runIf(process.platform === "linux")("REQ-045/S-3 the bwrap command sand
     expect(result.code, result.output).toBe(126);
     expect(result.output).toMatch(new RegExp(`ENGINE_SANDBOX_PROTECTED_CHANGED[^\\n]*${HOST}`));
     expect(await readFile(join(tree, HOST, "a.test.ts"), "utf8")).toBe(KEPT);
-  }, 60_000);
+  });
 });

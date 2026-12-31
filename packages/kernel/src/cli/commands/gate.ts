@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
-import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { gated } from "../../engine/running.ts";
 import { parseReasonAndCause, planOverride } from "../../gate/override.ts";
@@ -11,10 +10,10 @@ import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictK
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
-import { runAgent } from "../../engine/claude-code.ts";
-import { usagePause } from "../../loop/agent.ts";
+import { unfinishedRun, usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
 import { loadPlaybook } from "../../loop/red.ts";
+import { runVerdict } from "../../loop/verdict-file.ts";
 import { problem } from "../../spec/common.ts";
 import { readPlan } from "../../spec/architecture.ts";
 import { readDossier } from "../../spec/dossier.ts";
@@ -25,6 +24,7 @@ import { keptNeed, NEED_ITEM } from "../../story/need.ts";
 import { requestSections } from "../../spec/request-sections.ts";
 import { architectureVerdictPrompt, breakdownVerdictPrompt, designVerdictPrompt, requestVerdictPrompt, verdictPrompt } from "../../story/prompts.ts";
 import { verifyStep } from "../../story/steps.ts";
+import { VERDICT_FILE } from "../../story/verdict-path.ts";
 import { readRunRecords } from "../../state/runs.ts";
 import { appendStep, readSteps } from "../../state/steps.ts";
 import { findFactoryRoot, readProjectLevel, readSecurityChecklistPath } from "../../spec/project.ts";
@@ -132,11 +132,9 @@ async function override(context: CommandContext, args: readonly string[]): Promi
   return EXIT.ok;
 }
 
-const VERDICT_FILE = ".fx/verdict.yaml";
-
-function invalidVerdict(record: GateRecord, message: string): GateRecord {
+function invalidVerdict(record: GateRecord, message: string, path: string = VERDICT_FILE): GateRecord {
   const { code, line } = problem("VERDICT_INVALID", message, 1);
-  return { ...record, result: "fail", problems: [...record.problems, { path: VERDICT_FILE, line, code, message }] };
+  return { ...record, result: "fail", problems: [...record.problems, { path, line, code, message }] };
 }
 
 const STORY_FILE = /^S-[1-9]\d*\.md$/;
@@ -230,8 +228,6 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   if (!agents.ok) return { record: invalidVerdict(record, `the agent settings are invalid: ${agents.problems.map((item) => `${item.code} ${item.message}`).join("; ")}`) };
   const verifier = await loadPlaybook("verifier", agents.settings["verifier"]);
   if (!verifier.ok) return { record: invalidVerdict(record, `the verifier playbook is invalid: ${verifier.problems.map((item) => item.message).join("; ")}`) };
-  const file = join(root, VERDICT_FILE);
-  await rm(file, { force: true });
   const templates = await promptTemplates();
   const design = stage === "design" && isRequest ? await designPrompt(root, target, folder, templates, items, checklistText) : undefined;
   if (design !== undefined && "missing" in design) return { record: invalidVerdict(record, `a cited rule has no file: ${design.missing}`) };
@@ -256,19 +252,19 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
       return { record: { ...applied, verifier: { ...applied.verifier, key, reused_from: runId } } };
     }
   }
-  const run = await runAgent({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, writablePaths: [VERDICT_FILE], readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
-  const text = await nodeFs.readText(file);
-  await rm(file, { force: true });
+  const { path: verdictFile, run, text } = await runVerdict({ root, agent: "verifier", playbook: verifier.body, prompt, workdir: root, readOnlyPaths: [], target, step: "verify", attempt: 1, ...verifier.settings });
   const [paused] = await usagePause({ root, target: request, config: { level: record.level } }, () => new Date().toISOString(), run);
   const stopped = paused ?? (run.ok ? undefined : run.problems.find((item) => item.code === "COST_CAP_REACHED"));
   if (stopped !== undefined) return { record, stopped };
-  if (!run.ok) return { record: invalidVerdict(record, `the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`) };
-  if (text === undefined) return { record: invalidVerdict(record, "the verifier wrote no verdict"), runId: run.runId };
+  if (!run.ok) return { record: invalidVerdict(record, `the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`, verdictFile) };
+  if (text === undefined) return { record: invalidVerdict(record, "the verifier wrote no verdict", verdictFile), runId: run.runId };
   const read = readVerdict(text, items);
   if (read.entries === undefined) {
-    const failed: GateRecord = { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: VERDICT_FILE, line: item.line, code: item.code, message: item.message }))] };
+    const failed: GateRecord = { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: verdictFile, line: item.line, code: item.code, message: item.message }))] };
     return { record: failed, runId: run.runId };
   }
+  const [unfinished] = unfinishedRun(run);
+  if (unfinished !== undefined) return { record: invalidVerdict(record, `the verifier did not finish: ${unfinished.message}`, verdictFile), runId: run.runId };
   const applied = applyVerdict(record, read.entries, run.runId);
   return { record: { ...applied, verifier: { ...applied.verifier, key } }, runId: run.runId };
 }

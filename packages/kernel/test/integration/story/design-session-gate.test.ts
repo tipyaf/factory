@@ -66,7 +66,7 @@ describe("REQ-032/S-6 an invalid turn ends the session, --no-gate stops before t
       expect(await steps(repo.root, "design_gated")).toEqual([]);
       for (const path of [DOMAIN, DECISIONS, QUESTIONS, ANSWERS]) expect(await exists(join(repo.root, path)), path).toBe(false);
     });
-  }, 300_000);
+  });
 
   it("REQ-032/S-6/AC-4 --no-gate stops after the loop: the dossier stays uncommitted and the next line names fx spec amend", async () => {
     await withSessionRepo(async (repo) => {
@@ -91,7 +91,7 @@ describe("REQ-032/S-6 an invalid turn ends the session, --no-gate stops before t
       for (const path of DOSSIER_FILES) expect(changed, path).toContain(path);
       expect(await branchCommits(repo.root)).toEqual([]);
     });
-  }, 300_000);
+  });
 
   it("REQ-032/S-6/AC-4 a gate the verifier refuses records a failed design_gated, commits nothing and says how to amend", async () => {
     await withSessionRepo(async (repo) => {
@@ -119,5 +119,5 @@ describe("REQ-032/S-6 an invalid turn ends the session, --no-gate stops before t
       expect(await branchCommits(repo.root)).toEqual([]);
       expect(you.said.at(-1)).toBe('fix the files, then run fx spec amend REQ-010 --reason "<text>"');
     });
-  }, 300_000);
+  });
 });

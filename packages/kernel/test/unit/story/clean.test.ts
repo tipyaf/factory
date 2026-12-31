@@ -39,7 +39,7 @@ function worktreeItem(items: readonly Item[], folder: string): Item | undefined 
 }
 
 describe("cleanItems", () => {
-  it("REQ-080/S-1/AC-4 keeps, with a reason, each branch that the remote main branch does not hold, and its integration branch", { timeout: 60_000 }, async () => {
+  it("REQ-080/S-1/AC-4 keeps, with a reason, each branch that the remote main branch does not hold, and its integration branch", async () => {
     const cases: Readonly<Record<string, CleanFacts>> = {
       "a commit after the merge": { branches: [branch(STORY, { landed: false, inMain: false }), branch(INTEGRATION)], worktrees: [] },
       "merges that M does not have": {

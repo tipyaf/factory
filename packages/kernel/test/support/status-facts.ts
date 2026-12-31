@@ -7,7 +7,8 @@ import type { StepName, StepRecord } from "../../src/story/steps.ts";
 /**
  * The facts of REQ-044/S-3, as `requestStatus(facts, request)` takes them:
  * `{ plan, requests: { [id]: { folder, wave, stories } }, sources: [{ name, main, steps, runs, gates }],
- * branches: { [id]: [{ name, tip }] }, reviews: [wave] }`.
+ * branches: { [id]: [{ name, tip }] }, reviews: [wave] }`, and `ahead: [id]`, the requests whose branch holds code
+ * that the main commit does not (REQ-083/S-4).
  */
 export type Facts = Parameters<typeof requestStatus>[0];
 export type Source = Facts["sources"][number];
@@ -77,19 +78,22 @@ export interface FactsInput {
   readonly sources?: readonly Source[];
   readonly branches?: Readonly<Record<string, readonly { readonly name: string; readonly tip: string }[]>>;
   readonly reviews?: readonly string[];
+  readonly ahead?: readonly string[];
 }
 
-/** Facts with a main source and no branch by default. */
+/** Facts with a main source, no branch and no request ahead by default. */
 export function facts(input: FactsInput): Facts {
   const requests: Record<string, { folder: boolean; wave: string; stories: readonly string[] }> = {};
   for (const [id, request] of Object.entries(input.requests)) {
     requests[id] = { folder: request.folder ?? true, wave: request.wave ?? "W2", stories: request.stories ?? ["S-1", "S-2"] };
   }
-  return {
+  const all = {
     plan: { lots: input.lots ?? [] },
     requests,
     sources: input.sources ?? [source(MAIN, true)],
     branches: input.branches ?? {},
     reviews: input.reviews ?? [],
+    ahead: input.ahead ?? [],
   };
+  return all;
 }

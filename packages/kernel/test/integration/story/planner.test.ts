@@ -51,7 +51,7 @@ describe("REQ-031/S-4 fx spec breakdown runs the planner", () => {
       expect(runs.map((run) => [run["agent"], run["step"], run["target"]])).toEqual([["planner", "breakdown_write", "REQ-010"]]);
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 
   it("REQ-031/S-4/AC-3 --json prints the request, the copied paths and no problem", async () => {
     await withPlannerRepo(async (repo) => {
@@ -69,7 +69,7 @@ describe("REQ-031/S-4 fx spec breakdown runs the planner", () => {
       expect([...(document["written"] as string[])].sort()).toEqual(Object.keys(AGENT_FILES).sort());
       expect(document["problems"]).toEqual([]);
     });
-  }, 120_000);
+  });
 
   it("REQ-031/S-4/AC-3 a missing or malformed request and an extra argument are wrong usage, and fx spec lists the action", async () => {
     await withPlannerRepo(async (repo) => {
@@ -88,5 +88,5 @@ describe("REQ-031/S-4 fx spec breakdown runs the planner", () => {
       expect(await fake.calls()).toEqual([]);
       expect(await breakdownWrittenRecords(repo.root)).toEqual([]);
     });
-  }, 120_000);
+  });
 });

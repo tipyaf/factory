@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { disabledTestLines } from "../../../src/check/test-rules.ts";
+import { disabledTestLines, timeLimitLines } from "../../../src/check/test-rules.ts";
 
 const source = (lines: readonly string[]): string => lines.join("\n");
 
@@ -105,5 +105,53 @@ describe("REQ-045/S-1 a platform block in a host test passes the disabled-test c
     for (const text of refused) expect(disabledTestLinesAt(text, HOST_PATH), text).toEqual([1]);
     const nextLine = ['describe.runIf(process.platform === "linux")', '  .skip("w", () => { it("v", () => {}); });'].join("\n");
     expect(disabledTestLinesAt(nextLine, HOST_PATH)).toEqual([2]);
+  });
+});
+
+// ADR-0076: a run is stopped for a named cause, never for its duration.
+describe("time limits written on a test or a hook", () => {
+  it("reports the line of a limit, in each place a test or a hook takes one", () => {
+    const cases = [
+      'it("name", async () => {}, 60_000);',
+      'test("name", run, LIMIT);',
+      'describe("name", () => {}, 1000);',
+      'it.each([["a", 1]])("name %s", (a, n) => {}, 5_000);',
+      'it.runIf(process.platform === "darwin")("name", run, 9);',
+      'it("name", { timeout: 120_000 }, async () => {});',
+      'it("name", { retry: 1, timeout }, run);',
+      "beforeEach(async () => {}, 30_000);",
+      "afterAll(clean, 5);",
+      "vi.setConfig({ testTimeout: 5000 });",
+      "vi.setConfig({ hookTimeout: 5000 });",
+      "vi.setConfig({ testTimeout });",
+      "vi.setConfig({ retry: 1, hookTimeout });",
+      "vi.setConfig({ hookTimeout, retry: 1 });",
+      "vi.setConfig({ testTimeout, retry: 1 });",
+      "vi.setConfig({ retry: 1, testTimeout });",
+      "vi.setConfig({\n  testTimeout,\n  retry: 1,\n});",
+      "vi.setConfig({\n  retry: 1,\n  hookTimeout,\n});",
+      "vi.setConfig({\n  hookTimeout\n});",
+    ];
+    expect(cases.filter((text) => timeLimitLines(text).length !== 1)).toEqual([]);
+    expect(timeLimitLines(source(['it("name", async () => {', "  await run(/[),]/, `${a})`); // ), 5)", "}, 60_000);"]))).toEqual([3]);
+  });
+
+  it("reports nothing without a limit, with 0, or for text in a string, a comment or a regex", () => {
+    const cases = [
+      'it("a, b)", async () => {});',
+      "afterEach(clean);",
+      'it("name", run, 0);',
+      'it("name", { timeout: 0 }, run);',
+      'it("name", { retry: 1 }, run);',
+      "it(`name`, () => { wait(a, b, 60_000); }, );",
+      'it.each([1, 2, 3])("name %s", (n) => {});',
+      'expect(/x/.test(line, 1, 2)).toBe(true);',
+      "const text = 'it(\"x\", run, 60_000);';",
+      '// it("x", run, 60_000);',
+      'await vi.waitFor(check, { timeout: 5000 });',
+      'expect(config.test.testTimeout).toBe(0);',
+      'export default { test: { testTimeout: 0, hookTimeout: 0 } };',
+    ];
+    expect(cases.filter((text) => timeLimitLines(text).length !== 0)).toEqual([]);
   });
 });

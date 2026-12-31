@@ -49,7 +49,7 @@ describe("REQ-028/S-5 fx spec write runs the spec writer", () => {
       expect(runs.map((run) => [run["agent"], run["step"], run["target"]])).toEqual([["spec-writer", "spec_write", "REQ-010"]]);
       await expectCleanedUp(repo);
     });
-  }, 120_000);
+  });
 
   it("REQ-028/S-5/AC-3 --json prints the request, the copied paths and no problem", async () => {
     await withSpecRepo(async (repo) => {
@@ -67,5 +67,5 @@ describe("REQ-028/S-5 fx spec write runs the spec writer", () => {
       expect([...(document["written"] as string[])].sort()).toEqual(Object.keys(AGENT_FILES).sort());
       expect(document["problems"]).toEqual([]);
     });
-  }, 120_000);
+  });
 });

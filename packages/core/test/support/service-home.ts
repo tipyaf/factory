@@ -4,14 +4,12 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSy
 import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { importPair, makeHome, record, statePath, type ImportedPair } from "./import-home.ts";
 import { startOf } from "./process-start.ts";
 
 const PROCESS_START = pathToFileURL(join(import.meta.dirname, "process-start.ts")).href;
 const REPOSITORY = join(import.meta.dirname, "..", "..", "..", "..");
-/** Long enough for a start on a busy computer, and far under the first delay of the loop (a minute). */
-const SOON_MS = 30_000;
 /** Between the end of a run and the next change: the service must first see that end. */
 const SETTLE_MS = 2_000;
 
@@ -54,6 +52,8 @@ export interface Service {
   /** Both outputs, in the order of arrival. */
   readonly output: () => string;
   readonly ended: Promise<readonly [number | null, NodeJS.Signals | null]>;
+  /** The service has ended and both outputs are read: nothing more can come from it. */
+  readonly closed: () => boolean;
 }
 
 const homes: ServiceHome[] = [];
@@ -146,7 +146,9 @@ export function startService(home: ServiceHome, args: readonly string[] = [home.
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => { output += chunk.toString(); });
   const ended = new Promise<readonly [number | null, NodeJS.Signals | null]>((resolve) => child.once("exit", (code, signal) => { resolve([code, signal]); }));
   if (child.pid === undefined) throw new Error("the service did not start");
-  const service = { child, pid: child.pid, output: () => output, ended };
+  let closed = false;
+  child.once("close", () => { closed = true; });
+  const service = { child, pid: child.pid, output: () => output, ended, closed: () => closed };
   services.push(service);
   return service;
 }
@@ -171,12 +173,25 @@ export function namesOf(home: ServiceHome): string[] {
   return fxEvents(home).map(({ event }) => event);
 }
 
-/** Waits for what `check` expects; the output of the service is in the error. */
-export async function soon(service: Service, check: () => void, timeout = SOON_MS): Promise<void> {
-  try {
-    await vi.waitFor(check, { timeout, interval: 100 });
-  } catch (error) {
-    throw new Error(`the service printed:\n${service.output()}`, { cause: error });
+/**
+ * Waits for what `check` expects, with no limit of duration (ADR-0076): it gives up when the service has ended and
+ * `check` still fails. A wait on a time that the product promises gives that time in `promised`, and also gives up once
+ * it has passed although the service lives. The output of the service is in the error.
+ */
+export async function soon(service: Service, check: () => void | Promise<void>, every = 100, promised = Infinity): Promise<void> {
+  const until = performance.now() + promised;
+  for (;;) {
+    // Read before the check, so that one check runs after the end and one after the promised time.
+    const last = service.closed();
+    const late = performance.now() >= until;
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (last) throw new Error(`the service ended and printed:\n${service.output()}`, { cause: error });
+      if (late) throw new Error(`not within ${String(promised)} ms; the service still runs and printed:\n${service.output()}`, { cause: error });
+    }
+    await pause(every);
   }
 }
 

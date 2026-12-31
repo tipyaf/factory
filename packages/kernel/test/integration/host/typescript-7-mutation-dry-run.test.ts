@@ -18,5 +18,5 @@ describe("REQ-042/S-1 mutation dry run on typescript 7 (host test)", () => {
     expect(result.stdout + result.stderr).not.toContain("ERR_PNPM");
     expect(result.code).toBe(0);
     expect(await installedTypescript()).toBe(typescriptPin());
-  }, 1_800_000);
+  });
 });

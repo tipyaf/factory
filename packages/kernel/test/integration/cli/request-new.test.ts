@@ -303,7 +303,7 @@ describe("REQ-066/S-3 fx request new for a bug in doubt", () => {
       }
       expect((await readdir(join(root, REQUESTS))).sort()).toEqual(["REQ-001", "REQ-002", "REQ-003", "REQ-004"]);
     });
-  }, 60_000);
+  });
 
   it("REQ-066/S-3/AC-1 a questions file that cannot be read leaves no request behind a failure", async () => {
     const questions = "<<<<<<< HEAD\n";
@@ -315,7 +315,7 @@ describe("REQ-066/S-3 fx request new for a bug in doubt", () => {
       expect(result.stdout.includes(`${REQUESTS}/REQ-002/request.md`), printed).toBe(created);
       expect((await readFile(join(root, QUESTIONS), "utf8")).startsWith(questions), printed).toBe(true);
     }, { [QUESTIONS]: questions });
-  }, 60_000);
+  });
 
   it("REQ-066/S-3/AC-1 a bug that says whether a screen changes is created without reading the questions file", async () => {
     await withRepo(["REQ-001"], async (root) => {
@@ -323,5 +323,5 @@ describe("REQ-066/S-3 fx request new for a bug in doubt", () => {
       expect(result.code, result.stdout + result.stderr).toBe(0);
       expect((await readdir(join(root, REQUESTS))).sort()).toEqual(["REQ-001", "REQ-002"]);
     }, { [QUESTIONS]: "<<<<<<< HEAD\n" });
-  }, 60_000);
+  });
 });
