@@ -25,8 +25,12 @@ const read = (path: string, lines: readonly string[]): Calls[number] => ({ comma
 const bash = (command: string, output: string): Calls[number] => ({ command, output });
 const grep = (path: string, output_mode: string, output: string): Calls[number] => ({ command: { name: "Grep", input: { pattern: "own", path, output_mode } }, output });
 const UNREAD = ["REVIEW_UNREAD"];
-/** The commands that only display the file `path`. */
-const displays = (path: string): string[] => [`cat ${path}`, `cat -n ${path}`, `nl ${path}`, `head -20 ${path}`, `head -n 20 ${path}`, `tail -c 900 ${path}`, `sed -n 1,20p ${path}`, `sed -n '1,20p;40,$p' ${path}`];
+/** The commands that only display the file `path`: every form that the story and the message name, one by one. */
+const displays = (path: string): string[] => [
+  ...[`cat ${path}`, `cat -n ${path}`, `nl ${path}`],
+  ...["head", "tail"].flatMap((command) => [`${command} ${path}`, `${command} -20 ${path}`, `${command} -n 20 ${path}`, `${command} -c 900 ${path}`]),
+  ...[`sed -n 5p ${path}`, `sed -n 1,20p ${path}`, `sed -n '1,20p;40,$p' ${path}`, `sed -n "1,20p;40,60p" ${path}`],
+];
 
 describe("REQ-011/S-3 what counts as the reading of a file left out of the prompt", () => {
   it("REQ-011/S-3/AC-5 a line shown from another file never counts, whatever it holds", () => {
@@ -34,6 +38,8 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
     expect(codes(own, [read(NEW, OWN)])).toEqual([]);
     const others: Record<string, Calls> = {
       "another test read": [read(OLD, [IMPORT, "const old = 1;"])],
+      "a file of the same path in another folder, read": [read(`old/${NEW}`, OWN)],
+      "a file of the same path in another folder, searched": [grep(`old/${NEW}`, "content", OWN.join("\n"))],
       "a hit in another file": [bash("grep -rn vitest packages/kernel/test", `${OLD}:1:${IMPORT}`)],
       "moved code, read in the old file": [read("packages/kernel/src/old.ts", OWN)],
       "two files in one command": [bash(`head -3 ${OLD}; wc -l ${NEW}`, `${IMPORT}\n201 ${NEW}`)],
@@ -53,11 +59,14 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
     const message = unreadProblems(shownDiff(own, 10, undefined).missing, sessionLog([])).map((item) => item.message).join();
     for (const path of [NEW, `./${NEW}`, `/work/${NEW}`, `'${NEW}'`, `"${NEW}"`]) {
       for (const command of displays(path)) {
-        for (const whole of [command, `cd /work && ${command}`, `cd "/work" && ${command} 2>/dev/null`, `${command} 2>&1`]) expect(codes(own, [bash(whole, shown)]), whole).toEqual([]);
+        for (const whole of [command, `cd /work && ${command}`, `cd '/work' && ${command}`, `cd "/work" && ${command} 2>/dev/null`, `${command} 2>&1`]) expect(codes(own, [bash(whole, shown)]), whole).toEqual([]);
         expect(message).toContain(`\`${command.split(" ")[0] ?? ""}`);
       }
     }
-    expect(codes(own, [grep(NEW, "content", shown)])).toEqual([]);
+    for (const path of [NEW, `./${NEW}`, `/work/${NEW}`]) {
+      expect(codes(own, [{ command: { name: "Read", input: { file_path: path } }, output: shown }]), path).toEqual([]);
+      expect(codes(own, [grep(path, "content", shown)]), path).toEqual([]);
+    }
     const refused = [
       ...displays(NEW).flatMap((command) => [`${command} ${OLD}`, `${command} LICENSE`, `${command} | head -5`, `${command}; cat LICENSE`, `${command}\ncat LICENSE`, `${command} && cat LICENSE`, `${command} < LICENSE`, `cd /other && ${command}`]),
       ...["cat LICENSE", "cat -n 20", "head -n 5 LICENSE", "tail -f", "sed", "sed -n '1r LICENSE'", "sed -n '1e cat LICENSE'", "sed -n -f", 'sed -n "1,$p"', "sed -n $(cat LICENSE)", "node", "node --test", "xargs cat <", "bat", "$(cat LICENSE)", "X=1 cat"].map((start) => `${start} ${NEW}`),
@@ -76,8 +85,9 @@ describe("REQ-011/S-3 what counts as the reading of a file left out of the promp
       const text = part(path, OWN);
       expect(codes(text, [bash(`cat ${path}`, OWN.join("\n"))]), path).toEqual(UNREAD);
       expect(codes(text, [bash(`cat '${path}'`, OWN.join("\n"))]), path).toEqual([]);
+      // Between double quotes the shell still expands a `$`.
+      expect(codes(text, [bash(`cat "${path}"`, OWN.join("\n"))]), path).toEqual(path.includes("$") ? UNREAD : []);
     }
-    expect(codes(part("src/$x.ts", OWN), [bash('cat "src/$x.ts"', OWN.join("\n"))])).toEqual(UNREAD);
   });
 
   it("REQ-011/S-3/AC-5 in the diff file, a part counts for the file of its header only", () => {

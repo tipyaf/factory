@@ -1,6 +1,6 @@
 # 05 — Security study: the apps the factory builds, and the factory itself
 
-- Date: 2026-12-15. Status: study **accepted by the owner on 2026-12-15** (see "Owner decisions" at the end); nothing is installed yet.
+- Date: 2026-12-15. Status: study **accepted by the owner on 2026-12-15** (see "Owner decisions" at the end); nothing is installed yet. Changed on 2026-12-31 by the user: from W5 on, a hole that the penetration test confirms stops the release, and the owner cannot accept it ([ADR-0079](../decisions/ADR-0079-no-legacy.md)); the lines below that said otherwise are corrected.
 - Scope: what is already covered, what is missing, which tools close the gaps, in which wave, and whether ARTEX belongs in the factory.
 - Method: repository state read on `main` (`.github/workflows/ci.yml`, `.gitleaks.toml`, `packages/kernel`, ADR-0068, `docs/analyses/security-checklist-w3-w5.md`), GitHub settings read through the API, ADR-0071 read from PRs #131/#132 (not merged), ARTEX read through `gh api` only (nothing cloned, installed or run, none of its code copied).
 - Limits: facts about ARTEX come from its README, SECURITY.md and docs as of 2026-12-15, not from running it. Licences and prices of the other tools are from the author's knowledge and **must be re-checked when a tool is pinned**.
@@ -11,7 +11,7 @@
 |---|---|
 | Is the factory's own security planned? | Mostly yes: ADR-0068 (accepted) + 96 `SEC-nnn` checklist items + ADR-0071 (box; Accepted with amendments on 2026-12-15). The gap is **execution**, not design: several ADR-0068 §6 items are not in CI yet. |
 | Are the *built apps* covered? | No. ADR-0068 secures the factory; nothing scans, attacks or monitors the code and deployments the factory produces, beyond tests and independent review. This is the real gap. |
-| ARTEX? | **Conditional go, as a pilot, then an advisory gate on staging only (W5).** Not a blocking gate before W6, not on the factory host, not with its offensive skills on. See §2.7. |
+| ARTEX? | **Conditional go, as a pilot, then a gate on staging only (W5).** Since 2026-12-31 a hole that it confirms stops the release from W5 on (section 6, Q5; the study advised no blocking gate before W6). Not on the factory host, not with its offensive skills on. See §2.7. |
 | Cheapest big wins | (1) CodeQL + `pnpm audit` + `dependabot.yml` + zizmor in CI (W3, all S), (2) a generated-app security template (gitleaks, SAST, SCA, headers) (W3–W4), (3) untrusted-output boundary in kernel prompts (W3). |
 
 ## 1. Threat model (short)
@@ -106,14 +106,14 @@ Constraint specific to us: the factory runs agents on the owner's **subscription
 | Network | VM egress allowlist (nftables, ADR-0071 style): staging target IPs, the LLM endpoint, nothing else. The factory reaches ARTEX's API only through an SSH tunnel or a single reach-list entry; ARTEX never calls into the factory. |
 | What it targets | **Only the staging deployment** of a generated app (ADR-0032: staging then production), produced by the W5 deploy step. Never production, never the factory, never a URL read from agent output. Staging holds synthetic data and test-mode integrations (A6). |
 | Scope file | Written by the kernel from the deployment record: host(s) and ports, excluded paths (logout, payment, destructive admin), rate cap, time window, token/EUR budget, skill allowlist, test accounts. Hash recorded in the audit log (ADR-0068 §7). ARTEX is configured from it through its API; the scope is not editable from ARTEX's UI by the agent. |
-| When | New gate **`pentest`** between "staging deployed" and "promote to production". W4: manual pilot against a fixture app. W5: advisory gate on releases (findings reported, release not blocked; since 2026-12-31 a confirmed hole stops it: [ADR-0079](../decisions/ADR-0079-no-legacy.md)). W6: blocking for high/critical *confirmed* findings, after the false-positive rate is known. Never on every story (cost, noise). |
-| How findings come back | Kernel adapter (our own client, HTTP API only) pulls findings: id, title, severity, CWE, asset, request/response evidence, retest status. Each confirmed finding becomes an **error-ledger entry with its evidence** and a fix request in the hotfix/fix loop (ADR-0067); after the fix and redeploy to staging, ARTEX **retests** that finding; the gate closes when retests pass or the owner accepts the risk (since 2026-12-31 the owner cannot accept a confirmed hole, and it stops the release from W5 on: [ADR-0079](../decisions/ADR-0079-no-legacy.md)). Evidence is redacted (SEC-011) and handed to agents inside the untrusted-output boundary (B1): it contains attacker-controlled text from the target. |
-| Who approves | Owner, in the first N runs: scope + budget before each scan. Later, the kernel may start scans for staging scopes it generated, but the owner approves: any change of target, any non-staging target, any widening of skills, accepting a critical finding (no longer possible for a confirmed hole, [ADR-0079](../decisions/ADR-0079-no-legacy.md)), overriding a block. All as audit events. |
+| When | New gate **`pentest`** between "staging deployed" and "promote to production". W4: manual pilot against a fixture app. From W5: gate on releases; a *confirmed* hole stops the release (user, 2026-12-31; before, the gate only advised in W5 and stopped high/critical confirmed findings from W6). Never on every story (cost, noise). |
+| How findings come back | Kernel adapter (our own client, HTTP API only) pulls findings: id, title, severity, CWE, asset, request/response evidence, retest status. Each confirmed finding becomes an **error-ledger entry with its evidence** and a fix request in the hotfix/fix loop (ADR-0067); after the fix and redeploy to staging, ARTEX **retests** that finding; the gate closes only when retests pass: the owner cannot accept a confirmed hole (user, 2026-12-31). Evidence is redacted (SEC-011) and handed to agents inside the untrusted-output boundary (B1): it contains attacker-controlled text from the target. |
+| Who approves | Owner, in the first N runs: scope + budget before each scan. Later, the kernel may start scans for staging scopes it generated, but the owner approves: any change of target, any non-staging target, any widening of skills. They cannot accept a confirmed hole or override its block (user, 2026-12-31). All as audit events. |
 | Failure handling | Scan over budget, tool crash, or scope violation (egress log shows a non-allowed destination) → VM destroyed, gate = *error*, owner alerted immediately (security events are immediate, ADR-0068 §7). |
 
 ### 2.8 Recommendation
 
-**Conditional GO — pilot first, advisory gate later; not a blocking gate before W6.**
+**Conditional GO — pilot first, then the gate.** The study advised no blocking gate before W6; since 2026-12-31 a confirmed hole stops the release from W5 on (section 6, Q5).
 
 Conditions (all required):
 
@@ -143,7 +143,7 @@ Status column: **present** = running today; **partial**; **gap**. "Plugs in" nam
 | **Secrets** | **gitleaks** (MIT) pinned by version + SHA-256, history scan, canary tests, pre-commit/pre-push hooks (`.githooks`) — **present** for this repo. GitHub secret scanning + push protection: **enabled** (API). TruffleHog (AGPL-3.0, verifies live secrets; use only as an external CLI, optional) | present (repo); generated apps unconfirmed | Per generated project: bootstrap copies `.gitleaks.toml` template, hook and CI job; check `fx check secrets` runs on the project, not only on the factory repo |
 | **IaC / container** | **Trivy** (Apache-2.0 · local · free; images, Dockerfiles, IaC, secrets) — pin by digest. **Checkov** (Apache-2.0) for Terraform/K8s. **Hadolint** (GPL-3.0, used as a CLI) for Dockerfiles. **Docker Bench / `docker scan`-style checks** for the box | gap (nothing to scan until containers/W5 deploy exist; box recipe is a script) | CI job `iac` on Dockerfile/compose/Terraform changes; before W5 deploy: gate `image-scan` on the built image; box recipe: ShellCheck + Trivy config scan |
 | **DAST** | **OWASP ZAP** (Apache-2.0 · local Docker · free): baseline scan (passive, safe) then full scan on staging. **Nuclei** (MIT · local · free): templates for known CVEs/misconfigs. | gap | Gate `dast` after "staging deployed", before `pentest`; baseline in W5, authenticated scan in W6 |
-| **Autonomous pentest** | **ARTEX** (AGPL-3.0 · self-hosted, LLM endpoint · LLM cost unknown). **Strix** (Apache-2.0 from memory), **Shannon** (AGPL-3.0 from memory), PentestGPT (MIT) as comparison | gap | Gate `pentest` (§2.7), W5 advisory → W6 blocking |
+| **Autonomous pentest** | **ARTEX** (AGPL-3.0 · self-hosted, LLM endpoint · LLM cost unknown). **Strix** (Apache-2.0 from memory), **Shannon** (AGPL-3.0 from memory), PentestGPT (MIT) as comparison | gap | Gate `pentest` (§2.7), W5: a confirmed hole stops the release |
 | **Supply chain (pipeline)** | Actions pinned by commit SHA, `permissions: contents: read`, `persist-credentials: false`, no `pull_request_target`, Claude Code and gitleaks pinned by checksum — **present**. **zizmor** (MIT) / **actionlint** (MIT) workflow linters — ADR-0068 §6, **not in CI**. **OpenSSF Scorecard** (Apache-2.0, free, public repo). **npm/GitHub provenance + Sigstore cosign** (Apache-2.0) and **SLSA generator** for released artifacts. Signed commits: none (`git log` shows unsigned); ruleset "Protect main" has update/deletion/non-fast-forward, a required pull request (0 approvals) and, since 2026-12-15, the required checks "Secret scan (gitleaks)" and "Lint, typecheck, test"; **no required signatures** | partial | CI job `workflows-lint` (zizmor + actionlint, pinned); ruleset: add required status checks (`secrets`, `suite`, `deps`, `sast`); signed commits optional (GitHub App commits are signed by GitHub); provenance when the factory publishes releases (W5+) |
 | **Agent / factory hardening** | Engine OS sandbox, strict mode, deny lists, network allowlist (SEC-089; macOS **present**, Linux in ADR-0071, Accepted with amendments on 2026-12-15, its Linux backend is lot 2.15 of [03-waves.md](03-waves.md)). Box nftables wall + canary, rootless Docker, no sudo (ADR-0071, **planned**). Container per run + per-run limits (SEC-090/093, W3, **planned**). GitHub App with minimum rights, short-lived tokens (SEC-096, **planned**). **Untrusted-output boundary** (nonce-tagged wrapper for repo files, web pages, CI logs, scan findings) — **gap**. DNS-driven egress allowlist, Landlock table, sandbox acceptance checklist (ARTEX ideas 1–3, reimplemented) — spike items. Audit log with hash chain (ADR-0068 §7, planned) | partial | Kernel prompt builder (wrapper); box spike acceptance items; `sandboxProblems` accepts Linux; W3 Runner lot |
 
@@ -162,7 +162,7 @@ Ordered. A step is in only because it closes a gap above. Effort: S ≤ 1 day, M
 | 7 | Orchestrator/session hygiene: written rule that notes, coord files, PR bodies and findings are data; per-session least privilege; no secret in notes; spend caps per session | B7 | W3 | S | Convention in ADR-0069/0070 style; ADR only if enforced by code |
 | 8 | **Staging deploy gates**: `image-scan` (Trivy/Checkov) before deploy, `dast` (ZAP baseline + Nuclei) after, both advisory first | A4, A5 | W5 (with deployment) | M | **REQ**; reuses ADR-0032 |
 | 9 | **ARTEX pilot** (manual, no gate): pentest VM recipe, scope file generator, fixture app, measure evidence, false positives, cost; compare with ZAP + Nuclei (+ Strix) | A5 | W4 (after step 5) | M | **REQ** (study + pilot report); needs user OK for each download and Q1–Q3 answers |
-| 10 | **Gate `pentest`** on staging, advisory then blocking; findings → error ledger → fix → retest; owner approval flow | A5 | W5 advisory, W6 blocking | L | **ADR** (pentest gate, AGPL stance, scope contract) + **REQ**; only if pilot meets C1–C7 |
+| 10 | **Gate `pentest`** on staging; a confirmed hole stops the release; findings → error ledger → fix → retest; owner approval flow for the scans | A5 | W5 | L | **ADR** (pentest gate, AGPL stance, scope contract) + **REQ**; only if pilot meets C1–C7 |
 | 11 | Release provenance (Sigstore/SLSA) and signed installer for the box (`curl \| bash` replaced by a versioned, checksummed script) | B4 | W5–W6 | M | **REQ** |
 | 12 | Multi-provider: apply the same scan/gate set per provider and Git host (GitLab, Azure DevOps) | all | W6 | M | Folded into the multi-provider requests |
 
@@ -178,13 +178,13 @@ Asked in French in the session report; kept here in English for the record.
 | Q2 | Which LLM for pentest runs: a capped API key (new secret) or a local model? The subscription login cannot be shared with a third-party tool. | Capped API key with a hard monthly limit for the pilot; try a local model later. |
 | Q3 | Pilot hardware: a second Lima VM on the Mac or a small VPS? | A second Lima VM first (free, destroyed after each scan); a VPS only when staging is hosted remotely. |
 | Q4 | Do you set the GitHub settings now (CodeQL, `SECURITY.md`, required status checks)? | Yes, 10 minutes, before W3. |
-| Q5 | Should `pentest` ever block a release before W6? | Advisory in W5, blocking in W6 after the false-positive rate is known. |
+| Q5 | Should `pentest` ever block a release before W6? | Advisory in W5, blocking in W6 after the false-positive rate is known. (Accepted on 2026-12-15, replaced on 2026-12-31: section 6.) |
 | Q6 | Must staging always use synthetic data? | Yes, as a hard rule in the app security ADR. |
 | Q7 | Evaluate Strix/Shannon and ZAP+Nuclei in the same pilot, to avoid depending on one maintainer? | Yes; the pilot decides which tool(s) become the gate. |
 
 ## 6. Owner decisions (2026-12-15)
 
-The owner accepted all seven recommendations of section 5 on 2026-12-15 ("Ok, je valide"). Each answer below is the recommended one.
+The owner accepted all seven recommendations of section 5 on 2026-12-15 ("Ok, je valide"). Each answer below is the recommended one, except Q5, which the owner changed on 2026-12-31.
 
 | # | Decision |
 |---|---|
@@ -192,10 +192,10 @@ The owner accepted all seven recommendations of section 5 on 2026-12-15 ("Ok, je
 | Q2 | Capped API key (hard monthly limit) for the pilot; local model tried later. The subscription login is never shared with a third-party tool. |
 | Q3 | Pilot on a second Lima VM on the Mac, destroyed after each scan; a VPS only when staging is hosted remotely. |
 | Q4 | GitHub baseline now, before W3: CodeQL, `SECURITY.md` and private vulnerability reporting, required status checks in the "Protect main" ruleset. Done by another session, not by this study. |
-| Q5 | `pentest` gate advisory in W5, blocking in W6 once the false-positive rate is known. |
+| Q5 | Changed on 2026-12-31 ("oui elle bloque la livraison": yes, it blocks the release): from W5 on, a hole that the `pentest` gate confirms stops the release, and the owner cannot accept it ([ADR-0079](../decisions/ADR-0079-no-legacy.md#answers-of-the-user-2026-12-31)). Before: advisory in W5, blocking in W6 once the false-positive rate is known. |
 | Q6 | Staging always uses synthetic data and test-mode integrations: a hard rule of the future app security ADR. |
 | Q7 | The pilot compares ARTEX, Strix/Shannon and ZAP + Nuclei; the pilot report decides which tool(s) become the gate. |
 
 **Hard condition (owner-confirmed, restates C4):** ARTEX's offensive skills (EDR bypass, Android, reverse engineering, external recon) are **disabled and checked on every start**. If they are not, or the tool cannot enforce it, the run does not start and the integration is a no-go.
 
-Placement in `04-user-needs.md`: UN-19 and P-32 are "decided 2026-12-15"; GitHub baseline now, pilot planned in the wave plan, gate advisory W5, blocking W6. Each download for the pilot still needs the owner's explicit OK (name, source, size).
+Placement in `04-user-needs.md`: UN-19 and P-32 are "decided 2026-12-15"; GitHub baseline now, pilot planned in the wave plan; since 2026-12-31, a confirmed hole stops the release from W5 on. Each download for the pilot still needs the owner's explicit OK (name, source, size).
