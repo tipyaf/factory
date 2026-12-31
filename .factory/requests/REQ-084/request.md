@@ -19,7 +19,7 @@ Two related gaps:
 - One module of the kernel reads the records, from the flat files and from one folder per request
 - The database copy reads the folders
 - The git steps of the kernel and the records check handle the folders as they handle the flat files
-- A record is written in the folder of its request; the state commit of a request holds its records and those that name no request, and a landing adds the late records of delivered requests; a `landed` record names the commit of its merge
+- A record is written in the folder of its request; the state commit of a request holds its records and those that name no request, and a landing adds the late records of delivered requests; a kept GO survives a record file that the main branch took; a `landed` record names the commit of its merge
 - One command moves the records already written into the folders, and loses, repeats and reorders none
 
 ## Out of scope
@@ -47,7 +47,7 @@ Two related gaps:
 
 **Requests specified and not built.** The one that lands second keeps both changes. Shared files, from the predicted files (tests aside):
 
-- REQ-085: `loop/request-pr.ts`, `loop/request-sync.ts`, `loop/review-run.ts`, `packages/core/src/cli/service.ts`, `fx-commands.md`
+- REQ-085: `check/review-join.ts`, `loop/request-pr.ts`, `loop/request-sync.ts`, `loop/review-run.ts`, `packages/core/src/cli/service.ts`, `fx-commands.md`
 - REQ-086: `loop/request-check.ts`, `loop/schedule-run.ts`, `scripts/preflight.ts`, `fx-commands.md`
 - REQ-087: `cli/commands/story.ts`, `loop/land.ts`, `loop/run.ts`, `packages/core/src/import/sources.ts`
 - REQ-088 and REQ-089: `packages/core/src/cli/service.ts`; `loop/request-check.ts`, `scripts/preflight.ts`, `fx-commands.md`
