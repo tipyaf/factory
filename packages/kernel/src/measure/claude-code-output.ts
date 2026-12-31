@@ -18,6 +18,15 @@ export type RunStatus = "success" | "error" | "incomplete";
 export interface RunReason {
   readonly code: string;
   readonly message: string;
+  /** The last text of the run when `message` is not all of it, until `withShownTexts` has scanned it. Not in the run record. */
+  readonly whole?: string;
+}
+
+/** A call of a tool that failed or was refused. */
+export interface FailedCall {
+  readonly tool: string;
+  /** For a write only, as the tool said it until `withShownTexts`: what a command printed is never kept, it may hold a secret. */
+  readonly reason?: string;
 }
 
 /** What a run reported about one limit window of the subscription (REQ-072/S-2). */
@@ -46,6 +55,8 @@ export interface RunOutput {
   readonly context: ContextMeasure;
   /** `null` for a successful run. */
   readonly reason: RunReason | null;
+  /** The last write that failed, else the last call that did; absent when none did. Not in the run record. */
+  readonly failedCall?: FailedCall;
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }
@@ -181,6 +192,36 @@ function nonEmpty(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+export function oneLine(value: string): string {
+  const cut = value.replace(/\s+/g, " ").trim().slice(0, MESSAGE_LENGTH);
+  return cut.isWellFormed() ? cut : cut.slice(0, -1);
+}
+
+const WRITERS: ReadonlySet<string> = new Set(["Write", "Edit"]);
+
+/** The last call that failed. A write goes first: a search that finds nothing after it must not hide it. */
+function readFailedCall(events: readonly Json[]): { failedCall?: FailedCall } {
+  const tools = new Map<unknown, string>();
+  const failed: FailedCall[] = [];
+  for (const event of events) {
+    const content = isObject(event["message"]) ? event["message"]["content"] : undefined;
+    for (const block of Array.isArray(content) ? (content as unknown[]).filter(isObject) : []) {
+      if (block["type"] === "tool_use") tools.set(block["id"], text(block["name"]) ?? "");
+      if (block["type"] !== "tool_result" || block["is_error"] !== true) continue;
+      const tool = tools.get(block["tool_use_id"]) ?? "unknown";
+      if (!WRITERS.has(tool)) {
+        failed.push({ tool });
+        continue;
+      }
+      const given = block["content"];
+      const said = Array.isArray(given) ? (given as unknown[]).filter(isObject).map((part) => text(part["text"]) ?? "").join(" ") : (text(given) ?? "");
+      failed.push({ tool, reason: said.replace(/<\/?tool_use_error>/g, "") });
+    }
+  }
+  const last = failed.findLast((call) => WRITERS.has(call.tool)) ?? failed.at(-1);
+  return last === undefined ? {} : { failedCall: last };
+}
+
 /** The reason of a run that did not succeed: a stable code and a one-line message. Pure. */
 export function deriveReason(
   status: RunStatus,
@@ -195,10 +236,10 @@ export function deriveReason(
       : status === "incomplete"
         ? "no_result"
         : (nonEmpty(result?.["api_error"]) ?? nonEmpty(result?.["terminal_reason"]) ?? "run_error");
-  const oneLine = text(result?.["result"])?.replace(/\s+/g, " ").trim();
-  const cut = oneLine?.slice(0, MESSAGE_LENGTH);
-  const message = cut?.isWellFormed() === false ? cut.slice(0, -1) : cut;
-  return { code, message: nonEmpty(message) ?? problems[0]?.message ?? code };
+  const whole = text(result?.["result"]) ?? "";
+  const message = nonEmpty(oneLine(whole));
+  if (message === undefined) return { code, message: problems[0]?.message ?? code };
+  return message === whole ? { code, message } : { code, message, whole };
 }
 
 /** Reads the stream-JSON output of a headless Claude Code run, one event per line. */
@@ -236,7 +277,7 @@ export function parseRunOutput(output: string): RunOutput {
     engineVersion: text(init?.["claude_code_version"]),
   };
   const usageLimit = readUsageLimit(events);
-  const limits = readRateLimit(events, usageLimit);
+  const limits = { ...readRateLimit(events, usageLimit), ...readFailedCall(events) };
   if (result === undefined) {
     const problems = [problem("MEASURE_NO_RESULT", "the output has no result event", lastLine)];
     return {
