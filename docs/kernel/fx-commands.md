@@ -584,6 +584,20 @@ usage: fx runs report [--target <REQ-nnn or REQ-nnn/S-n>] [--by agent|target|ste
 
 `--json`: global only for this command — `runs report` rejects any flag other than `--target`/`--by` in its own arguments (`runs.ts:17-22`) and reads JSON mode from `context.json` (`runs.ts:44`).
 
+### `fx runs times`
+
+Where the time of each story step goes (REQ-081/S-3). It only reads `times.jsonl` and `steps.jsonl`, and anyone may run it.
+
+```
+usage: fx runs times [--since <date>] [--target <REQ-nnn or REQ-nnn/S-n>]
+```
+
+It prints, in minutes, one line per story (total awake time, agents, checks, `other` for git, records and waits, and asleep), one line per step name, and the mean and median of the measured stories. A story is measured when it has a time record of `red` and one of `land` that ended well; a landed story without them is counted as `not measured`. With `--since`, the stories are split by the date of their landing into `before` and `since`, with the difference of the means: this is how a slowdown is seen. `--json` prints the same figures in milliseconds.
+
+**The file.** For each step that `fx story run` runs (`adopt` when it adopted a commit or ran checks, `red`, `green`, `review`, `fix`, `land`), ended well or not, the loop appends one line to `.factory/state/times.jsonl`, committed with the other state files. A skipped step and a landing finished after a cut write none. A step that runs again after an arbitration has one line. The line of `land` is written after the state commit of the landing, so the next state commit holds it. A line that cannot be written is a warning only. Commands run by hand (`fx story red`, `green`, ...) are not timed.
+
+**The sleep rule.** While a step is open, the kernel reads the wall clock every second. A gap of more than 60 seconds between two readings is sleep: the gap less one second counts as asleep, and not as agent or check time.
+
 ## `fx schedule`
 
 - Source: `packages/kernel/src/cli/commands/schedule.ts`. Added 2026-12-22 (W2 close-out) from the usage lines and source comments on `main` at `a493f1cb`.
@@ -739,6 +753,8 @@ usage: fx story start|red|green|land|arbitrate|review|fix|run|status <REQ-nnn/S-
 | `retry` | Retries a story after a defect; requires `--reason "<text>"` and `--cause code\|test\|spec\|environment\|kernel` (usage line, captured; parsed by `parseReasonAndCause`, `story.ts:66`) | `story.ts:88` |
 
 The checks of the green step (also run by the fix rounds and the `build` gate at landing) ask every story test to pass. In the check `impacted tests` (the other test files that import a changed file, REQ-015/S-3) a test may skip itself: each file still needs a passed test, and a test that failed or is `todo`, or a file that did not load or is reported as failed, fails the check. Each skipped test is named with its file and title in the output of the check. Every `green` and `review_fixed` record also names them (`skipped`), and so does the line the command prints: after a developer run, after a fix round that its tests close or that closes when it is resumed, and for an adopted `green`. An adoption from a `committing` record runs no check: it copies the `skipped` that the developer loop wrote there. The `build` gate at landing and the acceptance fix run the same checks and name no skipped test in their records (`landed`, `acceptance_fix`) or in the lines they print. No check runs when a cut landing is finished.
+
+Within one `fx story run`, what has just run on the same content does not run again. The `build` gate of the landing uses the results of the last checks when they all passed and changed nothing, and the developer step of the green step gets the output of the red run instead of running the story tests first. Any change of content, settings, environment or tools makes them run. Nothing is kept from one command to the next, so `fx story land` run by itself checks everything. The `build` record in `gates.jsonl` says which happened in its field `reuse`.
 
 ### Work that was committed and not recorded
 
