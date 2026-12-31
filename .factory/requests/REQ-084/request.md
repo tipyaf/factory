@@ -59,7 +59,7 @@ Probe: probe.md
 - REQ-093, REQ-094, REQ-095: several files of the loop, `check/exit-check.ts`, `story/steps.ts`, `scripts/preflight.ts`, `scripts/request-reuse.ts`, `fx-commands.md`
 - REQ-096: `loop/review-run.ts`, `fx-commands.md`
 
-The only new target found in their specs is a wave (REQ-092/S-2). Built after this request, each one of them finds and reads a state file through `state/layout.ts` and `state/read.ts`: the queue of REQ-085/S-6 wakes on a change in a folder too.
+The only new target found in their specs is a wave (REQ-092/S-2). Built after this request, each one of them finds and reads a state file through `story/record-layout.ts` and `state/read.ts`: the queue of REQ-085/S-6 wakes on a change in a folder too.
 
 **By hand** (no story).
 
