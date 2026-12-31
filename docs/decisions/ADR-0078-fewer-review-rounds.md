@@ -45,4 +45,4 @@ The fresh reader gives no verdict and replaces no check: the review of the pull 
   - `fx review answer` takes `corrected` without the class, and nothing sees that a theme came back. The orchestrator judges it.
   - `fx review accept` still lets the orchestrator accept a medium finding, and the report of a NO-GO still says that they may. The orchestrator does not do it.
   - The two figures come from scripts outside the repository.
-  - The story loop, which builds the projects of the users, does not follow these rules: its playbooks and its fix round are unchanged.
+  - The story loop, which builds the projects of the users, does not follow these rules. Lot 3.27 gives it rule 3 only, as a line of the playbook of the agent that corrects a story. No fresh reader reads its fix rounds: by the measure of 2026-12-31, such a reading would cost what it saves (REQ-096, Out of scope).

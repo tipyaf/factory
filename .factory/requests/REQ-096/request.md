@@ -36,10 +36,10 @@ The user accepted rules against this on 2026-12-31 (ADR-0078): a fresh reader re
 ## Notes
 **Items this request cites**: SEC-011, SEC-061, SEC-089, SEC-098, SEC-150
 
-- SEC-011: the log of the reader stays in the folder of the records, outside the repository, with the rights that `fx review run` gives to its logs. The command prints no log.
-- SEC-061: the form that the reader writes is checked against its schema and its size is limited; a wrong one is no reading (S-1 AC-6). Its texts are printed on one line, without control characters, as those of the review.
-- SEC-089: the session of the reader has the sandbox and the closed tools of the session of `fx review run`: the same function builds its arguments.
-- SEC-098: a commit that is on no local branch and on no branch of `origin` is refused, and nothing of the change is installed or run by the kernel (S-1, Notes).
+- SEC-011: the log of the reader stays in the folder of the records, outside the repository, with the rights that `fx review run` gives to its logs. The command prints no log (S-1 AC-1).
+- SEC-061: the form that the reader writes is checked against its schema and its size is limited; a wrong one is no reading (S-1 AC-6). Its texts are printed on one line, without control characters, as those of the review (S-1 AC-1).
+- SEC-089: the session of the reader has the sandbox and the closed tools of the session of `fx review run`: the same function builds its arguments (S-1 AC-1).
+- SEC-098: a commit that is on no local branch and on no branch of `origin` is refused (S-1 AC-7). Nothing of the change is installed or run by the kernel: a review item (S-1, Notes).
 - SEC-150 (review item): this list; each item names its place.
 
 No probe: the reader is started by the code that `fx review run` uses, with the same tools, box and arguments; it has reviewed 28 pull requests. `git blame` was tried by hand on the 37 late findings of the measure.
