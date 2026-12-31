@@ -16,9 +16,10 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 - One small file per project, five entries at most, whose form, lots and end are checked by the tool
 - In the building of a story, a proven defect is corrected even when it breaks no acceptance criterion
 - A pull request of a request is refused while a high or a medium defect that its stories could not correct is open without an entry
-- In the review of a pull request, nobody lets a high or a medium defect pass without an entry, or without the open pull request that corrects it
-- A new lot does not start while a small defect that a review found is open, and a command says which ones are open and closes them on a proof
-- The end of a wave is refused with an entry of cause (b) whose lot is closed, with one of cause (c), or with one of cause (a) that was not checked again
+- In the review of a pull request, and in the reading before it, nobody lets a high or a medium defect pass without an entry, or without the open pull request that corrects it; the entry is still there at the merge
+- A command says which defects that a review found are open on the main branch, and closes them on a proof
+- A new lot does not start while one of them is open, or while the makeshift solution of an emergency is not corrected
+- The end of a wave is refused with an entry of cause (b) whose lot is closed, with one of cause (c), or with one of cause (a) that was not checked again; the merge script sees it before the merge
 - The playbooks of the agents follow the same rule
 
 ## Out of scope
@@ -31,25 +32,30 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 
 ## Stories
 - S-1 — The file of the last resort, and its check
-- S-2 — A proven defect of a story is corrected, or holds the pull request
-- S-3 — No defect passes a review without an entry, and a command says which ones are open
-- S-4 — A new lot does not start while a small defect is open
+- S-2 — A proven defect of a story is corrected
+- S-3 — A finding that its story could not correct holds the pull request
+- S-4 — A yes to a defect of a review needs an entry, or the pull request that corrects it
+- S-5 — A command says which defects are open on main, and closes them on a proof
+- S-6 — A new lot does not start while a small defect is open
 
 ## Notes
-**Items this request cites**: SEC-058, SEC-061, SEC-089, SEC-098, SEC-150
+**Items this request cites**: SEC-011, SEC-012, SEC-013, SEC-058, SEC-061, SEC-089, SEC-098, SEC-150, SEC-151
 
+- SEC-011, SEC-013: the new texts of the body of a pull request, also of one that is already open, and of the state records go through the search for secrets of today (S-1, S-3; review item).
+- SEC-012: the fact `corrects-findings` goes into a prompt with its secrets masked (S-5, AC-6).
 - SEC-058: the yes of the user becomes a sensitive action there; this request only quotes it, and says so.
-- SEC-061: the file of the last resort and the paths that a reviewer names are data: closed keys, limited sizes, printed on one line without control characters.
-- SEC-089: every proof that is run again runs where proofs run today: the sandbox of the story loop (S-2), the box of `fx review` (S-3).
-- SEC-098: S-3 runs again only proofs that a record of `fx review` holds, on the commit of `origin/main`.
+- SEC-061: the file of the last resort and the paths that a reviewer names are data: closed keys, limited sizes, paths that do not leave the project, printed on one line without control characters (S-1, AC-1 and AC-5; S-2, AC-4; S-5, AC-2).
+- SEC-089: every proof that is run again runs where proofs run today: the sandbox of the story loop (S-3, whose AC-3 has a proof that the sandbox refuses), the box of `fx review` (S-5; review item).
+- SEC-098 (review item): S-5 runs only a proof that a record holds or that the person gives, on a commit of `origin/main` or on a head that was reviewed.
 - SEC-150 (review item): this list; each item names its place.
+- SEC-151 (review item): the Security part of the reviewer's playbook changes one sentence (S-2) and still asks for each cited item.
 
 No probe: nothing here depends on an outside tool that the kernel does not already use.
 
-**What no script can judge**: that the three other ways really fail, and that the defect is not a security hole, a loss of data or a wrong result shown without a warning. The user judges it with the entry in front of them. The tool refuses only what it can see: a finding of `fx review` whose class says so (S-3).
+**What no script can judge**: that the three other ways really fail, and that the defect is not a security hole, a loss of data or a wrong result shown without a warning. The user judges it with the entry in front of them. The tool refuses only what it can see: a defect of `fx review` whose class says that it is a security hole or a loss of data (S-4), and a finding of a story whose rule is an item of the security list (S-3). No class says "a wrong result shown without a warning": that one is judged by the user only.
 
 **Words used.** An *entry* is one item of the file. A *finding* is a defect that a review proved. A *lot* is a lot of the plan; in a project without a plan, a request stands for a lot.
 
-**Order.** S-2 and S-3 follow S-1. S-4 follows S-3. S-3 also follows S-2, and S-3 of REQ-096, which changes the same functions: the request is built after REQ-096 (lot 3.27).
+**Order.** S-2 and S-4 follow S-1, S-3 follows S-2, S-5 follows S-3 and S-4, and S-6 follows S-5. S-4 and S-5 also need REQ-096, which changes the same functions: the request is built after it (lot 3.27).
 
-**Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: 6, one refusal counted for every two stories: 7 USD (HYPOTHESIS). In the use of the loop, about 15 % more findings to correct (74 against 487).
+**Forecast.** 6 stories at 6.0 USD (`03-waves.md`, measured on W3): 36 USD. Gates: 9, one refusal counted for every two stories: 11 USD (HYPOTHESIS). In the use of the loop, about 15 % more findings to correct (74 against 487).
