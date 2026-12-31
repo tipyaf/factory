@@ -151,6 +151,8 @@ const TEST_HOOK_NAMES = ["onTestFinished", "onTestFailed"];
 const CHAINED_NAME = /^\s*\.\s*[\w$]+/;
 /** The two keys of the Vitest settings, written with a value or in their short form (`{ testTimeout }`). */
 const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?:testTimeout|hookTimeout)(?=\s*[,}])/g;
+/** The same keys between quotes: read in the source, where the name is still there. */
+const QUOTED_CONFIG_KEY = /(["'])(?:testTimeout|hookTimeout)\1\s*:/g;
 const OPTION_LIMIT = /\btimeout\b(?!\s*:\s*0\b)/;
 /** Read in the source, where a quoted key is still there. */
 const QUOTED_LIMIT = /(?<=[{,]\s*)(["'])timeout\1\s*:(?!\s*0\s*[,}])/;
@@ -159,6 +161,14 @@ const SPREAD = /(?<=[{,]\s*)\.\.\./;
 const DISABLING_KEY = /(?<=[{,]\s*)(?:only|skip|todo)(?![\w$])(?!\s*:\s*false\s*[,}])/g;
 const QUOTED_DISABLING_KEY = /(?<=[{,]\s*)(["'])(?:only|skip|todo)\1\s*:(?!\s*false\s*[,}])/g;
 const VITEST_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["']vitest["']/g;
+const VITEST_NAMESPACE = /\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*["']vitest["']/g;
+/** What calls `skip` after its name: an optional `!`, `.call`, `.apply` or `.bind`, then the parenthesis. */
+const CALLED = String.raw`!?(?:\s*\??\.\s*(?:call|apply|bind)(?![\w$]))?\s*(?:\?\.\s*)?\(`;
+const SKIP_CALL = new RegExp(String.raw`(?<![\w$])skip${CALLED}`, "g");
+/** `skip` between brackets: read in the source, where the name is still there. */
+const BRACKET_SKIP_CALL = new RegExp(String.raw`\[\s*(["'\`])skip\1\s*\]${CALLED}`, "g");
+/** What a bracket follows when it reads a member, and does not open an array. */
+const MEMBER_OF = /[\w$)\]]!?\s*(?:\?\.\s*)?$/;
 
 interface Argument {
   readonly start: number;
@@ -200,6 +210,8 @@ interface Read {
   readonly templates: ReadonlyMap<number, number>;
   /** The names of a test or a suite, ready for a pattern: Vitest's own, and those the file gives them. */
   readonly names: string;
+  /** The prefix a call may carry, ready for a pattern: `vitest.`, or the name the file imports all of Vitest under. */
+  readonly namespace: string;
 }
 
 function read(source: string): Read {
@@ -209,17 +221,24 @@ function read(source: string): Read {
   for (const [, list = ""] of source.matchAll(VITEST_IMPORT)) {
     for (const [, alias = ""] of list.matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
   }
-  const pattern = (): string => [...names].map((name) => name.replaceAll("$", "\\$")).join("|");
-  // `const slow = test.extend({…})` gives a test another name, which may be extended in its turn.
-  for (const [, alias = "", base = ""] of code.matchAll(/(?<![\w$])(?:const|let|var)\s+([\w$]+)\s*=\s*([\w$]+)\s*\.\s*extend\b/g)) {
+  const pattern = (all: Iterable<string>): string => [...all].map((name) => name.replaceAll("$", "\\$")).join("|");
+  const imported = [...source.matchAll(VITEST_NAMESPACE)].map(([, name = ""]) => name);
+  const namespace = String.raw`(?:(?:${pattern(["vitest", ...imported])})\s*\.\s*)?`;
+  // `const slow = test.extend({…})` gives a test another name, which may be extended in its turn. A type may stand
+  // before the `=`; it holds no other declaration.
+  const extended = new RegExp(
+    String.raw`(?<![\w$])(?:const|let|var)\s+([\w$]+)(?:\s*:(?:(?!(?<![\w$])(?:const|let|var)(?![\w$]))[^=]|=>)*)?\s*=\s*${namespace}([\w$]+)\s*\.\s*extend\b`,
+    "g",
+  );
+  for (const [, alias = "", base = ""] of code.matchAll(extended)) {
     if (names.has(base)) names.add(alias);
   }
-  return { code, templates, names: pattern() };
+  return { code, templates, names: pattern(names), namespace };
 }
 
 /** Each call of a test, a suite or a hook by its name, not a method of another object. */
-function testCalls({ code, names }: Read): IterableIterator<RegExpExecArray> {
-  const own = `(?<![\\w$.])(?:vitest\\s*\\.\\s*)?(${names}|${HOOK_NAMES.join("|")})`;
+function testCalls({ code, names, namespace }: Read): IterableIterator<RegExpExecArray> {
+  const own = `(?<![\\w$.])${namespace}(${names}|${HOOK_NAMES.join("|")})`;
   const anywhere = `(?<![\\w$])(${TEST_HOOK_NAMES.join("|")})`;
   return code.matchAll(new RegExp(`(?:${own}|${anywhere})(?![\\w$])`, "g"));
 }
@@ -262,7 +281,8 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
  * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` whose whole argument is a
  * darwin or linux platform test is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
  * It reads the text, so some forms are not seen: options held in a variable, a modifier written between brackets or
- * held in a variable, a test that another module renames, an early return.
+ * held in a variable, a test renamed by another module, or in the file otherwise than by `const name = test.extend(…)`
+ * or a static import of Vitest (`const t = it`, `const { it: t } = …`), an early return.
  */
 export function disabledTestLines(source: string, path?: string): readonly number[] {
   const host = path?.startsWith(HOST_TEST_FOLDER) === true;
@@ -292,29 +312,43 @@ export function disabledTestLines(source: string, path?: string): readonly numbe
 }
 
 /**
- * Line numbers (from 1) of a call of `skip`, which skips a test while it runs (`ctx.skip()`, `({ skip }) => skip()`).
- * A context member kept under another name is not seen.
+ * Line numbers (from 1) of a call of `skip`, which skips a test while it runs (`ctx.skip()`, `({ skip }) => skip()`,
+ * `ctx["skip"]()`, `ctx.skip.call(ctx)`). A context can be handed to any function, so the text does not tell what `skip`
+ * belongs to: `list.skip(3)`, `function skip() {}` and a method `{ skip() {} }` are reported too. A test or a suite
+ * before the dot (`it.skip(…)`) is left to `disabledTestLines`. Not seen: a context member kept under another name or
+ * passed as a value, a member name held in a variable, `(ctx.skip)()`.
  */
 export function runtimeSkipLines(source: string): readonly number[] {
   const file = read(source);
   const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*\\??\\.\\s*$`);
-  const found = [...file.code.matchAll(/(?<![\w$])skip\s*(?:\?\.\s*)?\(/g)]
+  const dotted = [...file.code.matchAll(SKIP_CALL)]
     .map((match) => match.index)
     .filter((index) => !onTest.test(file.code.slice(0, index)));
-  return lineNumbers(source, found);
+  // A bracket that is code, not the text of a string or a comment.
+  const bracketed = [...source.matchAll(BRACKET_SKIP_CALL)]
+    .map((match) => match.index)
+    .filter((index) => file.code.charAt(index) === "[" && MEMBER_OF.test(file.code.slice(0, index)));
+  return lineNumbers(source, [...dotted, ...bracketed]);
 }
 
 /**
  * Line numbers (from 1) of time limits written on a test or a hook: a last argument other than 0, a `timeout` option
  * other than 0, or a `testTimeout` or `hookTimeout` (ADR-0076). Text in strings and comments is not code.
- * It reads the text, so some forms are not seen: a limit held in a variable that is not an argument, a test that another
- * module renames, and a regex right after a `}` on the same line. Shared options in the second place
+ * It reads the text, so some forms are not seen: a limit held in a variable that is not an argument, a setting assigned
+ * (`config.testTimeout = 5`) or whose key stands between brackets, a test renamed by another module, or in the file
+ * otherwise than by `const name = test.extend(…)` or a static import of Vitest, and a regex right after a `}` on the
+ * same line. Shared options in the second place
  * (`it("name", RETRY, run)`) or spread into the options are refused, whatever they hold, and so is a key that stands
  * alone between braces or commas, even where the code only reads it.
  */
 export function timeLimitLines(source: string): readonly number[] {
   const file = read(source);
   const found: number[] = [...file.code.matchAll(CONFIG_LIMIT)].map((match) => match.index);
+  for (const match of source.matchAll(QUOTED_CONFIG_KEY)) {
+    const colon = match.index + match[0].length - 1;
+    // A key of the code: a brace or a comma stands before it, and its colon is not the text of a string or a comment.
+    if (/[{,]\s*$/.test(file.code.slice(0, match.index)) && /^:(?!\s*0\b)/.test(file.code.slice(colon))) found.push(match.index);
+  }
   const written = (argument: Argument): number => argument.start + Math.max(0, source.slice(argument.start).search(/\S/));
   for (const match of testCalls(file)) {
     const args = finalCall(file, match.index + match[0].length);
