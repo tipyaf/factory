@@ -227,7 +227,7 @@ function read(source: string): Read {
   // `const slow = test.extend({…})` gives a test another name, which may be extended in its turn. A type may stand
   // before the `=`; it holds no other declaration.
   const extended = new RegExp(
-    String.raw`(?<![\w$])(?:const|let|var)\s+([\w$]+)(?:\s*:(?:(?!(?<![\w$])(?:const|let|var)(?![\w$]))[^=]|=>)*)?\s*=\s*${namespace}([\w$]+)\s*\.\s*extend\b`,
+    String.raw`(?<![\w$])(?:const|let|var)\s+([\w$]+)(?:\s*:(?:(?!(?<![\w$])(?:const|let|var)(?![\w$]))[^=]|=>)*|\s*)=\s*${namespace}([\w$]+)\s*\.\s*extend\b`,
     "g",
   );
   for (const [, alias = "", base = ""] of code.matchAll(extended)) {
