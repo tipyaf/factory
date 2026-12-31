@@ -364,7 +364,7 @@ lots:
     requests: [REQ-068, REQ-070, REQ-069]
     depends_on: ["3.4"]
     estimate: { build_usd: 60, gates_usd: 2 }
-    summary: "Review loop of a pull request (user, 2026-12-24; UN-38; three requests, of 3, 4 and 2 stories: REQ-068 the verdict and the records, REQ-070 the session, the proofs and the measure, REQ-069 the use of the result). The third story of REQ-069, the correction by a new developer run, comes in a later request of W3, once real refused pull requests have gone through the review. The estimate was made for ten stories at the measured 6.0 USD; it covers the three requests. The gates cost more than estimated: 14.58 USD for REQ-068, 7.51 for REQ-070 and 3.86 for REQ-069. A review that refuses gives a findings file that a script reads and checks; a new developer run corrects, never the reviewer; another new session reads the correction; a wrong finding is disputed with evidence; after two corrections it stops: the user decides for a HIGH, the orchestrator for the rest. A refused pull request is never a dead end, and it passes only once it is validated. The review follows our own review text, always read from `main`. It is as deterministic as it can be: a script chooses and records the inputs, checks each finding and computes the verdict; what a script can check leaves the reviewer; a fixed set of known refused versions measures the variation of the model (ruling R-PR-4)"
+    summary: "Review loop of a pull request (user, 2026-12-24; UN-38; three requests, of 3, 4 and 2 stories: REQ-068 the verdict and the records, REQ-070 the session, the proofs and the measure, REQ-069 the use of the result). The third story of REQ-069, the correction by a new developer run, comes in a later request of W3, once real refused pull requests have gone through the review. The estimate was made for ten stories at the measured 6.0 USD; it covers the three requests. The gates cost more than estimated: 14.58 USD for REQ-068, 7.51 for REQ-070 and 3.86 for REQ-069. A review that refuses gives a findings file that a script reads and checks; a new developer run corrects, never the reviewer; another new session reads the correction; a wrong finding is disputed with evidence; after two corrections it stops: the user decides for a HIGH, the orchestrator for the rest (for a MEDIUM no longer, since 2026-12-31: ADR-0078). A refused pull request is never a dead end, and it passes only once it is validated. The review follows our own review text, always read from `main`. It is as deterministic as it can be: a script chooses and records the inputs, checks each finding and computes the verdict; what a script can check leaves the reviewer; a fixed set of known refused versions measures the variation of the model (ruling R-PR-4)"
   - id: "3.16"
     wave: W3
     requests: [REQ-067]
@@ -408,7 +408,7 @@ lots:
     summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; 6 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18", "3.20", "3.21", "3.22", "3.24", "3.25", "3.26"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18", "3.20", "3.21", "3.22", "3.24", "3.25", "3.26", "3.27"]
     estimate: { build_usd: 8, gates_usd: 1 }
     summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies. The audit also covers the processes and their time (user, 2026-12-30; UN-42): time and waiting of each process from the request to `main`, what is done twice, and a ranked list of what makes it faster, each with its gain, its risk and the proof that quality and robustness stay the same"
   - id: "3.12"
@@ -473,6 +473,11 @@ lots:
     depends_on: ["3.5"]
     estimate: { build_usd: 24, gates_usd: 6 }
     summary: "Holes in the tests (user, 2026-12-30; UN-50, ADR-0077 point 7): faults on purpose (a kill, a cut line, a race, a hostile file), a fake agent that behaves badly (it hangs, it writes a bad file), one whole request from end to end with the fake agent, run at each wave close-out and not on each pull request, and one measured mutation trial of `packages/kernel/src/loop/`. The screen test tools are a condition of the first screen lot of W4, not of this lot. The estimate is a hypothesis: the stories are not cut yet"
+  - id: "3.27"
+    wave: W3
+    depends_on: ["3.15"]
+    estimate: { build_usd: 24, gates_usd: 6 }
+    summary: "Fewer review rounds, held by the tool (user, 2026-12-31; UN-51, ADR-0078): the orchestrator can no longer accept a medium finding and no message says that they may, a paid round starts only on a head that a fresh reader has read, an answer names the class of the defect and where it was looked for, a theme that comes back is seen, `fx` gives the two figures of the measure, and the loop that builds the projects of the users follows the same rules. The estimate is a hypothesis: the stories are not cut yet"
   - id: "4.2a"
     wave: W4
     requests: [REQ-089]
