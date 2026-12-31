@@ -96,7 +96,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-47 | W3, lot 3.22 (user decision 2026-12-30) | As many builds run side by side as the machine can take, decided by a measure | to specify |
 | UN-48 | W3 (user decision 2026-12-30) | One tracking board only, exact and on time | to specify |
 | UN-49 | Working rule since 2026-12-30 for the unit and integration tests ([ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md)); the watcher of a command is `scripts/watch-run.ts`; the kernel's own runs (`runner.time_minutes`, `fx review run`, an endless test in a story run, and a display of which command they run and since when) wait for a later request | A run is stopped for a named cause, never for its duration | to specify |
-| UN-50 | Rules in force since 2026-12-30: [ADR-0077](../decisions/ADR-0077-useful-tests-only.md) and the playbooks of the spec writer, test author and reviewer; the rest is not in the plan yet: its rows, lots 3.24 (lighter tests), 3.25 (tests in excess) and 3.26 (holes in the tests), come with the specs of REQ-091 | Useful tests only: one whole run for a story, no test on the wording of a document, a test removed only with a proof | to specify |
+| UN-50 | Rules in force since 2026-12-30: [ADR-0077](../decisions/ADR-0077-useful-tests-only.md) and the playbooks of the spec writer, test author and reviewer; the rest is planned in W3, lots 3.24 (lighter tests, REQ-091), 3.25 (tests in excess) and 3.26 (holes in the tests) | Useful tests only: one whole run for a story, no test on the wording of a document, a test removed only with a proof | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.
 
