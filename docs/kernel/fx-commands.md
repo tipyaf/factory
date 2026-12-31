@@ -112,7 +112,7 @@ Three more subcommands come from REQ-057 (added 2026-12-23):
 | `supply-chain` | Refuses a version range (`SUPPLY_VERSION_RANGE`), a `uses:` not pinned by commit with its version in a comment (`SUPPLY_USES_UNPINNED`), a weakened install setting, a key of `pnpm-workspace.yaml` or of `pnpm` in the root `package.json` that is not on the short list of accepted ones, a tracked `.npmrc`, and any pnpm hook file or folder but the root `.pnpmfile.cjs` with its known content (`SUPPLY_SETTING`), and a file it cannot read, `package.yaml` and `package.json5` included (`SUPPLY_FILE_INVALID`). `minimumReleaseAgeExclude` may only list plain package names, each with one exact version at most. No network. | 0; 1 on a problem; 2 on wrong usage or a git failure |
 | `audit` | Runs `pnpm audit` and refuses a high or critical advisory (`AUDIT_ADVISORY`), a report it cannot read (`AUDIT_UNREADABLE`) and a bad exception (`AUDIT_ALLOW_INVALID`). It needs the network. | 0; 1 on a problem; 2 on wrong usage |
 
-An exception to the audit is an entry of `.factory/security/audit-allow.yaml`: `format: 1` and `allow`, a list of `{ advisory: "GHSA-...", reason, expires }`, at most 30 days ahead.
+An exception to the audit is an entry of `.factory/security/audit-allow.yaml`: `format: 1` and `allow`, a list of `{ advisory: "GHSA-...", reason, expires }`, at most 30 days ahead. It is only for an advisory that does not reach our code, and the reason says why ([ADR-0079](../decisions/ADR-0079-no-legacy.md)); the command does not check this.
 
 One more subcommand comes from REQ-062 (added 2026-12-23):
 
