@@ -4,7 +4,8 @@ import base from "./vitest.integration.config.ts";
 
 /**
  * The integration tests of the macOS job: the files of scripts/macos-integration-tests.txt, and the top-level files of the
- * host folders, which run on both platforms and keep their Seatbelt assertions in darwin blocks.
+ * host folders, which run on both platforms and keep their Seatbelt assertions in darwin blocks. The watcher's tests run on
+ * both too: their macOS branch reads the process table with `ps`, which no sandbox of a request check allows.
  */
 export default defineConfig({
   test: {
@@ -13,6 +14,7 @@ export default defineConfig({
       ...readMacosList(import.meta.dirname),
       "packages/kernel/test/integration/host/*.test.ts",
       "packages/core/test/integration/host/*.test.ts",
+      "scripts/test/integration/watch-run.test.ts",
     ],
   },
 });
