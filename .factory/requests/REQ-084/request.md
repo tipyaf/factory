@@ -41,6 +41,8 @@ Two related gaps:
 - SEC-011: the records of the folders are scanned for secrets before a commit, as the flat files are (S-3).
 - SEC-061: a folder or a file that the reader does not know is refused, never read (S-1, S-2). The request id that names a folder is checked against `REQ-<n>` before any path is built.
 
+Probe: probe.md
+
 **Order.** Expand, then move: each story leaves the repository working. S-1, then S-2 and S-3 (no dependency between them), then S-4, then S-5.
 
 **Where the records go.** `.factory/state/<REQ-n>/<kind>.jsonl`, with the eight kinds of today (`times` came with REQ-081; the database copy learns it by a separate fix). A record whose target is `factory` or `W<n>` names no request and stays in the flat file. ADR-0074.
