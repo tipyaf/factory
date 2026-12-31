@@ -35,7 +35,7 @@ A finding that was corrected leaves an entry that matches nothing, and that is r
 
 ### Accept a finding
 
-Only when the correction would make the code worse. Two steps, both in the same pull request:
+Only when the correction would make the code worse: the code is right as it is, and the reason says why. It is never a way to correct later ([ADR-0079](../decisions/ADR-0079-no-legacy.md)). Two steps, both in the same pull request:
 
 1. Add the finding to the list of its tool. ESLint: `pnpm exec eslint <file> --suppress-rule <rule>`. Copied code: `node scripts/check-copies.ts --update`. Knip: write the entry by hand.
 2. Say why in `.factory/quality/accepted.yaml`, one entry for each new or higher count:
@@ -59,7 +59,7 @@ accept:
 | `ACCEPTED_LIST_INVALID` | a list does not have the form of its tool |
 | `ACCEPTED_LIST_MISSING` | a list was removed: empty it instead |
 
-A list that the base does not have yet is a start: it needs no reason.
+A list that the base does not have yet is a start: the command asks for no reason and only gives the number of its entries. The rule stays the same ([ADR-0079](../decisions/ADR-0079-no-legacy.md)): each entry is code that is right as it is, and a known defect is corrected, not listed.
 
 ## Which checks a change needs
 
