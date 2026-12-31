@@ -26,7 +26,8 @@
  * A command that gives no answer is a refusal, never a pass.
  *
  * The gate's own code (this script, check-records.sh and what it imports) is held to the same rule as the kernel: it must
- * be committed code of main, as the read clone knows main, with no uncommitted change, and the same as main has now. So a
+ * be committed code of main, as the read clone knows main, with no uncommitted change, and the same as main has now, the
+ * SAST rules and the pin of Opengrep included. So a
  * pull request is never judged by its own version of the gate, nor by an old one. Run it as `node "$FACTORY_READ_CLONE/scripts/merge.ts"`, or from a clean checkout of main.
  *
  * Proof: --log, or a file of the proof folders. It is either the output of `pnpm test:macos` in a file named *macos*.log
@@ -58,8 +59,8 @@ const MIN_NODE = 26;
 const TIMEOUT_MS = 90_000;
 /** `fx check sast` ends itself after 5 minutes: this waits for its own answer. */
 const SAST_TIMEOUT_MS = 6 * 60_000;
-/** The folders the gate and the kernel that judges run from. */
-const GATE_CODE = ["scripts", "packages/kernel/src"] as const;
+/** The folders and files the gate and the kernel that judges run from, the SAST rules and the pin of Opengrep included. */
+const GATE_CODE = ["scripts", "packages/kernel/src", "packages/kernel/sast", "packages/kernel/package.json"] as const;
 
 /** The checks every pull request needs. */
 export const CI_CHECKS = ["Lint, typecheck, test", "Secret scan (gitleaks)"] as const;
