@@ -34,7 +34,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-4 | W3 | Structured, event-filtered coordination | to specify |
 | P-5 | W3 | CI resilience owned by the factory | to specify |
 | P-6 | W3 | Merge queue; the dependents of a parked PR stay parked. Automatic merge built switched off, on only at level L4 (user, 2026-12-22; ADR-0016) | to specify |
-| P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | to specify |
+| P-46 | W3 | Kernel state files per request (ADR + kernel request), with P-6 | specified (REQ-084) |
 | P-47 | W2 now (user OK 2026-12-20) | Lean resume of a session, applied as a working rule of the orchestrator, no request | applied (docs/bootstrap/orchestrator.md, section 5) |
 | P-48 | W2 now (user OK 2026-12-20); every pull request is reviewed since 2026-12-24 (UN-37) | Tiered pull request verification, applied as a working rule of the orchestrator, no request | applied (docs/bootstrap/orchestrator.md, sections 6 and 7) |
 | P-49 | W3, lot 3.3 | A wall-clock limit on an agent run, in the kernel | to specify |
@@ -49,7 +49,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-58 | not placed (asked by the user, 2026-12-30): after the web interface has been used; nothing in W4 waits for it | Study: a mobile app, useful or not, then which technology | to discuss |
 | P-60 | not placed (proposed by the orchestrator, 2026-12-31) | The files of the planner, the architect and the designer are corrected before their paid run is lost | to discuss |
 | P-61 | not placed (proposed by the orchestrator, 2026-12-31) | A judge reads before it judges, guaranteed by code | to discuss |
-| P-62 | not placed (proposed by the orchestrator, 2026-12-31) | The build cost of a landed story does not block the amendment of its text | to discuss |
+| P-62 | not placed (proposed by the orchestrator, 2026-12-31) | The build cost of a landed story does not block the amendment of its text | applied (ADR-0066) |
 | P-63 | not placed (proposed by the orchestrator, 2026-12-31) | Every text of an agent or of a command is scanned before it enters a state record | to discuss |
 | P-64 | not placed (proposed by the build of REQ-083, 2026-12-31) | `fx story land` looks at the worktree again just before it removes it | to discuss |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |
@@ -97,7 +97,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | UN-48 | W3 (user decision 2026-12-30) | One tracking board only, exact and on time | to specify |
 | UN-49 | Working rule since 2026-12-30 for the unit and integration tests ([ADR-0076](../decisions/ADR-0076-stop-for-a-cause.md)); the watcher of a command is `scripts/watch-run.ts`; the kernel's own runs (`runner.time_minutes`, `fx review run`, an endless test in a story run, and a display of which command they run and since when) wait for a later request | A run is stopped for a named cause, never for its duration | to specify |
 | UN-50 | Rules in force since 2026-12-30: [ADR-0077](../decisions/ADR-0077-useful-tests-only.md) and the playbooks of the spec writer, test author and reviewer; the rest is planned in W3, lots 3.24 (lighter tests, REQ-091), 3.25 (tests in excess) and 3.26 (holes in the tests) | Useful tests only: one whole run for a story, no test on the wording of a document, a test removed only with a proof | to specify |
-| UN-51 | Rules in force since 2026-12-31: [ADR-0078](../decisions/ADR-0078-fewer-review-rounds.md) and [orchestrator.md](orchestrator.md#6-reviews); then W3, lot 3.27, where the tool holds them | Fewer review rounds: nothing that blocks is put off, a fresh reader before each paid round and each push, a correction closes the whole class | to specify |
+| UN-51 | Rules in force since 2026-12-31: [ADR-0078](../decisions/ADR-0078-fewer-review-rounds.md) and [orchestrator.md](orchestrator.md#6-reviews); then W3, lot 3.27, where the tool holds a part of them | Fewer review rounds: nothing that blocks is put off, a fresh reader before each paid round and each push, a correction closes the whole class | specified (REQ-096) |
 | UN-52 | Rules in force since 2026-12-31: [ADR-0079](../decisions/ADR-0079-no-legacy.md) and [orchestrator.md](orchestrator.md#11-no-legacy); then W3, lot 3.31, where the tool holds them, lot 3.32, which corrects the defects already on `main`, and lot 3.33, which changes the two passes of the review text. The user answered the questions of the ADR the same day; one is still open (merge, then correct) and is not in force | No legacy: a known defect enters the main version only as a last resort, with four conditions, an entry in one small file and the yes of the user | to specify |
 
 UN-1, UN-2, UN-4 and UN-6 apply to every wave and have no row.

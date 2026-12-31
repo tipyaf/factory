@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import { findFactoryRoot, readProjectComponents } from "../spec/project.ts";
 import type { Problem } from "../spec/read.ts";
@@ -23,7 +23,7 @@ async function foldersOfRefs(root: string): Promise<string[]> {
   const names: string[] = [];
   for (const commit of new Set(refs.split("\n").filter((line) => line !== ""))) {
     const listed = await git(["ls-tree", "-z", "--name-only", commit, "--", `${REQUESTS}/`], root, NO_FETCH);
-    if (listed.code !== 0) throw new Error(`git ls-tree ${commit} failed: ${listed.stderr.trim()}`);
+    if (listed.code !== 0) throw new Error(`git ls-tree ${commit} failed: ${gitFailure(listed)}`);
     names.push(...listed.stdout.split("\0").map((path) => basename(path)));
   }
   return names;

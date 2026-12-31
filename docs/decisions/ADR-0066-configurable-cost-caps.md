@@ -19,4 +19,5 @@ From W1 every story runs several agents, some of them on Opus with effort high (
 
 ## Amendments
 
+- Amendment 2026-12-31 (P-62): the build runs of a landed story no longer count against `cost_caps.story` for the verifier of an amendment of its text, since nothing builds it in a loop any more. The cap of the request still holds, and every other run of that story, a fix round after its landing included, is checked as before.
 - Amendment 2026-12-30, which records user decisions of 2026-12-19 and 2026-12-26: the person has handed the raise of a cap to the orchestrator, the session that steers the build. The cost is tracked to use fewer tokens; it is never an amount that the person is asked to approve, and a cap only stops a run that loops. The orchestrator raises a cap in `project.yaml` only for a request of the planned scope, after reading why the cost went over, and says it in one line with that cause. A run that loops is not given a higher cap: its cause is corrected, or the story is stopped. This act is not given to the agents that the kernel starts, and the person may take it back at any time. The check before every agent run does not change.

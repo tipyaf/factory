@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { diffInputs, findSecrets, secretProblems } from "../check/secrets.ts";
 import { nodeFs } from "../cli/node-fs.ts";
 import { runGate } from "../gate/run.ts";
-import { branchExists, git, gitOk } from "../git/git.ts";
+import { branchExists, git, gitFailure, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
@@ -104,7 +104,7 @@ async function merge(context: StoryContext, story: string): Promise<{ ok: true; 
   const base = await gitOk(["rev-parse", `refs/heads/${names.integrationBranch}`], root);
   const result = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", base, story], root);
   const [tree = "", ...files] = result.stdout.split("\n").filter((line) => line !== "");
-  if (result.code !== 0) return { ok: false, files: files.length > 0 ? files : [result.stderr.trim()] };
+  if (result.code !== 0) return { ok: false, files: files.length > 0 ? files : [gitFailure(result)] };
   const commit = await gitOk(["commit-tree", tree, "-p", base, "-p", story, "-m", `land(${target})`], root);
   await gitOk(["update-ref", `refs/heads/${names.integrationBranch}`, commit, base], root);
   return { ok: true, commit };
@@ -178,8 +178,8 @@ async function removeLeftWorktree(context: StoryContext): Promise<void> {
 }
 
 /**
- * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. Undefined when nothing
- * was missing. No check runs again (REQ-074/S-1).
+ * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. No check runs again
+ * (REQ-074/S-1). An outcome ends the run of the story; undefined lets it go on.
  */
 export async function finishLanding(context: StoryContext, clock: Clock): Promise<StepOutcome | undefined> {
   const { root, target, names } = context;

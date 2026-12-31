@@ -66,7 +66,7 @@ import {
 import { hunkLines } from "../check/review-subject.ts";
 import { decide, displayed, reviewReport, type ChangedLines } from "../check/review-verdict.ts";
 import { maskSecrets } from "../check/secrets.ts";
-import { git } from "../git/git.ts";
+import { git, gitFailure } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { GATES_FILE } from "../state/records.ts";
@@ -337,7 +337,7 @@ async function fetchTrial(run: Run): Promise<void> {
   const { from } = target.trial;
   const ref = "pr" in from ? `refs/pull/${String(from.pr)}/head` : `refs/heads/${from.branch}`;
   const fetched = await git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/main:${MAIN}`, ref], run.root);
-  if (fetched.code !== 0) throw stop("REVIEW_GIT", `cannot fetch the commits: ${fetched.stderr.trim()}`);
+  if (fetched.code !== 0) throw stop("REVIEW_GIT", `cannot fetch the commits: ${gitFailure(fetched)}`);
 }
 
 interface Prepared {

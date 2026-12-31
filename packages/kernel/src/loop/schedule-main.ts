@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import type { ResultProblem } from "../story/schedule-stop.ts";
 import { changesKernel } from "../story/sync.ts";
 import { FETCH_ENV, fetchRetrying } from "./fetch.ts";
@@ -23,7 +23,7 @@ export async function fetchMain(root: string, mainBranch: string, signal: AbortS
   const refspec = `+refs/heads/${mainBranch}:refs/remotes/origin/${mainBranch}`;
   const deadline = Date.now() + FETCH_MS;
   const result = await fetchRetrying(() => git([...args, "origin", refspec], root, env, deadline, "utf8", signal), signal);
-  return result.code === 0 ? undefined : result.stderr.trim().replace(/\s*\n\s*/g, " ");
+  return result.code === 0 ? undefined : gitFailure(result).replace(/\s*\n\s*/g, " ");
 }
 
 /** Whether the checkout lacks commits of the last fetched main branch; a checkout that is only ahead does not. */

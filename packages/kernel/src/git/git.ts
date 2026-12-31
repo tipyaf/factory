@@ -13,6 +13,12 @@ export interface GitResult {
   readonly stderr: string;
 }
 
+/** What a failed git said of itself; one that said nothing gives its exit code, so that no refusal is left without a reason. */
+export const gitFailure = ({ code, stderr }: GitResult): string => stderr.trim() || `git ended with code ${String(code)}`;
+
+/** The standard error of a git that gave no exit status, with what happened to it: git itself could not say it. */
+const withReason = (stderr: string, reason: string): string => [stderr.trim(), reason].filter((line) => line !== "").join("\n");
+
 async function readDotGit(worktree: string): Promise<{ entry: DotGitEntry; gitDir: string | undefined; backPointer: string | undefined }> {
   const path = join(worktree, ".git");
   const info = await lstat(path).catch(() => undefined);
@@ -87,7 +93,7 @@ export type LockedGit = (args: readonly string[], env?: Readonly<Record<string, 
  */
 export async function holdingWorktreeList<T>(root: string, action: (locked: LockedGit) => Promise<T>, waitMs: number = WORKTREE_LOCK_WAIT_MS): Promise<T | undefined> {
   const found = await commonDirOf(root);
-  if (found.code !== 0) throw new Error(`the repository of ${root} cannot be read: ${found.stderr.trim()}`);
+  if (found.code !== 0) throw new Error(`the repository of ${root} cannot be read: ${gitFailure(found)}`);
   const held = await takeListLock(found.stdout.trim(), waitMs);
   if (held === undefined) return undefined;
   try {
@@ -169,8 +175,9 @@ function run(args: readonly string[], cwd: string, env: Readonly<Record<string, 
   const limit = deadline === undefined ? {} : { timeout: Math.max(1, deadline - Date.now()), killSignal: "SIGKILL" as const };
   return gated(() => new Promise((resolve) => {
     execFile("git", [...args], { cwd, env: { ...process.env, ...env }, encoding, maxBuffer: 64 * 1024 * 1024, ...limit }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
-      resolve({ code, stdout, stderr });
+      if (error === null || typeof error.code === "number") resolve({ code: error === null ? 0 : Number(error.code), stdout, stderr });
+      // killed, cut because it wrote too much, or never started
+      else resolve({ code: 1, stdout, stderr: withReason(stderr, error.signal === undefined ? error.message : `git was killed by ${error.signal}`) });
     });
   }));
 }
@@ -217,16 +224,17 @@ function runGroup(args: readonly string[], cwd: string, env: Readonly<Record<str
     child.once("error", (error) => {
       settle({ code: 1, stdout, stderr: error.message });
     });
-    const end = (code: number | null): void => {
-      settle({ code: cut === "" ? (code ?? 1) : 1, stdout, stderr: cut === "" ? stderr : cut });
+    const end = (code: number | null, killedBy: NodeJS.Signals | null): void => {
+      const said = killedBy === null ? stderr : withReason(stderr, `git was killed by ${killedBy}`);
+      settle({ code: cut === "" ? (code ?? 1) : 1, stdout, stderr: cut === "" ? said : cut });
     };
     child.once("close", end);
     // A process that left the group may keep the pipes open: git has ended, so only what it wrote is waited for.
-    child.once("exit", (code) => {
+    child.once("exit", (code, killedBy) => {
       drain = setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();
-        end(code);
+        end(code, killedBy);
       }, DRAIN_MS);
     });
   }));
@@ -235,7 +243,7 @@ function runGroup(args: readonly string[], cwd: string, env: Readonly<Record<str
 /** Runs git and returns its trimmed output; throws when it fails. */
 export async function gitOk(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<string> {
   const result = await git(args, cwd, env);
-  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
+  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(result)}`);
   return result.stdout.trim();
 }
 

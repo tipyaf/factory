@@ -236,7 +236,7 @@ async function runSandboxed(input: AgentInput, hooks: RunHooks, readable: readon
   const bin = process.env["FX_CLAUDE_BIN"] ?? "claude";
   const version = await checkVersion(bin, input.workdir, runner.settings);
   if (version.length > 0) return { ok: false, problems: version };
-  const capped = checkCostCaps(await readRunRecords(input.root), input.target, caps, await readSteps(input.root)).problem;
+  const capped = checkCostCaps(await readRunRecords(input.root), input.target, caps, await readSteps(input.root), input.step).problem;
   if (capped !== null) return { ok: false, problems: [capped] };
   const worktreeRun = input.workdir !== input.root;
   const hosts = worktreeRun ? Object.values(readLoopConfig(projectText).components).map((component) => hostFolder(component.path)) : [];

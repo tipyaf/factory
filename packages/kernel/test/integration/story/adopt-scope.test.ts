@@ -338,10 +338,12 @@ describe("REQ-078/S-4 the kernel records a commit before it makes it", () => {
 });
 
 /** The tip, a red or a dispute, is refused without any agent, and again after a retry; the branch stays. */
-async function expectNotTheKernels(repo: StoryRepo, step: "red" | "ruling", subject: string): Promise<void> {
+async function expectNotTheKernels(repo: StoryRepo, step: "red" | "ruling" | "green", subject: string): Promise<void> {
   const tip = await tipOf(repo.root, STORY_BRANCH);
+  const refused = step === "green" ? await commitWithSubject(repo.root, STORY_BRANCH, subject) : tip;
+  const advice = step === "green" ? "; take the commits on top of it off the story branch, so that its checks run again, then run fx story retry" : TAKE_OFF;
   const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ exit: 1 }]);
-  const message = `${named(tip, subject)}has no record that the kernel made it, so ${step} is not adopted${TAKE_OFF}`;
+  const message = `${named(refused, subject)}has no record that the kernel made it, so ${step} is not adopted${advice}`;
   for (const count of [1, 2]) {
     const result = await fx(["story", "run", TARGET], repo.root, fake.env);
     const said = result.stdout + result.stderr;
@@ -365,7 +367,7 @@ async function started(repo: StoryRepo): Promise<string> {
 
 interface ByHand {
   readonly name: string;
-  readonly step: "red" | "ruling";
+  readonly step: "red" | "ruling" | "green";
   readonly subject: string;
   readonly commit: (repo: StoryRepo) => Promise<unknown>;
 }
@@ -395,6 +397,16 @@ const BY_HAND: readonly ByHand[] = [
     step: "red",
     subject: RED,
     commit: async (repo) => commitByHand(await started(repo), RED, { [RED_TEST_FILE]: EMPTY_TEST }),
+  },
+  {
+    name: "a green under another commit",
+    step: "green",
+    subject: GREEN,
+    commit: async (repo) => {
+      const worktree = await redDone(repo);
+      await commitByHand(worktree, GREEN, { [MATH_FILE]: MATH_GOOD });
+      await commitByHand(worktree, "chore: tidy", { [MATH_FILE]: `${MATH_GOOD}// tidy\n` });
+    },
   },
 ];
 
@@ -496,6 +508,11 @@ describe("REQ-078/S-4 the commit of one folder", () => {
       await writeFile(join(worktree, GAP_TEST_FILE), GAP_TEST);
       const context = await openStory(repo.root, TARGET);
       if (Array.isArray(context)) throw new Error(JSON.stringify(context));
+      // `--no-verify` leaves this hook: git refuses the commit unless the record that proves it is already written.
+      const hooks = join(repo.root, "..", "hooks");
+      await mkdir(hooks);
+      await writeFile(join(hooks, "prepare-commit-msg"), `#!/bin/sh\ngrep -q '"committing"' '${join(repo.root, STEPS)}'\n`, { mode: 0o755 });
+      await git(["config", "core.hooksPath", hooks], repo.root);
 
       const { commitRecorded } = await import("../../../src/loop/committing.ts");
       await commitRecorded(context, () => "2026-12-30T00:00:00.000Z", REVIEW, { of: "review_red", changedTests: [], supportChanged: [] }, "packages/kernel/test");

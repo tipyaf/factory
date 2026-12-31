@@ -66,7 +66,9 @@
 - Each of the two is reported once for one row of looks. A look that found no sign and could not read the processes
   counts for neither number and reports nothing. A report holds the processes of the run: when the look that reaches the
   number cannot read them, those of the last reading that worked, with the time of that reading; when no reading has
-  worked yet, the report waits for one.
+  worked yet, the report waits for one. Every reading counts: at the start, between two looks or at a look. The state
+  and CPU time of each process are read at a look only: a report whose look cannot read them gives those of the last
+  look that could, with their time. A progress file that cannot be read likewise keeps what it said before.
 - A stop, and a signal to the watcher, end every process of the run that the watcher has seen, and their groups, by the
   rule of the kernel (`packages/kernel/src/engine/process.ts`). It reads the process table when the command starts, at
   each look and at least every 10 seconds. A process that left the group of the command, and whose parents all ended
@@ -123,7 +125,8 @@ Kept until a later request, or because it is what a test asserts or a wait on so
     looks).
   - `scripts/test/integration`: `watch-run.test.ts` (each command that it watches ends itself after 30 or 60 s at the
     latest, the processes they leave are `sleep 30`, its stand-in for a tool that does not answer is `sleep 600`, its
-    test file that hangs while imported gives up after 20 s, and its slow reader starts after 1.5 s).
+    test file that hangs while imported gives up after 20 s, its slow reader starts after 1.5 s, and the reader that a
+    signal must not wait for starts after 30 s).
   - This list is not complete. To find the others:
     `grep -rnE "setTimeout|SIGKILL|Date\.now|performance\.now|waitFor|poll|sleep|timeout" packages/*/test scripts/test`,
     then read each hit.

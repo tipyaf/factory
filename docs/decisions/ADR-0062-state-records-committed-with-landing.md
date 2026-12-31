@@ -10,7 +10,7 @@ At L0–L2 the run, gate, override and step records live as JSON Lines under `.f
 
 ## Decision
 Taken by the user at the W0 review (decision 2):
-- When a story lands, the kernel commits the state records on the request's **integration branch**, right after the landing merge, so they reach `main` through the lot's PR (ADR-0016): `.factory/state/steps.jsonl`, `gates.jsonl`, `runs.jsonl`, `overrides.jsonl` (all that exist) and the story's `checklists/build-S-<n>.yaml`. The commit is made without checking the integration branch out.
+- When a story lands, the kernel commits the state records on the request's **integration branch**, right after the landing merge, so they reach `main` through the lot's PR (ADR-0016): `.factory/state/steps.jsonl`, `gates.jsonl`, `runs.jsonl`, `overrides.jsonl` (all that exist) and the story's `checklists/build-S-<n>.yaml`. The commit is made without checking the integration branch out. From REQ-084 the records are in one folder per request, and which records this commit takes is point 4 of [ADR-0074](ADR-0074-one-state-folder-per-request.md).
 - `.factory/state/raw/` (full engine outputs) is git-ignored. Run records keep their `raw_ref`; the raw file stays on the machine that ran it.
 - The main checkout stays the only writer of state records. Records are append-only, so its files are always a superset of any committed copy. After a lot's PR is merged, `fx state sync` brings `main` into the main checkout while keeping the local records (REQ-006/S-7).
 - Records written before the first landing of a lot (specs gate records) are committed with the specs, by hand at L1.

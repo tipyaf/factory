@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyFolder, goneFrom, linesAbout, LIVE_NAME, liveRunIn, MARK, nameAuthor, pushOn, rawName, registerCommand, withCheckouts, writeRaw, type CheckoutWorld } from "../../support/clean-checkout.ts";
 import { hidingFilter, latin1File, processFilter } from "../../support/hiding-filter.ts";
 import { lock } from "../../support/locked-folders.ts";
-import { scriptedGit } from "../../support/origin-repo.ts";
+import { onCall, scriptedGit } from "../../support/origin-repo.ts";
 import { deadPid, output } from "../../support/schedule-guard.ts";
 import { exists, modeOf, snapshot } from "../../support/schedule-lease.ts";
 import { commitOnto } from "../../support/state-branch.ts";
@@ -320,6 +320,10 @@ describe("fx clean checkout --apply", () => {
         await git(["remote", "set-url", "origin", url], repo.root);
         await expectKept(world, checkout, "origin", url, { HOME: world.parent });
       }
+      // A git that fails without a word still gives a reason.
+      await git(["remote", "set-url", "origin", repo.origin.bare], repo.root);
+      const wordless = await scriptedGit(join(world.parent, "wordless"), { before: onCall('*" ls-remote "*', "exit 3") });
+      await expectKept(world, home, "origin gives no answer: git ended with code 3", "a wordless ls-remote", wordless);
     });
   });
 

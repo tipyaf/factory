@@ -155,6 +155,9 @@ async function progress(): Promise<Progress | null> {
   return readFile(progressFile, "utf8").then((body) => JSON.parse(body) as Progress).catch(() => null);
 }
 
+/** What the last look that could read the progress file said: a reading that fails keeps it. */
+let done: Progress | null = null;
+
 const say = (message: string): void => void process.stderr.write(`[watch] ${new Date().toISOString()} ${message}\n`);
 
 /** Never fails: a record that cannot be written is said, and nothing else depends on it. */
@@ -218,8 +221,8 @@ async function facts(rows: readonly ProcessRow[], samples: readonly Sample[]): P
     load: loadavg(),
     swap,
     disks: await disks(),
-    progress: await progress(),
-    processes: rows.map((row) => ({ ...row, ...samples.find((sample) => sample.pid === row.pid) })),
+    progress: (await progress()) ?? done,
+    processes: rows.map((row) => ({ ...row, ...samples.find((sample) => sample.pid === row.pid && sample.start === row.start) })),
     commands,
     waits: await waits(rows),
   };
@@ -264,6 +267,8 @@ const over = new Promise<void>((resolve) => {
 
 /** Every process seen, by pid and start: a group whose leader has ended is still of the run. */
 let known: ProcessRow[] = [];
+/** The processes of the latest reading that worked, at a look or not: a report needs them, and its look may not get them. */
+let last: { readonly rows: readonly ProcessRow[]; readonly at: string } | undefined;
 let gathering: Promise<unknown> | undefined;
 /** The reports whose facts are not yet in the record: a stop names them. */
 const pending = new Set<{ readonly alert: string }>();
@@ -282,6 +287,7 @@ async function readRun(): Promise<{ table: ProcessRow[]; rows: ProcessRow[] } | 
   if (table === null) return null;
   const rows = runTree({ table, known, engine, self: selfIn(table) });
   known = [...new Map([...known, ...rows].map((row) => [`${String(row.pid)} ${row.start}`, row])).values()];
+  last = { rows, at: new Date().toISOString() };
   return { table, rows };
 }
 
@@ -353,7 +359,7 @@ function stop(cause: string, fact: string, result: number): Promise<never> {
     if (left !== null) say(left);
     const dropped = [...pending].map((report) => report.alert);
     if (dropped.length > 0) say(`the facts of ${dropped.join(" and ")} are not recorded: the stop came before they were gathered`);
-    await note({ kind: "stop", cause, fact, left, test: (await progress())?.running ?? null, record, ...(dropped.length > 0 ? { notRecorded: dropped } : {}) });
+    await note({ kind: "stop", cause, fact, left, test: ((await progress()) ?? done)?.running ?? null, record, ...(dropped.length > 0 ? { notRecorded: dropped } : {}) });
     // What the command wrote before its end is read first; a command that cannot die is not waited for.
     await Promise.race([over, sleep(SWEEP_MS)]);
     return quit(result);
@@ -375,9 +381,8 @@ child.on("spawn", () => void readRun());
 setInterval(() => void readRun(), TABLE_MS);
 let before: Look = { tree: [], outputBytes: 0, ended: null };
 let counts: Counts = { still: 0, noEnd: 0 };
-let done: Progress | null = null;
-/** The processes of the last reading that worked: a report needs them, and its look may not get them. */
-let last: { readonly rows: readonly ProcessRow[]; readonly samples: readonly Sample[]; readonly at: string } | undefined;
+/** The state and CPU time of the processes, from the last look that could read them. */
+let sampled: { readonly samples: readonly Sample[]; readonly at: string } | undefined;
 /** The reports already made in the row of looks that goes on. */
 const reported = new Set<string>();
 
@@ -395,8 +400,8 @@ for (;;) {
     const state = read.get(row.pid);
     return state === undefined ? [] : [{ pid: row.pid, start: row.start, ...state }];
   });
-  if (found !== null) last = { rows: found.rows, samples: tree ?? [], at: new Date().toISOString() };
   // A reading that fails keeps what the last one said.
+  if (tree !== null) sampled = { samples: tree, at: new Date().toISOString() };
   done = (await progress()) ?? done;
   const now: Look = { tree, outputBytes, ended: done === null ? null : done.testsEnded + done.filesDone };
   const judged = judge(before, now, settings.cpuFloorMs);
@@ -418,8 +423,12 @@ for (;;) {
     say(`${alert}: the run goes on, its facts are added to ${record}${blind ? " (no progress file exists: no test can be seen to end)" : ""}`);
     const report = { alert };
     pending.add(report);
-    const earlier = found === null ? { processesReadAt: last.at } : {};
-    const added = facts(last.rows, last.samples)
+    // What this look could not read is from an earlier one, and says of when.
+    const earlier = {
+      ...(found === null ? { processesReadAt: last.at } : {}),
+      ...(read === null && sampled !== undefined ? { statesReadAt: sampled.at } : {}),
+    };
+    const added = facts(last.rows, sampled?.samples ?? [])
       .then((gathered) => ({ ...earlier, ...gathered }))
       // A stop that began meanwhile names this report in its own entry, which stays the last one.
       .then((gathered) => {
