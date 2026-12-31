@@ -386,7 +386,7 @@ usage: fx request run|check|fix|accept|sync|pr <REQ-nnn>
 | Subcommand or option | Effect |
 |---|---|
 | `run` | Runs the stories in dependency order. A story whose run was ended at a limit (`RUN_TIME_LIMIT`, `RUN_OUTPUT_LIMIT`, `RUN_WORKTREE_LIMIT`, `RUN_MEMORY_LIMIT`, `RUN_CONTAINER_KILLED`) is stopped, not failed: the stories that do not depend on it still run, the others are listed as not started, and the command exits 1; with `--json`, `stopped` and `skipped` hold them (REQ-061). |
-| `check` | The request-level checks on the integration branch. |
+| `check` | The request-level checks on the integration branch. Its exit code is the check's own result also when the branch is checked out somewhere: `STATE_COMMIT_CHECKED_OUT` is then printed and the records are to be committed there. |
 | `fix` | A fix round on the request-level findings. |
 | `accept` | The request-level acceptance. |
 | `sync` | Takes the local main branch into the integration branch. See [Taking main into the integration branch](#taking-main-into-the-integration-branch). |
