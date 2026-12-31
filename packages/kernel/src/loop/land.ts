@@ -179,8 +179,7 @@ async function removeLeftWorktree(context: StoryContext): Promise<void> {
 
 /**
  * Finishes a landing cut after its merge: the `landed` record, the state commit, the worktree. No check runs again
- * (REQ-074/S-1). Undefined when there is no merged story tip to
- * finish, or when nothing was missing and this checkout holds the `landed` record.
+ * (REQ-074/S-1). An outcome ends the run of the story; undefined lets it go on.
  */
 export async function finishLanding(context: StoryContext, clock: Clock): Promise<StepOutcome | undefined> {
   const { root, target, names } = context;
