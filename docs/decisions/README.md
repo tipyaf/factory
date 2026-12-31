@@ -77,6 +77,7 @@ One short file per decision. An accepted decision is not reopened unless a new A
 | [0071](ADR-0071-factory-box-linux-sandbox.md) | The factory box: a Linux sandbox machine, local or remote | Accepted with amendments (design agreed with the user on 2026-12-15; the spike of the same day confirmed it on a Mac and amended it, see "Amendments from the spike") |
 | [0075](ADR-0075-component-library.md) | The component library: atoms, at most ten molecules, and entry rules (UN-15) | Accepted (2026-12-30) |
 | [0077](ADR-0077-useful-tests-only.md) | Useful tests only: when a test is written, at which level, how one is merged or removed (UN-50) | Accepted (user, 2026-12-30) |
+| [0078](ADR-0078-fewer-review-rounds.md) | Fewer review rounds: nothing that blocks is put off, a fresh reader before each paid round and each push, a correction closes the class (UN-51) | Accepted (user, 2026-12-31) |
 
 ## Open (proposed, not decided)
 | ADR | Subject | Status |
