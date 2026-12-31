@@ -172,7 +172,7 @@ describe("REQ-066 a time in whole seconds", () => {
     const folder = join(import.meta.dirname, "..", "..", "..", "..", "..", ".factory", "state");
     const names = readdirSync(folder).filter((name) => name.endsWith(".jsonl"));
     const files = RECORD_KINDS.map((kind) => ({ kind, path: join(folder, `${kind}.jsonl`) })).filter(({ path }) => existsSync(path));
-    expect(files.map(({ kind }) => `${kind}.jsonl`), "a record kind of the kernel that the copy does not know").toEqual(names.sort());
+    expect(files.map(({ kind }) => `${kind}.jsonl`).sort(), "a record kind of the kernel that the copy does not know").toEqual(names.sort());
     expect(names).toContain("steps.jsonl");
     expect(files.flatMap(({ kind, path }) => parseStateFile({ kind, path, bytes: readFileSync(path) }).problems)).toEqual([]);
   });
