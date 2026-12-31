@@ -10,8 +10,10 @@ import { openDispute } from "../story/dispute.ts";
 import { answersOf } from "../story/question.ts";
 import { restartSuffix } from "../story/restart.ts";
 import { nextAfterGreen, openDefect, type AnswerRecord, pausedUntil, planRun } from "../story/run.ts";
+import type { TimedStep } from "../measure/times.ts";
 import { currentReview, reviewClosed } from "../story/review.ts";
 import { hasStep, liveSteps, type StepRecord } from "../story/steps.ts";
+import { skippedField } from "../story/green.ts";
 import { adoptCommits } from "./adopt.ts";
 import { arbitrateStep } from "./arbitrate.ts";
 import { appendDefect } from "./diagnose.ts";
@@ -19,6 +21,7 @@ import { fixStep } from "./fix.ts";
 import { greenStep } from "./green.ts";
 import { finishLanding, landStep, storyCommits } from "./land.ts";
 import { redStep } from "./red.ts";
+import { timedStep } from "./stopwatch.ts";
 import { reviewStep } from "./review.ts";
 import { startStory, type Clock, type StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -31,7 +34,7 @@ const DISPUTED_STEPS = new Set(["green", "fix"]);
 export type RunEntry =
   | { readonly name: string; readonly outcome: StepOutcome }
   | { readonly name: string; readonly skipped: string }
-  | { readonly name: "adopted"; readonly record: string; readonly commit: string };
+  | { readonly name: "adopted"; readonly record: string; readonly commit: string; readonly skipped?: readonly string[] };
 
 export interface StoryRun {
   readonly ok: boolean;
@@ -77,8 +80,13 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   const finished = await finishLanding(context, clock);
   if (finished !== undefined) return { ok: finished.ok, landed: false, entries: [{ name: "land", outcome: finished }] };
   if (hasStep(await readSteps(root), target, "landed")) return { ok: true, landed: true, entries: [] };
-  const { adopted, moved } = await adoptCommits(context, clock);
-  const entries: RunEntry[] = adopted.map((item) => ({ name: "adopted", record: item.step, commit: item.commit }));
+  const timed = { root, level: context.config.level, target, clock };
+  const { adopted, moved } = await timedStep(
+    { ...timed, step: "adopt" },
+    () => adoptCommits(context, clock),
+    (result, ranChecks) => ((result?.adopted.length ?? 0) > 0 || ranChecks ? result?.moved.length === 0 : undefined),
+  );
+  const entries: RunEntry[] = adopted.map((item) => ({ name: "adopted", record: item.step, commit: item.commit, ...skippedField(item.skipped) }));
   const stop = (problems: readonly Problem[]): StoryRun => ({ ok: false, landed: false, entries: [...entries, { name: "run", outcome: { ok: false, problems } }] });
   const steps = await readSteps(root);
   const until = pausedUntil(steps, target, clock());
@@ -92,7 +100,7 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
   if (!start.ok) return { ok: false, landed: false, entries };
   const current = await readSteps(root);
   const plan = planRun(target, (await storyCommits(context)).map((commit) => commit.subject));
-  const later: [string, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [["red", plan.red, "red commit found", redStep]];
+  const later: [TimedStep, boolean, string, (story: StoryContext, clock: Clock) => Promise<StepOutcome>][] = [["red", plan.red, "red commit found", redStep]];
   if (context.kind !== "tests") later.push(["green", plan.green, "green commit found", greenStep]);
   if (context.config.review && context.kind !== "tests") {
     later.push(["review", currentReview(current, target) === undefined, "review record found", reviewStep]);
@@ -104,10 +112,16 @@ export async function runStory(context: StoryContext, clock: Clock): Promise<Sto
       entries.push({ name, skipped: reason });
       continue;
     }
-    let outcome = await runWithDisputes(context, clock, name, step, entries);
-    while (!outcome.ok && DISPUTED_STEPS.has(name) && outcome.problems.some((item) => item.code === "DISPUTE_OPEN")) {
-      outcome = await runWithDisputes(context, clock, name, step, entries);
-    }
+    const work = async (): Promise<StepOutcome> => {
+      let ended = await runWithDisputes(context, clock, name, step, entries);
+      while (!ended.ok && DISPUTED_STEPS.has(name) && ended.problems.some((item) => item.code === "DISPUTE_OPEN")) {
+        ended = await runWithDisputes(context, clock, name, step, entries);
+      }
+      return ended;
+    };
+    // A fix round with nothing to fix is a step skipped: it has no line.
+    const idle = name === "fix" && reviewClosed(await readSteps(root), target);
+    const outcome = idle ? await work() : await timedStep({ ...timed, step: name }, work, (ended) => ended?.ok === true);
     entries.push({ name, outcome });
     if (!outcome.ok) return { ok: false, landed: false, entries };
   }

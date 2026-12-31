@@ -17,7 +17,7 @@ import { answeredChanged, DESIGNER_POLICY, designerChecklistProblems, designerPl
 import { pathsOutsideWritable } from "../story/spec-stage.ts";
 import { loadAgentSettings } from "./agent-settings.ts";
 import { removeInside, writeInside } from "./inside.ts";
-import { readExclude, restoreExclude } from "./scope.ts";
+import { readExclude, readKeptExclude, restoreExclude } from "./scope.ts";
 import { removeWorktree, undoHiding } from "./planner.ts";
 import { promptTemplates } from "./prompt-templates.ts";
 import { loadPlaybook } from "./red.ts";
@@ -227,7 +227,7 @@ async function runInSandbox(input: DesignerInput, before: string, main: Readonly
   const { root, request } = input;
   const config = readLoopConfig((await nodeFs.readText(join(root, ".factory", "project.yaml"))) ?? "");
   const branch = `fx/${request}/designer`;
-  const excludeOriginal = await readExclude(root);
+  const excludeOriginal = await readKeptExclude(root);
   const worktree = join(dirname(root), `${basename(root)}.worktrees`, `${request}-designer`);
   try {
     await removeWorktree(root, worktree, branch);

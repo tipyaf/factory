@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { declaredActor } from "../gate/override.ts";
@@ -13,7 +13,7 @@ import type { Problem } from "../spec/read.ts";
 import { checkStorySource } from "../spec/story.ts";
 import { appendRecord, GATES_FILE, parseJsonLines, type GateRecord } from "../state/records.ts";
 import { appendStep, readSteps, STEPS_FILE } from "../state/steps.ts";
-import { amendAccepted, amendBranchMerged, type AmendStep, amendedFiles, amendTargets, checkAmendInput, notesOnly, amendSteps, supersededReviews, verifierTargets, type AmendStory } from "../story/amend.ts";
+import { amendAccepted, amendBranchMerged, type AmendStep, amendedFiles, amendTargets, checkAmendInput, notesOnly, amendSteps, supersededReviews, verifierTargets, withRecords, type AmendStory } from "../story/amend.ts";
 import { readLoopConfig } from "../story/config.ts";
 import { readContents, stateSecrets, writeBlob } from "./state-commit.ts";
 import { changedFiles } from "./worktree.ts";
@@ -207,34 +207,20 @@ export async function amendSpec(input: AmendInput): Promise<AmendOutcome> {
 
   const by = (await git(["config", "user.name"], root)).stdout.trim();
   const at = new Date().toISOString();
-  const recordsPath = join(root, AMENDMENTS_FILE);
-  const before = await nodeFs.readText(recordsPath);
-  const stepsPath = join(root, STEPS_FILE);
-  const stepsBefore = await nodeFs.readText(stepsPath);
   const level = await projectLevel(root);
-  await appendRecord(recordsPath, { at, level, target, by: by === "" ? "unknown" : by, actor: declared.actor, reason: reason.trim(), files, regated: targets, ...(design ? { design: true } : {}), ...(architecture ? { architecture: true } : {}), ...(breakdown ? { breakdown: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) });
+  const amendment = { at, level, target, by: by === "" ? "unknown" : by, actor: declared.actor, reason: reason.trim(), files, regated: targets, ...(design ? { design: true } : {}), ...(architecture ? { architecture: true } : {}), ...(breakdown ? { breakdown: true } : {}), ...(verifierSkipped.length === 0 ? {} : { verifier_skipped: verifierSkipped }) };
   const records = supersededReviews({ steps: await readSteps(root), targets, reason, at, level });
-  const restore = async (): Promise<void> => {
-    if (before === undefined) await rm(recordsPath, { force: true });
-    else await writeFile(recordsPath, before);
-    if (stepsBefore === undefined) await rm(stepsPath, { force: true });
-    else await writeFile(stepsPath, stepsBefore);
-  };
-  try {
-    for (const record of records) await appendStep(root, record);
-    const state = await readdir(join(root, ".factory", "state")).catch(() => []);
-    const paths = [...files, ...state.filter((name) => name.endsWith(".jsonl")).map((name) => `.factory/state/${name}`)];
-    const contents = await readContents(root, paths);
-    const secrets = await stateSecrets(root, await branchTip(root, destination, mainBranch), paths, contents);
-    if (secrets.length > 0) {
-      await restore();
-      return { ok: false, problems: secrets, gates, files, regated: targets, design, architecture, breakdown, superseded: [], verifierSkipped: [] };
-    }
-    await commitAmendment(root, destination, target, mainBranch, contents);
-  } catch (error) {
-    await restore();
-    throw error;
-  }
+  const state = await readdir(join(root, ".factory", "state")).catch(() => []);
+  const stateFiles = state.filter((name) => name.endsWith(".jsonl")).map((name) => `.factory/state/${name}`);
+  const paths = [...new Set([...files, ...stateFiles, AMENDMENTS_FILE, ...(records.length > 0 ? [STEPS_FILE] : [])])];
+  const contents = await readContents(root, paths);
+  contents.set(AMENDMENTS_FILE, withRecords(contents.get(AMENDMENTS_FILE), [amendment]));
+  if (records.length > 0) contents.set(STEPS_FILE, withRecords(contents.get(STEPS_FILE), records));
+  const secrets = await stateSecrets(root, await branchTip(root, destination, mainBranch), paths, contents);
+  if (secrets.length > 0) return { ok: false, problems: secrets, gates, files, regated: targets, design, architecture, breakdown, superseded: [], verifierSkipped: [] };
+  await commitAmendment(root, destination, target, mainBranch, contents);
+  await appendRecord(join(root, AMENDMENTS_FILE), amendment);
+  for (const record of records) await appendStep(root, record);
   return { ok: true, problems, gates, files, regated: targets, design, architecture, breakdown, superseded: records.map((record) => record.target), verifierSkipped };
 }
 

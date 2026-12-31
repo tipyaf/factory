@@ -83,9 +83,11 @@ No icon set yet: the first version uses text labels everywhere. When icons are a
 
 ## Using this system
 
+Since 2026-12-30, [ADR-0075](../decisions/ADR-0075-component-library.md) says what the library holds and that a screen uses only its pieces. Lot 4.3 brings this page and the component guidelines up to date with it.
+
 - Tokens are CSS custom properties named after the tokens (`var(--surface-panel)`, `var(--space-3)`); switch theme with `data-theme="dark"` on the root.
 - `components/components.css` (in the artifact copy: `components/bundle.css`) holds the component classes, prefixed `fx-`. Each component's README says its markup and states.
-- The factory's own UI acceptance (ADR-0015) checks that screens use only these tokens and classes, at 390, 1024 and 1440px.
+- The factory's own UI acceptance (ADR-0015) checks that screens use only these tokens and classes, at 390, 768, 1024 and 1440px.
 
 ## Known gaps (next versions)
 

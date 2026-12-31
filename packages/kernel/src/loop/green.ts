@@ -7,7 +7,7 @@ import { infraDefect, runAgentWithRetry, usagePause } from "./agent.ts";
 import { problem } from "../spec/common.ts";
 import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
-import { checkProblems, greenPrompt, greenWritablePaths, problemLines, ruleCommand, storyTestsPass, type CheckResult } from "../story/green.ts";
+import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
 import { isUnder } from "../story/red.ts";
 import { recordMessage } from "../story/adopt.ts";
@@ -21,14 +21,16 @@ import { checkIntegrity, protectTests, runOnStoryBranch } from "./integrity.ts";
 import { replayOnReviewedTests } from "./review.ts";
 import { lintable, lintFiles, loadPlaybook } from "./red.ts";
 import { commitRecorded } from "./committing.ts";
+import { checkIdentity } from "./check-identity.ts";
+import { forgetChecks, forgetRed, keepChecks, keptRed } from "./check-memo.ts";
+import { keptRedOutput, unchangedIdentity } from "../story/check-identity.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside, takeHandoff } from "./inside.ts";
 import type { Clock, StepOutcome } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { componentImports, impactedTestFiles, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
+import { componentImports, impactedSelection, namedTestRunners, profileChecks, runStoryTests, storyChangedFiles, storyDiff, storyTestPaths, storyTestSources } from "./story-tests.ts";
 import { restoreOutOfScope, takeSnapshot } from "./scope.ts";
 import { commitAll } from "./worktree.ts";
-import { isHostTest } from "../story/host-tests.ts";
 import { runSandboxed } from "./sandboxed.ts";
 import { exists } from "./util.ts";
 import { handleQuestion, QUESTION_FILE, readAnswers } from "./question.ts";
@@ -37,24 +39,42 @@ import { promptTemplates } from "./prompt-templates.ts";
 const DISPUTE_FILE = ".fx/dispute.yaml";
 const MAX_DISPUTES = 2;
 
-/** The check of one test run: refused commands and what the run hides fail it; the latter's lines end the output. */
+/**
+ * The check of one test run: refused commands and what the run hides fail it; the latter's lines end the output.
+ * The skipped impacted tests are named before them.
+ */
 function testsCheck(name: string, passed: boolean, files: readonly string[], run: Awaited<ReturnType<typeof runStoryTests>>, impacted: boolean): CheckResult {
   const hidden = testRunProblems({ files, results: run.results, runs: run.runs, impacted });
-  const output = hidden.length === 0 ? run.output : `${run.output.trimEnd()}\n${problemLines(hidden)}`;
-  return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden] };
+  const skipped = impacted ? skippedTestLines(run.results) : [];
+  const added = [...skipped, ...(hidden.length === 0 ? [] : [problemLines(hidden)])];
+  const output = added.length === 0 ? run.output : `${run.output.trimEnd()}\n${added.join("\n")}`;
+  return { name, ok: passed && run.refused.length === 0 && hidden.length === 0, output, problems: [...run.refused, ...hidden], ...(skipped.length === 0 ? {} : { skipped }) };
+}
+
+/** `checkWorktree`, keeping the results of a complete pass that changed nothing. */
+export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
+  const worktree = context.names.worktree;
+  forgetChecks(worktree);
+  // A check that lists the tracked files sees the same names before the kernel's commit and after it.
+  await gitOk(["add", "--all", "--intent-to-add"], worktree);
+  const before = await checkIdentity(context);
+  const checks = await checkWorktree(context);
+  const identity = unchangedIdentity(before, await checkIdentity(context));
+  if (identity !== undefined && checks.every((check) => check.ok)) keepChecks(worktree, { checkedAt: new Date().toISOString(), identity, checks });
+  return checks;
 }
 
 /** Story tests, the profile rules, forbidden patterns and source folders, on the worktree as it is. */
-export async function runChecks(context: StoryContext): Promise<CheckResult[]> {
+async function checkWorktree(context: StoryContext): Promise<CheckResult[]> {
   const worktree = context.names.worktree;
   const testPaths = await storyTestPaths(context, worktree);
   const tests = await runStoryTests(context, worktree, testPaths);
   const checks: CheckResult[] = [testsCheck("story tests", storyTestsPass(tests.results), testPaths, tests, false)];
   const changed = [...new Set(await storyChangedFiles(context, worktree))].sort();
   const storyPaths = await storyTestPaths(context, worktree);
-  const impacted = (await impactedTestFiles(context.componentPath, worktree, changed)).filter((path) => !storyPaths.includes(path) && !isHostTest(path, context.componentPath));
+  const impacted = await impactedSelection(context.componentPath, worktree, changed, storyPaths);
   const impactedRun = await runStoryTests(context, worktree, impacted);
-  checks.push(testsCheck("impacted tests", impacted.length === 0 || storyTestsPass(impactedRun.results), impacted, impactedRun, true));
+  checks.push(testsCheck("impacted tests", impacted.length === 0 || impactedTestsPass(impactedRun.results), impacted, impactedRun, true));
   const profile = await profileChecks(context);
   for (const rule of profile.rules) {
     const run = await runSandboxed("sh", ["-c", ruleCommand(rule.check, changed)], worktree, { root: context.root });
@@ -77,6 +97,14 @@ export interface DeveloperOptions {
   readonly findings?: readonly ClassifiedFinding[];
   /** Findings whose proofs must succeed after the commit, or the commit is taken back and the run counts as failed. */
   readonly proofs?: readonly ClassifiedFinding[];
+}
+
+/** The output of the kept red run, when it still holds; the kept run is used at most once. */
+async function takeRedOutput(context: StoryContext, testPaths: readonly string[]): Promise<string | undefined> {
+  const kept = keptRed(context.names.worktree);
+  if (kept === undefined) return undefined;
+  forgetRed(context.names.worktree);
+  return keptRedOutput(kept, testPaths, await checkIdentity(context));
 }
 
 /** Runs the developer until the checks pass, at most `max_green_runs` times (REQ-004/S-5). */
@@ -105,9 +133,13 @@ export async function developerStep(context: StoryContext, clock: Clock, options
   const rules = await Promise.all(context.rules.map(async (id) => ({ id, text: (await nodeFs.readText(join(root, ".factory", "rules", `${id}.md`))) ?? "" })));
   const developer = await loadPlaybook("developer", context.agents["developer"]);
   if (!developer.ok) return { ok: false, problems: [...developer.problems] };
-  const failing = await runStoryTests(context, worktree, await storyTestPaths(context, worktree));
-  if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
-  const failingTests = failing.output;
+  const testPaths = await storyTestPaths(context, worktree);
+  let failingTests = options.step === "green" ? await takeRedOutput(context, testPaths) : undefined;
+  if (failingTests === undefined) {
+    const failing = await runStoryTests(context, worktree, testPaths);
+    if (failing.refused.length > 0) return { ok: false, problems: failing.refused };
+    failingTests = failing.output;
+  }
   const paths = { ...(await protectTests(context)), writablePaths: developerWritablePaths(context) };
   const runners = await namedTestRunners(context);
   const latest = (await readSteps(root)).findLast((record) => record.target === target && (record.step === "dispute" || record.step === "ruling"));
@@ -132,11 +164,13 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     if (asked.stop !== undefined) return { ok: false, problems: asked.stop };
     const disputed = await handleDispute(context, clock);
     if (disputed.outcome !== undefined) return disputed.outcome;
+    const checks = await runChecks(context);
+    const skipped = skippedOf(checks);
     failures = [
       ...(outside.length === 0 ? [] : [{ name: "writable paths", ok: false, output: outside.map((path) => `${path} is outside the writable paths and was restored`).join("\n") }]),
       ...(asked.invalid === undefined ? [] : [{ name: "question file", ok: false, output: problemLines(asked.invalid) }]),
       ...(disputed.failures ?? []),
-      ...(await runChecks(context)).filter((check) => !check.ok),
+      ...checks.filter((check) => !check.ok),
     ];
     let sourceLinted = false;
     if (options.step === "green" && asked.invalid === undefined && disputed.failures === undefined) {
@@ -147,7 +181,7 @@ export async function developerStep(context: StoryContext, clock: Clock, options
     const stopped = sourceLinted || disputed.failures !== undefined ? undefined : await reachStop(context, clock, failures, paths.writablePaths);
     if (stopped !== undefined) return stopped;
     if (failures.length === 0) {
-      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green" });
+      if (options.step === "green") await commitRecorded(context, clock, recordMessage(options.subject, {}), { of: "green", ...skippedField(skipped) });
       else await commitAll(worktree, options.subject);
       const replays = options.proofs === undefined ? [] : await replayOnReviewedTests(options.proofs, context);
       const open = options.proofs === undefined ? [] : openProofs(options.proofs, replays);
@@ -161,8 +195,9 @@ export async function developerStep(context: StoryContext, clock: Clock, options
         failures = [{ name: "review proofs", ok: false, output: lines.join("\n") }];
         continue;
       }
-      await appendStep(root, { at: clock(), level: config.level, target, step: options.step });
-      return { ok: true, detail: `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}` };
+      await appendStep(root, { at: clock(), level: config.level, target, step: options.step, ...skippedField(skipped) });
+      const committed = `${options.step === "green" ? "green" : "fix"} committed after ${String(attempt)} run${attempt === 1 ? "" : "s"}`;
+      return { ok: true, detail: withSkipped(committed, skipped) };
     }
   }
   const problems = checkProblems(failures);

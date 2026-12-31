@@ -35,6 +35,8 @@ interface Running {
   readonly request: string | null;
   readonly exclusive: boolean;
   readonly label?: string;
+  /** The stage of the command, as the scheduler names it. */
+  readonly stage?: ScheduleStage;
 }
 
 function unitOf(request: string, stage: ScheduleStage): Unit {
@@ -301,6 +303,28 @@ describe("planTick: two requests in flight on the same file", () => {
     const three = tick({ ceiling: 3, requests: [inFlight("REQ-003"), inFlight("REQ-001"), inFlight("REQ-002")] });
     expect(started(three)).toEqual(["REQ-003"]);
     for (const id of ["REQ-001", "REQ-002"]) expect(said(three, id), id).toContain("overlap REQ-003 (src/a.ts)");
+  });
+});
+
+describe("planTick: the stage of the command that runs", () => {
+  it("REQ-083/S-3/AC-4 a design, breakdown, architecture or specs command holds no build by its files; any other command, or a request in flight, does", () => {
+    const beside = (stage: ScheduleStage | undefined, inFlight = false): SchedulePlan =>
+      tick({
+        ceiling: 4,
+        requests: [ready("REQ-001", "breakdown", { footprint: UNKNOWN, inFlight }), ready("REQ-002", "build", { footprint: known("src/a.ts") })],
+        running: [{ request: "REQ-001", exclusive: false, ...(stage === undefined ? {} : { stage }) }],
+      });
+    for (const stage of ["design", "breakdown", "architecture", "specs"] as const) {
+      const plan = beside(stage);
+      expect(said(plan, "REQ-001"), stage).toEqual(["running"]);
+      expect(said(plan, "REQ-002"), stage).toEqual([]);
+      expect(started(plan), stage).toEqual(["REQ-002"]);
+    }
+    const holding = { build: beside("build"), acceptance: beside("acceptance"), pr: beside("pr"), "no stage": beside(undefined), "specs, in flight": beside("specs", true) };
+    for (const [what, plan] of Object.entries(holding)) {
+      expect(said(plan, "REQ-002"), what).toEqual(["overlap REQ-001 (unknown)"]);
+      expect(plan.start, what).toEqual([]);
+    }
   });
 });
 

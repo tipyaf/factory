@@ -80,7 +80,7 @@ describe("REQ-032/S-6 a session that is not interactive, aborted or out of turns
       expect(await designGates(repo.root)).toEqual([]);
       expect(await steps(repo.root, "design_gated")).toEqual([]);
     });
-  }, 300_000);
+  });
 
   it("REQ-032/S-6/AC-3 out of turns with a question open gates nothing, and the next session asks the open question before its first turn", async () => {
     await withSessionRepo(async (repo) => {
@@ -141,5 +141,5 @@ describe("REQ-032/S-6 a session that is not interactive, aborted or out of turns
       expect(await designGates(repo.root)).toEqual([]);
       expect(await steps(repo.root, "design_gated")).toEqual([]);
     });
-  }, 300_000);
+  });
 });

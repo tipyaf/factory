@@ -105,7 +105,7 @@ describe("REQ-030/S-7 fx spec write follows the plan", () => {
       expect(prompts).toHaveLength(1);
       expect(prompts[0]).toContain(CITING_PLAN.trim());
     });
-  }, 120_000);
+  });
 
   it("REQ-030/S-7/AC-4 a story predicting a file the plan does not list is refused and nothing is copied", async () => {
     await withSpecRepo(async (repo) => {
@@ -125,7 +125,7 @@ describe("REQ-030/S-7 fx spec write follows the plan", () => {
       expect(header).toBeLessThan(line?.index ?? -1);
       expect(await readdir(join(repo.root, REQ, "stories"))).toEqual([]);
     });
-  }, 120_000);
+  });
 
   it("REQ-030/S-7/AC-4 a plan with no passing architecture gate is refused before the spec writer runs", async () => {
     await withSpecRepo(async (repo) => {
@@ -138,5 +138,5 @@ describe("REQ-030/S-7 fx spec write follows the plan", () => {
       expect(await exists(repo.worktree)).toBe(false);
       expect(await exists(join(repo.parent, "demo.worktrees"))).toBe(false);
     });
-  }, 120_000);
+  });
 });

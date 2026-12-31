@@ -137,13 +137,17 @@ async function writeFiles(root: string, files: Readonly<Record<string, string>>)
   }
 }
 
+/** How the runners of the stack profile start Vitest, and how those of the fixtures do: without `pnpm`, each run starts seconds sooner. */
+export const PNPM_RUNNER = "pnpm vitest run";
+export const NODE_RUNNER = "node node_modules/vitest/vitest.mjs run";
+
 /**
  * Drops the `test_checks` and `install` keys, and their indented entries, from a stack profile: the
  * factory's own test checks need its `scripts/` folder, and its install needs a lockfile, which a
  * fixture project does not have. A rule that runs the kernel of the worktree (SEC-001) stays, and runs
- * the kernel of this checkout.
+ * the kernel of this checkout. The `unit` and `integration` runners start Vitest with `runner`; `PNPM_RUNNER` keeps the profile's own.
  */
-export function withoutTestChecks(profile: string): string {
+export function withoutTestChecks(profile: string, runner = NODE_RUNNER): string {
   const lines = profile.split("\n");
   const kept: string[] = [];
   let dropping = false;
@@ -153,7 +157,11 @@ export function withoutTestChecks(profile: string): string {
     if (!dropping) kept.push(line);
   }
   // The small project has its own `lint` script, and not the scripts of this repository.
-  return kept.join("\n").replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`).replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint");
+  return kept
+    .join("\n")
+    .replaceAll("node packages/kernel/", `node ${repoRoot}/packages/kernel/`)
+    .replaceAll("node scripts/lint-changed.ts {changed}", "pnpm lint")
+    .replaceAll(PNPM_RUNNER, runner);
 }
 
 /**
@@ -219,6 +227,8 @@ export async function appendLine(root: string, file: string, record: Readonly<Re
 
 export const FIXTURES = join(repoRoot, "packages", "kernel", "test", "fixtures", "claude-code");
 export const SUCCESS_OUTPUT = join(FIXTURES, "success-2.1.307.jsonl");
+/** A run that dies before its result event, whatever it wrote before. */
+export const CUT = { exit: 1, output: join(FIXTURES, "success-2.1.307-cut.jsonl") } as const;
 
 /** The start of a test file that leaves a folder whose file nobody can remove where the test runner keeps its files. */
 export const LOCK_RUNNER_FOLDER = [
@@ -268,8 +278,12 @@ export interface FakeRun {
   readonly append?: Readonly<Record<string, string>>;
   /** Absolute path of a folder whose `mode` and entry `names` are logged, with `inspected`, as soon as the run starts. */
   readonly inspect?: string;
+  /** Files whose text is logged, with `read`, as soon as the run starts, by path in the working folder. */
+  readonly read?: readonly string[];
   /** Name of a folder of mode 0000, with a file in it, left under `CLAUDE_CODE_TMPDIR`: clean it with `removeSessionFolders`. */
   readonly closedFolder?: string;
+  /** Absolute path of a file: after its changes, the run waits until it exists before it prints and exits. */
+  readonly until?: string;
 }
 
 export interface StreamLine {

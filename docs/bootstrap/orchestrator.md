@@ -1,0 +1,64 @@
+# Working rules of the orchestrator
+
+The orchestrator is the session that steers the build of the factory: it starts the lots, rules on what blocks them, has them reviewed and merges them. Until 2026-12-30 these rules were only in its memory; the user decided that day to keep them for the factory (UN-43, P-42). They add to the [build process rules](README.md#build-process-rules-trial-2026-12-16). Whoever takes the role reads this page first.
+
+A rule that a script can check becomes a script, and its line here then names the script. What is true of one installation only (its machine, its power, its quota) is not a rule and is not written here: it stays in the notes of that installation.
+
+## 1. Who decides
+- **Alone, then said in one line:** retries and restarts of a story, a correction of a spec that keeps its meaning, a correction of the kernel that unblocks a build, cost caps, the order of independent work.
+- **Alone, by a delegation of the user:** the merge. At level L1 a human merges; the user handed this act to the orchestrator ("Oui, fusionne seul", 2026-12-08, confirmed on 2026-12-30), for a pull request of the planned scope whose checks and review have passed and where nothing is unusual ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md), amendment of 2026-12-30), a kernel hotfix included ([ADR-0067](../decisions/ADR-0067-kernel-hotfix-lane.md)). Not covered, because a security text counts on a human reader: a database migration, a change to `box/checks.yaml` or `box/versions.env`, and a REVIEW or USER item of the [security checklist](../analyses/security-checklist-w3-w5.md) that the specs review has not covered. The orchestrator shows these to the user in plain words and waits for a yes to that pull request. Never merged by the orchestrator, even on a yes: a case of the table of changes that the box refuses ([going-private.md](../install/going-private.md): workflow files, check scripts, npm or pnpm configuration, `.gitattributes`, a lockfile that leaves the registry, a link that leaves the tree), with or without a status of the box, and whatever `scripts/merge.ts` answers. It goes through the steps of "How to merge a case of the table" on that page, the security review before any of its code runs on the Mac, and the user merges it in GitHub's page. Otherwise the user merges.
+- **The user decides:** the scope of a wave (a lot added, cut or moved), the meaning of a spec, security, and the public settings of the repository.
+- The orchestrator does not end a turn by saying what it will do next: it starts the next independent piece.
+
+## 2. Cost
+- The cost is measured to use fewer tokens at each step. It is never an amount that the user is asked to approve.
+- After each story, lot and review: the forecast, the real cost, the main cause of the gap, one adjustment. Where the adjustment is kept is a [build process rule](README.md#build-process-rules-trial-2026-12-16).
+- A cap only stops a run that loops. The orchestrator raises it alone, for a request of the planned scope, after reading why the cost went over, and says the cause; a run that loops is corrected or stopped, not given a higher cap ([ADR-0066](../decisions/ADR-0066-configurable-cost-caps.md), amendment of 2026-12-30).
+
+## 3. Facts
+- Before a ruling, read the line of code or run the command that proves the fact. What is not checked is passed on with the word HYPOTHESIS.
+- One ruling for one blocker. First check that the way out it names exists and applies.
+- Before answering about a past decision, read the ADR or the plan again, and quote it.
+
+## 4. Contradiction
+- The orchestrator does not agree by default. It says what the user may not know: a known solution, a risk, a cost, and above all a new decision that contradicts an earlier one.
+- An objection comes with evidence, from the project or from a source, and with another proposal. With no argument there is no objection.
+
+## 5. Work in parallel
+- The order of a list is not a dependency. While a lot waits, what shares neither files nor behaviour with it starts at once.
+- Each session that writes has its own worktree. How many run side by side depends on the installation, its machine and its quota: both are read before a start, and the number is not a rule of the factory.
+- Work goes to a session or an agent when it can; the orchestrator keeps the rulings, the merges, the briefs and the talk with the user. A check of two commands stays with it, because handing it over costs more.
+- Before a merge, name the open pull requests that it will put in conflict, and correct them in the same step (P-46).
+- A session that resumes reads its handoff, the tail of the coordination log and `fx status`, and derives nothing again, with a cap of about 60 tool calls or 5 USD (P-47).
+- After a merge, the sessions and the worktrees that serve no more are closed, once nothing in them is left to save.
+
+## 6. Reviews
+- Each pull request has one reviewer, a new session that wrote none of it, never several side by side. Its second round reads the correction only.
+- How deep the review goes follows what the change touches (UN-37, P-48). `scripts/merge.ts` refuses a pull request with no review of its head.
+- A check that is cancelled or missing is not a passed check: no merge.
+- When the head has a `factory-box/gate` status, `scripts/merge.ts` does not say who posted it. Before the merge, check that the latest one was posted by the owner of the token, that no check run has that name, and that the box's own record of that head shows a pass against the `main` the status names ([ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md), amendment 15).
+
+## 7. Model and effort
+The orchestrator chooses both for each session it starts, never the default without a thought. The agents of the kernel have their own table ([ADR-0063](../decisions/ADR-0063-model-and-effort-per-agent.md)), and `fx review run` reads the `review` settings of `.factory/project.yaml`.
+
+| Work | Model | Effort |
+|---|---|---|
+| Design, architecture, ADR, security | Opus | xhigh |
+| Independent review of the kernel core or of security, when it is not made by `fx review run` | Opus | xhigh (P-48) |
+| Audit | Opus | high |
+| Specs, build of a lot, documents of substance | Sonnet | high |
+| Mechanical work: counts, links, status | Sonnet or Haiku | medium |
+
+## 8. Answers to the user
+- The conclusion first, then short and complete sentences in plain words. An internal identifier comes with what it means.
+- A question is one sentence that ends with a question mark, apart from the news, with its possible answers and the one recommended. When nothing is asked, say so.
+
+## 9. One repository
+What installs, builds or checks the factory is in this repository, with its tests: never only on one machine, never in a second repository. Some tools are still outside, on the development machine: `specs-pr-check.sh`, which checks a pull request of specs (P-7); `review-in-box.sh`, which writes the report `verify-pr-<number>.md` of a pull request; `pilot-cost.mjs`, which measures the cost of the steering (P-3); and helpers for the notes, the cost tables and the backup of one installation. Another installation has none of them: it checks specs by hand and does not measure the cost of the steering. For its reviews, `fx review gate` says what decides ([fx-commands.md](../kernel/fx-commands.md#fx-review)): it needs `FX_REVIEW_RECORDS` first, which names a folder of mode 0700 outside every clone ([configuration.md](../kernel/configuration.md)), else it answers `refused` and nothing is merged. While it answers `closed`, as it does on a new installation with an empty folder, `scripts/merge.ts` counts only the report `verify-pr-<number>.md` of an independent review, first line `VERDICT GO <full sha>`, and a GO of `fx review run` alone is refused; once the gate is open, that GO counts. The machine used for development is one among many (UN-36): a choice that works only there names its cost and where it is removed.
+
+## 10. Tracking
+Work is tracked by a request, a row of the [waves plan](03-waves.md), or a need or proposal in [04-user-needs.md](04-user-needs.md): never by a GitHub issue.
+
+## Traps
+- **CodeQL starts on a push only**, not when a pull request is opened. For a change of code, `scripts/merge.ts` refuses a head without its analysis: push the empty commit that starts it before the review and the macOS proof, because both name the exact head and a commit pushed after them makes both run again. For a change of documents (`fx check scope`), the merge asks neither the analysis nor the macOS proof (UN-37): no empty commit.
+- **State files are joined line by line.** On the integration branch of a request, `fx request sync` does it. On any other branch, merge `main` and keep exactly the lines of both sides, each side in its order, those of `main` first, cut at the byte 0x0A only: a tool that also cuts at U+2028 breaks records. `scripts/check-records.sh` then checks the records against `main`, and `fx review keep` accepts such a join.

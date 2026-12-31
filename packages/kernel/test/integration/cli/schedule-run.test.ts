@@ -10,7 +10,7 @@ import { DARWIN, exists, LEASE, leaseText, makeSchedulerFolder, modeOf, writeDat
 import { leavingTransport, MERGE, onCall, refsOf, scriptedGit, SYNC_FOLDER, textsOf, withOrigin } from "../../support/origin-repo.ts";
 import { onlyGit } from "../../support/failing-git.ts";
 import { removeRiskHome, makeRiskHome, riskEnv } from "../../support/risk-home.ts";
-import { age, CHILDREN, fakePorts, GATES, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
+import { age, CHILDREN, fakePorts, GATES, iso, requestOf, RUNS, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
 import { put, stepLine, text } from "../../support/schedule-state.ts";
 import { QUESTIONS } from "../../support/screen-question.ts";
 import { NO_PROBE_LINE, passingAfterAnswer, plans, REFUSAL_REASON, SECURITY_LINE, withNewBug } from "../../support/new-request.ts";
@@ -433,8 +433,21 @@ describe("fx schedule run after an amendment record disappeared", () => {
   });
 });
 
+/**
+ * Moves every record of the run back by two minutes, and forgets the lines the scheduler saw: the next `fx schedule run` defers nothing.
+ * All the files together: the records keep their order in time, which tells what an answer or an amendment followed.
+ */
+async function backdate(root: string): Promise<void> {
+  await rm(join(root, SEEN));
+  for (const path of [GATES, STEPS, RUNS, QUESTIONS, AMENDMENTS]) {
+    const records = await jsonLines(root, path);
+    if (records.length === 0) continue;
+    await put(root, path, records.map((record) => JSON.stringify({ ...record, at: iso(Date.parse(String(record["at"])) - 120_000) })).join("\n") + "\n");
+  }
+}
+
 describe("fx schedule run on a request made by fx request new", () => {
-  it("REQ-076/S-2/AC-5 a W3 bug passes its specs gate with the two lines of the spec writer and no hand edit", { timeout: 120_000 }, async () => {
+  it("REQ-076/S-2/AC-5 a W3 bug passes its specs gate with the two lines of the spec writer and no hand edit", async () => {
     await withNewBug(async ({ root, id, requestPath, fake }) => {
       const main = await git(["rev-parse", "main"], root);
 
@@ -460,7 +473,7 @@ describe("fx schedule run on a request made by fx request new", () => {
     });
   });
 
-  it("REQ-076/S-3/AC-4 a W3 bug refused before and by the verifier passes its specs gate with no hand edit", { timeout: 180_000 }, async () => {
+  it("REQ-076/S-3/AC-4 a W3 bug refused before and by the verifier passes its specs gate with no hand edit", async () => {
     await withNewBug(
       async ({ root, id, requestPath, fake }) => {
         const main = await git(["rev-parse", "main"], root);
@@ -489,7 +502,7 @@ describe("fx schedule run on a request made by fx request new", () => {
     );
   });
 
-  it("REQ-076/S-4/AC-4 what two rounds do not correct waits for an answer, and the next run goes on with it", { timeout: 300_000 }, async () => {
+  it("REQ-076/S-4/AC-4 what two rounds do not correct waits for an answer, and the next run goes on with it", async () => {
     await withNewBug(
       async (bug) => {
         const { root, id, fake } = bug;
@@ -520,7 +533,9 @@ describe("fx schedule run on a request made by fx request new", () => {
         const answered = await fx(["question", "answer", "Q-1", "--text", answer], root);
         expect(answered.code, output(answered)).toBe(0);
         const passing = await passingAfterAnswer(bug);
+        await backdate(root);
         const second = await scheduleRun(root, ["--json", "--max-starts", "1"], passing.env);
+        expect(output(second)).not.toMatch(/^deferred /m);
 
         const after = (await jsonLines(root, STEPS)).slice(before.length);
         const again = after.filter((record) => record["step"] === "schedule_ended");
@@ -538,7 +553,7 @@ describe("fx schedule run on a request made by fx request new", () => {
     );
   });
 
-  it("REQ-076/S-5/AC-5 after the answer the longer Need is judged once and the planner reads it, with no resume", { timeout: 180_000 }, async () => {
+  it("REQ-076/S-5/AC-5 after the answer the longer Need is judged once and the planner reads it, with no resume", async () => {
     await withNewBug(
       async ({ root, id, requestPath }) => {
         const breakdown = ["spec", "breakdown", id, "--ask"];
@@ -561,7 +576,9 @@ describe("fx schedule run on a request made by fx request new", () => {
         expect(answered.code, output(answered)).toBe(0);
         expect(lines(await text(root, requestPath))).toContain(answer);
         const passing = await fakeClaude(join(root, "..", "fake-passing"), [judges(["need-described"]), plans(id), judges(["stories-sized", "mapping-faithful"])]);
+        await backdate(root);
         const second = await scheduleRun(root, ["--json", "--max-starts", "1"], passing.env);
+        expect(output(second)).not.toMatch(/^deferred /m);
 
         const steps = await jsonLines(root, STEPS);
         expect(endedIn(steps.slice(before.length)), output(second)).toEqual([[breakdown, "done"]]);

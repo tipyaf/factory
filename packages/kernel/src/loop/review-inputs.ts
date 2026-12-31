@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { treeEntries } from "../check/box-kernel.ts";
 import { parseRawDiff } from "../check/check-scope.ts";
-import { coverNext, type Cover, type FourTexts } from "../check/review-round.ts";
+import { coverNext, reviewKind, type Cover, type FourTexts } from "../check/review-round.ts";
 import type { Since } from "../check/review-proof.ts";
 import { conform, type Answers, type BrokenRecord, type Envelope, type Replay, type ReviewFile, type ReviewRecord } from "../check/review-shape.ts";
 import { isStory, renderPrompt, reviewFiles, startReview, testTargets, type Versions } from "../check/review-subject.ts";
 import { recordFaults } from "../check/review-verdict.ts";
+import { diffText, isBinaryName, plainDiff } from "../git/text-diff.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { objects, readScope } from "./check-scope.ts";
@@ -66,20 +67,17 @@ export async function blobText(root: string, commit: string, path: string, encod
   return blob.stdout;
 }
 
-/** The diff of `paths`, the same bytes whatever the settings of the machine and the attributes of the change. */
+/** The diff of `paths`, the same bytes whatever the settings of the machine and the attributes of the change; no text is taken for a binary file. */
 export async function changeDiff(root: string, base: string, head: string, paths: readonly string[], attributes = base, encoding?: BufferEncoding): Promise<string> {
-  if (paths.length === 0) return "";
-  const result = await objects(
-    [
-      `--attr-source=${attributes}`, "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-renames", "--no-relative", "--no-color",
-      "--no-ext-diff", "--no-textconv", "--full-index", "--unified=3", "--inter-hunk-context=0", "--diff-algorithm=myers",
-      "--indent-heuristic", "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", ...paths.map((path) => `:(top,literal)${path}`),
-    ],
-    root,
-    encoding,
-  );
-  if (result.code !== 0) throw new Error(`cannot read the diff: ${result.stderr.trim()}`);
-  return result.stdout;
+  const read = async (options: readonly string[], files: readonly string[]): Promise<string> => {
+    if (files.length === 0) return "";
+    const fixed = [
+      ...options, "--no-renames", "--full-index", "--unified=3", "--inter-hunk-context=0", "--diff-algorithm=myers",
+      "--indent-heuristic", "--ignore-submodules=none", base, head, "--", ...files.map((path) => `:(top,literal)${path}`),
+    ];
+    return diffText(await objects(plainDiff(attributes, fixed), root, encoding));
+  };
+  return (await read(["--text"], paths.filter((path) => !isBinaryName(path)))) + (await read([], paths.filter(isBinaryName)));
 }
 
 function factsProblems(schema: unknown, text: string): readonly Problem[] {
@@ -235,7 +233,7 @@ export async function buildReview(input: BuildInput): Promise<ReviewInputs | Ref
     records_broken: broken,
     text_sha256: sha256(text),
     schema_sha256: sha256(schemaText),
-    review_kind: changed.some((file) => file.kind === "code") ? "code" : "documents",
+    review_kind: reviewKind(changed),
     facts_sha256: sha256(facts),
     description_sha256: sha256(description),
     answers_sha256: answers === undefined ? null : sha256(answers),

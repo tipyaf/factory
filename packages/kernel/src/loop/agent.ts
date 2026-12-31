@@ -30,10 +30,22 @@ export async function usagePause(context: { readonly root: string; readonly targ
   return [problem("USAGE_LIMIT", `the usage limit refused the run; the story is paused until ${until}`, 1)];
 }
 
+/** The problem of a run that did not end on a successful result, else none. What such a run wrote is no answer: it may have been cut before it was done. */
+export function unfinishedRun(run: AgentResult): Problem[] {
+  if (!run.ok || run.status === "success") return [];
+  return [problem("ENGINE_FAILED", `the engine failed: exit code ${String(run.exitCode)}, status ${run.status}`, 1)];
+}
+
+/** Why a verifier run gave nothing to read, with the call that failed in it: a run can end on a success after a refused write. */
+export function noVerdict(run: AgentResult): string {
+  const call = run.ok ? run.output.failedCall : undefined;
+  return `the verifier wrote no verdict${call === undefined ? "" : `; its last failed call: ${call.tool}${call.reason === undefined ? "" : ` (${call.reason})`}`}`;
+}
+
 /** The problems of a run that ended on an infrastructure failure, else none; a defect is appended for them. */
 export async function infraDefect(context: StoryContext, clock: Clock, run: AgentResult): Promise<Problem[]> {
   if (!run.ok || run.output.usageLimit !== null || !isInfraFailure(run)) return [];
-  const problems = [problem("ENGINE_FAILED", `the engine failed: exit code ${String(run.exitCode)}, status ${run.status}`, 1)];
+  const problems = unfinishedRun(run);
   await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "defect", kind: "infrastructure", problems: problems.map((item) => recorded(item)) });
   return problems;
 }

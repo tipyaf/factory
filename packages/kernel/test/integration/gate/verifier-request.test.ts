@@ -2,11 +2,13 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { GITHUB_SECRET } from "../../support/fake-secrets.ts";
 import { withPlannerRepo } from "../../support/planner-repo.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
+import { sessionLog } from "../../support/review-file.ts";
 import { put } from "../../support/schedule-state.ts";
 import { judges, stepsNamed, STORY_ITEMS as STORY_ITEM_IDS } from "../../support/spec-correct.ts";
-import { fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { CUT, fakeClaude, fx, jsonLines, PROJECT_FILES, REQ, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
 const GATES = ".factory/state/gates.jsonl";
 const RUNS = ".factory/state/runs.jsonl";
@@ -36,6 +38,16 @@ function verdict(entries: readonly (readonly [string, string, string?])[]): Fake
 const PASS = verdict([["need-described", "pass"], ["scope-covered", "pass"]]);
 const REFUSE = verdict([["need-described", "pass"], ["scope-covered", "refuse", REASON]]);
 const STORY_ITEMS = verdict([["behaviour-described", "pass"], ["ac-verifiable", "pass"]]);
+
+/** The output of a run that asks to read and to write `path` in one message, whose write is refused, and that succeeds. */
+function refusedWrite(path: string, reason = "File has not been read yet"): Pick<FakeRun, "stream"> {
+  return stream([{ command: "cat request.md", output: "text" }, { command: { name: "Write", input: { file_path: path, content: "format: 1" } }, output: reason, answer: "refused" }]);
+}
+
+/** The output of a run that makes `calls` in one message and succeeds. */
+function stream(calls: Parameters<typeof sessionLog>[0][number]): Pick<FakeRun, "stream"> {
+  return { stream: sessionLog([calls]).trimEnd().split("\n").map((line) => ({ line })) };
+}
 
 /** The repository of AC-2: both stories gated, the request's checklist covered and `gates.verify` listing `specs`. */
 async function prepare(repo: StoryRepo): Promise<number> {
@@ -95,6 +107,11 @@ describe("REQ-028/S-2 fx gate specs on a request", () => {
     const cases: readonly [FakeRun, RegExp][] = [
       [STORY_ITEMS, /\.fx\/verdict\.yaml.*VERDICT_INVALID/],
       [{}, /VERDICT_INVALID.*no verdict/i],
+      // The write is refused, then the run goes on and ends on a success.
+      [refusedWrite(".fx/verdict.yaml"), /VERDICT_INVALID.*no verdict; its last failed call: Write \(File has not been read yet\)/],
+      // The record is committed: nothing that a command printed is in it, and no part of a secret.
+      [stream([{ command: "env", output: `Exit code 1\n${GITHUB_SECRET}`, answer: "refused" }]), /VERDICT_INVALID.*no verdict; its last failed call: Bash$/m],
+      [refusedWrite(".fx/verdict.yaml", `${"x ".repeat(145)}${GITHUB_SECRET}`), /VERDICT_INVALID.*no verdict; its last failed call: Write \(\[not shown: it holds a secret\]\)/],
     ];
     for (const [run, expected] of cases) {
       await withStoryRepo(async (repo) => {
@@ -107,6 +124,7 @@ describe("REQ-028/S-2 fx gate specs on a request", () => {
         const record = (await jsonLines(repo.root, GATES)).at(-1);
         expect(record).toMatchObject({ target: "REQ-010", stage: "specs", result: "fail" });
         expect(record).not.toHaveProperty("verifier");
+        expect(JSON.stringify(record) + result.stdout + result.stderr).not.toContain(GITHUB_SECRET.slice(0, 8));
       });
     }
   });
@@ -197,5 +215,26 @@ describe("REQ-076/S-5 fx gate specs on a Need judged before the planner", () => 
       expect(prompts[0]).not.toContain(needRule);
       expect(prompts[1]).toContain(needRule);
     });
-  }, 120_000);
+  });
+
+  it("REQ-076/S-5/AC-4 the verdict of a run that did not end does not pass the Need", async () => {
+    await withPlannerRepo(async ({ parent, root }) => {
+      await put(root, ".factory/project.yaml", `${PROJECT}gates:\n  verify: [specs, breakdown]\n`);
+      const fake = await fakeClaude(join(parent, "fake-planning"), [{ ...judges(["need-described"]), ...CUT }]);
+      const result = await fx(["spec", "breakdown", "REQ-010"], root, fake.env);
+      expect(result.code).toBe(1);
+      expect(result.stdout + result.stderr).toContain("VERDICT_INVALID");
+      expect(await stepsNamed(root, "need_judged")).toEqual([]);
+    });
+  });
+
+  it("REQ-076/S-5/AC-4 a Need without a verdict names the write that was refused", async () => {
+    await withPlannerRepo(async ({ parent, root }) => {
+      await put(root, ".factory/project.yaml", `${PROJECT}gates:\n  verify: [specs, breakdown]\n`);
+      const fake = await fakeClaude(join(parent, "fake-planning"), [refusedWrite(".fx/verdict.yaml")]);
+      const result = await fx(["spec", "breakdown", "REQ-010"], root, fake.env);
+      expect(result.code).toBe(1);
+      expect(result.stdout + result.stderr).toMatch(/no verdict; its last failed call: Write \(File has not been read yet\)/);
+    });
+  });
 });

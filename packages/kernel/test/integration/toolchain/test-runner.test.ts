@@ -3,9 +3,10 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, withTempWorkspace } from "../../support/temp-workspace.ts";
 
-// The copies leave out the real tests of every package, so `pnpm test` inside a copy runs only the files written here. The
-// host tests of core open a socket, which the sandbox of a request check refuses.
-const OMIT = { omit: ["packages/kernel/test", "packages/core/test", "packages/spike/test"] } as const;
+// The copies leave out the real tests of every package, so `pnpm test` inside a copy runs the files written here and the
+// tests of scripts/. The host tests of core open a socket, which the sandbox of a request check refuses. The watcher's tests
+// read the process table with `ps`, which it refuses too: `pnpm test:macos` runs them outside a sandbox.
+const OMIT = { omit: ["packages/kernel/test", "packages/core/test", "packages/spike/test", "scripts/test/integration/watch-run.test.ts"] } as const;
 
 async function write(dir: string, path: string, content: string): Promise<void> {
   const full = join(dir, path);
@@ -25,7 +26,7 @@ describe("REQ-001/S-2 test runner with tests under test/ only", () => {
       const output = result.stdout + result.stderr;
       expect(output).toContain("unit sample");
       expect(output).toContain("integration sample");
-      expect(result.code).toBe(0);
+      expect(result.code, output).toBe(0);
     }, OMIT);
   });
 
@@ -83,6 +84,18 @@ describe("REQ-001/S-2 test runner with tests under test/ only", () => {
   });
 });
 
+describe("REQ-001 check-tests refuses a time limit (ADR-0076)", () => {
+  it("names the file and the line of a limit written on a test", async () => {
+    await withTempWorkspace(async (dir) => {
+      const limited = passingTest("limited").replace("});\n", "}, 5000);\n");
+      await write(dir, "packages/kernel/test/unit/limited.test.ts", limited);
+      const result = await run("node", ["scripts/check-tests.ts"], dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("time limit on a test or a hook: packages/kernel/test/unit/limited.test.ts:5:");
+    }, OMIT);
+  });
+});
+
 describe("REQ-020/S-1 check-tests ignores string literals", () => {
   const fixtureTest =
     'import { expect, it } from "vitest";\n\nconst text = "describe.skip(";\n\nit("fixture text", () => {\n  expect(text.length).toBe(14);\n});\n';
@@ -92,7 +105,7 @@ describe("REQ-020/S-1 check-tests ignores string literals", () => {
       await write(dir, "packages/kernel/test/unit/fixture.test.ts", fixtureTest);
       const result = await run("pnpm", ["test"], dir);
       expect(result.stdout + result.stderr).toContain("fixture text");
-      expect(result.code).toBe(0);
+      expect(result.code, result.stdout + result.stderr).toBe(0);
     }, OMIT);
   });
 

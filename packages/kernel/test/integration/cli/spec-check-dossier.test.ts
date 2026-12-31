@@ -82,7 +82,7 @@ describe("REQ-032/S-1 fx spec check reads the dossier of a request folder", () =
     const valid = await specCheck(BASE);
     expect(valid.code, valid.stdout + valid.stderr).toBe(0);
     expect(fileCount(valid, 0)).toBe(fileCount(none, 0) + 4);
-  }, 120_000);
+  });
 
   it("REQ-032/S-1/AC-8 a dossier with a misnumbered business rule and an unknown file fails", async () => {
     const result = await specCheck({
@@ -97,5 +97,5 @@ describe("REQ-032/S-1 fx spec check reads the dossier of a request folder", () =
     );
     expect(lines).toContain(".factory/requests/REQ-010/dossier/notes.md:1 DOSSIER_FILE_UNKNOWN dossier/notes.md is not a dossier file");
     expect(lines.at(-1)).toMatch(/^2 problems in /);
-  }, 120_000);
+  });
 });

@@ -121,5 +121,5 @@ describe("REQ-031/S-1 fx spec check reads the breakdown", () => {
       expect(uncovered.code, uncovered.stdout + uncovered.stderr).toBe(1);
       expect(uncovered.stdout).toMatch(/^\.factory\/requests\/REQ-010\/breakdown\.md:\d+ BREAKDOWN_NEED_UNCOVERED .*N-4/m);
     });
-  }, 60_000);
+  });
 });

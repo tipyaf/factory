@@ -52,8 +52,12 @@ interface FakeRun {
   readonly append?: Readonly<Record<string, string>>;
   /** Absolute path of a folder whose mode and entry names are logged as soon as the run starts; nothing is logged when it is missing. */
   readonly inspect?: string;
+  /** Files whose text is logged, with `read`, as soon as the run starts, by path relative to the working folder; nothing is logged for a missing one. */
+  readonly read?: readonly string[];
   /** Name of a folder of mode 0000, with a file in it, to leave under `CLAUDE_CODE_TMPDIR`. */
   readonly closedFolder?: string;
+  /** Absolute path of a file: after its changes, the run waits until it exists before it prints and exits. */
+  readonly until?: string;
 }
 
 interface Scenario {
@@ -95,6 +99,7 @@ appendFileSync(
 );
 const run = scenario.runs[Math.min(previous, scenario.runs.length - 1)] ?? {};
 if (run.inspect !== undefined && existsSync(run.inspect)) log({ inspected: run.inspect, mode: statSync(run.inspect).mode & 0o777, names: readdirSync(run.inspect) });
+for (const path of run.read ?? []) if (existsSync(path)) log({ read: path, text: readFileSync(path, "utf8") });
 for (const gitArgs of run.git ?? []) execFileSync("git", [...gitArgs], { stdio: "ignore" });
 for (const [path, text] of Object.entries(run.write ?? {})) {
   const full = join(process.cwd(), path);
@@ -132,6 +137,7 @@ for (const [path, text] of Object.entries(run.after ?? {})) {
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, text);
 }
+while (run.until !== undefined && !existsSync(run.until)) await new Promise((resolve) => setTimeout(resolve, 50));
 if (run.stream !== undefined) await playStream(run, run.stream);
 if (run.background !== undefined) {
   const child = spawn("sleep", ["60"], { stdio: "ignore" });

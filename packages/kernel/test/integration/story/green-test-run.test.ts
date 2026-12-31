@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
+import { fakeClaude, fx, git, jsonLines, MATH_FILE, MATH_GOOD, NODE_RUNNER, PROJECT_FILES, RED_TEST, RED_TEST_FILE, STEPS, TARGET, withoutTestChecks, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
 
 const GOOD: FakeRun = { write: { [MATH_FILE]: MATH_GOOD } };
@@ -60,7 +60,7 @@ const SET_UP_FILES = {
 /** The stack profile of the project, whose unit runner turns coverage on with its own flag. */
 async function coverageFlagProfile(): Promise<string> {
   const own = withoutTestChecks(await readFile(join(repoRoot, PROFILE), "utf8"));
-  const profile = own.replace('"pnpm vitest run {files}"', '"pnpm vitest run --coverage.enabled=true {files}"');
+  const profile = own.replace(`"${NODE_RUNNER} {files}"`, `"${NODE_RUNNER} --coverage.enabled=true {files}"`);
   expect(profile).not.toBe(own);
   return profile;
 }

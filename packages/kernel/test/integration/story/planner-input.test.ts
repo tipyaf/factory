@@ -108,7 +108,7 @@ describe("REQ-031/S-4 the platform is asked before the input, and an unfit input
         input.name,
       ).not.toContain(input.code);
     });
-  }, 120_000);
+  });
 
   it("REQ-031/S-4/AC-7 without the option the input's problem on darwin, the platform refusal elsewhere", async () => {
     await eachInput(async (repo, fake, input, folder) => {
@@ -122,5 +122,5 @@ describe("REQ-031/S-4 the platform is asked before the input, and an unfit input
       } else expectPlatformProblem(result);
       await expectNothingStarted(repo, fake, result, folder, 1);
     });
-  }, 120_000);
+  });
 });

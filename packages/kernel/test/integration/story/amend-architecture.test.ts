@@ -159,7 +159,7 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
       expect(amendment["architecture"]).toBe(true);
       expect(amendment["regated"]).toEqual(["REQ-010/S-1", "REQ-010/S-2", "REQ-010"]);
     });
-  }, 300_000);
+  });
 
   it("REQ-030/S-6/AC-4 a refused plan stops the amendment before the stories: one record, no commit", async () => {
     await withStoryRepo(async (repo) => {
@@ -174,7 +174,7 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
     });
-  }, 300_000);
+  });
 
   it("REQ-030/S-6/AC-4 a missing plan checklist stops the amendment before the stories: no story gate, no verifier", async () => {
     await withStoryRepo(async (repo) => {
@@ -193,7 +193,7 @@ describe("REQ-030/S-6 fx spec amend re-gates a stale plan first", () => {
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
     });
-  }, 300_000);
+  });
 });
 
 const BREAKDOWN = `${REQ}/breakdown.md`;
@@ -303,7 +303,7 @@ describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
       expect(amendment["breakdown"]).toBe(true);
       expect(amendment["architecture"]).toBe(true);
     }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
-  }, 300_000);
+  });
 
   it("REQ-031/S-5/AC-4 a refused breakdown stops the amendment before the plan: one record, no commit", async () => {
     await withStoryRepo(async (repo) => {
@@ -318,7 +318,7 @@ describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
     }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
-  }, 300_000);
+  });
 
   it("REQ-031/S-5/AC-4 a refused story still lets the other story be gated after the breakdown and the plan, and skips the request", async () => {
     await withStoryRepo(async (repo) => {
@@ -343,7 +343,7 @@ describe("REQ-031/S-5 fx spec amend re-gates a stale breakdown first", () => {
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
       expect(await jsonLines(repo.root, AMENDMENTS)).toHaveLength(amendments);
     }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
-  }, 300_000);
+  });
 });
 
 const STATE_FILES = [GATES, AMENDMENTS, ".factory/state/steps.jsonl", ".factory/state/runs.jsonl"];
@@ -379,5 +379,5 @@ describe("REQ-055/S-2 fx spec amend stops on a specs problem before any gate", (
       expect(await stateTexts(repo.root)).toEqual(before);
       expect(await git(["branch", "--list", BRANCH], repo.root)).toBe("");
     }, { [REQUEST_FILE]: TWO_NEEDS_REQUEST });
-  }, 300_000);
+  });
 });

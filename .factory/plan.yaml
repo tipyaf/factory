@@ -403,14 +403,15 @@ lots:
     summary: "Cleanup of what the factory leaves behind: merged branches and worktrees, checkouts, engine session files and coordination logs (user; UN-9, UN-10, UN-12, P-2; 4 stories). The open or closed state of a log entry (UN-12) and a scheduled cleanup (UN-10, on its own) stay open. Stale locks (P-19) are in lot 3.5 since checkpoint A2. The raw outputs of the runs are copied before a clone is deleted. Built as `fx clean`, `fx clean checkout` and `fx clean log`, and agent runs that keep no engine session (REQ-080)."
   - id: "3.10"
     wave: W3
-    depends_on: ["3.8", "3.15"]
-    estimate: { build_usd: 17, gates_usd: 2 }
-    summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; about 4 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
+    requests: [REQ-085]
+    depends_on: ["3.8", "3.15", "3.22"]
+    estimate: { build_usd: 39, gates_usd: 30 }
+    summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; 6 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18", "3.20", "3.21", "3.22"]
     estimate: { build_usd: 8, gates_usd: 1 }
-    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies"
+    summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies. The audit also covers the processes and their time (user, 2026-12-30; UN-42): time and waiting of each process from the request to `main`, what is done twice, and a ranked list of what makes it faster, each with its gain, its risk and the proof that quality and robustness stay the same"
   - id: "3.12"
     wave: W3
     requests: [REQ-062]
@@ -439,3 +440,45 @@ lots:
     depends_on: []
     estimate: { build_usd: 6, gates_usd: 1 }
     summary: "Faster checks and CI, and the gaps left in the repository's tools (follow-up of REQ-074; 1 story, and five items by hand): a sandboxed command on macOS finds git before Apple's launcher; by hand, one missing test of the merge rule, the proof of the story on macOS, `pnpm unused` in CI, the CI tests in parallel parts and the end of two TypeScript 7.0 workarounds"
+  - id: "3.20"
+    wave: W3
+    requests: [REQ-081]
+    depends_on: ["3.5"]
+    estimate: { build_usd: 24, gates_usd: 7 }
+    summary: "A faster story loop with the same checks (user, 2026-12-29; UN-41; 4 stories): the landing does not run again a check that passed in the same `fx` process on content proved unchanged, the developer step does not run again what the red gate has just run, and a computed report shows where the time of each step goes, with the sleep of the computer apart, and the measured waits of the slowest tests are removed. No review, test or gate is removed. Lot 3.19 comes after it: both change the story loop"
+  - id: "3.21"
+    wave: W3
+    requests: [REQ-082]
+    depends_on: ["3.20"]
+    estimate: { build_usd: 12, gates_usd: 3 }
+    summary: "Faster proofs and lighter test files (user, 2026-12-30; UN-42; 2 stories, and one item by hand, H-3): the preflight fails when the commit or the files moved while it ran, and runs the repeated test runs side by side; a run of an agent that ends twice keeps its whole duration, and the preflight names the slow test files; by hand, git ignores the report folder of a manual test run. Still to do, not done by this lot: the split of the slow test files (H-1) and the trial of 8 runs at once (H-2), see UN-42 in 04-user-needs.md. No test, run or gate is removed. Lot 3.19 comes after it"
+  - id: "3.22"
+    wave: W3
+    requests: [REQ-083, REQ-086]
+    depends_on: ["3.5", "3.20", "3.21"]
+    estimate: { build_usd: 42, gates_usd: 10 }
+    summary: "Several requests built side by side (user, 2026-12-30; UN-44; 7 stories): two commands at once in one checkout never take the same id or file nor erase what the other wrote, stages of different requests run side by side, and a request is merged only when its code is on the main branch (REQ-083); wide checks take turns on the machine, a measure of the machine decides each new start and the test workers, `max_parallel` is a safety ceiling, and a test that ran out of time is not a failing test (REQ-086). By hand, the measure before the ceiling is raised. No review, test or gate is removed"
+  - id: "4.2a"
+    wave: W4
+    requests: [REQ-089]
+    depends_on: []
+    estimate: { build_usd: 24, gates_usd: 2 }
+    summary: "The factory can build a screen (UN-15), the kernel's side: tests in `.tsx`, the reading of JSX, the install setting the interface packages need, the folder of the browsers readable in the sandbox. Its last story lands after S-1 and S-7 of REQ-087"
+  - id: "4.2b"
+    wave: W4
+    requests: [REQ-090]
+    depends_on: ["4.2a"]
+    estimate: { build_usd: 12, gates_usd: 2 }
+    summary: "An empty application with its route table and API client, proven in a real browser at 390, 768, 1024 and 1440 px (UN-15). By hand before: the packages, the browser, the package of the application and the settings for `.tsx`; the packages follow the library study of lot 4.0"
+  - id: "4.5a"
+    wave: W4
+    requests: [REQ-087]
+    depends_on: []
+    estimate: { build_usd: 42, gates_usd: 2 }
+    summary: "Keep secrets, and a trail of every sensitive action (SEC-003 to SEC-007, 011, 015 for the event, 131, 132). It adds the first tables that exist only in the database, and the command that makes the copy again without touching them. Lot 4.6a needs it. Its build waits for the signed GO of W3, as every W4 build"
+  - id: "4.5b"
+    wave: W4
+    requests: [REQ-088]
+    depends_on: ["4.5a"]
+    estimate: { build_usd: 30, gates_usd: 2 }
+    summary: "An encrypted backup made each day, whose restore is tested (SEC-032, 033, 134). No real account is made in lot 4.6 before a backup is set up. By hand before the build: the package `age-encryption` 0.4.0"

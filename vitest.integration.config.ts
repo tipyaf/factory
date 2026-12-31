@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "vitest/config";
 import { commandTempRoot } from "./packages/kernel/src/story/sandbox.ts";
+import { watchReporters } from "./vitest.watch.ts";
 
 // A sandboxed command cannot work in a folder under /private/var/folders, where macOS puts os.tmpdir(): the fixtures of
 // the integration tests live under /private/tmp instead. Inside a sandbox the outer run's TMPDIR is kept.
@@ -23,8 +24,10 @@ export default defineConfig({
     include: ["packages/*/test/integration/**/*.test.ts", "scripts/test/integration/**/*.test.ts"],
     allowOnly: false,
     passWithNoTests: true,
-    reporters: ["verbose"],
-    testTimeout: 180_000,
-    hookTimeout: 60_000,
+    reporters: watchReporters(import.meta.dirname),
+    // No limit per test or per hook (0 starts no timer): a run is stopped for a named cause, never for its duration
+    // (ADR-0076). A test or a hook writes no limit of its own; all four integration configs take these two values.
+    testTimeout: 0,
+    hookTimeout: 0,
   },
 });
