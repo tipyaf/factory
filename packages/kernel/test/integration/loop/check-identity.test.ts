@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkIdentity, removeToolCaches } from "../../../src/loop/check-identity.ts";
 import type { StoryContext } from "../../../src/loop/story-context.ts";
@@ -206,6 +206,10 @@ describe("the identity of what a check reads", () => {
       await put(outside, "x/node_modules/.vite/kept.txt", "kept\n");
       await mkdir(join(outside, "x/empty"));
       await symlink(join(outside, "x"), join(worktree, "packages/x"));
+      // A submodule that is not populated: its empty folder is what `git worktree add` leaves.
+      await mkdir(join(worktree, "vendor/lib"), { recursive: true });
+      await git(["update-index", "--add", "--cacheinfo", `160000,${await git(["rev-parse", "HEAD"], worktree)},vendor/lib`], worktree);
+      await commitAll(worktree, "the files of the story and a submodule");
       const theirs = await tree(outside);
       const clean = await identityOf(context);
 
@@ -213,7 +217,10 @@ describe("the identity of what a check reads", () => {
       await symlink(join(outside, "cache"), join(worktree, "packages/kernel/node_modules/.vitest-cache"));
       await mkdir(join(worktree, ".fx"));
       await mkdir(join(worktree, "hollow/inner"), { recursive: true });
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
       expect(await removeToolCaches(worktree)).toBe(true);
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
+      expect(await exists(join(worktree, "vendor/lib"))).toBe(true);
 
       for (const path of ["node_modules/.vite", "packages/kernel/node_modules/.vitest-cache", ".fx", "hollow/inner", "hollow"]) {
         expect(await exists(join(worktree, path)), path).toBe(false);
@@ -244,23 +251,6 @@ describe("the identity of what a check reads", () => {
       for (const path of kept) await put(worktree, path, "one\n");
       expect(await removeToolCaches(worktree)).toBe(true);
       await expectParts(context, kept.map((path) => ({ what: path, part: "files", make: () => rewrite(join(worktree, path), "two\n") })));
-    });
-  });
-
-  it("REQ-081/S-1/AC-4 keeps the empty folder of a submodule, so that git sees nothing changed", async () => {
-    await withIdentityRepo(async ({ worktree }) => {
-      await commitAll(worktree, "the files of the story");
-      const commit = await git(["rev-parse", "HEAD"], worktree);
-      await git(["update-index", "--add", "--cacheinfo", `160000,${commit},vendor/lib`], worktree);
-      await git(["commit", "-q", "-m", "a submodule"], worktree);
-      // As `git worktree add` leaves a submodule that is not populated.
-      await mkdir(join(worktree, "vendor/lib"), { recursive: true });
-      await mkdir(join(worktree, ".fx"), { recursive: true });
-      expect(await git(["status", "--porcelain"], worktree)).toBe("");
-      expect(await removeToolCaches(worktree)).toBe(true);
-      expect(await git(["status", "--porcelain"], worktree)).toBe("");
-      expect(await exists(join(worktree, "vendor/lib"))).toBe(true);
-      expect(await exists(join(worktree, ".fx"))).toBe(false);
     });
   });
 
@@ -317,6 +307,13 @@ describe("the identity of what a check reads", () => {
       expect(await checkIdentity(context), "no integration branch").toBeUndefined();
       await git(["update-ref", INTEGRATION_REF, base], root);
       expect(differingPart(start, await identityOf(context))).toBeUndefined();
+
+      // Without the list of the index, an empty folder may be a submodule's.
+      await mkdir(join(worktree, "hollow"));
+      const mend = await rewrite(resolve(worktree, await git(["rev-parse", "--git-path", "index"], worktree)), "no index\n");
+      expect(await removeToolCaches(worktree), "git cannot list the index").toBe(false);
+      expect(await exists(join(worktree, "hollow"))).toBe(true);
+      await mend();
 
       const program = join(bin, "git");
       const called = join(outside, "status-called");
