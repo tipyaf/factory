@@ -482,8 +482,8 @@ lots:
     wave: W3
     requests: [REQ-097]
     depends_on: ["3.27"]
-    estimate: { build_usd: 18, gates_usd: 6 }
-    summary: "No legacy, held by the tool (user, 2026-12-31; UN-52, ADR-0079), in the factory and in every project that it builds: a merge is refused with a high or a medium defect left open and no entry, whatever `fx review accept`, `fx review decide` or a remark of the story loop says, with an entry that is not valid or has no yes of the user, and with a sixth entry; a new lot does not start while a small defect that a review found is open (an old one met on the way stays a rule for people); the end of a wave is refused with an entry of cause (b) whose lot is closed or of cause (c); the exceptions are those of ADR-0079; the playbooks of the agents follow the same rule. 3 stories; its last one also follows the specs of REQ-096 (lot 3.27)"
+    estimate: { build_usd: 24, gates_usd: 7 }
+    summary: "No legacy, held by the tool (user, 2026-12-31; UN-52, ADR-0079), in the factory and in every project that it builds: a merge is refused with a high or a medium defect left open and no entry, whatever `fx review accept`, `fx review decide` or a remark of the story loop says, with an entry that is not valid or has no yes of the user, and with a sixth entry; a new lot does not start while a small defect that a review found is open (an old one met on the way stays a rule for people); the end of a wave is refused with an entry of cause (b) whose lot is closed or of cause (c); the exceptions are those of ADR-0079; the playbooks of the agents follow the same rule. 4 stories; the third one also follows REQ-096/S-3 (lot 3.27)"
   - id: "3.32"
     wave: W3
     depends_on: ["3.5"]

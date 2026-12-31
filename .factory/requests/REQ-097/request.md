@@ -32,7 +32,8 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 ## Stories
 - S-1 — The file of the last resort, and its check
 - S-2 — A proven defect of a story is corrected, or holds the pull request
-- S-3 — No defect passes a review without an entry, and a small one holds the next lot
+- S-3 — No defect passes a review without an entry, and a command says which ones are open
+- S-4 — A new lot does not start while a small defect is open
 
 ## Notes
 **Items this request cites**: SEC-058, SEC-061, SEC-089, SEC-098, SEC-150
@@ -49,6 +50,6 @@ No probe: nothing here depends on an outside tool that the kernel does not alrea
 
 **Words used.** An *entry* is one item of the file. A *finding* is a defect that a review proved. A *lot* is a lot of the plan; in a project without a plan, a request stands for a lot.
 
-**Order.** S-2 and S-3 follow S-1. S-3 also follows S-2, and S-3 of REQ-096, which changes the same functions: the request is built after REQ-096 (lot 3.27).
+**Order.** S-2 and S-3 follow S-1. S-4 follows S-3. S-3 also follows S-2, and S-3 of REQ-096, which changes the same functions: the request is built after REQ-096 (lot 3.27).
 
-**Forecast.** 3 stories at 6.0 USD (`03-waves.md`, measured on W3): 18 USD. Gates: 5, one refusal counted for every two stories: 6 USD (HYPOTHESIS). In the use of the loop, about 15 % more findings to correct (74 against 487).
+**Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: 6, one refusal counted for every two stories: 7 USD (HYPOTHESIS). In the use of the loop, about 15 % more findings to correct (74 against 487).
