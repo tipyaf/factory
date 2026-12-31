@@ -40,5 +40,5 @@ An audit of our 3916 tests on 2026-12-30 found:
   - A way to put back a removed test that is too long for the fix round. The reviewer reads the whole test, in the diff of its prompt or, for a file left out of it, in `.fx/story.diff`; the fix round sees only the last 12,000 characters of a finding's output. When the text is missing or cut, the round writes nothing in its place and stops for a person.
   - A check that a test removed in the red step has a named successor, and a coverage check that accepts this successor in place of a title.
   - Everything in point 7.
-- This work is not in the plan yet. Its rows come with the specs of REQ-091: lot 3.24 (lighter tests, and the limits), lot 3.25 (tests in excess), lot 3.26 (holes in the tests). The screen test tools belong to W4.
+- This work is in the plan: lot 3.24 (lighter tests, and the limits; REQ-091), lot 3.25 (tests in excess), lot 3.26 (holes in the tests). The screen test tools belong to W4.
 - A long run hides a second failure behind the first. We accept it for one run a story.
