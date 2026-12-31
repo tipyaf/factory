@@ -408,7 +408,7 @@ lots:
     summary: "From an open pull request to `main` without a session, and the merge queue; automatic merge is built switched off (user; P-6, ADR-0016; ruling R-A2-3; 6 stories): the service runs the macOS proof, waits for CI, starts the verifier and reads its verdict. It enforces that every pull request has its review (UN-37). Before any switch-on, the scanners run from the code of `main`, never from the pull request's own code"
   - id: "3.11"
     wave: W3
-    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18", "3.20", "3.21", "3.22", "3.27"]
+    depends_on: ["3.6", "3.7", "3.9", "3.10", "3.14", "3.15", "3.16", "3.17", "3.18", "3.20", "3.21", "3.22", "3.27", "3.31"]
     estimate: { build_usd: 8, gates_usd: 1 }
     summary: "Close-out of W3: exit check, independent audit and the review `reviews/W3.md` (about 2 stories). It checks that every P1 finding of checkpoint A2 is closed or has a place in W4. A lot that the user cuts leaves its dependencies. The audit also covers the processes and their time (user, 2026-12-30; UN-42): time and waiting of each process from the request to `main`, what is done twice, and a ranked list of what makes it faster, each with its gain, its risk and the proof that quality and robustness stay the same"
   - id: "3.12"
@@ -462,6 +462,11 @@ lots:
     depends_on: ["3.15"]
     estimate: { build_usd: 24, gates_usd: 6 }
     summary: "Fewer review rounds, held by the tool (user, 2026-12-31; UN-51, ADR-0078): a paid round starts only on a head that a fresh reader has read, an answer names the class of the defect and where it was looked for, a theme that comes back is seen, `fx` gives the two figures of the measure, and the loop that builds the projects of the users follows the same rules. The estimate is a hypothesis: the stories are not cut yet"
+  - id: "3.31"
+    wave: W3
+    depends_on: ["3.27"]
+    estimate: { build_usd: 24, gates_usd: 6 }
+    summary: "No legacy, held by the tool (user, 2026-12-31; UN-52, ADR-0079), in the factory and in every project that it builds: a merge is refused with a known defect left open and no entry, with an entry that is not valid or has no yes of the user, and with a sixth entry; the end of a wave and a release are refused with an entry that should be closed; the playbooks of the agents follow the same rule. The estimate is a hypothesis: the stories are not cut yet"
   - id: "4.2a"
     wave: W4
     requests: [REQ-089]
