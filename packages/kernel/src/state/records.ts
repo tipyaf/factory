@@ -29,7 +29,7 @@ export interface GateRecord {
   readonly warnings?: readonly RecordedProblem[];
   readonly fingerprints: Readonly<Record<string, string>>;
   readonly overridden: boolean;
-  /** In a `build` record of a landing: whether the checks of the green step were used. Nothing decides on it. */
+  /** In a `build` record of a landing: whether the results of the last checks of the process (green step, fix round or adoption) were used. Nothing decides on it. */
   readonly reuse?: CheckReuse;
   /** The verifier's judgement of the semantic items (gate layer 3), when it ran. */
   readonly verifier?: { readonly run_id: string; readonly key?: string; readonly reused_from?: string; readonly items: readonly { readonly id: string; readonly verdict: "pass" | "refuse"; readonly reason?: string }[] };

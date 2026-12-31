@@ -361,7 +361,7 @@ Two fields come from REQ-056:
 
 One field comes from REQ-057: `warnings`, in a record of `gates.jsonl`, present only when not empty. It has the form of `problems` and never changes `result`.
 
-One field comes from REQ-081: `reuse`, in the `build` record of `gates.jsonl` that a landing writes. It is `{ "reused": true, "checked_at", "identity" }` when the landing used the checks of the green step (`checked_at` is when they ended, `identity` the sha256 of what they read), else `{ "reused": false, "differs" }`, where `differs` is the part of the content that changed, `none_kept` or `unreadable`. Nothing reads it to decide anything.
+One field comes from REQ-081: `reuse`, in the `build` record of `gates.jsonl` that a landing writes. It is `{ "reused": true, "checked_at", "identity" }` when the landing used the results of the last checks of the process, those of the green step, a fix round or an adoption (`checked_at` is when they ended, `identity` the sha256 of what they read), else `{ "reused": false, "differs" }`, where `differs` is the part of the content that changed, `none_kept` or `unreadable`. Nothing reads it to decide anything.
 
 Two fields come from REQ-072, both present only when there is something to say:
 

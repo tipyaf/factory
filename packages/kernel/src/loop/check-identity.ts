@@ -30,7 +30,19 @@ const removed = (worktree: string, path: string): Promise<boolean> => removeInsi
 
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
-/** Removes the tool caches, then the empty folders; `false` when a cache may be left, whole or in part. Never throws. */
+/** The mode of a submodule in the index. */
+const SUBMODULE = "160000 ";
+
+/** The folders the index holds as submodules; git sees one as deleted when its folder is gone. */
+async function submoduleFolders(worktree: string): Promise<Set<string>> {
+  const entries = await listedByGit(["ls-files", "--stage", "-z"], worktree);
+  return new Set(entries.filter((entry) => entry.startsWith(SUBMODULE)).map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+}
+
+/**
+ * Removes the tool caches, then the empty folders that are no submodule; `false` when a cache may be left, whole or in
+ * part, or when git cannot list the submodules, and then no empty folder is removed. Never throws.
+ */
 export async function removeToolCaches(worktree: string): Promise<boolean> {
   const entries = await worktreeEntries(worktree).catch(() => undefined);
   if (entries === undefined) return false;
@@ -44,10 +56,13 @@ export async function removeToolCaches(worktree: string): Promise<boolean> {
       left.push(entry);
     }
   }
+  const submodules = await submoduleFolders(worktree).catch(() => undefined);
+  if (submodules === undefined) return false;
   const held = new Map<string, number>();
   for (const { path } of left) held.set(parentOf(path), (held.get(parentOf(path)) ?? 0) + 1);
   // In reverse byte order a folder comes after all it holds.
-  const folders = inByteOrder(left.filter((entry) => entry.kind === "folder" && !isToolCache(entry.path)).map((entry) => entry.path)).reverse();
+  // A submodule's folder is left, so it is counted as held by its parents.
+  const folders = inByteOrder(left.filter((entry) => entry.kind === "folder" && !isToolCache(entry.path) && !submodules.has(entry.path)).map((entry) => entry.path)).reverse();
   for (const path of folders) {
     if (!held.has(path) && (await removed(worktree, path))) {
       const parent = parentOf(path);

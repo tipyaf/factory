@@ -247,6 +247,23 @@ describe("the identity of what a check reads", () => {
     });
   });
 
+  it("REQ-081/S-1/AC-4 keeps the empty folder of a submodule, so that git sees nothing changed", async () => {
+    await withIdentityRepo(async ({ worktree }) => {
+      await commitAll(worktree, "the files of the story");
+      const commit = await git(["rev-parse", "HEAD"], worktree);
+      await git(["update-index", "--add", "--cacheinfo", `160000,${commit},vendor/lib`], worktree);
+      await git(["commit", "-q", "-m", "a submodule"], worktree);
+      // As `git worktree add` leaves a submodule that is not populated.
+      await mkdir(join(worktree, "vendor/lib"), { recursive: true });
+      await mkdir(join(worktree, ".fx"), { recursive: true });
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
+      expect(await removeToolCaches(worktree)).toBe(true);
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
+      expect(await exists(join(worktree, "vendor/lib"))).toBe(true);
+      expect(await exists(join(worktree, ".fx"))).toBe(false);
+    });
+  });
+
   it("REQ-081/S-1/AC-5 cannot tell when a file cannot be read, for a named pipe, and when a cache cannot be removed", async () => {
     await withIdentityRepo(async ({ worktree, context }) => {
       const start = await identityOf(context);
