@@ -58,7 +58,7 @@ The file of the entries does not exist before lot 3.31. Until then this entry is
   - deliver without the faulty part: without the declared name, no record says who decided;
   - go back to the previous version: before REQ-056 the name was optional or not read at all, and the run of an agent received it. That is worse.
 - **Cause**: (b). The missing piece is the sign-in, lot 4.6 of the [waves plan](../bootstrap/03-waves.md#lots-of-w4-proposed-2026-12-30). It cannot come earlier: no build of W4 starts before the review of W3 is signed GO.
-- **Lot that corrects it**: in W4, as the user accepted. No lot of the plan names this correction yet: lot 4.6 brings the sign-in, lot 4.9 records who answered, and neither says that it corrects `FX_ACTOR`.
+- **Lot that corrects it**: lot 4.6, in W4, as the user accepted: it brings the sign-in, and its row names this correction. The sign-in alone is not enough: the variable must be refused without its proof, also from a terminal.
 - **Date**: 2026-12-31.
 
 ## Explanations of ours
