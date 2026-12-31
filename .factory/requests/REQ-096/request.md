@@ -1,0 +1,52 @@
+---
+format: 1
+id: REQ-096
+type: improvement
+title: "A fresh reader before each paid review, held by the tool"
+wave: W3
+components: [kernel]
+rules: [CODE-001, CODE-002, CODE-004, TST-004]
+---
+## Need
+A review of a pull request costs about 4 USD and 10 minutes for each round, and half of the pull requests need three rounds or more. Most of the serious defects that come late sit on lines that a correction wrote: nobody read the correction before it went to the next paid round (UN-51).
+
+The user accepted rules against this on 2026-12-31 (ADR-0078): a fresh reader reads the work before the first round and each correction before it is pushed; a correction closes the whole class of the defect; a theme that comes back again and again is not patched a third time; no defect that blocks is put off. Today only people apply them. A person who forgets one starts a paid round for nothing, and nothing says so.
+
+## Scope
+- A command that has a fresh reader read a commit, the whole change the first time and then only what changed since
+- A paid review that does not start on a commit that nobody read, or whose reading has an open defect
+- Answers that name the class of a defect and where it was looked for, and a theme that comes back, counted by the tool
+- The orchestrator can no longer accept a medium finding
+- The figures that say whether the rules lower the number of rounds
+
+## Out of scope
+- The loop that builds the projects of the users (its playbooks and its fix round): the next request of the same lot.
+- The text and the form of the paid review: they do not change, so a measure of this version of the review stays valid.
+- A second verdict. The reader gives none: only the GO of the review counts.
+- `fx review prepare` and `check`, the review by hand: they ask for no reading.
+- `fx review gate`: a merge asks for the GO of the review, not for the reading.
+
+## Stories
+- S-1 — A fresh reader reads a commit
+- S-2 — A paid review starts only on a commit that was read
+- S-3 — An answer names the class, and a theme that comes back is seen
+- S-4 — The figures of the reviews come from one command
+
+## Notes
+**Items this request cites**: SEC-011, SEC-061, SEC-089, SEC-098, SEC-150
+
+- SEC-011: the log of the reader stays in the folder of the records, outside the repository, with the rights that `fx review run` gives to its logs. The command prints no log.
+- SEC-061: the form that the reader writes is checked against its schema and its size is limited; a wrong one is no reading (S-1 AC-4). Its texts are printed on one line, without control characters, as those of the review.
+- SEC-089: the session of the reader has the sandbox and the closed tools of the session of `fx review run`: the same function builds its arguments.
+- SEC-098: a commit that is on no local branch and on no branch of `origin` is refused, and nothing of the change is installed or run by the kernel (S-1, Notes).
+- SEC-150 (review item): this list; each item names its place.
+
+No probe: the reader is started by the code that `fx review run` uses, with the same tools, box and arguments; it has reviewed 28 pull requests. `git blame` was tried by hand on the 37 late findings of the measure.
+
+**Measured on 2026-12-31** (records of `fx review`, pull requests 236 to 265). Round 1: 4.27 USD, 13 minutes; a later round: 3.58 USD, 9 minutes (medians). Three readings by hand: 0.5 to 0.7 USD with Sonnet, 1.0 to 1.5 USD with Opus, 2 to 7 minutes. Aim: a reading costs less than a third of a paid round and takes less time. S-4 shows both figures.
+
+**Order.** S-2 and S-3 follow S-1; S-3 also follows S-2; S-4 follows S-1. No other request in progress changes `fx review`.
+
+**When it lands.** A pull request in review at that moment gets one reading of its whole change before its next round.
+
+**Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: 5, 6 USD (HYPOTHESIS).
