@@ -462,7 +462,7 @@ lots:
     requests: [REQ-091]
     depends_on: ["3.5", "3.20", "3.21", "3.22"]
     estimate: { build_usd: 24, gates_usd: 8 }
-    summary: "Lighter tests, same checks (user, 2026-12-30; UN-50, ADR-0077; 4 stories, and items by hand): a story cannot raise the limit of three tests for an acceptance criterion, and a test added by hand or without a criterion counts; a test that disappears in the red step names its successor; each request shows the seconds and the lines of its tests, and nothing blocks on them. By hand, the check in the preflight and in CI, the repair of single tests, a check on copied test code and on fixed waits, and a copied test repository if its trial shows a clear gain. No test is removed. It is built after lots 3.20 to 3.22, which change the same files"
+    summary: "Lighter tests, same checks (user, 2026-12-30; UN-50, ADR-0077; 4 stories, and items by hand): a story cannot raise the limit of three tests for an acceptance criterion, and a test added by hand or without a criterion counts; a test that disappears in the red step names its successor, and one that did not run there is refused; each request shows the seconds and the lines of its tests, and nothing blocks on them. By hand, the check in the preflight and in CI, the repair of single tests, a check on copied test code and on fixed waits, and a copied test repository if its trial shows a clear gain. No test is removed. It is built after lots 3.20 to 3.22, which change the same files"
   - id: "3.25"
     wave: W3
     depends_on: ["3.24"]
