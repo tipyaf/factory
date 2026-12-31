@@ -17,7 +17,9 @@
  * given sha; a required check is missing, or any check on the head is not SUCCESS (cancelled, failed, skipped, running);
  * check-records.sh reports a problem; `fx status check` reports a problem on the result of the merge (main + this head,
  * in a throwaway shared clone, with the kernel of the read clone, which must hold clean code of main). For a code pull
- * request also: the head is behind main; a CodeQL alert is open on refs/pull/<n>/head (a green CodeQL check does not mean
+ * request also: the head is behind main; `fx check sast` does not end with 0 problems on the result of the merge, whose
+ * tree is the head's when the head is not behind (run here, with the rules of main and the Opengrep of PATH; the hosted
+ * CI does not run it); a CodeQL alert is open on refs/pull/<n>/head (a green CodeQL check does not mean
  * zero alerts, and refs/pull/<n>/merge has no analysis); no proof that the macOS tests passed on that head.
  * Whether it is one comes from `fx check scope` with the table and the kernel of main, asked on the result of the merge
  * (docs/kernel/code-quality.md); without a clear answer it is one.
@@ -54,6 +56,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = "tipyaf/factory";
 const MIN_NODE = 26;
 const TIMEOUT_MS = 90_000;
+/** `fx check sast` ends itself after 5 minutes: this waits for its own answer. */
+const SAST_TIMEOUT_MS = 6 * 60_000;
 /** The folders the gate and the kernel that judges run from. */
 const GATE_CODE = ["scripts", "packages/kernel/src"] as const;
 
@@ -109,6 +113,8 @@ export interface MergeFacts {
   /** Whether the gate's own code is main's; a string says why it is not. */
   readonly gate: true | string | undefined;
   readonly alerts: readonly string[] | string | undefined;
+  /** What `fx check sast` says of the result of the merge; a string says why it is not green. */
+  readonly sast: true | string | undefined;
   readonly proof: string | undefined;
   /** A preflight log of the head that ran the macOS tests in part only: it is named in the refusal. */
   readonly partial?: string | undefined;
@@ -186,9 +192,10 @@ function pullRefusals({ sha, files }: MergeFacts, pr: PullFacts, code: boolean):
 }
 
 /** The reasons that hold for a change of code only. */
-function codeRefusals({ behind, alerts, proof, partial }: MergeFacts): string[] {
+function codeRefusals({ behind, sast, alerts, proof, partial }: MergeFacts): string[] {
   const reasons: string[] = [];
   if (behind !== 0) reasons.push(`head is behind main by ${String(behind ?? "?")} (merge main, then run CI and the macOS tests again)`);
+  if (sast !== true) reasons.push(`fx check sast on the head: ${sast ?? "no answer"}`);
   if (alerts === undefined || typeof alerts === "string") reasons.push(`CodeQL alerts: ${alerts ?? "no answer"}`);
   else if (alerts.length > 0) reasons.push(`open CodeQL alerts: ${alerts.join(", ")}`);
   if (proof === undefined) {
@@ -215,9 +222,9 @@ interface Answer {
   readonly err: string;
 }
 
-function run(command: string, args: readonly string[], cwd?: string): Promise<Answer> {
+function run(command: string, args: readonly string[], cwd?: string, timeout = TIMEOUT_MS): Promise<Answer> {
   return new Promise((resolve) => {
-    execFile(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: TIMEOUT_MS, ...(cwd === undefined ? {} : { cwd }) }, (error, out, err) => {
+    execFile(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout, ...(cwd === undefined ? {} : { cwd }) }, (error, out, err) => {
       resolve({ ok: error === null, out, err: (err === "" ? (error?.message ?? "") : err).trim() });
     });
   });
@@ -255,13 +262,24 @@ export function parseGate(out: string): ReviewGate | undefined {
   return answer === "closed" || answer === "pass" || answer === "refused" ? { answer, why } : undefined;
 }
 
+/** True when `fx check sast` scanned at least one file and found nothing; else what it said. */
+export function readSast({ ok, out, err }: Pick<Answer, "ok" | "out" | "err">): true | string {
+  if (ok && /^0 problems in [1-9]\d* files, \d+ accepted$/m.test(out)) return true;
+  const text = `${out}${err}`.trim();
+  return text === "" ? "no answer" : short(text, 600);
+}
+
 interface Judged {
   readonly status: true | string;
+  readonly sast?: true | string | undefined;
   readonly reviewGate?: ReviewGate | undefined;
   readonly kind?: ScopeKind | undefined;
 }
 
-/** The answer of the review gate, then the exit check (true, or the reason) and the kind of the change on main + this head. Never runs code of the pull request. */
+/**
+ * The answer of the review gate, then on main + this head: the exit check (true, or the reason), the kind of the change
+ * and, for code, the SAST scan. Never runs code of the pull request.
+ */
 async function judgeMerge(clone: string, pull: string, sha: string): Promise<Judged> {
   const git = (folder: string, ...args: string[]): Promise<Answer> => run("git", ["-C", folder, ...args]);
   // review-set holds the cases of the measure that opens the review gate; the gate itself fetches nothing.
@@ -292,11 +310,12 @@ async function judgeMerge(clone: string, pull: string, sha: string): Promise<Jud
     }
     const fx = (...args: string[]): Promise<Answer> => run(process.execPath, [main, ...args], folder);
     // From the tip of main to the merge: the table is the one main has now, also for a head that is behind it.
-    const [check, scope] = await Promise.all([fx("status", "check"), fx("check", "scope", "--base", tip.out.trim(), "--json")]);
-    const kind = parseKind(scope);
-    if (check.ok && check.out.includes("exit check: 0 problems")) return { status: true, kind, reviewGate };
+    const scope = fx("check", "scope", "--base", tip.out.trim(), "--json").then(parseKind);
+    const scan = scope.then(async (kind) => (isCodeChange(kind) ? readSast(await run(process.execPath, [main, "check", "sast"], folder, SAST_TIMEOUT_MS)) : undefined));
+    const [check, kind, sast] = await Promise.all([fx("status", "check"), scope, scan]);
+    if (check.ok && check.out.includes("exit check: 0 problems")) return { status: true, kind, sast, reviewGate };
     const text = `${check.out}${check.err}`.trim();
-    return { status: text === "" ? "no answer" : short(text, 600), kind, reviewGate };
+    return { status: text === "" ? "no answer" : short(text, 600), kind, sast, reviewGate };
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -412,12 +431,12 @@ async function readFacts({ pull, sha, log }: Options, clone: string, folders: re
   const pr = parsePull(view);
   const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
   const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
-  const { status, kind, reviewGate } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  const { status, kind, sast, reviewGate } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
   const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of judgeMerge: main is the one just fetched
   const { proof, partial } = findProof(sha, log, folders);
   const reviews = findReviews(pull, folders);
   const records = recordsCheck.ok && recordsCheck.out.includes(`head: ${sha} `); // the clone is shared: it must name this head
-  return { pull, reviewGate, reviews, pr, sha, kind, files, behind, records, status, gate, alerts, proof, partial };
+  return { pull, reviewGate, reviews, pr, sha, kind, files, behind, records, status, gate, alerts, sast, proof, partial };
 }
 
 async function main(args: readonly string[]): Promise<number> {
