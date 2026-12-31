@@ -20,7 +20,7 @@ Every request appends to the same eight files of `.factory/state/`, so each merg
 - The later records of a request that is never delivered stay in the checkout that wrote them.
 - When two checkouts both write records of one request and commit them to the same branch with no `fx state sync` between, the union of the two can break the order of a side, and the kept GO is refused. No line is lost.
 - The records that name no request (`factory`, a wave) keep one shared file, which a state commit of any request takes.
-- The check of point 4 looks at the file of the same path only. The move takes lines out of the flat files, so it ends a kept GO, also for a correct join, which costs a new review and loses nothing: it is run when no reviewed pull request waits. A checkout with an older kernel would write the flat files back, so the move waits for every checkout to have the new one.
+- The check of point 4 looks at the file of the same path only. The move takes lines out of the flat files, so a GO whose change has lines in a flat file ends, also for a correct join, which costs a new review and loses nothing: it is run when no reviewed pull request waits. A checkout with an older kernel would write the flat files back, so the move waits for every checkout to have the new one.
 - Question ids are not unique (two `Q-6` exist): an answer is given to the latest question of its id that is not later than it.
 - Point 5 needs pull requests merged with a merge commit. A project that squashes would see every record refused; the merge step of the factory makes a merge commit.
 - Readers read all the files of a kind: the cost grows with the number of requests, not with the number of lines.

@@ -47,7 +47,7 @@ Two related gaps:
 
 **Requests specified and not built.** The one that lands second keeps both changes. Shared files, from the predicted files (tests aside):
 
-- REQ-085: `check/review-join.ts`, `loop/request-pr.ts`, `loop/request-sync.ts`, `loop/review-run.ts`, `packages/core/src/cli/service.ts`, `fx-commands.md`
+- REQ-085: `check/review-join.ts`, `loop/review-join.ts`, `loop/request-pr.ts`, `loop/request-sync.ts`, `loop/review-run.ts`, `packages/core/src/cli/service.ts`, `fx-commands.md`
 - REQ-086: `loop/request-check.ts`, `loop/schedule-run.ts`, `scripts/preflight.ts`, `fx-commands.md`
 - REQ-087: `cli/commands/story.ts`, `loop/land.ts`, `loop/run.ts`, `packages/core/src/import/sources.ts`
 - REQ-088 and REQ-089: `packages/core/src/cli/service.ts`; `loop/request-check.ts`, `scripts/preflight.ts`, `fx-commands.md`
@@ -62,7 +62,7 @@ The only new target found in their specs is a wave (REQ-092/S-2). Built after th
 **By hand** (no story).
 
 - **H-0, before the pull request of this request is merged: the tracking board.** It reads the flat record files of `origin/main`; it must read the folders and the flat files. Done when it shows the same figures on a fixture split in two.
-- **H-1, the move of this repository, after the merge.** It starts when every checkout has run `fx state sync` on the merge of this request (an older kernel would write the flat files back) and no reviewed pull request waits for its merge (the move ends a kept GO). On a branch from `main`, run `fx state split`, commit and open a pull request that holds only the move. Done when the records check accepts it, `fx status check` on the result of its merge gives the same problems as before, and after `fx state sync` no checkout holds a flat line of a request.
+- **H-1, the move of this repository, after the merge.** It starts when every checkout has run `fx state sync` on the merge of this request (an older kernel would write the flat files back) and no reviewed pull request waits for its merge (the move ends a kept GO of a change with lines in a flat file). On a branch from `main`, run `fx state split`, commit and open a pull request that holds only the move. Done when the records check accepts it, `fx status check` on the result of its merge gives the same problems as before, and after `fx state sync` no checkout holds a flat line of a request.
 
 **Forecast.**
 
