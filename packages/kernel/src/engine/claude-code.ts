@@ -1,4 +1,5 @@
 import { problem } from "../spec/common.ts";
+import { counted } from "../loop/stopwatch.ts";
 import { restartPrompt } from "../story/context-handoff.ts";
 import type { AgentInput, AgentResult } from "./engine.ts";
 import { runAgentOnce } from "./claude-code-run.ts";
@@ -8,7 +9,11 @@ export { buildInvocation, type Invocation, type InvocationInput } from "./invoca
 export { endProcessGroup } from "./claude-code-run.ts";
 
 /** Runs one agent through headless Claude Code, restarting it with a fresh context when it was stopped for its context (REQ-035/S-5). */
-export async function runAgent(input: AgentInput): Promise<AgentResult> {
+export function runAgent(input: AgentInput): Promise<AgentResult> {
+  return counted("agents", () => runRestarted(input));
+}
+
+async function runRestarted(input: AgentInput): Promise<AgentResult> {
   const context = await contextConfigOf(input);
   const given = new Set<string>();
   const runIds: string[] = [];

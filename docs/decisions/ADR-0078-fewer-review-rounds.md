@@ -43,6 +43,6 @@ The fresh reader gives no verdict and replaces no check: the review of the pull 
 - Not built yet, and until lot 3.27:
   - `fx review` does not know the fresh reader: it starts a round on a head that nobody read.
   - `fx review answer` takes `corrected` without the class, and nothing sees that a theme came back. The orchestrator judges it.
-  - `fx review accept` still lets the orchestrator accept a medium finding. The orchestrator does not use it for one.
+  - `fx review accept` still lets the orchestrator accept a medium finding, and the report of a NO-GO still says that they may. The orchestrator does not do it.
   - The two figures come from scripts outside the repository.
   - The story loop, which builds the projects of the users, does not follow these rules: its playbooks and its fix round are unchanged.

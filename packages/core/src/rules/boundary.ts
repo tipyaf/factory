@@ -208,7 +208,7 @@ export function refState(status: number | null): "absent" | "failed" {
   return status === 1 ? "absent" : "failed";
 }
 
-export const RECORD_KINDS = ["amendments", "corrections", "gates", "overrides", "questions", "runs", "steps"] as const;
+export const RECORD_KINDS = ["amendments", "corrections", "gates", "overrides", "questions", "runs", "steps", "times"] as const;
 
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
