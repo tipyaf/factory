@@ -23,7 +23,7 @@ import { sha256 } from "../check/review-journal.ts";
 import { factsText } from "../check/review-run.ts";
 import { reviewSettings, type ReviewSettings } from "../check/review-session.ts";
 import { gatePrint, olderSchema, parsedCase, parsedVersion, type Comparison, type KeptVersion, type SetCase, type Version } from "../check/review-set.ts";
-import { git } from "../git/git.ts";
+import { git, gitFailure } from "../git/git.ts";
 import { resolveModel } from "../measure/models.ts";
 import { loadPriceTables, pickTable } from "../measure/pricing.ts";
 import { problem } from "../spec/common.ts";
@@ -48,16 +48,16 @@ const ancestor = (root: string, commit: string, of: string): Promise<boolean> =>
 
 async function fetchMain(root: string): Promise<void> {
   const fetched = await git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/main:${MAIN}`], root);
-  if (fetched.code !== 0) throw refusal("REVIEW_GIT", `cannot fetch main: ${fetched.stderr.trim()}`);
+  if (fetched.code !== 0) throw refusal("REVIEW_GIT", `cannot fetch main: ${gitFailure(fetched)}`);
 }
 
 /** The commit of the set of now, which has no commit of `main`. */
 async function setCommit(root: string): Promise<string> {
   const found = await git(["ls-remote", "origin", SET_BRANCH], root);
-  if (found.code !== 0) throw refusal("REVIEW_GIT", `the remote does not answer for the branch review-set: ${found.stderr.trim()}`);
+  if (found.code !== 0) throw refusal("REVIEW_GIT", `the remote does not answer for the branch review-set: ${gitFailure(found)}`);
   if (found.stdout.trim() === "") throw refusal("COMPARE_SET_MISSING", "there is no branch review-set");
   const fetched = await git(["fetch", "--quiet", "--no-tags", "origin", `+${SET_BRANCH}:${SET}`], root);
-  if (fetched.code !== 0) throw refusal("REVIEW_GIT", `cannot fetch the branch review-set: ${fetched.stderr.trim()}`);
+  if (fetched.code !== 0) throw refusal("REVIEW_GIT", `cannot fetch the branch review-set: ${gitFailure(fetched)}`);
   const commit = (await git(["rev-parse", "--verify", SET], root)).stdout.trim();
   if (await succeeds(root, ["merge-base", commit, MAIN])) throw refusal("COMPARE_SET_HISTORY", "the branch review-set has a common commit with main");
   return commit;

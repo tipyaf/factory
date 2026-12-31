@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -195,17 +195,38 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     expect(await readdir(folder)).not.toContain("started");
   });
 
-  it("UN-49 a slow reader gets every byte of the output", async () => {
-    const child = spawn(process.execPath, [WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", "head", "-c", "5000000", "/dev/zero"], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+  it("UN-49 a slow reader gets every byte of the output, the errors and the end by a signal of the command", async () => {
+    const command = ["sh", "-c", "head -c 5000000 /dev/zero; echo told >&2; kill -TERM $$"];
+    const child = spawn(process.execPath, [WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", ...command], { cwd: folder, stdio: ["ignore", "pipe", "pipe"] });
     let bytes = 0;
+    let err = "";
+    child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
     child.stdout.on("data", (chunk: Buffer) => (bytes += chunk.length));
     // The reader is busy while the command writes and ends.
     child.stdout.pause();
     const closed = once(child, "close");
     await new Promise((resolve) => setTimeout(resolve, 1500));
     child.stdout.resume();
-    expect((await closed)[0]).toBe(0);
+    expect((await closed)[0]).toBe(143);
     expect(bytes).toBe(5_000_000);
+    expect(err.split("\n")).toContain("told");
+  });
+
+  it("UN-49 a signal ends the wait for a reader that does not read", async () => {
+    // The command ends at once: the watcher takes its progress file away and then only waits for its reader.
+    const command = ["sh", "-c", 'head -c 5000000 /dev/zero; echo "{}" > "$FX_WATCH_PROGRESS"; printf %s "$FX_WATCH_PROGRESS" > named'];
+    const child = spawn(process.execPath, [WATCHER, "--no-owner", "--record", join(folder, "record.jsonl"), "--", ...command], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.pause();
+    const exit = once(child, "exit");
+    await until(async () => (await read("named")) !== "", () => child.exitCode !== null, "the end of the command");
+    const progressFile = await read("named");
+    await until(async () => (await stat(progressFile).catch(() => null)) === null, () => child.exitCode !== null, "the wait for the reader");
+    child.kill("SIGTERM");
+    // It reads after 30 s, so that a watcher that the signal does not end makes the test fail and not hang.
+    const late = setTimeout(() => child.stdout.resume(), 30_000);
+    expect((await exit)[0]).toBe(143);
+    clearTimeout(late);
+    child.stdout.destroy();
   });
 
   it("UN-49 a reader that closed its pipe does not keep the watcher", async () => {
@@ -266,18 +287,6 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     expect((await readdir(folder)).filter((name) => join(folder, name).startsWith(named))).toEqual([]);
   });
 
-  it("UN-49 a run whose tests do not end is reported while it prints, with how far it is", async () => {
-    const watched = watch(["--no-owner", "--busy-looks", "3"], fakeRun("progress"));
-    await watched.said("5/9 files");
-    // The first look that sees the file starts the count again: the report after it is made with the file.
-    const since = (): string => watched.err().slice(watched.err().indexOf("5/9 files"));
-    await until(() => /NO TEST ENDS: the run goes on.*\n/.test(since()), () => watched.child.exitCode !== null, "the report");
-    expect(since()).not.toContain("no progress file exists");
-    await writeFile(join(folder, "release"), "");
-    expect(await watched.exit).toBe(7);
-    expect((await watched.record()).at(-1)).toMatchObject({ kind: "NO TEST ENDS", progress: { testsEnded: 40 } });
-  });
-
   it("UN-49 the Vitest reporter names a file that hangs while it is imported", async () => {
     await writeFile(join(folder, "vitest.config.mjs"), "export default { test: { globals: true } };\n");
     await writeFile(
@@ -309,15 +318,32 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
   const alerts = (watched: Watch, kind: string): number => watched.err().split(` ${kind}: the run goes on`).length - 1;
 
   interface Fault {
-    readonly table?: "start" | "file" | "once" | "stop" | { readonly from: number } | { readonly until: number };
+    readonly table?: "start" | "file" | "once" | "stop" | "between" | { readonly from: number } | { readonly until: number };
     readonly keep?: true;
     readonly facts?: "silent" | "after-signal";
-    readonly progress?: true;
+    readonly progress?: "more" | "lost";
   }
 
   /** The watcher with a fault put in it from outside (fixtures/watch/fault.cjs). */
   const faulty = (fault: Fault, flags: readonly string[], command: readonly string[]): Watch =>
     watch(flags, command, join(folder, "record.jsonl"), ["--import", fixture("fault.cjs")], { ...process.env, FX_TEST_FAULT: JSON.stringify(fault) });
+
+  it("UN-49 a run whose tests do not end is reported while it prints, with how far it is, also once that cannot be read", async () => {
+    const watched = faulty({ progress: "lost" }, ["--no-owner", "--busy-looks", "3"], fakeRun("progress"));
+    await watched.said("5/9 files");
+    // The first look that sees the file starts the count again: the report after it is made with the file.
+    const since = (): string => watched.err().slice(watched.err().indexOf("5/9 files"));
+    await until(() => /NO TEST ENDS: the run goes on.*\n/.test(since()), () => watched.child.exitCode !== null, "the report");
+    expect(since()).not.toContain("no progress file exists");
+    await until(async () => (await read("record.jsonl")).includes('"testsEnded":40'), () => watched.child.exitCode !== null, "the facts");
+    watched.child.kill("SIGTERM");
+    expect(await watched.exit).toBe(143);
+    // The first report can come before the file is there: the last one is made with it.
+    expect((await watched.record()).slice(-2)).toMatchObject([
+      { kind: "NO TEST ENDS", progress: { testsEnded: 40 } },
+      { kind: "stop", test: ["a.test.ts"] },
+    ]);
+  });
 
   /** A command that starts a process in its own session, writes its pid to `left.pid` and waits. */
   const withDetached = [process.execPath, "-e", `const c = require("node:child_process").spawn("sleep", ["30"], { stdio: "ignore", detached: true }); require("node:fs").writeFileSync("left.pid", String(c.pid)); c.unref(); setTimeout(() => {}, 30_000);`];
@@ -332,7 +358,7 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
   });
 
   it("UN-49 test files that end keep a run from being reported", async () => {
-    const watched = faulty({ progress: true }, ["--no-owner", "--busy-looks", "3"], fakeRun("wait"));
+    const watched = faulty({ progress: "more" }, ["--no-owner", "--busy-looks", "3"], fakeRun("wait"));
     await moreLooks(watched, 10);
     await writeFile(join(folder, "release"), "");
     expect(await watched.exit).toBe(7);
@@ -340,7 +366,23 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
   });
 
   it("UN-49 a report made at a look that cannot read the processes holds those of the last reading", async () => {
-    const watched = faulty({ table: { from: 2 } }, ["--no-owner", "--busy-looks", "5"], fakeRun("print"));
+    const watched = faulty({ table: { from: 2 } }, ["--no-owner", "--busy-looks", "6", "--interval-s", "0.5"], fakeRun("print"));
+    const pid = await watched.pid;
+    await moreLooks(watched, 4);
+    // The last reading that worked is before this time, and the report after it.
+    const later = Date.now();
+    await watched.said("NO TEST ENDS");
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
+    const [report] = await watched.record();
+    const process = expect.objectContaining({ pid, state: expect.any(String) as unknown, cpuMs: expect.any(Number) as unknown }) as unknown;
+    expect(report).toMatchObject({ kind: "NO TEST ENDS", processes: expect.arrayContaining([process]) as unknown });
+    expect(Date.parse(String(report?.["processesReadAt"]))).toBeLessThanOrEqual(later);
+    expect(Date.parse(String(report?.["statesReadAt"]))).toBeLessThanOrEqual(later);
+  });
+
+  it("UN-49 a report holds the processes read between two looks when no look can read them", async () => {
+    const watched = faulty({ table: "between" }, ["--no-owner", "--busy-looks", "3"], fakeRun("print"));
     const pid = await watched.pid;
     await watched.said("NO TEST ENDS");
     await writeFile(join(folder, "release"), "");
@@ -363,10 +405,12 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
   it("UN-49 after a stop no look is written, and the stop says and records the processes that stay", async () => {
     // Nothing can end it here: it is released once the watcher is gone.
     const watched = faulty({ keep: true }, ["--no-owner"], fakeRun("wait"));
+    const pid = await watched.pid;
     await moreLooks(watched, 1);
     watched.child.kill("SIGTERM");
     expect(await watched.exit).toBe(143);
     await writeFile(join(folder, "release"), "");
+    await gone(pid);
     const after = watched.err().slice(watched.err().indexOf("STOPPED (signal)"));
     expect(after).toContain("processes still there");
     expect(after).not.toMatch(/ (?:ADVANCING|STILL|UNKNOWN|NO PROGRESS|NO TEST ENDS)\b/);
@@ -376,10 +420,12 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
   it("UN-49 facts that arrive during a stop are not recorded, and the stop says which report is missing", async () => {
     // The stop lasts, as nothing can end the run; the tool of the facts answers once the stop has begun.
     const watched = faulty({ keep: true, facts: "after-signal" }, ["--no-owner", "--still-looks", "2"], fakeRun("wait"));
+    const pid = await watched.pid;
     await watched.said("NO PROGRESS");
     watched.child.kill("SIGTERM");
     expect(await watched.exit).toBe(143);
     await writeFile(join(folder, "release"), "");
+    await gone(pid);
     expect(watched.err()).toContain("the facts of NO PROGRESS are not recorded");
     expect(await watched.record()).toMatchObject([{ kind: "stop", notRecorded: ["NO PROGRESS"] }]);
   });
@@ -426,18 +472,25 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     await until(async () => (await read("record.jsonl")).split("\n").length > 2, () => watched.child.exitCode !== null, "two reports");
     watched.child.kill("SIGTERM");
     expect(await watched.exit).toBe(143);
-    expect((await watched.record()).map((entry) => entry["kind"]).sort()).toEqual(["NO PROGRESS", "NO TEST ENDS", "stop"]);
+    const entries = await watched.record();
+    expect(entries.map((entry) => entry["kind"]).sort()).toEqual(["NO PROGRESS", "NO TEST ENDS", "stop"]);
+    // Both reports are in the record: the stop names none as missing.
+    expect(entries.at(-1)).not.toHaveProperty("notRecorded");
+    expect(watched.err()).not.toContain("are not recorded");
   });
 
-  it("UN-49 one row of still looks gives one report, and a look that reads nothing gives none", async () => {
-    const watched = faulty({ table: "file" }, ["--no-owner", "--still-looks", "2"], ["sleep", "60"]);
+  it("UN-49 one row of still looks gives one report, the next row another, and a look that reads nothing gives none", async () => {
+    const watched = faulty({ table: "file" }, ["--no-owner", "--still-looks", "2"], fakeRun("wait"));
     await watched.said("NO PROGRESS");
     await writeFile(join(folder, "no-table"), "");
     await until(() => watched.err().split(" UNKNOWN").length > 3, () => watched.child.exitCode !== null, "three unreadable looks");
     expect(alerts(watched, "NO PROGRESS")).toBe(1);
     await rm(join(folder, "no-table"));
-    watched.child.kill("SIGTERM");
-    expect(await watched.exit).toBe(143);
+    // One line of output ends the row of still looks.
+    await writeFile(join(folder, "release-move"), "");
+    await until(() => alerts(watched, "NO PROGRESS") >= 2, () => watched.child.exitCode !== null, "a second report");
+    await writeFile(join(folder, "release"), "");
+    expect(await watched.exit).toBe(7);
   });
 
   it("UN-49 a tool of the facts that does not answer does not hold back the result of the run", async () => {
@@ -450,6 +503,8 @@ describe("UN-49 the watcher stops a run for a proven cause only", () => {
     expect(performance.now() - released).toBeLessThan(45_000);
     const [report] = await watched.record();
     expect(report).toMatchObject({ kind: "NO PROGRESS", commands: expect.stringContaining("not read") as unknown });
+    // The record holds command lines: it is for its owner only.
+    expect((await stat(join(folder, "record.jsonl"))).mode & 0o777).toBe(0o600);
   });
 
   it("UN-49 a slow git at the start does not refuse a good ref", async () => {

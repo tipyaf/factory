@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
-import { branchExists, git, holdingWorktreeList, LIST_LOCK_HELD, type LockedGit } from "../git/git.ts";
+import { branchExists, git, gitFailure, holdingWorktreeList, LIST_LOCK_HELD, type LockedGit } from "../git/git.ts";
 import { checkCostCaps } from "../measure/caps.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -40,7 +40,7 @@ async function listWorktrees(root: string): Promise<Worktree[]> {
 /** The paths changed in the worktree, or why git cannot tell: a worktree that cannot be read is not a clean one. */
 async function uncommittedIn(worktree: string): Promise<{ readonly files: readonly string[] } | { readonly failure: string }> {
   const status = await git(["status", "--porcelain", "--untracked-files=all"], worktree);
-  return status.code === 0 ? { files: changedPaths(status.stdout) } : { failure: `git status failed in ${worktree}: ${status.stderr.trim()}` };
+  return status.code === 0 ? { files: changedPaths(status.stdout) } : { failure: `git status failed in ${worktree}: ${gitFailure(status)}` };
 }
 
 /** Removes the worktree and the story branch; why they stay, or null. */
@@ -49,10 +49,10 @@ async function removeStory({ names }: StoryContext, own: Worktree | undefined, l
     await locked(["worktree", "prune"]);
   } else {
     const removed = await locked(["worktree", "remove", "--force", names.worktree]);
-    if (removed.code !== 0) return `git worktree remove failed: ${removed.stderr.trim()}`;
+    if (removed.code !== 0) return `git worktree remove failed: ${gitFailure(removed)}`;
   }
   const deleted = await locked(["branch", "-D", names.storyBranch]);
-  return deleted.code === 0 ? null : `git branch -D failed: ${deleted.stderr.trim()}`;
+  return deleted.code === 0 ? null : `git branch -D failed: ${gitFailure(deleted)}`;
 }
 
 /**
@@ -129,7 +129,7 @@ async function restartHeld(context: StoryContext, { reason, cause, clock, actor 
   for (const [tag, commit] of tags) {
     if (tag === undefined || commit === undefined || (await tipOf(root, `refs/tags/${tag}`)) !== undefined) continue;
     const tagged = await git(["tag", tag, commit], root);
-    if (tagged.code !== 0) return failed(`git tag ${tag} failed: ${tagged.stderr.trim()}`);
+    if (tagged.code !== 0) return failed(`git tag ${tag} failed: ${gitFailure(tagged)}`);
   }
   if (!plan.resume) {
     try {

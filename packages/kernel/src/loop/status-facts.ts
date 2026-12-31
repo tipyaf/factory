@@ -200,7 +200,11 @@ export async function readExitFacts(root: string, options: StatusReadOptions & {
 const DOC_FILES = ["README.md", "docs/bootstrap/README.md", ".factory/plan.yaml", "docs/bootstrap/04-user-needs.md", "docs/decisions/README.md", "docs/analyses/README.md", "docs/kernel/fx-commands.md"];
 const DOC_FOLDERS = ["docs/decisions", "docs/analyses"];
 
-/** The documents of the working tree, the registry's names and the gate freshness of the stories of requests not yet built. */
+/**
+ * The documents of the working tree, the registry's names and the gate freshness of the stories of requests not yet built.
+ * The gate records are those of the working tree too: a record names the files it passed on, so an amendment that is not on
+ * `main` yet is judged with the record written beside it.
+ */
 async function readDocFacts(root: string, facts: StatusFacts, commands: readonly string[]): Promise<DocFacts> {
   const files: Record<string, string> = {};
   const lists: Record<string, readonly string[]> = {};
@@ -215,7 +219,7 @@ async function readDocFacts(root: string, facts: StatusFacts, commands: readonly
     for (const name of entries) if (/^ADR-.*\.md$/.test(name)) await add(`${folder}/${name}`);
   }
   for (const id of Object.keys(facts.requests)) await add(`${REQUESTS}/${id}/request.md`);
-  const records = facts.sources.filter((source) => source.main).flatMap((source) => source.gates);
+  const records = parseLenient((await nodeFs.readText(join(root, GATES))) ?? "").records as GateRecord[];
   const gates: DocFacts["gates"][number][] = [];
   for (const [id, request] of Object.entries(facts.requests)) {
     const state = requestStatus(facts, id).state;

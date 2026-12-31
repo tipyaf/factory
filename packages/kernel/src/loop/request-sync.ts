@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodeFs } from "../cli/node-fs.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 import { readLoopConfig } from "../story/config.ts";
@@ -67,7 +67,7 @@ export async function syncRequest(root: string, request: string): Promise<Reques
   const where = await checkedOutAt(root, ref);
   if (where !== undefined) return refused("REQUEST_BRANCH_CHECKED_OUT", `fx/${request}/integration is checked out in ${where}; merge ${config.mainBranch} there`);
   const merged = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", tip, main], root);
-  if (merged.code !== 0 && merged.code !== 1) return refused("REQUEST_SYNC_FAILED", `git could not merge ${config.mainBranch}: ${merged.stderr.trim()}`);
+  if (merged.code !== 0 && merged.code !== 1) return refused("REQUEST_SYNC_FAILED", `git could not merge ${config.mainBranch}: ${gitFailure(merged)}`);
   const [tree = "", ...conflicts] = merged.stdout.split("\0").filter((field) => field !== "");
   const plan = requestSyncPlan(conflicts, await bothChanged(root, tip, main));
   if (plan.problems.length > 0) return unchanged(plan.problems);

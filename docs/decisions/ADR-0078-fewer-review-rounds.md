@@ -15,7 +15,7 @@ Measured on 2026-12-31 on the records of `fx review`, pull requests 236 to 265:
 The cause: a correction closes the example of the reviewer, not the class; nobody but its author and the orchestrator reads it; it goes straight to a paid round.
 
 ## Decision
-These rules hold at once, as rules that people follow; lot 3.27 makes the tool hold them.
+These rules hold at once, as rules that people follow; lot 3.27 makes the tool hold a part of them. No tool refuses a push of unread text, nor a round by hand or by a report on it.
 
 1. **Nothing that blocks is put off.** A high or a medium finding is corrected before the merge, in specs as in code. It never becomes "a point of the build". A finding that is wrong is disputed with evidence; that is not putting it off. There are two exceptions, both of [ADR-0079](ADR-0079-no-legacy.md): the correction is already an open pull request that merges next, and nothing can meet the defect before; or the defect has an entry, the last resort. The orchestrator lets neither through alone. The limits of the first one are [an open question](ADR-0079-no-legacy.md#the-open-question-not-in-force), and it is not used until the user answers; the second one needs the yes of the user.
 2. **A fresh reader comes first.** Someone who wrote none of it reads the work before the first round of the review, by `fx review run` or by a report, and each correction before it is pushed: then only the diff of the correction. The reader answers four questions:
@@ -45,4 +45,4 @@ The fresh reader gives no verdict and replaces no check: the review of the pull 
   - `fx review answer` takes `corrected` without the class, and nothing sees that a theme came back. The orchestrator judges it.
   - `fx review accept` still lets the orchestrator accept a medium finding, and the report of a NO-GO still says that they may. The orchestrator does not do it.
   - The two figures come from scripts outside the repository.
-  - The story loop, which builds the projects of the users, does not follow these rules: its playbooks and its fix round are unchanged.
+  - The story loop, which builds the projects of the users, does not follow these rules. Lot 3.27 gives it rule 3 only, as a line of the playbook of the agent that corrects a story. No fresh reader reads its fix rounds: by the measure of 2026-12-31, such a reading would cost what it saves (REQ-096, Out of scope).

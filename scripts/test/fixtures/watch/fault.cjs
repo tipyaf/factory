@@ -2,11 +2,15 @@
  * Loaded into the watcher by watch-run.test.ts (`--import`): it puts the faults named in FX_TEST_FAULT (JSON) in from
  * outside.
  * - `table`: the process table cannot be read: "start" from the start, "file" while the file `no-table` is there, "once"
- *   or "stop" once or always after SIGTERM; `{ from: n }` once n looks are written, `{ until: n }` before that.
+ *   or "stop" once or always after SIGTERM; `{ from: n }` once n looks are written, `{ until: n }` before that;
+ *   "between" at every reading but those made between two looks, which then come every 100 ms and not every 10 s.
  * - `keep`: SIGKILL does nothing.
  * - `facts`: a tool of the facts does not answer ("silent"), or answers once the watcher has SIGTERM ("after-signal").
- * - `progress`: each reading of the progress file says that one more test file has ended.
+ * - `progress`: each reading of the progress file says that one more test file has ended ("more"), or the file cannot be
+ *   read once a look has said how many files are done ("lost").
+ * The umask is 0: a file that the watcher makes has the mode that the watcher asks for, whatever the test's own umask.
  */
+const { AsyncLocalStorage } = require("node:async_hooks");
 const cp = require("node:child_process");
 const { existsSync, writeFileSync } = require("node:fs");
 const fs = require("node:fs/promises");
@@ -14,9 +18,16 @@ const { syncBuiltinESMExports } = require("node:module");
 const { promisify } = require("node:util");
 
 const fault = JSON.parse(process.env.FX_TEST_FAULT);
+process.umask(0);
+const between = new AsyncLocalStorage();
+if (fault.table === "between") {
+  const every = globalThis.setInterval;
+  globalThis.setInterval = (call, ms, ...rest) => (ms === 10_000 ? every(() => between.run(true, call), 100) : every(call, ms, ...rest));
+}
 let signalled = false;
 let failed = false;
 let looks = 0;
+let filesSaid = false;
 process.prependListener("SIGTERM", () => {
   signalled = true;
   writeFileSync("signalled", "");
@@ -24,7 +35,10 @@ process.prependListener("SIGTERM", () => {
 
 const write = process.stderr.write.bind(process.stderr);
 process.stderr.write = (chunk, ...rest) => {
-  if (/ (?:ADVANCING|STILL|UNKNOWN)\b/.test(String(chunk))) looks += 1;
+  if (/ (?:ADVANCING|STILL|UNKNOWN)\b/.test(String(chunk))) {
+    looks += 1;
+    filesSaid ||= /\d files$/m.test(String(chunk));
+  }
   return write(chunk, ...rest);
 };
 
@@ -34,6 +48,7 @@ const noTable = () => {
     (fault.table === "file" && existsSync("no-table")) ||
     (fault.table === "stop" && signalled) ||
     (fault.table === "once" && signalled && !failed) ||
+    (fault.table === "between" && between.getStore() !== true) ||
     looks >= (fault.table?.from ?? Infinity) ||
     looks < (fault.table?.until ?? 0);
   failed ||= now;
@@ -43,11 +58,13 @@ const noTable = () => {
 const { readdir, readFile } = fs;
 fs.readdir = (path, ...rest) => (String(path) === "/proc" && noTable() ? Promise.reject(new Error("no table")) : readdir(path, ...rest));
 let filesDone = 0;
-if (fault.progress === true) {
-  fs.readFile = (path, ...rest) =>
-    String(path).includes("fx-watch-progress-")
-      ? Promise.resolve(JSON.stringify({ filesTotal: 9999, filesDone: (filesDone += 1), testsEnded: 40, running: [] }))
-      : readFile(path, ...rest);
+const progressFaults = {
+  more: () => Promise.resolve(JSON.stringify({ filesTotal: 9999, filesDone: (filesDone += 1), testsEnded: 40, running: [] })),
+  lost: (path, ...rest) => (filesSaid ? Promise.reject(new Error("no progress file")) : readFile(path, ...rest)),
+};
+const progress = progressFaults[fault.progress];
+if (progress !== undefined) {
+  fs.readFile = (path, ...rest) => (String(path).includes("fx-watch-progress-") ? progress : readFile)(path, ...rest);
 }
 
 const { execFile } = cp;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { problem } from "../spec/common.ts";
-import { git, gitOk } from "../git/git.ts";
+import { git, gitFailure, gitOk } from "../git/git.ts";
 import { diffInputs, findSecrets, secretProblems, type SecretInput, type SecretRules } from "../check/secrets.ts";
 import { loadSecretRules } from "../state/secret-rules.ts";
 import { nodeFs } from "../cli/node-fs.ts";
@@ -178,7 +178,7 @@ async function publishPr(root: string, input: PrToPublish, clock: () => string):
   const notAccepted: RequestPrOutcome = { ok: false, problems: [problem("REQUEST_NOT_ACCEPTED", `${request} has no valid passing acceptance gate; run fx request check ${request}, which records it`, 1)] };
   if (!input.accepted && openPrs(before, same).kind === "none") return notAccepted;
   const push = await git(["push", "origin", `${head}:refs/heads/${branch}`], root);
-  if (push.code !== 0) return failed("PR_FAILED", push.stdout + push.stderr);
+  if (push.code !== 0) return failed("PR_FAILED", push.stdout + gitFailure(push));
   const found = await pushedPrs(root, input);
   if (!("kind" in found)) return found;
   if (found.kind === "other-head" || found.kind === "several") {
@@ -197,7 +197,7 @@ async function publishPr(root: string, input: PrToPublish, clock: () => string):
     // Another command may have moved the branch: only state commits on the checked head may follow it to origin.
     if (!(await sameHeads(root, tip)).has(head)) return notPushed(`${branch} moved since it was checked; run fx request check ${request}, then fx request pr ${request}`);
     const again = await git(["push", "origin", `${tip}:refs/heads/${branch}`], root);
-    if (again.code !== 0) return notPushed(`run fx request pr ${request} again: ${again.stderr}`);
+    if (again.code !== 0) return notPushed(`run fx request pr ${request} again: ${gitFailure(again)}`);
   }
   return { ok: true, url, head, already: recorded, state };
 }
