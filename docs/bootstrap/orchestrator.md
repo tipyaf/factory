@@ -34,11 +34,11 @@ A rule that a script can check becomes a script, and its line here then names th
 
 ## 6. Reviews
 - Each pull request has one reviewer, a new session that wrote none of it, never several side by side. Its second round reads the correction only.
-- A high or a medium finding is corrected before the merge, in specs as in code, or disputed with evidence. It is never put off to the build, and the orchestrator never accepts a medium one ([ADR-0078](../decisions/ADR-0078-fewer-review-rounds.md)).
-- Before the first paid round, a fresh reader who wrote none of it reads the work; before each push of a correction, a fresh reader reads the diff of that correction. This is not a second review: the reader gives no verdict, and what they find is corrected before the reviewer sees it. Four questions: is the whole class closed? is each new sentence true of the code? does another place now say the opposite? can each criterion be built, within its budget of tests?
+- A high or a medium finding is corrected before the merge, in specs as in code, or disputed with evidence. It is never put off to the build, and the orchestrator never accepts a medium one ([ADR-0078](../decisions/ADR-0078-fewer-review-rounds.md)). When no round is left, it goes to the user, like a high one.
+- Before the first round of the review, by `fx review run` or by a report, a fresh reader who wrote none of it reads the work; before each push of a correction, a fresh reader reads the diff of that correction. This is not a second review: the reader gives no verdict. A high or a medium defect that they find is corrected before the push, and that correction is read too; a low one does not ask for a new reading. Four questions: is the whole class closed? is each new sentence true of the code? does another place now say the opposite? can each criterion be built, within its budget of tests?
 - A correction closes the whole class of the defect, not the example of the reviewer; the answer to the finding names the class and where it was looked for.
-- A theme that comes back a second time gets no third patch: the text or the code is made simpler, the claim is removed, or the approach changes.
-- After each pull request, the orchestrator tells the user its number of rounds, and how many of the findings that block in round 2 or later sit on lines written after round 1.
+- A theme (the same kind of defect in the same mechanism, in one pull request) gets two patches at most. When the reviewer or the fresh reader finds it for the third time, the text or the code is made simpler, the claim is removed, or the approach changes.
+- After the next pull requests, the orchestrator tells the user, for each one, its number of rounds, and how many of the findings that block in round 2 or later sit on lines written after round 1 (`git blame` of the first place that the finding cites; a finding of an earlier round that is still open is counted apart).
 - How deep the review goes follows what the change touches (UN-37, P-48). `scripts/merge.ts` refuses a pull request with no review of its head.
 - A check that is cancelled or missing is not a passed check: no merge.
 - When the head has a `factory-box/gate` status, `scripts/merge.ts` does not say who posted it. Before the merge, check that the latest one was posted by the owner of the token, that no check run has that name, and that the box's own record of that head shows a pass against the `main` the status names ([ADR-0071](../decisions/ADR-0071-factory-box-linux-sandbox.md), amendment 15).
@@ -50,7 +50,7 @@ The orchestrator chooses both for each session it starts, never the default with
 |---|---|---|
 | Design, architecture, ADR, security | Opus | xhigh |
 | Independent review of the kernel core or of security, when it is not made by `fx review run` | Opus | xhigh (P-48) |
-| Fresh reader before a paid round or a push (section 6), for the kernel or security | Opus | high |
+| Fresh reader before the first round or a push (section 6), for the kernel core or security | Opus | high |
 | Fresh reader for the rest | Sonnet | high |
 | Audit | Opus | high |
 | Specs, build of a lot, documents of substance | Sonnet | high |

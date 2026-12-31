@@ -205,7 +205,7 @@ Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-securi
 
 **Decided by the user on the review of pull requests** (2026-12-24; UN-37, UN-38, lot 3.15):
 - A review that refuses sends the change back: it is corrected, then reviewed again, until it is validated. A refused pull request is never a dead end.
-- A HIGH finding blocks. Each MEDIUM finding is corrected, or accepted in writing by the orchestrator.
+- A HIGH finding blocks. Each MEDIUM finding is corrected, or accepted in writing by the orchestrator (replaced on 2026-12-31 by [ADR-0078](../decisions/ADR-0078-fewer-review-rounds.md): it is corrected, or disputed with evidence).
 - The review follows our own review text, at the level of a senior engineer, read from `main`.
 - The review must be deterministic wherever it can be (how: ruling R-PR-4).
 
