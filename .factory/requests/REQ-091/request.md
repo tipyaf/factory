@@ -17,7 +17,7 @@ Tests are there to protect something, never for the sake of having them (user, 2
 The time is in the integration tests: 245 cumulated minutes for 1911 of them, 0.2 minute for the 2005 unit tests (audit of 2026-12-30). This request makes them lighter and removes none.
 
 ## Scope
-- A story cannot raise the limit of tests for an AC, and a test that a change adds counts, whoever wrote it, and names what it protects: an AC, or an item by hand that a request declares. Whatever the form of the call, a test that the runner runs is counted or refused
+- A story cannot raise the limit of tests for an AC, and a test that a change adds counts, whoever wrote it, and names what it protects: an AC, or an item by hand that a request declares. Whatever the form of the call, a test that the runner runs is counted or refused, within the limits that S-2 and S-3 name
 - A test that disappears in the red step names its successor, and the coverage accepts that successor once the red was accepted; an AC that a change leaves without a test and without a successor is refused
 - A story test that did not run in the red step is refused
 - Each request shows the seconds of its tests and its test lines for each code line, and nothing blocks on them
