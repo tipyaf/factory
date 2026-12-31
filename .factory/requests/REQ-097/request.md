@@ -15,7 +15,7 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 ## Scope
 - One small file per project, five entries at most, whose form, lots and end are checked by the tool
 - A pull request of a request is refused with an entry that is not valid, has no yes of the user, or names a lot that is unknown or closed
-- In the building of a story, a proven defect is corrected even when it breaks no acceptance criterion; a story does not land with one that is open, unless an entry covers it, and this entry is still there when the pull request opens
+- In the building of a story, a proven defect is corrected even when it breaks no acceptance criterion; a story does not land with one that is open, unless an entry covers it, also when its review is withdrawn, and this entry is still there at the merge
 - In the review of a pull request, and in the reading before it, nobody lets a high or a medium defect pass without an entry; the entry is still there at the merge
 - A limit or a risk that the user validated by name, in a text that the main branch already holds, is a choice and not a defect; only the user says so
 - The end of a wave is refused with an entry of cause (b) whose lot is closed, with one of cause (c), or with one of cause (a) that was not checked again; the merge script sees it before the merge

@@ -184,7 +184,7 @@ expires: 2027-03-31
   3. a real agent run and a command of the loop fail to read a marker file in the two folders of the factory, proved before the user puts the secret in the file;
   4. past the end, the page and the inbox say so and the question is asked again;
   5. before the page is reached from elsewhere: a new answer of the user, a new secret, the old one deleted at GitHub, every session ended.
-- **Not covered by the protection**: every program that runs as the user (Claude Code sessions, tests run directly on the Mac, an installed package, another application). This is the risk that the user accepted. They validated it by name, so it is a choice and not a defect (user, 2026-12-31; [ADR-0079](../decisions/ADR-0079-no-legacy.md#answers-of-the-user-2026-12-31)).
+- **Not covered by the protection**: every program that runs as the user (Claude Code sessions, tests run directly on the Mac, an installed package, another application). This is the risk that the user accepted. Our reading, not their words: they validated it by name, so it is a choice and not a defect ([ADR-0079](../decisions/ADR-0079-no-legacy.md#explanations-of-ours)).
 
 ## Lots and items
 
