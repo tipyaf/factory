@@ -39,7 +39,7 @@ Two related gaps:
 **Items this request cites**: SEC-011, SEC-061.
 
 - SEC-011: the records of the folders are scanned for secrets before a commit, as the flat files are (S-3).
-- SEC-061: a folder or a file that the reader does not know is refused, never read (S-1, S-2). The request id that names a folder is checked against `REQ-<n>` before any path is built.
+- SEC-061: a folder or a file that the reader does not know, and a symbolic link, are refused, never read (S-1, S-2), and no record is written through a link (S-4). The request id that names a folder is checked against `REQ-<n>` before any path is built.
 
 Probe: probe.md
 
@@ -64,7 +64,7 @@ The only new target found in their specs is a wave (REQ-092/S-2). Built after th
 **By hand** (no story).
 
 - **H-0, before the pull request of this request is merged: the tracking board.** It reads the flat record files of `origin/main`; it must read the folders and the flat files. Done when it shows the same figures on a fixture split in two.
-- **H-1, the move of this repository, after the merge, run by the orchestrator.** It starts when every checkout has run `fx state sync` on the merge of this request (an older kernel would write the flat files back) and no reviewed pull request waits for its merge (the move ends a kept GO of a change with lines in a flat file). On a branch from `main`, run `fx state split`, commit and open a pull request that holds only the move. Done when the records check accepts it, `fx status check` on the result of its merge gives the same problems as before, and after `fx state sync` no checkout holds a flat line of a request.
+- **H-1, the move of this repository, after the merge, run by the orchestrator.** It starts when every checkout has run `fx state sync` on the merge of this request (an older kernel would write the flat files back) and no reviewed pull request waits for its merge (the move ends a kept GO of a change with lines in a flat file). In a fresh clone of `main` where no other `fx` command runs (nothing else writes, and no uncommitted record of a request goes into the move), on a branch from it, run `fx state split`, commit and open a pull request that holds only the move. Done when the records check accepts it, `fx status check` on the result of its merge gives the same problems as before, and after `fx state sync` no checkout holds a flat line of a request.
 
 **Forecast.**
 
