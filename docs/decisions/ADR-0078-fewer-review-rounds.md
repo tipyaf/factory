@@ -1,0 +1,48 @@
+# ADR-0078 — Fewer review rounds: a correction is read before it is pushed
+
+- Status: Accepted (user, 2026-12-31)
+- Date: 2026-12-31
+- Need: [UN-51](../bootstrap/04-user-needs.md#user-needs)
+- Builds on: UN-37 (every pull request is reviewed), UN-38 (a refused one comes back corrected). ADR-0077 (tests) stays as it is.
+
+## Context
+Measured on 2026-12-31 on the records of `fx review`, pull requests 236 to 265:
+- 28 pull requests were reviewed; 14 needed three rounds or more, 11 of them four.
+- 37 findings that block (high or medium) came in round 2 or later. 26 sit on lines written after round 1, 6 are earlier findings that the correction did not close, and 5 are on lines that round 1 had missed.
+- The same theme came back round after round in at least six pull requests, for example the filters of a guard (243) and the removed test (255).
+- A round after the first costs 3.58 USD and 9 minutes (medians of 48 rounds), without the time of the new checks.
+
+The cause: a correction closes the example of the reviewer, not the class; nobody but its author and the orchestrator reads it; it goes straight to a paid round.
+
+## Decision
+These rules hold at once, as rules that people follow; lot 3.27 makes the tool hold them.
+
+1. **Nothing that blocks is put off.** A high or a medium finding is corrected before the merge, in specs as in code. It never becomes "a point of the build". A finding that is wrong is disputed with evidence; that is not putting it off.
+2. **A fresh reader comes first.** Someone who wrote none of it reads the work before the first paid round, and each correction before it is pushed: then only the diff of the correction. The reader answers four questions:
+   - Is the whole class closed?
+   - Is each new sentence true of the code?
+   - Does another place now say the opposite?
+   - Can each criterion be built, within its budget of tests?
+
+   What the reader finds is corrected before the push, and that correction is read too.
+3. **A correction closes the class.** It looks for the defect everywhere it can be, not only at the place that the reviewer cites. The answer to the finding names the class and where it was looked for.
+4. **The same theme twice: no third patch.** When a theme comes back a second time, whether the reviewer or the fresh reader finds it, the text or the code is made simpler, the claim is removed, or the approach changes.
+
+The fresh reader gives no verdict and replaces no check: the review of the pull request stays one reviewer, and only its GO counts.
+
+**Measure**: the rounds of each pull request, and the share of the findings that block in round 2 or later and sit on lines written after round 1. Both are told to the user after the next pull requests.
+
+## Refused
+- **Letting a medium finding of specs pass to the build** (proposed by the orchestrator, refused by the user on 2026-12-31): it creates legacy; it is better to settle it at once.
+- **More rounds**: each round brings a new correction, and a correction that nobody read is where most late findings come from.
+- **A second paid reviewer beside the first**: 26 of the 37 late findings are on lines that did not exist in round 1, so nobody could have found them there.
+
+## Consequences
+- For a medium finding, this replaces what lot 3.15 planned: after the last round, the orchestrator no longer accepts it. Like a high one, it goes to the user.
+- The reading adds a step before each push. It is worth it only if rounds go down: the measure says so.
+- Not built yet, and until lot 3.27:
+  - `fx review` does not know the fresh reader: it starts a round on a head that nobody read.
+  - `fx review answer` takes `corrected` without the class, and nothing sees that a theme came back. The orchestrator judges it.
+  - `fx review accept` still lets the orchestrator accept a medium finding. The orchestrator does not use it for one.
+  - The two figures come from scripts outside the repository.
+  - The story loop, which builds the projects of the users, does not follow these rules: its playbooks and its fix round are unchanged.
