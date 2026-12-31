@@ -128,7 +128,7 @@ A pull request of code runs the secret scan and Linux jobs side by side: lint, u
 
 ## How it is built
 
-Factoria is built in waves (ADR-0056), each ending with a close-out lot and a review signed by the user before the next wave starts ([the waves](docs/bootstrap/03-waves.md)):
+Factoria is built in waves (ADR-0056), each ending with a close-out lot and a review signed by the user before the builds of the next wave start ([the waves](docs/bootstrap/03-waves.md)):
 
 | Wave | Goal |
 |---|---|
