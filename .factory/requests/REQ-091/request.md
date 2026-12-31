@@ -37,7 +37,10 @@ The time is in the integration tests: 245 cumulated minutes for 1911 of them, 0.
 - S-5 — A story cannot raise the budget of tests
 
 ## Notes
-No security item: no item of the checklist is about the kernel's own checks of its tests; the one new input, a git ref, is never read as an option (S-3, AC-2).
+**Items this request cites**: SEC-061, SEC-115, SEC-116.
+- SEC-061: two new inputs. The key `replaced_tests` of a story is checked at the edge, with its two keys and no other (S-2, AC-1); the git ref of `--since` is refused when it starts with `-` or when git does not know it (S-3, AC-2). The test reports are read by the reader that the request check has today (S-4, AC-4).
+- SEC-115 (review item, H-1): the changed CI job keeps `permissions: contents: read`, `persist-credentials: false`, its pinned actions and its time limit; the workflow linter passes.
+- SEC-116 (review item, H-1): the new CI step takes no secret and starts no agent: it reads files and git commits.
 
 No probe: the request reads test files and git commits only, through functions the kernel already has; its one measure is a trial of our own test support.
 
