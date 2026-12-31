@@ -18,8 +18,8 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 - A pull request of a request is refused while a high or a medium defect that its stories could not correct is open without an entry
 - In the review of a pull request, and in the reading before it, nobody lets a high or a medium defect pass without an entry; the entry is still there at the merge
 - Merge, then correct: a defect may also pass with the open pull request that corrects it (question 9 of ADR-0079, not answered yet: all of it is in one section and one criterion of S-4)
-- A limit or a risk that the user validated by name, in a text written before the defect was found, is a choice and holds nothing; only the user says so
-- A command says which defects that a review found are open on the main branch, and closes them on a proof
+- A limit or a risk that the user validated by name, in a text written before the review, is a choice and holds nothing; an agent never validates one, and each one that let something pass is shown
+- A command says which defects that a review found since 2026-12-31 are open on the main branch, and closes them on a proof; a request that corrects some names them in a key of its own
 - A new lot does not start, by its first build, while one of them is open, or while the makeshift solution of an emergency is not corrected
 - The end of a wave is refused with an entry of cause (b) whose lot is closed, with one of cause (c), or with one of cause (a) that was not checked again; the merge script sees it before the merge
 - The playbooks of the agents follow the same rule
@@ -55,10 +55,10 @@ The user accepted the rule against this on 2026-12-31 (ADR-0079): a known defect
 
 No probe: nothing here depends on an outside tool that the kernel does not already use.
 
-**What no script can judge**: that the three other ways really fail, and that the defect is not a security hole, a loss of data or a wrong result shown without a warning. The user judges it with the entry in front of them. The tool refuses only what it can see: an entry for a defect of `fx review` whose class says that it is a security hole or a loss of data (S-4), for a finding of a story whose rule is an item of the security list (S-3), and for a small defect with cause (c). No class says "a wrong result shown without a warning": that one is judged by the user only. Nor can a script tell that a text is a choice that the user validated by name: it checks that the text was there before the defect was found, and that the user makes the decision.
+**What no script can judge**: that the three other ways really fail, and that the defect is not a security hole, a loss of data or a wrong result shown without a warning. The user judges it with the entry in front of them. The tool refuses only what it can see: an entry for a defect of `fx review` whose class says that it is a security hole or a loss of data (S-4), for a finding of a story whose rule is an item of the security list (S-3), and for a small defect with cause (c). No class says "a wrong result shown without a warning": that one is judged by the user only. Nor can a script tell that a text is a choice that the user validated by name: it checks that the text was there before the defect was found, and that the user makes the decision or the reviewer names it openly.
 
 **Words used.** An *entry* is one item of the file. A *finding* is a defect that a review proved. A *lot* is a lot of the plan; in a project without a plan, a request stands for a lot.
 
-**Order.** S-2 and S-4 follow S-1, S-3 follows S-2, S-5 follows S-3 and S-4, and S-6 follows S-5. S-4 and S-5 also need REQ-096, which changes the same functions: the request is built after it (lot 3.27).
+**Order.** S-2 follows S-1, S-3 and S-4 follow S-2 (the words of a choice), S-5 follows S-3 and S-4, and S-6 follows S-5. S-4 and S-5 also need REQ-096, which changes the same functions: the request is built after it (lot 3.27).
 
 **Forecast.** 6 stories at 6.0 USD (`03-waves.md`, measured on W3): 36 USD. Gates: 9, one refusal counted for every two stories: 11 USD (HYPOTHESIS). In the use of the loop, about 15 % more findings to correct (74 against 487).
