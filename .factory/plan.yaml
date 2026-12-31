@@ -462,7 +462,7 @@ lots:
     requests: [REQ-096]
     depends_on: ["3.15"]
     estimate: { build_usd: 24, gates_usd: 6 }
-    summary: "Fewer review rounds, held by the tool (user, 2026-12-31; UN-51, ADR-0078): a paid round starts only on a head that a fresh reader has read, an answer names the class of the defect and where it was looked for, a theme that comes back is seen, `fx` gives the two figures of the measure, and the loop that builds the projects of the users follows the same rules. REQ-096 holds the review of the pull requests, in 4 stories; the loop of the users is the next request, not written yet, and its build comes after REQ-091. The estimate is that of REQ-096"
+    summary: "Fewer review rounds, held by the tool (user, 2026-12-31; UN-51, ADR-0078): a paid round starts only on a head that a fresh reader has read, an answer names the class of the defect and where it was looked for, a theme that comes back is seen, `fx` gives the two figures of the measure, and the playbook of the agent that corrects a story says to close the whole class. No reading of the fix rounds of a story: measured, it would cost what it saves (REQ-096, Out of scope). It changes files that REQ-085 changes too: the two are not built at the same time"
   - id: "4.2a"
     wave: W4
     requests: [REQ-089]

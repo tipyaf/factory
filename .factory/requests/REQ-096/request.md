@@ -16,14 +16,15 @@ The user accepted rules against this on 2026-12-31 (ADR-0078): a fresh reader re
 - A command that has a fresh reader read a commit, the whole change the first time and then only what changed since
 - A paid review that does not start on a commit that nobody read, or whose reading has an open defect
 - Answers that name the class of a defect and where it was looked for, and a theme that comes back, counted by the tool
-- The orchestrator can no longer accept a medium finding
+- The orchestrator can no longer accept a medium finding, and nobody can leave one
+- The same rule on the class for the agent that corrects a story, as one line of its playbook
 - The figures that say whether the rules lower the number of rounds
 
 ## Out of scope
-- The loop that builds the projects of the users (its playbooks and its fix round): the next request of the same lot.
+- A reading of each fix round of a story. Measured on 2026-12-31: of the 11 medium findings that `fx review` made on the seven pull requests with such rounds, none sits on a line that a fix round wrote. For the older rounds there is only an estimate by one reader, by hand: about 10 of 66 fixes look wrong. The readings would cost what they save. The figures of S-4 say later if this was wrong.
 - The text and the form of the paid review: they do not change, so a measure of this version of the review stays valid.
 - A second verdict. The reader gives none: only the GO of the review counts.
-- `fx review prepare` and `check`, the review by hand: they ask for no reading.
+- The review by hand (`prepare`, `check`): neither its rounds nor its answers ask for a reading.
 - `fx review gate`: a merge asks for the GO of the review, not for the reading.
 
 ## Stories
@@ -45,7 +46,9 @@ No probe: the reader is started by the code that `fx review run` uses, with the 
 
 **Measured on 2026-12-31** (records of `fx review`, pull requests 236 to 265). Round 1: 4.27 USD, 13 minutes; a later round: 3.58 USD, 9 minutes (medians). Three readings by hand: 0.5 to 0.7 USD with Sonnet, 1.0 to 1.5 USD with Opus, 2 to 7 minutes. Aim: a reading costs less than a third of a paid round and takes less time. S-4 shows both figures.
 
-**Order.** S-2 and S-3 follow S-1; S-3 also follows S-2; S-4 follows S-1. No other request in progress changes `fx review`.
+**Order.** S-2 and S-3 follow S-1; S-3 also follows S-2; S-4 follows S-1. REQ-085 (its specs are on `main`, it is not built) changes files of `fx review` too: `review-join.ts`, `review-box.ts`, `review-pull.ts` and `review-run.ts`. The two are not built at the same time.
+
+**The merge queue of REQ-085** starts `fx review run` by itself. On a head that nobody read it gets `REVIEW_NOT_READ`, and the pull request `waits` for a person, by its row of a review that ended with no record. The queue starts no reading: a defect needs an author. A head that was read before its push, and a join of `main` that the queue makes, are not held (S-2).
 
 **When it lands.** A pull request in review at that moment gets one reading of its whole change before its next round.
 
