@@ -18,7 +18,7 @@ The cause: a correction closes the example of the reviewer, not the class; nobod
 These rules hold at once, as rules that people follow; lot 3.27 makes the tool hold them.
 
 1. **Nothing that blocks is put off.** A high or a medium finding is corrected before the merge, in specs as in code. It never becomes "a point of the build". A finding that is wrong is disputed with evidence; that is not putting it off.
-2. **A fresh reader comes first.** Someone who wrote none of it reads the work before the first paid round, and each correction before it is pushed: then only the diff of the correction. The reader answers four questions:
+2. **A fresh reader comes first.** Someone who wrote none of it reads the work before the first round of the review, by `fx review run` or by a report, and each correction before it is pushed: then only the diff of the correction. The reader answers four questions:
    - Is the whole class closed?
    - Is each new sentence true of the code?
    - Does another place now say the opposite?
@@ -35,10 +35,10 @@ The fresh reader gives no verdict and replaces no check: the review of the pull 
 ## Refused
 - **Letting a medium finding of specs pass to the build** (proposed by the orchestrator, refused by the user on 2026-12-31): it creates legacy; it is better to settle it at once.
 - **More rounds**: each round brings a new correction, and a correction that nobody read is where most late findings come from.
-- **A second paid reviewer beside the first**: 26 of the 37 late findings sit on lines written after round 1, which a second reader of the first head could not have read.
+- **A second paid reviewer beside the first**: 26 of the 37 late findings sit on lines written or rewritten after round 1.
 
 ## Consequences
-- For a medium finding, this replaces two texts of [03-waves.md](../bootstrap/03-waves.md): the decision on the review of pull requests, and what lot 3.15 planned. The orchestrator no longer accepts it, in any round. When no round is left, it goes to the user, like a high one.
+- For a medium finding, this replaces three texts of [03-waves.md](../bootstrap/03-waves.md): the decision on the review of pull requests, ruling R-PR-1, and what lot 3.15 planned. The orchestrator no longer accepts it, in any round. When no round is left, it goes to the user, like a high one.
 - The reading adds a step before each push. It is worth it only if rounds go down: the measure says so.
 - Not built yet, and until lot 3.27:
   - `fx review` does not know the fresh reader: it starts a round on a head that nobody read.

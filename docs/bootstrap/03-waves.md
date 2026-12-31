@@ -215,7 +215,7 @@ Every W3 lot obeys the security baseline [ADR-0068](../decisions/ADR-0068-securi
 - The secret scan of the history (gitleaks) reads only the new commits, on a pull request and on a push to `main`, merge commits included, because each commit is checked once. It reads the whole history in three cases: its rules, its accepted list or its version change; a project joins the factory; the new commits cannot be computed. Lot 3.16 makes the change and amends SEC-009 of the [security checklist](../analyses/security-checklist-w3-w5.md); until then CI reads the whole history.
 
 **Rulings on the review of pull requests** (orchestrator, 2026-12-24, under the user's mandate of 2026-12-22; the user may overrule any of them, and none is the user's signature):
-- **R-PR-1, the orchestrator's own changes.** A MEDIUM finding on a pull request that the orchestrator changed itself is corrected or goes to the user; the orchestrator does not accept it alone.
+- **R-PR-1, the orchestrator's own changes.** A MEDIUM finding on a pull request that the orchestrator changed itself is corrected or goes to the user; the orchestrator does not accept it alone. (Since 2026-12-31 the orchestrator accepts no medium finding, on any pull request: [ADR-0078](../decisions/ADR-0078-fewer-review-rounds.md).)
 - **R-PR-2, a GO is kept** when only `main` was joined, without conflict, and a script proves that the change is identical. The required checks run again on the new head. A conflict or any other commit asks for a new review.
 - **R-PR-3, findings stay local.** They are never posted on GitHub, because the repository is public: they stay in local files.
 - **R-PR-4, what is deterministic in the review:**
