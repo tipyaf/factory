@@ -3,7 +3,7 @@
 Input for future specs and stories of the factory itself. Each entry here becomes a request (or part of one) when its wave comes; its row in the wave plan then names the request, `specified (REQ-nnn)`, and the request names the entry, so a script can check both (invariant 7 of [03-waves.md](03-waves.md#exit-check-invariants)). Whether the request is built and merged is read from its records, not written here.
 
 - **User needs (UN-n)**: what the user asked for, kept or rejected, from their own experience of W0–W2. They are requirements.
-- **Proposals (P-n)**: suggestions from the orchestrator, drawn from what happened during W0–W2. They are **not** decided: each is discussed with the user before any spec.
+- **Proposals (P-n)**: suggestions from the orchestrator, drawn from what happened during W0–W2. They are **not** decided: each is discussed with the user before any spec. A known defect written there does not wait for that talk: it is corrected ([ADR-0079](../decisions/ADR-0079-no-legacy.md)).
 
 Status values, a closed list, in the wave plan only (one status per item, in one place): `to discuss` (a proposal not yet answered), `to specify`, `specified (REQ-nnn)`, `applied (<path>)` (applied by a file or script, with no request), `rejected (date, reason)`. Anything else (a decision, a spike, a measure) goes in the "How" column or in the item's text, with its date.
 
