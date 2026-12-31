@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SAST_TIME_LIMIT_MS } from "../../../src/check/sast.ts";
 import { CI_CHECKS, CODE_CHECKS, findReviews } from "../../../../../scripts/merge.ts";
 import { STEP_NAMES } from "../../../../../scripts/preflight-check.ts";
 import { repoRoot } from "../../support/temp-workspace.ts";
@@ -102,12 +103,13 @@ interface Fixture {
  * A kernel whose exit check prints `exit`, and whose `check scope --base <commit>` calls a change under packages/ code.
  * Its `review gate` says what the file `gate` of FX_REVIEW_RECORDS holds, else closed, with the exit code of the file
  * `code`; it refuses another folder than its own clone, a clone whose origin/main holds the head, and one that lacks the
- * head or the branch review-set. Its `check sast` reads the folder it runs in, and finds a file unsafe.ts under packages/.
+ * head or the branch review-set. Its `check sast` reads the folder it runs in, and finds a file unsafe.ts under packages/;
+ * it moves main by one commit, as the fake `gh` tells it, when FAKE_BEHIND names the file of that answer.
  */
 function kernel(exit: string): string {
   return [
     'import { spawnSync } from "node:child_process";',
-    'import { existsSync, readFileSync } from "node:fs";',
+    'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
     'import { fileURLToPath } from "node:url";',
     "const [command, action, flag, base, last, head] = process.argv.slice(2);",
     'const git = (...args) => spawnSync("git", args).status === 0;',
@@ -120,6 +122,7 @@ function kernel(exit: string): string {
     '  process.exitCode = Number(kept("code", "1"));',
     "} else",
     'if (command === "check" && action === "sast") {',
+    '  if (process.env.FAKE_BEHIND) writeFileSync(process.env.FAKE_BEHIND, "1\\n");',
     '  const found = existsSync("packages/kernel/src/unsafe.ts");',
     '  process.stdout.write(found ? "unsafe.ts SAST_FINDING\\n1 problems in 1 files, 0 accepted\\n" : "0 problems in 1 files, 0 accepted\\n");',
     '  process.exitCode = found ? 1 : 0;',
@@ -275,11 +278,39 @@ describe("scripts/merge.ts", () => {
   });
 
   it("refuses a code pull request whose head the SAST scan does not pass, and scans the result of the merge, not the read clone", () => {
-    const { work, merge, env } = fixture();
+    const { parent, work, merge, env } = fixture();
     const head = commit(work, { "packages/kernel/src/unsafe.ts": "export const x = 1;\n" });
     git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
-    const result = exec(process.execPath, [merge, PULL, head], env);
+    const waited = join(parent, "sast-timeout");
+    // Notes how long the script waits for the scan.
+    const spy = write(
+      join(parent, "spy.mjs"),
+      [
+        'import childProcess from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
+        'import { syncBuiltinESMExports } from "node:module";',
+        "const { execFile } = childProcess;",
+        "childProcess.execFile = (command, args, options, done) => {",
+        `  if (args.includes("sast")) writeFileSync(${JSON.stringify(waited)}, String(options.timeout));`,
+        "  return execFile(command, args, options, done);",
+        "};",
+        "syncBuiltinESMExports();",
+        "",
+      ].join("\n"),
+    );
+    const result = exec(process.execPath, ["--import", spy, merge, PULL, head], env);
     expect(result.out).toContain("- fx check sast on the head: unsafe.ts SAST_FINDING");
+    expect(result.code).toBe(1);
+    // The check ends itself at its time limit, and has to be heard.
+    expect(Number(readFileSync(waited, "utf8"))).toBeGreaterThan(SAST_TIME_LIMIT_MS);
+  });
+
+  it("refuses a code pull request that main left behind while the scan ran", () => {
+    const { parent, work, merge, env } = fixture();
+    const head = commit(work, { "packages/kernel/src/x.ts": "export const x = 1;\n" });
+    git(work, "push", "-q", "origin", `HEAD:refs/pull/${PULL}/head`);
+    const result = exec(process.execPath, [merge, PULL, head], { ...env, FAKE_BEHIND: join(parent, "bin", "answers", "behind") });
+    expect(result.out).toContain("- head is behind main by 1 (");
     expect(result.code).toBe(1);
   });
 

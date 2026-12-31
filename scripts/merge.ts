@@ -25,6 +25,17 @@
  * (docs/kernel/code-quality.md); without a clear answer it is one.
  * A command that gives no answer is a refusal, never a pass.
  *
+ * A change of the SAST rules or of the pin of Opengrep that changes what is found carries its change of
+ * `.factory/security/sast-baseline.yaml`, so that the commit's own `check sast` (preflight, box, the exception
+ * procedure) is green. `scripts/merge.ts` scans with the rules and the pin of `main` and refuses it
+ * (`SAST_BASELINE_INVALID`, `SAST_BASELINE_STALE`, `SAST_BASELINE_COUNT` or `SAST_FINDING`). This is on purpose: no
+ * pull request passes the gate by changing its judge. A person then decides: a security review, every other condition
+ * of `scripts/merge.ts` met, that refusal the only one left, and the person's explicit yes before a merge outside the
+ * script. A change of the rules that changes nothing that is found passes as usual. For a new pin that decision does
+ * not apply: the pin is in a `package.json`, so the box refuses the commit (`install config changed`) before any
+ * check, and that refusal stays. A new pin goes by the exception procedure of `docs/install/going-private.md`, where
+ * the user merges. The baseline is the pull request's own, so an entry added there is seen by the review only.
+ *
  * The gate's own code (this script, check-records.sh and what it imports) is held to the same rule as the kernel: it must
  * be committed code of main, as the read clone knows main, with no uncommitted change, and the same as main has now, the
  * SAST rules and the pin of Opengrep included. So a
@@ -423,17 +434,18 @@ function parsePull(answer: Answer): PullFacts | undefined {
 
 /** Everything the merge rule reads. */
 async function readFacts({ pull, sha, log }: Options, clone: string, folders: readonly string[]): Promise<MergeFacts> {
-  const [view, list, compare, recordsCheck, alerts] = await Promise.all([
+  const [view, list, recordsCheck, alerts] = await Promise.all([
     run("gh", ["pr", "view", pull, "--repo", REPO, "--json", "headRefOid,state,isDraft,baseRefName,mergeable,changedFiles,statusCheckRollup"]),
     run("gh", ["api", "--paginate", `repos/${REPO}/pulls/${pull}/files?per_page=100`, "-q", ".[] | .filename, (.previous_filename // empty)"]),
-    run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]),
     run("bash", [join(HERE, "check-records.sh"), pull]),
     openAlerts(pull, sha),
   ]);
   const pr = parsePull(view);
   const files = list.ok ? list.out.split("\n").filter((line) => line !== "") : undefined;
-  const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
   const { status, kind, sast, reviewGate } = await judgeMerge(clone, pull, sha); // after check-records.sh: both fetch in the same clone
+  // Asked after the scan, which is long: main may have moved meanwhile.
+  const compare = await run("gh", ["api", `repos/${REPO}/compare/main...${sha}`, "-q", ".behind_by"]);
+  const behind = compare.ok && /^\d+$/.test(compare.out.trim()) ? Number(compare.out.trim()) : undefined;
   const gate = (await notMain(clone, HERE)) ?? true; // after the fetch of judgeMerge: main is the one just fetched
   const { proof, partial } = findProof(sha, log, folders);
   const reviews = findReviews(pull, folders);
