@@ -14,7 +14,7 @@ The user accepted rules against this on 2026-12-31 (ADR-0078): a fresh reader re
 
 ## Scope
 - A command that has a fresh reader read a branch, the whole change the first time and then only what changed since
-- A paid review that does not start on a commit that nobody read, or whose reading has an open defect
+- A paid review that does not start on a commit that nobody read, or that has an open high or medium defect of a reader
 - Answers that name the class of a defect and where it was looked for, and a theme that comes back, counted by the tool
 - The orchestrator can no longer accept a medium finding, and an author can leave one only when the reviewer could not judge it or the user accepted it
 - The same rule on the class for the agent that corrects a story, as one line of its playbook
@@ -48,7 +48,7 @@ No probe: the reader is started by the code that `fx review run` uses, with the 
 
 **Order.** S-2 and S-3 follow S-1; S-3 also follows S-2; S-4 follows S-1. REQ-085 (its specs are on `main`, it is not built) changes files of `fx review` too: `review-join.ts`, `review-box.ts`, `review-pull.ts` and `review-run.ts`. The two are not built at the same time.
 
-**The merge queue of REQ-085** starts `fx review run` by itself. On a head that nobody read it gets `REVIEW_NOT_READ`, and the pull request `waits` for a person, by its row of a review that ended with no record. The queue starts no reading: a defect needs an author. A head that was read before its push, with no high or medium defect left open, is not held, nor is an automatic join of `main` on it. One case has to be read again, and `waits` too: some heads after several joins with no reading between them (S-1, Notes).
+**The merge queue of REQ-085** starts `fx review run` by itself. On a head that nobody read it gets `REVIEW_NOT_READ`, and the pull request `waits` for a person, by its row of a review that ended with no record. The queue starts no reading: a defect needs an author. A head with nothing left to read and no high or medium defect open, by the rules of S-2, is not held, nor is an automatic join of `main` on it. One case has to be read again, and `waits` too: some heads after several joins with no reading between them (S-1, Notes).
 
 **When it lands.** A pull request in review at that moment gets one reading of its whole change before its next round.
 
