@@ -6,7 +6,7 @@
 - Amended 2026-12-23 (checkpoint A1; rulings in [03-waves.md](../bootstrap/03-waves.md#w3--core)): SEC-021, SEC-052 and SEC-060, and the lots of the items that leave W3. "Switch lot" is the switch of authority to the database.
 - Amended 2026-12-30 (ruling on the plan of W4): the switch goes to W5, and its W4 items go to lot 4.5 (secrets, audit trail, encrypted backup).
 - Amended 2026-12-30 (user): SEC-091 has one dated exception, in [Exceptions](#exceptions).
-- Amended 2026-12-31 (user): a USER item always waits for the user's yes before the merge ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md#amendments)), and the accepted risk of SEC-091 is a choice, not a defect ([ADR-0079](../decisions/ADR-0079-no-legacy.md#answers-of-the-user-2026-12-31)).
+- Amended 2026-12-31 (user): a USER item always waits for the user's yes before the merge ([ADR-0016](../decisions/ADR-0016-pr-and-full-suite-per-request.md#amendments)), and a risk that they validated by name is a choice, not a defect; that the accepted risk of SEC-091 is one is our reading ([ADR-0079](../decisions/ADR-0079-no-legacy.md#explanations-of-ours)).
 - If an item becomes an executable rule (ADR-0022), the rule file keeps the same id (for example `.factory/rules/SEC-001.md`).
 - Ids are grouped by section (secrets 001–019, database 020–039, authentication 040–059, API and web 060–074, SSE and push 075–088, Runner and agents 089–109, supply chain 110–129, logging and audit 130–149, process 150–); gaps are reserved for later items of the same section. An id is never reused for another requirement.
 
