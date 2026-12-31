@@ -16,23 +16,24 @@ request: REQ-074
 ## Interfaces
 - `adoptions` — `({ commits, steps, target }) => { step, commit, facts }[]`, pure: the records that commits prove and that the live steps lack, in the order of the commits.
 - `Fx-Record` — one line at the end of a commit message of the kernel: JSON with `story` (red), `changedTests` and `supportChanged` (review) or `n` (dispute).
-- `adoptStory` — `(context, clock) => { adopted, problems }`: writes the missing records and finishes a landing; `fx story run` calls it first.
+- `finishLanding` — `(context, clock) => Promise<StepOutcome | undefined>`, in `src/loop/land.ts`: finishes a landing cut after its merge (the `landed` record, the state commit, the worktree). An outcome (finished, refused, or already landed) ends the run; undefined lets it go on. `runStory`, the loop of `fx story run`, calls it first.
+- `adoptCommits` — `(context, clock) => Promise<{ adopted, moved }>`, in `src/loop/adopt.ts`: writes the missing records that the kernel's commits prove, without any agent; `moved` holds the problems of a commit that only a person can judge. `runStory` calls it next, for a story with no `landed` record.
 - `toEnd` — `({ table, known, self }) => ProcessRow[]`, pure: the processes to signal.
-- `endStarted` — `(signal) => Promise<void>`: ends them within 8 seconds.
-- `ending` — `() => Promise<void> | undefined`: once the end has begun, a promise that never settles; `appendRecord`, `git`, `execute` and `spawnCommand` wait for it before they start, and the last three before they settle.
+- `endOnSignal` — `(read, release) => void`, in `src/engine/running.ts`, `read` giving the process table: from the first SIGTERM, SIGINT or SIGHUP on, closes the gate, ends what the process started (SIGTERM, then SIGKILL after 5 seconds or at a second signal, then 1 second at most), waits for the writes that have begun, runs the undos, calls `release` and ends by that signal. `cli/main.ts` installs it for every command but `schedule run` and `review run`.
+- `gated` — `(work: () => Promise<T>) => Promise<T>`, in the same file, the gate: the result of `work` only when no signal arrived before its start or since; else a promise that never settles. `appendRecord`, `git`, `execute` and `spawnCommand` go through it, among others.
 - `EndReason` — gains `lost`.
 - `requestHold` — `(steps, request) => { held, blocked? }`, as today; two `lost` ends of one stage in a row block; a `lost` end with `STAGE_PASSED` does not count.
 - `Holder` — `{ pid, start }`: the field `start` is optional in the lease, the command files and `children.json`.
 - `leaseVerdict` — gains the start time of the holder and of the process that has its pid; answers `live`, `stale` or `starting`.
 - `parseJsonLines` — `(text, { strict }?)`: as today, but a torn last line is left out unless `strict`.
 - `appendRecord` — as today, but heals the end of the file first: a torn last line is set aside, with the notice `STATE_TORN_LINE` on stderr. When the file still changes after 5 seconds and its last line is not whole, it throws an error without a code and writes nothing.
-- `seenLines` — on `.fx/scheduler/seen.json`, which is `{ format: 1, files: { "<path of the record file>": ["<the first 22 characters of the base64 of the sha-256 of a line>"] } }`: `missing(root) => Promise<{ file: string; lines: number }[] | "unreadable">` (empty: nothing is missing), `remember(root) => Promise<void>`, `accept(root) => Promise<number>` (the lines given up, 0 for an unreadable file).
-- `keepMain` — `(root, main, { mayMove }) => { moved, ownCode, problems, warnings }`.
+- `lookAtState` — `(root, uid) => Promise<{ problems, missing, torn, remember }>`, in `src/loop/seen-lines.ts`: compares the record files with `.fx/scheduler/seen.json`, which is `{ format: 1, files: { "<path of the record file>": ["<the first 22 characters of the base64 of the sha-256 of a line>"] } }`. `problems` has one `SCHEDULE_STATE_SHRUNK` for each file that lost lines, or for a memory that cannot be read; `missing` is the number of remembered lines that are gone, undefined when the memory cannot be read; `torn` names each torn line; `remember()` makes the state found the new base (`fx schedule run --accept-state`).
+- `keepMain` — `(quiet) => Promise<ScheduleResult | undefined>`, a private method of the run in `src/loop/schedule-run.ts`: at a tick, moves a checkout that is behind only when `quiet` (nothing else runs), ends the run as `updated` on new code when `quiet`, and fetches again when a minute has passed. It uses `behindMain` and `moveMain(root, mainBranch) => Promise<problems>` of `src/loop/schedule-main.ts`; `moveMain` is the sync of `fx state sync` on the fetched branch.
 - `syncState` — as today; heals torn files, saves the local texts in `.fx/sync/` with the pid and start time of the sync, and puts them back after a kill.
 - `mergeRecords` — `(local, remote) => string | undefined`, pure: the text of `remote`, then the lines that only `local` has.
 - `outcome updated` — a new outcome of `fx schedule run`, exit 0: its own code changed.
 - `nextAction` — `(facts) => { kind: "schedule" | "import" | "restart" | "install" | "wait"; until?: number }`, pure; `until` is a time in milliseconds, given with `wait` when a time is what is waited for. `facts` is `{ now: number; scheduler: { running: boolean; endedAt: number | null; outcome: string | null; pausedUntil: number | null; refusals: number; changed: boolean }; copy: { running: boolean; startedAt: number | null; changed: boolean }; code: "same" | "changed" | "lockfile" }`: `endedAt` and `outcome` are null before the first run, `outcome` is `unreadable` for a result that cannot be read, `changed` says that a file it follows changed since its last run.
-- `waiting` — `(plan) => { request, stage, codes }[]`, pure, in the same file: who waits for a person.
+- `personLines` — `(told, { outcome, plan, started }) => { lines, told }`, pure, in the same file: the lines to print after a run, `waits for a person: <REQ> [<stage>] <codes>` when a wait is new or changed or its request was started, and `nothing to do`; `told` remembers what was printed.
 - `core service` — `<checkout> [--data <folder>]`; stays up until a signal; exit 0 after a stop, 1 with a problem, 2 for a usage error.
 - `fx request sync` — `<REQ> [--json]`; `{ head, main, changed, problems }`; exit 0 or 1.
 - `fx request pr` — `<REQ> [--json]`; `{ request, url, head }` and the fields of the state commit, exit 0, or `{ request, problems }`, exit 1, as today. Its outcome stays `{ ok: true, url, head, already, state? }`: `already` is true only when an open pull request is adopted and a `pr_opened` record of its URL already names our head: no record is added. It is false when a record is added (the pull request was created, or adopted without such a record), and also for a pull request merged at our head, for which nothing is pushed or recorded and `state` is absent. New codes: `PR_RECORD_NOT_PUSHED`; `PR_EXISTS` for two open ones or one at another head.
@@ -48,7 +49,7 @@ request: REQ-074
 ### S-1 — Committed work is adopted, never paid again
 Component: kernel
 Depends on: none
-Interfaces: adoptions, Fx-Record, adoptStory
+Interfaces: adoptions, Fx-Record, finishLanding, adoptCommits
 Predicted files:
 - packages/kernel/src/story/adopt.ts
 - packages/kernel/src/loop/adopt.ts
@@ -61,7 +62,7 @@ Predicted files:
 ### S-2 — fx ends what it started on a signal
 Component: kernel
 Depends on: none
-Interfaces: toEnd, endStarted
+Interfaces: toEnd, endOnSignal, gated
 Predicted files:
 - packages/kernel/src/engine/running.ts
 - packages/kernel/src/story/process-tree.ts
@@ -99,7 +100,7 @@ Predicted files:
 ### S-5 — State files heal, and never shrink in silence
 Component: kernel
 Depends on: S-4
-Interfaces: parseJsonLines, appendRecord, seenLines
+Interfaces: parseJsonLines, appendRecord, lookAtState
 Predicted files:
 - packages/kernel/src/state/records.ts
 - packages/kernel/src/loop/schedule-state.ts
