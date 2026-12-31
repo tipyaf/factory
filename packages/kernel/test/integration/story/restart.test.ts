@@ -6,7 +6,7 @@ import { openStory } from "../../../src/loop/story-context.ts";
 import { takeLockIn } from "../../../src/state/held-lock.ts";
 import { ofStep } from "../../support/adopt-state.ts";
 import { INTEGRATION, moveIntegration, RESTART_ARGS, RESTART_REASON } from "../../support/integration-commit.ts";
-import { duringListLockWait } from "../../support/list-lock.ts";
+import { duringListLockWait, watchListLock } from "../../support/list-lock.ts";
 import {
   ACTOR_MISSING,
   appendLine,
@@ -364,23 +364,27 @@ describe("REQ-078/S-1 fx story restart keeps a commit made on no branch", () => 
 });
 
 /** Runs the restart while the lock of the list of worktrees is held, and `meanwhile` before the lock is freed. */
-async function restartDuringLockWait(repo: StoryRepo, meanwhile: () => Promise<unknown>): Promise<{ code: number; output: string }> {
-  const result = await duringListLockWait(repo.root, () => fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user" }), meanwhile);
+async function restartDuringLockWait(repo: StoryRepo, meanwhile: () => Promise<unknown>, env: Readonly<Record<string, string>> = {}): Promise<{ code: number; output: string }> {
+  const result = await duringListLockWait(repo.root, () => fx(RESTART_ARGS, repo.root, { FX_ACTOR: "user", ...env }), meanwhile);
   return { code: result.code, output: result.stdout + result.stderr };
 }
 
 /**
  * Makes a commit in the story worktree while the restart waits for the lock; checks that the restart goes through and
- * that the backup tag of that commit holds it. `suffix` ends the tag of a commit made on no branch.
+ * that the backup tag of that commit holds it, and that the restart frees the lock once, after the removal of the
+ * worktree: no other taker comes between what it judges and what it removes. `suffix` ends the tag of a commit made on no branch.
  */
 async function expectLateCommitKept(repo: StoryRepo, suffix: "" | "-head" = ""): Promise<void> {
   const worktree = worktreeOf(repo);
   let made = "";
-  const result = await restartDuringLockWait(repo, async () => {
+  const watch = await watchListLock(join(repo.root, "..", "watch"), worktree);
+  const meanwhile = async (): Promise<void> => {
     await git(["commit", "-q", "--allow-empty", "-m", "docs: made meanwhile"], worktree);
     made = await git(["rev-parse", "HEAD"], worktree);
-  });
+  };
+  const result = await restartDuringLockWait(repo, meanwhile, watch.env);
   expect(result.code, result.output).toBe(0);
+  expect(await watch.freed()).toEqual(["gone"]);
   expect(await git(["rev-parse", `backup/REQ-010-S-1-${made.slice(0, 7)}${suffix}`], repo.root)).toBe(made);
   expect(await branchTip(repo.root)).toBeUndefined();
   expect(await exists(worktree)).toBe(false);

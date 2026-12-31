@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { parsedPull, pullProblems, type PullRequest } from "../check/review-journal.ts";
 import { setObjects, valueImports } from "../check/review-run.ts";
-import { git } from "../git/git.ts";
+import { git, gitFailure } from "../git/git.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
 
@@ -31,7 +31,7 @@ export async function readPullRequest(root: string, number: number, head: string
   const problems = pullProblems(pull, head);
   if (problems.length > 0) return { problems };
   const fetched = await git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/main:${MAIN}`, `refs/pull/${String(number)}/head`], root);
-  return fetched.code === 0 ? { pull } : refused("REVIEW_GIT", `cannot fetch the commits: ${fetched.stderr.trim()}`);
+  return fetched.code === 0 ? { pull } : refused("REVIEW_GIT", `cannot fetch the commits: ${gitFailure(fetched)}`);
 }
 
 /** The commits that `head` has and `since` has not. */
@@ -52,19 +52,19 @@ export async function fetchMissing(root: string, commits: readonly string[]): Pr
 /** The objects of the fixed set of now; none only when the remote answers that it has no such branch. */
 export async function forbiddenObjects(root: string): Promise<{ readonly objects: ReadonlySet<string> } | Refused> {
   const found = await git(["ls-remote", "origin", SET_BRANCH], root);
-  if (found.code !== 0) return refused("REVIEW_GIT", `the remote does not answer for the branch review-set: ${found.stderr.trim()}`);
+  if (found.code !== 0) return refused("REVIEW_GIT", `the remote does not answer for the branch review-set: ${gitFailure(found)}`);
   if (found.stdout.trim() === "") return { objects: new Set() };
   const fetched = await git(["fetch", "--quiet", "--no-tags", "origin", `+${SET_BRANCH}:${SET}`], root);
-  if (fetched.code !== 0) return refused("REVIEW_GIT", `cannot fetch the branch review-set: ${fetched.stderr.trim()}`);
+  if (fetched.code !== 0) return refused("REVIEW_GIT", `cannot fetch the branch review-set: ${gitFailure(fetched)}`);
   const listed = await git(["--no-replace-objects", "rev-list", "--objects", SET, "--"], root);
-  if (listed.code !== 0) return refused("REVIEW_GIT", `cannot list the branch review-set: ${listed.stderr.trim()}`);
+  if (listed.code !== 0) return refused("REVIEW_GIT", `cannot list the branch review-set: ${gitFailure(listed)}`);
   return { objects: setObjects(listed.stdout) };
 }
 
 /** The pack of the two commits and their trees and files, without any other commit. */
 export async function commitPack(root: string, commits: readonly string[]): Promise<Uint8Array> {
   const listed = await git(["--no-replace-objects", "rev-list", "--objects", "--no-walk", ...commits, "--"], root);
-  if (listed.code !== 0) throw new Error(`cannot list the objects: ${listed.stderr.trim()}`);
+  if (listed.code !== 0) throw new Error(`cannot list the objects: ${gitFailure(listed)}`);
   return new Promise((resolve, reject) => {
     const options = { cwd: root, encoding: "buffer", maxBuffer: 512 * 1024 * 1024 } as const;
     const child = execFile("git", ["--no-replace-objects", "pack-objects", "--stdout", "-q"], options, (error, stdout) => {

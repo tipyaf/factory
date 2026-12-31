@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { disabledTestLines, timeLimitLines } from "../../../src/check/test-rules.ts";
+import { disabledTestLines, runtimeSkipLines, timeLimitLines } from "../../../src/check/test-rules.ts";
 
 const source = (lines: readonly string[]): string => lines.join("\n");
 
@@ -30,6 +30,48 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
       'test.todo("later");',
     ]);
     expect(disabledTestLines(text)).toEqual([4, 5]);
+    // A longer chain, an option of the call, or a call that follows a regex with one backtick.
+    const forms = [
+      'it.concurrent.skip("a", run);',
+      'it.concurrent.skipIf(flaky)("a", run);',
+      'test.sequential.only("a", run);',
+      'it("a", { skip: true }, run);',
+      'test("a", { todo: true });',
+      'describe("a", { retry: 1, only: true }, run);',
+      'it("a", { retry: 1, skip }, run);',
+      'it("a", { skip: process.env.CI }, run);',
+      'it("a", { "skip": true }, run);',
+      'it.each(table)("a %s", { skip: true }, run);',
+      'const re = /`/; it.skip("a", run);',
+      'import * as v from "vitest";\nv.it("a", { skip: true }, run);',
+      'const slow: TestAPI = test.extend({});\nslow("a", { skip: true }, run);',
+    ];
+    expect(forms.filter((form) => disabledTestLines(form).length !== 1)).toEqual([]);
+    expect(disabledTestLines(source(["it", '  .skip("a", run);']))).toEqual([2]);
+    expect(disabledTestLines(source(["test", "  .concurrent", '  .only("a", run);']))).toEqual([3]);
+    expect(disabledTestLines(source(['it("a", {', "  skip: true,", "}, run);"]))).toEqual([2]);
+    const running = [
+      'it("a", { skip: false, todo: false }, run);',
+      'it("a", () => run({ skip: true }));',
+      'const options = { only: true };',
+      'it("a", { retry: 1 }, run); // { skip: true }',
+    ];
+    expect(running.filter((form) => disabledTestLines(form).length !== 0)).toEqual([]);
+    // A test that skips itself while it runs is told apart: check-tests knows the ones kept on purpose.
+    const atRunTime = ['it("a", (ctx) => ctx.skip());', 'it("a", ({ skip }) => { skip("why"); });', 'it("a", (t) => t?.skip());',
+      'it("a", (ctx) => ctx["skip"]());',
+      "it(\"a\", (ctx) => ctx?.['skip']('why'));",
+      'it("a", (ctx) => ctx[`skip`].call(ctx));',
+      'it("a", (ctx) => ctx.skip.call(ctx));',
+      'it("a", (ctx) => ctx.skip.apply(ctx, []));',
+      'it("a", (ctx) => ctx.skip.bind(ctx)());',
+    ];
+    expect(atRunTime.filter((form) => runtimeSkipLines(form).length !== 1)).toEqual([]);
+    const other = ['it.skip("a", run);', 'const s = "ctx.skip()"; // ctx.skip()', "const skip = 1; run(skip);", 'it("a", { skip: true }, run);',
+      "const s = 'ctx[\"skip\"]()'; // ctx[\"skip\"]()",
+      'const kinds = ["skip"].includes(kind);',
+    ];
+    expect(other.filter((form) => runtimeSkipLines(form).length !== 0)).toEqual([]);
   });
 
   it("REQ-020/S-1/AC-2 a string continued by a backslash spans the next line, with LF or CRLF endings", () => {
@@ -131,6 +173,32 @@ describe("time limits written on a test or a hook", () => {
       "vi.setConfig({\n  testTimeout,\n  retry: 1,\n});",
       "vi.setConfig({\n  retry: 1,\n  hookTimeout,\n});",
       "vi.setConfig({\n  hookTimeout\n});",
+      'it.each<[string, number]>([["a", 1]])("name %s", run, 5);',
+      'it.each`a | b\n${1} | ${2}`("name $a", run, 5);',
+      'it.runIf(flaky).each([1])("name", run, 5);',
+      'it("name", { "timeout": 5 }, run);',
+      'it("name", { ...SLOW }, run);',
+      "onTestFinished(clean, 5);",
+      "context.onTestFailed(clean, 5);",
+      "aroundEach(wrap, 5);",
+      "aroundAll(wrap, 5);",
+      'vitest.it("name", run, 5);',
+      'const slow = test.extend({});\nslow("name", run, 5);',
+      'import { it as spec } from "vitest";\nspec("name", run, 5);',
+      'const slow: TestAPI = test.extend({});\nslow("name", run, 5);',
+      'export const slow: TestAPI<{ run: () => void; a: string }> = test.extend({});\nslow("name", run, 5);',
+      'let other: number;\nconst slow = test.extend({});\nslow("name", run, 5);',
+      'import * as v from "vitest";\nv.it("name", run, 5);',
+      'import * as v from "vitest";\nv.beforeEach(clean, 5);',
+      'import * as v from "vitest";\nconst slow = v.test.extend({});\nslow("name", run, 5);',
+      'vi.setConfig({ "testTimeout": 5 });',
+      "vi.setConfig({ retry: 1, 'hookTimeout': 5 });",
+      'vi.setConfig({\n  // slow\n  "testTimeout": LIMIT,\n});',
+      'it("name", () => { const half = total! / 2; }, 5);',
+      'it("name", () => { total++ / 2; }, 5);',
+      'it("name", () => { "4" / 2; }, 5);',
+      'it("name", () => { if (a) /[)]/.test(a); }, 5);',
+      'it("name", () => { if (a) { b(); }\n  /[)]/.test(a); }, 5);',
     ];
     expect(cases.filter((text) => timeLimitLines(text).length !== 1)).toEqual([]);
     expect(timeLimitLines(source(['it("name", async () => {', "  await run(/[),]/, `${a})`); // ), 5)", "}, 60_000);"]))).toEqual([3]);
@@ -151,6 +219,15 @@ describe("time limits written on a test or a hook", () => {
       'await vi.waitFor(check, { timeout: 5000 });',
       'expect(config.test.testTimeout).toBe(0);',
       'export default { test: { testTimeout: 0, hookTimeout: 0 } };',
+      'it.each<[string]>([["a"]])("name %s", run);',
+      "onTestFinished(clean);",
+      'it("name", () => { const refused = !/a)/.test(s); });',
+      'it("name", () => { const half = f(a) / 2; });',
+      'export default { test: { "testTimeout": 0, \'hookTimeout\': 0 /* none */ } };',
+      'const text = \'{ "testTimeout": 5 }\';',
+      'f(a, \'"testTimeout": 5\');',
+      'f(a, // "hookTimeout": 5\n  b);',
+      'expect(keys).toEqual(["testTimeout", "hookTimeout"]);',
     ];
     expect(cases.filter((text) => timeLimitLines(text).length !== 0)).toEqual([]);
   });

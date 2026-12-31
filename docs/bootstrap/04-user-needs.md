@@ -49,7 +49,7 @@ Decided by the user and the orchestrator on 2026-12-15; rows added later carry t
 | P-58 | not placed (asked by the user, 2026-12-30): after the web interface has been used; nothing in W4 waits for it | Study: a mobile app, useful or not, then which technology | to discuss |
 | P-60 | not placed (proposed by the orchestrator, 2026-12-31) | The files of the planner, the architect and the designer are corrected before their paid run is lost | to discuss |
 | P-61 | not placed (proposed by the orchestrator, 2026-12-31) | A judge reads before it judges, guaranteed by code | to discuss |
-| P-62 | not placed (proposed by the orchestrator, 2026-12-31) | The build cost of a landed story does not block the amendment of its text | to discuss |
+| P-62 | not placed (proposed by the orchestrator, 2026-12-31) | The build cost of a landed story does not block the amendment of its text | applied (ADR-0066) |
 | P-63 | not placed (proposed by the orchestrator, 2026-12-31) | Every text of an agent or of a command is scanned before it enters a state record | to discuss |
 | P-64 | not placed (proposed by the build of REQ-083, 2026-12-31) | `fx story land` looks at the worktree again just before it removes it | to discuss |
 | P-9 | W3 | Context management without the human, the orchestrator included (kernel side) | to specify |

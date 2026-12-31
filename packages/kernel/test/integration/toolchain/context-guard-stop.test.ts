@@ -259,10 +259,7 @@ describe("REQ-043/S-4 the context guard refuses new tool calls at the stop", () 
     const home = join(dir, "Home");
     mkdirSync(home);
     writeFileSync(join(home, ".zshrc"), "\n");
-    if (!existsSync(join(dir, "PROJ"))) {
-      context.skip();
-      return;
-    }
+    if (!existsSync(join(dir, "PROJ"))) return context.skip();
     const at62 = transcript(dir, 248_000);
     const state = join(dir, "state");
     const write = (target: string) => preToolUse(at62, "Write", { file_path: target, content: "x" });

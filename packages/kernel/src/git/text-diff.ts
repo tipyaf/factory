@@ -1,4 +1,4 @@
-import type { GitResult } from "./git.ts";
+import { gitFailure, type GitResult } from "./git.ts";
 
 /**
  * The files that git may call binary and leave out. Any other file is shown as text, whatever it holds and whatever an
@@ -28,6 +28,6 @@ export function plainDiff(attributes: string, options: readonly string[]): strin
 
 /** What a `git diff` wrote. One that failed has shown nothing: it is an error, never an empty diff. */
 export function diffText(result: GitResult): string {
-  if (result.code !== 0) throw new Error(`cannot read the diff: ${result.stderr.trim()}`);
+  if (result.code !== 0) throw new Error(`cannot read the diff: ${gitFailure(result)}`);
   return result.stdout;
 }
