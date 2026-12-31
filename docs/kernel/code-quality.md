@@ -59,7 +59,7 @@ accept:
 | `ACCEPTED_LIST_INVALID` | a list does not have the form of its tool |
 | `ACCEPTED_LIST_MISSING` | a list was removed: empty it instead |
 
-A list that the base does not have yet is a start: it needs no reason.
+A list that the base does not have yet is a start: the command asks for no reason and only gives the number of its entries. The rule stays the same ([ADR-0079](../decisions/ADR-0079-no-legacy.md)): each entry is code that is right as it is, and a known defect is corrected, not listed.
 
 ## Which checks a change needs
 
