@@ -18,6 +18,9 @@ import { redBaseline } from "../story/integrity.ts";
 import { buildChecklist, checkCommitOrder, checkedTipProblems, landDefectKind, roundCommitProblems, stateCommitFiles, supersededRounds, type BuildItem, type LandRefusal, type StoryCommit } from "../story/land.ts";
 import { appendDefect } from "./diagnose.ts";
 import { runChecks } from "./green.ts";
+import { checkIdentity } from "./check-identity.ts";
+import { keptChecks } from "./check-memo.ts";
+import { checkReuse } from "../story/check-identity.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
@@ -66,10 +69,12 @@ function reviewItem(on: boolean, closed: boolean, target: string): BuildItem {
   return closed ? { id: "review-closed" } : item("review-closed", [problem("REVIEW_OPEN", `${target} has no closed review`, 1)]);
 }
 
-/** Runs the checks, writes the `build` checklist and runs the `build` gate; returns its problems and whether a check failed. */
+/** Takes the kept checks of an unchanged content or else runs them, writes the `build` checklist and runs the `build` gate; returns its problems and whether a check failed. */
 async function buildGate(context: StoryContext, clock: Clock, order: readonly Problem[], integrity: readonly Problem[]): Promise<{ problems: Problem[]; checkFailed: boolean }> {
   const { root, target, config } = context;
-  const checks = await runChecks(context);
+  const kept = keptChecks(context.names.worktree);
+  const reuse = checkReuse(kept, await checkIdentity(context));
+  const checks = reuse.reused && kept !== undefined ? kept.checks : await runChecks(context);
   const failed = (name: string): Problem[] => (checks.find((check) => check.name === name)?.ok === true ? [] : [problem("CHECK_FAILED", `${name} fails`, 1)]);
   const steps = await readSteps(root);
   const baseline = redBaseline(steps, target);
@@ -89,7 +94,7 @@ async function buildGate(context: StoryContext, clock: Clock, order: readonly Pr
   const outcome = await runGate({ root, stage: "build", target, fs: nodeFs, records, level: config.level, at: clock() });
   const checkFailed = checks.some((check) => !check.ok);
   if (outcome.kind === "missing-checklist") return { problems: [problem("CHECKLIST_MISSING", `checklist not found: ${outcome.checklist}`, 1)], checkFailed };
-  await appendRecord(join(root, GATES_FILE), outcome.record);
+  await appendRecord(join(root, GATES_FILE), { ...outcome.record, reuse });
   return { problems: outcome.record.problems.map((entry) => ({ ...problem(entry.code, entry.message, entry.line), path: entry.path })), checkFailed };
 }
 
