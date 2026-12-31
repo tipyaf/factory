@@ -10,7 +10,7 @@ import { fingerprintMatchesPrompt, reusableVerdict, VERDICT_KEY_FORMAT, verdictK
 import { applyVerdict, readVerdict } from "../../gate/verdict.ts";
 import { acceptedFromWriter, noteItems, requestAsJudged } from "../../gate/notes-items.ts";
 import { pinnedVersion } from "../../engine/claude-code-run.ts";
-import { unfinishedRun, usagePause } from "../../loop/agent.ts";
+import { noVerdict, unfinishedRun, usagePause } from "../../loop/agent.ts";
 import { loadAgentSettings } from "../../loop/agent-settings.ts";
 import { loadPlaybook } from "../../loop/red.ts";
 import { runVerdict } from "../../loop/verdict-file.ts";
@@ -257,7 +257,7 @@ async function verify(root: string, stage: Stage, target: string, record: GateRe
   const stopped = paused ?? (run.ok ? undefined : run.problems.find((item) => item.code === "COST_CAP_REACHED"));
   if (stopped !== undefined) return { record, stopped };
   if (!run.ok) return { record: invalidVerdict(record, `the verifier did not run: ${run.problems.map((item) => item.message).join("; ")}`, verdictFile) };
-  if (text === undefined) return { record: invalidVerdict(record, "the verifier wrote no verdict", verdictFile), runId: run.runId };
+  if (text === undefined) return { record: invalidVerdict(record, noVerdict(run), verdictFile), runId: run.runId };
   const read = readVerdict(text, items);
   if (read.entries === undefined) {
     const failed: GateRecord = { ...record, result: "fail", problems: [...record.problems, ...read.problems.map((item) => ({ path: verdictFile, line: item.line, code: item.code, message: item.message }))] };
