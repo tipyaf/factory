@@ -17,6 +17,9 @@ import { parseTscOutput, redTypeProblems } from "../story/red-types.ts";
 import { redEnvironment } from "../engine/toolchain.ts";
 import { redEnvironmentProblems } from "../story/toolchain.ts";
 import { commitRecorded } from "./committing.ts";
+import { checkIdentity } from "./check-identity.ts";
+import { forgetRed, keepRed, type KeptRed } from "./check-memo.ts";
+import { unchangedIdentity } from "../story/check-identity.ts";
 import { discardLeftovers } from "./discard.ts";
 import { readTextInside } from "./inside.ts";
 import { runOnStoryBranch, testsRecord } from "./integrity.ts";
@@ -133,18 +136,24 @@ export async function redPrecheck(context: RedContext): Promise<Problem[]> {
   return [...(await redLint(context.names.worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir))];
 }
 
-/** The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. */
-export async function redGate(context: StoryContext, budget?: number): Promise<{ problems: Problem[]; output: string }> {
+/**
+ * The red gate on the worktree as it is (REQ-004/S-3), then the linter on the red's test files. With `observe`, `red`
+ * is the test run, when it changed nothing.
+ */
+export async function redGate(context: StoryContext, budget?: number, observe = false): Promise<{ problems: Problem[]; output: string; red?: KeptRed }> {
   const worktree = context.names.worktree;
   const testDir = `${context.componentPath}/test`;
   const changed = await changedFiles(worktree);
   const sources = await storyTestSources(context, worktree);
   const files = await storyTestPaths(context, worktree);
+  const before = observe ? await checkIdentity(context) : undefined;
   const { results, output, refused, unreadable, runs } = await readStoryRun(context, worktree, files);
   if (refused.length > 0) return { problems: refused, output };
+  const identity = observe ? unchangedIdentity(before, await checkIdentity(context)) : undefined;
   const checks = await runTestChecks(context, worktree);
   const problems = checkRed({ kind: context.kind, changed, testDir, criteria: context.criteria, sources, results, testRun: { files, unreadable, runs }, predictedFiles: context.predictedFiles, ...(budget === undefined ? {} : { budget }) });
-  return { problems: [...problems, ...(await redLint(worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)], output: output + checks.output };
+  const all = [...problems, ...(await redLint(worktree, changed, testDir, context.root)), ...(await redTypeCheck(context, changed, testDir)), ...testCheckProblems(checks.results)];
+  return { problems: all, output: output + checks.output, ...(identity === undefined ? {} : { red: { identity, files, output } }) };
 }
 
 /** The files outside the test folder that the test author of a test-only story may write: the predicted ones that are no source. */
@@ -177,6 +186,7 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
   const { root, target, names, config } = context;
   const worktree = names.worktree;
   if (!(await exists(worktree))) return { ok: false, problems: [{ code: "STORY_NOT_STARTED", message: `${target} has no worktree; run fx story start`, line: 1 }] };
+  forgetRed(worktree);
   await discardLeftovers(context, clock);
   const environment = redEnvironmentProblems(await redEnvironment(context));
   if (environment.length > 0) {
@@ -218,13 +228,15 @@ export async function redStep(context: StoryContext, clock: Clock): Promise<Step
       continue;
     }
     questionProblems = [];
-    ({ problems, output } = await redGate(context, budget));
+    const gate = await redGate(context, budget, true);
+    ({ problems, output } = gate);
     if (problems.length > 0) await appendStep(root, { at: clock(), level: config.level, target, step: "red_refused", attempt, problems: problems.map((item) => recorded(item)) });
     if (problems.length === 0) {
       const story = storyBodyFingerprint(context.storyText);
       await commitRecorded(context, clock, recordMessage(`test(${target}): red`, { story }), { of: "red", story });
       const tests = await testsRecord(context);
       await appendStep(root, { at: clock(), level: config.level, target, step: "red", tests, story });
+      if (gate.red !== undefined) keepRed(worktree, gate.red);
       return { ok: true, detail: `red committed after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}` };
     }
   }
