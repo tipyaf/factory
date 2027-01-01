@@ -30,6 +30,14 @@ All trials on macOS 27.2 (arm64), Node 26.14.0. No wide suite was run for this p
 | `loop/land.ts:92`, `:260` | the record of the gate is written before the scan for secrets |
 | `loop/land.ts:73`, `loop/green.ts:53` | the landing keeps the name of the check only; the results of each test are at hand |
 
+## Tried again on 2027-01-02, at `52534811` (after REQ-081 and pull request 288)
+| Probe | Result |
+|---|---|
+| S-1: the computation with the signs of S-1, against the list of 167 files | 159 found, no file outside the list; the 8 others are those that get a line |
+| S-1: `vitest list --filesOnly` with the macOS configuration, on the repository | 205 files in less than 1 s: the list, the top of the host folders, `discard-copy.test.ts` and `watch-run.test.ts` |
+| S-3: the files for both outside the host folders, with `process.platform` and `DARWIN` | 44: the 41 measured, `schedule-folders-race.test.ts`, `given-request.test.ts` and `shared-checkout.test.ts`; neither `discard-copy.test.ts` nor `watch-run.test.ts` |
+| S-3: the test files that hold `precomposeunicode` | `discard-copy.test.ts` alone |
+
 ## Not probed
-- The computation on the branch of REQ-081: one of its new files, `cli/schedule-old-records.test.ts`, was not found by today's signs and will need a line.
+- The time on the Mac of `given-request.test.ts` and `shared-checkout.test.ts`.
 - `test-runner.test.ts` on the Linux of the hosted CI: it passes in the factory box, and the reason why it was listed was not recorded.

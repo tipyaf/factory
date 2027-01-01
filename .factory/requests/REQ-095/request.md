@@ -11,13 +11,15 @@ rules: [CODE-001, CODE-002, CODE-004, TST-004]
 Some tests of the factory work only on a Mac. Today a person writes the name of each one in a list, `scripts/macos-integration-tests.txt`. This list costs time and money, and hides faults:
 - **It is forgotten.** A new test that is missing from the list is refused at the very end of a story, after its agents were paid. This happened twice for REQ-081/S-4 on 2026-12-30.
 - **It makes requests wait for each other.** Two requests that add a test change the same file, so the scheduler does not build them side by side.
-- **It hides tests that never ran on a Mac.** A test that checks both systems has a part for macOS. When nobody lists it, the proof made on the Mac does not run this part, and nothing says so. 41 files are in this case (an upper bound: a few only quote the words).
+- **It hides tests that never ran on a Mac.** A test that checks both systems has a part for macOS. When nobody lists it, the proof made on the Mac does not run this part, and nothing says so. 41 files were in this case on 2026-12-31 (an upper bound: a few only quote the words).
+- **It is not alone any more.** Since 2027-01-01 the Vitest configuration of the Mac names two more files itself, because they have a part for macOS and work on Linux too. Whoever reads the list alone does not see them.
 - **The refusal does not help.** It says "impacted tests fails", without the name of a test, although the kernel has the names.
 
 ## Scope
 - The tests that need macOS are computed at each run, from the text of the tests; there is no list to keep
 - A test whose text does not show it says it itself, in one line with its reason, and a wrong line is refused
 - A test that has a part for macOS also runs in the proof made on the Mac
+- A file that the proof made on the Mac runs today cannot leave it, as long as it is in the repository, without a test that fails and names it
 - A landing refused for failed tests names them
 
 ## Out of scope
@@ -46,6 +48,17 @@ SEC-089 is not cited: the sandbox of the commands and of the agents does not cha
 
 Probe: probe.md
 
-**Order.** Each story follows the one before it, but for S-4, which needs only S-2. The request is built after REQ-081 is in `main`, and before REQ-092, REQ-093 and REQ-094, whose stories still name the list: S-2 says why this does no harm.
+**Order.** Each story follows the one before it, but for S-4, which needs only S-2. REQ-081, which had to come first, is in `main`. The request is built before REQ-092, REQ-093 and REQ-094.
+
+**The open requests that name the list** (read on 2027-01-02). Those not named in the order above may be built before or after this one:
+
+| Request | What it says | What to do |
+|---|---|---|
+| REQ-085/S-4, REQ-086/S-1 to S-3, REQ-089/S-4, REQ-092/S-1, REQ-094/S-1 to S-3, REQ-097/S-1 to S-3, REQ-098/S-1 | the list is a predicted file | nothing: S-2 says why a list written again does no harm |
+| REQ-086 (H-3), REQ-091/S-2, REQ-093 | a person adds the new tests to the list | nothing to add: the computation finds them, or the test gets the line of S-1 |
+| REQ-089/S-1 AC-7 | the guard reports a test that is not on the list | once this request is in `main`, it is amended before it is built: no list can miss a name then, and what stays to prove is that the computation reads the `.tsx` support files |
+| REQ-098/S-1 | the tests of the watcher move to a host folder, and no file outside `.factory/` may name the old path (AC-10) | if it is built second, the path moves too in the record of S-1 and in the test of S-3 AC-2; if it is built first, nothing (S-3, Notes) |
+
+One that is merged first brings its names into the list, and S-1 AC-5 compares them with the computation. One that is merged after meets a conflict on the deleted file: the person deletes it again and sees with `--list` (S-2) that each name it had added is there.
 
 **Forecast.** 4 stories at 6.0 USD (`03-waves.md`, measured on W3): 24 USD. Gates: 5, 6 USD (HYPOTHESIS).
