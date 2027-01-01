@@ -68,7 +68,7 @@ describe("REQ-020/S-1 a test under a condition", () => {
     return (await messages(text)).map((message) => message.ruleId);
   }
 
-  it("REQ-020/S-1/AC-2 a test that a condition can leave out is refused once, in every form", async () => {
+  it("REQ-020/S-1/AC-5 a test that a condition can leave out is refused once, in every form", async () => {
     for (const [form, text] of Object.entries(REFUSED)) expect(await findings(text), form).toEqual([RULE]);
     expect(await findings('const run = ready ? it : it.skip;')).toEqual([RULE, RULE]);
     const [whole] = await messages('import * as v from "vitest";\nif (ready) v["it"]("a", () => {});');
@@ -76,11 +76,11 @@ describe("REQ-020/S-1 a test under a condition", () => {
     expect(whole?.message).toContain("declare it always. Only a host test may use `runIf`");
   });
 
-  it("REQ-020/S-1/AC-2 runIf, a loop and a name that is no test function are accepted", async () => {
+  it("REQ-020/S-1/AC-5 runIf, a loop and a name that is no test function are accepted", async () => {
     for (const [form, text] of Object.entries(ACCEPTED)) expect(await findings(text), form).toEqual([]);
   });
 
-  it("REQ-020/S-1/AC-2 the rule reads test files and their helpers, and no source file", async () => {
+  it("REQ-020/S-1/AC-5 the rule reads test files and their helpers, and no source file", async () => {
     const read = async (path: string): Promise<boolean> => {
       const config = (await eslint.calculateConfigForFile(path)) as { rules?: Record<string, unknown> };
       return config.rules?.[RULE] !== undefined;
