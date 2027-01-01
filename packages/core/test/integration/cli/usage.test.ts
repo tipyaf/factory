@@ -235,12 +235,14 @@ describe("REQ-072/S-3 core usage", () => {
     git(nested, "init", "--quiet");
     git(nested, "commit", "--quiet", "--allow-empty", "--message", "nested");
     commitToMain(one);
-    // In this checkout, the folder of all the requests is a link to a folder with a sound request.
+    // In this checkout, the folder of all the requests is a link at main only: the working tree has a sound request there.
     const two = checkoutWith(home, { name: "two", project: "beta", runs: [runRecord("REQ-010/S-1", 9, { step: "above" })] });
     writeRequest(two, "REQ-010", SMALL);
     renameSync(join(two, ".factory", "requests"), join(two, "specs"));
     symlinkSync("../specs", join(two, ".factory", "requests"));
     commitToMain(two);
+    rmSync(join(two, ".factory", "requests"));
+    writeRequest(two, "REQ-010", SMALL);
     await importCheckouts(home, [one, two]);
 
     const document = await usage(home);
