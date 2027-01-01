@@ -1,9 +1,9 @@
 import { checkChecklistText } from "../gate/checklist.ts";
-import { findSection, problem } from "../spec/common.ts";
+import { problem } from "../spec/common.ts";
 import { dossierField, readDossier } from "../spec/dossier.ts";
-import { checkRequestSource } from "../spec/request.ts";
-import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
+import { parseSpecText, type Problem } from "../spec/read.ts";
 import { quote, render, ruleSections, type PromptTemplates } from "./prompts.ts";
+import { requestPath, requestTextProblems } from "./request-source.ts";
 import type { StagePolicy } from "./spec-stage.ts";
 
 /** What the designer may leave in the request folder; `request.md` and `dossier/answers.md` are staged to prove them unchanged, never copied. */
@@ -28,17 +28,7 @@ export interface DesignerPlan {
   readonly problems: readonly Problem[];
 }
 
-const STORIES_MISSING = "missing section `Stories`";
 const TYPES = ["feature", "improvement", "bug"];
-
-function requestPath(request: string): string {
-  return `.factory/requests/${request}/request.md`;
-}
-
-function hasText(file: SpecFile, title: string): boolean {
-  const section = findSection(file, title);
-  return section === undefined || section.lines.some((line) => line.trim() !== "");
-}
 
 function isOwn(name: string): boolean {
   return name.startsWith("dossier/") || name === "checklists/design.yaml";
@@ -62,16 +52,7 @@ export function designerPlan(input: DesignerPlanInput): DesignerPlan {
   if (later.length > 0) {
     return { problems: [problem("DESIGN_WRITE_LATER_EXIST", `${request} already has ${[...later].sort().join(", ")}; the design stage comes first`, 1)] };
   }
-  const path = requestPath(request);
-  const checked = checkRequestSource({ folder: request, text: requestText, storyFiles: [] });
-  const problems: Problem[] = checked.problems
-    .filter((item) => !(item.code === "SECTION_MISSING" && item.message === STORIES_MISSING))
-    .map((item) => ({ ...problem("DESIGN_WRITE_REQUEST_INVALID", item.message, item.line), path }));
-  if (read.ok) {
-    for (const title of ["Need", "Scope"]) {
-      if (!hasText(read.file, title)) problems.push({ ...problem("DESIGN_WRITE_REQUEST_INVALID", `section \`${title}\` has no text`, findSection(read.file, title)?.heading ?? 1), path });
-    }
-  }
+  const problems = requestTextProblems(request, requestText, "DESIGN_WRITE_REQUEST_INVALID");
   return { problems };
 }
 

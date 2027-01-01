@@ -78,21 +78,28 @@ export function ruleSections(rules: readonly { readonly id: string; readonly tex
   return rules.map((rule) => `\n\n### ${rule.id}\n\n${rule.text.trim()}`).join("");
 }
 
-/** The prompt of a test author run (REQ-004/S-3). Pure. */
-export function redPrompt(input: RedPromptInput): string {
-  const writable = input.writableFiles ?? [];
-  return render(input.templates, input.kind === "tests" ? "red-tests" : "red", {
+/** The values that every prompt of an agent on a story holds. */
+function storyValues(input: Pick<RedPromptInput, "target" | "storyPath" | "storyText" | "rules" | "problems" | "component" | "runners" | "templates">): Record<string, string> {
+  return {
     target: input.target,
-    "test-dir": input.testDir,
-    "writable-files": writable.join(", "),
     "story-path": input.storyPath,
     "story-text": input.storyText.trim(),
     rules: ruleSections(input.rules),
     facts: factSections(input.component, input.runners, input.templates),
+    problems: quoteData("problems", problemLines(input.problems).join("\n")),
+  };
+}
+
+/** The prompt of a test author run (REQ-004/S-3). Pure. */
+export function redPrompt(input: RedPromptInput): string {
+  const writable = input.writableFiles ?? [];
+  return render(input.templates, input.kind === "tests" ? "red-tests" : "red", {
+    ...storyValues(input),
+    "test-dir": input.testDir,
+    "writable-files": writable.join(", "),
     budget: input.budget === undefined ? "" : String(input.budget),
     answers: answerSection(input.answers, input.templates),
     helpers: quoteData("helpers", input.helpers.map((path) => `- ${path}`).join("\n")),
-    problems: quoteData("problems", problemLines(input.problems).join("\n")),
     "question-problems": quoteData("question file", problemLines(input.questionProblems ?? []).join("\n")),
   });
 }
@@ -141,16 +148,11 @@ export interface DisputePromptInput {
 export function disputePrompt(input: DisputePromptInput): string {
   const { dispute } = input;
   return render(input.templates, "dispute", {
-    target: input.target,
+    ...storyValues(input),
     n: String(input.n),
     "test-dir": input.testDir,
     criterion: dispute.criterion,
     dispute: quoteData(`dispute ${String(input.n)}`, `Test: ${dispute.test}\nTitle: ${dispute.title}\nClaim: ${dispute.claim}\nEvidence: ${dispute.evidence}`),
-    "story-path": input.storyPath,
-    "story-text": input.storyText.trim(),
-    rules: ruleSections(input.rules),
-    facts: factSections(input.component, input.runners, input.templates),
-    problems: quoteData("problems", problemLines(input.problems).join("\n")),
   });
 }
 
@@ -185,16 +187,11 @@ function fenceFor(text: string): string {
 export function reviewPrompt(input: ReviewPromptInput): string {
   const shown = reviewDiff(input.diff, input.component);
   return render(input.templates, "review", {
-    target: input.target,
-    "story-path": input.storyPath,
-    "story-text": input.storyText.trim(),
-    rules: ruleSections(input.rules),
-    facts: factSections(input.component, input.runners, input.templates),
+    ...storyValues(input),
     files: quoteData("changed files", shown.files),
     fence: fenceFor(shown.diff),
     diff: shown.diff,
     missing: waysToRead(shown.missing).map(({ way, paths }) => `For these, ${way}:\n\n${quoteData("files to read", paths.map((path) => `- ${path}`).join("\n"))}\n`).join("\n"),
-    problems: quoteData("problems", problemLines(input.problems).join("\n")),
   });
 }
 
@@ -247,15 +244,10 @@ export function budgetLines(budget: number, findings: readonly ClassifiedFinding
 /** The prompt of a fix round test author run (REQ-011/S-4). Pure. */
 export function fixRedPrompt(input: FixRedPromptInput): string {
   return render(input.templates, "fix-red", {
-    target: input.target,
+    ...storyValues(input),
     folder: input.testDir ?? (input.component === undefined ? "the test folder" : `${input.component}/test`),
     findings: findingLines(input.findings, input.templates),
     budget: input.budget === undefined ? "" : budgetLines(input.budget, input.findings, input.titleCounts, input.templates),
-    "story-path": input.storyPath,
-    "story-text": input.storyText.trim(),
-    rules: ruleSections(input.rules),
-    facts: factSections(input.component, input.runners, input.templates),
-    problems: quoteData("problems", problemLines(input.problems).join("\n")),
   });
 }
 

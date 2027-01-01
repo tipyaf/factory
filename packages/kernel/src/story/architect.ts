@@ -1,8 +1,8 @@
 import { checkChecklistText } from "../gate/checklist.ts";
-import { findSection, problem } from "../spec/common.ts";
-import { checkRequestSource } from "../spec/request.ts";
-import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
+import { problem } from "../spec/common.ts";
+import type { Problem } from "../spec/read.ts";
 import { quoteData, ruleSections, render, type PromptTemplates } from "./prompts.ts";
+import { requestPath, requestTextProblems } from "./request-source.ts";
 
 export interface ArchitectPlanInput {
   readonly request: string;
@@ -16,17 +16,6 @@ export interface ArchitectPlanInput {
 
 export interface ArchitectPlan {
   readonly problems: readonly Problem[];
-}
-
-const STORIES_MISSING = "missing section `Stories`";
-
-function requestPath(request: string): string {
-  return `.factory/requests/${request}/request.md`;
-}
-
-function hasText(file: SpecFile, title: string): boolean {
-  const section = findSection(file, title);
-  return section === undefined || section.lines.some((line) => line.trim() !== "");
 }
 
 /** Whether `fx spec architect` may run on the request; each reason it may not is a problem (REQ-030/S-5). Pure. */
@@ -45,17 +34,7 @@ export function architectPlan(input: ArchitectPlanInput): ArchitectPlan {
     const names = [...stories].sort().join(", ");
     return { problems: [problem("ARCH_WRITE_STORIES_EXIST", `${request} already has stories (${names}); the plan comes before them`, 1)] };
   }
-  const path = requestPath(request);
-  const checked = checkRequestSource({ folder: request, text: requestText, storyFiles: [] });
-  const problems: Problem[] = checked.problems
-    .filter((item) => !(item.code === "SECTION_MISSING" && item.message === STORIES_MISSING))
-    .map((item) => ({ ...problem("ARCH_WRITE_REQUEST_INVALID", item.message, item.line), path }));
-  const read = parseSpecText(requestText);
-  if (read.ok) {
-    for (const title of ["Need", "Scope"]) {
-      if (!hasText(read.file, title)) problems.push({ ...problem("ARCH_WRITE_REQUEST_INVALID", `section \`${title}\` has no text`, findSection(read.file, title)?.heading ?? 1), path });
-    }
-  }
+  const problems = requestTextProblems(request, requestText, "ARCH_WRITE_REQUEST_INVALID");
   if (input.breakdown !== undefined && !input.breakdown.gated) {
     problems.push(problem("ARCH_WRITE_BREAKDOWN_NOT_GATED", `breakdown.md of ${request} has no passing breakdown gate; run fx gate breakdown ${request}`, 1));
   }
