@@ -471,7 +471,7 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
       await withFilter(repo, names, "rm -f docs/lost-*.txt", `echo %f >> '${join(outside, "tried")}'; echo no text for %f >&2; exit 1`);
       const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
       expect((await textOf(join(outside, "tried")))?.trim().split("\n")).toHaveLength(10);
-      expect(output).toContain(`run the command again: ${names.slice(0, 10).join(", ")}, and 20 more; git stopped at 10 files in a row, so 20 more were not tried`);
+      expect(output).toContain(`run the command again: ${names.slice(0, 10).join(", ")}, and 20 more; git failed 10 times in a row with nothing written in between, so 20 more were not tried`);
       expect(output).toContain("no text for docs/lost-10.txt");
       expect(output).not.toContain("docs/lost-20.txt");
       await git(["config", "filter.broken.smudge", "cat"], root);
@@ -488,6 +488,30 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
       const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
       expect(output).toContain(", docs/lost-28.txt, and 2 more; git says: ");
       for (const path of names.filter((name) => name.endsWith(".md"))) expect(await textOf(join(repo.worktree, path))).toBe("of HEAD\n");
+    });
+  });
+
+  it("a discard leaves only the file that git cannot write when the settings of git ask for more than one worker", async () => {
+    await withLinkRepo(async (repo) => {
+      await withFilter(repo, ["docs/a.md", "docs/b.md", "docs/lost.txt"], "rm -f docs/a.md docs/b.md docs/lost.txt", "exit 1");
+      await git(["config", "checkout.workers", "2"], repo.root);
+      expect(await said(() => keepAndDiscard(repo.context, clock(), "start"))).toContain("run the command again: docs/lost.txt; git says: ");
+      for (const path of ["docs/a.md", "docs/b.md"]) expect(await textOf(join(repo.worktree, path))).toBe("of HEAD\n");
+    });
+  });
+
+  it("a discard counts the stops again after a run of git that wrote files and failed for another one", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      // Nine stops, then 200 names in one run: git writes 199, and goes on after the one in the locked folder. Then the tenth stop.
+      const broken = Array.from({ length: 9 }, (_, index) => `docs/a-${String(index)}.txt`);
+      const plain = Array.from({ length: 199 }, (_, index) => `docs/b-${String(index + 100)}.md`);
+      const files = [...broken, ...plain, "docs/c/lost.md", "docs/c/stays.md", "docs/d.txt", "docs/e.md"];
+      await withFilter(repo, files, "rm -f docs/a-*.txt docs/b-*.md docs/c/lost.md docs/d.txt docs/e.md; chmod 555 docs/c", "exit 1");
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      await chmod(join(worktree, "docs/c"), 0o755);
+      expect(output).toContain(`run the command again: ${broken.join(", ")}, docs/c/lost.md, and 1 more; git says: `);
+      expect(await textOf(join(worktree, "docs/e.md"))).toBe("of HEAD\n");
     });
   });
 

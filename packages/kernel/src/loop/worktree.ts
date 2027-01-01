@@ -26,7 +26,10 @@ export async function changedFiles(worktree: string, options: { readonly renames
   return paths.sort();
 }
 
-/** Those of `paths` at which nothing stands in the worktree itself: what a link on the way leads to has another place. */
+/**
+ * Those of `paths` at which nothing stands in the worktree itself: what a link on the way leads to has another place. A folder
+ * counts as standing there: that of a submodule, but also one whose name differs by letter case only, on a disk that ignores it.
+ */
 export async function absentFrom(worktree: string, paths: readonly string[]): Promise<string[]> {
   const isThere = async (path: string): Promise<boolean> => {
     for (const folder of foldersOf(path)) if (!(await lstat(join(worktree, folder)).then((info) => info.isDirectory(), () => false))) return false;
