@@ -12,7 +12,9 @@ export interface TestFileResult {
   readonly loadError?: string;
   /** Set when the report gives the file as failed although none of its tests failed. */
   readonly fileError?: string;
-  readonly tests: readonly { readonly title: string; readonly status: string }[];
+  /** Set when a hook of the file ran out of time and neither field above holds the message. */
+  readonly fileTimeout?: string;
+  readonly tests: readonly { readonly title: string; readonly status: string; readonly failureMessages?: readonly string[] }[];
 }
 
 export interface RedCheck {
@@ -32,6 +34,28 @@ export interface RedCheck {
   readonly budget?: number;
   /** The test files given to the runners, relative to the worktree, the runners whose report could not be read and the others. */
   readonly testRun?: { readonly files: readonly string[]; readonly unreadable: readonly string[]; readonly runs?: readonly RunnerRun[] };
+}
+
+/** What Vitest says of a hook, and of a test, that exceeds its time limit. */
+const HOOK_TIMEOUT = "Hook timed out in";
+const TEST_TIMEOUTS = ["Test timed out in", HOOK_TIMEOUT];
+
+/** Whether a file's own message says that it ran out of time (REQ-086/S-3). Pure. */
+export function fileRanOutOfTime(result: Pick<TestFileResult, "loadError" | "fileError" | "fileTimeout">): boolean {
+  return [result.loadError, result.fileError, result.fileTimeout].some((message) => message?.includes(HOOK_TIMEOUT) === true);
+}
+
+function testRanOutOfTime(test: TestFileResult["tests"][number]): boolean {
+  return test.failureMessages?.some((message) => TEST_TIMEOUTS.some((timeout) => message.includes(timeout))) === true;
+}
+
+/** Whether the gate is worth a second run before any agent run: time-outs are its only problems (REQ-086/S-3). Pure. */
+export function onlyTimeouts(problems: readonly Problem[]): boolean {
+  return problems.length > 0 && problems.every((item) => item.code === "RED_TEST_TIMEOUT");
+}
+
+function timeoutProblem(file: string, what: string): Problem {
+  return { ...problem("RED_TEST_TIMEOUT", `${what} ran out of time: it counts neither as failing nor as passing`, 1), path: file };
 }
 
 function escape(text: string): string {
@@ -105,11 +129,20 @@ export function checkRed(check: RedCheck): Problem[] {
   if (silent !== undefined) problems.push(problem("RED_NO_RESULT", silent, 1));
   if (testsOnly && check.testRun !== undefined) {
     const { files, runs = [] } = check.testRun;
-    // RED_NO_RESULT already covers a file with no result
-    problems.push(...testRunProblems({ files, results: check.results, runs, impacted: false }).filter((item) => item.code !== "TEST_FILE_NO_RESULT"));
+    const late = new Set(check.results.filter(fileRanOutOfTime).map((result) => result.file));
+    // RED_NO_RESULT already covers a file with no result, RED_TEST_TIMEOUT a file that ran out of time
+    problems.push(
+      ...testRunProblems({ files, results: check.results, runs, impacted: false }).filter(
+        (item) => item.code !== "TEST_FILE_NO_RESULT" && !(item.code === "TEST_FILE_FAILED" && item.path !== undefined && late.has(item.path)),
+      ),
+    );
   }
   let failing = 0;
   for (const result of check.results) {
+    if (fileRanOutOfTime(result)) {
+      problems.push(timeoutProblem(result.file, result.file));
+      continue;
+    }
     if (result.loadError !== undefined) {
       const missing = missingModule(result.loadError, result.file);
       if (!testsOnly && missing !== undefined && check.predictedFiles.includes(missing)) {
@@ -121,18 +154,23 @@ export function checkRed(check: RedCheck): Problem[] {
       continue;
     }
     for (const test of result.tests) {
+      const judged = testsOnly || check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion));
+      if (judged && testRanOutOfTime(test)) {
+        problems.push(timeoutProblem(result.file, `${result.file}: "${test.title}"`));
+        continue;
+      }
       if (testsOnly) {
         if (test.status !== "passed") problems.push({ ...problem("RED_TEST_FAILING", `${result.file}: "${test.title}" does not pass on the current code (${test.status})`, 1), path: result.file });
         continue;
       }
-      if (!check.criteria.some((criterion) => titleNamesCriterion(test.title, criterion))) continue;
+      if (!judged) continue;
       if (test.status === "failed") failing += 1;
       if (test.status === "passed") {
         problems.push({ ...problem("RED_NOT_FAILING", `${result.file}: "${test.title}" passes before any code is written`, 1), path: result.file });
       }
     }
   }
-  if (!testsOnly && silent === undefined && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR")) {
+  if (!testsOnly && silent === undefined && failing === 0 && check.results.length > 0 && !problems.some((item) => item.code === "RED_NOT_FAILING" || item.code === "RED_LOAD_ERROR" || item.code === "RED_TEST_TIMEOUT")) {
     problems.push(problem("RED_NOT_FAILING", "no story test fails", 1));
   }
   return problems;

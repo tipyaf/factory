@@ -10,7 +10,7 @@ import { readMutationSetting, type MutationSetting } from "../story/review.ts";
 import { isHostTest } from "../story/host-tests.ts";
 import { impactedTests } from "../story/impacted.ts";
 import { relativeImports, storyTestFiles, type TestFileResult } from "../story/red.ts";
-import { readTestReport } from "../story/test-report.ts";
+import { fileResult, readTestReport } from "../story/test-report.ts";
 import { withoutCoverageSetting, type RunnerRun } from "../story/test-run.ts";
 import { entryInside, readTextsInside } from "./inside.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -159,14 +159,7 @@ export async function readStoryRun(
         continue;
       }
       runs.push({ name, code: run.code, output: run.output, files: parsed.testResults?.map((file) => relative(real, file.name)) });
-      for (const file of parsed.testResults ?? []) {
-        const path = relative(real, file.name);
-        const tests = (file.assertionResults ?? []).map((test) => ({ title: test.title ?? test.fullName ?? "", status: test.status }));
-        const message = file.message ?? "";
-        const hidden = file.status === "failed" && tests.length > 0 && !tests.some((test) => test.status === "failed");
-        if (hidden) results.push({ file: path, fileError: message === "" ? "no message in the report" : message, tests });
-        else results.push(tests.length === 0 && file.status === "failed" && message !== "" ? { file: path, loadError: message, tests } : { file: path, tests });
-      }
+      for (const file of parsed.testResults ?? []) results.push(fileResult(file, relative(real, file.name)));
     }
   } finally {
     await removeCommandTempDir(scratch);
