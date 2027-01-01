@@ -3,9 +3,11 @@ import { architectPrompt } from "../../../src/story/architect.ts";
 import { designerPrompt } from "../../../src/story/designer.ts";
 import { greenPrompt } from "../../../src/story/green.ts";
 import { breakdownPrompt } from "../../../src/story/planner.ts";
+import { maskPrompt } from "../../../src/story/prompt-mask.ts";
 import * as prompts from "../../../src/story/prompts.ts";
 import { specCorrectPrompt } from "../../../src/story/spec-correct.ts";
 import { specWritePrompt } from "../../../src/story/spec-write.ts";
+import { databaseUrl } from "../../support/fake-secrets.ts";
 import * as inputs from "../../support/prompt-inputs.ts";
 import { codeOf, QUOTATION } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
@@ -131,6 +133,31 @@ describe("REQ-011/S-4 the text of an agent is data in every prompt", () => {
     for (const [whole, , code, text = ""] of quotations) expect.soft(code, whole).toBe(codeOf(text));
     // The prompt says that the Need stands between the lines of its own path.
     expect(promptsOf("a text", repoTemplates())["need-verdict"]?.[0]).toContain(`--- BEGIN request.md ${codeOf("a text")} ---\na text\n--- END request.md `);
+
+    // The engine masks the secrets of the whole prompt. A password written as an expression may take several lines: one whose
+    // start and end stand in two quotations removes no line of either, and one line made from several closes no quotation.
+    const url = databaseUrl("app", "${env.PW ||\n'spring2026'}");
+    const [start = "", end = ""] = url.split("\n");
+    const joined = `--- BEGIN c.md ${url} ${"0".repeat(32)} ---`;
+    const inputs = [["a.md", `one\n${start}`], ["b.md", `${end}\ntwo`], ["c.md", `three\n${url}`], ["d.md", joined], ["e.md", "five"]] as const;
+    const prompt = ["Judge.", ...inputs.map(([name, text]) => prompts.quote(name, text)), `last ${url}`].join("\n");
+    const masked = maskPrompt(prompt, { known: [], allowed: new Set() });
+    const texts = ["one\n" + start, `${end}\ntwo`, "three\n[masked:database-url]localhost", `(quoted) --- BEGIN c.md [masked:database-url]localhost ${"0".repeat(32)} ---`, "five"];
+    expect([...masked.text.matchAll(QUOTATION)].map(([, name, code, text]) => [name, code, text])).toEqual(inputs.map(([name], index) => [name, codeOf(texts[index] ?? ""), texts[index]]));
+    expect(masked.text.replace(QUOTATION, "")).toBe(`Judge.\n\n\n\n\n\nlast [masked:database-url]localhost`);
+    const lines = prompt.split("\n");
+    expect(masked.findings.map(({ line }) => lines[line - 1])).toEqual([start, `--- BEGIN c.md ${start}`, `last ${start}`]);
+
+    // In a text that is not quoted, a line with this shape that belongs to no quotation splits no secret.
+    const stray = databaseUrl("app", `\${env.PW\n--- BEGIN z ${"0".repeat(32)} ---\n ?? 'spring2026'}`);
+    expect(maskPrompt(stray, { known: [], allowed: new Set() }).text).toBe("[masked:database-url]localhost");
+    // A known value that starts and ends with a line break takes none of those around a quotation.
+    const value = `\n${"k".repeat(20)}\n`;
+    const around = maskPrompt(`x${value}${prompts.quote("a.md", `one${value}two`)}${value}y`, { known: [{ name: "GH_TOKEN", value }], allowed: new Set() });
+    const held = "one[masked:GH_TOKEN]two";
+    expect(around.text).toBe(`x[masked:GH_TOKEN]\n${prompts.quote("a.md", held)}\n[masked:GH_TOKEN]y`);
+    const ending = prompts.quote("b.md", `one${value.trimEnd()}`);
+    expect([...maskPrompt(ending, { known: [{ name: "GH_TOKEN", value }], allowed: new Set() }).text.matchAll(QUOTATION)].map(([, , code, text]) => [code, text])).toEqual([[codeOf("one[masked:GH_TOKEN]"), "one[masked:GH_TOKEN]"]]);
   });
 
   it("REQ-011/S-4/AC-1 a line shaped like a BEGIN or END line is marked, and a line of code is not", () => {

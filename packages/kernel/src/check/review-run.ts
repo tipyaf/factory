@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { fingerprintText } from "../gate/fingerprint.ts";
+import { specFingerprint } from "../gate/fingerprint.ts";
 import { parseJsonLines, type GateRecord } from "../state/records.ts";
 import type { Attempt, Left } from "./review-session.ts";
 import type { Answers, Review, ReviewRecord, SessionState } from "./review-shape.ts";
@@ -128,7 +128,7 @@ export function gateState(gates: readonly GateRecord[], texts: ReadonlyMap<strin
   const older = gates.flatMap((record) => {
     const changed = Object.entries(record.fingerprints).filter(([path, print]) => {
       const text = texts.get(path);
-      return text === undefined || fingerprintText(text) !== print;
+      return text === undefined || specFingerprint(text) !== print;
     });
     if (changed.length === 0) return [];
     return [`The gate ${record.stage} of ${record.target} (${record.at}) is for an older text of ${changed.map(([path]) => path).join(", ")}.`];

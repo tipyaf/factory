@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { scopeCheck, type Scope } from "../packages/kernel/src/check/check-scope.ts";
 import { readScope } from "../packages/kernel/src/loop/check-scope.ts";
@@ -12,7 +12,7 @@ import type { StepRecord } from "../packages/kernel/src/story/steps.ts";
 import { scanRepository } from "./npx-check.ts";
 import { fullMacosDetail, NOT_NEEDED, skipAllowed, STEP_NAMES, testCounts, type StepStatus } from "./preflight-check.ts";
 import { findReliance, reducedRun, reliesLine, uncoveredTest, type ReducedRun, type Reliance } from "./request-reuse.ts";
-import { integrationTestFiles, readMacosList } from "./test-platform.ts";
+import { integrationTestFiles } from "./test-platform.ts";
 
 /**
  * Runs the cheap checks on the committed head and prints one summary block on stdout (the output of each command goes to
@@ -41,6 +41,15 @@ export interface StepResult {
 }
 
 const ZERO_SHA = "0".repeat(40);
+/** What `pnpm test:macos` takes, from its own config. Read in a process of its own: the config changes the environment. */
+function macosInclude(root: string): readonly string[] {
+  const print = "const { default: config } = await import(process.argv[1]); process.stdout.write(JSON.stringify(config.test.include));";
+  const child = spawnSync(process.execPath, ["--input-type=module", "--eval", print, pathToFileURL(join(root, MACOS_CONFIG)).href], { cwd: root, encoding: "utf8" });
+  if (child.status !== 0) throw new Error(`${MACOS_CONFIG} gives no list of files: ${child.stderr}`);
+  return JSON.parse(child.stdout) as readonly string[];
+}
+
+const MACOS_CONFIG = "vitest.integration.macos.config.ts";
 const KERNEL_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "packages", "kernel", "src", "cli", "main.ts");
 const SHELLCHECK_MISSING = "shellcheck is not installed (installing it needs the user's OK)";
 
@@ -394,7 +403,7 @@ class Checks {
       const unit = readdirSync(join(this.root, "scripts", "test", "unit"), { recursive: true, encoding: "utf8" })
         .filter((path) => path.endsWith(".test.ts"))
         .map((path) => `scripts/test/unit/${path}`);
-      const run = reducedRun(integrationTestFiles(this.root), unit, readMacosList(this.root));
+      const run = reducedRun(integrationTestFiles(this.root), unit, macosInclude(this.root));
       return run === undefined ? "no host test or no test of the scripts was found" : { relies: { request: found.request, head: found.head }, run };
     } catch (error) {
       return `the test files are not readable: ${String(error)}`;

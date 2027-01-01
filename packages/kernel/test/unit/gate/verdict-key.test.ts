@@ -3,7 +3,9 @@ import { reusableVerdict, VERDICT_KEY_FORMAT, verdictKey } from "../../../src/ga
 import { NO_TOKENS } from "../../../src/measure/claude-code-output.ts";
 import type { RunRecord } from "../../../src/measure/record.ts";
 import type { GateRecord } from "../../../src/state/records.ts";
+import { quote } from "../../../src/story/prompts.ts";
 import { verifyStep, type StepRecord } from "../../../src/story/steps.ts";
+import { databaseUrl, PLAIN_VALUE } from "../../support/fake-secrets.ts";
 
 const INPUT = {
   format: VERDICT_KEY_FORMAT,
@@ -13,6 +15,7 @@ const INPUT = {
   effort: "high",
   claudeCodeVersion: "2.1.307",
   dependsOn: ["---\nid: S-1\n---\nDouble and half.\n", "---\nid: S-3\n---\nCube.\n"],
+  secrets: { known: [], allowed: new Set<string>() },
 };
 
 describe("REQ-050/S-3 the verdict key", () => {
@@ -43,6 +46,23 @@ describe("REQ-050/S-3 the verdict key", () => {
     const unix = verdictKey(INPUT);
     expect(verdictKey({ ...INPUT, prompt: INPUT.prompt.replace(/\n/g, "\r\n") })).toBe(unix);
     expect(verdictKey({ ...INPUT, prompt: INPUT.prompt.replace(/\n/g, " ") })).not.toBe(unix);
+  });
+
+  it("REQ-050/S-3/AC-1 the key, which a committed record holds, is made from no secret", () => {
+    const secrets = { known: [{ name: "GH_TOKEN", value: PLAIN_VALUE }], allowed: new Set<string>() };
+    const keyWith = (place: (text: string) => object, text: string): string => verdictKey({ ...INPUT, secrets, ...place(text) });
+    const places: Readonly<Record<string, (text: string) => object>> = {
+      prompt: (text) => ({ prompt: `Judge ${text}.\n` }),
+      quotation: (text) => ({ prompt: `Judge this.\n${quote("plan.md", `the plan: ${text}`)}\n` }),
+      playbook: (text) => ({ playbook: text }),
+      dependsOn: (text) => ({ dependsOn: [text] }),
+    };
+    for (const [name, place] of Object.entries(places)) {
+      const key = keyWith(place, databaseUrl("app", "spring2026"));
+      expect.soft(keyWith(place, databaseUrl("app", "summer2026")), name).toBe(key);
+      expect.soft(keyWith(place, "[masked:database-url]localhost"), `${name}: the key of the masked text`).toBe(key);
+      expect.soft(keyWith(place, PLAIN_VALUE), `${name}: a known value`).toBe(keyWith(place, "[masked:GH_TOKEN]"));
+    }
   });
 });
 

@@ -1,4 +1,4 @@
-import { fingerprintText } from "../gate/fingerprint.ts";
+import { specFingerprint } from "../gate/fingerprint.ts";
 import { checkCause, MIN_REASON_LENGTH } from "../gate/override.ts";
 import { problem } from "../spec/common.ts";
 import type { Problem } from "../spec/read.ts";
@@ -31,7 +31,7 @@ export type RetryPlan =
 export function storyBodyFingerprint(text: string): string {
   const lines = text.replace(/\r\n/g, "\n").split("\n").map((line) => line.trimEnd());
   const close = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
-  return fingerprintText(lines.slice(close + 1).join("\n"));
+  return specFingerprint(lines.slice(close + 1).join("\n"));
 }
 
 /** True when the story body differs from the one recorded by its red step, or none was recorded. Pure. */

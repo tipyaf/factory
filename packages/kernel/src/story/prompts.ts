@@ -397,10 +397,10 @@ const CODE_SALT = "factory:prompt-quotation:1";
 const codes = new Map<string, string>();
 
 /**
- * The code of a quoted text. A slow hash: the text may hold a password that is masked in the prompt only later, and a fast
- * hash beside the mask would let it be guessed at once. A common password can still be guessed, slowly.
+ * The code of a quoted text. The text may still hold a password here. `maskPrompt` masks it, and makes the code again from the
+ * masked text, before the prompt leaves the kernel. A slow hash, so that a prompt that missed this step does not give it away.
  */
-function quotationCode(text: string): string {
+export function quotationCode(text: string): string {
   const known = codes.get(text);
   if (known !== undefined) return known;
   const made = scryptSync(text, CODE_SALT, 16).toString("hex");
