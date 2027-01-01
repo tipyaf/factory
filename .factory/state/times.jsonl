@@ -12,3 +12,4 @@
 {"at":"2027-01-01T14:46:22.363Z","level":"L1","target":"REQ-086/S-3","step":"green","ok":true,"wall_ms":647775,"asleep_ms":0,"agents_ms":85564,"checks_ms":556833}
 {"at":"2027-01-01T14:48:30.509Z","level":"L1","target":"REQ-086/S-3","step":"review","ok":true,"wall_ms":128145,"asleep_ms":0,"agents_ms":126739,"checks_ms":768}
 {"at":"2027-01-01T15:06:57.084Z","level":"L1","target":"REQ-086/S-3","step":"fix","ok":true,"wall_ms":1106479,"asleep_ms":0,"agents_ms":477579,"checks_ms":603197}
+{"at":"2027-01-01T15:07:00.346Z","level":"L1","target":"REQ-086/S-3","step":"land","ok":true,"wall_ms":3261,"asleep_ms":0,"agents_ms":0,"checks_ms":0}
