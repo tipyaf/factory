@@ -1,4 +1,4 @@
-import { chmod, link, mkdir, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { discardLeftovers, keepAndDiscard, takeBackCommit } from "../../../src/loop/discard.ts";
@@ -450,6 +450,67 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
       expect(await textOf(join(worktree, "docs/next.md"))).toBe("of HEAD\n");
       expect(output).toMatch(/WORKTREE_NOT_CLEAN: .* run the command again: docs\/lost\.txt; git says: /);
       if (also === "the clean fails") expect(output).toContain("z/mine.txt");
+    });
+  });
+
+  /** Commits `files` and `docs/other.txt`, then changes this one: a reset that writes it runs `meanwhile`, in the worktree. For any other `.txt`, git runs `smudge`. */
+  async function withFilter(repo: LinkRepo, files: readonly string[], meanwhile: string, smudge: string): Promise<void> {
+    const { root, worktree } = repo;
+    await committed(repo, Object.fromEntries([...files, "docs/other.txt"].map((path) => [path, "of HEAD\n"])));
+    await writeFile(join(root, ".git/info/attributes"), "*.txt filter=broken\n");
+    await git(["config", "filter.broken.clean", "cat"], root);
+    await git(["config", "filter.broken.smudge", `cd '${worktree}'; case %f in *other*) ${meanwhile}; cat;; *) ${smudge};; esac`], root);
+    await git(["config", "filter.broken.required", "true"], root);
+    await put(worktree, "docs/other.txt", "changed\n");
+  }
+
+  it("a discard stops after ten files that git cannot write, with a short error, and the next one writes them all", async () => {
+    await withLinkRepo(async (repo) => {
+      const { root, worktree, outside } = repo;
+      const names = Array.from({ length: 30 }, (_, index) => `docs/lost-${String(index + 10)}.txt`);
+      await withFilter(repo, names, "rm -f docs/lost-*.txt", `echo %f >> '${join(outside, "tried")}'; echo no text for %f >&2; exit 1`);
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      expect((await textOf(join(outside, "tried")))?.trim().split("\n")).toHaveLength(10);
+      expect(output).toContain(`run the command again: ${names.slice(0, 10).join(", ")}, and 20 more; git stopped at 10 files, so 20 more were not tried`);
+      expect(output).toContain("no text for docs/lost-10.txt");
+      expect(output).not.toContain("docs/lost-20.txt");
+      await git(["config", "filter.broken.smudge", "cat"], root);
+      await keepAndDiscard(repo.context, clock(), "start");
+      for (const path of names) expect(await textOf(join(worktree, path))).toBe("of HEAD\n");
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
+    });
+  });
+
+  it("a discard tries every missing file when git goes on after each one that it cannot write", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const names = Array.from({ length: 12 }, (_, index) => `locked/lost-${String(index + 10)}.md`);
+      await withFilter(repo, [...names, "locked/stays.md", "next.md"], "rm -f locked/lost-*.md next.md; chmod 555 locked", "cat");
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      await chmod(join(worktree, "locked"), 0o755);
+      expect(output).toContain(`run the command again: ${names.slice(0, 10).join(", ")}, and 2 more; git says: `);
+      expect(await textOf(join(worktree, "next.md"))).toBe("of HEAD\n");
+    });
+  });
+
+  it("a discard that git stops leaves what a person writes in a file just put back, and puts back one that a link only seems to hold", async () => {
+    await withLinkRepo(async (repo) => {
+      const { root, worktree, outside } = repo;
+      // Git writes docs/a.md, then stops at docs/lost-too.txt: meanwhile a person writes in the first one, once.
+      await withFilter(repo, ["docs/a.md", "docs/lost.txt", "docs/lost-too.txt", "linked/a.md"], "rm -f docs/a.md docs/lost*.txt linked/a.md; rmdir linked; ln -s docs linked", `mkdir '${join(outside, "once")}' && echo of a person > docs/a.md; exit 1`);
+      await writeFile(join(root, ".git/info/exclude"), "linked\n");
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      expect(output).toContain("run the command again: docs/lost-too.txt, docs/lost.txt; git says: ");
+      expect(await textOf(join(worktree, "docs/a.md"))).toBe("of a person\n");
+      expect((await lstat(join(worktree, "linked"))).isDirectory()).toBe(true);
+      expect(await textOf(join(worktree, "linked/a.md"))).toBe("of HEAD\n");
+    });
+  });
+
+  it("a discard refuses when git fails although every file stands: one can be written in part", async () => {
+    await withLinkRepo(async (repo) => {
+      await withFilter(repo, ["docs/lost.txt"], "rm -f docs/lost.txt", "echo a part > docs/lost.txt; exit 1");
+      expect(await said(() => keepAndDiscard(repo.context, clock(), "start"))).toMatch(/WORKTREE_NOT_CLEAN: .* run the command again: docs\/lost\.txt; git says: /);
     });
   });
 
