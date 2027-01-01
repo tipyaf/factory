@@ -5,9 +5,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { runSandboxed } from "../../../src/loop/sandboxed.ts";
 import { runSchedule } from "../../../src/loop/schedule-run.ts";
 import { preflightRepo, removePreflightRepos } from "../../support/preflight-repo.ts";
-import { fakePorts, type Harness, PROJECT, requestOf, toPr, withRunRepo } from "../../support/schedule-run.ts";
-import { put } from "../../support/schedule-state.ts";
-import { fakeClaude, fx, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
+import { fakePorts, type Harness, iso, PROJECT, requestOf, STEPS, toPr, withRunRepo } from "../../support/schedule-run.ts";
+import { put, stepLine } from "../../support/schedule-state.ts";
+import { appendLine, fakeClaude, fx, RED_TEST, RED_TEST_FILE, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 import { repoRoot, run } from "../../support/temp-workspace.ts";
 
 /** REQ-086/S-2: a run that the machine holds, and the number of test workers that the kernel gives. */
@@ -66,6 +66,27 @@ describe("REQ-086/S-2 a run on a machine", () => {
     expect(starts.map((item) => item.request)).toEqual(["REQ-010", "REQ-011"]);
     expect((starts[1]?.at ?? 0) - (starts[0]?.at ?? 0)).toBeGreaterThanOrEqual(60_000);
     expect(sideBySide).toBe(true);
+  });
+
+  it("REQ-086/S-2/AC-3 starts the next ready build at once on a loaded machine when nothing runs and the better ranked one is deferred", async () => {
+    await withRunRepo(
+      async ({ root }) => {
+        const h: Harness = fakePorts(root, {
+          onSpawn: (child) => {
+            child.end({ exit: 0 }, () => toPr(root, requestOf(child.call.argv)));
+          },
+        });
+        const start = h.clock.now;
+        // Another command wrote a record of REQ-010 a second ago: the run defers it, so it puts no load on the machine.
+        await appendLine(root, STEPS, { ...stepLine("REQ-010", "schedule_resumed"), at: iso(start - 1000) });
+        const machine = () => Promise.resolve({ load: 30, cores: 12, memoryShort: true });
+        await runSchedule(root, h.options(), { ...h.ports, machine }, h.print);
+
+        expect(h.lines.filter((line) => line.startsWith("deferred REQ-010"))).toHaveLength(1);
+        expect(h.spawns.map((call) => ({ request: requestOf(call.argv), at: call.at - start }))[0]).toEqual({ request: "REQ-011", at: 0 });
+      },
+      { others: ["REQ-011"], ceiling: 2 },
+    );
   });
 });
 
