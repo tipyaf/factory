@@ -10,7 +10,7 @@ rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 ## Need
 The tests of a code pull request opened by hand also run in the sandbox, and the merge is refused without that result (user, 2027-01-01: answer "A" to this question, asked in French). Then they were told the measure: one run of every test takes 23 minutes (measures.md). For this reason they chose the same day that, for a code pull request made by hand, **only the test files that the pull request adds or changes** run in the sandbox. This is all they said on it: the command, its place and the limits below are our reading.
 
-Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So a new or changed test of a pull request opened by hand can pass only outside the sandbox and reach `main`, where the next request check fails on it (a test of `scripts/`, which no request check runs, stays red in the sandbox for whoever runs it there).
+Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So a new or changed test of a pull request opened by hand can pass only outside the sandbox and reach `main`, where the next request check fails on it.
 
 ## Scope
 - One command runs the unit and integration test files that a commit adds or changes against `main`, in the command sandbox, and keeps the result
