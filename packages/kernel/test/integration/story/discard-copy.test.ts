@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { discardLeftovers, keepAndDiscard, takeBackCommit } from "../../../src/loop/discard.ts";
@@ -15,12 +15,24 @@ const RECORDS = ".factory/state/steps.jsonl";
 const copies = async (repo: LinkRepo, time: CopyTime, target = LINK_TARGET): Promise<string[]> =>
   (await git(["for-each-ref", "--format=%(refname)", keptFolder(target, time)], repo.root)).split("\n").filter((ref) => ref !== "");
 
-const inCopy = (repo: LinkRepo, ref: string | undefined, path: string): Promise<string> => git(["show", `${ref ?? "no copy"}:${path}`], repo.root);
+const inCopy = (repo: LinkRepo, ref: string | undefined, path: string): Promise<string> => git(["-c", "core.precomposeunicode=false", "show", `${ref ?? "no copy"}:${path}`], repo.root);
 
 async function committed(repo: LinkRepo, files: Readonly<Record<string, string>>, message = "more files"): Promise<void> {
   for (const [path, text] of Object.entries(files)) await put(repo.worktree, path, text);
   await git(["add", "-f", "--", ...Object.keys(files)], repo.worktree);
   await git(["commit", "-q", "-m", message], repo.worktree);
+}
+
+/** Commits files under the names given: on macOS git composes the letters of the names that it reads from the disk. */
+async function committedAsSpelled(repo: LinkRepo, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [path, text] of Object.entries(files)) await put(repo.worktree, path, text);
+  await git(["-c", "core.precomposeunicode=false", "add", "--", ...Object.keys(files)], repo.worktree);
+  await git(["commit", "-q", "-m", "names as they are"], repo.worktree);
+}
+
+/** Whether the disk of the repository keeps two names apart that differ by their case. */
+async function mindsCase({ outside }: LinkRepo): Promise<boolean> {
+  return (await textOf(join(outside, "TARGET.txt"))) === undefined;
 }
 
 /** The two ways a step throws files away: the discard of everything, and the restore of what a run changed outside `src`. */
@@ -286,6 +298,114 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
       expect(held.map((path) => path.normalize("NFD"))).toEqual([staged]);
       expect(await textOf(join(worktree, staged))).toBeUndefined();
       await clean();
+    });
+  });
+
+  it("a discard finds nothing to throw away when two tracked names fold into one and the disk keeps them apart", async () => {
+    await withLinkRepo(async (repo) => {
+      // A dotless and a dotted i: two files on every disk. The case of the last two: two files where the disk minds the case.
+      const files = { "Re\u0301/kap\u0131.md": "dotless\n", "Re\u0301/kapi.md": "dotted\n", "Re\u0301.md": "upper\n", "re\u0301.md": "lower\n" };
+      const apart = await mindsCase(repo);
+      await committedAsSpelled(repo, Object.fromEntries(Object.entries(files).filter(([path]) => apart || path.includes("/"))));
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+      await put(repo.worktree, "mine.txt", "mine\n");
+      expect((await keepAndDiscard(repo.context, clock(), "start"))?.paths).toEqual(["mine.txt"]);
+      expect(await textOf(join(repo.worktree, "Re\u0301/kap\u0131.md"))).toBe("dotless\n");
+    });
+  });
+
+  it("a discard leaves a file that a person marked `skip-worktree`, whatever the form of its name", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const [same, changed] = [["docs/plain.md", "docs/re\u0301sume\u0301.md"], ["docs/changed.md", "docs/change\u0301.md"]];
+      const marked = [...same, ...changed];
+      await committedAsSpelled(repo, Object.fromEntries(marked.map((path) => [path, "of HEAD\n"])));
+      await git(["-c", "core.precomposeunicode=false", "update-index", "--skip-worktree", ...marked], worktree);
+      for (const path of changed) await put(worktree, path, "of a person\n");
+      await put(worktree, "mine.txt", "mine\n");
+      const discarded = await keepAndDiscard(repo.context, clock(), "start");
+      expect(discarded?.paths).toEqual(["mine.txt"]);
+      expect(await Promise.all(marked.map((path) => textOf(join(worktree, path))))).toEqual(["of HEAD\n", "of HEAD\n", "of a person\n", "of a person\n"]);
+      for (const path of changed) expect(await inCopy(repo, discarded?.kept, path)).toBe("of a person");
+    });
+  });
+
+  it("a discard leaves, beside a file with a decomposed name, the empty folder of a submodule and what an ignore file left out of a sparse worktree hides", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const module = "modules/re\u0301/sub\u0301";
+      await committedAsSpelled(repo, { "src/e\u0301.md": "tracked\n", "docs/.gitignore": "*.log\n" });
+      await git(["-c", "core.precomposeunicode=false", "update-index", "--add", "--cacheinfo", `160000,${(await git(["rev-parse", "HEAD"], worktree)).trim()},${module}`], worktree);
+      await git(["commit", "-q", "-m", "a submodule"], worktree);
+      await mkdir(join(worktree, module), { recursive: true });
+      await git(["sparse-checkout", "set", "src", "modules"], worktree);
+      await put(worktree, "docs/mine.log", "mine\n");
+      await put(worktree, "mine.txt", "mine\n");
+      expect((await keepAndDiscard(repo.context, clock(), "start"))?.paths).toContain("mine.txt");
+      expect(await readdir(join(worktree, module))).toEqual([]);
+      expect(await textOf(join(worktree, "docs/mine.log"))).toBe("mine\n");
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+    });
+  });
+
+  it("a discard names a removed file with a decomposed name once, as removed, in its record and in its copy", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const [gone, unstaged, below] = ["docs/gone\u0301.md", "docs/unstaged\u0301.md", "docs/fe\u0301/k.md"] as const;
+      await committedAsSpelled(repo, { [gone]: "gone\n", [unstaged]: "unstaged\n", [below]: "below\n" });
+      await rm(join(worktree, gone));
+      await git(["-c", "core.precomposeunicode=false", "rm", "-q", "--cached", "--", unstaged], worktree);
+      await rm(join(worktree, "docs/fe\u0301"), { recursive: true });
+      await put(worktree, "docs/fe\u0301", "in place of a folder\n");
+      const discarded = await keepAndDiscard(repo.context, clock(), "start");
+      expect(discarded?.paths.map((path) => path.normalize("NFD")).sort()).toEqual(["docs/fe\u0301", below, gone, unstaged]);
+      const changes = (await git(["diff-tree", "-r", "--name-status", "--no-renames", "-z", `${discarded?.kept ?? "no copy"}^`, discarded?.kept ?? ""], repo.root)).split("\0").map((entry) => entry.normalize("NFD"));
+      expect(changes).toEqual(expect.arrayContaining(["A", "docs/fe\u0301", "D", below, gone]));
+      expect(changes.filter((entry) => entry.includes("/"))).toHaveLength(3);
+      for (const [path, text] of [[gone, "gone\n"], [unstaged, "unstaged\n"], [below, "below\n"]] as const) expect(await textOf(join(worktree, path))).toBe(text);
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+    });
+  });
+
+  it("a discard that cannot remove a new file leaves the tracked files with a decomposed name", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      await committedAsSpelled(repo, { "docs/e\u0301.md": "tracked\n" });
+      await put(worktree, "z/mine.txt", "mine\n");
+      await chmod(join(worktree, "z"), 0o555);
+      const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
+      await chmod(join(worktree, "z"), 0o755);
+      const [kept = "no copy"] = await copies(repo, "start");
+      expect(output).toContain(`git show --stat ${kept}`);
+      expect(await textOf(join(worktree, "docs/e\u0301.md"))).toBe("tracked\n");
+    });
+  });
+
+  it("a discard has nothing to throw away when an unchanged file with a decomposed name has a second link", async () => {
+    await withLinkRepo(async (repo) => {
+      const name = "docs/e\u0301.md";
+      await committedAsSpelled(repo, { [name]: "tracked\n" });
+      await link(join(repo.worktree, name), join(repo.outside, "second"));
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+      expect((await stat(join(repo.worktree, name))).nlink).toBe(2);
+    });
+  });
+
+  it("a discard copies and removes the files of a renamed folder, also when a link has the old name and a mark hides the old files", async (context) => {
+    await withLinkRepo(async (repo) => {
+      // Where the disk does not mind the case, the link and the folder cannot stand side by side; the Linux job of CI runs this.
+      const name = (await mindsCase(repo)) ? "Docs" : undefined;
+      if (name === undefined) return context.skip();
+      const { root, worktree } = repo;
+      const old = (await git(["ls-files", "--", "docs"], worktree)).split("\n");
+      await git(["update-index", "--skip-worktree", ...old], worktree);
+      await rename(join(worktree, "docs"), join(worktree, name));
+      await symlink(name, join(worktree, "docs"));
+      await writeFile(join(root, ".git/info/exclude"), "docs\n");
+      const discarded = await keepAndDiscard(repo.context, clock(), "start");
+      expect(discarded?.paths).toContain("Docs/notes.md");
+      expect(await inCopy(repo, discarded?.kept, "Docs/notes.md")).toBe("notes");
+      expect(await textOf(join(worktree, "Docs/notes.md"))).toBeUndefined();
     });
   });
 
