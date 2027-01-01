@@ -4615,3 +4615,12 @@
 {"at":"2027-01-01T03:00:37.425Z","level":"L1","target":"REQ-091/S-4","step":"verify","run_id":"run-20270101T030037275Z-0000","stage":"specs","result":"pass"}
 {"at":"2027-01-01T02:58:32.175Z","level":"L1","step":"context_alert","target":"REQ-096/S-3","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20270101T025831972Z-0000, turn 4, size 95299"}
 {"at":"2027-01-01T02:58:32.182Z","level":"L1","target":"REQ-096/S-3","step":"verify","run_id":"run-20270101T025831972Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-01T03:18:19.038Z","level":"L1","step":"context_alert","target":"REQ-084/S-1","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20270101T031818585Z-0000, turn 6, size 90203"}
+{"at":"2027-01-01T03:18:19.050Z","level":"L1","target":"REQ-084/S-1","step":"verify","run_id":"run-20270101T031818585Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-01T03:20:30.146Z","level":"L1","target":"REQ-084/S-3","step":"verify","run_id":"run-20270101T032029673Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-01T03:22:51.234Z","level":"L1","step":"context_alert","target":"REQ-084/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20270101T032250912Z-0000, turn 4, size 98413"}
+{"at":"2027-01-01T03:22:51.241Z","level":"L1","target":"REQ-084/S-4","step":"verify","run_id":"run-20270101T032250912Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-01T03:23:54.835Z","level":"L1","target":"REQ-084/S-5","step":"verify","run_id":"run-20270101T032354720Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-01T03:26:05.380Z","level":"L1","target":"REQ-084/S-2","step":"verify","run_id":"run-20270101T032605237Z-0000","stage":"specs","result":"pass"}
+{"at":"2027-01-01T03:27:44.433Z","level":"L1","step":"context_alert","target":"REQ-084/S-4","agent":"verifier","agent_step":"verify","alert":"hard_band","detail":"run run-20270101T032744321Z-0000, turn 5, size 90887"}
+{"at":"2027-01-01T03:27:44.438Z","level":"L1","target":"REQ-084/S-4","step":"verify","run_id":"run-20270101T032744321Z-0000","stage":"specs","result":"pass"}
