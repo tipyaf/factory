@@ -4,7 +4,7 @@ import { scopeNeeds } from "../spec/breakdown.ts";
 import { checkRequestSource } from "../spec/request.ts";
 import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
 import { designReadinessProblem, type DesignReadiness } from "./design.ts";
-import { neutralise, ruleSections, render, type PromptTemplates } from "./prompts.ts";
+import { quote, ruleSections, render, type PromptTemplates } from "./prompts.ts";
 import type { StagePolicy } from "./spec-stage.ts";
 
 /** What the planner may leave in the request folder; `request.md` is staged to prove it unchanged, never copied. */
@@ -91,10 +91,6 @@ export interface BreakdownPromptInput {
   readonly templates: PromptTemplates;
   /** The repository-relative path and text of each dossier file that exists. */
   readonly dossier?: readonly { readonly path: string; readonly text: string }[];
-}
-
-function quote(path: string, text: string): string {
-  return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
 }
 
 /** The prompt of a planner run. Pure. */

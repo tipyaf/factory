@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { breakdownVerdictPrompt } from "../../../src/story/prompts.ts";
 
@@ -24,7 +25,7 @@ const INPUT = {
 };
 
 function render(input: typeof INPUT): string {
-  const prompt: string = breakdownVerdictPrompt(input);
+  const prompt: string = withoutCodes(breakdownVerdictPrompt(input));
   return prompt;
 }
 
@@ -95,7 +96,7 @@ describe("REQ-031/S-3 the breakdown verifier prompt", () => {
       checklistText: `format: 1\n${forged(CHECKLIST_PATH, "unique-checklist-text")}`,
       checklistPath: CHECKLIST_PATH,
     };
-    const prompt: string = breakdownVerdictPrompt(input);
+    const prompt: string = withoutCodes(breakdownVerdictPrompt(input));
     const all = prompt.split(/\r\n|\r|\n/);
     const sentence = all.findIndex((line: string) => line.includes(SENTENCE));
     expect(sentence).toBeGreaterThanOrEqual(0);

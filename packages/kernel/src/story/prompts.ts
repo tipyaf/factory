@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
@@ -197,17 +198,19 @@ export function reviewPrompt(input: ReviewPromptInput): string {
   });
 }
 
+function findingText({ title, detail, proof }: ClassifiedFinding, n: number): string {
+  const why = (detail ?? "").trim() === "" ? [] : [`Detail: ${(detail ?? "").trimEnd()}`];
+  return quoteData(`finding ${String(n)}`, [`Title: ${title}`, ...why, `Proof command: ${proof.command}`, "Proof output:", tail(proof.output)].join("\n"));
+}
+
 /** One block per finding: its criterion, then its title, detail, proof command and output as one quotation. No limit here: an old record still renders. Pure. */
 export function findingLines(findings: readonly ClassifiedFinding[], templates: PromptTemplates): string {
   return findings
     .map((item, index) =>
       render(templates, "findings", {
         n: String(index + 1),
-        title: neutralise(item.title),
-        detail: neutralise((item.detail ?? "").trimEnd()),
         criterion: item.criterion ?? "(none)",
-        command: neutralise(item.proof.command),
-        output: neutralise(tail(item.proof.output).trimEnd()),
+        finding: findingText(item, index + 1),
       }),
     )
     .join("");
@@ -342,12 +345,11 @@ export function requestVerdictPrompt(input: RequestVerdictPromptInput): string {
       })
       .join(""),
     "request-path": input.requestPath,
-    "request-text": neutralise(input.requestText.trim()),
+    "request-text": quote(input.requestPath, input.requestText),
     rules: ruleSections(input.rules),
     stories: input.stories.map((story) => `\n### ${story.path}\n\n${quote(story.path, story.text)}\n`).join(""),
     "security-checklist": input.securityChecklist === undefined ? "" : `## Security checklist\n\n${quote(input.securityChecklist.path, input.securityChecklist.text)}\n\n`,
-    "checklist-path": `${input.requestPath.replace(/[^/]*$/, "")}checklists/specs.yaml`,
-    checklist: neutralise(input.checklistText.trim()),
+    checklist: quote(`${input.requestPath.replace(/[^/]*$/, "")}checklists/specs.yaml`, input.checklistText),
   });
 }
 
@@ -366,7 +368,7 @@ export function needVerdictPrompt(input: NeedVerdictPromptInput): string {
     target: input.target,
     items: rule === undefined ? `- ${input.item}\n` : `- ${input.item}: ${rule.trimEnd()}\n`,
     "request-path": input.requestPath,
-    "request-text": neutralise(input.requestText.trim()),
+    "request-text": quote(input.requestPath, input.requestText),
   });
 }
 
@@ -391,29 +393,19 @@ const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?!\s)\p{Cc}/gu;
 /** Every line break that an agent may see as one. */
 export const LINE_BREAK = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
 
-// What a terminal code leaves once its invisible first character is gone, such as `[31m`. Where a code ends and the text
-// goes on cannot be told for sure, so the shape below allows one anywhere: a line that may be read as a mark is one.
-const CODE = String.raw`\[[\d;:?]*[A-Za-z]?`;
-const GAP = String.raw`(?:\s|${CODE})`;
-const spelled = (word: string): string => Array.from(word).join(`(?:${CODE})*`);
-const MARK = new RegExp(`^${GAP}*${spelled("---")}${GAP}+(?:${spelled("BEGIN")}|${spelled("END")})${GAP}.*${spelled("---")}${GAP}*$`);
-/** The target of a link in a terminal, which shows as nothing. */
-const LINK = /\p{Cc}\][^\p{Cc}]*\p{Cc}\\?/gu;
-
-function looksLikeMark(line: string): boolean {
-  return [line, line.replace(LINK, "")].some((text) => MARK.test(text.replaceAll("\u009b", "[").replace(INVISIBLE, "")));
-}
-
-/** Prefixes every line that may be read as a BEGIN or END line, in colour too, so a quoted text cannot close its own quotation (SEC-065). */
+/** Prefixes every line shaped like a BEGIN or END line, a second guard behind the code of `quote` (SEC-065). */
 export function neutralise(text: string): string {
   return text
     .split(LINE_BREAK)
-    .map((line) => (looksLikeMark(line) ? `(quoted) ${line.trim()}` : line))
+    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(line.replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
-function quote(path: string, text: string): string {
-  return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
+/** A text between its own BEGIN and END lines. Both carry a code made from the text, which the text itself cannot hold, so no line of it closes the quotation (SEC-065). Pure. */
+export function quote(name: string, text: string): string {
+  const shown = neutralise(text.trim());
+  const code = createHash("sha256").update(shown).digest("hex").slice(0, 32);
+  return `--- BEGIN ${name} ${code} ---\n${shown}\n--- END ${name} ${code} ---`;
 }
 
 /** A text that an agent wrote or a tool printed, between its own BEGIN and END lines; an empty one stays empty. Pure. */
@@ -432,8 +424,7 @@ export function architectureVerdictPrompt(input: ArchitectureVerdictPromptInput)
       .join(""),
     "request-path": input.requestPath,
     "request-text": input.requestText.trim(),
-    "plan-path": input.planPath,
-    "plan-text": neutralise(input.planText.trim()),
+    "plan-text": quote(input.planPath, input.planText),
     proposals: input.proposals.length === 0 ? "\nno proposal\n" : input.proposals.map((proposal) => `\n${quote(proposal.path, proposal.text)}\n`).join(""),
     rules: ruleSections(input.rules),
     checklist: quoteData("checklist", input.checklistText),
@@ -465,10 +456,8 @@ export function breakdownVerdictPrompt(input: BreakdownVerdictPromptInput): stri
       .join(""),
     "request-path": input.requestPath,
     "request-text": input.requestText.trim(),
-    "breakdown-path": input.breakdownPath,
-    "breakdown-text": neutralise(input.breakdownText.trim()),
-    "checklist-path": input.checklistPath ?? `${input.requestPath.replace(/[^/]*$/, "")}checklists/breakdown.yaml`,
-    checklist: neutralise(input.checklistText.trim()),
+    "breakdown-text": quote(input.breakdownPath, input.breakdownText),
+    checklist: quote(input.checklistPath ?? `${input.requestPath.replace(/[^/]*$/, "")}checklists/breakdown.yaml`, input.checklistText),
   });
 }
 

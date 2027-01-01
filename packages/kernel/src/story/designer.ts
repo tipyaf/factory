@@ -3,7 +3,7 @@ import { findSection, problem } from "../spec/common.ts";
 import { dossierField, readDossier } from "../spec/dossier.ts";
 import { checkRequestSource } from "../spec/request.ts";
 import { parseSpecText, type Problem, type SpecFile } from "../spec/read.ts";
-import { neutralise, render, ruleSections, type PromptTemplates } from "./prompts.ts";
+import { quote, render, ruleSections, type PromptTemplates } from "./prompts.ts";
 import type { StagePolicy } from "./spec-stage.ts";
 
 /** What the designer may leave in the request folder; `request.md` and `dossier/answers.md` are staged to prove them unchanged, never copied. */
@@ -93,10 +93,6 @@ export interface DesignerPromptInput {
   /** The dossier files that exist, empty or absent when there is none. */
   readonly dossier?: readonly { readonly path: string; readonly text: string }[];
   readonly answers: { readonly path: string; readonly text: string } | undefined;
-}
-
-function quote(path: string, text: string): string {
-  return `--- BEGIN ${path} ---\n${neutralise(text.trim())}\n--- END ${path} ---`;
 }
 
 /** The prompt of a designer turn. Pure. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { designVerdictPrompt } from "../../../src/story/prompts.ts";
 
@@ -78,7 +79,7 @@ const INPUT = {
 };
 
 function render(input: typeof INPUT): string {
-  const prompt: string = designVerdictPrompt(input);
+  const prompt: string = withoutCodes(designVerdictPrompt(input));
   return prompt;
 }
 

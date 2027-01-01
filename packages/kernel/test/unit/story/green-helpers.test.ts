@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 import { greenPrompt, problemLines, readProfileChecks, ruleCommand, type GreenPromptInput } from "../../../src/story/green.ts";
 import type { ClassifiedFinding } from "../../../src/story/review.ts";
@@ -71,7 +72,7 @@ describe("REQ-018/S-1 the developer's helpers and prompt sections", () => {
   });
 
   it("REQ-018/S-1/AC-4 the ruling section has its exact lines and a trimmed reason", () => {
-    const prompt = greenPrompt({ ...INPUT, ruling: { n: 2, verdict: "rejected", reason: "  The test is right.\n" } });
+    const prompt = withoutCodes(greenPrompt({ ...INPUT, ruling: { n: 2, verdict: "rejected", reason: "  The test is right.\n" } }));
     expect(hasLines(prompt, ["", "## Ruling on your dispute", "", "Dispute 2 was rejected.", "", "--- BEGIN ruling ---", "The test is right.", "--- END ruling ---"])).toBe(true);
   });
 

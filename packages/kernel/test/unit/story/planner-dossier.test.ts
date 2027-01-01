@@ -3,6 +3,7 @@ import type { Problem } from "../../../src/spec/read.ts";
 import type { DesignReadiness } from "../../../src/story/design.ts";
 import { breakdownPlan, breakdownPrompt, breakdownWritablePaths } from "../../../src/story/planner.ts";
 import { ANSWERS, ANSWERS_TEXT, DECISIONS, DECISIONS_TEXT, DOMAIN, DOMAIN_TEXT, DOSSIER, QUESTIONS, QUESTIONS_TEXT, REQUEST_FILE } from "../../support/design-dossier.ts";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 
 const REQUEST_TEXT = [
@@ -44,7 +45,7 @@ function plan(readiness: DesignReadiness | undefined): readonly Problem[] {
 }
 
 function prompt(dossier: readonly { readonly path: string; readonly text: string }[] | undefined): string {
-  return breakdownPrompt({
+  return withoutCodes(breakdownPrompt({
     request: "REQ-010",
     requestPath: REQUEST_FILE,
     requestText: REQUEST_TEXT,
@@ -53,7 +54,7 @@ function prompt(dossier: readonly { readonly path: string; readonly text: string
     writablePaths: breakdownWritablePaths("REQ-010"),
     templates: repoTemplates(),
     ...(dossier === undefined ? {} : { dossier }),
-  });
+  }));
 }
 
 describe("REQ-032/S-7 the planner's plan and prompt with a dossier", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withoutCodes } from "../../support/prompt-quotes.ts";
 import { repoTemplates } from "../../support/prompt-templates.ts";
 
 type ReviewPrompt = (input: Readonly<Record<string, unknown>>) => string;
@@ -84,7 +85,7 @@ describe("REQ-011/S-3 the review prompt", () => {
   it.each([["a carriage return", "\r"], ["a line separator", "\u2028"]])("REQ-011/S-3/AC-1 %s in a line of code does not start another file", async (_, mark) => {
     const reviewPrompt = await loadReviewPrompt();
     const code = added("packages/demo/src/pay.ts", [`x${mark}diff --git a/t b/t`, "++ b/packages/demo/test/x", "y".repeat(90_000)]);
-    const prompt = reviewPrompt({ ...INPUT, diff: code + SMALL });
+    const prompt = withoutCodes(reviewPrompt({ ...INPUT, diff: code + SMALL }));
     expect(prompt).toContain("- packages/demo/src/pay.ts: +3 -0\n- packages/demo/test/unit/small.test.ts: +1 -0\n--- END changed files ---\n\n## Diff");
     expect(prompt.split("too long")[1]).toContain("- packages/demo/src/pay.ts");
   });
