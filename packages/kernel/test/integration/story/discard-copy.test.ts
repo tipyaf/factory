@@ -500,17 +500,20 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
     });
   });
 
-  it("a discard counts the stops again after a run of git that wrote files and failed for another one", async () => {
+  it.each([
+    { run: "wrote each of its files", lock: "", last: "docs/d.txt" },
+    { run: "wrote files and failed for another one", lock: "; chmod 555 docs/c", last: "docs/c/lost.md, and 1 more" },
+  ])("a discard counts the stops again after a run of git that $run", async ({ lock, last }) => {
     await withLinkRepo(async (repo) => {
       const { worktree } = repo;
-      // Nine stops, then 200 names in one run: git writes 199, and goes on after the one in the locked folder. Then the tenth stop.
+      // Nine stops, then 200 names in one run: git writes them, or goes on after the one in the locked folder. Then the tenth stop.
       const broken = Array.from({ length: 9 }, (_, index) => `docs/a-${String(index)}.txt`);
       const plain = Array.from({ length: 199 }, (_, index) => `docs/b-${String(index + 100)}.md`);
       const files = [...broken, ...plain, "docs/c/lost.md", "docs/c/stays.md", "docs/d.txt", "docs/e.md"];
-      await withFilter(repo, files, "rm -f docs/a-*.txt docs/b-*.md docs/c/lost.md docs/d.txt docs/e.md; chmod 555 docs/c", "exit 1");
+      await withFilter(repo, files, `rm -f docs/a-*.txt docs/b-*.md docs/c/lost.md docs/d.txt docs/e.md${lock}`, "exit 1");
       const output = await said(() => keepAndDiscard(repo.context, clock(), "start"));
       await chmod(join(worktree, "docs/c"), 0o755);
-      expect(output).toContain(`run the command again: ${broken.join(", ")}, docs/c/lost.md, and 1 more; git says: `);
+      expect(output).toContain(`run the command again: ${broken.join(", ")}, ${last}; git says: `);
       expect(await textOf(join(worktree, "docs/e.md"))).toBe("of HEAD\n");
     });
   });

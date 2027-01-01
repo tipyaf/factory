@@ -223,7 +223,7 @@ interface Unwritten {
   readonly paths: readonly string[];
   /** What git said, each line once. */
   readonly reasons: readonly string[];
-  /** How many of `paths`, the last ones, git was not asked to write, since it had stopped too many times in a row. */
+  /** How many of `paths`, the last ones, git did not try, since it had stopped too many times in a row. */
   readonly untried: number;
 }
 
