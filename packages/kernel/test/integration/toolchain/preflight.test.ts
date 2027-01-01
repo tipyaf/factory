@@ -269,7 +269,12 @@ describe("scripts/preflight.sh", () => {
       { [request]: PROJECT_FILES[request] ?? "", [STORY]: PROJECT_FILES[STORY] ?? "", [`${REQ}/architecture.md`]: "# Plan\n", [STEPS_FILE]: `${LINE_1}\n${LINE_2}\n${LINE_3}\n${landed}\n` },
       "build a story with its plan",
     );
-    expect(expectFailedRun(await preflight(clone), "gates")).toBe("step gates fail no specs gate: REQ-010/S-1; no architecture gate: REQ-010");
+    const refused = "step gates fail no specs gate: REQ-010/S-1; no architecture gate: REQ-010";
+    expect(expectFailedRun(await preflight(clone), "gates")).toBe(refused);
+
+    // `fx gate status` fails on these records: no answer is never a pass.
+    commit(clone, { ".factory/state/gates.jsonl": "not json\n" }, "break the gate records");
+    expect(expectFailedRun(await preflight(clone), "gates")).toBe(refused);
 
     git(["push", "-q", "origin", "HEAD:main"], clone);
     commit(clone, { [`${REQ}/architecture.md`]: "# Plan\n\nAmended.\n" }, "amend the delivered request");
