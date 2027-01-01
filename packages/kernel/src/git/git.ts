@@ -103,6 +103,21 @@ export async function holdingWorktreeList<T>(root: string, action: (locked: Lock
   }
 }
 
+async function refuseMovedFolder(cwd: string): Promise<void> {
+  const moved = await worktreeFolderProblem(cwd);
+  if (moved !== undefined) throw new Error(`${moved.code}: ${moved.message}`);
+}
+
+type StoryWorktree = NonNullable<ReturnType<typeof worktreeOf>>;
+
+/** The story worktree that `cwd` is, if it is one, and the arguments that each run of git there starts with. */
+async function placeOf(cwd: string, deadline?: number): Promise<{ readonly place: StoryWorktree | undefined; readonly safety: readonly string[] }> {
+  await refuseMovedFolder(cwd);
+  const place = worktreeOf(await realpath(cwd).catch(() => cwd));
+  const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd, deadline));
+  return { place, safety };
+}
+
 /**
  * Runs git in `cwd`, with `env` added to the environment; never throws on a non-zero exit. In a story worktree, git
  * runs only on the worktree's own repository (`GIT_DIR`), and rejects with `WORKTREE_GIT_TAMPERED` when `.git` was redirected
@@ -111,16 +126,33 @@ export async function holdingWorktreeList<T>(root: string, action: (locked: Lock
  * and the whole group (a transport and what it started) is killed at the deadline or when the signal aborts.
  */
 export async function git(args: readonly string[], cwd: string, env: Readonly<Record<string, string>> = {}, deadline?: number, encoding: BufferEncoding = "utf8", signal?: AbortSignal): Promise<GitResult> {
-  const moved = await worktreeFolderProblem(cwd);
-  if (moved !== undefined) throw new Error(`${moved.code}: ${moved.message}`);
-  const place = worktreeOf(await realpath(cwd).catch(() => cwd));
-  const safety = gitSafetyArgs(await hooksDirOf(place?.root ?? cwd, deadline));
+  const { place, safety } = await placeOf(cwd, deadline);
   if (signal !== undefined && place === undefined) return runGroup([...safety, ...args], cwd, env, signal, deadline);
   if (place === undefined) {
     const plain = (): Promise<GitResult> => run([...safety, ...args], cwd, env, deadline, encoding);
     const use = worktreeListUse(args);
     return use === undefined ? plain() : withWorktreeListLock(use, cwd, deadline, plain);
   }
+  const own = await ownRepository(place);
+  return run([...safety, ...own.args, ...args], cwd, { ...env, ...own.env }, deadline, encoding);
+}
+
+/**
+ * Gives a function that runs git in `cwd` as `git` does, for many runs one after the other. The repository of the worktree
+ * is looked at once, here, since that reads all its folders, and each run stays on it; that the worktree folder is still a
+ * real folder is looked at before each run.
+ */
+export async function gitIn(cwd: string): Promise<(args: readonly string[]) => Promise<GitResult>> {
+  const { place, safety } = await placeOf(cwd);
+  const own = place === undefined ? { args: [], env: {} } : await ownRepository(place);
+  return async (args) => {
+    await refuseMovedFolder(cwd);
+    return run([...safety, ...own.args, ...args], cwd, own.env);
+  };
+}
+
+/** What keeps git on the worktree's own repository; rejects when `.git` was redirected or a repository is nested in the worktree. */
+async function ownRepository(place: StoryWorktree): Promise<{ readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> }> {
   const found = await readDotGit(place.worktree);
   const problems = worktreeGitProblems({ ...place, dotGit: found.entry, gitDir: found.gitDir, backPointer: found.backPointer });
   if (problems.length > 0 || found.gitDir === undefined) throw new Error(`${problems[0]?.code ?? "WORKTREE_GIT_TAMPERED"}: ${problems[0]?.message ?? place.worktree}`);
@@ -131,7 +163,7 @@ export async function git(args: readonly string[], cwd: string, env: Readonly<Re
     rootGitmodules: await readFile(join(place.root, ".gitmodules"), "utf8").catch(() => undefined),
   });
   if (nested[0] !== undefined) throw new Error(`${nested[0].code}: ${nested[0].message}`);
-  return run([...safety, "-c", "diff.ignoreSubmodules=all", ...args], cwd, { ...env, GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree }, deadline, encoding);
+  return { args: ["-c", "diff.ignoreSubmodules=all"], env: { GIT_DIR: found.gitDir, GIT_WORK_TREE: place.worktree } };
 }
 
 const hooksDirs = new Map<string, Promise<string>>();
