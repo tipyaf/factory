@@ -1,6 +1,7 @@
 import { access, mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { writingGit } from "../../support/failing-git.ts";
 import { sessionLog } from "../../support/review-file.ts";
 import { appendLine, CUT, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, PROJECT_FILES, redDone, STEPS, STORY, TARGET, withStoryRepo, type FakeRun, type StoryRepo } from "../../support/story-repo.ts";
 
@@ -85,10 +86,14 @@ describe("REQ-011/S-3 fx story review", () => {
 
   it("REQ-011/S-3/AC-2 an invalid review twice is a review_failed defect", async () => {
     await withStoryRepo(async (repo) => {
-      await greenDone(repo);
+      const worktree = await greenDone(repo);
+      // A person adds a file just before the second try throws the changes away.
+      const late = await writingGit(join(repo.root, "..", "late-git"), "--really-refresh", join(worktree, "note.md"), "written between the tries");
       const fake = await fakeClaude(join(repo.root, "..", "fake-review"), [INVALID]);
-      const result = await fx(["story", "review", TARGET], repo.root, fake.env);
+      const result = await fx(["story", "review", TARGET], repo.root, { ...fake.env, ...late });
       expect(result.code).toBe(1);
+      const [kept = ""] = (await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1-step/"], repo.root)).split("\n");
+      expect(await git(["show", `${kept}:note.md`], repo.root)).toBe("written between the tries");
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(2);
       expect(prompts[1]).toContain("REVIEW_INVALID");

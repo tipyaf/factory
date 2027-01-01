@@ -23,6 +23,7 @@ import {
 } from "../story/clean-checkout.ts";
 import { isExempt, markedEntries, submoduleEntries, type CleanProblem } from "../story/clean.ts";
 import { parseCommandEntry } from "../story/schedule-lines.ts";
+import { COPY_EMAIL } from "../story/steps.ts";
 import { gitSafetyArgs } from "../story/worktree-git.ts";
 import { contentStatus, mainCheckout } from "./clean.ts";
 import { livingHolders } from "./schedule-children.ts";
@@ -30,6 +31,8 @@ import { readLease } from "./schedule-lock.ts";
 import { processAlive } from "./schedule-ports.ts";
 
 const REMOTE_MS = 60_000;
+/** The commits that one command line names. */
+const SOME = 1000;
 const SAFE = ["--no-optional-locks", "--no-replace-objects", ...gitSafetyArgs("/dev/null")];
 // git translates what `fsck` prints, which is read here; no grafts file may give a commit another parent
 const LOCAL_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_GRAFT_FILE: "/dev/null", LC_ALL: "C" };
@@ -211,6 +214,16 @@ async function dependence(target: Target): Promise<string[]> {
   return reasons;
 }
 
+/** `commits` but for the copies of discarded files: one that no ref names any more was deleted by a person, or as the oldest of its story. */
+async function withoutCopies(target: Target, commits: readonly string[]): Promise<string[]> {
+  const copies = new Set<string>();
+  for (let from = 0; from < commits.length; from += SOME) {
+    const found = await inTarget(target, ["rev-list", "--no-walk", "--fixed-strings", `--committer=<${COPY_EMAIL}>`, ...commits.slice(from, from + SOME), "--"]);
+    for (const commit of found.split("\n")) copies.add(commit);
+  }
+  return commits.filter((commit) => !copies.has(commit));
+}
+
 async function remoteFacts(target: Target): Promise<{ readonly unheld: string[]; readonly remoteUnusable: string | null }> {
   const unusable = await dependence(target);
   const signal = new AbortController().signal;
@@ -227,7 +240,7 @@ async function remoteFacts(target: Target): Promise<{ readonly unheld: string[];
   const refs = localRefs(await inTarget(target, ["for-each-ref", "--format=%(objectname) %(objecttype) %(refname)"]));
   const reachable = await inTarget(target, ["rev-list", "--all", "--reflog", "HEAD", "--"]);
   const lost = await inTarget(target, ["fsck", "--unreachable", "--no-reflogs", "--no-progress"]);
-  const unheld = unheldWork(refs, [...reachable.split("\n"), ...unreachableCommits(lost)], held, remote);
+  const unheld = unheldWork(refs, [...reachable.split("\n"), ...(await withoutCopies(target, unreachableCommits(lost)))], held, remote);
   if (unheld.length > 0 && remote.tips.some((tip) => !held.has(tip))) unusable.push("a tip of origin is not in the current checkout: run git fetch");
   return { unheld, remoteUnusable: unusable.length === 0 ? null : unusable.join("; ") };
 }
@@ -241,6 +254,7 @@ async function leftovers(folder: string): Promise<string[]> {
     else for (const name of await readdir(path)) await walk(join(path, name));
   };
   await walk(join(folder, ".fx", "torn"));
+  await walk(join(folder, ".fx", "discarded"));
   if ((await kindOf(join(folder, ".fx", "sync"))) !== "missing") found.push(".fx/sync");
   return found;
 }

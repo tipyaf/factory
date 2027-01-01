@@ -188,9 +188,9 @@ The checkout is kept, and each reason is printed, for:
 - an ignored file outside `node_modules`, `.vitest`, `.fx` and `.factory/state/raw/`;
 - a submodule, a `.git/modules` entry or a `.git` entry below the root;
 - a stash or a linked worktree;
-- a commit, of a ref, `HEAD`, a reflog or no ref at all, that the `origin` of the current checkout does not hold, or an annotated tag it does not have;
+- a commit, of a ref, `HEAD`, a reflog or no ref at all, that the `origin` of the current checkout does not hold, or an annotated tag it does not have (the commit of a [copy of discarded files](#the-copy-of-discarded-files) that no ref names any more does not count);
 - an `origin` or a current checkout that is, or borrows its objects from, the folder; an `origin` that does not answer;
-- a file under `.fx/torn/`, or `.fx/sync`;
+- a file under `.fx/torn/` or `.fx/discarded/`, or `.fx/sync`;
 - a run, a command or a scheduler lease that is alive or cannot be told;
 - anything but outputs of runs in the raw folder;
 - a raw output not older than 30 days, without `--raw-to`, or with other bytes at the destination;
@@ -787,18 +787,20 @@ A step also throws files away while it works: before an agent tries again, after
 | list the copies | `git for-each-ref refs/fx/discarded/` |
 | see the files of a copy | `git show --stat <ref>` |
 | get a file back | `git restore --source=<ref> -- <path>` |
-| delete a copy | `git update-ref -d <ref>` |
+| delete a copy | `git update-ref -d <ref>`, and remove the folder of the same name in `.fx/discarded/` when there is one |
 
-- The five latest copies of each story stay, and apart from them the five latest of a `-step` folder (the copy made after a question or a dispute is among the first five); a discard that ends well deletes the older ones. One that fails after its copy names the ref in its error and deletes none.
-- When the copy cannot be made (`WORKTREE_NOT_COPIED`, for example a file that cannot be read), nothing is thrown away and the command stops. Correct the cause, then run it again.
+- The five latest copies of each story stay, and apart from them the five latest of a `-step` folder (the copy made after a question or a dispute is among the first five); a discard that ends well deletes the older ones, each with the files moved for it. One that fails after its copy names the ref in its error and deletes none.
+- **A file git cannot copy is moved**: one that cannot be read, or whose text does not fit the encoding that `.gitattributes` gives it. It goes, as it is, to `.fx/discarded/<REQ-nnn-S-n>/<time>-<commit>/<path>` in the main checkout (`<REQ-nnn-S-n>-step` for a copy made while a step works), and the command goes on. A line on stderr and the message of the copy's commit name it. Look at it, then remove that folder. When a step takes back what changed outside the writable paths, such a file is moved only from a path that is put back (or that differs from it by letter case only); any other one inside the writable paths stays.
+- **A discard that git does not end stops the command** (`WORKTREE_NOT_CLEAN`): git puts no file back that a sparse checkout or a `skip-worktree` mark leaves out, nor removes what you put in its place. The error names these paths and the copy, and no older copy is deleted. Move them away, then run the command again.
+- When the copy cannot be made, nothing is thrown away and the command stops (`WORKTREE_NOT_COPIED`). The same code stops it when a file can be neither copied nor moved, for example one that cannot be read and whose name is not UTF-8: that file stays in the worktree, and the error names the copy of the others. Correct the cause, then run it again.
 - **Not copied**:
   - a file that you change between the copy and the discard that follows it at once;
-  - an ignored file that is not staged. It stays in the worktree, except at a landing. When only your own new `.gitignore` hides it, the discard of that `.gitignore` shows it to git: the next discard throws it away, after a copy;
+  - an ignored file that is not staged. It stays in the worktree, except at a landing. One that stands below or in place of a file or a folder that is put back is copied, since git removes it. When only your own new `.gitignore`, not staged, hides it, the discard of that `.gitignore` shows it to git: the next discard throws it away, after a copy;
   - a rule that you add to `.git/info/exclude` while an agent works: the file is put back as it was before the run;
   - a staged text when the file on disk has another one or is gone;
   - a file marked `skip-worktree`, when no other file changed and a landing removes the worktree;
   - what is left of a worktree whose removal was cut after its `.git` was gone.
-- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, also after the landing of its story, and names the ref. To let the checkout go: while nothing runs there, look at the copy, delete it, then run `git -c gc.reflogExpire=never -c gc.reflogExpireUnreachable=never gc --prune=now` once in that checkout. Without this last command the checkout is still kept, and only the commit is named. It deletes every object that no ref, reflog or index names, not the copy alone; `git prune` is not enough, since it leaves the objects that git has packed.
+- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, also after the landing of its story, and names the ref. To let the checkout go: while nothing runs there, look at the copy, then delete it as above. The commit of a deleted copy does not keep the checkout: its email, `discarded@fx.invalid`, tells it from the work of a person. A file in `.fx/discarded/` keeps the checkout too.
 
 ### The paths of the commits
 

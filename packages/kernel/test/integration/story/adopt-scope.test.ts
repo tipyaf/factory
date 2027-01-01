@@ -440,6 +440,8 @@ describe("REQ-078/S-4 a commit that the kernel did not record", () => {
       expect(result.code, said).toBe(0);
       expect(said).not.toContain("adopted green");
       expect(await ofStep(repo.root, "discard"), said).toMatchObject([{ paths: [MATH_FILE], reason: "a green commit that fails the checks of the green step taken back" }]);
+      const kept = String((await ofStep(repo.root, "discard"))[0]?.["kept"]);
+      expect(await git(["show", `${kept}:${MATH_FILE}`], repo.root)).toBe(MATH_GOOD.replace("n / 2", "n").trim());
       const prompts = await fake.prompts();
       expect(prompts).toHaveLength(1);
       expect(prompts[0]?.startsWith(DEVELOPER)).toBe(true);

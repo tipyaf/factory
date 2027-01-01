@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DISCARD_REASONS, expiredCopies, keptRef, verifyStep } from "../../../src/story/steps.ts";
+import { asideFolder, DISCARD_REASONS, expiredCopies, inTheWayOf, keptRef, verifyStep } from "../../../src/story/steps.ts";
 
 describe("REQ-025/S-3 the verify and discard records", () => {
   it("REQ-025/S-3/AC-1 verifyStep builds the verify record of a verifier run", () => {
@@ -28,5 +28,22 @@ describe("REQ-025/S-3 the verify and discard records", () => {
     // A clock set back: the new copy has the oldest name.
     expect(expiredCopies(refs.slice(0, 6), String(refs[0]))).toEqual([refs[1]]);
     expect(expiredCopies(refs.slice(0, 5), String(refs[4]))).toEqual([]);
+  });
+
+  it("REQ-004/S-7 a file is in the way of a path when it is at it, below it or in place of a folder of it, whatever the case or the form of the names", () => {
+    const bytes = (path: string): string => Buffer.from(path, "utf8").toString("latin1");
+    const inTheWay = inTheWayOf(["docs/notes.md", bytes("caf\u00e9/a.ts")]);
+    for (const path of ["docs/notes.md", "docs/notes.md/deep/my.env", "docs", "Docs/NOTES.md/x", bytes("cafe\u0301"), bytes("CAF\u00c9/a.ts/x")]) expect(inTheWay(path), path).toBe(true);
+    for (const path of ["docs/notes.md.bak", "docs/other", "doc", "notes.md", "caf"]) expect(inTheWay(path), path).toBe(false);
+    expect(inTheWayOf([])("docs")).toBe(false);
+    // Each pair is one name for APFS.
+    for (const [one, other] of [["stra\u00dfe", "STRASSE"], ["stra\u1e9ee", "strasse"], ["\u03bf\u03b4\u03bf\u03c2", "\u039f\u0394\u039f\u03a3"], ["\u03b8", "\u03f4"], ["\u00b5", "\u039c"]] as const) {
+      expect([inTheWayOf([bytes(`k/${one}`)])(bytes(`k/${other}/my.env`)), inTheWayOf([bytes(`k/${other}`)])(bytes(`k/${one}/my.env`))], one).toEqual([true, true]);
+    }
+  });
+
+  it("REQ-004/S-7 the files git cannot copy go in a folder named as the ref of the copy", () => {
+    const ref = keptRef("REQ-010/S-1", "2027-01-01T12:00:00.000Z", "0123456789abcdef", "step");
+    expect(asideFolder(ref)).toBe(".fx/discarded/REQ-010-S-1-step/20270101T120000000Z-0123456789ab");
   });
 });

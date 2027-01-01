@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { git, gitOk } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
 import { outOfScope } from "../story/scope.ts";
-import { addShownFiles, copyWorktree, dropOldCopies, printKept, withCopy, withUncommitted } from "./discard.ts";
+import { inTheWayOf } from "../story/steps.ts";
+import { addShownFiles, asBytes, copyWorktree, dropOldCopies, printKept, setAside, withCopy, withUncommitted, type Copy } from "./discard.ts";
 import { entriesInside, entryInside, removeInside, restoreInside, type Entry } from "./inside.ts";
 import { excludeDependencyFolders, type Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
@@ -94,30 +95,37 @@ export async function restoreOutOfScope(context: StoryContext, clock: Clock, bef
   const worktree = context.names.worktree;
   const beforePrints = fingerprints(before.files);
   const scope = async (): Promise<string[]> => outOfScope({ before: beforePrints, after: fingerprints(await readFiles(worktree)), writable });
-  let kept: string | undefined;
+  let kept: Copy | undefined;
   const look = async (): Promise<string[]> => {
     const found = await scope();
-    if (found.length > 0) kept = await copyWorktree(context, clock(), "step");
+    if (found.length > 0) kept = await copyWorktree(context, clock(), "step", found);
     return found;
   };
   // A commit of the run is undone first, so that its changes show in the status.
   const seen = (await gitOk(["rev-parse", "HEAD"], worktree)) === before.head ? await look() : await withUncommitted(worktree, before.head, look);
-  const paths = await withCopy(() => kept, async () => {
+  // A file git cannot copy is moved away only from a path that is put back: the others are the work of the agent, and stay.
+  const makeWay = async (copy: Copy | undefined, back: readonly string[]): Promise<void> => {
+    if (copy !== undefined) await setAside(context, copy, inTheWayOf(back.map(asBytes)));
+  };
+  const paths = await withCopy(() => kept?.ref, async () => {
     // Ignore rules changed by the run must not hide its files: take them back before the final listing.
     const restored = seen.filter(isIgnoreFile);
+    await makeWay(kept, restored);
     for (const path of restored) await restore(worktree, path, before.files.get(path));
     await restoreExclude(before.exclude);
     const rest = await scope();
-    if (kept === undefined && rest.length > 0) kept = await copyWorktree(context, clock(), "step");
-    else if (kept !== undefined && rest.some((path) => !seen.includes(path))) await addShownFiles(context, kept);
+    if (kept === undefined && rest.length > 0) kept = await copyWorktree(context, clock(), "step", rest);
+    else if (kept !== undefined && rest.length > 0) kept = { ref: kept.ref, untaken: [...kept.untaken, ...(await addShownFiles(context, kept, rest)).untaken] };
+    await makeWay(kept, rest);
     for (const path of rest) await restore(worktree, path, before.files.get(path));
     const left = leftOver(beforePrints, fingerprints(await readFiles(worktree)), writable);
     if (left.length > 0) throw new Error(`WORKTREE_PATH_UNSAFE: changes of the run outside its writable paths could not be taken back in ${worktree}: ${left.join(", ")}`);
     return [...new Set([...restored, ...rest])].sort();
   });
   if (kept === undefined || paths.length === 0) return paths;
-  await dropOldCopies(context, kept, "step");
-  printKept(context, { paths, kept });
-  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, kept, agent, reason: REASON });
+  const { ref } = kept;
+  printKept(context, { paths, kept: ref });
+  await dropOldCopies(context, ref, "step");
+  await appendStep(context.root, { at: clock(), level: context.config.level, target: context.target, step: "discard", paths, kept: ref, agent, reason: REASON });
   return paths;
 }

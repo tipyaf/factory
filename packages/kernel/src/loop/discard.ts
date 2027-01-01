@@ -1,13 +1,13 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { git, gitFailure, gitOk } from "../git/git.ts";
+import { join } from "node:path";
+import { git, gitFailure, gitOk, type GitResult } from "../git/git.ts";
 import { appendStep } from "../state/steps.ts";
-import { DISCARD_REASONS, expiredCopies, keptFolder, keptRef, type CopyTime } from "../story/steps.ts";
-import { clearHandoff, entriesInside, entryInside, restoreInside, type Entry } from "./inside.ts";
+import { asideFolder, COPY_EMAIL, DISCARD_REASONS, expiredCopies, foldersOf, inTheWayOf, keptFolder, keptRef, type CopyTime } from "../story/steps.ts";
+import { clearHandoff, moveInside, removeInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { changedFiles, discardChanges, listed } from "./worktree.ts";
+import { changedFiles, listed } from "./worktree.ts";
 
 /** The command that shows a copy. */
 function showCopy(ref: string): string {
@@ -19,123 +19,149 @@ function inCopy(ref: string): string {
   return `the changed files of the worktree are in a copy, see it with: ${showCopy(ref)}`;
 }
 
-/** The ignore files the worktree changed that the reset puts back: until then they hide files that the clean deletes after it. */
-async function changedIgnoreFiles(worktree: string): Promise<string[]> {
-  const known = new Set([...(await listed(["ls-files", "--cached", "-z"], worktree)), ...(await listed(["ls-tree", "-r", "--name-only", "-z", "HEAD"], worktree))]);
-  return (await changedFiles(worktree, { renames: false })).filter((path) => basename(path).toLowerCase() === ".gitignore" && known.has(path));
+/** The identity of the commit of a copy: no person has it, so a copy is told from their work, and a machine with no git identity makes copies too. */
+const COPY_AUTHOR = Object.fromEntries(["AUTHOR", "COMMITTER"].flatMap((who) => [[`GIT_${who}_NAME`, "fx"], [`GIT_${who}_EMAIL`, COPY_EMAIL]]));
+
+const asText = (path: string): string => Buffer.from(path, "latin1").toString("utf8");
+/** A path as `listedBytes` gives it. */
+export const asBytes = (path: string): string => Buffer.from(path, "utf8").toString("latin1");
+
+/** The paths git lists, one character for each byte of a name: a name need not be UTF-8 text. */
+const listedBytes = (args: readonly string[], worktree: string, env?: Readonly<Record<string, string>>): Promise<string[]> => listed(args, worktree, env, "latin1");
+
+/** A copy of changed files on a local ref. */
+export interface Copy {
+  readonly ref: string;
+  /** The files git cannot take, as `listedBytes` names them: one it cannot read, or whose text does not fit its encoding. They are not in the copy. */
+  readonly untaken: readonly string[];
 }
 
 /** A copy being made, through an index of its own: nothing of the worktree changes. */
 interface CopyIndex {
-  readonly addAll: () => Promise<void>;
-  readonly add: (paths: readonly string[]) => Promise<void>;
-  /** Adds the untracked files that git lists now and did not when the copy was made. */
-  readonly addShown: () => Promise<void>;
-  readonly commit: () => Promise<string>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly remove: (paths: readonly string[]) => Promise<void>;
+  /** Adds the files, ignored ones too; gives those git cannot take. */
+  readonly add: (paths: readonly string[]) => Promise<string[]>;
+  readonly commit: (untaken: readonly string[]) => Promise<string>;
 }
 
 async function withCopyIndex<T>(context: StoryContext, from: string, work: (index: CopyIndex) => Promise<T>): Promise<T> {
   const worktree = context.names.worktree;
   const scratch = await mkdtemp(join(tmpdir(), "fx-discard-"));
   const env = { GIT_INDEX_FILE: join(scratch, "index") };
-  const add = async (paths: readonly string[]): Promise<void> => {
-    if (paths.length === 0) return;
+  const onPaths = async (args: readonly string[], paths: readonly string[]): Promise<GitResult> => {
     const names = join(scratch, "paths");
-    await writeFile(names, paths.join("\0"));
-    await gitOk(["--literal-pathspecs", "add", "-f", `--pathspec-from-file=${names}`, "--pathspec-file-nul"], worktree, env);
+    await writeFile(names, paths.join("\0"), "latin1");
+    return git(["--literal-pathspecs", ...args, `--pathspec-from-file=${names}`, "--pathspec-file-nul"], worktree, env);
   };
-  const addAll = async (): Promise<void> => {
-    await gitOk(["add", "-A"], worktree, env);
+  const remove = async (paths: readonly string[]): Promise<void> => {
+    if (paths.length === 0) return;
+    const removed = await onPaths(["rm", "--cached", "--force", "--quiet", "--sparse"], paths);
+    if (removed.code !== 0) throw new Error(gitFailure(removed));
   };
-  const addShown = async (): Promise<void> => {
-    const held = new Set(await listed(["ls-files", "--cached", "-z"], worktree, env));
-    await add((await listed(["ls-files", "--others", "--exclude-standard", "-z"], worktree)).filter((path) => !held.has(path)));
+  const add = async (paths: readonly string[]): Promise<string[]> => {
+    if (paths.length === 0 || (await onPaths(["add", "--force", "--sparse"], paths)).code === 0) return [];
+    if (paths.length === 1) return [...paths];
+    // One file that git cannot take stops them all: halves find it.
+    const half = Math.ceil(paths.length / 2);
+    return [...(await add(paths.slice(0, half))), ...(await add(paths.slice(half)))];
   };
-  const commit = async (): Promise<string> => gitOk(["commit-tree", await gitOk(["write-tree"], worktree, env), "-p", "HEAD", "-m", `discarded(${context.target})`], worktree);
+  const commit = async (untaken: readonly string[]): Promise<string> => {
+    // In a file: a command line has no room for many names.
+    const message = join(scratch, "message");
+    const missing = untaken.length === 0 ? "" : `\nNot in this copy, since git cannot take them:\n${untaken.map(asText).join("\n")}\n`;
+    await writeFile(message, `discarded(${context.target})\n${missing}`);
+    return gitOk(["commit-tree", await gitOk(["write-tree"], worktree, env), "-p", "HEAD", "-F", message], worktree, COPY_AUTHOR);
+  };
   try {
     await gitOk(["read-tree", from], worktree, env);
-    return await work({ addAll, add, addShown, commit });
+    return await work({ env, remove, add, commit });
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
 /**
- * Adds to the copy `ref` the files that a changed ignore file hides, which git lists once the ignore files are those of
- * HEAD. They are then put back byte for byte: a copy changes nothing of the worktree, whether it ends well or not. One that
- * cannot be put back does not stop the others, and the error names it.
+ * Commits the files of the worktree on a local ref, which no push of branches or tags takes; the worktree stays as it was.
+ * The files come from the disk, compared with `HEAD`, never from what one command of git happens to see. Beside the
+ * tracked files, those that a reset or a restore can remove are: each one git shows, each staged one, and each one, ignored
+ * or not, that stands below or in place of a path which is gone, or of one of `restored`.
  */
-async function addHidden(worktree: string, ref: string, index: CopyIndex): Promise<void> {
-  const changed = await changedIgnoreFiles(worktree);
-  const standing = new Map<string, Entry>();
-  for (const path of changed) {
-    const entry = await entryInside(worktree, path);
-    if (entry.kind === "folder") throw new Error(`${path} is a folder in place of an ignore file; move it elsewhere`);
-    // One that is gone hides a file too, when it held an exception to another rule. Where its folder is gone or replaced it hides nothing, and the restore would remove what stands there.
-    if (entry.kind !== "absent" || dirname(path) === "." || (await entryInside(worktree, dirname(path))).kind === "folder") standing.set(path, entry);
-  }
-  if (standing.size === 0) return;
-  const errors: unknown[] = [];
-  const failed = (error: unknown): void => void errors.push(error);
-  const add = async (): Promise<void> => {
-    await gitOk(["--literal-pathspecs", "restore", "--source=HEAD", "--worktree", "--", ...standing.keys()], worktree);
-    await index.addShown();
-    await gitOk(["update-ref", ref, await index.commit()], worktree);
-  };
-  await add().catch(failed);
-  const left: string[] = [];
-  for (const [path, entry] of standing) {
-    await restoreInside(worktree, path, entry).catch((error: unknown) => {
-      failed(error);
-      left.push(path);
-    });
-  }
-  if (errors.length === 0) return;
-  throw new Error([reasonOf(errors[0]), ...(left.length === 0 ? [] : [`could not be put back, look at: ${left.join(", ")}`, inCopy(ref)])].join("; "), { cause: errors[0] });
-}
-
-/**
- * Commits the files of the worktree on a local ref, which no push of branches or tags takes. The copy is whole before
- * anything is destroyed: git itself fails for a file it cannot take. The worktree stays as it was. Two kinds of
- * files that the discard deletes are not in `add -A`, and are added by name: one staged against an ignore rule, and one
- * that a changed ignore file hides.
- */
-export async function copyWorktree(context: StoryContext, at: string, time: CopyTime): Promise<string> {
+export async function copyWorktree(context: StoryContext, at: string, time: CopyTime, restored: readonly string[] = []): Promise<Copy> {
   const worktree = context.names.worktree;
   try {
     return await withCopyIndex(context, "HEAD", async (index) => {
-      await index.addAll();
-      const ignored = await listed(["ls-files", "--cached", "--ignored", "--exclude-standard", "-z"], worktree);
-      const entries = await entriesInside(worktree, ignored);
-      await index.add(ignored.filter((_, at) => entries[at]?.kind !== "absent"));
-      const made = await index.commit();
+      const tracked = await listedBytes(["status", "--porcelain=v1", "-uno", "--no-renames", "-z"], worktree, index.env);
+      const gone = tracked.filter((entry) => entry[1] === "D").map((entry) => entry.slice(3));
+      const known = new Set(await listedBytes(["ls-files", "--others", "--exclude-standard", "-z"], worktree, index.env));
+      for (const path of await listedBytes(["ls-files", "--cached", "-z"], worktree)) known.add(path);
+      const replaced = inTheWayOf([...gone, ...restored.map(asBytes)]);
+      const others = (await listedBytes(["ls-files", "--others", "-z"], worktree, index.env)).filter((path) => known.has(path) || replaced(path));
+      // A sparse worktree leaves files out: they are not on the disk, yet nobody deleted them.
+      const leftOut = new Set((await listedBytes(["ls-files", "-t", "--cached", "-z"], worktree)).filter((entry) => entry.startsWith("S ")).map((entry) => entry.slice(2)));
+      await index.remove(gone.filter((path) => !leftOut.has(path)));
+      const untaken = await index.add([...tracked.filter((entry) => entry[1] !== "D").map((entry) => entry.slice(3)), ...others]);
+      const made = await index.commit(untaken);
       const ref = keptRef(context.target, at, made, time);
       await gitOk(["update-ref", ref, made], worktree);
-      await addHidden(worktree, ref, index);
-      return ref;
+      return { ref, untaken };
     });
   } catch (error) {
     throw new Error(`WORKTREE_NOT_COPIED: the changed files of ${worktree} cannot be copied, so nothing was thrown away: ${reasonOf(error)}`, { cause: error });
   }
 }
 
-/** Adds to the copy `ref` the untracked files that git lists now that the ignore rules of a run are taken back. */
-export async function addShownFiles(context: StoryContext, ref: string): Promise<void> {
+/**
+ * Adds to the copy the untracked files that git shows now that changed ignore rules are taken back, and those that the
+ * restore of `restored` removes. Gives the files that git cannot take among these. What the copy holds stays as it is: a
+ * path that it has, or that has one of its files above or below, was written by the kernel since (an ignore file put back).
+ */
+export async function addShownFiles(context: StoryContext, { ref, untaken: before }: Copy, restored: readonly string[] = []): Promise<Copy> {
+  const worktree = context.names.worktree;
   try {
-    await withCopyIndex(context, ref, async (index) => {
-      await index.addShown();
-      await gitOk(["update-ref", ref, await index.commit()], context.names.worktree);
+    return await withCopyIndex(context, ref, async (index) => {
+      const shown = new Set(await listedBytes(["ls-files", "--others", "--exclude-standard", "-z"], worktree));
+      const replaced = inTheWayOf(restored.map(asBytes));
+      const found = restored.length === 0 ? [...shown] : (await listedBytes(["ls-files", "--others", "-z"], worktree)).filter((path) => shown.has(path) || replaced(path));
+      const held = new Set(await listedBytes(["ls-files", "--cached", "-z"], worktree, index.env));
+      const above = new Set([...held].flatMap(foldersOf));
+      const files = found.filter((path) => !held.has(path) && !above.has(path) && !foldersOf(path).some((folder) => held.has(folder)));
+      if (files.length === 0) return { ref, untaken: [] };
+      const untaken = await index.add(files);
+      await gitOk(["update-ref", ref, await index.commit([...new Set([...before, ...untaken])])], worktree);
+      return { ref, untaken };
     });
   } catch (error) {
-    throw new Error(`WORKTREE_NOT_COPIED: a file that an ignore rule hid in ${context.names.worktree} cannot be copied, so it stays there: ${reasonOf(error)}`, { cause: error });
+    throw new Error(`WORKTREE_NOT_COPIED: a file that an ignore rule hid in ${worktree} cannot be copied, so it stays there: ${reasonOf(error)}`, { cause: error });
   }
 }
 
-/** Deletes the oldest copies beside `kept`. One that git does not delete does no harm: it stays. */
+/** Moves the files that are not in the copy, and that `removed` names, out of the worktree before they are removed: a file git cannot take is not lost, and stops no step. */
+export async function setAside(context: StoryContext, { ref, untaken }: Copy, removed: (path: string) => boolean = () => true): Promise<void> {
+  const moved: string[] = [];
+  try {
+    for (const path of untaken.filter(removed)) {
+      const name = asText(path);
+      try {
+        if (asBytes(name) !== path) throw new Error("its name is no UTF-8 text");
+        if (await moveInside(context.names.worktree, name, context.root, `${asideFolder(ref)}/${name}`)) moved.push(name);
+      } catch (error) {
+        throw new Error(`WORKTREE_NOT_COPIED: ${name} of ${context.names.worktree} can neither be copied nor moved, so it stays there: ${reasonOf(error)}`, { cause: error });
+      }
+    }
+  } finally {
+    // Also when a later file stops the step: the next run does not see those that are gone.
+    if (moved.length > 0) process.stderr.write(`fx: ${context.target}: git cannot copy ${moved.join(", ")}; moved to ${join(context.root, asideFolder(ref))}\n`);
+  }
+}
+
+/** Deletes the oldest copies beside `kept`, each with the files moved for it. One that git does not delete does no harm: it stays. */
 export async function dropOldCopies(context: StoryContext, kept: string, time: CopyTime): Promise<void> {
   const worktree = context.names.worktree;
   const refs = (await git(["for-each-ref", "--format=%(refname)", keptFolder(context.target, time)], worktree)).stdout.split("\n");
-  for (const old of expiredCopies(refs.filter((ref) => ref !== ""), kept)) await git(["update-ref", "-d", old], worktree);
+  for (const old of expiredCopies(refs.filter((ref) => ref !== ""), kept)) {
+    if ((await git(["update-ref", "-d", old], worktree)).code === 0) await removeInside(context.root, asideFolder(old)).catch(() => undefined);
+  }
 }
 
 function reasonOf(error: unknown): string {
@@ -160,6 +186,18 @@ export interface Discarded {
 }
 
 /**
+ * Refuses a discard that git ended and that left one of `paths` all the same: it puts no file back that a sparse worktree
+ * or a mark leaves out, nor removes what stands in its place. A file that shows as modified does not count: a rule for
+ * line ends can show it so in a clean worktree.
+ */
+async function refuseLeftovers(worktree: string, paths: readonly string[]): Promise<void> {
+  const thrownAway = new Set(paths);
+  const entries = await listed(["status", "--porcelain=v1", "-uall", "--no-renames", "-z"], worktree);
+  const left = entries.filter((entry) => entry[1] !== "M" && thrownAway.has(entry.slice(3))).map((entry) => entry.slice(3));
+  if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, take them back by hand, then run the command again: ${left.join(", ")}`);
+}
+
+/**
  * Throws away every uncommitted change of the story worktree, once a copy of its files is on a local ref; undefined when
  * nothing is changed. The five latest copies of the same `time` then stay.
  */
@@ -174,12 +212,21 @@ export async function keepAndDiscard(context: StoryContext, at: string, time: Co
     await gitOk(["reset", "--hard", "--quiet"], worktree);
     return undefined;
   }
-  const kept = await copyWorktree(context, at, time);
-  await withCopy(() => kept, () => discardChanges(worktree));
-  await dropOldCopies(context, kept, time);
-  // `status` does not list a file that an ignore file hid.
-  const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);
-  return { paths: [...new Set([...changed, ...added])].sort(), kept };
+  const copy = await copyWorktree(context, at, time);
+  const kept = copy.ref;
+  return withCopy(() => kept, async () => {
+    await setAside(context, copy);
+    await gitOk(["reset", "--hard", "--quiet"], worktree);
+    // The ignore files are those of `HEAD` again: what a changed one hid is copied before the clean deletes it.
+    const shown = await addShownFiles(context, copy);
+    await setAside(context, shown);
+    await gitOk(["clean", "-fd", "--quiet"], worktree);
+    const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);
+    const paths = [...new Set([...changed, ...added, ...[...copy.untaken, ...shown.untaken].map(asText)])].sort();
+    await refuseLeftovers(worktree, paths);
+    await dropOldCopies(context, kept, time);
+    return { paths, kept };
+  });
 }
 
 /** What a person reads about a copy. */
@@ -204,8 +251,9 @@ export async function discardLeftovers(context: StoryContext, clock: Clock): Pro
   for (const path of [".fx/question.yaml", ".fx/dispute.yaml", ".fx/story.diff", ".fx/proofs"]) await clearHandoff(names.worktree, path);
   const discarded = await keepAndDiscard(context, clock(), "start");
   if (discarded === undefined) return;
-  await appendStep(root, { at: clock(), level: config.level, target, step: "discard", ...discarded, reason: DISCARD_REASONS.interrupted });
+  // Said first: the files are gone, also when the record cannot be written.
   printKept(context, discarded);
+  await appendStep(root, { at: clock(), level: config.level, target, step: "discard", ...discarded, reason: DISCARD_REASONS.interrupted });
 }
 
 /** Does `work` with the branch on `commit`, the changes made since then uncommitted; a failure puts the branch back. */

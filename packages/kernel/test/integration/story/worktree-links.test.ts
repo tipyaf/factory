@@ -28,7 +28,7 @@ describe("the kernel's steps stay inside the worktree (hotfix after checkpoint A
     });
   });
 
-  it("puts every ignore file back when a file cannot be copied, then copies what each of them hid", async () => {
+  it("copies what each changed ignore file hid, also when a discard fails on the way and a next one ends it", async () => {
     await withLinkRepo(async (repo) => {
       const { worktree } = repo;
       const files: Readonly<Record<string, string>> = { ".gitignore": "*.log\n", "gone/.gitignore": "!kept.log\n", "gone/a.txt": "a\n", "sub/.gitignore": "*.tmp\n", "two/.gitignore": "*.tmp\n" };
@@ -44,24 +44,22 @@ describe("the kernel's steps stay inside the worktree (hotfix after checkpoint A
         await put(worktree, `${folder}/.gitignore`, "mine.csv\n");
         await put(worktree, `${folder}/mine.csv`, `${folder}\n`);
       }
-      const refuses = async (reason: RegExp): Promise<void> => {
-        await expect(discardLeftovers(repo.context, clock)).rejects.toThrow(reason);
-        const standing = await Promise.all(["sub", "docs/.gitignore", "two/.gitignore", "gone/.gitignore"].map((path) => textOf(join(worktree, path))));
-        expect(standing).toEqual(["a file\n", "mine.csv\n", "mine.csv\n", undefined]);
-      };
-      // Git can neither replace the ignore file of a read-only folder nor can it be put back: the files after it are.
+      const copied = async (): Promise<string[]> => (await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/"], repo.root)).split("\n");
+      // Git can replace nothing in a read-only folder: the error names the copy, since no record does.
       await chmod(join(worktree, "docs"), 0o555);
-      await refuses(/WORKTREE_NOT_COPIED.*unable to.*could not be put back, look at: docs\/\.gitignore;.*git show --stat/s);
+      await expect(discardLeftovers(repo.context, clock)).rejects.toThrow(/unable to.*git show --stat refs\/fx\/discarded\//s);
+      expect(await textOf(join(worktree, "docs/mine.csv"))).toBe("docs\n");
+      const [first = ""] = await copied();
+      expect(await git(["show", `${first}:sub`], repo.root)).toBe("a file");
       await chmod(join(worktree, "docs"), 0o755);
-      await chmod(join(worktree, "two/mine.csv"), 0o000);
-      await refuses(/WORKTREE_NOT_COPIED/);
-      await chmod(join(worktree, "two/mine.csv"), 0o600);
       await discardLeftovers(repo.context, clock);
       const record: unknown = JSON.parse((await textOf(join(repo.root, ".factory/state/steps.jsonl"))) ?? "");
       const { kept } = record as { kept: string };
+      expect(kept).not.toBe(first);
       const texts: string[] = [];
-      for (const path of ["sub", "docs/mine.csv", "two/mine.csv", "gone/kept.log"]) texts.push(await git(["show", `${kept}:${path}`], repo.root));
-      expect(texts).toEqual(["a file", "docs", "two", "kept"]);
+      for (const path of ["docs/mine.csv", "two/mine.csv", "gone/kept.log"]) texts.push(await git(["show", `${kept}:${path}`], repo.root));
+      expect(texts).toEqual(["docs", "two", "kept"]);
+      expect(await git(["status", "--porcelain"], worktree)).toBe("");
     });
   });
 

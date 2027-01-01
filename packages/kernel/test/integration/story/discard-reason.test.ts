@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { asideFolder } from "../../../src/story/steps.ts";
 import { appendLine, fakeClaude, fx, git, greenDone, jsonLines, MATH_FILE, MATH_GOOD, redDone, STEPS, TARGET, withStoryRepo } from "../../support/story-repo.ts";
 
 const JUNK = "packages/kernel/src/junk.ts";
@@ -31,13 +32,6 @@ describe("REQ-025/S-3 every discard record has a reason", () => {
       await rm(join(worktree, TRACKED));
       await mkdir(join(worktree, TRACKED));
       await writeFile(join(worktree, HIDDEN), "hidden\n", { mode: 0o000 });
-      const refused = await fx(["story", "run", TARGET], repo.root, (await fakeClaude(join(repo.root, "..", "fake-refused"), [{ exit: 1 }])).env);
-      expect(refused.code).not.toBe(0);
-      expect(refused.stdout + refused.stderr).toContain("WORKTREE_NOT_COPIED");
-      expect(await discards(repo.root)).toEqual([]);
-      expect(await readFile(join(worktree, ".gitignore"), "utf8")).toBe(IGNORE);
-      expect(await readFile(join(worktree, MATH_FILE), "utf8")).toBe("export function double(\n");
-      await chmod(join(worktree, HIDDEN), 0o600);
       const fake = await fakeClaude(join(repo.root, "..", "fake"), [{ write: { [MATH_FILE]: MATH_GOOD } }]);
       const result = await fx(["story", "run", TARGET], repo.root, fake.env);
       expect(result.code, result.stdout + result.stderr).toBe(0);
@@ -47,8 +41,13 @@ describe("REQ-025/S-3 every discard record has a reason", () => {
       const kept = String(records[0]?.["kept"]);
       expect(result.stderr).toContain(`git show --stat ${kept}`);
       const texts: string[] = [];
-      for (const path of [STAGED, HIDDEN, JUNK, MATH_FILE]) texts.push(await git(["show", `${kept}:${path}`], repo.root));
-      expect(texts).toEqual(["staged by hand", "hidden", 'export const junk: number = "x";', "export function double("]);
+      for (const path of [STAGED, JUNK, MATH_FILE]) texts.push(await git(["show", `${kept}:${path}`], repo.root));
+      expect(texts).toEqual(["staged by hand", 'export const junk: number = "x";', "export function double("]);
+      // Git cannot read this one: it is moved, and the run goes on.
+      const moved = join(repo.root, asideFolder(kept), HIDDEN);
+      expect(result.stderr).toContain(asideFolder(kept));
+      await chmod(moved, 0o600);
+      expect(await readFile(moved, "utf8")).toBe("hidden\n");
     });
   });
 

@@ -3,8 +3,8 @@ import { git, gitFailure, gitOk } from "../git/git.ts";
 import { entriesInside } from "./inside.ts";
 
 /** The entries git lists, each ended by a NUL: a name may start or end with a space. */
-export async function listed(args: readonly string[], worktree: string, env: Readonly<Record<string, string>> = {}): Promise<string[]> {
-  const result = await git(args, worktree, env);
+export async function listed(args: readonly string[], worktree: string, env: Readonly<Record<string, string>> = {}, encoding: BufferEncoding = "utf8"): Promise<string[]> {
+  const result = await git(args, worktree, env, undefined, encoding);
   if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${gitFailure(result)}`);
   return result.stdout.split("\0").filter((entry) => entry !== "");
 }
@@ -20,14 +20,6 @@ export async function changedFiles(worktree: string, options: { readonly renames
     if (entry.startsWith("R") || entry.startsWith("C")) index += 1;
   }
   return paths.sort();
-}
-
-/** Throws away every uncommitted change; returns the paths that were changed. */
-export async function discardChanges(worktree: string): Promise<string[]> {
-  const paths = await changedFiles(worktree);
-  await gitOk(["reset", "--hard", "--quiet"], worktree);
-  await gitOk(["clean", "-fd", "--quiet"], worktree);
-  return paths;
 }
 
 /** Files of a folder known to git (tracked or untracked, not ignored), relative to the worktree. */

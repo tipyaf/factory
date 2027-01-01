@@ -147,6 +147,35 @@ export function expiredCopies(refs: readonly string[], made: string): string[] {
   return refs.filter((ref) => ref !== made).sort().reverse().slice(KEPT_COPIES - 1);
 }
 
+/** The folder of the main checkout for the files git cannot put in the copy `ref`. Pure. */
+export function asideFolder(ref: string): string {
+  return `.fx/discarded/${ref.slice(COPY_REFS.length)}`;
+}
+
+/** The email of the commits that hold a copy. */
+export const COPY_EMAIL = "discarded@fx.invalid";
+
+/** The folders on the way to `path`. */
+export function foldersOf(path: string): string[] {
+  const parts = path.split("/");
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("/"));
+}
+
+/**
+ * Says whether a file is at, below or in place of a folder of one of `paths`: git removes it to put that path back. Paths
+ * have one character for each byte. Two names that some disk takes for one, by their case or form, are one here: on APFS,
+ * lower then upper case misses no pair of characters, while each alone does (`ß` and `SS`, `θ` and `ϴ`). Pure.
+ */
+export function inTheWayOf(paths: readonly string[]): (path: string) => boolean {
+  const folded = (path: string): string => Buffer.from(path, "latin1").toString("utf8").normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+  const back = new Set(paths.map(folded));
+  const above = new Set([...back].flatMap(foldersOf));
+  return (path) => {
+    const name = folded(path);
+    return back.has(name) || above.has(name) || foldersOf(name).some((folder) => back.has(folder));
+  };
+}
+
 /** The reason of a `discard` record, by writer (REQ-025/S-3). */
 export const DISCARD_REASONS = {
   interrupted: "leftovers of an interrupted run",

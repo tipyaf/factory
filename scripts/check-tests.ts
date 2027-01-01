@@ -17,14 +17,15 @@ const SKIPPED_DIRS = new Set(["node_modules", ".git", "reports", ".stryker-tmp"]
 
 /**
  * The tests that skip themselves on purpose: the line, and how many times its file holds it. Each needs a file system
- * that some machines lack: the `clean` tests one that takes a name that is not UTF-8 (APFS does not), the context guard
- * test one that reads another letter case as the same folder (most Linux ones do not). A new one is a change of this
- * script, which the review reads.
+ * that some machines lack: the `clean` tests and the one of the discarded files need one that takes a name that is not
+ * UTF-8 (APFS does not), the context guard test one that reads another letter case as the same folder (most Linux ones
+ * do not). A new one is a change of this script, which the review reads.
  */
 const KEPT_SKIPS: Readonly<Record<string, { readonly line: string; readonly times: number }>> = {
   "packages/kernel/test/integration/cli/clean.test.ts": { line: "if (name === undefined) return context.skip();", times: 1 },
   "packages/kernel/test/integration/cli/clean-checkout.test.ts": { line: "if (name === undefined) return context.skip();", times: 1 },
   "packages/kernel/test/integration/cli/clean-hidden.test.ts": { line: "if (named === undefined) return context.skip();", times: 2 },
+  "packages/kernel/test/integration/story/discard-copy.test.ts": { line: "if (name === undefined) return context.skip();", times: 1 },
   "packages/kernel/test/integration/toolchain/context-guard-stop.test.ts": { line: 'if (!existsSync(join(dir, "PROJ"))) return context.skip();', times: 1 },
 };
 
