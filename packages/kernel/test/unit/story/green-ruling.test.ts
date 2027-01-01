@@ -50,8 +50,9 @@ describe("REQ-006/S-2 the reason of a retry reaches the developer", () => {
     expect(retryNote(STUCK, [SORT], TARGET)).toEqual(NOTE);
     const ruled = (verdict: "accepted" | "rejected", stuck = STUCK): StepRecord[] => [...stuck, step("04", "dispute"), step("05", "ruling", { verdict })];
     for (const verdict of ["accepted", "rejected"] as const) expect(retryNote(ruled(verdict), [SORT], TARGET), verdict).toEqual(NOTE);
-    // A fault of a test, by the cause of the retry or by the diagnosis, ends when the arbiter corrects the test.
+    // A fault of a test, by the cause of the retry or, without one, by the diagnosis, ends when the arbiter corrects the test.
     const inTest = [step("01", "red"), defect("02", "stuck", { diagnosis: { ...DIAGNOSIS, cause: "test" } })];
+    expect(retryNote(ruled("accepted", inTest), [SORT], TARGET)?.reason, "a person refused the diagnosis").toBe(SORT.reason);
     for (const [stuck, order] of [[STUCK, { ...SORT, cause: "test" }], [inTest, retry("03", "Dispute the test.")]] as const) {
       expect(retryNote(ruled("accepted", stuck), [order], TARGET), order.reason).toBeUndefined();
       expect(retryNote(ruled("rejected", stuck), [order], TARGET)?.reason).toBe(order.reason);

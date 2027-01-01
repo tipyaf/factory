@@ -121,8 +121,8 @@ const NOT_THE_DEVELOPERS: readonly (DefectKind | undefined)[] = ["red_failed", "
 
 /**
  * The retry that the next developer run follows: the latest defect of the target since its last progress that is the
- * developer's and that a `build` override cleared before any later defect. A retry for a fault of a test, by its cause or
- * by the diagnosis, has served once a ruling accepted the dispute and the test was corrected. Pure.
+ * developer's and that a `build` override cleared before any later defect. A retry for a fault of a test, by its cause or,
+ * without one, by the diagnosis, has served once a ruling accepted the dispute and the test was corrected. Pure.
  */
 export function retryNote(steps: readonly StepRecord[], overrides: readonly OverrideRecord[], target: string): RetryNote | undefined {
   const own = steps.filter((record) => record.target === target);
@@ -134,7 +134,7 @@ export function retryNote(steps: readonly StepRecord[], overrides: readonly Over
     const cleared = overrides.findLast((record) => record.target === target && record.stage === "build" && record.at >= defect.at && (next === undefined || record.at < next));
     if (cleared === undefined) continue;
     const { cause, reason } = cleared;
-    if (corrected !== undefined && own.indexOf(corrected) > own.indexOf(defect) && [cause, defect.diagnosis?.cause].includes("test")) return undefined;
+    if (corrected !== undefined && own.indexOf(corrected) > own.indexOf(defect) && (cause ?? defect.diagnosis?.cause) === "test") return undefined;
     return { kind: defect.kind, reason, ...(cause === undefined ? {} : { cause }), ...(defect.diagnosis ? { diagnosis: defect.diagnosis } : {}) };
   }
   return undefined;

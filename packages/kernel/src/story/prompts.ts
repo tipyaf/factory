@@ -1,4 +1,3 @@
-import { stripVTControlCharacters } from "node:util";
 import { parseSpecText, type Problem } from "../spec/read.ts";
 import { storyKind, type StoryKind } from "../spec/story.ts";
 import { tail } from "./green.ts";
@@ -392,11 +391,24 @@ const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?!\s)\p{Cc}/gu;
 /** Every line break that an agent may see as one. */
 export const LINE_BREAK = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
 
-/** Prefixes every line shaped like a BEGIN or END line, in colour too, so a quoted text cannot close its own quotation (SEC-065). */
+// What a terminal code leaves once its invisible first character is gone, such as `[31m`. Where a code ends and the text
+// goes on cannot be told for sure, so the shape below allows one anywhere: a line that may be read as a mark is one.
+const CODE = String.raw`\[[\d;:?]*[A-Za-z]?`;
+const GAP = String.raw`(?:\s|${CODE})`;
+const spelled = (word: string): string => Array.from(word).join(`(?:${CODE})*`);
+const MARK = new RegExp(`^${GAP}*${spelled("---")}${GAP}+(?:${spelled("BEGIN")}|${spelled("END")})${GAP}.*${spelled("---")}${GAP}*$`);
+/** The target of a link in a terminal, which shows as nothing. */
+const LINK = /\p{Cc}\][^\p{Cc}]*\p{Cc}\\?/gu;
+
+function looksLikeMark(line: string): boolean {
+  return [line, line.replace(LINK, "")].some((text) => MARK.test(text.replaceAll("\u009b", "[").replace(INVISIBLE, "")));
+}
+
+/** Prefixes every line that may be read as a BEGIN or END line, in colour too, so a quoted text cannot close its own quotation (SEC-065). */
 export function neutralise(text: string): string {
   return text
     .split(LINE_BREAK)
-    .map((line) => (/^\s*---\s+(BEGIN|END)\s.*\s---\s*$/.test(stripVTControlCharacters(line).replace(INVISIBLE, "")) ? `(quoted) ${line.trim()}` : line))
+    .map((line) => (looksLikeMark(line) ? `(quoted) ${line.trim()}` : line))
     .join("\n");
 }
 
