@@ -7,7 +7,7 @@
  * - `keep`: SIGKILL does nothing.
  * - `facts`: a tool of the facts does not answer ("silent"), or answers once the watcher has SIGTERM ("after-signal").
  * - `progress`: each reading of the progress file says that one more test file has ended ("more"), or the file cannot be
- *   read once a look has said how many files are done ("lost").
+ *   read once a look has said how many files are done ("lost"), or its removal ends only after SIGTERM ("held").
  * The umask is 0: a file that the watcher makes has the mode that the watcher asks for, whatever the test's own umask.
  */
 const { AsyncLocalStorage } = require("node:async_hooks");
@@ -65,6 +65,14 @@ const progressFaults = {
 const progress = progressFaults[fault.progress];
 if (progress !== undefined) {
   fs.readFile = (path, ...rest) => (String(path).includes("fx-watch-progress-") ? progress : readFile)(path, ...rest);
+}
+
+if (fault.progress === "held") {
+  const { rm } = fs;
+  fs.rm = async (...args) => {
+    await rm(...args);
+    while (!signalled) await new Promise((resolve) => setTimeout(resolve, 20));
+  };
 }
 
 const { execFile } = cp;

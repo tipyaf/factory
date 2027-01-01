@@ -321,17 +321,22 @@ async function endProcesses(): Promise<string | null> {
   }
 }
 
-/** Set while the watcher only waits for its reader; a signal then ends that wait. */
+/** Set once the watcher only clears its files and waits for its reader; a signal then ends that wait. */
 let flushing = false;
+
+const clearProgress = (): Promise<unknown> =>
+  Promise.all([progressFile, `${progressFile}.part`].map((file) => rm(file, { force: true }).catch(() => undefined)));
 
 /** Ends once the reader has every byte of the command: `process.exit` drops what the pipe has not taken yet. */
 async function quit(result: number): Promise<never> {
+  // Before the first wait: a signal that comes while the files are cleared would else begin a stop, which waits for the
+  // same reader, and the watcher would end with the code of the command.
+  flushing = true;
   factsCut.abort();
-  for (const file of [progressFile, `${progressFile}.part`]) await rm(file, { force: true }).catch(() => undefined);
+  await clearProgress();
   // What the command left behind may write for ever, and that is not waited for.
   child.stdout.destroy();
   child.stderr.destroy();
-  flushing = true;
   await Promise.all(
     [process.stdout, process.stderr].map(
       (stream) =>
@@ -370,7 +375,7 @@ function stop(cause: string, fact: string, result: number): Promise<never> {
 for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(name, () => {
     const result = 128 + constants.signals[name];
-    if (flushing) void endProcesses().then(() => process.exit(result));
+    if (flushing) void Promise.all([endProcesses(), clearProgress()]).then(() => process.exit(result));
     else void stop("signal", `the watcher received ${name}`, result);
   });
 }
