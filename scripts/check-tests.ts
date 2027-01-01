@@ -3,7 +3,8 @@
  * - a test file under a `src/` directory fails the run;
  * - a focused, skipped or placeholder test under `test/` fails the run;
  * - a time limit written on a test or a hook fails the run (ADR-0076);
- * - a file of code under `test/` that does not parse fails the run: nothing can be said of its tests.
+ * - a JavaScript or TypeScript file under `test/` that does not parse fails the run: nothing can be said of its tests.
+ * A file with another extension is read without the parser, by rules that guess (`maskStrings`). Vitest runs none.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -11,7 +12,7 @@ import { disabledTestLines, runtimeSkipLines, timeLimitLines, type Literal } fro
 import { testLiterals } from "./test-literals.ts";
 
 const root = process.cwd();
-const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/i;
 const SKIPPED_DIRS = new Set(["node_modules", ".git", "reports", ".stryker-tmp"]);
 
 /**
@@ -50,7 +51,9 @@ for (const file of [...walk(join(root, "packages")), ...walk(join(root, "scripts
     try {
       literals = testLiterals(text, rel);
     } catch (error) {
-      problems.push(`cannot be parsed, so its tests cannot be checked: ${rel}: ${error instanceof Error ? error.message : String(error)}`);
+      const line = (error as { readonly lineNumber?: unknown }).lineNumber;
+      const at = typeof line === "number" ? `:${String(line)}` : "";
+      problems.push(`cannot be parsed, so its tests cannot be checked: ${rel}${at}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
     const rows = text.split("\n");

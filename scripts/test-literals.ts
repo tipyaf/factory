@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import { parser } from "typescript-eslint";
 import type { Literal } from "../packages/kernel/src/check/test-rules.ts";
 
-const CODE = /^\.[cm]?[jt]sx?$/;
+const CODE = /^\.[cm]?[jt]sx?$/i;
 const KINDS: Readonly<Record<string, Literal["kind"]>> = {
   String: "text",
   JSXText: "text",
@@ -22,7 +22,8 @@ interface Parser {
 }
 
 /**
- * The literals and comments of `source`, in order, or `undefined` for a file that is no JavaScript or TypeScript.
+ * The literals and comments of `source`, in order, or `undefined` for a file whose extension, in any case, is none of
+ * JavaScript or TypeScript (`.pl`, `.vue`, none): the parser does not read it.
  * Throws when the file does not parse: nothing can then be said of its tests.
  */
 export function testLiterals(source: string, path: string): readonly Literal[] | undefined {

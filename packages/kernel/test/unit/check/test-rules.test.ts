@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { disabledTestLines, runtimeSkipLines, timeLimitLines } from "../../../src/check/test-rules.ts";
+import { testLiterals } from "../../../../../scripts/test-literals.ts";
+import * as rules from "../../../src/check/test-rules.ts";
+
+/**
+ * What a rule answers with the literals of the parser, as `scripts/check-tests.ts` asks it. Without them it must answer
+ * the same on every source of this file that goes through here.
+ */
+function answer(rule: (literals?: readonly rules.Literal[]) => readonly number[], text: string, path = "a.test.ts"): readonly number[] {
+  const parsed = rule(testLiterals(text, path));
+  expect(rule(), text).toEqual(parsed);
+  return parsed;
+}
+const disabledTestLines = (text: string, path?: string): readonly number[] => answer((literals) => rules.disabledTestLines(text, path, literals), text, path);
+const runtimeSkipLines = (text: string): readonly number[] => answer((literals) => rules.runtimeSkipLines(text, literals), text);
+const timeLimitLines = (text: string): readonly number[] => answer((literals) => rules.timeLimitLines(text, literals), text);
 
 const source = (lines: readonly string[]): string => lines.join("\n");
 
@@ -89,14 +103,12 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
   });
 
   it("REQ-020/S-1/AC-3 a quote in a comment or an unclosed string hides no line", () => {
-    const text = source([
-      "// it's here",
-      'it.skip("a", () => {});',
-      '/* a "quote */ test.only("b", () => {});',
-      "const s = 'open",
-      'describe.skip("c", () => {});',
-    ]);
-    expect(disabledTestLines(text)).toEqual([2, 3, 5]);
+    const quotes = ["// it's here", 'it.skip("a", () => {});', '/* a "quote */ test.only("b", () => {});'];
+    expect(disabledTestLines(source(quotes))).toEqual([2, 3]);
+    // The parser refuses a string that is not closed, and check-tests the file with it: only the rules alone read it.
+    const unclosed = source([...quotes, "const s = 'open", 'describe.skip("c", () => {});']);
+    expect(() => testLiterals(unclosed, "a.test.ts")).toThrow();
+    expect(rules.disabledTestLines(unclosed)).toEqual([2, 3, 5]);
   });
 
   it("REQ-020/S-1/AC-3 a block comment over several lines opens no string literal", () => {
@@ -110,18 +122,57 @@ describe("REQ-020/S-1 disabled tests outside string literals", () => {
   });
 });
 
-const disabledTestLinesAt = disabledTestLines as unknown as (text: string, path?: string) => number[];
+describe("a comment hides no test", () => {
+  it("a comment, or the space it leaves, between two words of a disabled test or of a limit is as no comment", () => {
+    for (const gap of ["/* why */", "/* why */ ", " // why, or \"not\"\n", "/* {\n */"]) {
+      const disabled = [
+        `it("a", {${gap}"skip": true }, run);`, `it("a", { retry: 1,${gap}'only': true }, run);`, `it("a", { "todo"${gap}: true }, run);`,
+        `it("a", {${gap}skip: true }, run);`, `it("a",${gap}{ "skip":${gap}true }, run);`, `it${gap}.only("a", run);`, `it.${gap}only("a", run);`,
+        `import { it as spec } from${gap}"vitest"; spec.only("a", run);`, `import {${gap}it as${gap}spec } from "vitest"; spec("a", { skip: true }, run);`,
+        `import * as v from${gap}"vitest"; v.it("a", { skip: true }, run);`,
+      ];
+      expect(disabled.filter((form) => disabledTestLines(form).length !== 1), gap).toEqual([]);
+      const skips = [`ctx[${gap}"skip"]();`, `ctx["skip"${gap}]();`, `ctx["skip"]${gap}();`, `ctx${gap}["skip"]();`, `ctx.${gap}skip();`, `ctx.skip${gap}();`];
+      expect(skips.filter((form) => runtimeSkipLines(form).length !== 1), gap).toEqual([]);
+      const limits = [
+        `it("a", {${gap}"timeout": 5 }, run);`, `it("a", { "timeout"${gap}: 5 }, run);`, `vi.setConfig({${gap}"testTimeout": 5 });`,
+        `vi.setConfig({ "hookTimeout"${gap}: 5 });`, `it("a", run,${gap}5);`, `import { it as spec } from${gap}"vitest"; spec("a", run, 5);`,
+      ];
+      expect(limits.filter((form) => timeLimitLines(form).length !== 1), gap).toEqual([]);
+      const none = [`it("a", { "timeout":${gap}0 }, run);`, `it("a", {${gap}"skip":${gap}false }, run);`, `f(a,${gap}'"testTimeout": 5');`];
+      expect(none.filter((form) => disabledTestLines(form).length + timeLimitLines(form).length !== 0), gap).toEqual([]);
+    }
+    // A limit is reported on its own line, not on the one of the comment before it.
+    expect(timeLimitLines('it("a", run, // slow\n  500);')).toEqual([2]);
+  });
+
+  it("a `!` after a space or a comment is seen, and one on the next line opens another statement", () => {
+    for (const gap of [" ", "/* why */"]) {
+      expect(disabledTestLines(`it${gap}!.only("a", run);`), gap).toEqual([1]);
+      expect(disabledTestLines(`it.concurrent${gap}!.skip("a", run);`), gap).toEqual([1]);
+      for (const form of [`ctx.skip${gap}!();`, `ctx["skip"]${gap}!();`, `ctx${gap}!["skip"]();`]) expect(runtimeSkipLines(form), form).toEqual([1]);
+    }
+    expect(runtimeSkipLines("f(skip)\n!(a);\nconst b = skip\n!(c);")).toEqual([]);
+  });
+
+  it("a comment before the modifier chained after a platform block hides it from no one", () => {
+    const block = 'describe.runIf(process.platform === "linux")';
+    expect(disabledTestLines(`${block}\n  /* why */ .skip("a", run);`, HOST_PATH)).toEqual([2]);
+    expect(disabledTestLines(`${block} /* why */ .skip("a", run);`, HOST_PATH)).toEqual([1]);
+  });
+});
+
 const HOST_PATH = "packages/kernel/test/integration/host/x.test.ts";
 const DARWIN_BLOCK = 'describe.runIf(process.platform === "darwin")("x", () => {});';
 
 describe("REQ-045/S-1 a platform block in a host test passes the disabled-test check", () => {
   it("REQ-045/S-1/AC-4 a host test may run or skip a block on the darwin or linux platform", () => {
-    expect(disabledTestLinesAt(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
-    expect(disabledTestLinesAt('it.skipIf(process.platform !== "linux")("x", () => {});', HOST_PATH)).toEqual([]);
+    expect(disabledTestLines(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
+    expect(disabledTestLines('it.skipIf(process.platform !== "linux")("x", () => {});', HOST_PATH)).toEqual([]);
   });
 
   it("REQ-045/S-1/AC-4 any other condition, platform or disabled test on the line stays refused in a host test", () => {
-    expect(disabledTestLinesAt(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
+    expect(disabledTestLines(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
     const refused = [
       'describe.runIf(process.env.CI)("x", () => {});',
       'describe.runIf(process.platform === "darwin" || flaky)("x", () => {});',
@@ -129,13 +180,13 @@ describe("REQ-045/S-1 a platform block in a host test passes the disabled-test c
       'it.runIf(process.platform === "aix")("x", () => {});',
       'describe.runIf(process.platform === "linux")("x", () => { it.skip("y", () => {}); });',
     ];
-    for (const text of refused) expect(disabledTestLinesAt(text, HOST_PATH), text).toEqual([1]);
+    for (const text of refused) expect(disabledTestLines(text, HOST_PATH), text).toEqual([1]);
   });
 
   it("REQ-045/S-1/AC-4 a platform block outside the host test folder, or with no path, stays refused", () => {
-    expect(disabledTestLinesAt(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
-    expect(disabledTestLinesAt(DARWIN_BLOCK, "packages/kernel/test/unit/x.test.ts")).toEqual([1]);
-    expect(disabledTestLinesAt(DARWIN_BLOCK)).toEqual([1]);
+    expect(disabledTestLines(DARWIN_BLOCK, HOST_PATH)).toEqual([]);
+    expect(disabledTestLines(DARWIN_BLOCK, "packages/kernel/test/unit/x.test.ts")).toEqual([1]);
+    expect(disabledTestLines(DARWIN_BLOCK)).toEqual([1]);
   });
 
   it("REQ-045/S-1/AC-4 a platform block followed by a chained .only, .skip or .todo stays refused in a host test", () => {
@@ -144,9 +195,9 @@ describe("REQ-045/S-1 a platform block in a host test passes the disabled-test c
       'it.skipIf(process.platform !== "linux").skip("z", () => {});',
       'it.runIf(process.platform === "linux").todo("t");',
     ];
-    for (const text of refused) expect(disabledTestLinesAt(text, HOST_PATH), text).toEqual([1]);
+    for (const text of refused) expect(disabledTestLines(text, HOST_PATH), text).toEqual([1]);
     const nextLine = ['describe.runIf(process.platform === "linux")', '  .skip("w", () => { it("v", () => {}); });'].join("\n");
-    expect(disabledTestLinesAt(nextLine, HOST_PATH)).toEqual([2]);
+    expect(disabledTestLines(nextLine, HOST_PATH)).toEqual([2]);
   });
 });
 

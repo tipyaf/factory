@@ -26,6 +26,8 @@ function regexStarts(source: string, last: number, slash: number, condition: boo
  * Replaces the text of string and regex literals by spaces; newlines and code are kept. With `codeOnly`, comments become
  * spaces too, so that each bracket and comma left is one of the code, at its place. `templates` receives, for each
  * template literal, the index of its first backtick and the index after its last one.
+ * It guesses which slash opens a regex. `check-tests` uses it only for a file that the parser does not read. It is kept
+ * because REQ-091/S-3 takes it over.
  */
 function maskStrings(source: string, codeOnly = false, templates?: Map<number, number>): string {
   const out: string[] = [];
@@ -151,6 +153,18 @@ function maskLiterals(source: string, literals: readonly Literal[], codeOnly: bo
   return out.join("");
 }
 
+/** The source with a space for each character of a comment: what `code` lacks of `commented`. */
+function withoutComments(source: string, code: string, commented: string): string {
+  let out = "";
+  let from = 0;
+  for (let i = 0; i < source.length; i += 1) {
+    if (code.charAt(i) === commented.charAt(i)) continue;
+    out += `${source.slice(from, i)} `;
+    from = i + 1;
+  }
+  return out + source.slice(from);
+}
+
 /** The folder agents cannot write: a platform block there runs on a platform we run. */
 const HOST_TEST_FOLDER = "packages/kernel/test/integration/host/";
 const CHAINED_ON_NEXT_LINE = /^\s*\.(?:only|skip|todo|skipIf|runIf)\b/;
@@ -178,10 +192,10 @@ const ASSERTED = /^(?:[^\S\n]*!(?!=)|\s*\?\.(?=\s*[(<]))/;
 const MODIFIER = /^(?:only|skip|todo|skipIf|runIf)$/;
 /** The two keys of the Vitest settings, written with a value or in their short form (`{ testTimeout }`). */
 const CONFIG_LIMIT = /\b(?:testTimeout|hookTimeout)\s*:(?!\s*0\b)|(?<=[{,]\s*)(?:testTimeout|hookTimeout)(?=\s*[,}])/g;
-/** The same keys between quotes: read in the source, where the name is still there. */
+/** The same keys between quotes: read in `text`, where the name is still there. */
 const QUOTED_CONFIG_KEY = /(["'])(?:testTimeout|hookTimeout)\1\s*:/g;
 const OPTION_LIMIT = /\btimeout\b(?!\s*:\s*0\b)/;
-/** Read in the source, where a quoted key is still there. */
+/** Read in `text`, where a quoted key is still there. */
 const QUOTED_LIMIT = /(?<=[{,]\s*)(["'])timeout\1\s*:(?!\s*0\s*[,}])/;
 const SPREAD = /(?<=[{,]\s*)\.\.\./;
 /** A key of the options that stops a test, or the others, unless it says `false`. */
@@ -189,13 +203,15 @@ const DISABLING_KEY = /(?<=[{,]\s*)(?:only|skip|todo)(?![\w$])(?!\s*:\s*false\s*
 const QUOTED_DISABLING_KEY = /(?<=[{,]\s*)(["'])(?:only|skip|todo)\1\s*:(?!\s*false\s*[,}])/g;
 const VITEST_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["']vitest["']/g;
 const VITEST_NAMESPACE = /\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*["']vitest["']/g;
+/** An optional `!` after a name, on its line: on the next one it opens another statement. */
+const BANG = String.raw`(?:[^\S\n]*!(?!=))?`;
 /** What calls `skip` after its name: an optional `!`, `.call`, `.apply` or `.bind`, then the parenthesis. */
-const CALLED = String.raw`!?(?:\s*\??\.\s*(?:call|apply|bind)(?![\w$]))?\s*(?:\?\.\s*)?\(`;
+const CALLED = String.raw`${BANG}(?:\s*\??\.\s*(?:call|apply|bind)(?![\w$]))?\s*(?:\?\.\s*)?\(`;
 const SKIP_CALL = new RegExp(String.raw`(?<![\w$])skip${CALLED}`, "g");
-/** `skip` between brackets: read in the source, where the name is still there. */
+/** `skip` between brackets: read in `text`, where the name is still there. */
 const BRACKET_SKIP_CALL = new RegExp(String.raw`\[\s*(["'\`])skip\1\s*\]${CALLED}`, "g");
 /** What a bracket follows when it reads a member, and does not open an array. */
-const MEMBER_OF = /[\w$)\]]!?\s*(?:\?\.\s*)?$/;
+const MEMBER_OF = new RegExp(String.raw`[\w$)\]]${BANG}\s*(?:\?\.\s*)?$`);
 
 interface Argument {
   readonly start: number;
@@ -234,6 +250,10 @@ function typeArgumentsEnd(code: string, open: number): number {
 /** A file, masked, with what reading its calls needs. */
 interface Read {
   readonly code: string;
+  /** `code` with its comments. */
+  readonly commented: string;
+  /** The source with its comments blank, and nothing else: what a string says is still there, and no comment stands in it. */
+  readonly text: string;
   readonly templates: ReadonlyMap<number, number>;
   /** The names of a test or a suite, ready for a pattern: Vitest's own, and those the file gives them. */
   readonly names: string;
@@ -244,12 +264,14 @@ interface Read {
 function read(source: string, literals?: readonly Literal[]): Read {
   const templates = new Map<number, number>();
   const code = literals === undefined ? maskStrings(source, true, templates) : maskLiterals(source, literals, true, templates);
+  const commented = literals === undefined ? maskStrings(source) : maskLiterals(source, literals, false);
+  const text = withoutComments(source, code, commented);
   const names = new Set<string>(TEST_NAMES);
-  for (const [, list = ""] of source.matchAll(VITEST_IMPORT)) {
+  for (const [, list = ""] of text.matchAll(VITEST_IMPORT)) {
     for (const [, alias = ""] of list.matchAll(/(?<![\w$])(?:it|test|describe|suite)\s+as\s+([\w$]+)/g)) names.add(alias);
   }
   const pattern = (all: Iterable<string>): string => [...all].map((name) => name.replaceAll("$", "\\$")).join("|");
-  const imported = [...source.matchAll(VITEST_NAMESPACE)].map(([, name = ""]) => name);
+  const imported = [...text.matchAll(VITEST_NAMESPACE)].map(([, name = ""]) => name);
   const namespace = String.raw`(?:(?:${pattern(["vitest", ...imported])})\s*\.\s*)?`;
   // `const slow = test.extend({…})` gives a test another name, which may be extended in its turn. A type may stand
   // before the `=`; it holds no other declaration.
@@ -260,7 +282,7 @@ function read(source: string, literals?: readonly Literal[]): Read {
   for (const [, alias = "", base = ""] of code.matchAll(extended)) {
     if (names.has(base)) names.add(alias);
   }
-  return { code, templates, names: pattern(names), namespace };
+  return { code, commented, text, templates, names: pattern(names), namespace };
 }
 
 /** Each call of a test, a suite or a hook by its name, not a method of another object. */
@@ -306,7 +328,7 @@ function runningCalls({ code, templates }: Read, from: number): { readonly calls
 }
 
 const isObject = (argument: Argument | undefined): argument is Argument => argument?.code.trimStart().startsWith("{") === true;
-const rawText = (source: string, argument: Argument): string => source.slice(argument.start, argument.start + argument.code.length);
+const textOf = ({ text }: Read, argument: Argument): string => text.slice(argument.start, argument.start + argument.code.length);
 const lineNumbers = (source: string, found: readonly number[]): readonly number[] =>
   [...new Set(found.map((index) => source.slice(0, index).split("\n").length))].sort((a, b) => a - b);
 
@@ -314,7 +336,7 @@ const lineNumbers = (source: string, found: readonly number[]): readonly number[
  * Line numbers (from 1) of focused, skipped and to-do tests in code outside string literals: a modifier anywhere in the
  * chain of the call, or a key of its options. In a test under `host/`, a `runIf` or `skipIf` written directly on `it`,
  * `test` or `describe`, whose whole argument is a darwin or linux platform test, is not reported. A test that skips itself while it runs is `runtimeSkipLines`.
- * `literals` is what a parser found in the file. Without it, strings and regex literals are told from the code by the
+ * `literals` is what a parser found in the file. Without it, as for a file that the parser does not read, strings and regex literals are told from the code by the
  * characters before them, which may be wrong after some slashes (`1. / 2`, a regex after the `}` of a block on the same
  * line): what follows may then not be seen.
  * The rules read the text between the literals, so some forms are not seen. This list is not complete: options held in
@@ -330,13 +352,13 @@ export function disabledTestLines(source: string, path?: string, literals?: read
   const found: number[] = [];
   // Line by line with the comments kept, so that a test that is commented out is one.
   let start = 0;
-  readable(literals === undefined ? maskStrings(source) : maskLiterals(source, literals, false)).forEach((line, index) => {
+  const file = read(source, literals);
+  readable(file.commented).forEach((line, index) => {
     if (DISABLED_TEST.test(line) || (host && CHAINED_ON_NEXT_LINE.test(line))) found.push(start);
     start += (raw[index] ?? "").length + 1;
   });
-  const file = read(source, literals);
   const chain = new RegExp(
-    `(?<![\\w$])(?:${file.names})(?:!?\\s*\\??\\.\\s*[\\w$]+)*?!?\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
+    `(?<![\\w$])(?:${file.names})(?:${BANG}\\s*\\??\\.\\s*[\\w$]+)*?${BANG}\\s*\\??\\.\\s*(?:only|skip|todo|skipIf|runIf)(?![\\w$])`,
     "g",
   );
   for (const match of readable(file.code).join("\n").matchAll(chain)) found.push(match.index + match[0].length - 1);
@@ -345,7 +367,7 @@ export function disabledTestLines(source: string, path?: string, literals?: read
     found.push(...modifiers);
     for (const [, options] of calls) {
       if (!isObject(options)) continue;
-      const keys = [...options.code.matchAll(DISABLING_KEY), ...rawText(source, options).matchAll(QUOTED_DISABLING_KEY)];
+      const keys = [...options.code.matchAll(DISABLING_KEY), ...textOf(file, options).matchAll(QUOTED_DISABLING_KEY)];
       for (const key of keys) found.push(options.start + key.index);
     }
   }
@@ -362,12 +384,12 @@ export function disabledTestLines(source: string, path?: string, literals?: read
  */
 export function runtimeSkipLines(source: string, literals?: readonly Literal[]): readonly number[] {
   const file = read(source, literals);
-  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:!?\\s*\\??\\.\\s*[\\w$]+)*!?\\s*\\??\\.\\s*$`);
+  const onTest = new RegExp(`(?<![\\w$])(?:${file.names})(?:${BANG}\\s*\\??\\.\\s*[\\w$]+)*${BANG}\\s*\\??\\.\\s*$`);
   const dotted = [...file.code.matchAll(SKIP_CALL)]
     .map((match) => match.index)
     .filter((index) => !onTest.test(file.code.slice(0, index)));
   // A bracket that is code, not the text of a string or a comment.
-  const bracketed = [...source.matchAll(BRACKET_SKIP_CALL)]
+  const bracketed = [...file.text.matchAll(BRACKET_SKIP_CALL)]
     .map((match) => match.index)
     .filter((index) => file.code.charAt(index) === "[" && MEMBER_OF.test(file.code.slice(0, index)));
   return lineNumbers(source, [...dotted, ...bracketed]);
@@ -386,18 +408,18 @@ export function runtimeSkipLines(source: string, literals?: readonly Literal[]):
 export function timeLimitLines(source: string, literals?: readonly Literal[]): readonly number[] {
   const file = read(source, literals);
   const found: number[] = [...file.code.matchAll(CONFIG_LIMIT)].map((match) => match.index);
-  for (const match of source.matchAll(QUOTED_CONFIG_KEY)) {
+  for (const match of file.text.matchAll(QUOTED_CONFIG_KEY)) {
     const colon = match.index + match[0].length - 1;
     // A key of the code: a brace or a comma stands before it, and its colon is not the text of a string or a comment.
     if (/[{,]\s*$/.test(file.code.slice(0, match.index)) && /^:(?!\s*0\b)/.test(file.code.slice(colon))) found.push(match.index);
   }
-  const written = (argument: Argument): number => argument.start + Math.max(0, source.slice(argument.start).search(/\S/));
+  const written = (argument: Argument): number => argument.start + Math.max(0, file.text.slice(argument.start).search(/\S/));
   for (const match of testCalls(file)) {
     const hook = /^(?:before|after|around|onTest)/.test(match[1] ?? match[2] ?? "");
     for (const args of runningCalls(file, match.index + match[0].length).calls) {
       const options = hook ? undefined : args[1];
       const object = isObject(options);
-      if (object && (OPTION_LIMIT.test(options.code) || SPREAD.test(options.code) || QUOTED_LIMIT.test(rawText(source, options)))) {
+      if (object && (OPTION_LIMIT.test(options.code) || SPREAD.test(options.code) || QUOTED_LIMIT.test(textOf(file, options)))) {
         found.push(written(options));
       }
       // With options before it, the third argument is the function.
