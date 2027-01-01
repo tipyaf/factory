@@ -32,11 +32,13 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 - S-2 — The merge refuses a code pull request without that result
 
 ## Notes
-**Items this request cites**: SEC-089, SEC-098, SEC-097.
+Probe: probe.md
 
-- SEC-089: the engine sandbox of an agent run does not change.
+**Items this request cites**: SEC-097, SEC-098, SEC-110.
+
+- SEC-097: the install of the run is the one of the request check, in the sandbox and offline. No dependency runs a build script at install: `onlyBuiltDependencies` is empty in `pnpm-workspace.yaml`. That file is the one of the commit, as in a request check, so a pull request can add a name to it; the script then runs in the sandbox.
 - SEC-098: the factory runs no code of a pull request it did not create. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-7).
-- SEC-097: the install of the run is the one of the request check (offline, frozen lockfile, in the sandbox).
+- SEC-110: the install command is the one of the profiles of `origin/main`, here `pnpm install --offline --frozen-lockfile` (S-1, Behaviour and AC-6).
 
 **Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran the tests of all its components in the sandbox (those of `scripts/` are in none: one test of the kernel runs them, in a copy of the repository and without the watcher's), so for it the run is mostly a second one of the changed files (our reading).
 
