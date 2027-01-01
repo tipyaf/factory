@@ -91,7 +91,7 @@ async function addHidden(worktree: string, ref: string, index: CopyIndex): Promi
     });
   }
   if (errors.length === 0) return;
-  throw new Error([reasonOf(errors[0]), ...(left.length === 0 ? [] : [`not put back: ${left.join(", ")}`, inCopy(ref)])].join("; "), { cause: errors[0] });
+  throw new Error([reasonOf(errors[0]), ...(left.length === 0 ? [] : [`could not be put back, look at: ${left.join(", ")}`, inCopy(ref)])].join("; "), { cause: errors[0] });
 }
 
 /**

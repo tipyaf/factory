@@ -58,6 +58,9 @@ function rawReason(facts: CheckoutFacts, raw: CheckoutFacts["raw"][number]): str
   return [];
 }
 
+/** Deletes the objects that nothing names: `git prune` leaves the packed ones. The two settings keep what a reflog names. */
+const FORGET = "git -c gc.reflogExpire=never -c gc.reflogExpireUnreachable=never gc --prune=now";
+
 const isCopy = (name: string): boolean => name.startsWith(COPY_REFS);
 
 export function keptReasons(facts: CheckoutFacts): string[] {
@@ -68,7 +71,7 @@ export function keptReasons(facts: CheckoutFacts): string[] {
     ...named("a submodule or a nested git entry:", facts.nested),
     ...named("stash:", facts.stashes),
     ...named("linked worktree:", facts.linkedWorktrees),
-    ...named("copies of discarded files (in that checkout, see one with: git show --stat <ref>, delete it with: git update-ref -d <ref>, then git prune):", facts.unheld.filter(isCopy)),
+    ...named(`copies of discarded files (in that checkout, while nothing runs there, see one with: git show --stat <ref>, delete it with: git update-ref -d <ref>, then ${FORGET}):`, facts.unheld.filter(isCopy)),
     ...named("the remote origin does not hold:", facts.unheld.filter((name) => !isCopy(name))),
     ...(facts.remoteUnusable === null ? [] : [facts.remoteUnusable]),
     ...named("records that are not saved:", facts.leftovers),

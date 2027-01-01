@@ -51,7 +51,7 @@ describe("the kernel's steps stay inside the worktree (hotfix after checkpoint A
       };
       // Git can neither replace the ignore file of a read-only folder nor can it be put back: the files after it are.
       await chmod(join(worktree, "docs"), 0o555);
-      await refuses(/WORKTREE_NOT_COPIED.*unable to.*not put back: docs\/\.gitignore;.*git show --stat/s);
+      await refuses(/WORKTREE_NOT_COPIED.*unable to.*could not be put back, look at: docs\/\.gitignore;.*git show --stat/s);
       await chmod(join(worktree, "docs"), 0o755);
       await chmod(join(worktree, "two/mine.csv"), 0o000);
       await refuses(/WORKTREE_NOT_COPIED/);

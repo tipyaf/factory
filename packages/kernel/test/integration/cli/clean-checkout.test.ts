@@ -289,10 +289,11 @@ describe("fx clean checkout --apply", () => {
       const copies = await world.clone("spare-copies");
       const ref = "refs/fx/discarded/REQ-010-S-1/20260101T000000000Z";
       await git(["update-ref", ref, await commitOnto(copies, "main", { "mine.txt": "mine\n" }, "discarded")], copies);
-      await expectKept(world, copies, new RegExp(`git update-ref -d.*git prune.*${ref}`), "a copy of discarded files");
-      // What the reason says to do is enough.
+      await expectKept(world, copies, new RegExp(`git update-ref -d.* gc --prune=now.*${ref}`), "a copy of discarded files");
+      // What the reason says to do is enough, also for a copy that git has packed.
+      await git(["gc", "-q"], copies);
       await git(["update-ref", "-d", ref], copies);
-      await git(["prune"], copies);
+      await git(["-c", "gc.reflogExpire=never", "-c", "gc.reflogExpireUnreachable=never", "gc", "-q", "--prune=now"], copies);
       const removed = await fx(["clean", "checkout", copies, "--raw-to", world.rawTo, "--apply"], world.repo.root);
       expect(removed.code, output(removed)).toBe(0);
       expect(await exists(copies)).toBe(false);
