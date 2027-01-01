@@ -59,4 +59,4 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 
 **A new request, not an amendment of REQ-085**: it does not depend on the queue, it is smaller, and an amendment would cancel the gates of REQ-085.
 
-**Time.** Every test took 23 minutes in the sandbox, in two lanes: the reason of the user's choice. The changed files of @@TIME@@ (measures.md). The merge refuses a head that is behind `main`, so each merge to `main` makes every other open code pull request join it and run again.
+**Time.** Every test took 23 minutes in the sandbox, in two lanes: the reason of the user's choice. The changed files of four merged pull requests (2 to 14 files) took from 38 seconds to about 6 minutes 20, on a Mac that ran another macOS proof at the same time (measures.md). The merge refuses a head that is behind `main`, so each merge to `main` makes every other open code pull request join it and run again.

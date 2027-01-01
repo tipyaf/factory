@@ -21,3 +21,19 @@ Method: a one-off script called the install and the sandbox of the request check
 - No file had only skipped tests.
 - All 17 failures are in `scripts/test/integration/watch-run.test.ts`: the watcher reads the process table with `ps`, which the command sandbox refuses. Part of the 465 s is this file waiting for the watcher.
 - Not measured: a second run on the same Mac (cache), the kernel integration tests with the default number of workers, Linux.
+
+## Only the added and changed test files, on four merged pull requests
+
+Date: 2027-01-01. The same Mac, **under load**: the macOS proof of another pull request ran at the same time (load average about 110, read once). These durations are upper figures, not clean times.
+
+Method: a one-off script called the install and the sandbox of the request check, with the commands of the profile, on a worktree of each merge commit. The files are those added or changed against the first parent, named like a test, under `test/unit/` or `test/integration/`, outside the host folders and without the watcher's tests. The unit runner then the integration runner, one after the other.
+
+| Merge commit (pull request) | Files run | Other paths of test folders, not run | Install, seconds | Tests, seconds | Passed | Failed | Skipped |
+|---|---|---|---|---|---|---|---|
+| 5cb7cc16 (273) | 2 | 0 | 2.1 | 37.7 | 116 | 0 | 0 |
+| d2797f62 (275) | 3 | 0 | 2.2 | 66.6 | 67 | 0 | 0 |
+| 06a6caa7 (271) | 13 | 7 | 3.4 | 379.5 | 174 | 0 | 2 |
+| aea09a26 (265, a request of the factory) | 14 | 5 | 4.5 | 255.4 | 84 | 0 | 0 |
+
+- Every file given was named by the report and had a passed test.
+- Not measured: the same runs on an idle Mac.
