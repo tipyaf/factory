@@ -7,7 +7,7 @@ import { asideFolder, COPY_EMAIL, DISCARD_REASONS, expiredCopies, foldersOf, inT
 import { clearHandoff, moveInside, removeInside } from "./inside.ts";
 import type { Clock } from "./start.ts";
 import type { StoryContext } from "./story-context.ts";
-import { changedFiles, listed } from "./worktree.ts";
+import { changedFiles, listed, storedNames } from "./worktree.ts";
 
 /** The command that shows a copy. */
 function showCopy(ref: string): string {
@@ -27,7 +27,7 @@ const asText = (path: string): string => Buffer.from(path, "latin1").toString("u
 export const asBytes = (path: string): string => Buffer.from(path, "utf8").toString("latin1");
 
 /** The paths git lists, one character for each byte of a name: a name need not be UTF-8 text. */
-const listedBytes = (args: readonly string[], worktree: string, env?: Readonly<Record<string, string>>): Promise<string[]> => listed(args, worktree, env, "latin1");
+const listedBytes = async (args: readonly string[], worktree: string, env?: Readonly<Record<string, string>>): Promise<string[]> => listed([...(await storedNames(worktree)), ...args], worktree, env, "latin1");
 
 /** A copy of changed files on a local ref. */
 export interface Copy {
@@ -52,7 +52,7 @@ async function withCopyIndex<T>(context: StoryContext, from: string, work: (inde
   const onPaths = async (args: readonly string[], paths: readonly string[]): Promise<GitResult> => {
     const names = join(scratch, "paths");
     await writeFile(names, paths.join("\0"), "latin1");
-    return git(["--literal-pathspecs", ...args, `--pathspec-from-file=${names}`, "--pathspec-file-nul"], worktree, env);
+    return git([...(await storedNames(worktree)), "--literal-pathspecs", ...args, `--pathspec-from-file=${names}`, "--pathspec-file-nul"], worktree, env);
   };
   const remove = async (paths: readonly string[]): Promise<void> => {
     if (paths.length === 0) return;
@@ -190,23 +190,25 @@ export interface Discarded {
  * or a mark leaves out, nor removes what stands in its place. A file that shows as modified does not count: a rule for
  * line ends can show it so in a clean worktree.
  */
-async function refuseLeftovers(worktree: string, paths: readonly string[]): Promise<void> {
+async function refuseLeftovers(worktree: string, names: readonly string[], paths: readonly string[]): Promise<void> {
   const thrownAway = new Set(paths);
-  const entries = await listed(["status", "--porcelain=v1", "-uall", "--no-renames", "-z"], worktree);
+  const entries = await listed([...names, "status", "--porcelain=v1", "-uall", "--no-renames", "-z"], worktree);
   const left = entries.filter((entry) => entry[1] !== "M" && thrownAway.has(entry.slice(3))).map((entry) => entry.slice(3));
-  if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, take them back by hand, then run the command again: ${left.join(", ")}`);
+  if (left.length > 0) throw new Error(`WORKTREE_NOT_CLEAN: git leaves these changes in ${worktree}, move away what stands at each path, its folder too, then run the command again: ${left.join(", ")}`);
 }
 
 /**
  * Throws away every uncommitted change of the story worktree, once a copy of its files is on a local ref; undefined when
- * nothing is changed. The five latest copies of the same `time` then stay.
+ * nothing is changed. The five latest copies of the same `time` then stay. What git leaves there stops it, but not before
+ * the removal of the whole worktree (`removed`).
  */
-export async function keepAndDiscard(context: StoryContext, at: string, time: CopyTime): Promise<Discarded | undefined> {
+export async function keepAndDiscard(context: StoryContext, at: string, time: CopyTime, { removed = false }: { readonly removed?: boolean } = {}): Promise<Discarded | undefined> {
   const worktree = context.names.worktree;
+  const names = await storedNames(worktree);
   // A file marked `assume-unchanged` is not listed, yet the reset overwrites it: this takes the mark off a changed one. 1 means "some files changed".
   const refreshed = await git(["update-index", "--really-refresh"], worktree);
   if (refreshed.code > 1) throw new Error(`WORKTREE_NOT_COPIED: the changed files of ${worktree} cannot be listed, so nothing was thrown away: ${gitFailure(refreshed)}`);
-  const changed = await changedFiles(worktree);
+  const changed = await changedFiles(worktree, { names });
   if (changed.length === 0) {
     // Ends a merge that changed no file.
     await gitOk(["reset", "--hard", "--quiet"], worktree);
@@ -220,10 +222,10 @@ export async function keepAndDiscard(context: StoryContext, at: string, time: Co
     // The ignore files are those of `HEAD` again: what a changed one hid is copied before the clean deletes it.
     const shown = await addShownFiles(context, copy);
     await setAside(context, shown);
-    await gitOk(["clean", "-fd", "--quiet"], worktree);
+    await gitOk([...names, "clean", "-fd", "--quiet"], worktree);
     const added = await listed(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", kept], worktree);
     const paths = [...new Set([...changed, ...added, ...[...copy.untaken, ...shown.untaken].map(asText)])].sort();
-    await refuseLeftovers(worktree, paths);
+    if (!removed) await refuseLeftovers(worktree, names, paths);
     await dropOldCopies(context, kept, time);
     return { paths, kept };
   });

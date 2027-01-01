@@ -203,6 +203,21 @@ describe("REQ-004/S-7 no file of a person is lost when a step throws the changes
     });
   });
 
+  it("a discard keeps a tracked file whose name has a decomposed letter, and has nothing to throw away when it is the only one git shows", async () => {
+    await withLinkRepo(async (repo) => {
+      const { worktree } = repo;
+      const name = "docs/e\u0301te\u0301.txt";
+      await put(worktree, name, "summer\n");
+      // On macOS `git init` turns on a setting with which git takes this name for another one, and its clean deletes the file.
+      await git(["-c", "core.precomposeunicode=false", "add", "-A"], worktree);
+      await git(["commit", "-q", "-m", "a decomposed name"], worktree);
+      await put(worktree, "mine.txt", "mine\n");
+      expect((await keepAndDiscard(repo.context, clock(), "start"))?.paths).toEqual(["mine.txt"]);
+      expect(await textOf(join(worktree, name))).toBe("summer\n");
+      expect(await keepAndDiscard(repo.context, clock(), "start")).toBeUndefined();
+    });
+  });
+
   it.each(WAYS)("$name names its copy when the record cannot be written", async ({ time, around }) => {
     await withLinkRepo(async (repo) => {
       // A folder has the name of the file; a full disk does the same.

@@ -9,11 +9,20 @@ export async function listed(args: readonly string[], worktree: string, env: Rea
   return result.stdout.split("\0").filter((entry) => entry !== "");
 }
 
+/**
+ * The options with which git takes the names of the worktree as its index has them. On macOS git composes the letters of a
+ * name of the disk: it takes a tracked file whose name has a decomposed letter for a new one, which its clean deletes.
+ */
+export async function storedNames(worktree: string): Promise<string[]> {
+  const tracked = await listed(["ls-files", "--cached", "-z"], worktree);
+  return tracked.some((path) => path !== path.normalize("NFC")) ? ["-c", "core.precomposeunicode=false"] : [];
+}
+
 /** Paths changed in the worktree since its last commit, untracked files included. A failure of git is never "no change". */
-export async function changedFiles(worktree: string, options: { readonly renames?: boolean } = {}): Promise<string[]> {
+export async function changedFiles(worktree: string, options: { readonly renames?: boolean; readonly names?: readonly string[] } = {}): Promise<string[]> {
   const renames = options.renames === false ? ["--no-renames"] : [];
   const paths: string[] = [];
-  const entries = await listed(["status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
+  const entries = await listed([...(options.names ?? []), "status", "--porcelain=v1", "-uall", "-z", ...renames], worktree);
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index] ?? "";
     paths.push(entry.slice(3));

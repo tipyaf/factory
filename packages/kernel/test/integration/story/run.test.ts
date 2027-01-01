@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exists } from "../../../src/loop/util.ts";
@@ -241,6 +241,16 @@ describe("REQ-074/S-1 fx story run finishes a landing", () => {
       expect(cut.stdout + cut.stderr).toContain(`git show --stat ${kept}`);
       expect(await git(["show", `${kept}:${MATH_FILE}`], repo.root)).toBe("a person's text");
       await expectFinished(repo, "a removal that failed after the copy");
+
+      // Git leaves what stands in place of a file that a mark leaves out: it is in the copy, and the worktree goes anyway.
+      const marked = await restoreWorktree(repo);
+      await git(["update-index", "--skip-worktree", MATH_FILE], marked);
+      await rm(join(marked, MATH_FILE));
+      await mkdir(join(marked, MATH_FILE));
+      await writeFile(join(marked, MATH_FILE, "mine.txt"), "mine\n");
+      await expectFinished(repo, "a folder in place of a file that a mark leaves out");
+      const last = (await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1/"], repo.root)).split("\n").at(-1);
+      expect(await git(["show", `${last ?? ""}:${MATH_FILE}/mine.txt`], repo.root)).toBe("mine");
 
       await integrationAt(repo.root, merge);
       await dropSteps(repo.root, ["landed"]);

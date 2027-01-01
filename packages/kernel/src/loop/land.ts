@@ -167,7 +167,7 @@ async function recordLanded(context: StoryContext, clock: Clock, contents: Map<s
  */
 async function removeWorktree(context: StoryContext, clock: Clock, detail: string): Promise<StepOutcome> {
   await restoreTests(context);
-  const discarded = await keepAndDiscard(context, clock(), "start");
+  const discarded = await keepAndDiscard(context, clock(), "start", { removed: true });
   await withCopy(() => discarded?.kept, () => gitOk(["worktree", "remove", "--force", context.names.worktree], context.root));
   return { ok: true, detail: discarded === undefined ? detail : `${detail}; ${keptText(discarded)}` };
 }
