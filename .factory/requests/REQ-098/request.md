@@ -15,7 +15,7 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 ## Scope
 - One command runs every unit and integration test of a commit in the command sandbox and keeps the result
 - The merge refuses a code pull request without a passing result for its head
-- `fx request check` keeps the same result, so a request pull request needs no second run
+- `fx request check` keeps the same result, so a request pull request whose code did not change after its check needs no second run (on the last 13 with a passing check: 6 at most)
 - The written procedure puts the sandbox run before the macOS proof
 
 ## Out of scope
@@ -46,7 +46,7 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 | Nothing ran and the result says pass | refused: no sandbox, no test file, a given file that the report does not name, a runner where no test passed, a test file that no runner gets (S-1, AC-2 and AC-3) |
 | The tests ran outside the sandbox | no option replaces the sandbox, and one criterion runs the real one (S-1, AC-7) |
 | A test changes what the next one judges | the tracked files are those of the commit each time a runner starts (S-1, AC-8) |
-| The result of another commit is taken | the result is keyed by the content of the commit, the state records aside (S-1, AC-5) |
+| The result of another commit is taken | the result is keyed by the content of the commit, the records of the checks aside (S-1, AC-5) |
 | An agent writes a result | refused inside an agent run; the folder of the results is outside every clone and no sandbox writes it (S-1, AC-1) |
 
 **Not protected.** This does **not** protect the computer from a hostile or careless test: the same tests already run outside the sandbox while the code is written, in the preflight and in the macOS proof. A test of the head runs in the process that writes the report, and the head holds the settings of its test runner: a head that wants to fake its report can, and the review stands against that. Any process of the user outside a sandbox can write the result, as it can write a proof log. Nothing holds the order of the sandbox run and the proof. The host tests do not run. A test can still differ between the sandbox and CI.
