@@ -252,7 +252,7 @@ fi
 # The box marker (REQ-051 S-1): the kernel reads it to know that it runs in a box. A regular file owned by root, not writable by
 # anyone else, under root's folder; `dev` cannot create or change it. Written to a new name and moved, so no reader sees half a file.
 printf 'factory-box\n' > "$CONF/.box.new"; chown root:root "$CONF/.box.new"; chmod 0644 "$CONF/.box.new"; mv -f "$CONF/.box.new" "$CONF/box"
-# Managed settings of the pinned Claude Code: its `sandbox.bwrapPath` is honored only from here (checked in the 2.1.307 binary: "Only honored
+# Managed settings of the pinned Claude Code: its `sandbox.bwrapPath` is honored only from here (checked in the 2.1.358 binaries: "Only honored
 # from admin-controlled managed settings"), so an agent's PATH cannot choose which bwrap the agent's own sandbox runs.
 install -d -o root -g root -m 0755 /etc/claude-code
 printf '{\n  "sandbox": { "bwrapPath": "/usr/bin/bwrap" }\n}\n' > /etc/claude-code/.managed-settings.new

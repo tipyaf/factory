@@ -71,6 +71,7 @@ export function sandboxSettings(input: SandboxInput): Record<string, unknown> {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
+    autoAllowBashIfSandboxed: false,
     excludedCommands: [],
     enableWeakerNestedSandbox: false,
     enableWeakerNetworkIsolation: false,
