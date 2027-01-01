@@ -10,7 +10,7 @@ rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 ## Need
 The tests of a code pull request opened by hand also run in the sandbox, and the merge is refused without that result (user, 2027-01-01: answer "A" to this question, asked in French; they were told that each such merge then takes more time, not measured). This is all they said on it: the command, its place, the reuse of a result and the limits below are our reading.
 
-Today only `fx request check` runs tests in the command sandbox. Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So the tests of a pull request opened by hand never run in the sandbox before its merge, and a test that passes only outside it reaches `main`, where the next request check fails on it.
+Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So the tests of a pull request opened by hand never run in the sandbox before its merge, and a test that passes only outside it reaches `main`, where the next request check fails on it.
 
 ## Scope
 - One command runs every unit and integration test of a commit in the command sandbox and keeps the result
@@ -42,8 +42,10 @@ Today only `fx request check` runs tests in the command sandbox. Of a code pull 
 
 | Risk | What answers it |
 |---|---|
-| The pull request judges itself with its own kernel or settings | the reader of the merge is the kernel of `main`, and a result names the kernel and the settings that made it: another one is refused (S-1, AC-4; S-2, AC-1) |
-| Nothing ran and the result says pass | refused: no sandbox, no test file, a given file that the report does not name, a runner where no test passed, a test file outside every component (S-1, AC-2 and AC-3) |
+| The pull request judges itself with its own kernel or settings | the reader of the merge is the kernel of `main`, and a result names the kernel and the settings that made it: another one is refused, and the command stops before any work from another kernel (S-1, AC-1 and AC-4; S-2, AC-1) |
+| Nothing ran and the result says pass | refused: no sandbox, no test file, a given file that the report does not name, a runner where no test passed, a test file that no runner gets (S-1, AC-2 and AC-3) |
+| The tests ran outside the sandbox | no option replaces the sandbox, and one criterion runs the real one (S-1, AC-7) |
+| A test changes what the next one judges | the tracked files are those of the commit each time a runner starts (S-1, AC-8) |
 | The result of another commit is taken | the result is keyed by the content of the commit, the state records aside (S-1, AC-5) |
 | An agent writes a result | refused inside an agent run; the folder of the results is outside every clone and no sandbox writes it (S-1, AC-1) |
 
@@ -55,4 +57,4 @@ Today only `fx request check` runs tests in the command sandbox. Of a code pull 
 
 **A new request, not an amendment of REQ-085**: it does not depend on the queue, it is smaller, and an amendment would cancel the gates of REQ-085.
 
-**Time.** Measured before the build: measures.md.
+**Time.** One run of every test in the sandbox took 23 minutes in two lanes (measures.md), on top of the macOS proof. The merge refuses a head that is behind `main`, so each merge to `main` makes every other open code pull request need a new run.
