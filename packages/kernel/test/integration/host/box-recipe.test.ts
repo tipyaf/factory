@@ -105,10 +105,11 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
     expect(install).toContain(`CONF="${conf}"`);
     const recipe = join(work, "recipe.sh");
     await writeFile(recipe, install);
-    // The lines of `box-status.sh` that print the versions, reading the temporary records. Only they give the versions below:
-    // a line missing from the script makes the status unreadable.
+    // The lines of `box-status.sh` that print the versions, reading the temporary records, in a script of their own.
+    // Only they give the versions below: a line missing from the script makes the status unreadable.
     const lines = (await read("host/box-status.sh")).split("\n").filter((text) => text.startsWith('echo "recipe '));
-    const statusLines = lines.map((line) => line.replace("/var/lib/factory-box", state)).join("\n");
+    const status = join(work, "status.sh");
+    await writeFile(status, `${lines.map((line) => line.replace("/var/lib/factory-box", state)).join("\n")}\n`);
     await writeFile(join(state, "recipe-version"), "4\n");
 
     const provisions: (number | null)[] = [];
@@ -119,7 +120,7 @@ describe("REQ-051 box recipe 4 (person-written host test)", () => {
         // As on a real box: `limactl start` exits 0 although the provision failed.
         return Promise.resolve({ code: 0, stdout: "", stderr: "" });
       }
-      const printed = spawnSync("bash", ["-c", statusLines], { encoding: "utf8" }).stdout;
+      const printed = spawnSync("bash", [status], { encoding: "utf8" }).stdout;
       const others = statusAt("4").split("\n").filter((line) => !line.startsWith("recipe ")).join("\n");
       return Promise.resolve({ code: 0, stdout: `${printed}${others}`, stderr: "" });
     };
