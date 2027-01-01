@@ -10,7 +10,7 @@ rules: [CODE-002, CODE-004, TST-001, TST-004, TST-005]
 ## Need
 The tests of a code pull request opened by hand also run in the sandbox, and the merge is refused without that result (user, 2027-01-01: answer "A" to this question, asked in French). Then they were told the measure: one run of every test takes 23 minutes (measures.md). For this reason they chose the same day that, for a code pull request made by hand, **only the test files that the pull request adds or changes** run in the sandbox. This is all they said on it: the command, its place and the limits below are our reading.
 
-Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So a new or changed test of a pull request opened by hand can pass only outside the sandbox and reach `main`, where the next request check fails on it.
+Today the command sandbox runs the tests of the factory's own work only (the story loop and `fx request check`). Of a code pull request, `scripts/merge.ts` asks a macOS proof and `fx check sast`; `pnpm test:macos` runs without the sandbox. So a new or changed test of a pull request opened by hand can pass only outside the sandbox and reach `main`, where the next request check fails on it (a test of `scripts/`, which no request check runs, stays red in the sandbox for whoever runs it there).
 
 ## Scope
 - One command runs the unit and integration test files that a commit adds or changes against `main`, in the command sandbox, and keeps the result
@@ -38,7 +38,7 @@ Today the command sandbox runs the tests of the factory's own work only (the sto
 - SEC-098: the factory runs no code of a pull request it did not create. The command takes a commit and does not know where it comes from: who runs it holds this rule, as for the macOS proof. The limit is written in the command's page (S-1, AC-7).
 - SEC-097: the install of the run is the one of the request check (offline, frozen lockfile, in the sandbox).
 
-**Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran all its tests in the sandbox, so for it the run is a second one of the changed files (our reading).
+**Every code pull request is asked**, one of the factory too: the merge script cannot tell them apart in a way a branch could not fake. The request check of the factory already ran the tests of all its components in the sandbox (those of `scripts/` are in none), so for it the run is mostly a second one of the changed files (our reading).
 
 **Threat model.** What is protected: `main`, against a new or changed test that passes only outside the sandbox, or did not run. Who acts: a session or a person who opens a pull request by hand, by mistake or with too little care.
 
