@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
+import { PINNED_CLAUDE_VERSION } from "../../support/claude-pin.ts";
 import { REQUEST_TEXT, withPlannerRepo } from "../../support/planner-repo.ts";
 import { BACKLOG, COMMANDS, PROJECT, scheduleRecords } from "../../support/schedule-run.ts";
 import { alive, endWithin, heldGit, leftAfter, type Processes, until, withProcesses } from "../../support/signals.ts";
@@ -84,7 +85,7 @@ async function engineWithLateProcess(dir: string): Promise<{ readonly bin: strin
   ];
   const engineScript = [
     "#!/bin/sh",
-    `[ "$1" = --version ] && { echo "2.1.307 (Claude Code)"; exit 0; }`,
+    `[ "$1" = --version ] && { echo "${PINNED_CLAUDE_VERSION} (Claude Code)"; exit 0; }`,
     `/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV' "${tool}" &`,
     `echo $$ > "${dir}/engine"`,
     "wait",

@@ -1,6 +1,7 @@
 import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { PINNED_CLAUDE_VERSION } from "./claude-pin.ts";
 import { repoRoot, run, type RunResult } from "./temp-workspace.ts";
 
 export const MAIN = join(repoRoot, "packages", "kernel", "src", "cli", "main.ts");
@@ -301,7 +302,7 @@ export interface FakeClaude {
 }
 
 /** Writes a fake `claude` in `dir` that plays `runs` in order (the last one repeats). */
-export async function fakeClaude(dir: string, runs: readonly FakeRun[], version = "2.1.307"): Promise<FakeClaude> {
+export async function fakeClaude(dir: string, runs: readonly FakeRun[], version = PINNED_CLAUDE_VERSION): Promise<FakeClaude> {
   await mkdir(dir, { recursive: true });
   const log = join(dir, "claude-calls.jsonl");
   const scenario = join(dir, "scenario.json");

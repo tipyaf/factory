@@ -67,7 +67,7 @@ function recipeProblem(facts: BoxFacts, repository: number): Problem | null {
 export function boxStatusProblems(facts: BoxFacts, repository: number): Problem[] {
   const readable = [facts["recipe version"], facts["recipe started"]].every((value) => value === "none" || versionOf(value) !== null);
   if (LABELS.some((label) => facts[label] === undefined) || !readable) {
-    return [problem("BOX_STATUS_UNREADABLE", "the box status lacks a label or has a recipe version that is neither digits nor none", 1)];
+    return [problem("BOX_STATUS_UNREADABLE", "the box status lacks a label or has a recipe version that is neither digits nor none: run fx box up from an up-to-date checkout", 1)];
   }
   const recipe = recipeProblem(facts, repository);
   const found: Problem[] = recipe === null ? [] : [recipe];
