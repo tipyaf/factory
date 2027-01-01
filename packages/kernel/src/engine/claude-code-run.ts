@@ -47,7 +47,7 @@ function leftProcess(then: string): Problem {
   return problem("AGENT_PROCESS_LEFT", `a process of the agent is still running after its run; ${then}`, 1);
 }
 
-const RUN_LEFT = "the output of the run is recorded, the files it wrote are not read";
+const RUN_LEFT = "the run is recorded, the files it wrote are not read";
 
 /** What a caller may hook into a run. */
 export interface RunHooks {

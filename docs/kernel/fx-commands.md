@@ -778,7 +778,7 @@ A moved branch or a changed test (REQ-078/S-1): `fx story restart` accepts an op
 
 ### The copy of discarded files
 
-A step of a story starts from the last commit, so it throws away the changed files of the story worktree: what an interrupted run left, or what you changed there by hand. A landing does the same when it removes the worktree. Before anything is thrown away, the files are committed on a local ref, `refs/fx/discarded/<REQ-nnn-S-n>/<time>-<commit>`. The step prints the ref on stderr and its `discard` record names it in `kept`; a landing prints it on its own line and writes no record.
+A step of a story starts from the last commit, so it throws away the changed files of the story worktree: what an interrupted run left, or what you changed there by hand before the step. A landing does the same when it removes the worktree. Before anything is thrown away, the files are committed on a local ref, `refs/fx/discarded/<REQ-nnn-S-n>/<time>-<commit>`. The step prints the ref on stderr and its `discard` record names it in `kept`; a landing prints it on its own line and writes no record.
 
 | To | Run |
 |---|---|
@@ -787,10 +787,15 @@ A step of a story starts from the last commit, so it throws away the changed fil
 | get a file back | `git restore --source=<ref> -- <path>` |
 | delete a copy | `git update-ref -d <ref>` |
 
-- The five latest copies of each story stay; a new one deletes the oldest.
+- The five latest copies of each story stay; a discard that ends well deletes the older ones. One that fails after its copy names the ref in its error and deletes none.
 - When the copy cannot be made (`WORKTREE_NOT_COPIED`, for example a file that cannot be read), nothing is thrown away and the command stops. Correct the cause, then run it again.
-- **Not copied**: an ignored file that is not staged, a staged text when the file has another one, a changed file marked `assume-unchanged`, and what is left of a worktree whose removal was cut after its `.git` was gone.
-- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, and names the ref.
+- **Not copied**:
+  - a file that you change in the worktree while a step works there: it goes with the work of the agent when that work is refused or tried again. Stop the run before you edit;
+  - an ignored file that is not staged;
+  - a staged text when the file on disk has another one or is gone;
+  - a file marked `skip-worktree`, when no other file changed and a landing removes the worktree;
+  - what is left of a worktree whose removal was cut after its `.git` was gone.
+- The copies stay on this machine: no command of `fx` pushes them, nor does a push of branches or tags. `git push --mirror` would. `fx clean checkout` keeps a checkout that holds one, and names the ref; after you delete a copy it still keeps the checkout, and names the commit, until git prunes it.
 
 ### The paths of the commits
 

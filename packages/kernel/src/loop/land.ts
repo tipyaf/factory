@@ -21,7 +21,7 @@ import { runChecks } from "./green.ts";
 import { checkIdentity } from "./check-identity.ts";
 import { keptChecks } from "./check-memo.ts";
 import { checkReuse } from "../story/check-identity.ts";
-import { keepAndDiscard, keptText } from "./discard.ts";
+import { keepAndDiscard, keptText, withCopy } from "./discard.ts";
 import { checkIntegrity, checkStoryBranch, restoreTests } from "./integrity.ts";
 import { writeInside } from "./inside.ts";
 import { readContents, scanContents, scannedDiff, writeBlob } from "./state-commit.ts";
@@ -168,7 +168,7 @@ async function recordLanded(context: StoryContext, clock: Clock, contents: Map<s
 async function removeWorktree(context: StoryContext, clock: Clock, detail: string): Promise<StepOutcome> {
   await restoreTests(context);
   const discarded = await keepAndDiscard(context, clock());
-  await gitOk(["worktree", "remove", "--force", context.names.worktree], context.root);
+  await withCopy(discarded?.kept, () => gitOk(["worktree", "remove", "--force", context.names.worktree], context.root));
   return { ok: true, detail: discarded === undefined ? detail : `${detail}; ${keptText(discarded)}` };
 }
 

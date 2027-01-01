@@ -22,11 +22,10 @@ export async function changedFiles(worktree: string, options: { readonly renames
   return paths.sort();
 }
 
-/** Throws away every uncommitted change; returns the paths that were changed. `beforeClean` runs once the ignore files are those of HEAD. */
-export async function discardChanges(worktree: string, beforeClean?: () => Promise<void>): Promise<string[]> {
+/** Throws away every uncommitted change; returns the paths that were changed. */
+export async function discardChanges(worktree: string): Promise<string[]> {
   const paths = await changedFiles(worktree);
   await gitOk(["reset", "--hard", "--quiet"], worktree);
-  await beforeClean?.();
   await gitOk(["clean", "-fd", "--quiet"], worktree);
   return paths;
 }

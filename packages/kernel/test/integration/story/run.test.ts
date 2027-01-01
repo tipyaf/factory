@@ -225,16 +225,22 @@ describe("REQ-074/S-1 fx story run finishes a landing", () => {
       await expectFinished(repo, "only the worktree is left");
       expect(await git(["rev-parse", INTEGRATION], repo.root)).toBe(tip);
 
-      const note = join(await restoreWorktree(repo), "note.md");
-      await writeFile(note, "a person's note\n");
+      // A changed file that git does not list: the person marked it.
+      const left = await restoreWorktree(repo);
+      const note = join(left, MATH_FILE);
+      await git(["update-index", "--assume-unchanged", MATH_FILE], left);
+      await writeFile(note, "a person's text\n");
       const refused = await fx(["story", "run", TARGET], repo.root, await failingGit(join(repo.root, "..", "no-copy"), "write-tree"));
       expect(refused.code, refused.stdout + refused.stderr).not.toBe(0);
       expect(refused.stdout + refused.stderr).toContain("WORKTREE_NOT_COPIED");
-      expect(await exists(note)).toBe(true);
-      const said = await expectFinished(repo, "a person's file in the worktree that is left");
+      expect(await readFile(note, "utf8")).toBe("a person's text\n");
+      const cut = await fx(["story", "run", TARGET], repo.root, await failingGit(join(repo.root, "..", "no-removal"), "remove"));
+      expect(cut.code, cut.stdout + cut.stderr).not.toBe(0);
       const kept = await git(["for-each-ref", "--format=%(refname)", "refs/fx/discarded/REQ-010-S-1/"], repo.root);
-      expect(said).toContain(kept);
-      expect(await git(["show", `${kept}:note.md`], repo.root)).toBe("a person's note");
+      expect(kept).not.toBe("");
+      expect(cut.stdout + cut.stderr).toContain(`git show --stat ${kept}`);
+      expect(await git(["show", `${kept}:${MATH_FILE}`], repo.root)).toBe("a person's text");
+      await expectFinished(repo, "a removal that failed after the copy");
 
       await integrationAt(repo.root, merge);
       await dropSteps(repo.root, ["landed"]);
