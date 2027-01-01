@@ -253,6 +253,7 @@ describe("REQ-064/S-2 green on a fault of the product code that shows in the tes
       const disputes = ofStep(result.steps, "dispute");
       expect(disputes).toHaveLength(1);
       expect(String(disputes[0]?.["claim"])).toContain("the linter rejects this story's tests");
+      expect(String(disputes[0]?.["claim"])).toMatch(new RegExp(`the test is right \\(${MATH_FILE}:\\d+ max-lines: `));
     }, { ...LINT_FILES, "eslint.config.js": config, "package.json": (LINT_FILES["package.json"] ?? "").replace("eslint packages/kernel/test", "eslint packages/kernel") });
   });
 });

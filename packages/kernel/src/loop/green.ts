@@ -9,7 +9,7 @@ import { appendStep, readSteps } from "../state/steps.ts";
 import { DEFAULT_INFRA_DELAYS } from "../story/config.ts";
 import { checkProblems, greenPrompt, greenWritablePaths, impactedTestsPass, problemLines, ruleCommand, skippedField, skippedOf, skippedTestLines, storyTestsPass, withSkipped, type CheckResult } from "../story/green.ts";
 import { lintDispute, planDispute, readDispute, reachDispute, supportTests, type Dispute } from "../story/dispute.ts";
-import { isUnder } from "../story/red.ts";
+import { isUnder, type LintMessage } from "../story/red.ts";
 import { recordMessage } from "../story/adopt.ts";
 import { failureText, locateFailures, namesWritable, reach } from "../story/reach.ts";
 import { openProofs } from "../story/fix.ts";
@@ -242,12 +242,20 @@ async function storySupport(context: StoryContext, worktree: string): Promise<{ 
   return { supportOf, supportSources };
 }
 
+/** The linter's messages on the source files the story changed; undefined when the linter gave no report. */
+async function lintSources(context: StoryContext, worktree: string): Promise<readonly LintMessage[] | undefined> {
+  const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, `${context.componentPath}/test`));
+  const sources = await lintable(worktree, changed);
+  return sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages;
+}
+
 /**
  * The dispute the factory opens itself when only the linter on the story's tests fails (hotfix during REQ-013/S-2):
  * lints the story's test and support files and the changed source files with the code in place. Undefined when the linter is not
  * configured or does not run, or when `lintDispute` keeps the problem with the developer; "developer" when a failed check
  * names a place the developer may write, or when the linter finds errors in the code too: a fault there, such as a type
- * that is not declared, may be all the linter sees in the tests. Its warnings there do not count (REQ-064/S-2).
+ * that is not declared, may be all the linter sees in the tests. Its warnings there hold nothing back (REQ-064/S-2); the
+ * claim names them, since the arbiter learns of them in no other way.
  */
 async function lintDisputeOf(context: StoryContext, failures: readonly CheckResult[], writable: readonly string[]): Promise<Dispute | "developer" | undefined> {
   if (failures.length === 0 || !failures.every((check) => check.name.startsWith("rule "))) return undefined;
@@ -258,10 +266,9 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
   const testFiles = [...(await storyTestPaths(context, worktree)), ...Object.keys(support.supportOf)];
   const testLint = (await lintFiles(worktree, await lintable(worktree, testFiles), context.root))?.messages;
   if (testLint === undefined || testLint.length === 0) return undefined;
-  const changed = (await storyChangedFiles(context, worktree)).filter((path) => !isUnder(path, testDir));
-  const sources = await lintable(worktree, changed);
-  const sourceLint = sources.length === 0 ? [] : (await lintFiles(worktree, sources, context.root))?.messages?.filter((item) => item.severity === "error");
-  if (sourceLint === undefined) return undefined;
+  const inSources = await lintSources(context, worktree);
+  if (inSources === undefined) return undefined;
+  const sourceLint = inSources.filter((item) => item.severity === "error");
   if (sourceLint.length > 0) return "developer";
   return lintDispute({
     target: context.target,
@@ -269,6 +276,7 @@ async function lintDisputeOf(context: StoryContext, failures: readonly CheckResu
     failures,
     testLint,
     sourceLint,
+    sourceWarnings: inSources.filter((item) => item.severity === "warning"),
     sources: await storyTestSources(context, worktree),
     ...support,
     records: await readSteps(context.root),
@@ -300,6 +308,7 @@ async function reachStop(context: StoryContext, clock: Clock, failures: readonly
       sources: await storyTestSources(context, worktreeRoot),
       ...support,
       evidence,
+      sourceWarnings: ((await lintSources(context, worktreeRoot)) ?? []).filter((item) => item.severity === "warning"),
       records: await readSteps(context.root),
       max: MAX_DISPUTES,
     });
